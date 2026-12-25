@@ -26,8 +26,25 @@ u8   flags (0x7f observé sur Ice Age Village)
 
 - Exemple : `assets/1` → 10 entrées, offsets 50…127666.
 - L'outil `tools/aurora_extract.py` implémente ce parseur (Python standard, `lzma.FORMAT_ALONE`).
-- Résultat sur les 231 assets : **62 archives extraites → 652 blobs (76 Mo)** dans `~/iav-extracted` (hors dépôt).
-- Les blobs décompressés sont des ressources binaires internes (en-têtes récurrents `df 05 39 …`, `30 30 0d 0a`, formats type sprites/textures). 163 chunks « raw » (dont des fichiers découpés par tranches de 1 Mio, ex. `9000`/`9001`, `20.split_000x`) restent à réassembler/traiter.
+- **Chunks découpés** : les gros fichiers sont découpés en tranches de 1 048 576 octets (`20` → `20000..20003`, `500` → `50000..50001`, etc.) ; le préfixe (nom sans les 3 derniers chiffres) est concaténé puis parsé.
+- Résultat sur les 231 assets : **71 archives extraites → 741 blobs (186 Mo)** dans `~/iav-extracted` (hors dépôt) ; 2 fichiers non-AuroraX restants.
+- Les blobs décompressés sont des ressources binaires internes (en-têtes récurrents `df 05 39 …`, `df 05 31 8d …`, `30 30 0d 0a`, etc.).
+
+### Fichiers de localisation (trouvés et décodés)
+
+Les blobs `22.pak_*.bin` sont les fichiers `.LANG` de **16 langues**, au format documenté par la communauté :
+
+```
+répété : u16 BE longueur_id | id | u16 BE longueur_texte | texte UTF-8 | u32 BE section
+fin    : 00 00 00 1C
+```
+
+Résultat (`tools/lang_extract.py`) : **13 784 entrées par langue** (EN, FR, DE, IT, ES, JA, KO, ZH, PT, RU, …).
+Le catalogue extrait (`research/localization-catalog.json`) contient :
+- **325 animaux**, **51 habitats**, **294 décorations**, **112 bâtiments fun**, **30 spéciaux**, **37 environnement** ;
+- **1 472 quêtes** avec titres et tâches (`Quest_Title_*`, `Quest_Task_*_TaskN`, `Quest_Intro_*`, `Quest_End_*`).
+
+C'est la source de vérité pour les noms et textes officiels du remake.
 
 ## 2. Packs audio (`20000`–`20003`)
 

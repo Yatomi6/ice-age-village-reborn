@@ -66,6 +66,23 @@ def extract_chunk(path: Path, out_dir: Path) -> dict:
     return meta
 
 
+def group_splits(files: list[Path]) -> list[tuple[str, list[Path]]]:
+    """Group split chunks such as 20000..20003 (base 20) or 50000..50001 (base 500)."""
+    groups: dict[str, list[Path]] = {}
+    for f in files:
+        name = f.name
+        if len(name) >= 4 and name[-3:].isdigit():
+            base = name[:-3]
+            groups.setdefault(base, []).append(f)
+        else:
+            groups.setdefault(name, []).append(f)
+    out = []
+    for base, parts in sorted(groups.items()):
+        parts.sort(key=lambda p: p.name)
+        out.append((base, parts))
+    return out
+
+
 def main() -> int:
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     limit = None
@@ -77,15 +94,32 @@ def main() -> int:
         return 1
     src, dst = Path(args[0]), Path(args[1])
     files = sorted(f for f in src.iterdir() if f.is_file() and f.name.split(".")[0].isdigit())
+    groups = group_splits(files)
     if limit:
-        files = files[:limit]
+        groups = groups[:limit]
     ok = skipped = 0
-    for f in files:
-        result = extract_chunk(f, dst)
+    tmp = dst / ".reassembled"
+    tmp.mkdir(parents=True, exist_ok=True)
+    for base, parts in groups:
+        if len(parts) > 1:
+            joined = tmp / f"{base}.pak"
+            with joined.open("wb") as out:
+                for part in parts:
+                    out.write(part.read_bytes())
+            target = joined
+        else:
+            target = parts[0]
+        result = extract_chunk(target, dst)
         if result["status"] == "ok":
             ok += 1
         else:
             skipped += 1
+        if len(parts) > 1:
+            target.unlink(missing_ok=True)
+    try:
+        tmp.rmdir()
+    except OSError:
+        pass
     print(f"archives AuroraX extraites: {ok}, ignorées: {skipped}, sortie: {dst}")
     return 0
 
