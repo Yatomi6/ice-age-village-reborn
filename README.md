@@ -31,7 +31,7 @@ Réimplémentation **1:1** du jeu mobile **Ice Age Village** (Gameloft, 2012) : 
 ```
 crates/
   reborn-formats/   parseurs des formats Gameloft (AuroraX, BSPRITE/ETC1, LANG, XOR32, MPC, AMZ)
-  reborn-import/    (à venir) import APK → cache local d'assets + tables décodées
+  reborn-import/    CLI : extraction → cache local (atlas PNG, index, tables déchiffrées)
   reborn-core/      (à venir) moteur de jeu déterministe, sans rendu
   reborn-render/    (à venir) rendu et UI
   reborn-app/       (à venir) binaire client Linux
