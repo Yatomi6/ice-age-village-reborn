@@ -24,7 +24,9 @@ _Dernière mise à jour : session Phase 1 + restructuration v0.1._
 ### Recherche (`research/`, `tools/`)
 - Inventaire APK complet (`research/apk-inventory.json`).
 - Classification des 231 chunks d'assets (`research/asset-inventory.json`).
-- Extracteur AuroraX opérationnel : 62 archives → 652 blobs (hors dépôt).
+- Extracteur AuroraX opérationnel : 71 archives → 741 blobs (hors dépôt).
+- Localisation `.LANG` décodée : 16 langues, 13 784 entrées, catalogue de 325 animaux / 51 habitats / 294 décorations / 1 472 quêtes.
+- Textures BSPRITE/ETC1 décodées : `tools/bsprite_extract.py` → 78 PNG RGBA (hors dépôt) avec manifeste (dimensions, en-tête).
 - Sources publiques et outils communautaires documentés.
 
 ### Tests

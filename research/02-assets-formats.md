@@ -57,12 +57,27 @@ C'est la source de vérité pour les noms et textes officiels du remake.
 - ZIP de ~105 Mo contenant `tile.data` (données de tuiles/carte) et des sous-archives numérotées.
 - Piste à explorer : structure de la carte du village original.
 
-## 4. Textures
+## 4. Textures (format décodé et outillé)
 
-D'après les travaux communautaires (ZenHAX) :
+Les blobs texture commencent par la signature `df 05 31 8d 4d 28 00 02`. Structure confirmée :
 
-- Format « AuroraGT / BSPRITE » : textures **ETC1** avec **canal alpha séparé** (bloc couleur puis bloc alpha, tailles stockées avant les données).
-- Décodage possible avec PVRTexTool ou un décodeur ETC1 + alpha (bcdec / etctool).
+```
+[en-tête de métadonnées : hl octets]
+[plan couleur : w*h/2 octets, blocs ETC1 de 8 octets]
+[plan alpha   : w*h/2 octets, blocs ETC1 de 8 octets]
+```
+
+- La charge utile de pixels est la **plus grande aire puissance de deux** qui tient dans le fichier (`hl = taille - w*h`). La plupart des textures sont carrées (256/512/1024/2048), quelques-unes rectangulaires (ex. 512×256, 2048×1024, 1024×512).
+- **Particularité du format** : le plan couleur stocke chaque bloc ETC1 avec ses deux mots de 32 bits **inversés** (`[index][contrôle]` au lieu de `[contrôle][index]`), tandis que le plan alpha utilise l'ordre ETC1 standard. Les deux plans se décodent proprement avec les tables de modificateurs ETC1 habituelles.
+- L'alpha n'est pas prémultiplié ; la composition se fait directement `rgb * a`.
+- Outil : `tools/bsprite_extract.py` (Python stdlib, sans dépendance) décode tous les blobs en PNG RGBA et produit un manifeste JSON. Exemple :
+
+```bash
+python3 tools/bsprite_extract.py --input ~/iav-extracted \
+    --output ~/iav-extracted/textures --manifest ~/iav-extracted/textures/manifest.json
+```
+
+Résultat : **78 textures décodées** (logos, icônes, atlas d'animaux, dino world, bâtiments, décors, interfaces) dans `~/iav-extracted/textures` (hors dépôt). Les atlas contiennent de nombreuses sous-images ; la lecture de l'en-tête (tables d'offsets par sous-image) reste à faire pour un découpage automatique.
 
 ## 5. Données de jeu (paramètres, tables, localisation)
 
