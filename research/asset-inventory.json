@@ -1,0 +1,1501 @@
+{
+  "dir": "/home/yatomi/apks/iav_assets/assets",
+  "file_count": 231,
+  "types": {
+    "raw": 163,
+    "aurorax": 62,
+    "xml": 2,
+    "zip-container": 4
+  },
+  "files": [
+    {
+      "file": "0",
+      "size": 1,
+      "type": "raw",
+      "magic": "00"
+    },
+    {
+      "file": "1",
+      "size": 127666,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "10",
+      "size": 270,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "11",
+      "size": 62859,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "12",
+      "size": 270,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "13",
+      "size": 57397,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "14",
+      "size": 270,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "15",
+      "size": 10445,
+      "type": "aurorax",
+      "entries": 2,
+      "version": 1
+    },
+    {
+      "file": "16",
+      "size": 62,
+      "type": "aurorax",
+      "entries": 2,
+      "version": 1
+    },
+    {
+      "file": "17",
+      "size": 109784,
+      "type": "aurorax",
+      "entries": 2,
+      "version": 1
+    },
+    {
+      "file": "18",
+      "size": 62,
+      "type": "aurorax",
+      "entries": 2,
+      "version": 1
+    },
+    {
+      "file": "19",
+      "size": 34313,
+      "type": "aurorax",
+      "entries": 113,
+      "version": 1
+    },
+    {
+      "file": "2",
+      "size": 270,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "20000",
+      "size": 1048576,
+      "type": "xml"
+    },
+    {
+      "file": "20001",
+      "size": 1048576,
+      "type": "zip-container",
+      "entry_count": 5,
+      "sample_entries": [
+        "m_map_6.mpc",
+        "m_map_7.mpc",
+        "m_map_8.mpc",
+        "m_minigame_kungfu_fight_intro.mpc",
+        "m_minigame_kungfu_fight_loop.mpc"
+      ]
+    },
+    {
+      "file": "20002",
+      "size": 1048576,
+      "type": "zip-container",
+      "entry_count": 37,
+      "sample_entries": [
+        "m_minigame_kungfu_fight_loose.mpc",
+        "m_minigame_kungfu_fight_win.mpc",
+        "m_storytelling.mpc",
+        "m_title.mpc",
+        "sfx_achievement.mpc",
+        "sfx_amb_tundra_close.mpc",
+        "sfx_amb_tundra_far.mpc",
+        "sfx_beaver.mpc",
+        "sfx_character_popup.mpc",
+        "sfx_companion_found.mpc"
+      ]
+    },
+    {
+      "file": "20003",
+      "size": 342006,
+      "type": "zip-container",
+      "entry_count": 56,
+      "sample_entries": [
+        "sfx_rub.mpc",
+        "sfx_scratch_moves_1.mpc",
+        "sfx_scratch_moves_2.mpc",
+        "sfx_scratch_moves_3.mpc",
+        "sfx_scratch_moves_4.mpc",
+        "sfx_scratch_moves_5.mpc",
+        "sfx_scratch_moves_6.mpc",
+        "sfx_scratch_moves_7.mpc",
+        "sfx_scrat_appear_01.mpc",
+        "sfx_scrat_cryout.mpc"
+      ]
+    },
+    {
+      "file": "21",
+      "size": 400404,
+      "type": "aurorax",
+      "entries": 31,
+      "version": 1
+    },
+    {
+      "file": "22000",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "1000010000004a00"
+    },
+    {
+      "file": "22001",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "a89809ff328f7730"
+    },
+    {
+      "file": "22002",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "99783687b118b09a"
+    },
+    {
+      "file": "22003",
+      "size": 838346,
+      "type": "raw",
+      "magic": "108ab3d00133492b"
+    },
+    {
+      "file": "23",
+      "size": 245640,
+      "type": "aurorax",
+      "entries": 19,
+      "version": 1
+    },
+    {
+      "file": "24",
+      "size": 716534,
+      "type": "aurorax",
+      "entries": 6,
+      "version": 1
+    },
+    {
+      "file": "25",
+      "size": 166,
+      "type": "aurorax",
+      "entries": 6,
+      "version": 1
+    },
+    {
+      "file": "26",
+      "size": 348416,
+      "type": "aurorax",
+      "entries": 4,
+      "version": 1
+    },
+    {
+      "file": "27",
+      "size": 114,
+      "type": "aurorax",
+      "entries": 4,
+      "version": 1
+    },
+    {
+      "file": "28",
+      "size": 231123,
+      "type": "aurorax",
+      "entries": 4,
+      "version": 1
+    },
+    {
+      "file": "29",
+      "size": 114,
+      "type": "aurorax",
+      "entries": 4,
+      "version": 1
+    },
+    {
+      "file": "3",
+      "size": 250710,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "30",
+      "size": 554217,
+      "type": "aurorax",
+      "entries": 11,
+      "version": 1
+    },
+    {
+      "file": "31",
+      "size": 296,
+      "type": "aurorax",
+      "entries": 11,
+      "version": 1
+    },
+    {
+      "file": "32",
+      "size": 837,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "33",
+      "size": 270,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "34",
+      "size": 670699,
+      "type": "aurorax",
+      "entries": 2,
+      "version": 1
+    },
+    {
+      "file": "35",
+      "size": 62,
+      "type": "aurorax",
+      "entries": 2,
+      "version": 1
+    },
+    {
+      "file": "36",
+      "size": 914932,
+      "type": "aurorax",
+      "entries": 9,
+      "version": 1
+    },
+    {
+      "file": "37",
+      "size": 244,
+      "type": "aurorax",
+      "entries": 9,
+      "version": 1
+    },
+    {
+      "file": "38",
+      "size": 1455,
+      "type": "aurorax",
+      "entries": 17,
+      "version": 1
+    },
+    {
+      "file": "39",
+      "size": 452,
+      "type": "aurorax",
+      "entries": 17,
+      "version": 1
+    },
+    {
+      "file": "4",
+      "size": 270,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "40000",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "0800010000002a00"
+    },
+    {
+      "file": "40001",
+      "size": 606689,
+      "type": "raw",
+      "magic": "d192884ca8c8d764"
+    },
+    {
+      "file": "41",
+      "size": 218,
+      "type": "aurorax",
+      "entries": 8,
+      "version": 1
+    },
+    {
+      "file": "42",
+      "size": 37255,
+      "type": "aurorax",
+      "entries": 4,
+      "version": 1
+    },
+    {
+      "file": "43",
+      "size": 114,
+      "type": "aurorax",
+      "entries": 4,
+      "version": 1
+    },
+    {
+      "file": "44",
+      "size": 3335,
+      "type": "aurorax",
+      "entries": 1,
+      "version": 1
+    },
+    {
+      "file": "45",
+      "size": 36,
+      "type": "aurorax",
+      "entries": 1,
+      "version": 1
+    },
+    {
+      "file": "46",
+      "size": 939354,
+      "type": "aurorax",
+      "entries": 15,
+      "version": 1
+    },
+    {
+      "file": "47",
+      "size": 400,
+      "type": "aurorax",
+      "entries": 15,
+      "version": 1
+    },
+    {
+      "file": "48",
+      "size": 635217,
+      "type": "aurorax",
+      "entries": 15,
+      "version": 1
+    },
+    {
+      "file": "49",
+      "size": 400,
+      "type": "aurorax",
+      "entries": 15,
+      "version": 1
+    },
+    {
+      "file": "5000",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "0a00010000003200"
+    },
+    {
+      "file": "50000",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "1100010000004e00"
+    },
+    {
+      "file": "50001",
+      "size": 92304,
+      "type": "raw",
+      "magic": "7ee28d1231699fb4"
+    },
+    {
+      "file": "5001",
+      "size": 964631,
+      "type": "raw",
+      "magic": "508648bcd21a4a01"
+    },
+    {
+      "file": "51",
+      "size": 452,
+      "type": "aurorax",
+      "entries": 17,
+      "version": 1
+    },
+    {
+      "file": "52000",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "0800010000002a00"
+    },
+    {
+      "file": "52001",
+      "size": 11187,
+      "type": "raw",
+      "magic": "8506aad616909bb0"
+    },
+    {
+      "file": "53",
+      "size": 218,
+      "type": "aurorax",
+      "entries": 8,
+      "version": 1
+    },
+    {
+      "file": "54",
+      "size": 1041506,
+      "type": "aurorax",
+      "entries": 16,
+      "version": 1
+    },
+    {
+      "file": "55",
+      "size": 426,
+      "type": "aurorax",
+      "entries": 16,
+      "version": 1
+    },
+    {
+      "file": "56",
+      "size": 26549,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "57",
+      "size": 270,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "58000",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "0800010000002a00"
+    },
+    {
+      "file": "58001",
+      "size": 137777,
+      "type": "raw",
+      "magic": "62cf6b48704d7204"
+    },
+    {
+      "file": "59",
+      "size": 218,
+      "type": "aurorax",
+      "entries": 8,
+      "version": 1
+    },
+    {
+      "file": "6",
+      "size": 270,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "60",
+      "size": 1166,
+      "type": "aurorax",
+      "entries": 14,
+      "version": 1
+    },
+    {
+      "file": "61",
+      "size": 374,
+      "type": "aurorax",
+      "entries": 14,
+      "version": 1
+    },
+    {
+      "file": "62",
+      "size": 240785,
+      "type": "aurorax",
+      "entries": 1,
+      "version": 1
+    },
+    {
+      "file": "63",
+      "size": 36,
+      "type": "aurorax",
+      "entries": 1,
+      "version": 1
+    },
+    {
+      "file": "64",
+      "size": 582,
+      "type": "aurorax",
+      "entries": 7,
+      "version": 1
+    },
+    {
+      "file": "65",
+      "size": 192,
+      "type": "aurorax",
+      "entries": 7,
+      "version": 1
+    },
+    {
+      "file": "66",
+      "size": 814461,
+      "type": "aurorax",
+      "entries": 7,
+      "version": 1
+    },
+    {
+      "file": "67",
+      "size": 192,
+      "type": "aurorax",
+      "entries": 7,
+      "version": 1
+    },
+    {
+      "file": "68",
+      "size": 853,
+      "type": "aurorax",
+      "entries": 11,
+      "version": 1
+    },
+    {
+      "file": "69",
+      "size": 296,
+      "type": "aurorax",
+      "entries": 11,
+      "version": 1
+    },
+    {
+      "file": "70",
+      "size": 72,
+      "type": "aurorax",
+      "entries": 1,
+      "version": 1
+    },
+    {
+      "file": "7000",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "0a00010000003200"
+    },
+    {
+      "file": "7001",
+      "size": 315199,
+      "type": "raw",
+      "magic": "d1b50e03c5da591d"
+    },
+    {
+      "file": "71",
+      "size": 36,
+      "type": "aurorax",
+      "entries": 1,
+      "version": 1
+    },
+    {
+      "file": "8",
+      "size": 270,
+      "type": "aurorax",
+      "entries": 10,
+      "version": 1
+    },
+    {
+      "file": "9000",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "0a00010000003200"
+    },
+    {
+      "file": "9001",
+      "size": 1048576,
+      "type": "raw",
+      "magic": "9c115a90ab6cff17"
+    },
+    {
+      "file": "9002",
+      "size": 69736,
+      "type": "raw",
+      "magic": "698ab9e85935f983"
+    },
+    {
+      "file": "999",
+      "size": 714,
+      "type": "raw",
+      "magic": "4800000001000000"
+    },
+    {
+      "file": "CRMDefaultConfig.dat",
+      "size": 270876,
+      "type": "raw",
+      "magic": "d23799da15f46adc"
+    },
+    {
+      "file": "InitialFeed.dat",
+      "size": 1432,
+      "type": "raw",
+      "magic": "423f5daf196f083d"
+    },
+    {
+      "file": "audience_network.dex",
+      "size": 3288116,
+      "type": "raw",
+      "magic": "6465780a30333500"
+    },
+    {
+      "file": "cid",
+      "size": 5520,
+      "type": "raw",
+      "magic": "7f454c4601010100"
+    },
+    {
+      "file": "collision.data",
+      "size": 4900,
+      "type": "raw",
+      "magic": "3030303030303030"
+    },
+    {
+      "file": "compliancy.json",
+      "size": 62136,
+      "type": "raw",
+      "magic": "7b0d0a2020202022"
+    },
+    {
+      "file": "custom.data",
+      "size": 3523,
+      "type": "raw",
+      "magic": "3020302031313030"
+    },
+    {
+      "file": "didomi_iab_config_v2.json",
+      "size": 446515,
+      "type": "raw",
+      "magic": "7b2267766c537065"
+    },
+    {
+      "file": "didomi_iab_config_v3.json",
+      "size": 687215,
+      "type": "raw",
+      "magic": "7b2267766c537065"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_ar-JO.json",
+      "size": 19161,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_ar.json",
+      "size": 18665,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_az-AZ.json",
+      "size": 16208,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_bg.json",
+      "size": 24721,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_bn-IN.json",
+      "size": 33348,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_ca.json",
+      "size": 14849,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_cs.json",
+      "size": 14582,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_da.json",
+      "size": 12810,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_de-AT.json",
+      "size": 14401,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_de-CH.json",
+      "size": 14401,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_de.json",
+      "size": 14462,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_el.json",
+      "size": 26503,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_en-GB.json",
+      "size": 11631,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_en-NZ.json",
+      "size": 11631,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_es.json",
+      "size": 14779,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_et.json",
+      "size": 12832,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_fi.json",
+      "size": 13986,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_fil.json",
+      "size": 14213,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_fr-BE.json",
+      "size": 15743,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_fr-CA.json",
+      "size": 15743,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_fr.json",
+      "size": 15804,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_he.json",
+      "size": 16709,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_hi-IN.json",
+      "size": 32127,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_hr.json",
+      "size": 12985,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_hu.json",
+      "size": 15558,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_id.json",
+      "size": 13258,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_it.json",
+      "size": 14148,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_ja.json",
+      "size": 16059,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_ko.json",
+      "size": 13425,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_lt.json",
+      "size": 13997,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_lv.json",
+      "size": 14061,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_mk-MK.json",
+      "size": 23448,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_ms.json",
+      "size": 12779,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_nl-BE.json",
+      "size": 14591,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_nl.json",
+      "size": 14652,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_no.json",
+      "size": 12198,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_pl.json",
+      "size": 13863,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_pt-BR.json",
+      "size": 13735,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_pt-PT.json",
+      "size": 14237,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_ro.json",
+      "size": 14143,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_ru.json",
+      "size": 25004,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_sk.json",
+      "size": 13877,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_sl.json",
+      "size": 12981,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_sr.json",
+      "size": 22602,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_sv.json",
+      "size": 13405,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_sw.json",
+      "size": 12810,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_th.json",
+      "size": 27919,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_tr.json",
+      "size": 15326,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_uk.json",
+      "size": 23395,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_vi.json",
+      "size": 17219,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_zh-CN.json",
+      "size": 10017,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v2_zh-TW.json",
+      "size": 9030,
+      "type": "raw",
+      "magic": "7b22707572706f73"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_ar-JO.json",
+      "size": 25038,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_ar.json",
+      "size": 31709,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_az-AZ.json",
+      "size": 24824,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_bg.json",
+      "size": 42244,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_bn-IN.json",
+      "size": 54530,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_ca.json",
+      "size": 24419,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_cs.json",
+      "size": 23938,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_da.json",
+      "size": 22221,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_de-AT.json",
+      "size": 25381,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_de-CH.json",
+      "size": 25381,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_de.json",
+      "size": 25518,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_el.json",
+      "size": 45232,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_en-GB.json",
+      "size": 21093,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_en-NZ.json",
+      "size": 21093,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_es.json",
+      "size": 25722,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_et.json",
+      "size": 21071,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_fi.json",
+      "size": 20902,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_fil.json",
+      "size": 24889,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_fr-BE.json",
+      "size": 26364,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_fr-CA.json",
+      "size": 26390,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_fr.json",
+      "size": 26483,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_he.json",
+      "size": 27795,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_hi-IN.json",
+      "size": 54535,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_hr.json",
+      "size": 22532,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_hu.json",
+      "size": 26693,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_id.json",
+      "size": 22534,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_it.json",
+      "size": 25144,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_ja.json",
+      "size": 31109,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_ko.json",
+      "size": 23016,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_lt.json",
+      "size": 23104,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_lv.json",
+      "size": 23797,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_mk-MK.json",
+      "size": 40231,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_ms.json",
+      "size": 22931,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_nl-BE.json",
+      "size": 24417,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_nl.json",
+      "size": 24518,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_no.json",
+      "size": 21762,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_pl.json",
+      "size": 25081,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_pt-BR.json",
+      "size": 23577,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_pt-PT.json",
+      "size": 24252,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_ro.json",
+      "size": 25843,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_ru.json",
+      "size": 42352,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_sk.json",
+      "size": 23760,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_sl.json",
+      "size": 21923,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_sr-Latn.json",
+      "size": 22914,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_sr.json",
+      "size": 38942,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_sv.json",
+      "size": 22429,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_sw.json",
+      "size": 21727,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_th.json",
+      "size": 49318,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_tr.json",
+      "size": 24020,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_uk.json",
+      "size": 39104,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_vi.json",
+      "size": 29527,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_zh-CN.json",
+      "size": 18043,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_iab_purposes_v3_zh-TW.json",
+      "size": 18329,
+      "type": "raw",
+      "magic": "7b2276656e646f72"
+    },
+    {
+      "file": "didomi_master_config.json",
+      "size": 10262,
+      "type": "raw",
+      "magic": "7b0a20202020226c"
+    },
+    {
+      "file": "dt-mraid-video-controller.js",
+      "size": 20429,
+      "type": "raw",
+      "magic": "2f2a2a0a202a2064"
+    },
+    {
+      "file": "dt-omsdk-mraid-video-tracker.js",
+      "size": 4738,
+      "type": "raw",
+      "magic": "2f2a2a0a202a2064"
+    },
+    {
+      "file": "eventParameters.json",
+      "size": 33708,
+      "type": "raw",
+      "magic": "7b0d0a2020202022"
+    },
+    {
+      "file": "events.json",
+      "size": 83304,
+      "type": "raw",
+      "magic": "7b0d0a2020202022"
+    },
+    {
+      "file": "features_config.json",
+      "size": 6813,
+      "type": "raw",
+      "magic": "7b0a202022666561"
+    },
+    {
+      "file": "fyb_iframe_endcard_tmpl.html",
+      "size": 520,
+      "type": "raw",
+      "magic": "3c7363726970743e"
+    },
+    {
+      "file": "fyb_static_endcard_tmpl.html",
+      "size": 3412,
+      "type": "raw",
+      "magic": "3c6469762069643d"
+    },
+    {
+      "file": "ia_js_load_monitor.txt",
+      "size": 968,
+      "type": "raw",
+      "magic": "3c73637269707420"
+    },
+    {
+      "file": "ia_mraid_bridge.txt",
+      "size": 28630,
+      "type": "raw",
+      "magic": "3c73637269707420"
+    },
+    {
+      "file": "iadlc",
+      "size": 484,
+      "type": "raw",
+      "magic": "b001000001000000"
+    },
+    {
+      "file": "iav_data.amz",
+      "size": 105380191,
+      "type": "zip-container",
+      "entry_count": 208,
+      "sample_entries": [
+        "0",
+        "1",
+        "10",
+        "11",
+        "12",
+        "13",
+        "14",
+        "15",
+        "16",
+        "17"
+      ]
+    },
+    {
+      "file": "iav_downloaded.txt",
+      "size": 1751,
+      "type": "raw",
+      "magic": "2e5c32350a2e5c30"
+    },
+    {
+      "file": "iav_feed.json",
+      "size": 270838,
+      "type": "raw",
+      "magic": "7b2267616d65223a"
+    },
+    {
+      "file": "map.data",
+      "size": 16697,
+      "type": "raw",
+      "magic": "3020302031313030"
+    },
+    {
+      "file": "noticeid_config.json",
+      "size": 1631,
+      "type": "raw",
+      "magic": "7b0d0a2020225056"
+    },
+    {
+      "file": "npc.data",
+      "size": 86024,
+      "type": "raw",
+      "magic": "3020302031313030"
+    },
+    {
+      "file": "oconf.bar",
+      "size": 163,
+      "type": "raw",
+      "magic": "58506c6179657255"
+    },
+    {
+      "file": "omid-session-client-v1.js",
+      "size": 57299,
+      "type": "raw",
+      "magic": "3b2866756e637469"
+    },
+    {
+      "file": "rv_binddatas.xml",
+      "size": 2072,
+      "type": "xml"
+    },
+    {
+      "file": "sdk_core.min.js",
+      "size": 184384,
+      "type": "raw",
+      "magic": "2166756e6374696f"
+    },
+    {
+      "file": "snsconfig.json",
+      "size": 1042,
+      "type": "raw",
+      "magic": "7b0d0a0922736e73"
+    },
+    {
+      "file": "start.data",
+      "size": 24078,
+      "type": "raw",
+      "magic": "3020302031313030"
+    },
+    {
+      "file": "start_dino.data",
+      "size": 28563,
+      "type": "raw",
+      "magic": "3020302031313030"
+    },
+    {
+      "file": "start_update.data",
+      "size": 13136,
+      "type": "raw",
+      "magic": "3020302031313030"
+    },
+    {
+      "file": "start_update2.data",
+      "size": 13762,
+      "type": "raw",
+      "magic": "3020302031313030"
+    },
+    {
+      "file": "start_update3.data",
+      "size": 30659,
+      "type": "raw",
+      "magic": "3020302031313030"
+    },
+    {
+      "file": "tile.data",
+      "size": 506,
+      "type": "raw",
+      "magic": "3320342034203020"
+    },
+    {
+      "file": "tt_mime_type.pro",
+      "size": 53012,
+      "type": "raw",
+      "magic": "2320546869732066"
+    },
+    {
+      "file": "vpaid_html_template.html",
+      "size": 16933,
+      "type": "raw",
+      "magic": "3c21444f43545950"
+    }
+  ]
+}

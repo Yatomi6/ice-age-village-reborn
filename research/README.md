@@ -1,0 +1,26 @@
+# Recherche & rétro-ingénierie — Ice Age Village
+
+Ce dossier contient les résultats de la Phase 1 : analyse de l'APK officielle, formats de fichiers, sources publiques, et plan d'extraction.
+Les fichiers binaires extraits (APK, assets, sauvegardes) restent **hors du dépôt**.
+
+## Sommaire
+
+- [01-apk-analyse.md](01-apk-analyse.md) — inventaire de l'APK, architecture technique, moteur
+- [02-assets-formats.md](02-assets-formats.md) — conteneurs AuroraX, packs audio, formats de données
+- [03-sources-publiques.md](03-sources-publiques.md) — wiki, historique des versions, travaux communautaires
+- [04-plan-extraction.md](04-plan-extraction.md) — ce qui est compris, ce qui reste à faire, légalité
+
+## Données brutes générées
+
+- `apk-inventory.json` — produit par `tools/apk_inventory.py`
+- `asset-inventory.json` — produit par `tools/scan_assets.py` sur les assets extraits
+- `extracted-inventory.json` — classification des blobs décompressés par `tools/aurora_extract.py`
+
+## Outils associés
+
+| Outil | Rôle |
+|---|---|
+| `tools/apk_inventory.py` | métadonnées APK (aapt + manifest), libs, assets, hash |
+| `tools/scan_assets.py` | classification des chunks (AuroraX, zip, xml, raw) |
+| `tools/aurora_extract.py` | extraction des archives AuroraX (LZMA) |
+| `tools/validate_content.mjs` | validation des fichiers de contenu JSON du remake |

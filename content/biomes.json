@@ -1,0 +1,28 @@
+{
+  "biomes": {
+    "ice": {
+      "name": "Banquise",
+      "color": "#bfe8ff"
+    },
+    "forest": {
+      "name": "Forêt enneigée",
+      "color": "#8fd3a8"
+    },
+    "savanna": {
+      "name": "Savane",
+      "color": "#e7c27a"
+    },
+    "jungle": {
+      "name": "Jungle",
+      "color": "#5fbf6a"
+    },
+    "dino": {
+      "name": "Terre des dinosaures",
+      "color": "#b58ad6"
+    },
+    "ocean": {
+      "name": "Lagon",
+      "color": "#7fd6e6"
+    }
+  }
+}

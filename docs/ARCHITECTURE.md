@@ -4,14 +4,14 @@
 
 Le jeu est séparé en **deux couches strictes** :
 
-1. **`src/core`** — le moteur de jeu, 100 % TypeScript pur, sans Phaser ni DOM.
+1. **`game/src/core`** — le moteur de jeu, 100 % TypeScript pur, sans Phaser ni DOM.
    - L'état complet du joueur tient dans un objet `GameState` sérialisable en JSON.
    - Toutes les règles sont des méthodes de `GameEngine` qui prennent un temps injecté (`nowFn`), ce qui rend les tests déterministes et le jeu hors ligne trivial (la production est calculée à la demande à partir d'horodatages).
-   - Les données de gameplay sont **data-driven** (`src/core/data/*`) : ajouter un animal ou un habitat = ajouter un objet, sans toucher au moteur.
-2. **La présentation** (`src/game`, `src/ui`) — consomme le moteur et ne contient aucune règle de jeu.
+   - Les données de gameplay sont **data-driven** : elles vivent dans `content/*.json` (hors du projet Vite, servi dynamiquement via `publicDir`) et sont validées au chargement (`content.ts`) et par `tools/validate_content.mjs`. Ajouter un animal, un habitat ou une quête = éditer un JSON, sans toucher au moteur.
+2. **La présentation** (`game/src/game`, `game/src/ui`) — consomme le moteur et ne contient aucune règle de jeu.
    - `WorldScene` (Phaser) dessine la carte, les habitats, les animaux et gère caméra/placement.
    - L'UI est en DOM/CSS au-dessus du canvas (HUD, panneaux Boutique / Quêtes / Habitat). C'est plus accessible, plus rapide à faire évoluer et testable séparément du canvas.
-   - La communication passe par `engine.events` (événements `changed`, `toast`, `levelUp`) et `worldBus` (sélection, placement, caméra).
+   - La communication passe par `engine.events` (événements `changed`, `toast`, `levelUp`) et `worldBus` (sélection, placement, caméra). Au démarrage, `main.ts` charge le contenu (`loadContentFromUrl('/')`) puis initialise le moteur et l'UI.
 
 ## Boucle de jeu
 

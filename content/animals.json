@@ -1,0 +1,310 @@
+{
+  "animals": [
+    {
+      "id": "mammoth",
+      "name": "Mammouth laineux",
+      "biome": "ice",
+      "rarity": "common",
+      "shape": "mammoth",
+      "incomePerMin": 1.2,
+      "breedTimeSec": 30,
+      "unlockLevel": 1,
+      "desc": "Colosse poilu, tendre et un brin susceptible.",
+      "palette": {
+        "body": "#a9784f",
+        "belly": "#d9b892",
+        "accent": "#f4e3c8"
+      },
+      "size": 1.15
+    },
+    {
+      "id": "dodo",
+      "name": "Dodo",
+      "biome": "ice",
+      "rarity": "common",
+      "shape": "bird",
+      "incomePerMin": 1.5,
+      "breedTimeSec": 45,
+      "unlockLevel": 2,
+      "desc": "Pas très malin, mais très attachant.",
+      "palette": {
+        "body": "#f2e6b8",
+        "belly": "#fff8dc",
+        "accent": "#e07b3a"
+      },
+      "size": 0.75
+    },
+    {
+      "id": "sloth",
+      "name": "Paresseux géant",
+      "biome": "ice",
+      "rarity": "rare",
+      "shape": "sloth",
+      "incomePerMin": 2.4,
+      "breedTimeSec": 70,
+      "unlockLevel": 3,
+      "desc": "Il lui faut une journée pour dire bonjour.",
+      "palette": {
+        "body": "#b08a62",
+        "belly": "#e6d2b5",
+        "accent": "#6b4c2f"
+      },
+      "size": 1
+    },
+    {
+      "id": "sabertooth",
+      "name": "Tigre à dents de sabre",
+      "biome": "ice",
+      "rarity": "rare",
+      "shape": "cat",
+      "incomePerMin": 3.2,
+      "breedTimeSec": 95,
+      "unlockLevel": 5,
+      "desc": "Diego n'est pas le seul à avoir des crocs.",
+      "palette": {
+        "body": "#e09a4f",
+        "belly": "#f8e1c0",
+        "accent": "#fff8e8"
+      },
+      "size": 1.05
+    },
+    {
+      "id": "elk",
+      "name": "Élan des neiges",
+      "biome": "forest",
+      "rarity": "common",
+      "shape": "bear",
+      "incomePerMin": 3.5,
+      "breedTimeSec": 80,
+      "unlockLevel": 4,
+      "desc": "Ses bois majestueux percent la brume.",
+      "palette": {
+        "body": "#8a6a4d",
+        "belly": "#d4bb9b",
+        "accent": "#e9dcc4"
+      },
+      "size": 1.05
+    },
+    {
+      "id": "bear",
+      "name": "Ours polaire",
+      "biome": "forest",
+      "rarity": "rare",
+      "shape": "bear",
+      "incomePerMin": 5,
+      "breedTimeSec": 110,
+      "unlockLevel": 6,
+      "desc": "Gourmand, mais redoutable pêcheur.",
+      "palette": {
+        "body": "#f4f8ff",
+        "belly": "#ffffff",
+        "accent": "#a9c8de"
+      },
+      "size": 1.15
+    },
+    {
+      "id": "scrat_squirrel",
+      "name": "Écureuil à gland",
+      "biome": "forest",
+      "rarity": "epic",
+      "shape": "rodent",
+      "incomePerMin": 8,
+      "breedTimeSec": 150,
+      "unlockLevel": 8,
+      "desc": "Obsédé par une seule chose : son gland.",
+      "palette": {
+        "body": "#a97c56",
+        "belly": "#f1dbb9",
+        "accent": "#7a5233"
+      },
+      "size": 0.85
+    },
+    {
+      "id": "macrauchenia",
+      "name": "Macrauchénie",
+      "biome": "savanna",
+      "rarity": "common",
+      "shape": "sloth",
+      "incomePerMin": 6,
+      "breedTimeSec": 120,
+      "unlockLevel": 6,
+      "desc": "Mi-chameau, mi-antilope, entièrement adorable.",
+      "palette": {
+        "body": "#c99a66",
+        "belly": "#f0d9b8",
+        "accent": "#7f5a38"
+      },
+      "size": 1.1
+    },
+    {
+      "id": "glyptodon",
+      "name": "Glyptodon",
+      "biome": "savanna",
+      "rarity": "rare",
+      "shape": "reptile",
+      "incomePerMin": 9,
+      "breedTimeSec": 160,
+      "unlockLevel": 8,
+      "desc": "Une forteresse ambulante sur pattes.",
+      "palette": {
+        "body": "#8f7d68",
+        "belly": "#c9bda9",
+        "accent": "#5f5142"
+      },
+      "size": 1
+    },
+    {
+      "id": "gastornis",
+      "name": "Gastornis",
+      "biome": "savanna",
+      "rarity": "epic",
+      "shape": "bird",
+      "incomePerMin": 14,
+      "breedTimeSec": 220,
+      "unlockLevel": 11,
+      "desc": "Un oiseau-terreur au bec redoutable.",
+      "palette": {
+        "body": "#8d6bb0",
+        "belly": "#d9c6ee",
+        "accent": "#f3b23d"
+      },
+      "size": 1.15
+    },
+    {
+      "id": "moeritherium",
+      "name": "Moeritherium",
+      "biome": "jungle",
+      "rarity": "common",
+      "shape": "mammoth",
+      "incomePerMin": 11,
+      "breedTimeSec": 180,
+      "unlockLevel": 10,
+      "desc": "Un petit cousin amphibie des mammouths.",
+      "palette": {
+        "body": "#7c8b6a",
+        "belly": "#cdd8bb",
+        "accent": "#e8f0d8"
+      },
+      "size": 0.9
+    },
+    {
+      "id": "pterodactyl",
+      "name": "Ptérodactyle",
+      "biome": "jungle",
+      "rarity": "rare",
+      "shape": "bird",
+      "incomePerMin": 17,
+      "breedTimeSec": 240,
+      "unlockLevel": 12,
+      "desc": "Plane silencieusement au-dessus de la canopée.",
+      "palette": {
+        "body": "#c25f5f",
+        "belly": "#f2c1c1",
+        "accent": "#ffd66b"
+      },
+      "size": 1
+    },
+    {
+      "id": "triceratops",
+      "name": "Tricératops",
+      "biome": "jungle",
+      "rarity": "epic",
+      "shape": "dino",
+      "incomePerMin": 26,
+      "breedTimeSec": 320,
+      "unlockLevel": 14,
+      "desc": "Trois cornes, un cœur immense.",
+      "palette": {
+        "body": "#7fa36c",
+        "belly": "#d3e2c2",
+        "accent": "#f2d68a"
+      },
+      "size": 1.25
+    },
+    {
+      "id": "stegosaurus",
+      "name": "Stégosaure",
+      "biome": "dino",
+      "rarity": "rare",
+      "shape": "dino",
+      "incomePerMin": 22,
+      "breedTimeSec": 300,
+      "unlockLevel": 15,
+      "desc": "Ses plaques dorsales captent la lumière.",
+      "palette": {
+        "body": "#6f9c80",
+        "belly": "#c5e0cc",
+        "accent": "#e7b04b"
+      },
+      "size": 1.3
+    },
+    {
+      "id": "ankylosaurus",
+      "name": "Ankylosaure",
+      "biome": "dino",
+      "rarity": "epic",
+      "shape": "reptile",
+      "incomePerMin": 34,
+      "breedTimeSec": 400,
+      "unlockLevel": 17,
+      "desc": "Une masse hérissée de piquants.",
+      "palette": {
+        "body": "#9b7a57",
+        "belly": "#dcc7a9",
+        "accent": "#5a4632"
+      },
+      "size": 1.25
+    },
+    {
+      "id": "trex",
+      "name": "Tyrannosaure",
+      "biome": "dino",
+      "rarity": "legendary",
+      "shape": "dino",
+      "incomePerMin": 55,
+      "breedTimeSec": 600,
+      "unlockLevel": 20,
+      "desc": "Le roi de la faille temporelle. À nourrir de loin.",
+      "palette": {
+        "body": "#b5574f",
+        "belly": "#ebc0b4",
+        "accent": "#ffe08a"
+      },
+      "size": 1.45
+    },
+    {
+      "id": "dunkleosteus",
+      "name": "Dunkléostéus",
+      "biome": "ocean",
+      "rarity": "rare",
+      "shape": "fish",
+      "incomePerMin": 30,
+      "breedTimeSec": 360,
+      "unlockLevel": 20,
+      "desc": "Un poisson cuirassé des profondeurs.",
+      "palette": {
+        "body": "#5b8fb3",
+        "belly": "#c9e2f0",
+        "accent": "#f3d67b"
+      },
+      "size": 1.15
+    },
+    {
+      "id": "plesiosaur",
+      "name": "Plésiosaure",
+      "biome": "ocean",
+      "rarity": "epic",
+      "shape": "fish",
+      "incomePerMin": 44,
+      "breedTimeSec": 480,
+      "unlockLevel": 22,
+      "desc": "Un long cou gracieux qui fend les vagues.",
+      "palette": {
+        "body": "#4f9c9b",
+        "belly": "#b9e6df",
+        "accent": "#f9e39b"
+      },
+      "size": 1.3
+    }
+  ]
+}

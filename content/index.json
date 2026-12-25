@@ -1,0 +1,12 @@
+{
+  "schemaVersion": 1,
+  "contentVersion": "0.1.0",
+  "name": "Ice Age Village: Reborn — base content",
+  "files": [
+    "progression.json",
+    "biomes.json",
+    "habitats.json",
+    "animals.json",
+    "quests.json"
+  ]
+}

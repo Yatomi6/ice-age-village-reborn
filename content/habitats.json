@@ -1,0 +1,153 @@
+{
+  "habitats": [
+    {
+      "id": "ice_cave",
+      "name": "Grotte de glace",
+      "biome": "ice",
+      "w": 2,
+      "h": 2,
+      "desc": "Un petit refuge de glace pour les premiers mammouths.",
+      "cost": {
+        "coins": 0
+      },
+      "unlockLevel": 1,
+      "capacity": 2,
+      "baseIncomePerMin": 1,
+      "capHours": 8,
+      "palette": {
+        "ground": "#e8f6ff",
+        "accent": "#9ad4f5",
+        "rim": "#6fb4dd",
+        "detail": "#ffffff"
+      }
+    },
+    {
+      "id": "snow_field",
+      "name": "Plaine enneigée",
+      "biome": "ice",
+      "w": 3,
+      "h": 2,
+      "desc": "Une vaste étendue blanche pour les troupeaux.",
+      "cost": {
+        "coins": 350
+      },
+      "unlockLevel": 2,
+      "capacity": 3,
+      "baseIncomePerMin": 2,
+      "capHours": 8,
+      "palette": {
+        "ground": "#f2fbff",
+        "accent": "#a8def8",
+        "rim": "#7cc0e4",
+        "detail": "#ffffff"
+      }
+    },
+    {
+      "id": "frost_forest",
+      "name": "Bois givré",
+      "biome": "forest",
+      "w": 3,
+      "h": 3,
+      "desc": "Des sapins couverts de neige où vivent les paresseux.",
+      "cost": {
+        "coins": 800
+      },
+      "unlockLevel": 4,
+      "capacity": 3,
+      "baseIncomePerMin": 3,
+      "capHours": 8,
+      "palette": {
+        "ground": "#d8f2e2",
+        "accent": "#7fc79a",
+        "rim": "#4f9c71",
+        "detail": "#ffffff"
+      }
+    },
+    {
+      "id": "savanna_plain",
+      "name": "Plaine dorée",
+      "biome": "savanna",
+      "w": 4,
+      "h": 3,
+      "desc": "Herbes hautes et acacias : le territoire des félins.",
+      "cost": {
+        "coins": 1600
+      },
+      "unlockLevel": 6,
+      "capacity": 4,
+      "baseIncomePerMin": 5,
+      "capHours": 9,
+      "palette": {
+        "ground": "#f5e2b0",
+        "accent": "#e0b96a",
+        "rim": "#c4903c",
+        "detail": "#fff3cf"
+      }
+    },
+    {
+      "id": "jungle_glade",
+      "name": "Clairière tropicale",
+      "biome": "jungle",
+      "w": 4,
+      "h": 4,
+      "desc": "Une jungle luxuriante cachée au cœur de l'âge de glace.",
+      "cost": {
+        "coins": 4200
+      },
+      "unlockLevel": 10,
+      "capacity": 5,
+      "baseIncomePerMin": 9,
+      "capHours": 10,
+      "palette": {
+        "ground": "#c9efb4",
+        "accent": "#67c06d",
+        "rim": "#348b4d",
+        "detail": "#e8ffd6"
+      }
+    },
+    {
+      "id": "dino_basin",
+      "name": "Cratère des dinosaures",
+      "biome": "dino",
+      "w": 4,
+      "h": 4,
+      "desc": "Une faille temporelle où règnent les géants préhistoriques.",
+      "cost": {
+        "coins": 9000,
+        "acorns": 5
+      },
+      "unlockLevel": 15,
+      "capacity": 5,
+      "baseIncomePerMin": 16,
+      "capHours": 12,
+      "palette": {
+        "ground": "#e3cdf2",
+        "accent": "#b184d8",
+        "rim": "#7d52a8",
+        "detail": "#f7ecff"
+      }
+    },
+    {
+      "id": "coral_lagoon",
+      "name": "Lagon corallien",
+      "biome": "ocean",
+      "w": 3,
+      "h": 3,
+      "desc": "Une eau cristalline pour les créatures marines.",
+      "cost": {
+        "coins": 15000,
+        "acorns": 10
+      },
+      "unlockLevel": 20,
+      "capacity": 4,
+      "baseIncomePerMin": 24,
+      "capHours": 12,
+      "palette": {
+        "ground": "#c4f0f5",
+        "accent": "#63c8dc",
+        "rim": "#2f94ad",
+        "detail": "#ffffff"
+      }
+    }
+  ]
+}

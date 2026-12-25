@@ -1,7 +1,30 @@
-node_modules
-dist
-.vite
+node_modules/
+dist/
+.vite/
 *.local
 .DS_Store
-artifacts
-.freepi
+.freepi/
+artifacts/
+
+# Proprietary / sensitive artefacts — never commit
+*.apk
+*.obb
+*.idsig
+*.dex
+*.so
+*.amz
+*.pack
+*.mpc
+*.ipa
+*.bin
+research/extracted/
+research/*.dump
+saves/
+local-assets/
+.env
+.env.*
+
+# Keep small research metadata JSON, but not heavy dumps
+!research/apk-inventory.json
+!research/asset-inventory.json
+!research/extracted-inventory.json

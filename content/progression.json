@@ -1,0 +1,10 @@
+{
+  "progression": {
+    "maxLevel": 50,
+    "xpBase": 40,
+    "xpExponent": 1.45,
+    "startCoins": 200,
+    "startAcorns": 3,
+    "maxActiveQuests": 3
+  }
+}
