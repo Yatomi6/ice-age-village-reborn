@@ -28,6 +28,12 @@ _Dernière mise à jour : décisions « remake Rust 1:1 » verrouillées, dépô
 - Reste à clarifier : sentinelle FModule `255/0xC0` (hyperframes ?), flags flip/rotation, 4 octets de méta, `40.pak_000`.
 - **« XOR32 » décodé** (`xor32.rs`) : XTEA-ECB 32 tours, clé unique `0x007FA1E9` répétée 4×, mots big-endian. Vérifié sur les sauvegardes (`IceAgeFriends`, `IceAgeLostBaby`, `IceAgeMap`…) et sur les 30 tables de l'archive `21` (animaux, quêtes, décorations, succès, collections, événements, VIP…), déchiffrées dans `~/iav-decrypted/`. Doc `research/06-xor32.md`.
 - `21_010` (60 Ko) reste indéchiffré (autre couche probable).
+
+### Import et cache local (`crates/reborn-import`)
+- CLI `reborn-import [<extracted>] [<cache>]` (défauts `~/iav-extracted` → `~/iav-cache`).
+- Produit : `textures/` (78 PNG RGBA décodés depuis les BSPRITE), `tables/` (31 tables `21_*` déchiffrées), `lang/` (16 `.LANG`), `index.json` (manifeste avec métadonnées sprites), `contact/sheet_0..1.png` + `index.txt` (planches-contact 8×8 de vignettes 128 px).
+- 129 échecs = stubs 4×4 sans données de pixels (normal).
+- Les planches-contact montrent tous les assets d'origine décodés (logo Fox/BlueSky, UI, animaux, tuiles de terrain, villages, icônes…).
 - Pas encore de `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`.
 
 ### Ancien prototype TypeScript — supprimé

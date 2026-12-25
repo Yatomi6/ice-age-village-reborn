@@ -49,6 +49,7 @@ Le cache local d'assets (APK extrait, textures décodées, sons, tables) vit **h
 mise use rust          # ou rustup toolchain install stable
 cargo build --workspace
 cargo test --workspace
+cargo run -p reborn-import -- ~/iav-extracted ~/iav-cache   # cache local d'assets
 ```
 
 Voir [ROADMAP.md](ROADMAP.md) pour la suite et [AGENTS.md](AGENTS.md) pour les règles de travail.

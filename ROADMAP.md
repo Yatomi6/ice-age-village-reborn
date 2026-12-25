@@ -9,7 +9,7 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 - [x] `crates/reborn-formats` : portage Rust vérifié (AuroraX, BSPRITE/ETC1, `.LANG`)
 - [x] Installer la toolchain Rust et faire compiler `cargo build --workspace`
 - [ ] Découper le workspace : `reborn-formats`, `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`
-- [ ] CLI `reborn-import` : APK + assets extraits → cache local (hors dépôt) : atlas décodés, index, tables
+- [x] CLI `reborn-import` : assets extraits → cache local (hors dépôt) : atlas PNG, index, tables déchiffrées, planches-contact
 - [x] Supprimer l'ancien prototype TypeScript (`game/`, `content/`)
 
 ## Phase 1 — Rétro-ingénierie des formats (en cours)
