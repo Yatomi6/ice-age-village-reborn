@@ -19,8 +19,13 @@ _Dernière mise à jour : décisions « remake Rust 1:1 » verrouillées, dépô
 - Formats documentés dans `research/02-assets-formats.md`.
 
 ### Rust (`crates/reborn-formats`)
-- Modules amorcés : `aurora.rs`, `bsprite.rs`, `etc1.rs`, `lang.rs`.
-- ⚠️ Non compilé (toolchain Rust absente de la machine) ; `Cargo.toml` déclarait un membre `reborn-client` inexistant (retiré, à recréer proprement).
+- Toolchain installée (mise, rustc 1.101) ; `cargo build/test` OK.
+- `aurora.rs` : extraction AuroraX — vérifiée **octet pour octet** contre la sortie Python (`assets/1`).
+- `etc1.rs` + `bsprite.rs` : décodage ETC1+alpha vérifié identique au PNG Python (`24_001`).
+- **BSPRITE v5 décodé** (`parse_bsprite_header`) : modules/atlas, FModules, rects, frames, bornes, AFrames, animations, queue image. **207/207 blobs parsés** (doc `research/05-bsprite-v5.md`).
+- `lang.rs` : `.LANG` vérifié (13 784 entrées, identique au catalogue Python).
+- Exemples : `extract_aurora`, `dump_bsprite`, `bsprite_scan`, `lang_check`.
+- Reste à clarifier : sentinelle FModule `255/0xC0` (hyperframes ?), flags flip/rotation, 4 octets de méta, `40.pak_000`.
 - Pas encore de `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`.
 
 ### Ancien prototype TypeScript — supprimé

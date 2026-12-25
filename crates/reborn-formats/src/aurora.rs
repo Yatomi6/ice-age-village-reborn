@@ -9,8 +9,6 @@
 //! Decompression uses the `lzma-rs` crate, for which the stream layout is
 //! parsed manually (properties + dictionary size + uncompressed size).
 
-use std::io::Read;
-
 pub struct ArchiveEntry {
     pub index: usize,
     pub data: Vec<u8>,
@@ -45,30 +43,14 @@ pub fn parse_header(data: &[u8]) -> Option<(usize, u32, Vec<u32>)> {
     Some((count, version, offsets))
 }
 
-/// Decode one LZMA "alone" stream. The uncompressed size is unknown in the
-/// header, so read until the end of the stream.
+/// Decode one LZMA "alone" stream (header + 13-byte config + payload).
 fn lzma_decompress_alone(data: &[u8]) -> Option<Vec<u8>> {
-    // LZMA alone header: 1 byte properties, 4 bytes dict size, 8 bytes size.
     if data.len() < 13 {
         return None;
     }
-    let props = data[0];
-    let pb = (props / 45) as usize;
-    let mut rem = props % 45;
-    let lp = (rem / 9) as usize;
-    let lc = (rem % 9) as usize;
-    let dict_size = u32_le(&data[1..5]);
-    let _uncompressed = u64::from_le_bytes(data[5..13].try_into().ok()?);
-
-    let mut dec = lzma_rs::lzma_decompress::Decoder::new(
-        lc,
-        lp,
-        pb,
-        dict_size,
-        &mut std::io::Cursor::new(&data[13..]),
-    );
+    let mut reader = std::io::Cursor::new(data);
     let mut out = Vec::new();
-    dec.read_to_end(&mut out).ok()?;
+    lzma_rs::lzma_decompress(&mut reader, &mut out).ok()?;
     Some(out)
 }
 

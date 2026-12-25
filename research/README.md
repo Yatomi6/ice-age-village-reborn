@@ -9,6 +9,7 @@ Les fichiers binaires extraits (APK, assets, sauvegardes) restent **hors du dép
 - [02-assets-formats.md](02-assets-formats.md) — conteneurs AuroraX, packs audio, formats de données
 - [03-sources-publiques.md](03-sources-publiques.md) — wiki, historique des versions, travaux communautaires
 - [04-plan-extraction.md](04-plan-extraction.md) — ce qui est compris, ce qui reste à faire, légalité
+- [05-bsprite-v5.md](05-bsprite-v5.md) — format BSPRITE v5 décodé (atlas, frames, animations)
 
 ## Données brutes générées
 

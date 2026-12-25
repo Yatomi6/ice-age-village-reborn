@@ -6,8 +6,8 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 
 ## Phase 0 — Socle Rust
 - [x] Dépôt rendu privé, décisions verrouillées
-- [x] `crates/reborn-formats` : portage Rust amorcé (AuroraX, BSPRITE/ETC1, `.LANG`)
-- [ ] Installer la toolchain Rust et faire compiler `cargo build --workspace`
+- [x] `crates/reborn-formats` : portage Rust vérifié (AuroraX, BSPRITE/ETC1, `.LANG`)
+- [x] Installer la toolchain Rust et faire compiler `cargo build --workspace`
 - [ ] Découper le workspace : `reborn-formats`, `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`
 - [ ] CLI `reborn-import` : APK + assets extraits → cache local (hors dépôt) : atlas décodés, index, tables
 - [x] Supprimer l'ancien prototype TypeScript (`game/`, `content/`)
@@ -17,11 +17,12 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 - [x] Réassemblage des chunks découpés et extracteur AuroraX (71 archives → 741 blobs)
 - [x] Décodage `.LANG` (16 langues, 13 784 entrées, catalogue animaux/habitats/quêtes/décors)
 - [x] Décodage des textures ETC1+alpha → 78 PNG avec manifeste
-- [ ] **BSPRITE** : décoder l'en-tête et les tables de sous-images (rects d'atlas, frames, ancrages, 9-slice)
+- [x] **BSPRITE v5** : en-tête + tables de sous-images (modules/atlas, FModules, frames, bornes, AFrames, animations) — 207/207 blobs
 - [ ] Définitions de sprites/animations (timelines, transitions, vitesses) et d'interface (positions, tailles)
 - [ ] **Bitmap fonts** originales (glyphes + métriques)
 - [ ] **Carte** : `iav_data.amz` / `tile.data` (dimensions, tuiles, placements, déblocages)
 - [ ] **Audio** : décoder les banques `.mpc` du soundpack (315 sons référencés dans le XML)
+- [ ] Clarifier la sentinelle FModule `255/0xC0` (hyperframes), les flags flip/rotation et la méta de queue
 - [ ] Cartographier les 741 blobs → ressources du jeu (atlas, UI, cartes, tables, sons)
 
 ## Phase 2 — Données de jeu exactes (verrou « mêmes chiffres »)

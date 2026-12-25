@@ -8,5 +8,5 @@ pub mod bsprite;
 pub mod etc1;
 pub mod lang;
 
-pub use bsprite::{decode_bsprite, BspriteImage};
+pub use bsprite::{decode_bsprite, parse_bsprite_header, BspriteHeader, BspriteImage};
 pub use etc1::decode_etc1_rgba;
