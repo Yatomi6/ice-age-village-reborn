@@ -6,7 +6,7 @@ Pile actuelle : **TypeScript strict + Phaser 3 + Vite**, UI DOM/CSS, contenu 100
 
 ## État rapide (voir [PROGRESS.md](PROGRESS.md))
 
-- **Phase 1 (recherche / rétro-ingénierie)** : inventaire APK, formats d'archives AuroraX décodés et extracteur fonctionnel, 652 blobs extraits hors dépôt, documentation des formats et sources communautaires.
+- **Phase 1 (recherche / rétro-ingénierie)** : inventaire APK, format AuroraX décodé (71 archives → 741 blobs hors dépôt), localisation `.LANG` extraite (16 langues, 13 784 entrées), textures BSPRITE/ETC1 décodées (78 PNG hors dépôt via `tools/bsprite_extract.py`), documentation des formats et sources communautaires.
 - **Phase 2 (reconstruction)** : tranche verticale jouable — carte, habitats, animaux, économie, élevage, quêtes, niveaux, sauvegarde/hors ligne.
 - **Phase 3 (architecture)** : contenu dans `content/*.json` chargé dynamiquement, validation, mods possibles, IDs uniques, migrations de sauvegarde.
 
