@@ -20,11 +20,11 @@
 4. **Décoder les sauvegardes** (XOR32) pour vérifier la structure des données de jeu (positions, inventaire, quêtes).
 5. **Localisation** : localiser les fichiers `.LANG` (probablement dans les gros chunks) pour récupérer les noms officiels (FR/EN) et textes de missions.
 6. **Carte** : analyser `iav_data.amz` (`tile.data`) pour comprendre le découpage de la carte du village.
-7. **Traduire en contenu du remake** : schéma JSON versionné dans `content/`, avec source et niveau de confiance pour chaque valeur.
+7. **Traduire en données du moteur Rust** : tables converties vers le cache local, avec source et niveau de confiance pour chaque valeur (documentées dans `research/`).
 
 ## Règles
 
 - Les APK, assets extraits, captures et sauvegardes restent hors du dépôt (voir `.gitignore`).
 - Chaque valeur de gameplay reprise de l'original est notée dans `content/` avec sa provenance (wiki, fichier extrait, test en jeu) dans le champ `source` ou la doc.
-- Les ressources graphiques/sonores du remake sont créées pour le projet ou libres ; les assets originaux ne servent que de référence pendant l'analyse.
+- Les assets originaux (textures, sons, polices, textes) sont chargés à l'exécution depuis un cache local hors dépôt ; rien de propriétaire n'est commité.
 - Toute publication ultérieure devra être réévaluée vis-à-vis des droits sur l'univers Ice Age.

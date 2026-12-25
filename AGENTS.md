@@ -1,43 +1,46 @@
 # Instructions permanentes pour agents IA
 
 ## Mission
-Faire de **Ice Age Village: Reborn** une réimplémentation indépendante, fidèle et extensible d'Ice Age Village, à partir d'une rétro-ingénierie documentée.
+Faire de **Ice Age Village: Reborn** une réimplémentation **1:1 en Rust** d'Ice Age Village : mêmes visuels (assets, polices et sons originaux), même comportement, mêmes chiffres, mêmes sauvegardes. Cible 1 : application Linux ; cible 2 : APK Android.
 
 ## Règles absolues
-1. **Jamais** de copier du code Gameloft, des assets graphiques/sonores, des textes ou des fichiers de sauvegarde propriétaires dans `game/`, `content/`, `assets/` ou le dépôt Git.
-2. Les APK, assets extraits et sauvegardes restent **hors du dépôt** (ex. `~/apks`, `~/iav-extracted`, `/tmp/...`). Vérifier `.gitignore`.
+1. **Jamais** de copier du code Gameloft ni d'assets/textes/sauvegardes propriétaires dans le dépôt Git. Les assets originaux (textures, sons, polices, textes `.LANG`, tables de jeu) sont chargés à l'exécution depuis un cache local hors dépôt alimenté par l'APK possédé par l'utilisateur.
+2. Le dépôt GitHub est **privé** et doit le rester. Les APK, assets extraits et sauvegardes restent **hors du dépôt** (ex. `~/apks`, `~/iav-extracted`, `local-assets/`, `/tmp/...`). Vérifier `.gitignore`.
 3. Toute valeur de gameplay reprise de l'original doit être notée avec sa provenance et son niveau de confiance (wiki, extraction, test).
 4. Ne pas déployer de service payant ni d'API payante sans autorisation de l'utilisateur.
-5. Le contenu doit rester **data-driven** : ajouter un animal/habitat/quête = éditer `content/*.json` (ou un mod), pas le moteur.
+5. Le contenu doit rester **data-driven** : les tables originales (converties) vivent dans le cache local ; le moteur ne code pas les valeurs en dur.
 
 ## Structure du dépôt
-- `game/` — implémentation Vite + TypeScript + Phaser 3 (cœur pur dans `game/src/core`, rendu dans `game/src/game`, UI dans `game/src/ui`).
-- `content/` — JSON de contenu servis dynamiquement (`index.json` + fichiers), validés par `tools/validate_content.mjs`.
+- `crates/reborn-formats/` — parseurs Rust des formats Gameloft (AuroraX, BSPRITE/ETC1, `.LANG`, XOR32, MPC, AMZ).
+- `crates/reborn-import/` — (à venir) import APK → cache local d'assets et tables décodées.
+- `crates/reborn-core/` — (à venir) moteur de jeu déterministe, sans rendu.
+- `crates/reborn-render/` — (à venir) rendu et UI.
+- `crates/reborn-app/` — (à venir) binaire client Linux.
 - `research/` — notes de rétro-ingénierie, sources, inventaires JSON.
-- `tools/` — scripts Python/Node d'analyse, extraction, validation.
-- `assets/` — uniquement des ressources créées pour le projet ou libres.
-- `server/` — futur backend multijoueur (vide pour l'instant).
-- `docs/` — architecture, design, feuille de route.
+- `tools/` — scripts Python d'analyse/extraction (recherche).
+- `docs/` — architecture, design, politique d'assets.
+- `server/` — futur backend multijoueur (vide, reporté).
+- `assets/` — vide : aucun asset propriétaire dans le dépôt.
 
 ## Commandes utiles
 ```bash
-cd game
-npm install
-npm run dev        # serveur local
-npm test           # vitest (moteur + contenu)
-npm run build      # typecheck + build
-node ../tools/validate_content.mjs ../content
-python3 ../tools/apk_inventory.py <apk>
-python3 ../tools/scan_assets.py <assets_dir>
-python3 ../tools/aurora_extract.py <assets_dir> <out_dir>
+mise use rust               # toolchain Rust
+cargo build --workspace
+cargo test --workspace
+python3 tools/apk_inventory.py <apk>
+python3 tools/scan_assets.py <assets_dir>
+python3 tools/aurora_extract.py <assets_dir> <out_dir>
+python3 tools/bsprite_extract.py --input <dir> --output <dir> --manifest <json>
+python3 tools/lang_extract.py <dir> ...
 ```
 
 ## Conventions techniques
-- TypeScript strict, pas de dépendance au DOM dans `game/src/core`.
-- Le temps est injecté (`nowFn`) dans le moteur pour des tests déterministes.
-- Toute évolution de `GameState` incrémente `SAVE_VERSION` et ajoute une migration dans `MIGRATIONS` (`game/src/core/engine.ts`).
-- Tout nouveau type de contenu/objectif/forme d'animal est ajouté au validateur ET aux données.
-- Événements moteur → présentation via `engine.events` ; scène ↔ UI via `worldBus`.
+- Rust stable, `cargo fmt` / `cargo clippy`, tests `cargo test`.
+- `reborn-core` sans dépendance rendu/DOM ; le temps est injecté (`now_fn`) pour des tests déterministes.
+- Toute valeur de gameplay reprise de l'original est stockée avec sa provenance (fichier/table extraite, test en jeu) et son niveau de confiance.
+- Les assets et tables originales ne sont jamais embarqués dans le dépôt : le client les charge depuis le cache local.
+- Sauvegardes au format original (`iav_save.bin`) : lecture et écriture compatibles.
+- Les formats/protocoles décodés sont documentés dans `research/` avant d'être implémentés.
 
 ## Méthode de travail
 - Mettre à jour `PROGRESS.md` après chaque étape significative.

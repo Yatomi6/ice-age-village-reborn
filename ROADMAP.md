@@ -1,49 +1,67 @@
-# Feuille de route — Ice Age Village: Reborn
+# Feuille de route — Ice Age Village: Reborn (Rust, 1:1)
 
-## Phase 1 — Recherche et rétro-ingénierie (en cours)
-- [x] Inventaire de l'APK (package, version, libs, assets) — `tools/apk_inventory.py`
-- [x] Classification des chunks d'assets — `tools/scan_assets.py`
-- [x] Décodeur et extracteur AuroraX (LZMA) — `tools/aurora_extract.py`
-- [x] Documentation des formats (AuroraX, ZIP audio, ETC1+alpha, LANG, XOR32)
-- [x] Sources publiques et travaux communautaires (wiki, ZenHAX, TCRF…)
-- [ ] Réassemblage des chunks découpés (`.split_000x`)
-- [ ] Décodage des textures ETC1+alpha vers PNG
-- [ ] Décryptage XOR32 des paramètres et sauvegardes
-- [ ] Extraction des tables originales (animaux, habitats, missions, niveaux)
-- [ ] Décodage de `iav_data.amz` (carte)
+Objectif : **rejouer exactement le vrai jeu** — mêmes images, mêmes sons, mêmes polices, mêmes chiffres, mêmes écrans, mêmes sauvegardes — en Rust. Ordre des cibles : application Linux, puis APK Android.
 
-## Phase 2 — Reconstruction du jeu (v0.1 démarrée)
-- [x] Carte, caméra, zoom, placement d'habitats
-- [x] Animaux, habitats, économie, élevage, quêtes, niveaux
-- [x] Sauvegarde locale + fonctionnement hors ligne
-- [ ] Reproduction fidèle : 4×4 habitats, familles mâle/femelle/bébé, nurserie
-- [ ] Boutique complète (pièces, glands, cœurs), inventaire, déplacement d'objets
-- [ ] Décorations et bâtiments « fun » avec collecte
-- [ ] Mini-jeux (Kung Fu Scrat, Sid's Egg Rescue)
-- [ ] Collections, succès, bonus quotidiens
+Le code et les données de jeu sont écrits par nous ; les **assets originaux** (textures, sons, polices, textes, tables) sont chargés depuis un cache local alimenté par l'APK de l'utilisateur et ne sont **jamais** commités (dépôt privé).
+
+## Phase 0 — Socle Rust
+- [x] Dépôt rendu privé, décisions verrouillées
+- [x] `crates/reborn-formats` : portage Rust amorcé (AuroraX, BSPRITE/ETC1, `.LANG`)
+- [ ] Installer la toolchain Rust et faire compiler `cargo build --workspace`
+- [ ] Découper le workspace : `reborn-formats`, `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`
+- [ ] CLI `reborn-import` : APK + assets extraits → cache local (hors dépôt) : atlas décodés, index, tables
+- [x] Supprimer l'ancien prototype TypeScript (`game/`, `content/`)
+
+## Phase 1 — Rétro-ingénierie des formats (en cours)
+- [x] Inventaire de l'APK et classification des 231 chunks d'assets
+- [x] Réassemblage des chunks découpés et extracteur AuroraX (71 archives → 741 blobs)
+- [x] Décodage `.LANG` (16 langues, 13 784 entrées, catalogue animaux/habitats/quêtes/décors)
+- [x] Décodage des textures ETC1+alpha → 78 PNG avec manifeste
+- [ ] **BSPRITE** : décoder l'en-tête et les tables de sous-images (rects d'atlas, frames, ancrages, 9-slice)
+- [ ] Définitions de sprites/animations (timelines, transitions, vitesses) et d'interface (positions, tailles)
+- [ ] **Bitmap fonts** originales (glyphes + métriques)
+- [ ] **Carte** : `iav_data.amz` / `tile.data` (dimensions, tuiles, placements, déblocages)
+- [ ] **Audio** : décoder les banques `.mpc` du soundpack (315 sons référencés dans le XML)
+- [ ] Cartographier les 741 blobs → ressources du jeu (atlas, UI, cartes, tables, sons)
+
+## Phase 2 — Données de jeu exactes (verrou « mêmes chiffres »)
+- [ ] Décrypter **XOR32** (Ghidra sur `libiceage.so`, projet `~/apks/iav_work/iav.gpr`)
+- [ ] Extraire toutes les tables : 325 animaux, 51 habitats, 294 décorations, 112 bâtiments fun, 1 472 quêtes, niveaux/XP, prix, timers, production, élevage, inventaire
+- [ ] Décoder le format de **sauvegarde original** (`iav_save.bin`, XOR32) — lecture et écriture
+- [ ] Recouper chaque table avec le jeu original (captures, sauvegardes, tests en émulateur)
+- [ ] Convertisseur : tables originales → données de contenu du moteur Rust (avec provenance)
+
+## Phase 3 — Moteur de jeu 1:1 (`reborn-core`)
+- [ ] Isolation 100 % déterministe (temps injecté), aucune dépendance au rendu
+- [ ] Carte exacte, caméra, grille, placement, déplacement, collisions
+- [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne
+- [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte
+- [ ] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération
+- [ ] Quêtes chaînées complètes avec dialogues des personnages (1 472 quêtes)
+- [ ] Collections, succès, bonus quotidiens, événements datés
+- [ ] Mini-jeux originaux (Kung Fu Scrat, Sid's Egg Rescue)
 - [ ] Dino World et missions associées
-- [ ] Événements saisonniers
-- [ ] Animations et sons (assets libres/recréés)
-- [ ] Multilinguisme FR/EN
+- [ ] Sauvegardes au format original + reprise hors ligne
+- [ ] 16 langues `.LANG` (FR par défaut)
 
-## Phase 3 — Architecture extensible
-- [x] Contenu JSON externe chargé dynamiquement
-- [x] Validation du contenu (`tools/validate_content.mjs`, tests)
-- [x] Versionnement des sauvegardes + migrations automatiques
-- [x] Identifiants uniques par élément
-- [ ] Chargeur de mods complet (manifestes, packs externes, rechargement)
-- [ ] Outils d'édition de contenu et documentation contributeurs
+## Phase 4 — Client Linux (`reborn-render`, `reborn-app`)
+- [ ] Fenêtre, entrées souris/clavier, résolution de l'original
+- [ ] Rendu avec les atlas et polices originaux, mêmes animations et timings
+- [ ] UI identique : écrans, positions, transitions, sons
+- [ ] Audio original (`.mpc` décodés → sortie directe)
+- [ ] Sauvegarde/chargement au format original
 
-## Phase 4 — Extensions de contenu
-- [ ] Nouveaux animaux, bâtiments, décorations, quêtes, niveaux, biomes
-- [ ] Nouveaux mini-jeux et mécaniques
-- [ ] Progression au-delà du niveau maximal original
-- [ ] Extensions du village et améliorations graphiques/ergonomiques
+## Phase 5 — Validation 1:1
+- [ ] Comparaison pixel par pixel avec des captures de l'APK original (émulateur Android)
+- [ ] Comparaison de playthrough : mêmes coûts, durées, récompenses, déblocages
+- [ ] Lecture d'une sauvegarde originale dans Reborn, et inverse
+- [ ] Tests automatisés du moteur sur chiffres exacts
 
-## Phase 5 — Fonctionnalités en ligne (serveur/)
-- [ ] Comptes joueurs, sauvegardes synchronisées
-- [ ] Amis, visites de villages, cadeaux, échanges
-- [ ] Classements et événements communautaires
-- [ ] Mises à jour de contenu à distance
-- [ ] Le jeu reste entièrement jouable hors ligne pour les fonctions principales
-- [ ] Aucun service payant sans autorisation explicite
+## Phase 6 — Android
+- [ ] Portage de `reborn-app` en APK Android (même moteur, même rendu)
+- [ ] Entrées tactiles, cycle de vie mobile, stockage local
+- [ ] Import des assets depuis l'APK/obb possédé par l'utilisateur (ou cache local)
+
+## Phase 7 — Plus tard
+- [ ] Fonctions en ligne (amis, visites de villages, classements, événements serveur) — reportées
+- [ ] Extensions de contenu au-delà de l'original

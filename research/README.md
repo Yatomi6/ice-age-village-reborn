@@ -24,4 +24,3 @@ Les fichiers binaires extraits (APK, assets, sauvegardes) restent **hors du dép
 | `tools/scan_assets.py` | classification des chunks (AuroraX, zip, xml, raw) |
 | `tools/aurora_extract.py` | réassemblage des chunks découpés + extraction AuroraX (LZMA) |
 | `tools/lang_extract.py` | décodage des fichiers `.LANG` et catalogue des éléments/quêtes |
-| `tools/validate_content.mjs` | validation des fichiers de contenu JSON du remake |

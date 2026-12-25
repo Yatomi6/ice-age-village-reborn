@@ -1,0 +1,10 @@
+[package]
+name = "reborn-formats"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Parsers for Ice Age Village / Gameloft binary formats (AuroraX, BSPRITE/ETC1, .LANG, XOR32)"
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"

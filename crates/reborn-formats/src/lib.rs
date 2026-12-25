@@ -1,0 +1,12 @@
+//! Parsers and decoders for the binary formats used by Ice Age Village.
+//!
+//! All formats here were reverse-engineered from the legally obtained APK
+//! outside of this repository. No proprietary data is embedded in this crate.
+
+pub mod aurora;
+pub mod bsprite;
+pub mod etc1;
+pub mod lang;
+
+pub use bsprite::{decode_bsprite, BspriteImage};
+pub use etc1::decode_etc1_rgba;

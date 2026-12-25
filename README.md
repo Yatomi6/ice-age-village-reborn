@@ -1,51 +1,62 @@
 # Ice Age Village: Reborn
 
-Reconstruction indépendante et extensible du jeu mobile **Ice Age Village** (Gameloft, 2012-2026), avec pour objectif long terme une fidélité 1:1 aux mécaniques et contenus, puis des extensions.
+Réimplémentation **1:1** du jeu mobile **Ice Age Village** (Gameloft, 2012) : mêmes visuels (assets, polices et sons originaux), même comportement, mêmes chiffres, mêmes sauvegardes.
 
-Pile actuelle : **TypeScript strict + Phaser 3 + Vite**, UI DOM/CSS, contenu 100 % JSON externe, sauvegarde versionnée avec migrations, tests Vitest.
+**Langage cible : Rust.** D'abord une application **Linux** (bureau), puis un **APK Android**.
 
-## État rapide (voir [PROGRESS.md](PROGRESS.md))
+> 🔒 **Dépôt privé.** Les assets, sons, polices et données extraits de l'APK ne sont **jamais commités** : ils restent dans un cache local alimenté par l'APK possédé par le joueur. Le code du remake est indépendant de celui de Gameloft.
 
-- **Phase 1 (recherche / rétro-ingénierie)** : inventaire APK, format AuroraX décodé (71 archives → 741 blobs hors dépôt), localisation `.LANG` extraite (16 langues, 13 784 entrées), textures BSPRITE/ETC1 décodées (78 PNG hors dépôt via `tools/bsprite_extract.py`), documentation des formats et sources communautaires.
-- **Phase 2 (reconstruction)** : tranche verticale jouable — carte, habitats, animaux, économie, élevage, quêtes, niveaux, sauvegarde/hors ligne.
-- **Phase 3 (architecture)** : contenu dans `content/*.json` chargé dynamiquement, validation, mods possibles, IDs uniques, migrations de sauvegarde.
+## État actuel
+
+- **Recherche / rétro-ingénierie (Phase 1)** : inventaire APK, format AuroraX décodé (71 archives → 741 blobs hors dépôt), localisation `.LANG` décodée (16 langues, 13 784 entrées), textures BSPRITE/ETC1+alpha décodées (78 PNG + manifeste), documentation des formats.
+- **Socle Rust (Phase 0)** : `crates/reborn-formats` amorcé (AuroraX, BSPRITE/ETC1, `.LANG`), pas encore de client.
+- L'ancien prototype TypeScript a été **supprimé** (historique conservé dans Git).
+- Voir [PROGRESS.md](PROGRESS.md) et [ROADMAP.md](ROADMAP.md).
+
+## Décisions de projet (verrouillées)
+
+| Sujet | Décision |
+|---|---|
+| Fidélité | 1:1 : visuel, comportement, chiffres, textes, sons, polices identiques à l'original |
+| Assets | Originaux de l'APK (jamais recréés), chargés depuis un cache local hors dépôt |
+| Langage | Rust |
+| Cibles | 1) App Linux, 2) APK Android |
+| Audio | Sons originaux (banques `.mpc` décodées) |
+| Sauvegardes | Format original (`iav_save.bin`) lu et écrit comme le vrai jeu |
+| Polices | Bitmap fonts originales |
+| En ligne | Reporté (amis, visites, classements plus tard) |
 
 ## Organisation
 
 ```
-game/         nouvelle implémentation (projet Vite/Phaser)
-research/     résultats de la rétro-ingénierie et sources
-tools/        scripts d'analyse, d'extraction et de validation
-content/      définitions de contenu JSON (chargées dynamiquement)
-assets/       ressources autorisées du remake (aucune ressource propriétaire)
-tests/        tests transverses (voir aussi game/tests)
-docs/         architecture, conception, feuille de route
-server/       future infrastructure multijoueur (non implémentée)
-README.md · ROADMAP.md · PROGRESS.md · AGENTS.md · .gitignore
+crates/
+  reborn-formats/   parseurs des formats Gameloft (AuroraX, BSPRITE/ETC1, LANG, XOR32, MPC, AMZ)
+  reborn-import/    (à venir) import APK → cache local d'assets + tables décodées
+  reborn-core/      (à venir) moteur de jeu déterministe, sans rendu
+  reborn-render/    (à venir) rendu et UI
+  reborn-app/       (à venir) binaire client Linux
+research/           résultats de rétro-ingénierie, sources, inventaires JSON
+tools/              scripts d'analyse/extraction (Python, recherche)
+docs/               architecture, design, politique d'assets
+server/             futur multijoueur (vide, reporté)
 ```
 
-## Lancer le jeu
+Le cache local d'assets (APK extrait, textures décodées, sons, tables) vit **hors du dépôt**, p. ex. `~/iav-cache/` (ou `local-assets/`, gitignoré).
+
+## Prérequis (à installer au premier build)
 
 ```bash
-cd game
-npm install
-npm run dev          # http://127.0.0.1:5173
-npm test             # tests moteur + validation du contenu
-npm run build        # typecheck + build production
-node ../tools/validate_content.mjs ../content
+mise use rust          # ou rustup toolchain install stable
+cargo build --workspace
+cargo test --workspace
 ```
 
-Le contenu (fichiers de `content/`) est servi dynamiquement à la racine du site (Vite `publicDir`) et chargé via `fetch('/index.json')`. Pour ajouter un animal, un habitat ou une quête : modifier `content/*.json`, sans toucher au moteur.
-
-## Règles de travail
-
-- Aucun APK, asset, sauvegarde ou donnée propriétaire dans le dépôt (voir `.gitignore`).
-- Le code reste indépendant du code Gameloft ; la recherche sert à comprendre les règles et les formats.
-- Voir [AGENTS.md](AGENTS.md) pour les instructions destinées aux agents IA.
+Voir [ROADMAP.md](ROADMAP.md) pour la suite et [AGENTS.md](AGENTS.md) pour les règles de travail.
 
 ## Documentation
 
 - [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
 - [docs/GAME_DESIGN.md](docs/GAME_DESIGN.md)
+- [docs/REFERENCE.md](docs/REFERENCE.md)
 - [research/README.md](research/README.md)
 - [ROADMAP.md](ROADMAP.md) · [PROGRESS.md](PROGRESS.md)

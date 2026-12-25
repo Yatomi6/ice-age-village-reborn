@@ -1,49 +1,37 @@
 # État d'avancement
 
-_Dernière mise à jour : session Phase 1 + restructuration v0.1._
+_Dernière mise à jour : décisions « remake Rust 1:1 » verrouillées, dépôt passé en privé, documentation réalignée._
 
-## Ce qui fonctionne réellement
+## Décisions actives
+- **1:1** : visuel, sons, polices, textes, chiffres, sauvegardes = ceux de l'original.
+- **Rust**, cible 1 : application **Linux** ; cible 2 : **APK Android**.
+- Assets originaux chargés depuis un cache local hors dépôt ; **rien de propriétaire n'est commité**, dépôt privé.
+- Sauvegardes au format original (`iav_save.bin`). En ligne : plus tard.
 
-### Moteur (`game/src/core`)
-- `GameEngine` pur TypeScript, état sérialisable, contenu injecté (`ContentDB`).
-- Contenu chargé dynamiquement depuis `content/*.json` via `loadContentFromUrl`.
-- Économie : pièces, glands, XP, production hors ligne plafonnée par habitat.
-- Placement sur grille 20×14 (collisions, coûts, déblocage par niveau).
-- Animaux : adoption par biome/capacité/niveau.
-- Élevage : 2 animaux + minuterie + accélération en glands.
-- Quêtes : 9 quêtes chaînées, 6 types d'objectifs, récompenses.
-- Sauvegarde versionnée (v2) avec migration automatique depuis v1.
-- Validation de contenu à l'exécution et en test.
-
-### Rendu et UI (`game/src/game`, `game/src/ui`)
-- Carte Phaser, caméra drag/zoom, placement fantôme valide/invalide.
-- Habitats et animaux en textures procédurales, bulles de pièces, barres d'élevage.
-- HUD, panneaux Boutique / Quêtes / Habitat, toasts.
-- Vérifié dans Chromium headless (placement, adoption, panneaux, aucune erreur console).
+## Ce qui existe réellement
 
 ### Recherche (`research/`, `tools/`)
 - Inventaire APK complet (`research/apk-inventory.json`).
 - Classification des 231 chunks d'assets (`research/asset-inventory.json`).
-- Extracteur AuroraX opérationnel : 71 archives → 741 blobs (hors dépôt).
-- Localisation `.LANG` décodée : 16 langues, 13 784 entrées, catalogue de 325 animaux / 51 habitats / 294 décorations / 1 472 quêtes.
-- Textures BSPRITE/ETC1 décodées : `tools/bsprite_extract.py` → 78 PNG RGBA (hors dépôt) avec manifeste (dimensions, en-tête).
-- Sources publiques et outils communautaires documentés.
+- Extracteur AuroraX opérationnel : 71 archives → 741 blobs dans `~/iav-extracted` (hors dépôt).
+- Localisation `.LANG` décodée : 16 langues, 13 784 entrées ; catalogue de 325 animaux / 51 habitats / 294 décorations / 112 bâtiments fun / 1 472 quêtes (`research/localization-catalog.json`).
+- Textures BSPRITE/ETC1+alpha décodées : `tools/bsprite_extract.py` → 78 PNG RGBA + manifeste dans `~/iav-extracted/textures` (hors dépôt).
+- Formats documentés dans `research/02-assets-formats.md`.
 
-### Tests
-- `game/tests/engine.test.ts` : 10 tests moteur + migrations.
-- `game/tests/content.test.ts` : 2 tests de validation du contenu.
-- `npm run build` : typecheck + build OK.
-- `node tools/validate_content.mjs` : contenu valide (7 habitats, 18 animaux, 9 quêtes).
+### Rust (`crates/reborn-formats`)
+- Modules amorcés : `aurora.rs`, `bsprite.rs`, `etc1.rs`, `lang.rs`.
+- ⚠️ Non compilé (toolchain Rust absente de la machine) ; `Cargo.toml` déclarait un membre `reborn-client` inexistant (retiré, à recréer proprement).
+- Pas encore de `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`.
 
-## Ce qui est simulé / provisoire
+### Ancien prototype TypeScript — supprimé
+- Maquette web v0.1 (moteur TS + Phaser) supprimée du dépôt avec son contenu (`content/`, `game/`, `tools/validate_content.mjs`). Historique dans Git.
 
-- Toutes les données de gameplay actuelles sont des valeurs de départ inspirées de l'original, **pas encore les tables exactes** extraites/corrigées.
-- Graphismes et absence de sons : volontairement provisoires (aucune ressource propriétaire).
-- Pas encore de mini-jeux, collections, Dino World, décorations, événements, amis en ligne.
+## Ce qui reste à faire (ordre)
 
-## Prochains chantiers prioritaires
-
-1. Réassembler les chunks découpés et décoder davantage de ressources.
-2. Décrypter XOR32 (paramètres + sauvegardes) avec Ghidra / version antérieure symbolisée.
-3. Extraire les tables originales et les importer dans `content/` avec traçabilité.
-4. Aligner le moteur sur les règles originales (habitats 4×4, familles, nurserie, etc.).
+1. **Phase 0** : installer Rust (mise/rustup), compiler le workspace, créer `reborn-import` / `reborn-core` / `reborn-render` / `reborn-app`, CLI d'import vers cache local.
+2. **Phase 1** : décoder l'en-tête BSPRITE (sous-images/animations), les bitmap fonts, la carte (`tile.data`), les banques `.mpc`, mapper les 741 blobs.
+3. **Phase 2** : décrypter XOR32 → extraire toutes les tables originales et le format de sauvegarde, les recouper avec l'original.
+4. **Phase 3-4** : moteur 1:1 puis client Linux avec assets originaux.
+5. **Phase 5** : validation pixel/playthrough contre l'APK original.
+6. **Phase 6** : APK Android.
+7. **Phase 7** : en ligne (plus tard).
