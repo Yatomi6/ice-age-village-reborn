@@ -26,9 +26,10 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 - [ ] Cartographier les 741 blobs → ressources du jeu (atlas, UI, cartes, tables, sons)
 
 ## Phase 2 — Données de jeu exactes (verrou « mêmes chiffres »)
-- [ ] Décrypter **XOR32** (Ghidra sur `libiceage.so`, projet `~/apks/iav_work/iav.gpr`)
+- [x] Décrypter **« XOR32 »** → XTEA-ECB, clé `0x007FA1E9` (désassemblage de `libiceage.so`)
 - [ ] Extraire toutes les tables : 325 animaux, 51 habitats, 294 décorations, 112 bâtiments fun, 1 472 quêtes, niveaux/XP, prix, timers, production, élevage, inventaire
-- [ ] Décoder le format de **sauvegarde original** (`iav_save.bin`, XOR32) — lecture et écriture
+- [ ] Décoder le format de **sauvegarde original** (`IceAge*`, XTEA) — lecture et écriture
+- [ ] Décoder la sérialisation binaire des tables de l'archive `21` (animaux, quêtes, décorations…)
 - [ ] Recouper chaque table avec le jeu original (captures, sauvegardes, tests en émulateur)
 - [ ] Convertisseur : tables originales → données de contenu du moteur Rust (avec provenance)
 

@@ -7,6 +7,8 @@ pub mod aurora;
 pub mod bsprite;
 pub mod etc1;
 pub mod lang;
+pub mod xor32;
 
 pub use bsprite::{decode_bsprite, parse_bsprite_header, BspriteHeader, BspriteImage};
 pub use etc1::decode_etc1_rgba;
+pub use xor32::{decode as xor32_decode, encode as xor32_encode, KEY as XOR32_KEY};
