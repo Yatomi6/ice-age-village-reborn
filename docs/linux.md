@@ -134,35 +134,56 @@ décrits dans [docs/infrastructure.md](infrastructure.md).
 
 ## 5. Paquets et archives
 
-Le script `packaging/linux/package.sh` construit le binaire release et produit
-un livrable dans `dist/` (hors Git) :
+Le script `packaging/linux/package.sh` compile le binaire release, contrôle les
+prérequis et produit un livrable. Sans option il écrit dans `dist/`, ignoré par
+Git ; `--out DIR` (ou `REBORN_DIST=DIR`) écrit ailleurs, par exemple dans un
+dossier hors du dépôt. Le script refuse une sortie située dans une zone suivie
+par Git, rejette une architecture autre que x86_64 et fonctionne depuis
+n'importe quel répertoire (un `--out` relatif est résolu depuis le répertoire
+d'appel). Chaque construction affiche le `sha256sum` et le chemin de
+l'artefact.
 
 ```sh
-bash packaging/linux/package.sh --dry-run          # plan et prérequis seulement
-./dev package                                      # AppImage (défaut)
-./dev package arch                                 # paquet Pacman (.pkg.tar.zst)
-./dev package tar                                  # archive .tar.gz portable
-# équivalents : bash packaging/linux/package.sh [appimage|arch|tar]
+# Plan et prérequis uniquement, rien n'est compilé
+bash packaging/linux/package.sh --dry-run
+# Les trois modes, sorties hors dépôt
+bash packaging/linux/package.sh appimage --out "$HOME/iav-dist"
+bash packaging/linux/package.sh arch     --out "$HOME/iav-dist"
+bash packaging/linux/package.sh tar      --out "$HOME/iav-dist"
+# équivalents : ./dev package [appimage|arch|tar] [--out DIR]
 ```
 
-Tous les modes sont prévus pour Linux x86_64 et fonctionnent depuis n'importe
-quel répertoire. Le script refuse une autre architecture.
+### Contenu attendu des artefacts
+
+```sh
+DIST="$HOME/iav-dist"
+# Archive portable : Reborn-<version>-x86_64/{reborn-app,reborn.desktop,reborn.svg,PKGBUILD}
+tar tzvf "$DIST"/Reborn-*-x86_64.tar.gz
+# Paquet Arch : métadonnées, dépendances et fichiers installés
+# (usr/bin/reborn-app, usr/share/applications/reborn.desktop,
+#  usr/share/icons/hicolor/scalable/apps/reborn.svg)
+tar --zstd -xOf "$DIST"/reborn-app-*.pkg.tar.zst .PKGINFO
+tar --zstd -tvf "$DIST"/reborn-app-*.pkg.tar.zst
+# AppImage : liste du contenu sans le lancer
+(cd "$(mktemp -d)" && "$DIST"/Reborn-*-x86_64.AppImage --appimage-extract && ls squashfs-root)
+# AppRun, reborn-app, reborn.desktop (avec X-AppImage-Version), reborn.svg
+```
 
 ### AppImage
 
 ```sh
-chmod +x dist/Reborn-*-x86_64.AppImage
-./dist/Reborn-*-x86_64.AppImage "$HOME/iav-cache"
+chmod +x "$DIST"/Reborn-*-x86_64.AppImage
+"$DIST"/Reborn-*-x86_64.AppImage "$HOME/iav-cache"
 ```
 
-Sans FUSE : `APPIMAGE_EXTRACT_AND_RUN=1 ./dist/Reborn-*.AppImage`. Les outils
+Sans FUSE : `APPIMAGE_EXTRACT_AND_RUN=1 "$DIST"/Reborn-*.AppImage`. Les outils
 AppImage sont téléchargés avec vérification SHA-256 par
 `tools/infra/bootstrap.sh`. L'AppImage n'est pas signée.
 
 ### Paquet Arch (PKGBUILD)
 
 ```sh
-sudo pacman -U dist/reborn-app-*.pkg.tar.zst
+sudo pacman -U "$DIST"/reborn-app-*.pkg.tar.zst
 reborn-app "$HOME/iav-cache"
 ```
 
@@ -170,20 +191,69 @@ Le paquet installe `/usr/bin/reborn-app`, l'entrée de menu
 `/usr/share/applications/reborn.desktop` et l'icône
 `/usr/share/icons/hicolor/scalable/apps/reborn.svg`. Le `PKGBUILD` est
 alimenté avec la version du binaire local et ne télécharge rien. Sans droit
-root, utiliser plutôt l'archive `tar`.
+root, utiliser l'archive `tar` ou extraire le paquet dans une racine factice :
+
+```sh
+mkdir -p "$TMP/root"
+tar --zstd -xf "$DIST"/reborn-app-*.pkg.tar.zst -C "$TMP/root"
+"$TMP/root/usr/bin/reborn-app" "$HOME/iav-cache"
+```
 
 ### Archive portable (tar.gz)
 
 ```sh
-tar xzf dist/Reborn-*-x86_64.tar.gz
+tar xzf "$DIST"/Reborn-*-x86_64.tar.gz
 cd Reborn-*-x86_64
 ./reborn-app "$HOME/iav-cache"
 ```
 
-L'archive contient `reborn-app`, `reborn.desktop`, `reborn.svg` et `PKGBUILD`.
-Pour une entrée de menu locale, copier le `.desktop` et l'icône dans
+L'archive contient `reborn-app` (mode 755), `reborn.desktop`, `reborn.svg` et
+`PKGBUILD`. Pour une entrée de menu locale, copier le `.desktop` et l'icône dans
 `~/.local/share/applications/` et `~/.local/share/icons/hicolor/scalable/apps/`,
-avec un chemin absolu dans `Exec=`.
+avec un chemin absolu dans `Exec=`. La classe de fenêtre réelle est
+`miniquad-application` (`StartupWMClass` du `.desktop`).
+
+### Vérification dans un environnement propre
+
+Ces commandes n'utilisent ni le profil ni le cache de l'utilisateur : dossier
+temporaire et `HOME` isolé. Sans cache importé, le client affiche l'écran
+« no textures found » et reste ouvert ; c'est le résultat attendu. `timeout`
+sort avec le code 124 quand le client tourne toujours au bout du délai.
+
+```sh
+DIST="$HOME/iav-dist"
+TMP=$(mktemp -d)
+mkdir -p "$TMP/home" "$TMP/unpack" "$TMP/root"
+
+# 1. Archive portable
+HOME="$TMP/home" timeout 10 tar xzf "$DIST"/Reborn-*-x86_64.tar.gz -C "$TMP/unpack"
+HOME="$TMP/home" timeout 10 "$TMP/unpack"/Reborn-*-x86_64/reborn-app "$TMP/home/iav-cache"
+# attendu : code 124, aucune sortie, aucun fichier créé dans "$TMP/home"
+
+# 2. Paquet Arch extrait sans root
+tar --zstd -xf "$DIST"/reborn-app-*.pkg.tar.zst -C "$TMP/root"
+find "$TMP/root" -type f -not -name '.*' -printf '%m %P\n' | sort
+ldd "$TMP/root/usr/bin/reborn-app" | grep 'not found' || echo "aucune bibliothèque manquante"
+HOME="$TMP/home" timeout 10 "$TMP/root/usr/bin/reborn-app" "$TMP/home/iav-cache"
+
+# 3. AppImage avec FUSE puis sans FUSE
+HOME="$TMP/home" timeout 10 "$DIST"/Reborn-*-x86_64.AppImage "$TMP/home/iav-cache"
+HOME="$TMP/home" APPIMAGE_EXTRACT_AND_RUN=1 timeout 10 \
+  "$DIST"/Reborn-*-x86_64.AppImage "$TMP/home/iav-cache"
+
+# 4. Lancement réel avec le cache local et des chemins d'écriture isolés
+mkdir -p "$TMP/saves"
+HOME="$TMP/home" REBORN_EXTRACTED="$HOME/iav-extracted" \
+  REBORN_SAVE="$TMP/saves/IceAgeMap" REBORN_LOG=info \
+  timeout 10 "$TMP/unpack"/Reborn-*-x86_64/reborn-app "$HOME/iav-cache"
+# attendu sur la sortie d'erreur : « world: 759 objects … », « game session
+# loaded: 759 objects, level 1 … », « ui font 1_000 … », « audio: 381 sons … »
+
+rm -rf "$TMP"
+```
+
+Pendant le lancement, la fenêtre doit apparaître avec la classe
+`miniquad-application` (par exemple `hyprctl clients` sous Hyprland).
 
 ## Limites
 
@@ -200,3 +270,8 @@ avec un chemin absolu dans `Exec=`.
   [docs/android.md](android.md).
 - Un affichage et OpenGL sont nécessaires ; le client n'est pas conçu pour
   tourner sans écran.
+- Vérifications non réalisées : `sudo pacman -U` sur un système réel (droits
+  root et modification du système), installation sur une seconde machine
+  physiquement vierge ou sur Ubuntu/Debian, et validation visuelle complète
+  des écrans avec un cache réel (seule la fenêtre et le journal de démarrage
+  ont été contrôlés).
