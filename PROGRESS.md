@@ -343,3 +343,18 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - [Commandes et reprise multi-agents](docs/developpement.md), consignes locales par crate, intégration testée dans un worktree éphémère, vérification des liens et de l’index.
 - Diagnostics, graphe des dépendances, changelog, historique des mesures et rapports de crash locaux. Contrôle strict des dépendances avec une alerte connue sur Macroquad 0.4.16.
 - Paquet Arch et AppImage produits, test graphique synthétique passé sur le client et l’AppImage. APK de diagnostic JNI ARM64 signé et vérifié, sans essai sur appareil. Le portage du client reste à faire.
+
+## Orchestration multi-agents (26 décembre 2026)
+
+- Guide permanent [docs/orchestration.md](docs/orchestration.md), tableau de bord
+  [docs/progress/board.md](docs/progress/board.md), fiches de tâches dans
+  `docs/progress/tasks/` et prompts dans `docs/prompts/`.
+- Lanceur `bash tools/session.sh <tache> [--resume|--ro]` (réutilise
+  `tools/agent.sh` pour le worktree et l'isolation du profil).
+- Capacités Freepi vérifiées : contexte 850 k tokens, sortie 32 768 tokens,
+  compactage auto (réserve 16 384, rétention 20 k), 4 sous-agents simultanés,
+  8 tâches par plan, 16 en workflow, modèle gratuit du parent pour les
+  sous-agents.
+- Ressources mesurées : 12 threads, ~5 Gio de RAM disponible, 112 Gio de disque ;
+  plafond recommandé de 2 compilations simultanées (`CARGO_BUILD_JOBS=3`) et
+  accès Ghidra exclusif.
