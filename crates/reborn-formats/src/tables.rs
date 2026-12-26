@@ -258,14 +258,393 @@ pub fn parse_elements(data: &[u8]) -> Option<Vec<ElementDef>> {
         let extra = [r.u32()?, r.u32()?];
         let v128 = r.u32()?;
         out.push(ElementDef {
-            name, type_, subtype, loc_key, sprite_id, anim, v12c, v12e, v130, v132,
-            v134, v136, a0, ints, width, height, v144, v110, flags_a, b64, list_a,
-            flag142, list_strings, v108, v10c, b60, holiday, v138, flag143, v114,
-            v118, extra, v128,
+            name,
+            type_,
+            subtype,
+            loc_key,
+            sprite_id,
+            anim,
+            v12c,
+            v12e,
+            v130,
+            v132,
+            v134,
+            v136,
+            a0,
+            ints,
+            width,
+            height,
+            v144,
+            v110,
+            flags_a,
+            b64,
+            list_a,
+            flag142,
+            list_strings,
+            v108,
+            v10c,
+            b60,
+            holiday,
+            v138,
+            flag143,
+            v114,
+            v118,
+            extra,
+            v128,
         });
     }
-    if r.remaining() > 4 { return None; }
+    if r.remaining() > 4 {
+        return None;
+    }
     Some(out)
+}
+
+/// One record of `21_002` — shop/economy metadata for an element.
+///
+/// Exact layout from the game's record parser `FUN_006681ac` (read-only Ghidra
+/// decompilation, 26 Dec 2026), confirmed on all 621 records + terminator:
+/// `u32 tag (+0x30), str name (+0x18), u32 price (+0x34), u8 flags (+0x6c),
+///  u32 price2 (+0x38), u16 category (+0x64), u32 f44 (+0x44), u32 id (+0x40),
+///  u32 f5c (+0x5c), u32 f48 (+0x48), u32 f4c (+0x4c)`.
+/// The game computes the effective price at `+0x50 = price2 if price2 != 0
+/// else price`. Only `+0x34`/`+0x38` are converted through the wallet
+/// obfuscation (`FUN_0080951c`) when loaded (`FUN_006ae35c`).
+///
+/// Note: the older `prices::parse_prices` parser is shifted by one `u32` per
+/// record (its `max` is the next record's `tag`); this parser is canonical.
+/// Records tagged `1_000_000` use the extended layout (not present in the
+/// shipped table) and are rejected here.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ShopEntry {
+    /// Leading `u32` (`+0x30`), role not confirmed (low confidence).
+    pub tag: u32,
+    pub name: String,
+    /// Primary price (`+0x34`).
+    pub price: u32,
+    /// Flags (`+0x6c`): 0 = coins price, 1 = alternates, 3 = event items.
+    pub flags: u8,
+    /// Secondary price (`+0x38`); `0` means "use `price`".
+    pub price2: u32,
+    /// Shop category (`+0x64`, u16).
+    pub category: u16,
+    /// Raw `u32` at `+0x44`.
+    pub field_44: u32,
+    /// Internal element id (`+0x40`).
+    pub id: u32,
+    /// Raw `u32` at `+0x5c` (fallback price in the habitat customization UI).
+    pub field_5c: u32,
+    /// Raw `u32` at `+0x48`.
+    pub field_48: u32,
+    /// Raw `u32` at `+0x4c`.
+    pub field_4c: u32,
+}
+
+impl ShopEntry {
+    /// Effective price chosen by the game (`+0x50`): `price2` if non-zero,
+    /// otherwise `price`.
+    pub fn effective_price(&self) -> u32 {
+        if self.price2 != 0 {
+            self.price2
+        } else {
+            self.price
+        }
+    }
+}
+
+/// Parse `21_002` (621 shop entries).
+///
+/// Shipped records use the short (file) layout; a leading `tag` of
+/// `1_000_000` selects an extended layout with timestamps that is not present
+/// in the shipped table and is rejected.
+pub fn parse_shop_entries(data: &[u8]) -> Option<Vec<ShopEntry>> {
+    let mut r = Reader::new(data);
+    let count = r.u32()? as usize;
+    if count == 0 || count > 10_000 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let tag = r.u32()?;
+        if tag == 1_000_000 {
+            return None;
+        }
+        let name = r.string()?;
+        let price = r.u32()?;
+        let flags = r.u8()?;
+        let price2 = r.u32()?;
+        let category = r.u16()?;
+        let field_44 = r.u32()?;
+        let id = r.u32()?;
+        let field_5c = r.u32()?;
+        let field_48 = r.u32()?;
+        let field_4c = r.u32()?;
+        out.push(ShopEntry {
+            tag,
+            name,
+            price,
+            flags,
+            price2,
+            category,
+            field_44,
+            id,
+            field_5c,
+            field_48,
+            field_4c,
+        });
+    }
+    if r.remaining() > 8 {
+        return None;
+    }
+    Some(out)
+}
+
+/// One record of `21_000`: an indexed `f32` value.
+///
+/// Layout from `FUN_0067cf20`/`FUN_0067ce68` (loader `FUN_004a5bb0` →
+/// `FUN_0067cfb0`): `u32 count`, then `count × (u32 index, f32 value)`.
+/// The table has 1 106 entries; its role is not yet confirmed
+/// (indexed thresholds: `(2, 10)`, `(3, 10000)`, …; confidence low).
+#[derive(Debug, Clone, PartialEq)]
+pub struct IndexedFloat {
+    pub index: u32,
+    pub value: f32,
+}
+
+/// Parse `21_000` (indexed float values).
+pub fn parse_indexed_floats(data: &[u8]) -> Option<Vec<IndexedFloat>> {
+    let mut r = Reader::new(data);
+    let count = r.u32()? as usize;
+    if count == 0 || count > 100_000 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        out.push(IndexedFloat {
+            index: r.u32()?,
+            value: r.f32()?,
+        });
+    }
+    if r.remaining() > 8 {
+        return None;
+    }
+    Some(out)
+}
+
+/// One record of `21_029` (25 entries: `index, resource_id, level, resource_id,
+/// level, amount`).
+///
+/// Layout from `FUN_0082e520` (loader `FUN_007fa11c`, index 0x1d): six `u32`.
+/// In the shipped table the fields are `(0..24, 903, 0..24, 903, 0..24, amount)`
+/// with amounts `0, 1, 4, 8, 16, 25, 50, 75, …`. Role of `903` and the amount
+/// column not confirmed in game (low confidence).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LevelProgressDef {
+    pub index: u32,
+    pub resource_id: u32,
+    pub level: u32,
+    pub resource_id_2: u32,
+    pub level_2: u32,
+    pub amount: u32,
+}
+
+/// Parse `21_029` (level-indexed progression amounts).
+pub fn parse_level_progress(data: &[u8]) -> Option<Vec<LevelProgressDef>> {
+    let mut r = Reader::new(data);
+    let count = r.u32()? as usize;
+    if count == 0 || count > 10_000 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        out.push(LevelProgressDef {
+            index: r.u32()?,
+            resource_id: r.u32()?,
+            level: r.u32()?,
+            resource_id_2: r.u32()?,
+            level_2: r.u32()?,
+            amount: r.u32()?,
+        });
+    }
+    if r.remaining() > 8 {
+        return None;
+    }
+    Some(out)
+}
+
+/// `21_015` — global economy/frenzy parameters (one header, a threshold→value
+/// list and three bracket records with outcome sequences).
+///
+/// Layout from `FUN_00727168` (loader), `FUN_008734e8` (bracket) and
+/// `FUN_00727c9c` (outcome). Parsed exactly on the shipped 4 352-byte file
+/// (0 bytes remaining). Semantics of the floats/ints are not confirmed in game
+/// (confidence low; structure confidence high).
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrenzyBracket {
+    /// 14 raw bracket fields in file order (floats kept bit-exact).
+    pub f_a: f32,
+    pub f_b: f32,
+    pub u_a: u32,
+    pub u_b: u32,
+    pub f_c: f32,
+    pub f_d: f32,
+    pub f_e: f32,
+    pub f_f: f32,
+    pub f_g: f32,
+    pub f_h: f32,
+    pub f_i: f32,
+    pub f_j: f32,
+    pub f_k: f32,
+    pub u_c: u32,
+    pub outcomes: Vec<FrenzyOutcome>,
+}
+
+/// One outcome of a bracket: two floats, two `u32`, then `n` indexed labels.
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrenzyOutcome {
+    pub f_a: f32,
+    pub f_b: f32,
+    pub u_a: u32,
+    pub u_b: u32,
+    pub labels: Vec<(u32, String)>,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+pub struct FrenzyConfig {
+    pub head_f_a: f32,
+    pub head_u_b: u32,
+    pub head_f_c: f32,
+    pub head_f_d: f32,
+    pub head_f_e: f32,
+    pub head_u_f: u32,
+    pub head_f_g: f32,
+    pub head_f_h: f32,
+    pub head_f_i: f32,
+    pub head_u_j: u32,
+    pub head_u_k: u32,
+    pub head_u_l: u32,
+    /// `(u32, f32)` pairs (shipped: `(100, 85.0), (200, 0.0), (300, 15.0)`).
+    pub pairs: Vec<(u32, f32)>,
+    pub brackets: Vec<FrenzyBracket>,
+}
+
+/// Parse `21_015`.
+pub fn parse_frenzy_config(data: &[u8]) -> Option<FrenzyConfig> {
+    let mut r = Reader::new(data);
+    let head_f_a = r.f32()?;
+    let head_u_b = r.u32()?;
+    let head_f_c = r.f32()?;
+    let head_f_d = r.f32()?;
+    let head_f_e = r.f32()?;
+    let head_u_f = r.u32()?;
+    let head_f_g = r.f32()?;
+    let head_f_h = r.f32()?;
+    let head_f_i = r.f32()?;
+    let head_u_j = r.u32()?;
+    let head_u_k = r.u32()?;
+    let head_u_l = r.u32()?;
+    let npairs = r.u32()? as usize;
+    if npairs > 10_000 {
+        return None;
+    }
+    let mut pairs = Vec::with_capacity(npairs);
+    for _ in 0..npairs {
+        pairs.push((r.u32()?, r.f32()?));
+    }
+    let nbrackets = r.u32()? as usize;
+    if nbrackets > 1_000 {
+        return None;
+    }
+    let mut brackets = Vec::with_capacity(nbrackets);
+    for _ in 0..nbrackets {
+        let f_a = r.f32()?;
+        let f_b = r.f32()?;
+        let u_a = r.u32()?;
+        let u_b = r.u32()?;
+        let f_c = r.f32()?;
+        let f_d = r.f32()?;
+        let f_e = r.f32()?;
+        let f_f = r.f32()?;
+        let f_g = r.f32()?;
+        let f_h = r.f32()?;
+        let f_i = r.f32()?;
+        let f_j = r.f32()?;
+        let f_k = r.f32()?;
+        let u_c = r.u32()?;
+        let nout = r.u32()? as usize;
+        if nout > 10_000 {
+            return None;
+        }
+        let mut outcomes = Vec::with_capacity(nout);
+        for _ in 0..nout {
+            let oa = r.f32()?;
+            let ob = r.f32()?;
+            let ou_a = r.u32()?;
+            let nlabels = r.u32()? as usize;
+            if nlabels > 1_000 {
+                return None;
+            }
+            let mut labels = Vec::with_capacity(nlabels);
+            for _ in 0..nlabels {
+                labels.push((r.u32()?, r.string()?));
+            }
+            outcomes.push(FrenzyOutcome {
+                f_a: oa,
+                f_b: ob,
+                u_a: ou_a,
+                u_b: nlabels as u32,
+                labels,
+            });
+        }
+        brackets.push(FrenzyBracket {
+            f_a,
+            f_b,
+            u_a,
+            u_b,
+            f_c,
+            f_d,
+            f_e,
+            f_f,
+            f_g,
+            f_h,
+            f_i,
+            f_j,
+            f_k,
+            u_c,
+            outcomes,
+        });
+    }
+    if r.remaining() > 8 {
+        return None;
+    }
+    Some(FrenzyConfig {
+        head_f_a,
+        head_u_b,
+        head_f_c,
+        head_f_d,
+        head_f_e,
+        head_u_f,
+        head_f_g,
+        head_f_h,
+        head_f_i,
+        head_u_j,
+        head_u_k,
+        head_u_l,
+        pairs,
+        brackets,
+    })
+}
+
+/// Apply a VIP percentage modifier as the game does.
+///
+/// All `21_023` discount/increase modifier routines (`FUN_0049a1fc`,
+/// `FUN_0049ac34`, `FUN_0049ace0`, `FUN_0049ad8c`, `FUN_0049ae38`,
+/// `FUN_0049aee4`, `FUN_0049af88`, `FUN_0049b034`, `FUN_0049b184`,
+/// `FUN_0049b230`) compute `base + (int)((float(base) * float(pct)) / 100.0f)`
+/// (with `DAT_01658630 = 100.0f`). Negative `pct` is a discount/reduction.
+/// The float product is truncated toward zero (C `(int)` cast).
+pub fn vip_adjust_percent(base: i64, pct: i32) -> i64 {
+    let delta = (base as f32 * pct as f32) / 100.0f32;
+    base + delta as i64
 }
 
 /// `21_011` — player level XP thresholds (25 records: `level`, `xp_to_next`).
@@ -323,11 +702,176 @@ mod level_tests {
         }
         let entries = parse_levels(&d).unwrap();
         assert_eq!(entries.len(), 3);
-        assert_eq!(entries[2], LevelStep { level: 3, xp_to_next: 3 });
+        assert_eq!(
+            entries[2],
+            LevelStep {
+                level: 3,
+                xp_to_next: 3
+            }
+        );
         assert_eq!(level_steps(&entries).unwrap(), vec![1, 3]);
         // Out-of-order level column is rejected.
         let mut bad = d.clone();
         bad[4] = 9;
         assert!(parse_levels(&bad).is_none());
+    }
+}
+
+#[cfg(test)]
+mod economy_tests {
+    use super::*;
+
+    fn put_str(v: &mut Vec<u8>, s: &str) {
+        v.extend_from_slice(&(s.len() as u16).to_le_bytes());
+        v.extend_from_slice(s.as_bytes());
+    }
+
+    #[test]
+    fn parses_shop_entry_and_effective_price() {
+        let mut d = Vec::new();
+        d.extend_from_slice(&1u32.to_le_bytes());
+        // tag, name, price, flags, price2, category, f44, id, f5c, f48, f4c
+        d.extend_from_slice(&170u32.to_le_bytes());
+        put_str(&mut d, "ani_aardvark2");
+        d.extend_from_slice(&30u32.to_le_bytes());
+        d.push(1);
+        d.extend_from_slice(&30u32.to_le_bytes());
+        d.extend_from_slice(&17u16.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.extend_from_slice(&4308u32.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.extend_from_slice(&1u32.to_le_bytes());
+        d.extend_from_slice(&2u32.to_le_bytes());
+        d.extend_from_slice(&[0u8; 4]); // terminator padding
+        let v = parse_shop_entries(&d).unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].name, "ani_aardvark2");
+        assert_eq!((v[0].price, v[0].flags, v[0].price2), (30, 1, 30));
+        assert_eq!((v[0].category, v[0].id), (17, 4308));
+        assert_eq!(v[0].field_48, 1);
+        assert_eq!(v[0].field_4c, 2);
+        assert_eq!(v[0].effective_price(), 30);
+        // price2 == 0 falls back to price.
+        let mut odd = v[0].clone();
+        odd.price2 = 0;
+        assert_eq!(odd.effective_price(), 30);
+        odd.price = 1000;
+        assert_eq!(odd.effective_price(), 1000);
+    }
+
+    #[test]
+    fn rejects_shop_extended_and_truncated() {
+        let mut d = Vec::new();
+        d.extend_from_slice(&1u32.to_le_bytes());
+        d.extend_from_slice(&1_000_000u32.to_le_bytes());
+        assert!(parse_shop_entries(&d).is_none());
+        // Truncated record.
+        let mut t = Vec::new();
+        t.extend_from_slice(&1u32.to_le_bytes());
+        t.extend_from_slice(&7u32.to_le_bytes());
+        put_str(&mut t, "ani_x");
+        assert!(parse_shop_entries(&t).is_none());
+    }
+
+    #[test]
+    fn parses_indexed_floats() {
+        let mut d = Vec::new();
+        d.extend_from_slice(&2u32.to_le_bytes());
+        d.extend_from_slice(&2u32.to_le_bytes());
+        d.extend_from_slice(&10.0f32.to_le_bytes());
+        d.extend_from_slice(&3u32.to_le_bytes());
+        d.extend_from_slice(&10000.0f32.to_le_bytes());
+        d.extend_from_slice(&[0u8; 3]);
+        let v = parse_indexed_floats(&d).unwrap();
+        assert_eq!(v.len(), 2);
+        assert_eq!(
+            v[0],
+            IndexedFloat {
+                index: 2,
+                value: 10.0
+            }
+        );
+        assert_eq!(v[1].value, 10000.0);
+        assert!(parse_indexed_floats(&d[..d.len() - 6]).is_none());
+    }
+
+    #[test]
+    fn parses_level_progress() {
+        let mut d = Vec::new();
+        d.extend_from_slice(&1u32.to_le_bytes());
+        d.extend_from_slice(&4u32.to_le_bytes());
+        d.extend_from_slice(&903u32.to_le_bytes());
+        d.extend_from_slice(&4u32.to_le_bytes());
+        d.extend_from_slice(&903u32.to_le_bytes());
+        d.extend_from_slice(&4u32.to_le_bytes());
+        d.extend_from_slice(&16u32.to_le_bytes());
+        d.extend_from_slice(&[0u8; 4]);
+        let v = parse_level_progress(&d).unwrap();
+        assert_eq!(v.len(), 1);
+        assert_eq!(v[0].index, 4);
+        assert_eq!(v[0].resource_id, 903);
+        assert_eq!(v[0].amount, 16);
+    }
+
+    #[test]
+    fn parses_frenzy_config_with_outcomes() {
+        let mut d = Vec::new();
+        // head: f32, u32, f32, f32, f32, u32, f32, f32, f32, u32, u32, u32, count
+        d.extend_from_slice(&30.0f32.to_bits().to_le_bytes());
+        d.extend_from_slice(&5u32.to_le_bytes());
+        for v in [375.0f32, 900.0, 4.0] {
+            d.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+        d.extend_from_slice(&1u32.to_le_bytes()); // head_u_f
+        for v in [5.0f32, 3.0, 3.0] {
+            d.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+        for u in [1u32, 3, 3, 1] {
+            d.extend_from_slice(&u.to_le_bytes()); // last is pair count
+        }
+        d.extend_from_slice(&100u32.to_le_bytes());
+        d.extend_from_slice(&85.0f32.to_le_bytes());
+        // one bracket
+        d.extend_from_slice(&1u32.to_le_bytes());
+        for v in [10.0f32, 1.0] {
+            d.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+        d.extend_from_slice(&3u32.to_le_bytes());
+        d.extend_from_slice(&5u32.to_le_bytes());
+        for v in [200.0f32, 350.0, 5.0, 0.0, 0.0, 0.1, 0.1, 650.0, 1.0] {
+            d.extend_from_slice(&v.to_bits().to_le_bytes());
+        }
+        d.extend_from_slice(&0u32.to_le_bytes()); // u_c
+        d.extend_from_slice(&1u32.to_le_bytes()); // outcome count
+                                                  // outcome: f32, f32, u32, nlabels, labels
+        d.extend_from_slice(&0.0f32.to_le_bytes());
+        d.extend_from_slice(&10.0f32.to_le_bytes());
+        d.extend_from_slice(&1u32.to_le_bytes());
+        d.extend_from_slice(&2u32.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        put_str(&mut d, "bf");
+        d.extend_from_slice(&1u32.to_le_bytes());
+        put_str(&mut d, "c");
+        let cfg = parse_frenzy_config(&d).unwrap();
+        assert_eq!(cfg.head_f_a, 30.0);
+        assert_eq!(cfg.pairs, vec![(100, 85.0)]);
+        assert_eq!(cfg.brackets.len(), 1);
+        let b = &cfg.brackets[0];
+        assert_eq!((b.u_a, b.u_b), (3, 5));
+        assert_eq!(b.outcomes.len(), 1);
+        let o = &b.outcomes[0];
+        assert_eq!((o.f_b, o.u_a, o.u_b), (10.0, 1, 2));
+        assert_eq!(o.labels[0], (0, "bf".to_string()));
+        assert_eq!(o.labels[1], (1, "c".to_string()));
+    }
+
+    #[test]
+    fn vip_percent_matches_game_truncation() {
+        // Discounts: -30% on 10000 -> 7000; -50% on 21 -> 11 (trunc).
+        assert_eq!(vip_adjust_percent(10000, -30), 7000);
+        assert_eq!(vip_adjust_percent(21, -50), 11);
+        // Boosts: +25% on 200 -> 250.
+        assert_eq!(vip_adjust_percent(200, 25), 250);
+        assert_eq!(vip_adjust_percent(500, 0), 500);
     }
 }
