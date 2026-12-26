@@ -28,7 +28,7 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 ## Phase 2 — Données de jeu exactes (verrou « mêmes chiffres »)
 - [x] Décrypter **« XOR32 »** → XTEA-ECB, clé `0x007FA1E9` (désassemblage de `libiceage.so`)
 - [ ] Extraire toutes les tables : 325 animaux, 51 habitats, 294 décorations, 112 bâtiments fun, 1 472 quêtes, niveaux/XP, prix, timers, production, élevage, inventaire
-- [ ] Décoder le format de **sauvegarde original** (`IceAge*`, XTEA) — lecture et écriture
+- [x] Décoder le format de **sauvegarde original** `IceAgeMap` (XTEA) — lecture et écriture 1:1 (`research/11-save-format.md`) ; autres fichiers `IceAge*` à faire
 - [ ] Décoder la sérialisation binaire des tables de l'archive `21` (animaux, quêtes, décorations…)
 - [ ] Recouper chaque table avec le jeu original (captures, sauvegardes, tests en émulateur)
 - [ ] Convertisseur : tables originales → données de contenu du moteur Rust (avec provenance)
@@ -36,7 +36,7 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 ## Phase 3 — Moteur de jeu 1:1 (`reborn-core`)
 - [ ] Isolation 100 % déterministe (temps injecté), aucune dépendance au rendu
 - [ ] Carte exacte, caméra, grille, placement, déplacement, collisions
-- [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne
+- [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (production animaux : cycle + récompense depuis `21_001`, confiance moyenne, boucle collecte OK)
 - [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte
 - [ ] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération
 - [ ] Quêtes chaînées complètes avec dialogues des personnages (1 472 quêtes)

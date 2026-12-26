@@ -3,6 +3,7 @@ resolver = "2"
 members = [
     "crates/reborn-formats",
     "crates/reborn-import",
+    "crates/reborn-core",
     "crates/reborn-app",
 ]
 

@@ -6,8 +6,13 @@
 pub mod amz;
 pub mod aurora;
 pub mod bsprite;
+pub mod collections;
 pub mod etc1;
 pub mod lang;
+pub mod font;
+pub mod prices;
+pub mod quests;
+pub mod save;
 pub mod tables;
 pub mod village;
 pub mod xor32;

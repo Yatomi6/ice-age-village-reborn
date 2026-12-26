@@ -1,0 +1,261 @@
+//! Quest tracking (deterministic, render-free).
+//!
+//! Definitions come from the original tables (`reborn_formats::quests`,
+//! `21_003` + `21_004`) and the player state from `IceAgeQuestStatuses`.
+//! Task kinds are decoded empirically (confidence medium, see
+//! `research/12-quests.md`): 2 = acquire/place element, 9 = collect
+//! production, 19 = collect coins. Other kinds are shown but not auto-tracked.
+
+use reborn_formats::quests::{parse_quests, parse_tasks, QuestDef, TaskDef};
+use reborn_formats::save::QuestStatus;
+use std::collections::HashMap;
+use std::path::Path;
+
+pub struct QuestLog {
+    pub defs: Vec<QuestDef>,
+    by_name: HashMap<String, usize>,
+    pub tasks: HashMap<String, TaskDef>,
+    pub statuses: Vec<QuestStatus>,
+    /// Completed tasks per quest, keyed by task name.
+    pub done_tasks: HashMap<String, Vec<String>>,
+    /// Quest currently shown / being progressed.
+    pub active: Option<String>,
+}
+
+impl QuestLog {
+    /// Load tables `21_003` (quests) and `21_004` (tasks) from the cache.
+    pub fn load(cache: &Path) -> Result<Self, String> {
+        let q = std::fs::read(cache.join("tables/21_003.bin")).map_err(|e| e.to_string())?;
+        let t = std::fs::read(cache.join("tables/21_004.bin")).map_err(|e| e.to_string())?;
+        Self::from_data(&q, &t)
+    }
+
+    pub fn from_data(quest_data: &[u8], task_data: &[u8]) -> Result<Self, String> {
+        let defs = parse_quests(quest_data).ok_or("21_003 parse failed")?;
+        let task_list = parse_tasks(task_data).ok_or("21_004 parse failed")?;
+        let by_name = defs.iter().enumerate().map(|(i, q)| (q.name.clone(), i)).collect();
+        let tasks = task_list.into_iter().map(|t| (t.name.clone(), t)).collect();
+        Ok(Self {
+            defs,
+            by_name,
+            tasks,
+            statuses: Vec::new(),
+            done_tasks: HashMap::new(),
+            active: None,
+        })
+    }
+
+    /// Provide the original `IceAgeQuestStatuses` entries and pick the active
+    /// quest: first status with `state == 0` (in progress), else first quest
+    /// without a status entry (start of the chain).
+    pub fn with_statuses(mut self, statuses: Vec<QuestStatus>) -> Self {
+        self.statuses = statuses;
+        self.active = self.pick_active();
+        self
+    }
+
+    fn pick_active(&self) -> Option<String> {
+        if let Some(s) = self.statuses.iter().find(|s| s.state == 0) {
+            return Some(s.name.clone());
+        }
+        // Start the first quest that has no status entry yet.
+        self.defs
+            .iter()
+            .find(|q| !self.statuses.iter().any(|s| s.name == q.name))
+            .map(|q| q.name.clone())
+    }
+
+    pub fn def(&self, name: &str) -> Option<&QuestDef> {
+        self.by_name.get(name).and_then(|i| self.defs.get(*i))
+    }
+
+    pub fn status(&self, name: &str) -> Option<&QuestStatus> {
+        self.statuses.iter().find(|s| s.name == name)
+    }
+
+    pub fn active_def(&self) -> Option<&QuestDef> {
+        self.active.as_deref().and_then(|n| self.def(n))
+    }
+
+    pub fn is_task_done(&self, quest: &str, task: &str) -> bool {
+        self.done_tasks
+            .get(quest)
+            .map_or(false, |v| v.iter().any(|t| t == task))
+    }
+
+    fn mark_done(&mut self, quest: &str, task: &str) {
+        let e = self.done_tasks.entry(quest.to_string()).or_default();
+        if !e.iter().any(|t| t == task) {
+            e.push(task.to_string());
+        }
+    }
+
+    fn complete_if_finished(&mut self, quest: &str, now_ms: u64) -> bool {
+        let Some(def) = self.def(quest).cloned() else { return false };
+        let all = def.tasks.iter().all(|t| self.is_task_done(quest, t));
+        if !all {
+            return false;
+        }
+        if let Some(st) = self.statuses.iter_mut().find(|s| s.name == quest) {
+            st.set_state(1, now_ms);
+        } else {
+            self.statuses.push(QuestStatus::new(quest, 1, 0, now_ms));
+        }
+        if self.active.as_deref() == Some(quest) {
+            self.active = self.pick_active();
+        }
+        true
+    }
+
+    /// An element was acquired/placed: completes kind-2 tasks of the active quest.
+    pub fn on_placed(&mut self, entity: &str, now_ms: u64) -> Option<String> {
+        let Some(quest) = self.active.clone() else { return None };
+        let Some(def) = self.def(&quest).cloned() else { return None };
+        let mut changed = false;
+        for t in &def.tasks {
+            if self.is_task_done(&quest, t) {
+                continue;
+            }
+            if let Some(td) = self.tasks.get(t) {
+                if td.kind == 2 && (td.entity == entity || td.entities.iter().any(|e| e == entity)) {
+                    self.mark_done(&quest, t);
+                    changed = true;
+                }
+            }
+        }
+        if changed && self.complete_if_finished(&quest, now_ms) {
+            Some(quest)
+        } else {
+            None
+        }
+    }
+
+    /// Production collected from `entity` (animal): completes kind-9 tasks.
+    pub fn on_collected(&mut self, entity: &str, now_ms: u64) -> Option<String> {
+        let Some(quest) = self.active.clone() else { return None };
+        let Some(def) = self.def(&quest).cloned() else { return None };
+        let mut changed = false;
+        for t in &def.tasks {
+            if self.is_task_done(&quest, t) {
+                continue;
+            }
+            if let Some(td) = self.tasks.get(t) {
+                if td.kind == 9
+                    && (td.entity == entity || td.entities.iter().any(|e| e == entity))
+                {
+                    self.mark_done(&quest, t);
+                    changed = true;
+                }
+            }
+        }
+        if changed && self.complete_if_finished(&quest, now_ms) {
+            Some(quest)
+        } else {
+            None
+        }
+    }
+
+    /// Coins collected: completes kind-19 tasks when enough coins were gathered.
+    pub fn on_coins(&mut self, amount: u64, now_ms: u64) -> Option<String> {
+        let Some(quest) = self.active.clone() else { return None };
+        let Some(def) = self.def(&quest).cloned() else { return None };
+        let mut changed = false;
+        for t in &def.tasks {
+            if self.is_task_done(&quest, t) {
+                continue;
+            }
+            if let Some(td) = self.tasks.get(t) {
+                if td.kind == 19 && amount >= td.e as u64 {
+                    self.mark_done(&quest, t);
+                    changed = true;
+                }
+            }
+        }
+        if changed && self.complete_if_finished(&quest, now_ms) {
+            Some(quest)
+        } else {
+            None
+        }
+    }
+
+    /// Create the status entry for the active quest if missing (so it is saved).
+    pub fn ensure_active_status(&mut self, now_ms: u64) {
+        if let Some(name) = self.active.clone() {
+            if self.status(&name).is_none() {
+                self.statuses.push(QuestStatus::new(name, 0, 0, now_ms));
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn put_str(v: &mut Vec<u8>, s: &str) {
+        v.extend_from_slice(&(s.len() as u16).to_le_bytes());
+        v.extend_from_slice(s.as_bytes());
+    }
+
+    fn quest_table() -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&1u32.to_le_bytes());
+        put_str(&mut d, "Test1");
+        d.extend_from_slice(&39u32.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.extend_from_slice(&[4, 0, 0, 0]);
+        d.extend_from_slice(&3u16.to_le_bytes());
+        put_str(&mut d, "Test1_Task1");
+        put_str(&mut d, "");
+        put_str(&mut d, "");
+        d.extend_from_slice(&1000u32.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.extend_from_slice(&2u32.to_le_bytes());
+        put_str(&mut d, "deco_sign");
+        put_str(&mut d, "Quest_Intro_Test1");
+        d.extend_from_slice(&0u32.to_le_bytes());
+        put_str(&mut d, "Quest_Title_Test1");
+        put_str(&mut d, "Quest_Hint_Test1");
+        put_str(&mut d, "Quest_End_Test1");
+        d.extend_from_slice(&23306u32.to_le_bytes());
+        put_str(&mut d, "0_Always");
+        for _ in 0..7 {
+            d.extend_from_slice(&0u32.to_le_bytes());
+        }
+        d.extend_from_slice(&[0, 0, 0]);
+        d
+    }
+
+    fn task_table() -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&1u32.to_le_bytes());
+        put_str(&mut d, "Test1_Task1");
+        d.extend_from_slice(&78u32.to_le_bytes());
+        d.extend_from_slice(&2u16.to_le_bytes());
+        d.extend_from_slice(&2u16.to_le_bytes());
+        d.extend_from_slice(&0u16.to_le_bytes());
+        d.extend_from_slice(&5u32.to_le_bytes());
+        put_str(&mut d, "Quest_Task_Test1_Task1");
+        d.extend_from_slice(&2u16.to_le_bytes());
+        d.extend_from_slice(&0u32.to_le_bytes());
+        put_str(&mut d, "");
+        put_str(&mut d, "deco_sign");
+        d.extend_from_slice(&0u32.to_le_bytes());
+        d.push(0);
+        d
+    }
+
+    #[test]
+    fn placing_entity_completes_quest() {
+        let mut log = QuestLog::from_data(&quest_table(), &task_table()).unwrap();
+        log = log.with_statuses(vec![]);
+        assert_eq!(log.active.as_deref(), Some("Test1"));
+        log.ensure_active_status(1000);
+        assert_eq!(log.status("Test1").unwrap().state, 0);
+        assert_eq!(log.on_placed("deco_other", 1000), None);
+        assert_eq!(log.on_placed("deco_sign", 2000).as_deref(), Some("Test1"));
+        assert_eq!(log.status("Test1").unwrap().state, 1);
+        assert_eq!(log.status("Test1").unwrap().timestamp_ms, 2000);
+        assert!(log.active.is_none());
+    }
+}

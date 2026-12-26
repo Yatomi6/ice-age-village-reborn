@@ -1,7 +1,7 @@
 # État d'avancement
 
-_Dernière mise à jour : 26 déc. 2025 — formats de base décodés, cache local et visionneuse Linux
-opérationnels ; verrou restant = mapping nom d'entité → atlas sprite._
+_Dernière mise à jour : 26 déc. 2025 — village jouable (sprites originaux), production des animaux
+et sauvegarde/chargement au format original `IceAgeMap`._
 
 ## Décisions actives
 - **1:1** : visuel, sons, polices, textes, chiffres, sauvegardes = ceux de l'original.
@@ -87,19 +87,114 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Vérifié à l'image : `env_tree_m` = sapin enneigé, `env_tree_orange` = arbre d'automne.
 - Détail : `research/10-ghidra-element-tables.md`.
 
+## Milestone 3 — boucle de jeu + sauvegarde originale ✅ (partiel)
+- **Format `IceAgeMap` décodé** (`reborn-formats::save`, doc `research/11-save-format.md`) :
+  en-tête 104 o opaque + 456 objets (`u16 nom, i16 x, i16 y, 18 o état`),
+  ré-encodage identique octet pour octet sur les 2 captures d'émulateur.
+- **Production des animaux** (confiance moyenne, table `21_001`) :
+  `ints[1]` = durée de cycle en ms, `ints[4]` = pièces récoltées
+  (ex. `ani_aardvark` 1 h → 1050, `ani_mammoth` 15 min → 1450).
+  `reborn-core` : `schedule_production`, `ready_count`, `collect`, `collect_all`
+  (temps injecté, testé).
+- **Sauvegarde/chargement** : `Game::from_save` / `Game::to_save` (en-tête de
+  base conservé, état brut des objets préservé) ; client : `S` sauvegarde en
+  XTEA dans `~/iav-save/IceAgeMap`, chargement automatique au démarrage.
+- **Client** : bulles jaunes au-dessus des animaux prêts, clic pour récolter,
+  `C` récolte tout, HUD pièces / prêts / timer de sélection ; triche `G` retirée.
+- **Sprites à la demande + boutique complète** : `World::ensure_sprite` décode
+  n'importe quel élément de `21_001` depuis son blob BSPRITE (objet de sauvegarde
+  ou achat) ; la boutique (`P`) liste tous les `ani_*`/`deco_*` ayant un prix
+  dans `21_002` et un blob présent (519 entrées), avec prix et production
+  (+pièces / durée) affichés dans le HUD.
+- **Profil joueur (`IceAgePlayerVO`)** : `reborn_formats::save::parse_player`
+  décode nom (`Yatomi`), niveau (2), XP (4038), glands (20) depuis le fichier
+  original; chargé par le client depuis `~/iav-save/IceAgePlayerVO` et affiché
+  dans le HUD (Niveau/XP réels). Vérifié en exécution.
+- **Ghidra** : base d'image `0x100000` comprise (adresse Ghidra = vaddr +
+  `0x100000`) ; chargeur de sauvegarde générique décompilé (`FUN_004ba8f8`,
+  XTEA clé `0x007FA1E9`), parseur d'entrée `FUN_00667184` identifié.
+
+## Milestone 4 — quêtes (définitions + suivi + panneau) ✅
+- **Tables quêtes décodées** : `21_003` (1 320 quêtes : 3 tâches, récompenses,
+  entité cible, clés Intro/Title/Hint/End, id, condition, flags) et `21_004`
+  (1 518 tâches : kind, compteurs, entité, clés). 1 504 liens tâche→tâche OK.
+  Doc `research/12-quests.md`, parseurs `reborn-formats::quests`.
+- **`IceAgeQuestStatuses`** : encodage 1:1 ajouté (`encode_quests`,
+  `QuestStatus::raw`), round-trip testé.
+- **`reborn-core::QuestLog`** : quête active (statut `state == 0` sinon
+  première quête non commencée), suivi automatique des tâches kind 2
+  (placer/acheter), 9 (récolter), 19 (pièces), passage à `state = 1` quand
+  toutes les tâches sont faites ; testé.
+- **Client** : panneau « QUETE » en haut à gauche avec titre + tâches en
+  français (`.LANG`), coche des tâches faites, sauvegarde de
+  `IceAgeQuestStatuses` avec `S`. Vérifié à l'écran (capture).
+
+## Milestone 5 — audio original (Musepack) ✅
+- Pack audio `20000`–`20003` décodé : ZIP avec `soundpack` XML (314 sons) et
+  102 `.mpc` **Musepack SV8** convertis en WAV dans `~/iav-cache/audio`
+  (`tools/audio_extract.py`, manifeste `manifest.tsv`). Doc `research/13-audio.md`.
+- Client : feature `audio` de macroquad activée ; ambiance, musique du village
+  (`m_map_1`) et SFX UI (achat, placement, récolte, clic boutique) branchés et
+  chargés au démarrage (102 sons) + SFX propres à chaque animal/décor via `ElementDef::a0`. Vérifié : chargement OK, app stable.
+
+## Milestone 6 — collections + sauvegardes associées ✅
+- Table `21_012` décodée : 32 collections (4 emplacements d'animaux, palier,
+  pièces, animal bonus, id), 100 % parsée.
+- Sauvegardes `IceAgeCollections` (version + 32 entrées, 16 octets d'état) et
+  `IceAgeNewAchievements` (37 succès) parsées/encodées. Doc `research/14-collections.md`.
+- Client : touche `O` → panneau COLLECTIONS (titres FR, animaux présents/requis,
+  récompense, coche de complétion). Touche `K` → panneau SUCCES (37 succès,
+  titres FR, coche selon `IceAgeNewAchievements`). Vérifié au lancement.
+
+## Milestone 7 — récompenses quêtes & collections ✅
+- Quêtes : quand toutes les tâches sont faites, la quête passe terminée et verse
+  `reward_a` en XP et `reward_c` en pièces (confiance moyenne), son de level-up.
+  `QuestLog::on_placed/on_collected/on_coins` renvoient la quête terminée (testé).
+- Collections : détection automatique quand tous les animaux requis sont dans
+  le village → pièces de la collection versées, état écrit dans
+  `IceAgeCollections` (`S`), son de collection complétée.
+- Vérifié au lancement (données chargées, app stable) et `cargo test` OK.
+
+## Milestone 8 — panneau boutique localisé ✅
+- Panneau BOUTIQUE à droite (9 entrées autour de la sélection) : noms
+  français issus des `.LANG` (`ElementDef::loc_key`), prix, rendement
+  (+pièces / durée), couleur selon abordabilité. Touche `P` pour défiler.
+- Vérifié : build OK, lancement réel sans erreur, données chargées.
+
+## Milestone 9 — progression persistée & succès liés aux collections ✅
+- `patch_player` (IceAgePlayerVO) : niveau / XP / glands réécrits dans le buffer
+  original en conservant le reste (nom, dates, champs opaques) — utilisé par `S`.
+- `encode_new_achievements` : sauvegarde des succès (`IceAgeNewAchievements`).
+- Client : une collection complétée débloque le succès associé
+  (`AchievementDef::reference`), joue `sfx_achievement`, et `S` écrit
+  `IceAgeMap`, `IceAgeQuestStatuses`, `IceAgeCollections`,
+  `IceAgeNewAchievements` et `IceAgePlayerVO` patché.
+- Tests ajoutés (`patch_player`, encode achievements).
+
+## Milestone 10 — écran d'accueil + démarrage village par défaut ✅
+- Nouvel écran d'accueil (titre original `.LANG` `SNS_Game_Title`, musique
+  `m_title` en boucle) avec « APPUIE SUR ENTREE POUR JOUER ».
+- Entrée/Espace : arrête la musique d'accueil, lance le village en mode 2
+  (musique `m_map_1` + ambiance).
+- Le client démarre désormais sur le village par défaut (`REBORN_MODE` permet
+  toujours de forcer atlas=0 / sprite=1 / village=2).
+- Vérifié à l'écran (capture) et au lancement.
+
 ## Points ouverts mineurs
 - Sentinelle FModule `255`/`0xC0` ; flags flip/rotation ; 4 octets de méta de queue BSPRITE ; `40.pak_000`.
 - 62 archives `.amz` non lues (zip64 / data descriptor) ; `21_010` (60 Ko) indéchiffrable.
 - Ordre glyphe → codepoint Unicode à déterminer.
 - Décodage des banques `.mpc` (20000–20003, ~315 sons).
+- Préambule de `21_003` (graphe de prérequis des quêtes) non décodé ; sémantique
+  exacte de `state` et des récompenses à confirmer en jeu.
 
 ## Ancien prototype TypeScript — supprimé
 - Maquette web v0.1 (moteur TS + Phaser) supprimée du dépôt avec son contenu (`content/`, `game/`,
   `tools/validate_content.mjs`). Historique dans Git.
 
 ## Prochaines étapes
-1. Lever le mapping entité → atlas (Ghidra sur le chargeur `21_001`/`21_002`).
-2. Rendre la scène réelle du village (tuiles `tile.data` + objets `start.data` + sprites).
-3. Terminer les schémas de tables restants et décoder les `.mpc`.
-4. Écrire `reborn-core` (temps injecté) puis brancher `reborn-render` / `reborn-app`.
+1. Décoder l'en-tête de `IceAgeMap` (pièces) et vérifier niveau/XP du profil sur l'APK.
+2. Décoder `IceAgeBreeding`, `IceAgeQuestStatuses`, `IceAgeInventory`, niveaux/XP (`21_023`/`21_024`).
+3. Terminer les schémas de tables restants, l'ordre glyphe → Unicode et les `.mpc` (sons).
+4. Brancher quêtes, collecte, boutique complète et UI réelle dans `reborn-app`.
 5. Phases 5 (validation 1:1), 6 (APK Android), 7 (en ligne, plus tard).

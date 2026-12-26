@@ -10,8 +10,16 @@
 //!   SPACE            pause / resume animation
 //!   mouse wheel      zoom, left-drag pan, F reset
 
+use macroquad::audio::{load_sound, play_sound, stop_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
 use reborn_formats::bsprite::{compose_frame, decode_bsprite, parse_bsprite_header, BspriteHeader, Module};
+use reborn_formats::collections::{
+    encode_collections_save, parse_achievements, parse_collections, parse_collections_save,
+    parse_new_achievements, AchievementDef, CollectionDef, CollectionSaveEntry, CollectionsSave, encode_new_achievements,
+};
+use reborn_core::{Catalog, Game, QuestLog};
+use reborn_formats::font::BitmapFont;
+use reborn_formats::save::{encode_quests, parse_player, parse_quests, PlayerProfile, QuestStatus, SaveFile};
 use reborn_formats::tables::{parse_elements, sprite_archive};
 use reborn_formats::village::{parse_village, Village};
 use std::collections::{HashMap, HashSet};
@@ -27,6 +35,13 @@ struct Atlas {
 
 fn home() -> PathBuf {
     PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()))
+}
+
+fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
 }
 
 async fn load_atlases(cache: &Path) -> Vec<Atlas> {
@@ -152,7 +167,57 @@ struct WorldObj {
 struct World {
     objects: Vec<WorldObj>,
     sprites: Vec<WorldSprite>,
+    /// element name -> index into `sprites` (from 21_001 sprite/anim).
+    name_sprite: HashMap<String, usize>,
     unresolved: usize,
+    /// full element table (21_001) for lazy sprite resolution.
+    elems: HashMap<String, reborn_formats::tables::ElementDef>,
+    /// (blob, anim) -> sprite index, to share animations between elements.
+    keys: HashMap<(String, usize), usize>,
+    extracted: PathBuf,
+}
+
+impl World {
+    /// Resolve and decode the sprite of any element on demand (animals bought
+    /// from the shop, objects coming from a save, ...).
+    fn ensure_sprite(&mut self, name: &str) -> Option<usize> {
+        if let Some(i) = self.name_sprite.get(name) {
+            return Some(*i);
+        }
+        let e = self.elems.get(name)?.clone();
+        let blob = sprite_archive(e.sprite_id)?;
+        let key = (blob.clone(), e.anim as usize);
+        if let Some(i) = self.keys.get(&key) {
+            let i = *i;
+            self.name_sprite.insert(name.to_string(), i);
+            return Some(i);
+        }
+        let path = find_blob(&self.extracted, &blob)?;
+        let data = std::fs::read(&path).ok()?;
+        let img = decode_bsprite(&data)?;
+        let anim = img.header.anims.get(e.anim as usize)?;
+        let mut frames: Vec<WorldFrame> = Vec::new();
+        let mut times: Vec<u32> = Vec::new();
+        for k in 0..anim.aframe_count as usize {
+            let Some(af) = img.header.aframes.get(anim.first_aframe as usize + k) else { continue };
+            if let Some((bx, by, w, h, rgba)) = compose_frame(&img, af.frame as usize) {
+                let image = Image { bytes: rgba, width: w as u16, height: h as u16 };
+                let texture = Texture2D::from_image(&image);
+                texture.set_filter(FilterMode::Linear);
+                frames.push(WorldFrame { texture, bx, by, w: w as f32, h: h as f32 });
+                times.push(af.time.max(1) as u32);
+            }
+        }
+        if frames.is_empty() {
+            return None;
+        }
+        let total: u32 = times.iter().sum();
+        self.sprites.push(WorldSprite { frames, times, total });
+        let idx = self.sprites.len() - 1;
+        self.keys.insert(key, idx);
+        self.name_sprite.insert(name.to_string(), idx);
+        Some(idx)
+    }
 }
 
 fn find_blob(extracted: &Path, logical: &str) -> Option<PathBuf> {
@@ -179,63 +244,175 @@ fn load_world(cache: &Path) -> Option<World> {
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-extracted"));
 
-    let by_name: HashMap<&str, &reborn_formats::tables::ElementDef> =
-        elems.iter().map(|e| (e.name.as_str(), e)).collect();
+    let mut world = World {
+        objects: Vec::new(),
+        sprites: Vec::new(),
+        name_sprite: HashMap::new(),
+        unresolved: 0,
+        elems: elems.into_iter().map(|e| (e.name.clone(), e)).collect(),
+        keys: HashMap::new(),
+        extracted,
+    };
 
-    // Collect needed (blob, anim) pairs from the placed objects.
-    let mut needed: HashMap<String, HashSet<usize>> = HashMap::new();
     for o in &village.objects {
-        if let Some(e) = by_name.get(o.name.as_str()) {
-            if let Some(blob) = sprite_archive(e.sprite_id) {
-                needed.entry(blob).or_default().insert(e.anim as usize);
-            }
+        let idx = world.ensure_sprite(&o.name);
+        if idx.is_none() {
+            world.unresolved += 1;
         }
+        world.objects.push(WorldObj { name: o.name.clone(), x: o.x, y: o.y, sprite: idx });
     }
+    Some(world)
+}
 
-    let mut sprites: Vec<WorldSprite> = Vec::new();
-    let mut keys: HashMap<(String, usize), usize> = HashMap::new();
-    for (blob, anims) in &needed {
-        let Some(path) = find_blob(&extracted, blob) else { continue };
-        let data = match std::fs::read(&path) { Ok(d) => d, Err(_) => continue };
-        let img = match decode_bsprite(&data) { Some(i) => i, None => continue };
-        let mut anims: Vec<usize> = anims.iter().copied().collect();
-        anims.sort();
-        for a in anims {
-            let Some(anim) = img.header.anims.get(a) else { continue };
-            let mut frames: Vec<WorldFrame> = Vec::new();
-            let mut times: Vec<u32> = Vec::new();
-            for k in 0..anim.aframe_count as usize {
-                let Some(af) = img.header.aframes.get(anim.first_aframe as usize + k) else { continue };
-                if let Some((bx, by, w, h, rgba)) = compose_frame(&img, af.frame as usize) {
-                    let image = Image { bytes: rgba, width: w as u16, height: h as u16 };
-                    let texture = Texture2D::from_image(&image);
-                    texture.set_filter(FilterMode::Linear);
-                    frames.push(WorldFrame { texture, bx, by, w: w as f32, h: h as f32 });
-                    times.push(af.time.max(1) as u32);
-                }
-            }
-            if frames.is_empty() {
+/// Pre-rendered glyph textures for one bitmap font (ASCII via `frame = cp - 30`).
+struct GlyphTex {
+    tex: Texture2D,
+    w: f32,
+    h: f32,
+    ox: i32,
+    oy: i32,
+}
+
+struct UiFont {
+    glyphs: HashMap<char, GlyphTex>,
+}
+
+impl UiFont {
+    fn draw(&self, text: &str, x: f32, y: f32, scale: f32, color: Color) -> f32 {
+        let mut pen = x;
+        for ch in text.chars() {
+            if ch == ' ' {
+                pen += 6.0 * scale;
                 continue;
             }
-            let total: u32 = times.iter().sum();
-            sprites.push(WorldSprite { frames, times, total });
-            keys.insert((blob.clone(), a), sprites.len() - 1);
+            if let Some(g) = self.glyphs.get(&ch) {
+                draw_texture_ex(
+                    &g.tex,
+                    pen + g.ox as f32 * scale,
+                    y + g.oy as f32 * scale,
+                    color,
+                    DrawTextureParams {
+                        dest_size: Some(vec2(g.w * scale, g.h * scale)),
+                        ..Default::default()
+                    },
+                );
+                pen += (g.w + 2.0) * scale;
+            } else {
+                pen += 6.0 * scale;
+            }
+        }
+        pen - x
+    }
+}
+
+struct AudioBank {
+    sounds: HashMap<String, Sound>,
+}
+
+impl AudioBank {
+    /// Load a small set of original sounds from `<cache>/audio/`.
+    async fn load(cache: &Path) -> Option<Self> {
+        let dir = cache.join("audio");
+        let manifest = std::fs::read_to_string(dir.join("manifest.tsv")).ok()?;
+        let mut sounds = HashMap::new();
+        for line in manifest.lines() {
+            let mut it = line.split('\t');
+            let Some(label) = it.next() else { continue };
+            let Some(file) = it.next() else { continue };
+            let path = dir.join(file);
+            if let Some(p) = path.to_str() {
+                if let Ok(snd) = load_sound(p).await {
+                    sounds.insert(label.to_string(), snd);
+                }
+            }
+        }
+        if sounds.is_empty() {
+            None
+        } else {
+            Some(Self { sounds })
         }
     }
 
-    let mut objects = Vec::with_capacity(village.objects.len());
-    let mut unresolved = 0usize;
-    for o in &village.objects {
-        let idx = by_name
-            .get(o.name.as_str())
-            .and_then(|e| sprite_archive(e.sprite_id).map(|b| (b, e.anim as usize)))
-            .and_then(|k| keys.get(&k).copied());
-        if idx.is_none() {
-            unresolved += 1;
+    fn play(&self, label: &str, volume: f32) {
+        if let Some(s) = self.sounds.get(label) {
+            play_sound(s, PlaySoundParams { looped: false, volume });
         }
-        objects.push(WorldObj { name: o.name.clone(), x: o.x, y: o.y, sprite: idx });
     }
-    Some(World { objects, sprites, unresolved })
+
+    fn play_loop(&self, label: &str, volume: f32) {
+        if let Some(s) = self.sounds.get(label) {
+            play_sound(s, PlaySoundParams { looped: true, volume });
+        }
+    }
+}
+
+async fn load_ui_font(extracted: &Path) -> Option<UiFont> {
+    let data = std::fs::read(find_blob(extracted, "1_000.bin")?).ok()?;
+    let font = BitmapFont::load("1_000", &data)?;
+    let mut glyphs = HashMap::new();
+    for cp in 32u32..=126 {
+        let ch = char::from_u32(cp)?;
+        if let Some(g) = font.glyph(ch) {
+            // The font frames are 51x51 cells: crop to the ink bounding box so
+            // text layout uses the real glyph extents.
+            let (w, h) = (g.w as i32, g.h as i32);
+            let (mut x0, mut y0, mut x1, mut y1) = (w, h, -1i32, -1i32);
+            for y in 0..h {
+                for x in 0..w {
+                    if g.rgba[((y * w + x) * 4 + 3) as usize] > 8 {
+                        x0 = x0.min(x); y0 = y0.min(y);
+                        x1 = x1.max(x); y1 = y1.max(y);
+                    }
+                }
+            }
+            if ch == ' ' || x1 < x0 || y1 < y0 {
+                continue; // space handled by advance
+            }
+            let (cw, chh) = (x1 - x0 + 1, y1 - y0 + 1);
+            let mut cropped = vec![0u8; (cw * chh * 4) as usize];
+            for y in 0..chh {
+                for x in 0..cw {
+                    let s = (((y0 + y) * w + (x0 + x)) * 4) as usize;
+                    let d = ((y * cw + x) * 4) as usize;
+                    cropped[d..d + 4].copy_from_slice(&g.rgba[s..s + 4]);
+                }
+            }
+            let image = Image { bytes: cropped, width: cw as u16, height: chh as u16 };
+            let tex = Texture2D::from_image(&image);
+            tex.set_filter(FilterMode::Nearest);
+            glyphs.insert(
+                ch,
+                GlyphTex {
+                    tex,
+                    w: cw as f32,
+                    h: chh as f32,
+                    ox: g.off_x + x0,
+                    oy: g.off_y + y0,
+                },
+            );
+        }
+    }
+    // Diacritic-folded aliases so French text renders with the ASCII glyphs.
+    for cp in 128u32..=0x24F {
+        if let Some(ch) = char::from_u32(cp) {
+            let folded = reborn_formats::font::fold_char(ch);
+            if folded != ch {
+                if let Some(g) = glyphs.get(&folded) {
+                    glyphs.insert(
+                        ch,
+                        GlyphTex {
+                            tex: g.tex.clone(),
+                            w: g.w,
+                            h: g.h,
+                            ox: g.ox,
+                            oy: g.oy,
+                        },
+                    );
+                }
+            }
+        }
+    }
+    Some(UiFont { glyphs })
 }
 
 #[macroquad::main(window_conf)]
@@ -265,12 +442,168 @@ async fn main() {
     let village: Option<Village> = std::fs::read_to_string(cache.join("amz/start.data"))
         .ok()
         .and_then(|t| parse_village(&t).ok());
-    let world = load_world(&cache);
+    let mut world = load_world(&cache);
     if let Some(w) = &world {
         eprintln!("world: {} objects, {} sprites, {} unresolved", w.objects.len(), w.sprites.len(), w.unresolved);
     }
 
-    let mut mode = std::env::var("REBORN_MODE").ok().and_then(|v| v.parse().ok()).unwrap_or(0u8);
+    let catalog = Catalog::load(&cache).ok();
+    let save_path = std::env::var("REBORN_SAVE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
+    let base_save: Option<SaveFile> = std::fs::read(&save_path)
+        .ok()
+        .and_then(|b| SaveFile::decode(&b));
+    if base_save.is_some() {
+        eprintln!("save loaded: {} ({} objects)", save_path.display(), base_save.as_ref().unwrap().objects.len());
+    }
+    // Optional player profile next to the map save (original IceAgePlayerVO).
+    let profile: Option<PlayerProfile> = std::fs::read(save_path.with_file_name("IceAgePlayerVO"))
+        .ok()
+        .map(|b| reborn_formats::xor32_decode(&b))
+        .and_then(|d| parse_player(&d));
+    if let Some(p) = &profile {
+        eprintln!("player: {} (level {}, xp {}, acorns {})", p.name, p.level, p.xp, p.acorns);
+    }
+    let quests: Vec<QuestStatus> = std::fs::read(save_path.with_file_name("IceAgeQuestStatuses"))
+        .ok()
+        .map(|b| reborn_formats::xor32_decode(&b))
+        .and_then(|d| parse_quests(&d))
+        .unwrap_or_default();
+    // Localized strings (French if available, else English).
+    let lang: HashMap<String, String> = {
+        let base = cache.join("lang");
+        ["22.pak_001.bin", "22.pak_000.bin"]
+            .iter()
+            .find_map(|f| std::fs::read(base.join(f)).ok())
+            .map(|d| {
+                reborn_formats::lang::parse_lang(&d)
+                    .into_iter()
+                    .map(|e| (e.id, e.text))
+                    .collect()
+            })
+            .unwrap_or_default()
+    };
+    eprintln!("quests: {} (lang entries: {})", quests.len(), lang.len());
+    let mut quest_log: Option<QuestLog> = QuestLog::load(&cache)
+        .ok()
+        .map(|l| l.with_statuses(quests.clone()));
+    if let Some(ql) = quest_log.as_mut() {
+        ql.ensure_active_status(now_ms());
+        if let Some(d) = ql.active_def() {
+            eprintln!(
+                "quest log: {} quests, {} tasks, active={} ({} tasks)",
+                ql.defs.len(),
+                ql.tasks.len(),
+                d.name,
+                d.tasks.len()
+            );
+        }
+    }
+    let collections: Vec<CollectionDef> = std::fs::read(cache.join("tables/21_012.bin"))
+        .ok()
+        .and_then(|d| parse_collections(&d))
+        .unwrap_or_default();
+    let mut coll_save: CollectionsSave = std::fs::read(save_path.with_file_name("IceAgeCollections"))
+        .ok()
+        .map(|b| reborn_formats::xor32_decode(&b))
+        .and_then(|d| parse_collections_save(&d))
+        .unwrap_or_else(|| CollectionsSave {
+            version: "Collections-Version:1.1.7".to_string(),
+            entries: Vec::new(),
+        });
+    let collection_progress: HashMap<String, u8> = coll_save
+        .entries
+        .iter()
+        .map(|e| {
+            let p = e.progress();
+            (e.name.clone(), p)
+        })
+        .collect();
+    eprintln!("collections: {} defs, {} save entries", collections.len(), collection_progress.len());
+    let achievements: Vec<AchievementDef> = std::fs::read(cache.join("tables/21_005.bin"))
+        .ok()
+        .and_then(|d| parse_achievements(&d))
+        .unwrap_or_default();
+    let mut earned_achievements: HashSet<String> = std::fs::read(save_path.with_file_name("IceAgeNewAchievements"))
+        .ok()
+        .map(|b| reborn_formats::xor32_decode(&b))
+        .and_then(|d| parse_new_achievements(&d))
+        .map(|v| v.into_iter().collect())
+        .unwrap_or_default();
+    eprintln!("achievements: {} defs, {} earned", achievements.len(), earned_achievements.len());
+    let mut show_collections = false;
+    let mut show_achievements = false;
+
+    let mut game = match &base_save {
+        Some(s) => Some(Game::from_save(s)),
+        None => village.as_ref().map(Game::new),
+    };
+    let mut save_flash_until = 0.0f32;
+    let mut save_flash_ok = false;
+    if let Some(g) = game.as_mut() {
+        g.tick(now_ms());
+        if let Some(p) = &profile {
+            if p.level > 0 {
+                g.level = p.level;
+            }
+            g.xp = p.xp as u64;
+            g.acorns = p.acorns as u64;
+        }
+        if let Some(cat) = &catalog {
+            g.schedule_production(cat);
+        }
+    }
+    let extracted_dir = std::env::var("REBORN_EXTRACTED")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home().join("iav-extracted"));
+    let ui_font = load_ui_font(&extracted_dir).await;
+    if ui_font.is_none() {
+        eprintln!("ui font not loaded (extracted dir: {})", extracted_dir.display());
+    }
+    let audio = AudioBank::load(&cache).await;
+    if let Some(a) = &audio {
+        eprintln!("audio: loaded {} sounds", a.sounds.len());
+    }
+    let mut audio_started = false;
+    // Resolve sprites for every object coming from the save, then build the
+    // shop: all animals with a real price and an available sprite blob, plus
+    // any decor already present in the village.
+    if let (Some(w), Some(g)) = (world.as_mut(), game.as_ref()) {
+        for o in &g.objects {
+            w.ensure_sprite(&o.name);
+        }
+    }
+    let mut shop: Vec<String> = Vec::new();
+    if let (Some(cat), Some(g), Some(w)) = (&catalog, &game, &world) {
+        for e in cat.elements.values() {
+            if cat.price(&e.name).is_some()
+                && (e.name.starts_with("ani_") || e.name.starts_with("deco_"))
+            {
+                if let Some(blob) = sprite_archive(e.sprite_id) {
+                    if find_blob(&w.extracted, &blob).is_some() {
+                        shop.push(e.name.clone());
+                    }
+                }
+            }
+        }
+        for o in &g.objects {
+            if cat.price(&o.name).is_some()
+                && w.name_sprite.contains_key(&o.name)
+                && !shop.contains(&o.name)
+            {
+                shop.push(o.name.clone());
+            }
+        }
+        shop.sort();
+        shop.dedup();
+    }
+    let mut shop_idx = 0usize;
+    let mut selected: Option<usize> = None;
+
+    let env_mode = std::env::var("REBORN_MODE").ok().and_then(|v| v.parse().ok());
+    let mut mode = env_mode.unwrap_or(2u8);
+    let mut started = env_mode.is_some();
     let mut index = std::env::var("REBORN_INDEX").ok().and_then(|v| v.parse().ok()).unwrap_or(0usize) % atlases.len();
     let mut anim_idx = 0usize;
     let mut frame_idx = 0usize;
@@ -302,6 +635,61 @@ async fn main() {
     }
 
     loop {
+        if !started {
+            clear_background(Color::from_rgba(16, 34, 58, 255));
+            // Simple gradient bands as a placeholder title background.
+            for i in 0..12 {
+                let alpha = 0.08 * i as f32;
+                draw_rectangle(
+                    0.0,
+                    screen_height() * (i as f32 / 12.0),
+                    screen_width(),
+                    screen_height() / 12.0 + 1.0,
+                    Color::from_rgba(220, 235, 250, (alpha * 255.0) as u8),
+                );
+            }
+            if let Some(f) = &ui_font {
+                let title = lang
+                    .get("SNS_Game_Title")
+                    .cloned()
+                    .unwrap_or_else(|| "L'AGE DE GLACE : LE VILLAGE".to_string());
+                let w1 = f.draw(&title, 0.0, -200.0, 1.0, Color::new(0.0, 0.0, 0.0, 0.0));
+                let scale = (screen_width() * 0.85 / w1.max(1.0)).clamp(1.0, 2.4);
+                f.draw(
+                    &title,
+                    (screen_width() - w1 * scale) / 2.0,
+                    screen_height() * 0.30,
+                    scale,
+                    Color::from_rgba(255, 244, 214, 255),
+                );
+                let prompt = "APPUIE SUR ENTREE POUR JOUER";
+                let pw = f.draw(prompt, 0.0, -200.0, 1.0, Color::new(0.0, 0.0, 0.0, 0.0));
+                f.draw(
+                    prompt,
+                    (screen_width() - pw) / 2.0,
+                    screen_height() * 0.58,
+                    1.0,
+                    Color::from_rgba(180, 220, 255, 255),
+                );
+            }
+            if !audio_started {
+                if let Some(a) = &audio {
+                    a.play_loop("m_title", 0.35);
+                }
+                audio_started = true;
+            }
+            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                started = true;
+                if let Some(a) = &audio {
+                    if let Some(s) = a.sounds.get("m_title") {
+                        stop_sound(s);
+                    }
+                }
+                audio_started = false;
+            }
+            next_frame().await;
+            continue;
+        }
         // Keyboard navigation
         if is_key_pressed(KeyCode::Tab) {
             mode = (mode + 1) % 3;
@@ -351,7 +739,7 @@ async fn main() {
             let c = vec2(screen_width() / 2.0, screen_height() / 2.0);
             offset = (offset - (m - c)) * (zoom / old) + (m - c);
         }
-        if is_mouse_button_down(MouseButton::Left) {
+        if is_mouse_button_down(if mode == 2 { MouseButton::Right } else { MouseButton::Left }) {
             let d = mouse_delta_position();
             offset += vec2(d.x * screen_width(), d.y * screen_height());
         }
@@ -360,27 +748,148 @@ async fn main() {
         let mut hud = String::new();
 
         if mode == 2 {
-            // Isometric village scene using the real sprites (mapping from 21_001).
-            if let Some(w) = &world {
+            // Play mode: isometric village rendered from the deterministic game state.
+            if let (Some(w), Some(g), Some(cat)) = (world.as_mut(), game.as_mut(), catalog.as_ref()) {
                 let tw = 64.0f32;
                 let th = 32.0f32;
-                let mut minx = f32::INFINITY;
-                let mut miny = f32::INFINITY;
-                let mut maxx = f32::NEG_INFINITY;
-                let mut maxy = f32::NEG_INFINITY;
-                for o in &w.objects {
+                // Inject real time each frame; deterministic core does the rest.
+                g.tick(now_ms());
+                g.schedule_production(cat);
+                if !audio_started {
+                    if let Some(a) = &audio {
+                        a.play_loop("sfx_amb_tundra_close", 0.25);
+                        if mode == 2 {
+                            a.play_loop("m_map_1", 0.30);
+                        } else {
+                            a.play_loop("m_title", 0.30);
+                        }
+                    }
+                    audio_started = true;
+                }
+                // play-mode input: shop cycling, selection, placement, removal
+                if !shop.is_empty() && is_key_pressed(KeyCode::P) {
+                    shop_idx = (shop_idx + 1) % shop.len();
+                    if let Some(a) = &audio { a.play("sfx_ui_click", 0.6); }
+                }
+                if is_key_pressed(KeyCode::X) {
+                    if let Some(si) = selected {
+                        g.remove_object(cat, si);
+                        selected = None;
+                    }
+                }
+                if is_key_pressed(KeyCode::C) {
+                    let names: Vec<String> = g.objects.iter().map(|o| o.name.clone()).collect();
+                    for (i, name) in names.iter().enumerate() {
+                        if g.collect(cat, i).is_ok() {
+                            let done_quest = quest_log
+                                .as_mut()
+                                .and_then(|ql| ql.on_collected(name, g.now_ms));
+                            if let Some(done) = done_quest {
+                                if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
+                                    g.add_xp(def.reward_a as u64);
+                                    g.coins += def.reward_c as u64;
+                                    eprintln!("quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
+                                    if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
+                                }
+                            }
+                            if let Some(a) = &audio {
+                                if let Some(e) = cat.elements.get(name) { a.play(&e.a0, 0.6); }
+                                a.play("sfx_ui_coin_collected", 0.7);
+                            }
+                        }
+                    }
+                }
+                if is_key_pressed(KeyCode::O) {
+                    show_collections = !show_collections;
+                }
+                if is_key_pressed(KeyCode::K) {
+                    show_achievements = !show_achievements;
+                }
+                if is_key_pressed(KeyCode::S) {
+                    let save = g.to_save(base_save.as_ref());
+                    let bytes = save.encode_encrypted();
+                    save_flash_ok = std::fs::create_dir_all(save_path.parent().unwrap_or(Path::new("."))).is_ok()
+                        && std::fs::write(&save_path, bytes).is_ok();
+                    if save_flash_ok {
+                        if let Some(ql) = quest_log.as_ref() {
+                            let qbytes = reborn_formats::xor32_encode(&encode_quests(&ql.statuses));
+                            if std::fs::write(save_path.with_file_name("IceAgeQuestStatuses"), qbytes).is_err() {
+                                save_flash_ok = false;
+                            }
+                        }
+                        let cbytes = reborn_formats::xor32_encode(&encode_collections_save(&coll_save));
+                        if std::fs::write(save_path.with_file_name("IceAgeCollections"), cbytes).is_err() {
+                            save_flash_ok = false;
+                        }
+                        // Patch level/XP/acorns inside the original IceAgePlayerVO.
+                        let pvo_path = save_path.with_file_name("IceAgePlayerVO");
+                        if let Ok(raw) = std::fs::read(&pvo_path) {
+                            let dec = reborn_formats::xor32_decode(&raw);
+                            let patched = reborn_formats::save::patch_player(
+                                &dec, g.level, g.xp.min(u32::MAX as u64) as u32, g.acorns.min(u32::MAX as u64) as u32,
+                            );
+                            let enc = reborn_formats::xor32_encode(&patched);
+                            if std::fs::write(&pvo_path, enc).is_err() {
+                                save_flash_ok = false;
+                            }
+                        }
+                        // Persist earned achievements.
+                        let names: Vec<String> = earned_achievements.iter().cloned().collect();
+                        let abytes = reborn_formats::xor32_encode(&encode_new_achievements(&names));
+                        if std::fs::write(save_path.with_file_name("IceAgeNewAchievements"), abytes).is_err() {
+                            save_flash_ok = false;
+                        }
+                    }
+                    save_flash_until = get_time() as f32 + 2.5;
+                    if save_flash_ok {
+                        eprintln!("saved {} objects -> {}", save.objects.len(), save_path.display());
+                    } else {
+                        eprintln!("save FAILED -> {}", save_path.display());
+                    }
+                }
+                if is_key_pressed(KeyCode::Left) {
+                    if let Some(si) = selected {
+                        let (x, y) = (g.objects[si].x, g.objects[si].y);
+                        g.move_object(si, x - 1, y);
+                    }
+                }
+                if is_key_pressed(KeyCode::Right) {
+                    if let Some(si) = selected {
+                        let (x, y) = (g.objects[si].x, g.objects[si].y);
+                        g.move_object(si, x + 1, y);
+                    }
+                }
+                if is_key_pressed(KeyCode::Up) {
+                    if let Some(si) = selected {
+                        let (x, y) = (g.objects[si].x, g.objects[si].y);
+                        g.move_object(si, x, y - 1);
+                    }
+                }
+                if is_key_pressed(KeyCode::Down) {
+                    if let Some(si) = selected {
+                        let (x, y) = (g.objects[si].x, g.objects[si].y);
+                        g.move_object(si, x, y + 1);
+                    }
+                }
+
+                // Camera fit on current objects.
+                let (mut minx, mut miny, mut maxx, mut maxy) =
+                    (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+                let (mut gx0, mut gy0, mut gx1, mut gy1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+                for o in &g.objects {
                     let px = (o.x - o.y) as f32 * (tw * 0.5);
                     let py = (o.x + o.y) as f32 * (th * 0.5);
                     minx = minx.min(px);
                     miny = miny.min(py);
                     maxx = maxx.max(px);
                     maxy = maxy.max(py);
+                    gx0 = gx0.min(o.x);
+                    gy0 = gy0.min(o.y);
+                    gx1 = gx1.max(o.x);
+                    gy1 = gy1.max(o.y);
                 }
                 if minx.is_infinite() {
-                    minx = 0.0;
-                    miny = 0.0;
-                    maxx = 1.0;
-                    maxy = 1.0;
+                    (minx, miny, maxx, maxy) = (0.0, 0.0, 1.0, 1.0);
                 }
                 let spanx = (maxx - minx).max(1.0);
                 let spany = (maxy - miny).max(1.0);
@@ -388,30 +897,143 @@ async fn main() {
                 let scale = fit * zoom;
                 let ox = screen_width() / 2.0 - spanx * scale / 2.0 - minx * scale + offset.x;
                 let oy = screen_height() / 2.0 - spany * scale / 2.0 - miny * scale + offset.y;
-                let mut order: Vec<usize> = (0..w.objects.len()).collect();
+                let iso = |x: i32, y: i32| {
+                    (
+                        ox + (x - y) as f32 * (tw * 0.5) * scale,
+                        oy + (x + y) as f32 * (th * 0.5) * scale,
+                    )
+                };
+                if gx0 <= gx1 {
+                    let p = |x: i32, y: i32| {
+                        let (px, py) = iso(x, y);
+                        vec2(px, py)
+                    };
+                    let snow = Color::from_rgba(226, 237, 247, 255);
+                    let top = p(gx0, gy0);
+                    let right = p(gx1 + 1, gy0);
+                    let bottom = p(gx1 + 1, gy1 + 1);
+                    let left = p(gx0, gy1 + 1);
+                    draw_triangle(top, right, bottom, snow);
+                    draw_triangle(top, bottom, left, snow);
+                }
+                // mouse click: select existing object, or place the shop item on empty ground
+                let (mx, my) = mouse_position();
+                if is_mouse_button_pressed(MouseButton::Left) {
+                    let mut hit: Option<(usize, f32)> = None;
+                    for (i, o) in g.objects.iter().enumerate() {
+                        let (ax, ay) = iso(o.x, o.y);
+                        let d = ((ax - mx).powi(2) + (ay - my).powi(2)).sqrt();
+                        if d < 18.0 * scale.max(0.5) {
+                            if hit.map(|(_, bd)| d < bd).unwrap_or(true) {
+                                hit = Some((i, d));
+                            }
+                        }
+                    }
+                    if let Some((i, _)) = hit {
+                        if g.objects[i].next_ready_ms != 0 && g.objects[i].next_ready_ms <= g.now_ms {
+                            if g.collect(cat, i).is_ok() {
+                                let nm = g.objects[i].name.clone();
+                                let done_quest = quest_log
+                                    .as_mut()
+                                    .and_then(|ql| ql.on_collected(&nm, g.now_ms));
+                                if let Some(done) = done_quest {
+                                    if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
+                                        g.add_xp(def.reward_a as u64);
+                                        g.coins += def.reward_c as u64;
+                                        eprintln!("quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
+                                        if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
+                                    }
+                                }
+                                if let Some(a) = &audio {
+                                    if let Some(e) = cat.elements.get(&nm) { a.play(&e.a0, 0.6); }
+                                    a.play("sfx_ui_coin_collected", 0.7);
+                                }
+                            }
+                        }
+                        selected = Some(i);
+                    } else if !shop.is_empty() {
+                        // inverse isometric projection -> grid cell
+                        let u = (mx - ox) / (tw * 0.5 * scale);
+                        let v = (my - oy) / (th * 0.5 * scale);
+                        let gxp = ((u + v) * 0.5).round() as i32;
+                        let gyp = ((v - u) * 0.5).round() as i32;
+                        let name = shop[shop_idx].clone();
+                        if let Ok(idx) = g.buy_and_place(cat, &name, gxp, gyp) {
+                            w.ensure_sprite(&name);
+                            let done_quest = quest_log
+                                .as_mut()
+                                .and_then(|ql| ql.on_placed(&name, g.now_ms));
+                            if let Some(done) = done_quest {
+                                if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
+                                    g.add_xp(def.reward_a as u64);
+                                    g.coins += def.reward_c as u64;
+                                    eprintln!("quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
+                                    if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
+                                }
+                            }
+                            // Collections: check newly completed collections.
+                            for c in &collections {
+                                let cur = coll_save
+                                    .entries
+                                    .iter()
+                                    .find(|e| e.name == c.name)
+                                    .map(|e| e.progress())
+                                    .unwrap_or(0);
+                                if cur > 0 || c.animals.is_empty() { continue; }
+                                let have_all = c.animals.iter().all(|a| g.objects.iter().any(|o| &o.name == a));
+                                if have_all {
+                                    let mut raw = [0u8; 16];
+                                    raw[0] = c.animals.len().min(255) as u8;
+                                    coll_save.entries.push(CollectionSaveEntry { name: c.name.clone(), raw });
+                                    g.coins += c.reward as u64;
+                                    eprintln!("collection done: {} (+{} coins)", c.name, c.reward);
+                                    if let Some(a) = &audio { a.play("sfx_ui_collection_complete", 0.7); }
+                                    if let Some(ach) = achievements.iter().find(|a| a.reference == c.name) {
+                                        if earned_achievements.insert(ach.name.clone()) {
+                                            eprintln!("achievement earned: {}", ach.name);
+                                            if let Some(a) = &audio { a.play("sfx_achievement", 0.7); }
+                                        }
+                                    }
+                                }
+                            }
+                            if let Some(a) = &audio {
+                                a.play("sfx_ui_buy", 0.7);
+                                a.play("sfx_ui_animal_place", 0.6);
+                                if let Some(e) = cat.elements.get(&name) { a.play(&e.a0, 0.6); }
+                            }
+                            selected = Some(idx);
+                        }
+                    }
+                }
+
+                let mut order: Vec<usize> = (0..g.objects.len()).collect();
                 order.sort_by_key(|&i| {
-                    let o = &w.objects[i];
+                    let o = &g.objects[i];
                     (o.x + o.y, o.x)
                 });
                 for i in order {
-                    let o = &w.objects[i];
-                    let ax = ox + (o.x - o.y) as f32 * (tw * 0.5) * scale;
-                    let ay = oy + (o.x + o.y) as f32 * (th * 0.5) * scale;
-                    if let Some(si) = o.sprite {
+                    let o = &g.objects[i];
+                    let (ax, ay) = iso(o.x, o.y);
+                    if let Some(si) = w.name_sprite.get(&o.name).copied() {
                         let sp = &w.sprites[si];
                         let mut t = if paused { 0 } else { (get_time() * 1000.0) as u32 % sp.total.max(1) };
                         let mut fi = 0usize;
-                        for (i, d) in sp.times.iter().enumerate() {
-                            if t < *d { fi = i; break; }
+                        for (k, d) in sp.times.iter().enumerate() {
+                            if t < *d { fi = k; break; }
                             t -= *d;
-                            fi = (i + 1).min(sp.frames.len() - 1);
+                            fi = (k + 1).min(sp.frames.len() - 1);
                         }
                         let sp = &sp.frames[fi];
+                        let tint = if selected == Some(i) {
+                            Color::new(1.0, 1.0, 0.75, 1.0)
+                        } else {
+                            WHITE
+                        };
                         draw_texture_ex(
                             &sp.texture,
                             ax + sp.bx as f32 * scale,
                             ay + sp.by as f32 * scale,
-                            WHITE,
+                            tint,
                             DrawTextureParams {
                                 dest_size: Some(vec2(sp.w * scale, sp.h * scale)),
                                 ..Default::default()
@@ -421,16 +1043,221 @@ async fn main() {
                         draw_rectangle(ax - 2.0, ay - 2.0, 4.0, 4.0, Color::from_rgba(200, 120, 120, 200));
                     }
                 }
-                hud = format!(
-                    "WORLD  {} objects  {} sprites  {} unresolved  zoom {:.2}x   (TAB mode, wheel zoom, drag pan, F reset)",
-                    w.objects.len(), w.sprites.len(), w.unresolved, zoom
-                );
+                // ready-to-collect bubbles
+                for o in &g.objects {
+                    if o.next_ready_ms != 0 && o.next_ready_ms <= g.now_ms {
+                        let (ax, ay) = iso(o.x, o.y);
+                        let r = 9.0 * scale.max(0.5);
+                        draw_circle(ax, ay - 26.0 * scale.max(0.5), r, Color::from_rgba(255, 214, 60, 235));
+                        draw_circle_lines(ax, ay - 26.0 * scale.max(0.5), r, 2.0, Color::from_rgba(120, 80, 10, 255));
+                    }
+                }
+                // Quests overlay (top-left): active quest with its task texts.
+                if let (Some(ql), Some(f)) = (quest_log.as_ref(), ui_font.as_ref()) {
+                    if let Some(q) = ql.active_def() {
+                        let title = lang
+                            .get(&q.loc_title)
+                            .cloned()
+                            .unwrap_or_else(|| q.name.clone());
+                        let height = 26.0 + 17.0 * q.tasks.len() as f32;
+                        draw_rectangle(8.0, 8.0, 430.0, height, Color::from_rgba(0, 0, 0, 160));
+                        let mut y = 12.0;
+                        f.draw("QUETE", 14.0, y, 0.78, Color::from_rgba(255, 214, 90, 255));
+                        y += 15.0;
+                        f.draw(&title, 14.0, y, 0.74, Color::from_rgba(255, 240, 200, 255));
+                        y += 15.0;
+                        for t in &q.tasks {
+                            let done = ql.is_task_done(&q.name, t);
+                            let key = format!("Quest_Task_{t}");
+                            let text = lang.get(&key).cloned().unwrap_or_else(|| t.clone());
+                            let col = if done {
+                                Color::from_rgba(120, 255, 140, 255)
+                            } else {
+                                Color::from_rgba(235, 235, 235, 255)
+                            };
+                            f.draw(
+                                &format!("{} {}", if done { "[x]" } else { "[ ]" }, text),
+                                14.0, y, 0.68, col,
+                            );
+                            y += 15.0;
+                        }
+                    }
+                }
+                // Shop panel (right side): localized names, prices and production.
+                if let (Some(f), Some(cat)) = (ui_font.as_ref(), Some(cat)) {
+                    if !shop.is_empty() {
+                        let n = shop.len();
+                        let center = shop_idx;
+                        let rows = 9usize;
+                        let start = center.saturating_sub(rows / 2);
+                        let end = (start + rows).min(n);
+                        let x = screen_width() - 360.0;
+                        let h = 28.0 + 15.0 * (end - start) as f32;
+                        draw_rectangle(x, 8.0, 352.0, h, Color::from_rgba(0, 0, 0, 160));
+                        f.draw("BOUTIQUE  [P]", x + 6.0, 12.0, 0.78, Color::from_rgba(255, 214, 90, 255));
+                        let mut y = 28.0;
+                        for i in start..end {
+                            let name = &shop[i];
+                            let loc = cat
+                                .elements
+                                .get(name)
+                                .and_then(|e| lang.get(&e.loc_key))
+                                .cloned()
+                                .unwrap_or_else(|| name.clone());
+                            let price = cat.price(name).unwrap_or(0);
+                            let sel = i == center;
+                            let col = if sel {
+                                Color::from_rgba(255, 240, 150, 255)
+                            } else if g.coins >= price as u64 {
+                                Color::from_rgba(220, 230, 240, 255)
+                            } else {
+                                Color::from_rgba(160, 110, 110, 255)
+                            };
+                            let prod = match cat.production(name) {
+                                Some(p) => format!(" +{}/{}m", p.coins, (p.timer_ms / 60000).max(1)),
+                                None => String::new(),
+                            };
+                            f.draw(
+                                &format!(
+                                    "{} {}  {}{}",
+                                    if sel { ">" } else { " " },
+                                    loc,
+                                    price,
+                                    prod
+                                ),
+                                x + 6.0, y, 0.62, col,
+                            );
+                            y += 15.0;
+                        }
+                    }
+                }
+                if show_achievements {
+                    if let Some(f) = &ui_font {
+                        let h = 26.0 + 15.0 * achievements.len() as f32;
+                        draw_rectangle(8.0, 8.0, 600.0, h, Color::from_rgba(0, 0, 0, 185));
+                        let mut y = 12.0;
+                        f.draw("SUCCES  [K]", 14.0, y, 0.8, Color::from_rgba(255, 214, 90, 255));
+                        y += 15.0;
+                        for a in &achievements {
+                            let title = lang.get(&a.loc_title).cloned().unwrap_or_else(|| a.name.clone());
+                            let done = earned_achievements.contains(&a.name);
+                            let col = if done {
+                                Color::from_rgba(120, 255, 140, 255)
+                            } else {
+                                Color::from_rgba(235, 235, 235, 255)
+                            };
+                            f.draw(
+                                &format!("{} {}", if done { "[x]" } else { "[ ]" }, title),
+                                14.0, y, 0.6, col,
+                            );
+                            y += 15.0;
+                        }
+                    }
+                }
+                if show_collections {
+                    if let Some(f) = &ui_font {
+                        let h = 26.0 + 15.0 * collections.len() as f32;
+                        draw_rectangle(8.0, 8.0, 520.0, h, Color::from_rgba(0, 0, 0, 180));
+                        let mut y = 12.0;
+                        f.draw("COLLECTIONS  [O]", 14.0, y, 0.8, Color::from_rgba(255, 214, 90, 255));
+                        y += 15.0;
+                        let have: std::collections::HashSet<&str> =
+                            g.objects.iter().map(|o| o.name.as_str()).collect();
+                        for c in &collections {
+                            let title = lang.get(&c.loc_name).cloned().unwrap_or_else(|| c.name.clone());
+                            let present = c.animals.iter().filter(|a| have.contains(a.as_str())).count();
+                            let done = collection_progress.get(&c.name).copied().unwrap_or(0) > 0
+                                || present == c.animals.len();
+                            let col = if done {
+                                Color::from_rgba(120, 255, 140, 255)
+                            } else {
+                                Color::from_rgba(235, 235, 235, 255)
+                            };
+                            f.draw(
+                                &format!(
+                                    "{} {} ({}/{})  {}",
+                                    if done { "[x]" } else { "[ ]" },
+                                    title,
+                                    present,
+                                    c.animals.len(),
+                                    c.reward
+                                ),
+                                14.0, y, 0.62, col,
+                            );
+                            y += 15.0;
+                        }
+                    }
+                }
+                if let Some(si) = selected {
+                    if let Some(o) = g.objects.get(si) {
+                        let (ax, ay) = iso(o.x, o.y);
+                        let r = 12.0 * scale.max(0.5);
+                        draw_poly_lines(ax, ay + r * 0.4, 4, r, 45.0, 2.0, Color::from_rgba(255, 210, 60, 230));
+                    }
+                }
+
+                // ---- HUD texts (drawn with the real bitmap font below) ----
+                hud = String::new();
+                if let Some(f) = &ui_font {
+                    let bar_h = 58.0;
+                    draw_rectangle(0.0, screen_height() - bar_h, screen_width(), bar_h, Color::from_rgba(0, 0, 0, 175));
+                    let ty1 = screen_height() - bar_h + 8.0;
+                    let ty2 = ty1 + 24.0;
+                    let gold = Color::from_rgba(255, 214, 90, 255);
+                    let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or("");
+                    f.draw(
+                        &format!("{}  Pieces: {}  Niv {}  XP {}", who, g.coins, g.level, g.xp),
+                        16.0, ty1, 0.85, gold,
+                    );
+                    let ready = g.ready_count(g.now_ms);
+                    f.draw(
+                        &format!("Recoltable: {} [C]", ready),
+                        430.0, ty1, 0.85,
+                        if ready > 0 { Color::from_rgba(120, 255, 140, 255) } else { WHITE },
+                    );
+                    if !shop.is_empty() {
+                        let name = &shop[shop_idx];
+                        let price = cat.price(name).unwrap_or(0);
+                        let afford = if g.coins >= price as u64 { WHITE } else { Color::from_rgba(255, 120, 120, 255) };
+                        let extra = match cat.production(name) {
+                            Some(p) => format!("  +{} / {}m{:02}", p.coins, (p.timer_ms / 60000) % 60, (p.timer_ms / 1000) % 60),
+                            None => String::new(),
+                        };
+                        f.draw(
+                            &format!("Boutique [P] {}/{}: {}  {} pieces{}", shop_idx + 1, shop.len(), name, price, extra),
+                            680.0, ty1, 0.85, afford,
+                        );
+                    }
+                    let info = match selected {
+                        Some(si) => {
+                            let o = &g.objects[si];
+                            let timer = if o.next_ready_ms == 0 {
+                                String::new()
+                            } else if o.next_ready_ms <= g.now_ms {
+                                "  PRET".to_string()
+                            } else {
+                                let left = (o.next_ready_ms - g.now_ms) / 1000;
+                                let rew = cat.production(&o.name).map(|p| p.coins).unwrap_or(0);
+                                format!("  pret dans {}m{:02}s (+{})", left / 60, left % 60, rew)
+                            };
+                            format!("Selection: {} ({},{}){}{}  X vendre  fleches deplacer", o.name, o.x, o.y, timer,
+                                if shop.contains(&o.name) { format!("  prix {}", cat.price(&o.name).unwrap_or(0)) } else { String::new() })
+                        }
+                        None => "Clic: recolter / selectionner / poser  P: boutique  C: recolter tout  O: collections  K: succes  S: sauvegarder  molette: zoom  clic droit: vue  F: echelle".to_string(),
+                    };
+                    f.draw(&info, 16.0, ty2, 0.7, Color::from_rgba(200, 220, 240, 255));
+                    if (get_time() as f32) < save_flash_until {
+                        let msg = if save_flash_ok { "Sauvegarde OK" } else { "Echec sauvegarde" };
+                        let col = if save_flash_ok { Color::from_rgba(120, 255, 140, 255) } else { Color::from_rgba(255, 120, 120, 255) };
+                        f.draw(msg, 16.0, ty2 + 22.0, 0.7, col);
+                    }
+                }
                 if is_key_pressed(KeyCode::F) {
                     zoom = if (zoom - native_zoom).abs() < 0.01 { 1.0 } else { native_zoom };
                     offset = Vec2::ZERO;
                 }
             } else if let Some(v) = &village {
-                hud = format!("MAP fallback: {} objects (sprites unresolved)", v.objects.len());
+                hud = format!("MAP fallback: {} objects (no catalog/game)", v.objects.len());
             } else {
                 hud = "WORLD  (start.data not found in cache/amz)".to_string();
             }
@@ -538,9 +1365,15 @@ async fn main() {
             }
         }
 
-        // HUD bar
-        draw_rectangle(0.0, 0.0, screen_width(), 30.0, Color::from_rgba(0, 0, 0, 170));
-        draw_text(&hud, 10.0, 21.0, 18.0, WHITE);
+        // HUD bar (legacy text for modes 0/1, bitmap font when available)
+        if !hud.is_empty() {
+            draw_rectangle(0.0, 0.0, screen_width(), 30.0, Color::from_rgba(0, 0, 0, 170));
+            if let Some(f) = &ui_font {
+                f.draw(&hud, 12.0, 4.0, 0.7, WHITE);
+            } else {
+                draw_text(&hud, 10.0, 21.0, 18.0, WHITE);
+            }
+        }
         next_frame().await;
     }
 }

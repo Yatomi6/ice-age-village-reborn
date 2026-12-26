@@ -30,3 +30,6 @@ local-assets/
 !research/apk-inventory.json
 !research/asset-inventory.json
 !research/extracted-inventory.json
+
+# root debug screenshots
+/*.png

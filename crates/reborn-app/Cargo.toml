@@ -7,4 +7,5 @@ description = "Ice Age Village: Reborn — Linux client (atlas viewer milestone)
 
 [dependencies]
 reborn-formats = { path = "../reborn-formats" }
-macroquad = "0.4"
+reborn-core = { path = "../reborn-core" }
+macroquad = { version = "0.4", features = ["audio"] }
