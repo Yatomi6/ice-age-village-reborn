@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 cd "$repo_root"
 usage() {
-  echo "Usage: bash packaging/android/build.sh [--dry-run|--verify [APK]|--help]"
+  echo "Usage: bash packaging/android/build.sh [--dry-run|--client-build|--verify [APK]|--help]"
 }
 case "${1:-}" in
   "")
@@ -21,6 +21,19 @@ case "${1:-}" in
     printf '  SDK: %s\n  Rust target: aarch64-linux-android\n' "$sdk"
     printf '  Output: %s/reborn-diagnostic-arm64.apk\n' "$output_dir"
     printf '  Signing: temporary debug key; no release signing\n'
+    exit 0
+    ;;
+  --client-build)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}
+    linker="$sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin/aarch64-linux-android26-clang"
+    [[ -x "$linker" ]] || { echo "Missing executable: $linker. Run ./dev setup android" >&2; exit 1; }
+    command -v cargo >/dev/null || { echo "Missing command: cargo" >&2; exit 1; }
+    CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$linker" \
+      cargo check --locked --target aarch64-linux-android -p reborn-app
+    CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$linker" \
+      cargo build --locked --target aarch64-linux-android -p reborn-app
+    printf 'Built reborn-app for Android ARM64; this is an executable, not an APK or JNI library.\n'
     exit 0
     ;;
   --verify)
