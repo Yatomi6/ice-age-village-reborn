@@ -26,9 +26,9 @@ ne sont pas des entrées manquantes : ce sont les `.mpc` du pack audio DLC
 
 | Fichier | Contenu |
 |---|---|
-| `tile.data` | **carte du village** : grille texte 11 colonnes × 22 lignes de chiffres 0..4 (2 blocs séparés : 11×11 rempli + 11×11 à zéro), séparateur `0d 0a` |
+| `tile.data` | variantes du sol, format local distinct du format attendu par [le lecteur ARM64](26-village-rules.md) : grille texte 11 colonnes × 22 lignes de chiffres 0..4 (2 blocs séparés : 11×11 rempli + 11×11 à zéro), séparateur `0d 0a` |
 | `events.json` | définitions d'événements (`Achievement Earned`, paramètres…) |
-| `collision.data` | collisions (binaire) |
+| `collision.data` | 4 900 zéros ASCII, tampon libéré après lecture (voir [V1](26-village-rules.md)) |
 | `diegosvillage.data`, `louisvillage.data` | exemples de villages |
 | `npc.data`, `AIColony_*.data` | PNJ / colonies |
 | `eventParameters.xml`, `compliancy_config.json`, `snsconfig.json` | configuration |
