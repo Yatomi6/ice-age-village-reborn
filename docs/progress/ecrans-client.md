@@ -166,3 +166,15 @@ Nouveaux tests unitaires (sans cache) dans `ui_tests` :
   1280×720) sur titre, HUD, boutique (onglet animaux), quêtes, nurserie et
   collections, puis renseigner `~/iav-validation/suite.json` et exécuter
   `tools/playthrough_scenarios.py` (seuils stricts de départ).
+
+## Remise
+
+- Commit : `8521fed` (puis commit de note).
+- `bash tools/agent.sh env cargo test --workspace` et `./dev agent check` :
+  réussis (EXIT 0).
+- `./dev agent finish` : refusé par `tools/infra/agents.py` pour
+  chevauchement déclaré sur `crates/reborn-app/src/main.rs` avec les branches
+  `main`, `agent/android-app`, `agent/roundtrip-complet`,
+  `agent/textures-originales` et `agent/validation-post-r7` (5 chemins
+  partagés). Branche propre, aucun fichier non suivi hors note ; remise à
+  intégrer par le coordinateur (SHA communiqué dans le rapport de session).
