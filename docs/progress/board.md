@@ -14,7 +14,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | intégrée | Ghidra exclusif | `agent/elevage` |
 | Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | intégrée | Ghidra exclusif | `agent/quetes-recompenses` |
 | F1 | Mapping glyphe → codepoint Unicode | P1 | intégrée | cache local | `agent/glyphes` |
-| F2 | Suite mapping glyphes + BSPRITE >1024 modules | P1 | disponible | F1 | — |
+| F2 | Suite mapping glyphes + BSPRITE >1024 modules | P1 | attribuée | F1 | `agent/glyphes-suite` |
 | H1 | Harnais de comparaison / playthrough | P1 | intégrée | captures | `agent/harnais-comparaison` |
 | E1 | Économie / progression (prix, déblocages, VIP, accélérations) | P1 | disponible | Ghidra exclusif | — |
 | V1 | Règles du village (grille, collisions, placement) | P1 | attribuée | Ghidra exclusif | `agent/village-regles` |
