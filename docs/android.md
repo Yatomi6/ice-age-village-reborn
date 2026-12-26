@@ -36,12 +36,24 @@ classes Java de Miniquad viennent de la même dépendance que le code Rust.
 L’option `-parameters` de javac permet à D8 de traiter les classes anonymes
 avec le JDK 27 testé. Aucun changement de manifeste Cargo partagé n’est requis.
 
-`--verify [chemin.apk]` vérifie l’alignement ZIP, la signature, le package et
-l’activité de lancement, les entrées ZIP autorisées, les descripteurs du DEX
-et les exports JNI des deux ELF64 AArch64. Le build vérifie aussi le paquet
-avant publication. La clé de développement éphémère est supprimée avec le
-dossier temporaire. Chaque build a donc une signature et une empreinte
-différentes. Une mise à jour en place avec une autre clé échouera.
+`--verify [chemin.apk]` vérifie l'alignement ZIP, la signature, le package et
+l'activité de lancement, les entrées ZIP autorisées, les descripteurs du DEX
+et les exports JNI des deux ELF64 AArch64. Il lance ensuite un smoke test
+ADB si un seul appareil ou émulateur est en ligne : installation avec
+`adb install -r`, lancement du Launcher et contrôle que son processus survit
+cinq secondes. Avec plusieurs appareils, définir `REBORN_ANDROID_DEVICE` ;
+sans appareil en ligne (notamment s'il est hors ligne), l'étape est marquée
+ignorée et la vérification statique reste complète. Le rapport et le journal
+d'erreurs Android sont écrits sous
+`${REBORN_ANDROID_REPORT_DIR:-$HOME/iav-build/android/verification}`, hors
+dépôt. Le test ne désinstalle pas l'application et n'efface pas ses données ;
+un conflit de signature peut faire échouer l'installation. Le smoke test ne
+valide pas l'import, le rendu du jeu, le tactile ni l'audio.
+
+Le build vérifie aussi le paquet avant publication. La clé de développement
+éphémère est supprimée avec le dossier temporaire. Chaque build a donc une
+signature et une empreinte différentes. Une mise à jour en place avec une
+autre clé échouera.
 **Désinstaller ou effacer les données supprime le cache et les sauvegardes.**
 Aucune clé de distribution n’est configurée.
 
