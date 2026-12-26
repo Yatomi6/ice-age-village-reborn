@@ -90,15 +90,135 @@ impl QuestDef {
     }
 }
 
+/// Task kind (`21_004`, low 16 bits of the kind/c/d/e block).
+///
+/// Decoded from the progress dispatcher `FUN_006c6428` (Ghidra) and the
+/// periodic dispatcher `FUN_006caac0`; see `research/12-quests.md`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TaskKind {
+    FindElement,
+    BuyAnimal,
+    ReachLevel,
+    MoveElement,
+    CollectCoins,
+    VisitFriend,
+    ExpandVillage,
+    FindScratInFriendVillage,
+    CollectProduction,
+    BuyBaby,
+    PlaceBaby,
+    CompleteFamily,
+    GlobalStars,
+    AnimalStars,
+    ReputationStars,
+    AttractionStars,
+    SizeStars,
+    FeedAnimal,
+    CollectCoinsTotal,
+    ClearSnowPiles,
+    CompleteCollection,
+    TapVillager,
+    CatchScrat,
+    Unused24,
+    LikeFriendVillage,
+    PlayMinigame,
+    VisitScratVillage,
+    FindScratInVillage,
+    RotateElement,
+    WatchMovie,
+    CollectHearts,
+    AddRandomFriend,
+    MakeFriends,
+    VisitDinoWorld,
+    ReturnFromDinoWorld,
+    CollectFever,
+    OpenInventory,
+    PlaceInventoryItem,
+    KungFuScratHighScore,
+    KungFuScratScore,
+    UseCollectFever,
+    CollectFeverScore,
+    CollectFeverBuildings,
+    SpecialEntityList,
+    Unknown45,
+    HomeTreeProduction,
+    FriendHomeTreeProduction,
+    CustomizeHabitat,
+    CrossPromo,
+    PlaySidDiving,
+    PirateShipProduction,
+    UpgradePlayerProject,
+    Other(u16),
+}
+
+impl TaskKind {
+    pub fn from_u16(v: u16) -> Self {
+        use TaskKind::*;
+        match v {
+            1 => FindElement,
+            2 => BuyAnimal,
+            3 => ReachLevel,
+            4 => MoveElement,
+            5 => CollectCoins,
+            6 => VisitFriend,
+            7 => ExpandVillage,
+            8 => FindScratInFriendVillage,
+            9 => CollectProduction,
+            10 => BuyBaby,
+            11 => PlaceBaby,
+            12 => CompleteFamily,
+            13 => GlobalStars,
+            14 => AnimalStars,
+            15 => ReputationStars,
+            16 => AttractionStars,
+            17 => SizeStars,
+            18 => FeedAnimal,
+            19 => CollectCoinsTotal,
+            20 => ClearSnowPiles,
+            21 => CompleteCollection,
+            22 => TapVillager,
+            23 => CatchScrat,
+            24 => Unused24,
+            25 => LikeFriendVillage,
+            26 => PlayMinigame,
+            27 => VisitScratVillage,
+            28 => FindScratInVillage,
+            29 => RotateElement,
+            30 => WatchMovie,
+            31 => CollectHearts,
+            32 => AddRandomFriend,
+            33 => MakeFriends,
+            34 => VisitDinoWorld,
+            35 => ReturnFromDinoWorld,
+            36 => CollectFever,
+            37 => OpenInventory,
+            38 => PlaceInventoryItem,
+            39 => KungFuScratHighScore,
+            40 => KungFuScratScore,
+            41 => UseCollectFever,
+            42 => CollectFeverScore,
+            43 => CollectFeverBuildings,
+            44 => SpecialEntityList,
+            45 => Unknown45,
+            46 => HomeTreeProduction,
+            47 => FriendHomeTreeProduction,
+            48 => CustomizeHabitat,
+            49 => CrossPromo,
+            50 => PlaySidDiving,
+            51 => PirateShipProduction,
+            52 => UpgradePlayerProject,
+            other => Other(other),
+        }
+    }
+}
+
 /// One task record from `21_004`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct TaskDef {
     pub name: String,
     /// Empirically XP-like value, kept raw.
     pub a: u32,
-    /// Task kind: 2 = acquire/place element, 9 = collect production,
-    /// 12 = complete family, 18 = feed, 19 = collect coins…
-    /// (confidence medium, see `research/12-quests.md`).
+    /// Task kind (see [`TaskKind`], decoded from `FUN_006c6428` in Ghidra).
     pub kind: u16,
     /// Sub-value (animal stage / decoration flag; kept raw).
     pub c: u16,
@@ -111,6 +231,12 @@ pub struct TaskDef {
     pub pack: String,
     pub entity: String,
     pub entities: Vec<String>,
+}
+
+impl TaskDef {
+    pub fn kind_enum(&self) -> TaskKind {
+        TaskKind::from_u16(self.kind)
+    }
 }
 
 /// Parse `21_003` (quest definitions).

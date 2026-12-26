@@ -83,3 +83,91 @@ Capture de référence : 3 entrées (`Breeding1` state 1, `Placement1` state 0,
 - Confirmer la sémantique de `state` (0 = en cours, 1 = terminée ?) et des
   récompenses (`reward_a`/`reward_c`) par un test en jeu.
 - Types de tâches restants (`kind` 1, 5, 44, 48…) et leurs compteurs.
+
+## Sémantique complète des tâches (`21_004`) — Ghidra (26 déc. 2026)
+
+Source : `FUN_006c6428` (mise à jour de la progression, `switch` sur le
+`kind` en `+0x88` de la définition de tâche), dispatché par `FUN_006caac0`
+(événements périodiques) et les hooks de gameplay. Confiance **élevée** sur
+les modèles de progression (code décompilé), **moyenne-haute** sur les libellés
+(recoupés avec les `.LANG` FR).
+
+### Modèles de progression (`FUN_006c6428`)
+
+Argument `param_2` = `kind`, `param_3` = valeur (delta ou absolu),
+`param_5` = chaîne d'entité de l'événement, `param_6`/`param_7` = identifiants
+numériques. La cible est comparée au champ `+0x7c` de la tâche.
+
+| Groupe | `kind` | Comportement |
+|---|---|---|
+| Correspondance d'entité | 1, 2, 4, 9, 10, 11, 12, 18, 19, 29, 50, 51, 52 | le sous-type `c` choisit la comparaison : `c == 2` → chaîne `entity` vs `param_5` ; `c == 1` → `d`/`e` vs `param_6`/`param_7` ; `c == 0` → `e` vs `param_6`. Ensuite : `kind` 2 et 12 **remplacent** la progression (valeur résolue depuis l'état joueur), les autres **ajoutent** le delta `param_3`. |
+| Valeur absolue | 3, 5, 7, 13, 14, 15, 16, 17, 21, 24, 33, 39, 49 | progression fixée à `min(param_3, cible)`. |
+| Liste d'entités | 44 | compare la liste `entities` de la tâche à `param_5` et calcule la progression via `FUN_006ca86c`. |
+| Cas particulier | 48 | exige `c == 2` et `entity == param_5`, puis ajoute le delta. |
+| Incrément par défaut | 6, 8, 20, 22, 23, 25, 26, 27, 28, 30, 31, 32, 34, 35, 36, 37, 38, 40, 41, 42, 43, 46, 47 | ajoute `param_3`, plafonné à la cible. |
+
+### Table des `kind` (libellé issu des `.LANG` FR)
+
+| kind | tâche | déclencheur / source |
+|---|---|---|
+| 1 | acheter/trouver un décor (`Achète une piste`) | placement d'un élément (`FUN_00709fec`, `FUN_004dcfd0`) |
+| 2 | acheter un animal (`Achète un oryctérope`) | entrée de boutique / joueur (`FUN_006caac0`, `FUN_00709fec`) |
+| 3 | atteindre un niveau (`Atteins le niveau 4`) | niveau joueur `+0x4c0 + 0x280` (`FUN_00526f88`) |
+| 4 | déplacer une entité (`Déplace une paroi peinte`) | `FUN_006f1e9c` |
+| 5 | récupérer un total de pièces | total pièces (`FUN_00808580`) |
+| 6 | visiter un ami (`Rends visite à des amis`) | `FUN_0053757c` |
+| 7 | agrandir le village | nombre de `land_lock` − 4 (ou − 0) (`FUN_0052d900`, `FUN_006caac0`) |
+| 8 | trouver Scrat dans un village voisin | événement (`FUN_006caac0`) |
+| 9 | récupérer la production d'un animal | récolte (`FUN_00710a04`) |
+| 10 | acheter un bébé (`Achète un bébé paresseux`) | `FUN_00670858` (élevage) |
+| 11 | installer un bébé | `FUN_00709fec` |
+| 12 | compléter une famille | contrôle de famille (`FUN_0063f4ec`) |
+| 13 | statut global 5 étoiles | `FUN_006caac0` (`param_3 = 5`) |
+| 14 | statut animaux | idem |
+| 15 | réputation | idem |
+| 16 | statut attractions | idem |
+| 17 | statut taille | idem |
+| 18 | nourrir un animal | `FUN_0070df88` |
+| 19 | récupérer un montant de pièces (`Coins1_Task1`, `c = 2000`) | événement pièces, incrément par défaut |
+| 20 | dégager des tas de neige | `FUN_00712240` |
+| 21 | terminer une collection | nombre de collections (`FUN_0075c31c`) |
+| 22 | toucher des villageois | incrément par défaut |
+| 23 | attraper Scrat | `FUN_006d8e7c` |
+| 24 | (absent de la table livrée) | — |
+| 25 | aimer le village d'un voisin | incrément par défaut |
+| 26 | jouer à un mini-jeu / Kung-Fu Scrat | `FUN_006a3608`, incrément par défaut |
+| 27 | visiter le village de Scrat | `FUN_0053757c` |
+| 28 | trouver Scrat dans son village | `FUN_006a2b00` |
+| 29 | faire pivoter une entité | correspondance d'entité |
+| 30 | regarder une vidéo | `FUN_004ca88c` |
+| 31 | récupérer des cœurs | incrément par défaut |
+| 32 | ajouter un ami aléatoire | incrément par défaut |
+| 33 | se faire des amis | nombre d'amis (`FUN_00643998` / `FUN_0075c31c`) |
+| 34 | entrer dans le Dino World | `FUN_004dcfd0` |
+| 35 | revenir du Dino World | incrément par défaut |
+| 36 | utiliser la récupération rapide | incrément par défaut |
+| 37 | ouvrir l'inventaire | `FUN_004945ec` |
+| 38 | placer un objet d'inventaire | `FUN_004dcfd0` |
+| 39 | battre un record Kung-Fu Scrat | score `+0x4c0 + 0x29c` |
+| 40 | gagner des points Kung-Fu Scrat | `FUN_006a2b00`, incrément par défaut |
+| 41 | utiliser la récupération rapide (compteur) | incrément par défaut |
+| 42 | score de récupération rapide | incrément par défaut |
+| 43 | production de bâtiments en récupération rapide | incrément par défaut |
+| 44 | liste d'entités spéciale (`test`, tâches DLC) | comparaison de la liste `entities` |
+| 45 | (absent de la table livrée ; Dino World) | `FUN_004dcddc` / `FUN_006f1a90` |
+| 46 | production de l'arbre à daman de Scrat | incrément par défaut |
+| 47 | production des arbres à damans d'amis | incrément par défaut |
+| 48 | personnaliser un habitat (`c == 2`) | correspondance d'entité + delta |
+| 49 | promo croisée (`L'Âge de Glace : Aventures`) | `FUN_006c5f50` |
+| 50 | jouer à L'œuf de Sid | `FUN_006db16c` |
+| 51 | production du bateau pirate | `FUN_00710a04` |
+| 52 | améliorer le kit Bonhomme de neige | `FUN_0071d530` |
+
+### Implémentation
+
+- `reborn_formats::quests::TaskKind` + `TaskDef::kind_enum()` couvrent les 52
+  kinds (avec variante `Other`).
+- Les récompenses (`reward_a/b/c`) restent une hypothèse : le point d'application
+  dans le code n'a pas encore été isolé (le code de progression
+  `FUN_006c6428` ne les touche pas ; il passe par une file d'événements
+  consommée par l'interface).
