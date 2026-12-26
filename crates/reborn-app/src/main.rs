@@ -29,8 +29,11 @@ use reborn_formats::collections::{
 };
 use reborn_core::{Catalog, Game, QuestLog};
 use reborn_formats::font::BitmapFont;
+use reborn_formats::quests::QuestDef;
 use reborn_formats::save::{encode_quests, parse_player, parse_quests, PlayerProfile, QuestStatus, SaveFile};
-use reborn_formats::tables::{parse_elements, sprite_archive};
+use reborn_formats::tables::{
+    parse_elements, parse_frenzy_config, parse_level_progress, parse_shop_entries, sprite_archive,
+};
 use reborn_formats::village::{parse_village, Village};
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -370,6 +373,43 @@ impl AudioBank {
     }
 }
 
+/// Main menu / title panel IDs (`FUN_004bcc38`, research/30 §3.1): IDs `0x0c`
+/// and `0x12` trigger `m_title`. Confidence: high on IDs, medium on role.
+const MAIN_MENU_PANELS: [u32; 2] = [0x0c, 0x12];
+
+/// Localized `.LANG` label, falling back to an English default when the key
+/// or the local cache is missing (research/30 §4).
+fn label(lang: &HashMap<String, String>, key: &str, fallback: &str) -> String {
+    lang.get(key).cloned().unwrap_or_else(|| fallback.to_string())
+}
+
+/// Effective shop price from `21_002` (E1, research/24 §3.1): `price2` when
+/// non-zero, else `price`. Falls back to the core catalog if the canonical
+/// table could not be parsed.
+fn shop_price(name: &str, shop_prices: &HashMap<String, u32>, catalog: &Catalog) -> Option<u32> {
+    shop_prices.get(name).copied().or_else(|| catalog.price(name))
+}
+
+/// Apply the decoded quest rewards (`21_003`, Q1, research/23 §2): coins
+/// (`reward_a`), secondary wallet currency (`reward_b`, wallet index 1), and
+/// XP (`reward_c`).
+fn grant_quest_reward(game: &mut Game, def: &QuestDef, audio: Option<&AudioBank>) {
+    game.add_xp(def.reward_xp() as u64);
+    game.coins = game.coins.saturating_add(def.reward_coins() as u64);
+    game.acorns = game.acorns.saturating_add(def.reward_currency() as u64);
+    event!(
+        3,
+        "quest done: {} (+{} xp, +{} coins, +{} currency)",
+        def.name,
+        def.reward_xp(),
+        def.reward_coins(),
+        def.reward_currency()
+    );
+    if let Some(a) = audio {
+        a.play("sfx_ui_level_up", 0.7);
+    }
+}
+
 async fn load_ui_font(extracted: &Path) -> Option<UiFont> {
     let data = std::fs::read(find_blob(extracted, "1_000.bin")?).ok()?;
     let font = BitmapFont::load("1_000", &data)?;
@@ -474,6 +514,33 @@ async fn main() {
     }
 
     let catalog = Catalog::load(&cache).ok();
+    // Canonical 21_002 table (E1, research/24 §1.1): effective price =
+    // price2 if non-zero else price.
+    let shop_prices: HashMap<String, u32> = std::fs::read(cache.join("tables/21_002.bin"))
+        .ok()
+        .and_then(|d| parse_shop_entries(&d))
+        .map(|entries| {
+            entries
+                .into_iter()
+                .map(|e| { let p = e.effective_price(); (e.name, p) })
+                .collect()
+        })
+        .unwrap_or_default();
+    event!(3, "shop table 21_002: {} effective prices", shop_prices.len());
+    // E1 progression 21_029 and economy multipliers 21_015: loaded and
+    // reported; their semantics are not confirmed in game (confidence low,
+    // research/24 §1.5-1.6), so they are not applied to gameplay yet.
+    let level_progress = std::fs::read(cache.join("tables/21_029.bin"))
+        .ok()
+        .and_then(|d| parse_level_progress(&d))
+        .unwrap_or_default();
+    event!(3, "level progress table 21_029: {} entries", level_progress.len());
+    if let Some(f) = std::fs::read(cache.join("tables/21_015.bin"))
+        .ok()
+        .and_then(|d| parse_frenzy_config(&d))
+    {
+        event!(3, "frenzy config 21_015: {} pairs, {} brackets", f.pairs.len(), f.brackets.len());
+    }
     let save_path = std::env::var("REBORN_SAVE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
@@ -514,6 +581,13 @@ async fn main() {
             .unwrap_or_default()
     };
     event!(3, "quests: {} (lang entries: {})", quests.len(), lang.len());
+    let lbl_quests = label(&lang, "MessageHUD_Quest", "GOALS");
+    let lbl_shop = label(&lang, "MessageHUD_Tools_Shop", "SHOP");
+    let lbl_collections = label(&lang, "MessageCollection_Title", "COLLECTIONS");
+    let lbl_coins = label(&lang, "MainHelp_Resources_Coins_Title", "COINS");
+    let lbl_acorns = label(&lang, "MainHelp_Resources_Cash_Title", "ACORNS");
+    let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
+    let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
     let mut quest_log: Option<QuestLog> = QuestLog::load(&cache)
         .ok()
         .map(|l| l.with_statuses(quests.clone()));
@@ -585,6 +659,9 @@ async fn main() {
             g.acorns = p.acorns as u64;
         }
         progress::load_levels(&cache, g);
+        if let Some(p) = level_progress.iter().find(|p| p.level == g.level) {
+            event!(4, "level progress (21_029) level {}: resource {} amount {}", p.level, p.resource_id, p.amount);
+        }
         if let Some(cat) = &catalog {
             g.schedule_production(cat);
         }
@@ -612,7 +689,7 @@ async fn main() {
     let mut shop: Vec<String> = Vec::new();
     if let (Some(cat), Some(g), Some(w)) = (&catalog, &game, &world) {
         for e in cat.elements.values() {
-            if cat.price(&e.name).is_some()
+            if shop_price(&e.name, &shop_prices, cat).is_some()
                 && (e.name.starts_with("ani_") || e.name.starts_with("deco_"))
             {
                 if let Some(blob) = sprite_archive(e.sprite_id) {
@@ -623,7 +700,7 @@ async fn main() {
             }
         }
         for o in &g.objects {
-            if cat.price(&o.name).is_some()
+            if shop_price(&o.name, &shop_prices, cat).is_some()
                 && w.name_sprite.contains_key(&o.name)
                 && !shop.contains(&o.name)
             {
@@ -684,10 +761,7 @@ async fn main() {
                 );
             }
             if let Some(f) = &ui_font {
-                let title = lang
-                    .get("SNS_Game_Title")
-                    .cloned()
-                    .unwrap_or_else(|| "L'AGE DE GLACE : LE VILLAGE".to_string());
+                let title = lbl_title.clone();
                 let w1 = f.draw(&title, 0.0, -200.0, 1.0, Color::new(0.0, 0.0, 0.0, 0.0));
                 let scale = (screen_width() * 0.85 / w1.max(1.0)).clamp(1.0, 2.4);
                 f.draw(
@@ -697,7 +771,7 @@ async fn main() {
                     scale,
                     Color::from_rgba(255, 244, 214, 255),
                 );
-                let prompt = "APPUIE SUR ENTREE POUR JOUER";
+                let prompt = lbl_continue.as_str();
                 let pw = f.draw(prompt, 0.0, -200.0, 1.0, Color::new(0.0, 0.0, 0.0, 0.0));
                 f.draw(
                     prompt,
@@ -715,6 +789,7 @@ async fn main() {
             }
             if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
                 started = true;
+                event!(3, "leave main menu panels 0x{:x}/0x{:x}", MAIN_MENU_PANELS[0], MAIN_MENU_PANELS[1]);
                 if let Some(a) = &audio {
                     if let Some(s) = a.sounds.get("m_title") {
                         stop_sound(s);
@@ -809,7 +884,12 @@ async fn main() {
                 }
                 if is_key_pressed(KeyCode::X) {
                     if let Some(si) = selected {
-                        g.remove_object(cat, si);
+                        if let Some(o) = g.remove_object(cat, si) {
+                            // Refund the effective 21_002 price (E1).
+                            let charged = cat.price(&o.name).unwrap_or(0) as u64;
+                            let effective = shop_price(&o.name, &shop_prices, cat).unwrap_or(charged as u32) as u64;
+                            g.coins = g.coins.saturating_add(charged).saturating_sub(effective);
+                        }
                         selected = None;
                     }
                 }
@@ -822,10 +902,7 @@ async fn main() {
                                 .and_then(|ql| ql.harvest(name, coins, g.now_ms));
                             if let Some(done) = done_quest {
                                 if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
-                                    g.add_xp(def.reward_xp() as u64);
-                                    g.coins = g.coins.saturating_add(def.reward_coins() as u64);
-                                    event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_xp(), def.reward_coins());
-                                    if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
+                                    grant_quest_reward(g, &def, audio.as_ref());
                                 }
                             }
                             if let Some(a) = &audio {
@@ -974,10 +1051,7 @@ async fn main() {
                                     .and_then(|ql| ql.harvest(&nm, coins, g.now_ms));
                                 if let Some(done) = done_quest {
                                     if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
-                                        g.add_xp(def.reward_xp() as u64);
-                                        g.coins = g.coins.saturating_add(def.reward_coins() as u64);
-                                        event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_xp(), def.reward_coins());
-                                        if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
+                                        grant_quest_reward(g, &def, audio.as_ref());
                                     }
                                 }
                                 if let Some(a) = &audio {
@@ -994,17 +1068,22 @@ async fn main() {
                         let gxp = ((u + v) * 0.5).round() as i32;
                         let gyp = ((v - u) * 0.5).round() as i32;
                         let name = shop[shop_idx].clone();
+                        // Check the effective 21_002 price before buying; the core
+                        // deducts the legacy catalog price, so align the difference.
+                        let effective = shop_price(&name, &shop_prices, cat).unwrap_or(0) as u64;
+                        if g.coins < effective {
+                            continue;
+                        }
                         if let Ok(idx) = g.buy_and_place(cat, &name, gxp, gyp) {
+                            let charged = cat.price(&name).unwrap_or(0) as u64;
+                            g.coins = g.coins.saturating_add(charged).saturating_sub(effective);
                             w.ensure_sprite(&name);
                             let done_quest = quest_log
                                 .as_mut()
                                 .and_then(|ql| ql.on_placed(&name, g.now_ms));
                             if let Some(done) = done_quest {
                                 if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
-                                    g.add_xp(def.reward_xp() as u64);
-                                    g.coins = g.coins.saturating_add(def.reward_coins() as u64);
-                                    event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_xp(), def.reward_coins());
-                                    if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
+                                    grant_quest_reward(g, &def, audio.as_ref());
                                 }
                             }
                             // Collections: check newly completed collections.
@@ -1118,9 +1197,9 @@ async fn main() {
                     let pill_w = 172.0;
                     let ax2 = screen_width() - pill_w - 10.0;
                     let ax1 = ax2 - pill_w - 10.0;
-                    for (px, label, amount, icon_col) in [
-                        (ax1, "PIECES", g.coins, Color::from_rgba(255, 196, 48, 255)),
-                        (ax2, "GLANDS", g.acorns, Color::from_rgba(170, 116, 60, 255)),
+                    for (px, _label, amount, icon_col) in [
+                        (ax1, lbl_coins.as_str(), g.coins, Color::from_rgba(255, 196, 48, 255)),
+                        (ax2, lbl_acorns.as_str(), g.acorns, Color::from_rgba(170, 116, 60, 255)),
                     ] {
                         draw_rectangle(px, 11.0, pill_w, 32.0, Color::from_rgba(20, 44, 86, 235));
                         draw_rectangle_lines(px, 11.0, pill_w, 32.0, 2.0, Color::from_rgba(120, 170, 230, 220));
@@ -1134,10 +1213,10 @@ async fn main() {
                     let bi_y = screen_height() - 58.0 - 46.0;
                     draw_rectangle(12.0, bi_y, 128.0, 38.0, Color::from_rgba(240, 132, 26, 235));
                     draw_rectangle_lines(12.0, bi_y, 128.0, 38.0, 2.0, Color::from_rgba(255, 220, 160, 230));
-                    f.draw("OBJECTIFS", 24.0, bi_y + 17.0, 0.7, Color::from_rgba(255, 250, 230, 255));
+                    f.draw(&lbl_quests, 24.0, bi_y + 17.0, 0.7, Color::from_rgba(255, 250, 230, 255));
                     draw_rectangle(screen_width() - 140.0, bi_y, 128.0, 38.0, Color::from_rgba(58, 132, 214, 235));
                     draw_rectangle_lines(screen_width() - 140.0, bi_y, 128.0, 38.0, 2.0, Color::from_rgba(190, 225, 255, 230));
-                    f.draw("BOUTIQUE", screen_width() - 128.0, bi_y + 17.0, 0.7, Color::from_rgba(255, 250, 230, 255));
+                    f.draw(&lbl_shop, screen_width() - 128.0, bi_y + 17.0, 0.7, Color::from_rgba(255, 250, 230, 255));
                 }
                 // Quests overlay (top-left): active quest with its task texts.
                 if let (Some(ql), Some(f)) = (quest_log.as_ref(), ui_font.as_ref()) {
@@ -1149,7 +1228,7 @@ async fn main() {
                         let height = 26.0 + 17.0 * q.tasks.len() as f32;
                         draw_rectangle(8.0, 64.0, 430.0, height, Color::from_rgba(0, 0, 0, 160));
                         let mut y = 80.0;
-                        f.draw("QUETE", 14.0, y, 0.78, Color::from_rgba(255, 214, 90, 255));
+                        f.draw(&lbl_quests, 14.0, y, 0.78, Color::from_rgba(255, 214, 90, 255));
                         y += 15.0;
                         f.draw(&title, 14.0, y, 0.74, Color::from_rgba(255, 240, 200, 255));
                         y += 15.0;
@@ -1181,7 +1260,7 @@ async fn main() {
                         let x = screen_width() - 360.0;
                         let h = 28.0 + 15.0 * (end - start) as f32;
                         draw_rectangle(x, 64.0, 352.0, h, Color::from_rgba(0, 0, 0, 160));
-                        f.draw("BOUTIQUE  [P]", x + 6.0, 80.0, 0.78, Color::from_rgba(255, 214, 90, 255));
+                        f.draw(&format!("{}  [P]", lbl_shop), x + 6.0, 80.0, 0.78, Color::from_rgba(255, 214, 90, 255));
                         let mut y = 96.0;
                         for i in start..end {
                             let name = &shop[i];
@@ -1191,7 +1270,7 @@ async fn main() {
                                 .and_then(|e| lang.get(&e.loc_key))
                                 .cloned()
                                 .unwrap_or_else(|| name.clone());
-                            let price = cat.price(name).unwrap_or(0);
+                            let price = shop_price(name, &shop_prices, cat).unwrap_or(0);
                             let sel = i == center;
                             let col = if sel {
                                 Color::from_rgba(255, 240, 150, 255)
@@ -1246,7 +1325,7 @@ async fn main() {
                         let h = 26.0 + 15.0 * collections.len() as f32;
                         draw_rectangle(8.0, 64.0, 520.0, h, Color::from_rgba(0, 0, 0, 180));
                         let mut y = 80.0;
-                        f.draw("COLLECTIONS  [O]", 14.0, y, 0.8, Color::from_rgba(255, 214, 90, 255));
+                        f.draw(&format!("{}  [O]", lbl_collections), 14.0, y, 0.8, Color::from_rgba(255, 214, 90, 255));
                         y += 15.0;
                         let have: std::collections::HashSet<&str> =
                             g.objects.iter().map(|o| o.name.as_str()).collect();
@@ -1293,7 +1372,7 @@ async fn main() {
                     let gold = Color::from_rgba(255, 214, 90, 255);
                     let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or("");
                     f.draw(
-                        &format!("{}  Pieces: {}  Niv {}  XP {}", who, g.coins, g.level, g.xp),
+                        &format!("{}  {}: {}  Niv {}  XP {}", who, lbl_coins, g.coins, g.level, g.xp),
                         16.0, ty1, 0.85, gold,
                     );
                     let ready = g.ready_count(g.now_ms);
@@ -1304,7 +1383,7 @@ async fn main() {
                     );
                     if !shop.is_empty() {
                         let name = &shop[shop_idx];
-                        let price = cat.price(name).unwrap_or(0);
+                        let price = shop_price(name, &shop_prices, cat).unwrap_or(0);
                         let afford = if g.coins >= price as u64 { WHITE } else { Color::from_rgba(255, 120, 120, 255) };
                         let extra = match cat.production(name) {
                             Some(p) => format!("  +{} / {}m{:02}", p.coins, (p.timer_ms / 60000) % 60, (p.timer_ms / 1000) % 60),
@@ -1328,7 +1407,7 @@ async fn main() {
                                 format!("  pret dans {}m{:02}s (+{})", left / 60, left % 60, rew)
                             };
                             format!("Selection: {} ({},{}){}{}  X vendre  fleches deplacer", o.name, o.x, o.y, timer,
-                                if shop.contains(&o.name) { format!("  prix {}", cat.price(&o.name).unwrap_or(0)) } else { String::new() })
+                                if shop.contains(&o.name) { format!("  prix {}", shop_price(&o.name, &shop_prices, cat).unwrap_or(0)) } else { String::new() })
                         }
                         None => "Clic: recolter / selectionner / poser  P: boutique  C: recolter tout  O: collections  K: succes  S: sauvegarder  molette: zoom  clic droit: vue  F: echelle".to_string(),
                     };
