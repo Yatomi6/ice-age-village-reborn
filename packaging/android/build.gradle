@@ -1,5 +1,5 @@
-// Same pinned, SDK-only pipeline as ./dev android. No Gradle plugins needed.
+// SDK-only smoke APK pipeline; no Android Gradle plugin is required.
 tasks.register('assembleDebug', Exec) {
-    workingDir '../..'
+    workingDir rootProject.projectDir
     commandLine 'bash', 'packaging/android/build.sh'
 }
