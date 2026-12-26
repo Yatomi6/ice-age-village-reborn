@@ -324,3 +324,19 @@ Aucune preuve dans le binaire d'un usage de `roboto_medium_numbers.ttf`.
    vidéo Android ; aucun timing n'a été lu dans le binaire.
 5. Confirmer les sons sans xréf par recherche dans les appels indirects
    (`FUN_00741ed0` avec chaîne construite) ou par captures.
+
+## 10. Notes d'intégration app (tâche Q2, 26 décembre 2026)
+
+- `crates/reborn-app/src/main.rs` utilise les clés `.LANG` de §4 pour les
+  libellés HUD et panneaux : `SNS_Game_Title`, `MainContinue`,
+  `MessageHUD_Quest`, `MessageHUD_Tools_Shop`, `MessageCollection_Title`,
+  `MainHelp_Resources_Coins_Title`, `MainHelp_Resources_Cash_Title` (repli
+  anglais si clé/cache absent). Confiance élevée sur les clés (valeurs FR/EN
+  relues dans `22.pak_001.bin`/`22.pak_000.bin`).
+- Les IDs de panneaux `0x0c`/`0x12` (§3.1, `m_title`) sont portés par la
+  constante `MAIN_MENU_PANELS` de `main.rs` et journalisés à la sortie du menu
+  titre. Les autres IDs de la pile retour (`6`, `0x6d`, `7`, `0x2f`, `0x67`,
+  `0x55`, `0x56`, `0x59`) restent non utilisés tant que la correspondance
+  ID ↔ écran (§9 point 2) n'est pas établie.
+- Aucune table de layout n'existe : les positions restent les constantes
+  d'écran de `main.rs` (mesures de capture §5, confiance moyenne).
