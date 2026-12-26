@@ -758,3 +758,11 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   (`agent/libelles-ui-complets`, hors `main.rs`, docs/tools).
 - **R19 — Captures originales appariées par adb attribuée à Copilot**
   (`agent/captures-adb-suite`, hors `main.rs`, via `adb` et `motionevent`).
+- **C13 — Mini-jeux en UI Reborn intégrée** (branche `agent/minijeux-reborn`,
+  commit `2e7a8b9`, intégrée en `17e1b01`). Nouveau module
+  `crates/reborn-app/src/ui_minigames.rs` (menu, partie, pause, résultat,
+  aucune valeur inventée) ; `main.rs` et `scene_ui.rs` adaptés ;
+  `./dev agent check` OK (117 tests Python).
+- **C14 — Quêtes, dialogues guidés et popups en UI Reborn attribuée à
+  FreeBuff** (`agent/quetes-dialogues-reborn`, base `main` après C13, seul
+  écrivain sur `main.rs`).

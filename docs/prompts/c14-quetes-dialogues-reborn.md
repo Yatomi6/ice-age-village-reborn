@@ -10,7 +10,11 @@ Lis : `AGENTS.md`, `crates/reborn-app/AGENTS.md`, `docs/prompts/worker.md`,
 `docs/design/ui-reborn-ecrans.md` (si intégré), `docs/validation/04-quetes.md`,
 `docs/progress/correctifs-clic.md` (formatage `.LANG`, confirmation d'achat),
 `research/59-captures-animations.md` (séquence d'introduction et invite tutorielle
-observées en jeu via adb ; le dialogue de quête à compteur n'a pas été atteint).
+observées en jeu via adb ; le dialogue de quête à compteur n'a pas été atteint),
+`docs/design/ui-reborn-audit-langues.md` (§6, ligne C14 : chaînes en dur et
+clés `.LANG` à câbler), `crates/reborn-app/src/ui_minigames.rs` (C13, intégré,
+exemple de module d'écran récent) et `research/58-references-originales.md`
+(profil niveau 1 observé en jeu).
 
 Vérifie `git status -sb` et `./dev agent conflicts --mine`.
 

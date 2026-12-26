@@ -77,8 +77,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | intégrée (FreeBuff, 9df665e) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | intégrée (FreeBuff, 682d7b4) | C9/C1 | `agent/nurserie-reborn` |
 | C12 | Carte du monde, voisins et social UI Reborn | P2 | bloquée (après C9/C7) | C9/C7 | `agent/carte-social-reborn` |
-| C13 | Mini-jeux UI Reborn | P2 | attribuée (FreeBuff, en cours) | C9 | `agent/minijeux-reborn` |
-| C14 | Quêtes, dialogues guidés et popups en UI Reborn | P0 | bloquée (après C9) | C9/C1/R14 | `agent/quetes-dialogues-reborn` |
+| C13 | Mini-jeux UI Reborn | P2 | intégrée (FreeBuff, 2e7a8b9) | C9 | `agent/minijeux-reborn` |
+| C14 | Quêtes, dialogues guidés et popups en UI Reborn | P0 | attribuée (FreeBuff, en cours) | C9/C1/R14 | `agent/quetes-dialogues-reborn` |
 | C15 | Tutoriel de première partie (UI Reborn) | P1 | bloquée (après C14) | C14/C9, Ghidra exclusif | `agent/tutoriel-reborn` |
 | C16 | Animations scénarisées de déblocage (Buck/Dino World, bateau pirate) | P2 | bloquée (après C9/UI) | C9, Ghidra exclusif | `agent/animations-deblocage` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
@@ -155,15 +155,15 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-1. En cours : **C13** (FreeBuff, `agent/minijeux-reborn`, seul écrivain
-   sur `main.rs`), **R19** (Copilot, `agent/captures-adb-suite`, hors
+1. En cours : **C14** (FreeBuff, `agent/quetes-dialogues-reborn`, seul
+   écrivain sur `main.rs`), **R19** (Copilot, `agent/captures-adb-suite`, hors
    `main.rs`, via `adb` et `motionevent`), **R18** (FreePi,
    `agent/libelles-ui-complets`, hors `main.rs` et hors accès jeu).
-2. Après C13 : C14 (quêtes/dialogues), C15 (tutoriel), C16
-   (animations de déblocage), C5, C6, C7 **un à un** (même fichier `main.rs`) ;
-   C12 après C7 ; V13 en dernier. Copilot reprend C14 dès que C13 est
-   intégrée ; FreeBuff reste sur la file UI ; FreePi garde des tâches sans
-   dépendance (plus lent) et sans accès au jeu original (adb réservé à R19).
+2. Après C14 : C15 (tutoriel), C16 (animations de déblocage), C5, C6, C7
+   **un à un** (même fichier `main.rs`) ; C12 après C7 ; V13 en dernier.
+   L'agent UI libre reprend la tâche suivante de la file ; FreePi garde des
+   tâches sans dépendance (plus lent) et sans accès au jeu original (adb
+   réservé à R19).
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
    mesurée sur les captures 1168×730 ; layout testé en 1280×720 et 938×522.
 4. **C8** (références originales) : non bloquante (PC-01 remplacé par UI Reborn),
