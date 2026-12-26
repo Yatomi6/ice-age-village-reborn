@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
 # Lance ou reprend une session Freepi pour une tâche (worktree agent/<tache>).
 set -euo pipefail
-root=$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)
+here=$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)
+# Le worktree principal est toujours le premier de la liste, même si le script
+# est lancé depuis un worktree de tâche.
+root=$(git -C "$here" worktree list --porcelain | sed -n '1s/^worktree //p')
 cd "$root"
 
 usage() {
