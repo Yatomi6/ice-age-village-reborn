@@ -652,3 +652,15 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   synthétique dans `reborn_formats::tables_extra`.
 - **D10 — Actualisation de `ROADMAP.md` attribuée à FreeBuff** (branche
   `agent/roadmap-actuel`, docs seulement) pendant que C1 reste en cours.
+- **C1 — Correctifs client rapides intégrée** (branche `agent/correctifs-clic`,
+  commit `7d895d2e`). Clic sur sol vide sans effet (PC-06), formateur `.LANG`
+  avec substituants et masquage des jetons sans valeur (PC-08), étape de
+  confirmation d'achat distincte (PC-11), repli localisé `?` + diagnostic
+  pour les clés manquantes (PC-18) ; `research/54-formatage-lang.md` ;
+  tests `ui_tests` OK, `./dev agent check` OK.
+- **D10 — `ROADMAP.md` actualisé et intégré** (branche `agent/roadmap-actuel`,
+  commit `7c160f65`).
+- **C9 lancée sur Copilot** (`agent/hud-reborn`, base `ec758c0`) ; **R13**
+  (libellés `.LANG` UI Reborn, non bloquante) attribuée à FreePi et **R14**
+  (spécification des écrans secondaires, non bloquante) à FreeBuff en
+  attendant C10.
