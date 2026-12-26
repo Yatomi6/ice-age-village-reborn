@@ -55,7 +55,15 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R8 | Lot de petits correctifs bloquants du client | P0 | intégrée (Codex) | R6/R7/V5/V9 | `agent/correctifs-bloquants` |
 | E7 | Finalisation extraction, formats et données (100 %) | P0 | intégrée (Codex) | I3/E4/E5/E6/Q3/N3 | `agent/finalisation-donnees` |
 | R9 | Intégrer les scènes et finaliser les écrans | P0 | intégrée (Codex) | R5/R6/R7/R8/V9 | `agent/integration-scenes` |
-| R10 | Finalisation visuelle 1:1 : menus, boutons, écrans | P0 | attribuée (Codex) | R6/R7/R8/R9/V10 | `agent/visuels-1to1` |
+| R10 | Finalisation visuelle 1:1 : menus, boutons, écrans | P0 | intégrée (remplacée par R10b/R11/V12) | R6/R7/R8/R9/V10 | `agent/visuels-1to1` |
+| C1 | Correctifs client rapides (PC-06/08/11/18) | P0 | disponible | V12/R11 | `agent/correctifs-clic` |
+| C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | disponible | V12/N3 | `agent/audio-achats` |
+| C3 | Accents et glyphes manquants (PC-17) | P2 | disponible | V12/F1/F2 | `agent/glyphes-accents` |
+| C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | disponible (Ghidra exclusif) | V12/M1/W1 | `agent/decompilation-recompenses` |
+| C5 | Menu pause, options, langue, aide, crédits (PC-02/13) | P0 | bloquée (après C1) | C1/PC-01 | `agent/menu-pause` |
+| C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) | P0 | bloquée (après C1) | C1/PC-01 | `agent/vip-evenements` |
+| C7 | Statut, nom du village et social (PC-04) | P0 | bloquée (après C1) | C1/PC-01 | `agent/statut-village` |
+| C8 | Références originales appariées (PC-01) | P0 | bloquée (accès émulateur) | PC-01 | `agent/references-originales` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
 | P6 | Vérification Android : lancement, cache et rendu | P1 | intégrée (Copilot) | P5/P4 | `agent/android-verification` |
 | H5 | Build Android automatique en CI | P1 | intégrée (Copilot) | P5/P6 | `agent/ci-android` |
@@ -93,6 +101,12 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Décisions d'orchestration
 
+- 2026-12-26 : **un seul agent à la fois sur `crates/reborn-app/src/main.rs`**
+  (C1 puis C5/C6/C7, séquentiellement). C2/C3/C4/C8 n'y touchent pas et
+  peuvent tourner en parallèle.
+- 2026-12-26 : backlog actif = plan V12 (`docs/validation/plan-corrections-1to1.md`),
+  découpé en C1..C8. R10 est absorbée par R10b/R11/V12.
+
 - 2026-12-26 : **1 seule session productive à la fois** + l'orchestrateur
   (les 502 serveur apparaissent avec 2 productives) ; parallélisme par
   sous-agents lecture seule dans la session.
@@ -117,6 +131,9 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-1. Laisser F1 (glyphes) terminer.
-2. Ensuite lancer, une à la fois : E1 (économie, Ghidra), puis V1 (règles du
-   village, Ghidra), puis H1 (harnais, sans Ghidra), puis S1 (sauvegardes, P2).
+1. Lancer **C1** (`agent/correctifs-clic`) — seul agent sur `main.rs`.
+2. En parallèle, si la machine le permet : **C2** (audio) et **C3** (glyphes),
+   puis **C4** (Ghidra exclusif, pas de `main.rs`).
+3. Après intégration de C1 : lancer C5, C6, C7 un à un (même fichier `main.rs`).
+4. **C8** (références originales) est bloquée tant que l'accès
+   Waydroid/émulateur n'est pas rétabli (adb offline, shell root).

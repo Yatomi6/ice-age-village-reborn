@@ -599,3 +599,15 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **V12 (plan de correction 1:1)** attribuée à FreeBuff ; **D9 (page GitHub
   actualisée)** attribuée à FreePi.
 - **V12 (plan corrections), R11 (UI atlas) et D9 (README) intégrés**.
+
+## Orchestration — 26 décembre 2026 (vague C1..C8)
+
+- Le plan V12 (`docs/validation/plan-corrections-1to1.md`) devient le backlog
+  actif, découpé en fiches `docs/progress/tasks/c1..c8*.md` et prompts
+  `docs/prompts/c*.md`. Board mis à jour (`docs/progress/board.md`).
+- **Un seul agent à la fois sur `crates/reborn-app/src/main.rs`** : C1 puis
+  C5/C6/C7. C2 (audio), C3 (glyphes), C4 (Ghidra exclusif) et C8 (références
+  originales, bloquée par l'accès émulateur) sont hors `main.rs`.
+- Vérification de base avant répartition : `./dev check` vert (52 tests Python,
+  build + tests + Clippy Rust OK, avertissements Clippy préexistants).
+- `R10` marquée intégrée : son contenu est absorbé par R10b/R11/V12.

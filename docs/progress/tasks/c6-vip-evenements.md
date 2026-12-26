@@ -1,0 +1,32 @@
+# C6 — VIP, IAP, bonus quotidien et événements (PC-03, PC-07)
+
+- **Identifiant** : C6 (worktree `agent/vip-evenements`)
+- **Objectif** :
+  - remplacer l'affichage brut `V` / `E` / `Info` (PC-07) : mapper
+    `VIP_*` (52), `MessageIAP_*` (46), `MessageDaily*` (29), `MainComm*`,
+    `MainLiveOps*` vers les clés `.LANG` ou des libellés localisés documentés
+    (provenance/confiance) ; description localisée dans `Info` (nom/description
+    `21_001`/`21_002`, pas `ani_* sprite/anim`) ;
+  - écran VIP avec niveau joueur déduit, paliers et progression (tables `21_022`,
+    `21_023`, `21_024`, `21_025`, `21_019`) ;
+  - états IAP distincts (achat, annulé, terminé, échec connexion) sans paiement
+    réel inventé ;
+  - bonus quotidien réclamé/non réclamé persisté (`IceAgeDailyBonus`) ;
+  - événements localisés (`21_014`/`21_016`/`21_017`), titre et description.
+  - Ne figer aucun champ numérique non décodé ; le noter « à confirmer ».
+- **Priorité** : P0
+- **Dépendances** : **C1 intégrée** (même fichier `main.rs`), PC-01, PC-07.
+- **Fichiers autorisés** : `crates/reborn-app/src/main.rs`,
+  `crates/reborn-app/src/scene_ui.rs`, `crates/reborn-render/src/**`,
+  `crates/reborn-core/src/**`, `crates/reborn-formats/src/**` (+ tests),
+  `docs/validation/09-vip-iap-evenements.md`, `research/30-interface-1to1.md`,
+  `research/54-vip-evenements.md`, `docs/progress/vip-evenements.md`.
+- **Fichiers interdits** : `AGENTS.md`, `PROGRESS.md`,
+  `Cargo.toml`/`Cargo.lock` racine, `.github/`, `tools/check.sh`,
+  `crates/*/AGENTS.md`, `docs/progress/board.md`, assets, sauvegardes, secrets.
+- **Critères de réussite** : plus d'identifiants bruts VIP/Événements/Info,
+  écrans VIP/événements fonctionnels sur profil de test hors dépôt, bonus
+  quotidien persisté, tests ajoutés.
+- **Tests** : tests ciblés par crate puis `./dev agent check`.
+- **Livrables** : code + tests + notes.
+- **Conditions d'intégration** : branche propre, `./dev agent finish`, SHA complet.

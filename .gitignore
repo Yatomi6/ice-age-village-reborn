@@ -33,6 +33,7 @@ local-assets/
 
 # root debug screenshots
 /*.png
+screenshots/
 *.reborn.json
 *.reborn.tmp
 
