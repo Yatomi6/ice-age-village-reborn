@@ -452,3 +452,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   déclenchements `sfx_*`, canaux et banques associées.
 - **T2 (dialogues et textes de quêtes)** attribuée à Copilot dans
   `agent/dialogues-quetes`.
+- **R2 — crate `reborn-render` intégrée** (commit `dba8311e`). Composition
+  déterministe des calques, poses BSPRITE, texte Unicode, repère HUD et
+  transitions (`research/37-reborn-render.md`).
+- **I2 (import automatique APK → cache)** attribuée à Codex dans
+  `agent/import-automatique`.

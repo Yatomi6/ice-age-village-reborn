@@ -18,7 +18,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] `crates/reborn-formats` : portage Rust vérifié (AuroraX, BSPRITE/ETC1, `.LANG`)
 - [x] Installer la toolchain Rust et faire compiler `cargo build --workspace`
 - [ ] Découper le workspace : `reborn-formats`, `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`
-- [x] CLI `reborn-import` : assets extraits → cache local (hors dépôt) : atlas PNG, index, tables déchiffrées, planches-contact
+- [x] CLI `reborn-import` : assets extraits → cache local (hors dépôt) (I2 : import direct depuis l'APK en cours)
 - [x] Supprimer l'ancien prototype TypeScript (`game/`, `content/`)
 
 ## Phase 1 — Rétro-ingénierie des formats (en cours)
@@ -73,7 +73,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Élevage / familles / nurserie : format `IceAgeBreeding` décodé, parseur/encodeur + tests (G1, `research/22-breeding.md`) ; intégration moteur et validation sur capture occupée à faire
 - [x] Sémantique complète des tâches `21_004` et récompenses/états de quêtes (Q1, `research/23-quest-rewards.md` ; 52 `TaskKinds`, `reward_a/b/c`, bloc d'état 35 octets)
 - [x] Règles du village (grille, collisions, placement, occupation) — V1, `research/26-village-rules.md` + API `reborn-core`
-- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1/F2, I1, Q2, D2 ; couche rendu R2 et intégration app U1 en cours)
+- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1/F2, I1, Q2, D2, R2 ; intégration app U1 en cours)
 - [x] Tous les champs des sauvegardes `IceAge*` (S1 ; champs inconnus explicitement listés dans `research/27-saves-fields.md`)
 - [ ] Animations/rendu exacts (R1 : `reborn-core::anim` ; rendu app D2 en cours), collections/succès/événements (K1, T1 en cours)
 - [x] Mettre en place le harnais de comparaison (captures émulateur ; playthroughs restant à couvrir) — H1
@@ -89,7 +89,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 ## Phase 6 — Android
 - [ ] Portage de `reborn-app` en APK Android (même moteur, même rendu) — squelette de packaging prêt (P2, `docs/android.md`) ; cross-compilation à tester
 - [ ] Entrées tactiles, cycle de vie mobile, stockage local
-- [ ] Import des assets depuis l'APK/obb possédé par l'utilisateur (ou cache local)
+- [ ] Import des assets depuis l'APK possédé par l'utilisateur (assistant CLI I2 en cours ; packaging P2 prêt)
 
 ## Phase 7 — Plus tard
 - [ ] Fonctions en ligne (amis, visites de villages, classements, événements serveur) — reportées
