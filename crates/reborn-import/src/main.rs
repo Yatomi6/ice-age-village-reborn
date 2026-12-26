@@ -192,6 +192,9 @@ fn main() {
                         index.failed.push(format!("{}: {}", name, e));
                         continue;
                     }
+                    let meta_dir = cache.join("meta");
+                    fs::create_dir_all(&meta_dir).expect("create meta dir");
+                    fs::write(meta_dir.join(format!("{}.bin", name.trim_end_matches(".bin"))), &data[..img.header_len]).expect("write meta");
                     let h = &img.header;
                     let mut entry = TextureEntry {
                         source: name.clone(),

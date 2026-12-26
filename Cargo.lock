@@ -316,6 +316,7 @@ name = "reborn-app"
 version = "0.2.0"
 dependencies = [
  "macroquad",
+ "reborn-formats",
 ]
 
 [[package]]
