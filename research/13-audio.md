@@ -54,8 +54,12 @@ du cache (~5 s au démarrage). Musique/ambiance en boucle
 
 ## Reste à faire
 
-- Décoder `soundsInfo.dat` (liste ordonnée de fichiers + 3 octets de flags).
-- Brancher les SFX animaux (`sfx_*` de `21_001` / labels `ANIMAL`), les
-  musiques par carte et les sons d'interface des futurs écrans.
+- Le décodage de `soundsInfo.dat` et l'analyse des musiques, ambiances,
+  déclenchements en jeu, groupes/canaux et priorités sont documentés dans
+  [34-audio-jeu.md](34-audio-jeu.md). Les règles audio de l'original ne sont
+  pas encore entièrement branchées dans le client réimplémenté.
+- Brancher les SFX animaux (`sfx_*` de `21_001` / labels `ANIMAL`) et les sons
+  d'interface des écrans futurs ; les xréfs UI déjà analysées sont recensées
+  dans [30-interface-1to1.md §7](30-interface-1to1.md#7-sons-ui--déclencheurs-et-xréfs).
 - Les 212 `.mpc` référencés au XML mais absents des packs ne sont pas dans
   l'APK (contenu DLC/serveur) ; l'extraction locale est complète.
