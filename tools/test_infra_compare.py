@@ -106,3 +106,151 @@ class CaptureTests(unittest.TestCase):
         for invalid in ([], [{}], steps * 2):
             manifest.write_text(json.dumps(invalid))
             self.cli(2, *args)
+
+
+SCENARIO_SCRIPT = Path(__file__).resolve().with_name("playthrough_scenarios.py")
+
+
+class ScenarioTests(unittest.TestCase):
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.root = Path(temp.name)
+        self.a = self.root / "orig" / "a.png"
+        self.b = self.root / "client" / "b.png"
+        self.c = self.root / "orig" / "c.png"
+        self.a.parent.mkdir()
+        self.b.parent.mkdir()
+        write_png(self.a, 2, 1, bytes([30, 60, 90] * 2))
+        write_png(self.b, 2, 1, bytes([38, 60, 90, 30, 51, 90]))
+        write_png(self.c, 2, 1, bytes([30, 60, 90] * 2))
+        self.manifest = self.root / "suite.json"
+
+    def write(self, data):
+        if isinstance(data, str):
+            self.manifest.write_text(data, encoding="utf-8")
+        else:
+            self.manifest.write_text(json.dumps(data), encoding="utf-8")
+
+    def cli(self, code, *args):
+        run = subprocess.run([sys.executable, SCENARIO_SCRIPT, *args],
+                             cwd=self.root, capture_output=True, text=True)
+        self.assertEqual(run.returncode, code, run.stdout + run.stderr)
+        self.assertEqual(run.stderr, "")
+        report = json.loads(run.stdout)
+        self.assertEqual(report["status"], ("pass", "fail", "error")[code])
+        return report, run.stdout
+
+    def suite(self, scenarios, defaults=None):
+        data = {"scenarios": scenarios}
+        if defaults is not None:
+            data["defaults"] = defaults
+        return data
+
+    def test_per_scenario_thresholds_summary_and_report_file(self):
+        self.write(self.suite([
+            {"name": "strict", "original": "orig/a.png", "reborn": "client/b.png"},
+            {"name": "tolerant", "original": "orig/a.png", "reborn": "client/b.png",
+             "threshold": 9, "max_diff_ratio": 0},
+            {"name": "cropped", "original": "orig/a.png", "reborn": "client/b.png",
+             "crop": [0, 0, 1, 1]},
+            {"name": "identity", "original": "orig/c.png", "reborn": "orig/c.png"},
+        ], {"threshold": 8, "max_diff_ratio": 0}))
+        report_file = self.root / "report.json"
+        report, stdout = self.cli(1, str(self.manifest), "--report", str(report_file))
+        self.assertEqual(report_file.read_text(encoding="utf-8"), stdout)
+        self.assertEqual(report["schema"], 1)
+        self.assertEqual(report["summary"], {"total": 4, "pass": 3, "fail": 1, "error": 0})
+        by_name = {s["name"]: s for s in report["scenarios"]}
+        self.assertEqual(by_name["strict"]["status"], "fail")
+        self.assertEqual(by_name["strict"]["diff_pixels"], 1)
+        self.assertEqual(by_name["strict"]["threshold"], 8)
+        self.assertEqual(by_name["tolerant"]["status"], "pass")
+        self.assertEqual(by_name["tolerant"]["threshold"], 9)
+        self.assertEqual(by_name["cropped"]["status"], "pass")
+        self.assertEqual(by_name["cropped"]["width"], 1)
+        self.assertEqual(by_name["cropped"]["crop"], [0, 0, 1, 1])
+        self.assertEqual(by_name["identity"]["psnr"], "inf")
+        self.assertEqual(self.cli(1, str(self.manifest))[1], stdout)
+
+    def test_all_pass_and_defaults(self):
+        self.write(self.suite([
+            {"name": "same", "original": "orig/a.png", "reborn": "orig/c.png"},
+        ]))
+        report, _ = self.cli(0, str(self.manifest))
+        self.assertEqual(report["summary"]["pass"], 1)
+        self.assertEqual(report["scenarios"][0]["threshold"], 8)
+        self.assertEqual(report["scenarios"][0]["max_diff_ratio"], 0)
+        self.assertIsNone(report["scenarios"][0]["crop"])
+
+    def test_missing_image_is_error_and_others_run(self):
+        self.write(self.suite([
+            {"name": "missing", "original": "nope.png", "reborn": "client/b.png"},
+            {"name": "fails", "original": "orig/a.png", "reborn": "client/b.png"},
+            {"name": "passes", "original": "orig/a.png", "reborn": "orig/c.png"},
+        ]))
+        report, _ = self.cli(2, str(self.manifest))
+        self.assertEqual([s["status"] for s in report["scenarios"]],
+                         ["error", "fail", "pass"])
+        self.assertEqual(report["summary"], {"total": 3, "pass": 1, "fail": 1, "error": 1})
+        self.assertIn("error", report["scenarios"][0])
+
+    def test_size_mismatch_is_fail(self):
+        small = self.root / "small.png"
+        write_png(small, 1, 1, bytes(3))
+        self.write(self.suite([
+            {"name": "size", "original": "orig/a.png", "reborn": "small.png"},
+        ]))
+        report, _ = self.cli(1, str(self.manifest))
+        step = report["scenarios"][0]
+        self.assertEqual(step["status"], "fail")
+        self.assertEqual(step["error"], "size mismatch")
+        self.assertEqual(step["original"], [2, 1])
+        self.assertEqual(step["reborn"], [1, 1])
+
+    def test_invalid_manifests(self):
+        valid_step = {"name": "s", "original": "orig/a.png", "reborn": "orig/c.png"}
+        invalid = [
+            [],
+            {"scenarios": []},
+            {"scenarios": [valid_step], "extra": 1},
+            {"scenarios": [valid_step], "defaults": {"extra": 1}},
+            {"scenarios": [valid_step, dict(valid_step)]},
+            {"scenarios": [{k: v for k, v in valid_step.items() if k != "name"}]},
+            {"scenarios": [dict(valid_step, name=" ")]},
+            {"scenarios": [dict(valid_step, unknown=1)]},
+            {"scenarios": [dict(valid_step, threshold=True)]},
+            {"scenarios": [dict(valid_step, threshold=8.0)]},
+            {"scenarios": [dict(valid_step, threshold=256)]},
+            {"scenarios": [dict(valid_step, max_diff_ratio=1.01)]},
+            {"scenarios": [dict(valid_step, max_diff_ratio=True)]},
+            {"scenarios": [dict(valid_step, crop=[0, 0, 1])]},
+            {"scenarios": [dict(valid_step, crop=[0, 0, 0, 1])]},
+            {"scenarios": [dict(valid_step, crop=[-1, 0, 1, 1])]},
+            {"scenarios": [dict(valid_step, crop=[0, 0, True, 1])]},
+        ]
+        for data in invalid:
+            with self.subTest(data=data):
+                self.write(data)
+                report, _ = self.cli(2, str(self.manifest))
+                self.assertNotIn("scenarios", report)
+        self.write('{"defaults":{"max_diff_ratio":NaN},"scenarios":[]}')
+        self.cli(2, str(self.manifest))
+        self.write("{invalid")
+        self.cli(2, str(self.manifest))
+        self.write(self.suite([dict(valid_step, crop=[0, 0, 5, 1])]))
+        report, _ = self.cli(2, str(self.manifest))
+        self.assertEqual(report["summary"]["error"], 1)
+        self.assertIn("out of bounds", report["scenarios"][0]["error"])
+
+    def test_diff_dir_and_input_protection(self):
+        self.write(self.suite([
+            {"name": "menu/principal", "original": "orig/a.png", "reborn": "client/b.png"},
+        ]))
+        diff_dir = self.root / "diffs"
+        report, _ = self.cli(1, str(self.manifest), "--diff-dir", str(diff_dir))
+        self.assertEqual(report["scenarios"][0]["diff_pixels"], 1)
+        diff_file = diff_dir / "01-menu_principal.png"
+        self.assertEqual(read_png(diff_file), (2, 1, bytes([10, 20, 30, 255, 0, 0])))
+        report, _ = self.cli(2, str(self.manifest), "--report", str(self.manifest))
+        self.assertIn("overwrite the manifest", report["error"])
