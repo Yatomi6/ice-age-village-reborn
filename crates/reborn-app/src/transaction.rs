@@ -33,6 +33,31 @@ struct Entry {
     previous: bool,
 }
 
+fn parse_journal(bytes: &[u8]) -> io::Result<Vec<Entry>> {
+    let entries: Vec<Entry> = serde_json::from_slice(bytes)?;
+    let mut seen = std::collections::HashSet::new();
+    if entries.is_empty()
+        || entries
+            .iter()
+            .any(|e| !valid(&e.name) || !seen.insert(&e.name))
+    {
+        return Err(invalid());
+    }
+    Ok(entries)
+}
+
+#[test]
+fn fuzz_journal() {
+    crate::mutations::exercise(br#"[{"name":"map","previous":true,"crc":42}]"#, |bytes| {
+        if let Ok(entries) = parse_journal(bytes) {
+            for e in entries {
+                assert_eq!(Path::new(&e.name).components().count(), 1);
+                assert!(!Path::new(&e.name).is_absolute());
+            }
+        }
+    });
+}
+
 pub struct Session {
     root: PathBuf,
     _lock: File,
@@ -59,14 +84,8 @@ impl Session {
         if !pending.symlink_metadata()?.is_dir() {
             return Err(invalid());
         }
-        let entries: Vec<Entry> = serde_json::from_slice(&fs::read(pending.join("journal.json"))?)?;
-        if entries.is_empty() {
-            return Err(invalid());
-        }
+        let entries = parse_journal(&fs::read(pending.join("journal.json"))?)?;
         for (i, e) in entries.iter().enumerate() {
-            if !valid(&e.name) {
-                return Err(invalid());
-            }
             let tmp = pending.join(format!("new-{i}"));
             let target = dir.join(&e.name);
             let source = if tmp.try_exists()? { &tmp } else { &target };
@@ -174,6 +193,26 @@ impl Batch {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn damaged_pending_batch_is_rejected_before_first_replacement() {
+        let root = std::env::temp_dir().join(format!("damaged-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        let a = root.join("a");
+        let b = root.join("b");
+        fs::write(&a, b"old").unwrap();
+        let session = Session::open(&a).unwrap();
+        let mut batch = Batch::default();
+        batch.stage(&a, b"one").unwrap();
+        batch.stage(&b, b"two").unwrap();
+        batch.publish(&session).unwrap();
+        drop(session);
+        fs::write(root.join(".reborn-pending/new-1"), b"bad").unwrap();
+        assert!(Session::open(&a).is_err());
+        assert_eq!(fs::read(&a).unwrap(), b"old");
+        assert!(!b.exists());
+        fs::remove_dir_all(root).unwrap();
+    }
+
     #[test]
     fn restart_after_partial_rename() {
         let root = std::env::temp_dir().join(format!("txn-{}", std::process::id()));

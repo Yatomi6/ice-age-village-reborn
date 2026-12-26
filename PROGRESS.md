@@ -303,3 +303,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Cache hors Git, différences par fichier et reconstruction dans un dossier neuf. Trois tests synthétiques réussis.
 
 - Mods déclaratifs v1 et F5, 100 000 mutations synthétiques testées. Exemple lavande chargé sous Xvnc.
+
+- 38 tests Rust et 4 Python. 100 000 mutations par cible sur le journal et les mods. Deux agents simulés dans un dépôt temporaire.

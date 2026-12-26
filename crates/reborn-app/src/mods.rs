@@ -115,32 +115,11 @@ mod tests {
     }
     #[test]
     fn fuzz_manifest() {
-        // Reproducible mutations of synthetic input. Increase depth locally.
-        let runs = std::env::var("REBORN_FUZZ_RUNS")
-            .ok()
-            .and_then(|v| v.parse::<usize>().ok())
-            .unwrap_or(4096);
-        let mut state = 1234567u32;
-        let mut next = || {
-            state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-            state as usize
-        };
-        for _ in 0..runs {
-            let mut input = EXAMPLE.to_vec();
-            for _ in 0..=next() % 12 {
-                let i = next() % input.len().max(1);
-                match next() % 5 {
-                    0 => input.truncate(i),
-                    1 => input.insert(i, next() as u8),
-                    2 => input.extend_from_within(i..),
-                    _ if !input.is_empty() => input[i] = next() as u8,
-                    _ => {}
-                }
-            }
-            if let Ok(m) = parse(&input) {
+        crate::mutations::exercise(EXAMPLE, |input| {
+            if let Ok(m) = parse(input) {
                 assert_eq!(m.schema, 1);
                 Mods::default().apply(m)
             }
-        }
+        });
     }
 }

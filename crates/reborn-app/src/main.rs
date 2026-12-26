@@ -15,6 +15,8 @@ macro_rules! event {
     ($level:expr, $($arg:tt)*) => { crate::diagnostics::log($level, format_args!($($arg)*)) };
 }
 mod mods;
+#[cfg(test)]
+mod mutations;
 mod progress;
 mod transaction;
 
