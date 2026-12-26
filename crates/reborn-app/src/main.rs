@@ -292,6 +292,7 @@ struct SpriteRef {
 }
 
 struct WorldObj {
+    name: String,
     x: i32,
     y: i32,
 }
@@ -419,7 +420,11 @@ fn load_world(cache: &Path, atlases: &[Atlas]) -> Option<World> {
         if world.resolve(&o.name).is_none() {
             world.unresolved += 1;
         }
-        world.objects.push(WorldObj { x: o.x, y: o.y });
+        world.objects.push(WorldObj {
+            name: o.name.clone(),
+            x: o.x,
+            y: o.y,
+        });
     }
     Some(world)
 }
@@ -1216,6 +1221,330 @@ fn shop_price(name: &str, shop_prices: &HashMap<String, u32>, catalog: &Catalog)
         .or_else(|| catalog.price(name))
 }
 
+// =====================================================================
+// R6 — écrans principaux (docs/validation/01..06).
+// Structure, libellés `.LANG`, transitions `reborn_render::Transition` et
+// sons `sfx_*` : provenance research/30 §4-§7. Les positions des panneaux
+// restent des constantes client (aucune table de layout, research/30 §2).
+// =====================================================================
+
+/// Panneaux plein écran du village (une seule pile, retour `sfx_ui_back`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Panel {
+    Shop,
+    Quests,
+    Nursery,
+    Collections,
+    Achievements,
+    Unlocks,
+}
+
+/// 9 onglets de la boutique (`Mainstore_category_*`, sections `.LANG` 0..8,
+/// recherche/30 §4). Le libellé vient du cache ; le repli anglais n'est
+/// utilisé que si la clé manque.
+const SHOP_CATEGORY_KEYS: [(&str, &str); 9] = [
+    ("Mainstore_category_decoration", "Decorations"),
+    ("Mainstore_category_special", "Special"),
+    ("Mainstore_category_new", "New"),
+    ("Mainstore_category_animals", "Animals"),
+    ("Mainstore_category_fun", "Attractions"),
+    ("Mainstore_category_social", "Friends"),
+    ("Mainstore_category_habitat", "Habitats"),
+    ("Mainstore_category_holiday", "Holiday"),
+    ("Mainstore_category_vip", "VIP"),
+];
+
+fn shop_category_labels(lang: &HashMap<String, String>) -> Vec<String> {
+    SHOP_CATEGORY_KEYS
+        .iter()
+        .map(|(key, fallback)| label(lang, key, fallback))
+        .collect()
+}
+
+/// Onglet boutique d'un élément `21_001`. Le champ `category` de `21_002`
+/// est un palier de prix (0..90), pas l'onglet : la correspondance est
+/// déduite du préfixe du nom (research/30 §4, confiance moyenne).
+fn shop_category(name: &str) -> usize {
+    if name.contains("vip") {
+        8
+    } else if name.starts_with("ani_") {
+        3
+    } else if name.starts_with("deco_") || name.starts_with("env_") {
+        0
+    } else if name.starts_with("fun_") {
+        4
+    } else if name.starts_with("hab_") || name.starts_with("spe_home") {
+        6
+    } else if name.starts_with("dino_") {
+        7
+    } else {
+        1
+    }
+}
+
+/// Tronque un texte pour qu'il tienne dans `max_px` (écart V3 P1 : textes
+/// coupés hors panneau). `width_of` retourne la largeur non mise à l'échelle.
+fn fit_text(text: &str, max_px: f32, scale: f32, width_of: &dyn Fn(&str) -> f32) -> String {
+    if width_of(text) * scale <= max_px {
+        return text.to_string();
+    }
+    let chars: Vec<char> = text.chars().collect();
+    for n in (0..chars.len()).rev() {
+        let candidate: String = chars[..n].iter().collect::<String>() + "...";
+        if width_of(&candidate) * scale <= max_px {
+            return candidate;
+        }
+    }
+    String::new()
+}
+
+/// États affichés d'un emplacement de nurserie (`IceAgeBreeding`). `state = 1`
+/// est libre (confiance élevée, `FUN_00670858`) ; emplacement vide non libre
+/// = verrouillé (capture par défaut) ; espèce présente avec `state = 0` = œuf
+/// en cours ; `state >= 2` = bébé malade/parti (inférence basse, cf.
+/// `MessageBreedingMenu_GotSick2`).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum NurserySlotState {
+    Free,
+    Egg,
+    Sick,
+    Locked,
+}
+
+fn nursery_slot_state(slot: &NurserySlot) -> NurserySlotState {
+    if slot.is_free() {
+        NurserySlotState::Free
+    } else if slot.species.is_empty() {
+        NurserySlotState::Locked
+    } else if slot.state >= 2 {
+        NurserySlotState::Sick
+    } else {
+        NurserySlotState::Egg
+    }
+}
+
+fn nursery_state_label(state: NurserySlotState) -> &'static str {
+    match state {
+        NurserySlotState::Free => "libre",
+        NurserySlotState::Egg => "oeuf",
+        NurserySlotState::Sick => "malade",
+        NurserySlotState::Locked => "verrouille",
+    }
+}
+
+/// Vue complète d'une quête (liste + détail, checklist 04) assemblée depuis
+/// `21_003`/`21_004`, les `.LANG` et la progression `IceAgeQuestStatuses`.
+struct QuestDetail {
+    title: String,
+    intro: String,
+    tasks: Vec<(String, bool)>,
+    rewards: String,
+    conds: Vec<(String, bool)>,
+    unlocked: bool,
+}
+
+fn quest_detail(
+    def: &QuestDef,
+    lang: &HashMap<String, String>,
+    level: u32,
+    condition: &dyn Fn(&str) -> bool,
+    task_done: &dyn Fn(&str) -> bool,
+) -> QuestDetail {
+    let title = if def.loc_title.is_empty() {
+        def.name.clone()
+    } else {
+        label(lang, &def.loc_title, &def.name)
+    };
+    let intro = if def.loc_intro.is_empty() {
+        String::new()
+    } else {
+        label(lang, &def.loc_intro, "")
+    };
+    let tasks = def
+        .tasks
+        .iter()
+        .map(|t| {
+            let key = format!("Quest_Task_{t}");
+            let text = lang.get(&key).cloned().unwrap_or_else(|| t.clone());
+            (text, task_done(t))
+        })
+        .collect();
+    let reward_label = label(lang, "Quest_Reward", "REWARDS");
+    let rewards = format!(
+        "{}: {} {} + {} {}",
+        reward_label,
+        def.reward_coins(),
+        label(lang, "MainHelp_Resources_Coins_Title", "COINS"),
+        def.reward_xp(),
+        "XP"
+    );
+    let conds = quest_condition_lines(def, level, condition);
+    let unlocked = quest_unlocked(def, level, condition).is_ok();
+    QuestDetail {
+        title,
+        intro,
+        tasks,
+        rewards,
+        conds,
+        unlocked,
+    }
+}
+
+/// Progression d'une collection : nombre d'emplacements complets (`state = 4`,
+/// `SLOT_COMPLETE_STATE`) sur le nombre d'animaux requis (1..4).
+fn collection_progress(states: Option<[u32; 4]>, animals: usize) -> (usize, usize) {
+    let total = animals.clamp(1, 4);
+    let complete = reborn_formats::collections::SLOT_COMPLETE_STATE;
+    let present = states
+        .map(|s| s[..total].iter().filter(|&&v| v == complete).count())
+        .unwrap_or(0);
+    (present, total)
+}
+
+/// Progression de quête observée pour les sons `sfx_ui_quest_update` /
+/// `sfx_ui_quest_complete` (checklist 04) : nombre de tâches terminées et de
+/// quêtes complétées (`IceAgeQuestStatuses.raw[4..8]`).
+fn quest_progress(ql: &QuestLog) -> (usize, usize) {
+    let done: usize = ql.done_tasks.values().map(|v| v.len()).sum();
+    let completed = ql
+        .statuses
+        .iter()
+        .filter(|s| u32::from_le_bytes([s.raw[4], s.raw[5], s.raw[6], s.raw[7]]) != 0)
+        .count();
+    (done, completed)
+}
+
+/// Ouvre, bascule ou ferme un panneau avec le son d'ouverture/fermeture
+/// (`sfx_ui_open`/`sfx_ui_close`, research/30 §7, confiance moyenne).
+fn toggle_panel(
+    panel: &mut Option<Panel>,
+    fade: &mut Fade,
+    audio: &mut Option<AudioEngine>,
+    target: Panel,
+) {
+    if *panel == Some(target) {
+        *panel = None;
+        fade.set(false);
+        if let Some(a) = audio.as_mut() {
+            a.play_label("sfx_ui_close", 0.6);
+        }
+    } else {
+        *panel = Some(target);
+        fade.elapsed_ms = 0;
+        fade.open = true;
+        if let Some(a) = audio.as_mut() {
+            a.play_label("sfx_ui_open", 0.6);
+        }
+    }
+}
+
+/// Ferme le panneau courant avec le son de retour/fermeture demandé.
+fn close_panel(
+    panel: &mut Option<Panel>,
+    fade: &mut Fade,
+    audio: &mut Option<AudioEngine>,
+    sound: &str,
+) -> bool {
+    if panel.take().is_some() {
+        fade.set(false);
+        if let Some(a) = audio.as_mut() {
+            a.play_label(sound, 0.6);
+        }
+        true
+    } else {
+        false
+    }
+}
+
+/// Achète l'élément `name` à la cellule `(gxp, gyp)` de la grille : mêmes
+/// règles de verrouillage `21_002`/`21_018` (L3) et de solde que le clic
+/// village, sons `sfx_shop_object_locked`, `sfx_ui_denied`,
+/// `sfx_shop_object_buy`, `sfx_ui_buy` (checklist 03).
+#[allow(clippy::too_many_arguments)]
+fn attempt_buy(
+    sess: &mut Session,
+    world: &mut World,
+    catalog: &Catalog,
+    prog_tables: &ProgressionTables,
+    name: &str,
+    gxp: i32,
+    gyp: i32,
+    audio: &mut Option<AudioEngine>,
+    notice: &mut Option<(String, f32)>,
+    selected: &mut Option<usize>,
+    completion: &mut Option<String>,
+    now_time: f32,
+) -> bool {
+    let level = sess.simulation().game().level;
+    if let Some(refusal) = shop_unlock_refusal(prog_tables, name, level) {
+        let msg = unlock_refusal_text(&refusal);
+        event!(3, "buy refused: {} ({})", name, msg);
+        *notice = Some((msg, now_time + 2.5));
+        if let Some(a) = audio.as_mut() {
+            a.play_label("sfx_shop_object_locked", 0.6);
+        }
+        return false;
+    }
+    let affordable = item_cost(sess.simulation(), name)
+        .and_then(|(slot, amount)| sess.simulation().balance(slot).map(|b| b >= amount))
+        .unwrap_or(false);
+    if !affordable {
+        let msg = format!("{}: solde insuffisant", name);
+        event!(3, "buy refused: {} (solde)", name);
+        *notice = Some((msg, now_time + 2.5));
+        if let Some(a) = audio.as_mut() {
+            a.play_label("sfx_ui_denied", 0.6);
+        }
+        return false;
+    }
+    let placement = make_placement(catalog, name, gxp.max(0), gyp.max(0));
+    match sess.buy_and_place(name, placement) {
+        Ok(idx) => {
+            world.resolve(name);
+            let (flag, stage) = collection_event_args(catalog, name);
+            let rewards = sess.collection_event(name, flag, stage, CollWorld::Ice);
+            for r in &rewards {
+                event!(
+                    3,
+                    "collection done: {} (+{} coins, +{} acorns)",
+                    r.collection,
+                    r.coins,
+                    r.acorns
+                );
+                *completion = Some(r.collection.clone());
+                if let Some(a) = audio.as_mut() {
+                    a.play_label("sfx_ui_collection_complete", 0.7);
+                }
+            }
+            for (sns, ach) in sess.take_sns_notifications() {
+                event!(3, "achievement earned: {} (sns {})", ach, sns);
+                if let Some(a) = audio.as_mut() {
+                    a.play_label("sfx_achievement", 0.7);
+                }
+            }
+            if let Some(a) = audio.as_mut() {
+                a.play_label("sfx_shop_object_buy", 0.7);
+                a.play_label("sfx_ui_buy", 0.7);
+                a.play_label("sfx_ui_animal_place", 0.6);
+                if let Some(e) = catalog.elements.get(name) {
+                    a.play_label(&e.a0, 0.6);
+                }
+            }
+            *selected = Some(idx);
+            true
+        }
+        Err(e) => {
+            event!(3, "placement refused: {e:?}");
+            *notice = Some((format!("placement refuse: {e:?}"), now_time + 2.5));
+            if let Some(a) = audio.as_mut() {
+                a.play_label("sfx_ui_denied", 0.6);
+            }
+            false
+        }
+    }
+}
+
+
 /// Occupation bit for placed objects on the village grid (`research/26`
 /// §Occupation: 0x02 = ground occupation). Shared by the sites of existing
 /// save objects and by new placements so collisions stay consistent.
@@ -1734,6 +2063,950 @@ fn persist_snapshot(
     Ok(b.map.len())
 }
 
+/// Contexte de dessin texte des panneaux R6 (police bitmap, vue écran, `.LANG`).
+struct Ui<'a, 'b> {
+    atlases: &'a [Atlas],
+    font: &'b RenderFont<'a>,
+    view: Viewport,
+    lang: &'b HashMap<String, String>,
+    w: f32,
+    h: f32,
+}
+
+impl Ui<'_, '_> {
+    #[allow(clippy::too_many_arguments)]
+    fn text(&self, s: &str, x: f32, y: f32, scale: f32, color: Color, align: Align, fx: Effect) {
+        draw_label_effect(
+            self.atlases,
+            &[],
+            self.view,
+            self.font,
+            s,
+            [x, y],
+            scale,
+            color,
+            align,
+            fx,
+        );
+    }
+
+    /// Tronque pour rester dans la largeur disponible (écart V3 P1).
+    fn fit(&self, text: &str, max_px: f32, scale: f32) -> String {
+        fit_text(text, max_px, scale, &|s| self.font.line_width(s).max(1.0))
+    }
+
+    /// Cadre commun d'un panneau plein écran : coin haut-gauche `(x, y)`, largeur
+    /// et hauteur, au-dessus de la barre basse HUD (aucun recouvrement GOALS/
+    /// STUFF, écart V3 P1).
+    fn panel(&self, fx: Effect, title: &str) -> (f32, f32, f32, f32) {
+        let x = 24.0 + fx.offset[0];
+        let y = 56.0 + fx.offset[1];
+        let w = (self.w - 48.0).max(240.0);
+        let h = (self.h - y - 78.0).max(180.0);
+        let a = fx.alpha;
+        draw_rectangle(x, y, w, h, with_alpha(Color::from_rgba(12, 26, 46, 232), a));
+        draw_rectangle_lines(
+            x,
+            y,
+            w,
+            h,
+            2.0,
+            with_alpha(Color::from_rgba(140, 190, 255, 230), a),
+        );
+        self.text(
+            &self.fit(title, w - 28.0, 0.95),
+            x + 14.0,
+            y + 26.0,
+            0.95,
+            with_alpha(Color::from_rgba(255, 214, 90, 255), a),
+            Align::Left,
+            fx,
+        );
+        draw_rectangle(
+            x + 10.0,
+            y + 34.0,
+            w - 20.0,
+            1.0,
+            with_alpha(Color::from_rgba(140, 190, 255, 120), a),
+        );
+        (x, y, w, h)
+    }
+}
+
+/// Panneau Boutique / Stuff (checklist 03) : 9 onglets `Mainstore_category_*`,
+/// liste d'objets de l'onglet avec prix `21_002`, fiche détail et état de
+/// verrouillage (L3).
+#[allow(clippy::too_many_arguments)]
+fn draw_shop_panel(
+    ui: &Ui<'_, '_>,
+    sess: &Session,
+    catalog: &Catalog,
+    prog_tables: &ProgressionTables,
+    shop: &[String],
+    categories: &[String],
+    shop_cat: usize,
+    shop_idx: usize,
+    info: bool,
+    fx: Effect,
+    debug: bool,
+) {
+    let title = label(ui.lang, "MessageHUD_Tools_Shop", "BOUTIQUE");
+    let (px, py, pw, ph) = ui.panel(fx, &title);
+    let a = fx.alpha;
+    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
+    let dim = with_alpha(Color::from_rgba(170, 190, 215, 255), a);
+    let tab_w = (pw - 24.0) / 9.0;
+    for (i, cat) in categories.iter().enumerate() {
+        let tx = px + 12.0 + tab_w * i as f32;
+        let ty = py + 40.0;
+        let selected = i == shop_cat;
+        draw_rectangle(
+            tx,
+            ty,
+            tab_w - 4.0,
+            22.0,
+            if selected {
+                with_alpha(Color::from_rgba(240, 132, 26, 235), a)
+            } else {
+                with_alpha(Color::from_rgba(20, 44, 86, 200), a)
+            },
+        );
+        let text = ui.fit(cat, tab_w - 12.0, 0.52);
+        ui.text(
+            &text,
+            tx + (tab_w - 4.0) * 0.5,
+            ty + 16.0,
+            0.52,
+            if selected { gold } else { dim },
+            Align::Center,
+            fx,
+        );
+    }
+    let items: Vec<&String> = shop
+        .iter()
+        .filter(|name| shop_category(name) == shop_cat)
+        .collect();
+    let list_x = px + 12.0;
+    let list_y = py + 78.0;
+    let list_w = pw * 0.52;
+    let detail_x = list_x + list_w + 16.0;
+    let detail_w = px + pw - detail_x - 12.0;
+    let level = sess.simulation().game().level;
+    if items.is_empty() {
+        ui.text(
+            &label(ui.lang, "MessageCollectionItemLocked", "Indisponible"),
+            list_x,
+            list_y,
+            0.6,
+            dim,
+            Align::Left,
+            fx,
+        );
+    }
+    let rows = (((ph - 96.0) / 17.0).max(1.0)) as usize;
+    let start = shop_idx
+        .saturating_sub(rows / 2)
+        .min(items.len().saturating_sub(rows));
+    let mut y = list_y;
+    for (row, i) in (start..items.len().min(start + rows)).enumerate() {
+        let name = items[i];
+        let loc = catalog
+            .elements
+            .get(name)
+            .and_then(|e| ui.lang.get(&e.loc_key))
+            .cloned()
+            .unwrap_or_else(|| name.to_string());
+        let sel = i == shop_idx;
+        let lock = shop_unlock_refusal(prog_tables, name, level);
+        let price = item_cost(sess.simulation(), name)
+            .map(|(_, amount)| amount)
+            .unwrap_or(0);
+        if sel {
+            draw_rectangle(
+                list_x - 4.0,
+                y - 11.0,
+                list_w,
+                16.0,
+                with_alpha(Color::from_rgba(30, 70, 140, 210), a),
+            );
+        }
+        let col = if sel {
+            gold
+        } else if lock.is_some() {
+            with_alpha(Color::from_rgba(150, 150, 150, 255), a)
+        } else {
+            with_alpha(Color::from_rgba(225, 235, 245, 255), a)
+        };
+        let line = match &lock {
+            Some(_) => format!("{}  [verrou]", loc),
+            None => format!("{}  {}", loc, price),
+        };
+        let text = ui.fit(&line, list_w - 8.0, 0.6);
+        ui.text(&text, list_x, y, 0.6, col, Align::Left, fx);
+        y += 17.0;
+        let _ = row;
+    }
+    if let Some(name) = items.get(shop_idx).copied() {
+        let loc = catalog
+            .elements
+            .get(name)
+            .and_then(|e| ui.lang.get(&e.loc_key))
+            .cloned()
+            .unwrap_or_else(|| name.to_string());
+        let mut dy = list_y + 4.0;
+        ui.text(
+            &ui.fit(&loc, detail_w, 0.8),
+            detail_x,
+            dy,
+            0.8,
+            gold,
+            Align::Left,
+            fx,
+        );
+        dy += 20.0;
+        if let Some((slot, amount)) = item_cost(sess.simulation(), name) {
+            let cur = if slot == 0 {
+                label(ui.lang, "MainHelp_Resources_Coins_Title", "COINS")
+            } else {
+                label(ui.lang, "MainHelp_Resources_Cash_Title", "ACORNS")
+            };
+            ui.text(
+                &format!("{} {}", amount, cur),
+                detail_x,
+                dy,
+                0.62,
+                dim,
+                Align::Left,
+                fx,
+            );
+            dy += 16.0;
+        }
+        if let Some(p) = catalog.production(name) {
+            ui.text(
+                &format!("+{} / {}s", p.coins, (p.timer_ms / 1000).max(1)),
+                detail_x,
+                dy,
+                0.6,
+                dim,
+                Align::Left,
+                fx,
+            );
+            dy += 16.0;
+        }
+        match shop_unlock_refusal(prog_tables, name, level) {
+            Some(refusal) => {
+                let msg = ui.fit(&unlock_refusal_text(&refusal), detail_w, 0.6);
+                ui.text(
+                    &msg,
+                    detail_x,
+                    dy,
+                    0.6,
+                    with_alpha(Color::from_rgba(255, 170, 110, 255), a),
+                    Align::Left,
+                    fx,
+                );
+                dy += 16.0;
+            }
+            None => {
+                let buy = label(ui.lang, "MainMiscBuy", "Acheter");
+                ui.text(&buy, detail_x, dy, 0.7, gold, Align::Left, fx);
+                dy += 18.0;
+            }
+        }
+        if info {
+            if let Some(e) = catalog.elements.get(name) {
+                let line = format!("{}  sprite {} anim {}", name, e.sprite_id, e.anim);
+                ui.text(
+                    &ui.fit(&line, detail_w, 0.55),
+                    detail_x,
+                    dy,
+                    0.55,
+                    dim,
+                    Align::Left,
+                    fx,
+                );
+                dy += 14.0;
+            }
+        }
+        let _ = dy;
+    }
+    if debug {
+        ui.text(
+            "[R6] fleches: onglet/objet  Entree: acheter  I: info  Echap: retour",
+            px + 14.0,
+            py + ph - 10.0,
+            0.5,
+            dim,
+            Align::Left,
+            fx,
+        );
+    }
+}
+
+/// Panneau Quêtes / Objectifs (checklist 04) : liste des quêtes `21_003`
+/// (statuts `IceAgeQuestStatuses`), détail (titre, intro, tâches, récompenses,
+/// prérequis) et boutons localisés `Quest_AcceptBTN`, `Quest_GoToBTN`,
+/// `Quest_SkipBTN`.
+#[allow(clippy::too_many_arguments)]
+fn draw_quests_panel(
+    ui: &Ui<'_, '_>,
+    sess: &Session,
+    selected: usize,
+    fx: Effect,
+    debug: bool,
+) {
+    let title = label(ui.lang, "MessageHUD_Quest", "OBJECTIFS");
+    let (px, py, pw, ph) = ui.panel(fx, &title);
+    let a = fx.alpha;
+    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
+    let dim = with_alpha(Color::from_rgba(170, 190, 215, 255), a);
+    let ql = sess.simulation().quests();
+    let level = sess.simulation().game().level;
+    let list_x = px + 12.0;
+    let list_y = py + 66.0;
+    let list_w = pw * 0.4;
+    let detail_x = list_x + list_w + 16.0;
+    let detail_w = px + pw - detail_x - 12.0;
+    let rows = (((ph - 90.0) / 17.0).max(1.0)) as usize;
+    let start = selected
+        .saturating_sub(rows / 2)
+        .min(ql.defs.len().saturating_sub(rows));
+    let mut y = list_y;
+    for (row, i) in (start..ql.defs.len().min(start + rows)).enumerate() {
+        let def = &ql.defs[i];
+        let name = if def.loc_title.is_empty() {
+            def.name.clone()
+        } else {
+            label(ui.lang, &def.loc_title, &def.name)
+        };
+        let done = quest_completed(ql, &def.name);
+        let active = ql.active.as_deref() == Some(def.name.as_str());
+        let sel = i == selected;
+        if sel {
+            draw_rectangle(
+                list_x - 4.0,
+                y - 11.0,
+                list_w,
+                16.0,
+                with_alpha(Color::from_rgba(30, 70, 140, 210), a),
+            );
+        }
+        let mark = if done {
+            "[x]"
+        } else if active {
+            ">"
+        } else {
+            " "
+        };
+        let col = if sel {
+            gold
+        } else if done {
+            with_alpha(Color::from_rgba(120, 255, 140, 255), a)
+        } else {
+            with_alpha(Color::from_rgba(225, 235, 245, 255), a)
+        };
+        let line = format!("{} {}", mark, name);
+        let text = ui.fit(&line, list_w - 8.0, 0.6);
+        ui.text(&text, list_x, y, 0.6, col, Align::Left, fx);
+        y += 17.0;
+        let _ = row;
+    }
+    if let Some(def) = ql.defs.get(selected) {
+        let detail = quest_detail(
+            def,
+            ui.lang,
+            level,
+            &|n| quest_completed(ql, n),
+            &|t| ql.is_task_done(&def.name, t),
+        );
+        let mut dy = list_y;
+        ui.text(
+            &ui.fit(&detail.title, detail_w, 0.85),
+            detail_x,
+            dy,
+            0.85,
+            gold,
+            Align::Left,
+            fx,
+        );
+        dy += 20.0;
+        if !detail.intro.is_empty() {
+            let intro = ui.fit(&detail.intro, detail_w, 0.52);
+            ui.text(&intro, detail_x, dy, 0.52, dim, Align::Left, fx);
+            dy += 16.0;
+        }
+        for (text, done) in &detail.tasks {
+            let line = format!("{} {}", if *done { "[x]" } else { "[ ]" }, text);
+            let col = if *done {
+                with_alpha(Color::from_rgba(120, 255, 140, 255), a)
+            } else {
+                with_alpha(Color::from_rgba(235, 235, 235, 255), a)
+            };
+            let fit = ui.fit(&line, detail_w, 0.58);
+            ui.text(&fit, detail_x, dy, 0.58, col, Align::Left, fx);
+            dy += 16.0;
+        }
+        for (text, ok) in &detail.conds {
+            let line = format!("{} {}", if *ok { "[x]" } else { "[ ]" }, text);
+            let col = if *ok {
+                with_alpha(Color::from_rgba(120, 255, 140, 255), a)
+            } else {
+                with_alpha(Color::from_rgba(255, 180, 110, 255), a)
+            };
+            let fit = ui.fit(&line, detail_w, 0.5);
+            ui.text(&fit, detail_x, dy, 0.5, col, Align::Left, fx);
+            dy += 14.0;
+        }
+        ui.text(
+            &ui.fit(&detail.rewards, detail_w, 0.6),
+            detail_x,
+            dy + 12.0,
+            0.6,
+            gold,
+            Align::Left,
+            fx,
+        );
+        dy += 34.0;
+        let accept = label(ui.lang, "Quest_AcceptBTN", "C'est parti !");
+        let goto = label(ui.lang, "Quest_GoToBTN", "Go !");
+        let skip = label(ui.lang, "Quest_SkipBTN", "Passer");
+        let col = if detail.unlocked {
+            gold
+        } else {
+            dim
+        };
+        let buttons = format!("{}   {}   {}", accept, goto, skip);
+        let fit = ui.fit(&buttons, detail_w, 0.62);
+        ui.text(&fit, detail_x, dy, 0.62, col, Align::Left, fx);
+    }
+    if debug {
+        ui.text(
+            "[R6] fleches: quete  Entree: accepter  Echap: retour",
+            px + 14.0,
+            py + ph - 10.0,
+            0.5,
+            dim,
+            Align::Left,
+            fx,
+        );
+    }
+}
+
+/// Panneau Nurserie (checklist 05) : 3 emplacements `IceAgeBreeding`, états,
+/// textes `MessageBreedingMenu_*` et boutons `_Button_Breed`, `_Button_Unlock`,
+/// `_Button_Place`, `_Instant` (grisés selon l'emplacement et le solde).
+fn draw_nursery_panel(
+    ui: &Ui<'_, '_>,
+    sess: &Session,
+    catalog: Option<&Catalog>,
+    selected: usize,
+    fx: Effect,
+    debug: bool,
+) {
+    let title = label(ui.lang, "MessageBreedingMenu_Title", "NURSERIE");
+    let (px, py, pw, _ph) = ui.panel(fx, &title);
+    let a = fx.alpha;
+    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
+    let dim = with_alpha(Color::from_rgba(170, 190, 215, 255), a);
+    let desc = label(ui.lang, "MessageBreedingMenu_Desc", "");
+    if !desc.is_empty() {
+        let fit = ui.fit(&desc, pw - 28.0, 0.5);
+        ui.text(&fit, px + 14.0, py + 52.0, 0.5, dim, Align::Left, fx);
+    }
+    let slots = sess.simulation().nursery().slots();
+    let free = slots
+        .iter()
+        .filter(|s| nursery_slot_state(s) == NurserySlotState::Free)
+        .count();
+    let info1 = label(ui.lang, "MessageBreedingMenu_Info1", "Familles completes");
+    let info2 = label(ui.lang, "MessageBreedingMenu_Info2", "Familles disponibles");
+    let info = format!("{}: -   {}: {}", info1, info2, free);
+    ui.text(
+        &ui.fit(&info, pw - 28.0, 0.52),
+        px + 14.0,
+        py + 68.0,
+        0.52,
+        gold,
+        Align::Left,
+        fx,
+    );
+    let slot_w = (pw - 64.0) / 3.0;
+    let slot_y = py + 86.0;
+    let slot_h = (_ph - 160.0).max(90.0);
+    for (i, slot) in slots.iter().enumerate() {
+        let sx = px + 18.0 + (slot_w + 14.0) * i as f32;
+        let state = nursery_slot_state(slot);
+        let sel = i == selected;
+        draw_rectangle(
+            sx,
+            slot_y,
+            slot_w,
+            slot_h,
+            if sel {
+                with_alpha(Color::from_rgba(30, 70, 140, 235), a)
+            } else {
+                with_alpha(Color::from_rgba(20, 44, 86, 200), a)
+            },
+        );
+        draw_rectangle_lines(
+            sx,
+            slot_y,
+            slot_w,
+            slot_h,
+            2.0,
+            if sel {
+                gold
+            } else {
+                with_alpha(Color::from_rgba(120, 170, 230, 200), a)
+            },
+        );
+        ui.text(
+            &format!("{} {}", i + 1, nursery_state_label(state)),
+            sx + 10.0,
+            slot_y + 22.0,
+            0.7,
+            if sel { gold } else { dim },
+            Align::Left,
+            fx,
+        );
+        let species = if slot.species.is_empty() {
+            String::new()
+        } else {
+            catalog
+                .and_then(|c| c.elements.get(&slot.species))
+                .and_then(|e| ui.lang.get(&e.loc_key))
+                .cloned()
+                .unwrap_or_else(|| slot.species.clone())
+        };
+        if !species.is_empty() {
+            let fit = ui.fit(&species, slot_w - 20.0, 0.58);
+            ui.text(&fit, sx + 10.0, slot_y + 42.0, 0.58, dim, Align::Left, fx);
+        }
+        if state == NurserySlotState::Egg || state == NurserySlotState::Sick {
+            ui.text(
+                &format!("timer {}", slot.timer_or_value),
+                sx + 10.0,
+                slot_y + 60.0,
+                0.5,
+                dim,
+                Align::Left,
+                fx,
+            );
+        }
+    }
+    let sel_state = slots
+        .get(selected)
+        .map(nursery_slot_state)
+        .unwrap_or(NurserySlotState::Locked);
+    let breed = label(ui.lang, "MessageBreedingMenu_Button_Breed", "Obtenir un bebe");
+    let unlock = label(ui.lang, "MessageBreedingMenu_Button_Unlock", "Dedbloquer");
+    let place = label(ui.lang, "MessageBreedingMenu_Button_Place", "Obtenir un bebe");
+    let instant = label(ui.lang, "MessageBreedingMenu_Instant", "Finir vite");
+    let (breed_on, unlock_on, place_on, instant_on) = (
+        free > 0,
+        sel_state == NurserySlotState::Locked,
+        sel_state == NurserySlotState::Free,
+        sel_state == NurserySlotState::Egg || sel_state == NurserySlotState::Sick,
+    );
+    let by = slot_y + slot_h + 24.0;
+    let buttons = [
+        (breed, breed_on),
+        (unlock, unlock_on),
+        (place, place_on),
+        (instant, instant_on),
+    ];
+    let mut bx = px + 18.0;
+    for (text, on) in &buttons {
+        let col = if *on { gold } else { dim };
+        let fit = ui.fit(text, (pw - 60.0) / 4.0, 0.6);
+        ui.text(&fit, bx, by, 0.6, col, Align::Left, fx);
+        bx += (pw - 60.0) / 4.0;
+    }
+    let message = if sel_state == NurserySlotState::Sick {
+        label(ui.lang, "MessageBreedingMenu_GotSick2", "")
+    } else if free == 0 {
+        label(ui.lang, "MessageBreedingMenu_Full", "")
+    } else {
+        String::new()
+    };
+    if !message.is_empty() {
+        let fit = ui.fit(&message, pw - 36.0, 0.52);
+        ui.text(&fit, px + 18.0, by + 22.0, 0.52, dim, Align::Left, fx);
+    }
+    if debug {
+        ui.text(
+            "[R6] fleches: nid  Entree: elever  Echap: retour",
+            px + 14.0,
+            py + _ph - 10.0,
+            0.5,
+            dim,
+            Align::Left,
+            fx,
+        );
+    }
+}
+
+/// Panneau Collections (checklist 06) : 32 entrées `21_012` avec compteurs
+/// `(n/4)` et récompense, détail (description, 4 animaux, palier, récompense,
+/// bonus) et texte `MessageCollectionItemLocked` pour les éléments manquants.
+#[allow(clippy::too_many_arguments)]
+fn draw_collections_panel(
+    ui: &Ui<'_, '_>,
+    sess: &Session,
+    catalog: Option<&Catalog>,
+    selected: usize,
+    fx: Effect,
+    debug: bool,
+) {
+    let title = label(ui.lang, "MessageCollection_Title", "COLLECTIONS");
+    let (px, py, pw, ph) = ui.panel(fx, &title);
+    let a = fx.alpha;
+    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
+    let dim = with_alpha(Color::from_rgba(170, 190, 215, 255), a);
+    let defs = sess.collections().defs();
+    let list_x = px + 12.0;
+    let list_y = py + 66.0;
+    let list_w = pw * 0.46;
+    let detail_x = list_x + list_w + 16.0;
+    let detail_w = px + pw - detail_x - 12.0;
+    let rows = (((ph - 90.0) / 17.0).max(1.0)) as usize;
+    let start = selected
+        .saturating_sub(rows / 2)
+        .min(defs.len().saturating_sub(rows));
+    let mut y = list_y;
+    for (i, c) in defs
+        .iter()
+        .enumerate()
+        .skip(start)
+        .take(rows.min(defs.len().saturating_sub(start)))
+    {
+        let name = label(ui.lang, &c.loc_name, &c.name);
+        let (present, total) =
+            collection_progress(sess.collections().slot_states(&c.name), c.animals.len());
+        let done = sess.collections().is_complete(&c.name);
+        let sel = i == selected;
+        if sel {
+            draw_rectangle(
+                list_x - 4.0,
+                y - 11.0,
+                list_w,
+                16.0,
+                with_alpha(Color::from_rgba(30, 70, 140, 210), a),
+            );
+        }
+        let mark = if done { "[x]" } else { "[ ]" };
+        let col = if sel {
+            gold
+        } else if done {
+            with_alpha(Color::from_rgba(120, 255, 140, 255), a)
+        } else {
+            with_alpha(Color::from_rgba(225, 235, 245, 255), a)
+        };
+        let line = format!("{} {} ({}/{})  {}", mark, name, present, total, c.reward);
+        let text = ui.fit(&line, list_w - 8.0, 0.58);
+        ui.text(&text, list_x, y, 0.58, col, Align::Left, fx);
+        y += 17.0;
+    }
+    if let Some(c) = defs.get(selected) {
+        let states = sess.collections().slot_states(&c.name);
+        let (present, total) = collection_progress(states, c.animals.len());
+        let mut dy = list_y;
+        let name = label(ui.lang, &c.loc_name, &c.name);
+        ui.text(
+            &ui.fit(&name, detail_w, 0.85),
+            detail_x,
+            dy,
+            0.85,
+            gold,
+            Align::Left,
+            fx,
+        );
+        dy += 20.0;
+        let desc = label(ui.lang, &c.loc_desc, "");
+        if !desc.is_empty() {
+            let fit = ui.fit(&desc, detail_w, 0.52);
+            ui.text(&fit, detail_x, dy, 0.52, dim, Align::Left, fx);
+            dy += 17.0;
+        }
+        ui.text(
+            &format!("{} / {}", present, total),
+            detail_x,
+            dy,
+            0.6,
+            dim,
+            Align::Left,
+            fx,
+        );
+        dy += 18.0;
+        let complete = reborn_formats::collections::SLOT_COMPLETE_STATE;
+        for (slot, animal) in c.animals.iter().enumerate() {
+            let loc = catalog
+                .and_then(|cat| cat.elements.get(animal))
+                .and_then(|e| ui.lang.get(&e.loc_key))
+                .cloned()
+                .unwrap_or_else(|| animal.clone());
+            let done = states.map(|s| s[slot] == complete).unwrap_or(false);
+            let col = if done {
+                with_alpha(Color::from_rgba(120, 255, 140, 255), a)
+            } else {
+                dim
+            };
+            let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, loc);
+            let fit = ui.fit(&line, detail_w, 0.58);
+            ui.text(&fit, detail_x, dy, 0.58, col, Align::Left, fx);
+            dy += 16.0;
+        }
+        if present < total {
+            let locked = label(
+                ui.lang,
+                "MessageCollectionItemLocked",
+                "Cet item n'a pas encore ete debloque.",
+            );
+            let fit = ui.fit(&locked, detail_w, 0.5);
+            ui.text(&fit, detail_x, dy + 6.0, 0.5, dim, Align::Left, fx);
+            dy += 22.0;
+        }
+        let reward_label = label(ui.lang, "MessageCollectionComplete_Reward", "RECOMPENSES !");
+        let acorns_label = label(ui.lang, "MainHelp_Resources_Cash_Title", "ACORNS");
+        let reward = format!(
+            "{} {} {} + {} {}",
+            reward_label, c.reward, "coins", c.acorns(), acorns_label
+        );
+        ui.text(
+            &ui.fit(&reward, detail_w, 0.58),
+            detail_x,
+            dy,
+            0.58,
+            gold,
+            Align::Left,
+            fx,
+        );
+        dy += 16.0;
+        if !c.bonus.is_empty() {
+            let bonus = catalog
+                .and_then(|cat| cat.elements.get(&c.bonus))
+                .and_then(|e| ui.lang.get(&e.loc_key))
+                .cloned()
+                .unwrap_or_else(|| c.bonus.clone());
+            let fit = ui.fit(&format!("bonus: {}", bonus), detail_w, 0.55);
+            ui.text(&fit, detail_x, dy, 0.55, dim, Align::Left, fx);
+        }
+    }
+    if debug {
+        ui.text(
+            "[R6] fleches: collection  Entree: voir  Echap: retour",
+            px + 14.0,
+            py + ph - 10.0,
+            0.5,
+            dim,
+            Align::Left,
+            fx,
+        );
+    }
+}
+
+/// Popup de collection complète (`MessageCollectionComplete_*`, checklist 06) :
+/// titre, description avec le nom de la collection, récompense, boutons OK et
+/// Partager (`_Button_OK`, `_Button_Share`).
+fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect) {
+    let Some(def) = sess.collections().def(name) else { return };
+    let a = fx.alpha;
+    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
+    let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
+    let w = 520.0;
+    let h = 220.0;
+    let x = (ui.w - w) * 0.5 + fx.offset[0];
+    let y = (ui.h - h) * 0.5 + fx.offset[1];
+    draw_rectangle(x, y, w, h, with_alpha(Color::from_rgba(12, 26, 46, 245), a));
+    draw_rectangle_lines(
+        x,
+        y,
+        w,
+        h,
+        2.0,
+        with_alpha(Color::from_rgba(255, 214, 90, 230), a),
+    );
+    let title = label(ui.lang, "MessageCollectionComplete_Title", "FELICITATIONS !");
+    ui.text(
+        &ui.fit(&title, w - 32.0, 1.0),
+        x + w * 0.5,
+        y + 34.0,
+        1.0,
+        gold,
+        Align::Center,
+        fx,
+    );
+    let name = label(ui.lang, &def.loc_desc, &def.name);
+    let _ = name;
+    let loc_name = label(ui.lang, &def.loc_name, &def.name);
+    let desc = label(
+        ui.lang,
+        "MessageCollectionComplete_Desc",
+        "Ta collection %s est complete !",
+    )
+    .replace("%s", &loc_name);
+    let fit = ui.fit(&desc, w - 40.0, 0.55);
+    ui.text(&fit, x + w * 0.5, y + 78.0, 0.55, dim, Align::Center, fx);
+    let reward_label = label(ui.lang, "MessageCollectionComplete_Reward", "RECOMPENSES !");
+    let acorns_label = label(ui.lang, "MainHelp_Resources_Cash_Title", "ACORNS");
+    let reward = format!(
+        "{} {} coins + {} {}",
+        reward_label,
+        def.reward,
+        def.acorns(),
+        acorns_label
+    );
+    ui.text(
+        &ui.fit(&reward, w - 40.0, 0.65),
+        x + w * 0.5,
+        y + 124.0,
+        0.65,
+        gold,
+        Align::Center,
+        fx,
+    );
+    let ok = label(ui.lang, "MessageCollectionComplete_Button_OK", "OK");
+    let share = label(ui.lang, "MessageCollectionComplete_Button_Share", "PARTAGER");
+    ui.text(&ok, x + w * 0.3, y + h - 34.0, 0.7, gold, Align::Center, fx);
+    ui.text(&share, x + w * 0.7, y + h - 34.0, 0.7, dim, Align::Center, fx);
+}
+
+/// Panneau Succès (`21_005`, `IceAgeNewAchievements`) : 37 entrées, titres
+/// localisés `Achievement_*`.
+fn draw_achievements_panel(ui: &Ui, sess: &Session, fx: Effect, debug: bool) {
+    let title = label(ui.lang, "Achievement_Popup_Complete", "SUCCES");
+    let (px, py, pw, ph) = ui.panel(fx, &title);
+    let a = fx.alpha;
+    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
+    let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
+    let defs = sess.achievements().defs();
+    let mut y = py + 60.0;
+    let rows = (((ph - 80.0) / 15.0).max(1.0)) as usize;
+    for a_def in defs.iter().take(rows) {
+        let title = label(ui.lang, &a_def.loc_title, &a_def.name);
+        let done = sess.achievements().is_unlocked(&a_def.name);
+        let col = if done {
+            with_alpha(Color::from_rgba(120, 255, 140, 255), a)
+        } else {
+            dim
+        };
+        let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, title);
+        let fit = ui.fit(&line, pw - 40.0, 0.58);
+        ui.text(&fit, px + 16.0, y, 0.58, col, Align::Left, fx);
+        y += 15.0;
+    }
+    let _ = gold;
+    if debug {
+        ui.text(
+            "[R6] Echap: retour",
+            px + 14.0,
+            py + ph - 10.0,
+            0.5,
+            dim,
+            Align::Left,
+            fx,
+        );
+    }
+}
+
+/// Panneau Déblocages (L3) : paliers `21_018` avec condition de niveau.
+fn draw_unlocks_panel(ui: &Ui, prog_tables: &ProgressionTables, level: u32, fx: Effect) {
+    let (px, py, pw, ph) = ui.panel(fx, "DEBLOCAGES");
+    let a = fx.alpha;
+    let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
+    let lines = unlock_tier_lines(prog_tables, level, ui.lang);
+    let mut y = py + 60.0;
+    if lines.is_empty() {
+        ui.text(
+            "table 21_018 absente du cache",
+            px + 16.0,
+            y,
+            0.6,
+            dim,
+            Align::Left,
+            fx,
+        );
+    }
+    let rows = (((ph - 80.0) / 15.0).max(1.0)) as usize;
+    for (name, open, need) in lines.iter().take(rows) {
+        let line = format!(
+            "{} {}  (niveau {})",
+            if *open { "[x]" } else { "[ ]" },
+            name,
+            need
+        );
+        let col = if *open {
+            with_alpha(Color::from_rgba(120, 255, 140, 255), a)
+        } else {
+            dim
+        };
+        let fit = ui.fit(&line, pw - 40.0, 0.58);
+        ui.text(&fit, px + 16.0, y, 0.58, col, Align::Left, fx);
+        y += 15.0;
+    }
+}
+
+/// Fond de l'écran titre : art d'origine du village (`amz/start.data` et atlas
+/// de sprites du cache) au lieu des bandes dégradées de remplacement (écart
+/// V3 P0). Repli : aplat sombre quand aucune scène n'est disponible.
+fn draw_title_backdrop(atlases: &[Atlas], world: &World, w: f32, h: f32) {
+    let Some(view) = screen_view(w, h) else { return };
+    let (mut minx, mut miny, mut maxx, mut maxy) = (
+        f32::INFINITY,
+        f32::INFINITY,
+        f32::NEG_INFINITY,
+        f32::NEG_INFINITY,
+    );
+    let (tw, th) = (64.0f32, 32.0f32);
+    for o in &world.objects {
+        let px = (o.x - o.y) as f32 * (tw * 0.5);
+        let py = (o.x + o.y) as f32 * (th * 0.5);
+        minx = minx.min(px);
+        miny = miny.min(py);
+        maxx = maxx.max(px);
+        maxy = maxy.max(py);
+    }
+    if minx.is_infinite() {
+        return;
+    }
+    let spanx = (maxx - minx).max(1.0);
+    let spany = (maxy - miny).max(1.0);
+    let fit = (w * 0.85 / spanx).min(h * 0.85 / spany);
+    let ox = w / 2.0 - spanx * fit / 2.0 - minx * fit;
+    let oy = h / 2.0 - spany * fit / 2.0 - miny * fit;
+    let mut order: Vec<usize> = (0..world.objects.len()).collect();
+    order.sort_by_key(|&i| {
+        let o = &world.objects[i];
+        (o.x + o.y, o.x)
+    });
+    let mut items: Vec<Item> = Vec::new();
+    for i in order {
+        let o = &world.objects[i];
+        let Some(sr) = world.sprites.get(&o.name).copied().flatten() else {
+            continue;
+        };
+        let Some(ra) = render_atlas(atlases, &world.extra, sr.sheet) else {
+            continue;
+        };
+        let content = Content::Animation {
+            atlas: ra,
+            index: sr.anim,
+            elapsed_ms: 0,
+            tick_ms: WORLD_TICK_MS,
+            plays: 0,
+        };
+        let ax = ox + (o.x - o.y) as f32 * (tw * 0.5) * fit;
+        let ay = oy + (o.x + o.y) as f32 * (th * 0.5) * fit;
+        let mut item = Item::new(content, [ax, ay]);
+        item.scale = [fit, fit];
+        item.depth = (o.x.saturating_add(o.y))
+            .saturating_mul(4096)
+            .saturating_add(o.x);
+        items.push(item);
+    }
+    draw_items(atlases, &world.extra, view, &items, Color::new(0.7, 0.75, 0.85, 1.0));
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut monitor = diagnostics::Monitor::new();
@@ -1861,8 +3134,10 @@ async fn main() {
             .unwrap_or_default()
     };
     let lbl_quests = label(&lang, "MessageHUD_Quest", "GOALS");
-    let lbl_shop = label(&lang, "MessageHUD_Tools_Shop", "SHOP");
-    let lbl_collections = label(&lang, "MessageCollection_Title", "COLLECTIONS");
+    // Bouton STUFF : clé `MessageHUD_Tools` (292, recherche/30 §4).
+    let lbl_shop = label(&lang, "MessageHUD_Tools", "STUFF");
+    let lbl_social = label(&lang, "MessageHUD_Tools_Social", "SOCIAL");
+    let lbl_name = label(&lang, "MessageHUD_Name", "Player");
     let lbl_coins = label(&lang, "MainHelp_Resources_Coins_Title", "COINS");
     let lbl_acorns = label(&lang, "MainHelp_Resources_Cash_Title", "ACORNS");
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
@@ -2135,15 +3410,26 @@ async fn main() {
         shop.sort();
         shop.dedup();
     }
+    let shop_labels = shop_category_labels(&lang);
+    let mut shop_cat = 0usize;
     let mut shop_idx = 0usize;
+    let mut shop_info = false;
     let mut selected: Option<usize> = None;
     let mut save_flash_until = 0.0f32;
     let mut save_flash_ok = false;
-    let mut show_collections = false;
-    let mut show_achievements = false;
-    let mut show_unlocks = false;
-    let mut coll_fade = Fade::default();
-    let mut ach_fade = Fade::default();
+    // R6 : panneau plein écran courant, dernier panneau dessiné (fermeture
+    // animée) et curseurs propres à chaque panneau.
+    let mut panel: Option<Panel> = None;
+    let mut panel_shown: Option<Panel> = None;
+    let mut panel_fade = Fade::default();
+    let mut quest_sel = 0usize;
+    let mut nursery_sel = 0usize;
+    let mut coll_sel = 0usize;
+    let mut completion: Option<String> = None;
+    let mut show_debug_hud = false;
+    // Écran titre : phase de chargement (`MainMiscLoading`) puis titre.
+    let mut title_loading = true;
+    let mut title_clock = 0.0f32;
     // Progression L3 : dernier niveau vu (détection des montées de niveau) et
     // message contextuel (montée de niveau, achat refusé par un déblocage).
     let mut last_level = game_session
@@ -2212,45 +3498,94 @@ async fn main() {
             a.update(now_ms());
         }
         if !started {
+            // Écran titre / chargement (checklist 01) : fond d'art d'origine
+            // (`draw_title_backdrop`), phase de chargement `MainMiscLoading`
+            // puis titre `SNS_Game_Title` et invite `MainContinue`.
             clear_background(Color::from_rgba(16, 34, 58, 255));
-            // Simple gradient bands as a placeholder title background.
-            for i in 0..12 {
-                let alpha = 0.08 * i as f32;
-                draw_rectangle(
-                    0.0,
-                    screen_height() * (i as f32 / 12.0),
-                    screen_width(),
-                    screen_height() / 12.0 + 1.0,
-                    Color::from_rgba(220, 235, 250, (alpha * 255.0) as u8),
-                );
+            if let Some(w) = &world {
+                draw_title_backdrop(&atlases, w, screen_width(), screen_height());
+            }
+            draw_rectangle(
+                0.0,
+                0.0,
+                screen_width(),
+                screen_height(),
+                Color::from_rgba(8, 18, 34, 150),
+            );
+            if title_loading {
+                title_clock += get_frame_time();
+                if title_clock >= 0.9 {
+                    title_loading = false;
+                }
             }
             if let (Some(f), Some(view)) = (&ui_font, screen_view(screen_width(), screen_height()))
             {
-                let title = lbl_title.as_str();
-                let w1 = f.line_width(title).max(1.0);
-                let scale = (screen_width() * 0.85 / w1).clamp(1.0, 2.4);
-                draw_label(
-                    &atlases,
-                    &[],
-                    view,
-                    f,
-                    title,
-                    [screen_width() / 2.0, screen_height() * 0.30],
-                    scale,
-                    Color::from_rgba(255, 244, 214, 255),
-                    Align::Center,
-                );
-                draw_label(
-                    &atlases,
-                    &[],
-                    view,
-                    f,
-                    lbl_continue.as_str(),
-                    [screen_width() / 2.0, screen_height() * 0.58],
-                    1.0,
-                    Color::from_rgba(180, 220, 255, 255),
-                    Align::Center,
-                );
+                if title_loading {
+                    let loading = label(&lang, "MainMiscLoading", "Loading...");
+                    let tap = label(&lang, "MainMiscTapToCont", "Tap the screen to continue");
+                    let scale = 1.0;
+                    draw_label(
+                        &atlases,
+                        &[],
+                        view,
+                        f,
+                        &loading,
+                        [screen_width() / 2.0, screen_height() * 0.42],
+                        scale,
+                        Color::from_rgba(255, 244, 214, 255),
+                        Align::Center,
+                    );
+                    // Curseur de chargement (points animés, timing client).
+                    let dots = 1 + ((get_time() * 2.0) as usize % 3);
+                    draw_label(
+                        &atlases,
+                        &[],
+                        view,
+                        f,
+                        &".".repeat(dots),
+                        [screen_width() / 2.0, screen_height() * 0.50],
+                        1.0,
+                        Color::from_rgba(180, 220, 255, 255),
+                        Align::Center,
+                    );
+                    draw_label(
+                        &atlases,
+                        &[],
+                        view,
+                        f,
+                        &tap,
+                        [screen_width() / 2.0, screen_height() * 0.68],
+                        0.7,
+                        Color::from_rgba(180, 220, 255, 255),
+                        Align::Center,
+                    );
+                } else {
+                    let title = lbl_title.as_str();
+                    let w1 = f.line_width(title).max(1.0);
+                    let scale = (screen_width() * 0.85 / w1).clamp(1.0, 2.4);
+                    draw_label(
+                        &atlases,
+                        &[],
+                        view,
+                        f,
+                        title,
+                        [screen_width() / 2.0, screen_height() * 0.30],
+                        scale,
+                        Color::from_rgba(255, 244, 214, 255),
+                        Align::Center,
+                    );
+                    draw_label(
+                        &atlases,
+                        &[],
+                        view,
+                        f,
+                        lbl_continue.as_str(),
+                        [screen_width() / 2.0, screen_height() * 0.58],
+                        1.0,
+                        Color::from_rgba(180, 220, 255, 255),
+                        Align::Center,
+                    );
+                }
             }
             if !audio_title_started {
                 if let Some(a) = audio.as_mut() {
@@ -2260,22 +3595,30 @@ async fn main() {
                 audio_title_started = true;
             }
             if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
-                started = true;
-                enter_fade = Fade {
-                    elapsed_ms: 0,
-                    open: true,
-                };
-                event!(
-                    3,
-                    "leave main menu panels 0x{:x}/0x{:x}",
-                    MAIN_MENU_PANELS[0],
-                    MAIN_MENU_PANELS[1]
-                );
-                if let Some(a) = audio.as_mut() {
-                    // Fermeture du menu (0x0c) : arrêt de m_title, fondu 300 ms.
-                    a.transition_screen(0x0c, now_ms());
+                if title_loading {
+                    title_loading = false;
+                    if let Some(a) = audio.as_mut() {
+                        a.play_label("sfx_ui_confirm", 0.6);
+                    }
+                } else {
+                    started = true;
+                    enter_fade = Fade {
+                        elapsed_ms: 0,
+                        open: true,
+                    };
+                    event!(
+                        3,
+                        "leave main menu panels 0x{:x}/0x{:x}",
+                        MAIN_MENU_PANELS[0],
+                        MAIN_MENU_PANELS[1]
+                    );
+                    if let Some(a) = audio.as_mut() {
+                        // Fermeture du menu (0x0c) : arrêt de m_title, fondu 300 ms.
+                        a.play_label("sfx_ui_confirm", 0.6);
+                        a.transition_screen(0x0c, now_ms());
+                    }
+                    audio_title_started = false;
                 }
-                audio_title_started = false;
             }
             next_frame().await;
             continue;
@@ -2359,8 +3702,13 @@ async fn main() {
                 sess.tick(now);
                 let dt = get_frame_time();
                 enter_fade.update(dt);
-                coll_fade.update(dt);
-                ach_fade.update(dt);
+                panel_fade.update(dt);
+                if panel.is_some() {
+                    panel_shown = panel;
+                }
+                if !panel_fade.visible() {
+                    panel_shown = None;
+                }
                 // L3 : montée de niveau détectée -> événement L2 + bannière.
                 let cur_level = sess.simulation().game().level;
                 if cur_level > last_level {
@@ -2399,86 +3747,41 @@ async fn main() {
                 }
                 // ---- village input (suppressed while the arcade overlay is open)
                 if !arcade_open {
+                    if is_key_pressed(KeyCode::F2) {
+                        show_debug_hud = !show_debug_hud;
+                    }
+                    // R6 : panneaux plein écran (checklist 01..06).
                     if !shop.is_empty() && is_key_pressed(KeyCode::P) {
-                        shop_idx = (shop_idx + 1) % shop.len();
-                        if let Some(a) = audio.as_mut() {
-                            a.play_label("sfx_ui_click", 0.6);
+                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Shop);
+                    }
+                    if is_key_pressed(KeyCode::G) {
+                        if panel == Some(Panel::Quests) {
+                            toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Quests);
+                        } else {
+                            let ql = sess.simulation().quests();
+                            quest_sel = ql
+                                .active
+                                .as_deref()
+                                .and_then(|n| ql.defs.iter().position(|d| d.name == n))
+                                .unwrap_or(0);
+                            toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Quests);
                         }
                     }
-                    if is_key_pressed(KeyCode::X) {
-                        if let Some(si) = selected {
-                            match sess.sell(si) {
-                                Ok(refund) => event!(3, "sold object {} for {} coins", si, refund),
-                                Err(e) => event!(3, "sell refused: {e:?}"),
-                            }
-                            selected = None;
-                        }
-                    }
-                    if is_key_pressed(KeyCode::C) {
-                        let ready: Vec<usize> = sess
-                            .simulation()
-                            .game()
-                            .objects
-                            .iter()
-                            .enumerate()
-                            .filter(|(_, o)| o.next_ready_ms != 0 && o.next_ready_ms <= now)
-                            .map(|(i, _)| i)
-                            .collect();
-                        for i in ready {
-                            let name = sess.simulation().game().objects[i].name.clone();
-                            if let Ok(coins) = sess.collect(i, Stage::Base) {
-                                event!(3, "collected {} (+{} coins)", name, coins);
-                                if let Some(a) = audio.as_mut() {
-                                    if let Some(e) = cat.elements.get(&name) {
-                                        a.play_label(&e.a0, 0.6);
-                                    }
-                                    a.play_label("sfx_ui_coin_collected", 0.7);
-                                }
-                            }
-                        }
+                    if is_key_pressed(KeyCode::N) {
+                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Nursery);
                     }
                     if is_key_pressed(KeyCode::O) {
-                        show_collections = !show_collections;
-                        coll_fade.set(show_collections);
-                        if let Some(a) = audio.as_mut() {
-                            a.play_label(
-                                if show_collections {
-                                    "sfx_ui_open"
-                                } else {
-                                    "sfx_ui_close"
-                                },
-                                0.6,
-                            );
-                        }
+                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Collections);
                     }
                     if is_key_pressed(KeyCode::K) {
-                        show_achievements = !show_achievements;
-                        ach_fade.set(show_achievements);
-                        if let Some(a) = audio.as_mut() {
-                            a.play_label(
-                                if show_achievements {
-                                    "sfx_ui_open"
-                                } else {
-                                    "sfx_ui_close"
-                                },
-                                0.6,
-                            );
-                        }
+                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Achievements);
                     }
                     if is_key_pressed(KeyCode::L) {
-                        show_unlocks = !show_unlocks;
-                        if let Some(a) = audio.as_mut() {
-                            a.play_label(
-                                if show_unlocks {
-                                    "sfx_ui_open"
-                                } else {
-                                    "sfx_ui_close"
-                                },
-                                0.6,
-                            );
-                        }
+                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Unlocks);
                     }
                     if is_key_pressed(KeyCode::M) {
+                        panel = None;
+                        panel_fade.set(false);
                         arcade_open = true;
                         arcade_last = None;
                         if let Some(a) = audio.as_mut() {
@@ -2489,39 +3792,335 @@ async fn main() {
                             a.stop_village_ambience(now);
                         }
                     }
-                    if is_key_pressed(KeyCode::S) {
-                        // G2 snapshot -> original files (XTEA) + sidecar.
-                        let result = persist_snapshot(sess, &save_path, &save_tx);
-                        save_flash_ok = result.is_ok();
-                        if let Err(e) = result {
-                            event!(1, "save error: {e}");
-                        }
-                        save_flash_until = get_time() as f32 + 2.5;
-                        if save_flash_ok {
-                            let g = sess.simulation().game();
-                            event!(
-                                3,
-                                "saved snapshot blocks -> {} (progression: niveau {} xp {})",
-                                save_path.display(),
-                                g.level,
-                                g.xp
-                            );
-                        } else {
-                            event!(1, "save FAILED -> {}", save_path.display());
+                    if is_key_pressed(KeyCode::Escape) {
+                        if completion.is_some() {
+                            completion = None;
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_back", 0.6);
+                            }
+                        } else if !close_panel(
+                            &mut panel,
+                            &mut panel_fade,
+                            &mut audio,
+                            "sfx_ui_back",
+                        ) {
+                            selected = None;
                         }
                     }
-                    // Placement cursor (the facade has no move-object API).
-                    if is_key_pressed(KeyCode::Left) {
-                        place_cursor.0 = (place_cursor.0 - 1).max(0);
+                    // Popup de collection complète : OK (Entree) / Partager (T).
+                    if completion.is_some() {
+                        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                            completion = None;
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_confirm", 0.6);
+                            }
+                        } else if is_key_pressed(KeyCode::T) {
+                            if let Some(name) = completion.clone() {
+                                event!(3, "share collection {}", name);
+                            }
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_confirm", 0.6);
+                            }
+                        }
                     }
-                    if is_key_pressed(KeyCode::Right) {
-                        place_cursor.0 += 1;
+                    // Navigation propre au panneau ouvert (fleches).
+                    if panel.is_some() {
+                        match panel {
+                            Some(Panel::Shop) => {
+                                if is_key_pressed(KeyCode::Left) {
+                                    shop_cat = (shop_cat + 8) % 9;
+                                    shop_idx = 0;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if is_key_pressed(KeyCode::Right) {
+                                    shop_cat = (shop_cat + 1) % 9;
+                                    shop_idx = 0;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                let n_cat = shop
+                                    .iter()
+                                    .filter(|n| shop_category(n) == shop_cat)
+                                    .count();
+                                if is_key_pressed(KeyCode::Up) && n_cat > 0 {
+                                    shop_idx = (shop_idx + n_cat - 1) % n_cat;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if is_key_pressed(KeyCode::Down) && n_cat > 0 {
+                                    shop_idx = (shop_idx + 1) % n_cat;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if is_key_pressed(KeyCode::I) {
+                                    shop_info = !shop_info;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ia_shop_info_button", 0.6);
+                                    }
+                                }
+                                if is_key_pressed(KeyCode::Enter) {
+                                    let name = shop
+                                        .iter()
+                                        .filter(|n| shop_category(n) == shop_cat)
+                                        .nth(shop_idx)
+                                        .cloned();
+                                    if let Some(name) = name {
+                                        let now_time = get_time() as f32;
+                                        let placed = attempt_buy(
+                                            sess,
+                                            w,
+                                            cat,
+                                            &prog_tables,
+                                            &name,
+                                            place_cursor.0,
+                                            place_cursor.1,
+                                            &mut audio,
+                                            &mut notice,
+                                            &mut selected,
+                                            &mut completion,
+                                            now_time,
+                                        );
+                                        if placed {
+                                            event!(3, "shop buy: {}", name);
+                                        }
+                                    }
+                                }
+                            }
+                            Some(Panel::Quests) => {
+                                let n = sess.simulation().quests().defs.len();
+                                if n > 0 && is_key_pressed(KeyCode::Up) {
+                                    quest_sel = (quest_sel + n - 1) % n;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if n > 0 && is_key_pressed(KeyCode::Down) {
+                                    quest_sel = (quest_sel + 1) % n;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if is_key_pressed(KeyCode::Enter) {
+                                    let level = sess.simulation().game().level;
+                                    let ql = sess.simulation().quests();
+                                    if let Some(def) = ql.defs.get(quest_sel) {
+                                        let ok = quest_unlocked(def, level, |name| {
+                                            quest_completed(ql, name)
+                                        })
+                                        .is_ok();
+                                        if ok {
+                                            event!(
+                                                3,
+                                                "quest accept requested: {} (API Session en lecture seule)",
+                                                def.name
+                                            );
+                                            if let Some(a) = audio.as_mut() {
+                                                a.play_label("sfx_ui_confirm", 0.6);
+                                                a.play_label("sfx_ui_quest_new", 0.6);
+                                            }
+                                        } else if let Some(a) = audio.as_mut() {
+                                            a.play_label("sfx_ui_denied", 0.6);
+                                        }
+                                    }
+                                }
+                            }
+                            Some(Panel::Nursery) => {
+                                if is_key_pressed(KeyCode::Left) {
+                                    nursery_sel = (nursery_sel + 2) % 3;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if is_key_pressed(KeyCode::Right) {
+                                    nursery_sel = (nursery_sel + 1) % 3;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if is_key_pressed(KeyCode::Enter) {
+                                    let state = sess
+                                        .simulation()
+                                        .nursery()
+                                        .slots()
+                                        .get(nursery_sel)
+                                        .map(nursery_slot_state);
+                                    if let Some(state) = state {
+                                        match state {
+                                            NurserySlotState::Free => {
+                                                // Aucune table de familles decodee : cf.
+                                                // MessageBreedingMenu_NoFamilies.
+                                                notice = Some((
+                                                    label(&lang, "MessageBreedingMenu_NoFamilies", "Aucune famille disponible"),
+                                                    get_time() as f32 + 2.5,
+                                                ));
+                                                if let Some(a) = audio.as_mut() {
+                                                    a.play_label("sfx_ui_denied", 0.6);
+                                                }
+                                            }
+                                            NurserySlotState::Locked => {
+                                                if let Some(a) = audio.as_mut() {
+                                                    a.play_label("sfx_ui_denied", 0.6);
+                                                }
+                                            }
+                                            NurserySlotState::Egg
+                                            | NurserySlotState::Sick => {
+                                                if let Some(a) = audio.as_mut() {
+                                                    a.play_label("sfx_ui_animal_heal", 0.6);
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Some(Panel::Collections) => {
+                                let n = sess.collections().defs().len();
+                                if n > 0 && is_key_pressed(KeyCode::Up) {
+                                    coll_sel = (coll_sel + n - 1) % n;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if n > 0 && is_key_pressed(KeyCode::Down) {
+                                    coll_sel = (coll_sel + 1) % n;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if is_key_pressed(KeyCode::Enter) {
+                                    let name = sess
+                                        .collections()
+                                        .defs()
+                                        .get(coll_sel)
+                                        .map(|c| c.name.clone());
+                                    if let Some(name) = name {
+                                        if sess.collections().is_complete(&name) {
+                                            completion = Some(name);
+                                            if let Some(a) = audio.as_mut() {
+                                                a.play_label("sfx_ui_confirm", 0.6);
+                                            }
+                                        } else {
+                                            notice = Some((
+                                                label(&lang, "MessageCollectionItemLocked", "Item non debloque"),
+                                                get_time() as f32 + 2.5,
+                                            ));
+                                            if let Some(a) = audio.as_mut() {
+                                                a.play_label("sfx_ui_denied", 0.6);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Some(Panel::Achievements) | Some(Panel::Unlocks) | None => {}
+                        }
                     }
-                    if is_key_pressed(KeyCode::Up) {
-                        place_cursor.1 = (place_cursor.1 - 1).max(0);
-                    }
-                    if is_key_pressed(KeyCode::Down) {
-                        place_cursor.1 += 1;
+                    if panel.is_none() && completion.is_none() {
+                        if is_key_pressed(KeyCode::X) {
+                            if let Some(si) = selected {
+                                match sess.sell(si) {
+                                    Ok(refund) => {
+                                        event!(3, "sold object {} for {} coins", si, refund);
+                                        if let Some(a) = audio.as_mut() {
+                                            a.play_label("sfx_ui_sell", 0.6);
+                                        }
+                                    }
+                                    Err(e) => {
+                                        event!(3, "sell refused: {e:?}");
+                                        if let Some(a) = audio.as_mut() {
+                                            a.play_label("sfx_ui_denied", 0.6);
+                                        }
+                                    }
+                                }
+                                selected = None;
+                            }
+                        }
+                        if is_key_pressed(KeyCode::Z) {
+                            // Ranger l'objet selectionne (`sfx_put_away`).
+                            if let Some(si) = selected {
+                                match sess.store(si, 1) {
+                                    Ok(()) => {
+                                        event!(3, "stored object {}", si);
+                                        if let Some(a) = audio.as_mut() {
+                                            a.play_label("sfx_put_away", 0.6);
+                                        }
+                                    }
+                                    Err(e) => {
+                                        event!(3, "store refused: {e:?}");
+                                        if let Some(a) = audio.as_mut() {
+                                            a.play_label("sfx_ui_denied", 0.6);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if is_key_pressed(KeyCode::C) {
+                            let ready: Vec<usize> = sess
+                                .simulation()
+                                .game()
+                                .objects
+                                .iter()
+                                .enumerate()
+                                .filter(|(_, o)| o.next_ready_ms != 0 && o.next_ready_ms <= now)
+                                .map(|(i, _)| i)
+                                .collect();
+                            for i in ready {
+                                let name = sess.simulation().game().objects[i].name.clone();
+                                let before = quest_progress(sess.simulation().quests());
+                                if let Ok(coins) = sess.collect(i, Stage::Base) {
+                                    event!(3, "collected {} (+{} coins)", name, coins);
+                                    let after = quest_progress(sess.simulation().quests());
+                                    if let Some(a) = audio.as_mut() {
+                                        if let Some(e) = cat.elements.get(&name) {
+                                            a.play_label(&e.a0, 0.6);
+                                        }
+                                        a.play_label("sfx_ui_coin_collected", 0.7);
+                                        if after.1 > before.1 {
+                                            a.play_label("sfx_ui_quest_complete", 0.7);
+                                        } else if after.0 > before.0 {
+                                            a.play_label("sfx_ui_quest_update", 0.6);
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        if is_key_pressed(KeyCode::S) {
+                            // G2 snapshot -> original files (XTEA) + sidecar.
+                            let result = persist_snapshot(sess, &save_path, &save_tx);
+                            save_flash_ok = result.is_ok();
+                            if let Err(e) = result {
+                                event!(1, "save error: {e}");
+                            }
+                            save_flash_until = get_time() as f32 + 2.5;
+                            if save_flash_ok {
+                                let g = sess.simulation().game();
+                                event!(
+                                    3,
+                                    "saved snapshot blocks -> {} (progression: niveau {} xp {})",
+                                    save_path.display(),
+                                    g.level,
+                                    g.xp
+                                );
+                            } else {
+                                event!(1, "save FAILED -> {}", save_path.display());
+                            }
+                        }
+                        // Placement cursor (the facade has no move-object API).
+                        if is_key_pressed(KeyCode::Left) {
+                            place_cursor.0 = (place_cursor.0 - 1).max(0);
+                        }
+                        if is_key_pressed(KeyCode::Right) {
+                            place_cursor.0 += 1;
+                        }
+                        if is_key_pressed(KeyCode::Up) {
+                            place_cursor.1 = (place_cursor.1 - 1).max(0);
+                        }
+                        if is_key_pressed(KeyCode::Down) {
+                            place_cursor.1 += 1;
+                        }
                     }
                 }
                 // ---- arcade overlay input (Kung Fu Scrat / Sid's Egg Rescue)
@@ -2768,7 +4367,11 @@ async fn main() {
                 // mouse click: select / collect an existing object, or buy the
                 // shop item on the clicked cell.
                 let (mx, my) = mouse_position();
-                if !arcade_open && is_mouse_button_pressed(MouseButton::Left) {
+                if !arcade_open
+                    && panel.is_none()
+                    && completion.is_none()
+                    && is_mouse_button_pressed(MouseButton::Left)
+                {
                     let mut hit: Option<(usize, f32)> = None;
                     for (i, o) in sess.simulation().game().objects.iter().enumerate() {
                         let (ax, ay) = iso(o.x, o.y);
@@ -2786,73 +4389,53 @@ async fn main() {
                         };
                         if ready {
                             let nm = sess.simulation().game().objects[i].name.clone();
+                            let before = quest_progress(sess.simulation().quests());
                             if let Ok(coins) = sess.collect(i, Stage::Base) {
                                 event!(3, "collected {} (+{} coins)", nm, coins);
+                                let after = quest_progress(sess.simulation().quests());
                                 if let Some(a) = audio.as_mut() {
                                     if let Some(e) = cat.elements.get(&nm) {
                                         a.play_label(&e.a0, 0.6);
                                     }
                                     a.play_label("sfx_ui_coin_collected", 0.7);
+                                    if after.1 > before.1 {
+                                        a.play_label("sfx_ui_quest_complete", 0.7);
+                                    } else if after.0 > before.0 {
+                                        a.play_label("sfx_ui_quest_update", 0.6);
+                                    }
                                 }
                             }
                         }
                         selected = Some(i);
+                        if let Some(a) = audio.as_mut() {
+                            a.play_label("sfx_ui_select", 0.6);
+                        }
                     } else if !shop.is_empty() {
                         // inverse isometric projection -> grid cell
                         let u = (mx - ox) / (tw * 0.5 * scale);
                         let v = (my - oy) / (th * 0.5 * scale);
                         let gxp = ((u + v) * 0.5).round() as i32;
                         let gyp = ((v - u) * 0.5).round() as i32;
-                        let name = shop[shop_idx].clone();
-                        let level = sess.simulation().game().level;
-                        let refusal = shop_unlock_refusal(&prog_tables, &name, level);
-                        let affordable = item_cost(sess.simulation(), &name)
-                            .and_then(|(slot, amount)| {
-                                sess.simulation().balance(slot).map(|b| b >= amount)
-                            })
-                            .unwrap_or(false);
-                        if let Some(refusal) = refusal {
-                            let msg = unlock_refusal_text(&refusal);
-                            event!(3, "buy refused: {} ({})", name, msg);
-                            notice = Some((msg, get_time() as f32 + 2.5));
-                        } else if affordable {
-                            let placement = make_placement(cat, &name, gxp.max(0), gyp.max(0));
-                            match sess.buy_and_place(&name, placement) {
-                                Ok(idx) => {
-                                    w.resolve(&name);
-                                    let (flag, stage) = collection_event_args(cat, &name);
-                                    let rewards =
-                                        sess.collection_event(&name, flag, stage, CollWorld::Ice);
-                                    for r in &rewards {
-                                        event!(
-                                            3,
-                                            "collection done: {} (+{} coins, +{} acorns)",
-                                            r.collection,
-                                            r.coins,
-                                            r.acorns
-                                        );
-                                        if let Some(a) = audio.as_mut() {
-                                            a.play_label("sfx_ui_collection_complete", 0.7);
-                                        }
-                                    }
-                                    for (sns, ach) in sess.take_sns_notifications() {
-                                        event!(3, "achievement earned: {} (sns {})", ach, sns);
-                                        if let Some(a) = audio.as_mut() {
-                                            a.play_label("sfx_achievement", 0.7);
-                                        }
-                                    }
-                                    if let Some(a) = audio.as_mut() {
-                                        a.play_label("sfx_ui_buy", 0.7);
-                                        a.play_label("sfx_ui_animal_place", 0.6);
-                                        if let Some(e) = cat.elements.get(&name) {
-                                            a.play_label(&e.a0, 0.6);
-                                        }
-                                    }
-                                    selected = Some(idx);
-                                }
-                                Err(e) => event!(3, "placement refused: {e:?}"),
-                            }
-                        }
+                        let name = shop
+                            .iter()
+                            .find(|n| shop_category(n) == shop_cat)
+                            .cloned()
+                            .unwrap_or_else(|| shop[0].clone());
+                        let now_time = get_time() as f32;
+                        let _ = attempt_buy(
+                            sess,
+                            w,
+                            cat,
+                            &prog_tables,
+                            &name,
+                            gxp,
+                            gyp,
+                            &mut audio,
+                            &mut notice,
+                            &mut selected,
+                            &mut completion,
+                            now_time,
+                        );
                     }
                 }
 
@@ -2980,7 +4563,7 @@ async fn main() {
                     let who_raw = profile
                         .as_ref()
                         .map(|p| p.name.clone())
-                        .unwrap_or_else(|| "Joueur".to_string());
+                        .unwrap_or_else(|| lbl_name.clone());
                     let who = who_raw.to_uppercase();
                     let name_scale = 0.78;
                     let name_w = f.line_width(&who) * name_scale;
@@ -3171,278 +4754,7 @@ async fn main() {
                         }
                     }
                 }
-                // Shop panel (right side): localized names, E3 prices and production.
-                if let (Some(f), Some(cat), Some(view)) = (ui_font.as_ref(), Some(cat), sv) {
-                    if !shop.is_empty() {
-                        let n = shop.len();
-                        let center = shop_idx;
-                        let rows = 9usize;
-                        let start = center.saturating_sub(rows / 2);
-                        let end = (start + rows).min(n);
-                        let x = screen_width() - 360.0;
-                        let h = 28.0 + 15.0 * (end - start) as f32;
-                        draw_rectangle(x, 64.0, 352.0, h, Color::from_rgba(0, 0, 0, 160));
-                        let head = format!("{}  [P]", lbl_shop);
-                        draw_label(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
-                            &head,
-                            [x + 6.0, 80.0],
-                            0.78,
-                            Color::from_rgba(255, 214, 90, 255),
-                            Align::Left,
-                        );
-                        let level = sess.simulation().game().level;
-                        let mut y = 96.0;
-                        for i in start..end {
-                            let name = &shop[i];
-                            let loc = cat
-                                .elements
-                                .get(name)
-                                .and_then(|e| lang.get(&e.loc_key))
-                                .cloned()
-                                .unwrap_or_else(|| name.clone());
-                            let cost = item_cost(sess.simulation(), name);
-                            let price = cost.map(|(_, a)| a).unwrap_or(0);
-                            let can_buy = cost
-                                .and_then(|(slot, amount)| {
-                                    sess.simulation().balance(slot).map(|b| b >= amount)
-                                })
-                                .unwrap_or(false);
-                            // L3 : condition de déblocage `21_002.category`.
-                            let lock = shop_unlock_refusal(&prog_tables, name, level);
-                            let sel = i == center;
-                            let col = if sel {
-                                Color::from_rgba(255, 240, 150, 255)
-                            } else if lock.is_some() {
-                                Color::from_rgba(150, 150, 150, 255)
-                            } else if can_buy {
-                                Color::from_rgba(220, 230, 240, 255)
-                            } else {
-                                Color::from_rgba(160, 110, 110, 255)
-                            };
-                            let prod = match cat.production(name) {
-                                Some(p) => {
-                                    format!(" +{}/{}m", p.coins, (p.timer_ms / 60000).max(1))
-                                }
-                                None => String::new(),
-                            };
-                            let line = match &lock {
-                                Some(refusal) => format!(
-                                    "{} {}  {}",
-                                    if sel { ">" } else { " " },
-                                    loc,
-                                    unlock_refusal_text(refusal)
-                                ),
-                                None => format!(
-                                    "{} {}  {}{}",
-                                    if sel { ">" } else { " " },
-                                    loc,
-                                    price,
-                                    prod
-                                ),
-                            };
-                            draw_label(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                &line,
-                                [x + 6.0, y],
-                                0.62,
-                                col,
-                                Align::Left,
-                            );
-                            y += 15.0;
-                        }
-                    }
-                }
-                if ach_fade.visible() {
-                    if let (Some(f), Some(view)) = (ui_font.as_ref(), sv) {
-                        let fx = ach_fade.effect();
-                        let (ox, oy) = (fx.offset[0], fx.offset[1]);
-                        let defs = sess.achievements().defs();
-                        let h = 26.0 + 15.0 * defs.len() as f32;
-                        draw_rectangle(
-                            8.0 + ox,
-                            64.0 + oy,
-                            600.0,
-                            h,
-                            with_alpha(Color::from_rgba(0, 0, 0, 185), fx.alpha),
-                        );
-                        let mut y = 80.0;
-                        draw_label_effect(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
-                            "SUCCES  [K]",
-                            [14.0, y],
-                            0.8,
-                            Color::from_rgba(255, 214, 90, 255),
-                            Align::Left,
-                            fx,
-                        );
-                        y += 15.0;
-                        for a in defs {
-                            let title = lang
-                                .get(&a.loc_title)
-                                .cloned()
-                                .unwrap_or_else(|| a.name.clone());
-                            let done = sess.achievements().is_unlocked(&a.name);
-                            let col = if done {
-                                Color::from_rgba(120, 255, 140, 255)
-                            } else {
-                                Color::from_rgba(235, 235, 235, 255)
-                            };
-                            let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, title);
-                            draw_label_effect(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                &line,
-                                [14.0, y],
-                                0.6,
-                                col,
-                                Align::Left,
-                                fx,
-                            );
-                            y += 15.0;
-                        }
-                    }
-                }
-                if coll_fade.visible() {
-                    if let (Some(f), Some(view)) = (ui_font.as_ref(), sv) {
-                        let fx = coll_fade.effect();
-                        let (ox, oy) = (fx.offset[0], fx.offset[1]);
-                        let defs = sess.collections().defs();
-                        let h = 26.0 + 15.0 * defs.len() as f32;
-                        draw_rectangle(
-                            8.0 + ox,
-                            64.0 + oy,
-                            520.0,
-                            h,
-                            with_alpha(Color::from_rgba(0, 0, 0, 180), fx.alpha),
-                        );
-                        let mut y = 80.0;
-                        let head = format!("{}  [O]", lbl_collections);
-                        draw_label_effect(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
-                            &head,
-                            [14.0, y],
-                            0.8,
-                            Color::from_rgba(255, 214, 90, 255),
-                            Align::Left,
-                            fx,
-                        );
-                        y += 15.0;
-                        for c in defs {
-                            let title = lang
-                                .get(&c.loc_name)
-                                .cloned()
-                                .unwrap_or_else(|| c.name.clone());
-                            let present = sess
-                                .collections()
-                                .slot_states(&c.name)
-                                .map(|s| s.iter().filter(|&&v| v == 4).count())
-                                .unwrap_or(0);
-                            let done = sess.collections().is_complete(&c.name);
-                            let col = if done {
-                                Color::from_rgba(120, 255, 140, 255)
-                            } else {
-                                Color::from_rgba(235, 235, 235, 255)
-                            };
-                            let line = format!(
-                                "{} {} ({}/{})  {}",
-                                if done { "[x]" } else { "[ ]" },
-                                title,
-                                present,
-                                c.animals.len(),
-                                c.reward
-                            );
-                            draw_label_effect(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                &line,
-                                [14.0, y],
-                                0.62,
-                                col,
-                                Align::Left,
-                                fx,
-                            );
-                            y += 15.0;
-                        }
-                    }
-                }
-                // Panneau des déblocages (L3) : paliers `21_018` avec leur
-                // condition de niveau, verrouillés ou ouverts au niveau courant.
-                if show_unlocks {
-                    if let (Some(f), Some(view)) = (ui_font.as_ref(), sv) {
-                        let level = sess.simulation().game().level;
-                        let lines = unlock_tier_lines(&prog_tables, level, &lang);
-                        let h = 26.0 + 15.0 * lines.len().max(1) as f32;
-                        draw_rectangle(8.0, 64.0, 560.0, h, Color::from_rgba(0, 0, 0, 185));
-                        let mut y = 80.0;
-                        draw_label(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
-                            "DEBLOCAGES  [L]",
-                            [14.0, y],
-                            0.8,
-                            Color::from_rgba(255, 214, 90, 255),
-                            Align::Left,
-                        );
-                        y += 15.0;
-                        if lines.is_empty() {
-                            draw_label(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                "table 21_018 absente du cache",
-                                [14.0, y],
-                                0.62,
-                                Color::from_rgba(190, 190, 190, 255),
-                                Align::Left,
-                            );
-                        }
-                        for (name, open, need) in &lines {
-                            let line = format!(
-                                "{} {}  (niveau {})",
-                                if *open { "[x]" } else { "[ ]" },
-                                name,
-                                need
-                            );
-                            let col = if *open {
-                                Color::from_rgba(120, 255, 140, 255)
-                            } else {
-                                Color::from_rgba(235, 235, 235, 255)
-                            };
-                            draw_label(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                &line,
-                                [14.0, y],
-                                0.62,
-                                col,
-                                Align::Left,
-                            );
-                            y += 15.0;
-                        }
-                    }
-                }
+                // R6 : marqueur de sélection au sol.
                 if let Some(si) = selected {
                     let pos = sess.simulation().game().objects.get(si).map(|o| (o.x, o.y));
                     if let Some((x, y)) = pos {
@@ -3460,159 +4772,95 @@ async fn main() {
                     }
                 }
 
-                // ---- HUD texts (bitmap font via `reborn_render::Font`)
+                // ---- Panneaux R6 (docs/validation/01..06) : un seul panneau
+                // plein écran avec transition `Transition::PANEL`, sons
+                // d'ouverture/fermeture et textes `.LANG`.
                 hud = String::new();
-                if let (Some(f), Some(view)) = (&ui_font, sv) {
+                if let (Some(f), Some(view)) = (ui_font.as_ref(), sv) {
+                    let ui = Ui {
+                        atlases: &atlases,
+                        font: f,
+                        view,
+                        lang: &lang,
+                        w: screen_width(),
+                        h: screen_height(),
+                    };
+                    if let Some(p) = panel_shown {
+                        let fx = panel_fade.effect();
+                        match p {
+                            Panel::Shop => draw_shop_panel(
+                                &ui,
+                                sess,
+                                cat,
+                                &prog_tables,
+                                &shop,
+                                &shop_labels,
+                                shop_cat,
+                                shop_idx,
+                                shop_info,
+                                fx,
+                                show_debug_hud,
+                            ),
+                            Panel::Quests => {
+                                draw_quests_panel(&ui, sess, quest_sel, fx, show_debug_hud)
+                            }
+                            Panel::Nursery => draw_nursery_panel(
+                                &ui,
+                                sess,
+                                Some(cat),
+                                nursery_sel,
+                                fx,
+                                show_debug_hud,
+                            ),
+                            Panel::Collections => draw_collections_panel(
+                                &ui,
+                                sess,
+                                Some(cat),
+                                coll_sel,
+                                fx,
+                                show_debug_hud,
+                            ),
+                            Panel::Achievements => {
+                                draw_achievements_panel(&ui, sess, fx, show_debug_hud)
+                            }
+                            Panel::Unlocks => draw_unlocks_panel(
+                                &ui,
+                                &prog_tables,
+                                sess.simulation().game().level,
+                                fx,
+                            ),
+                        }
+                    }
+                    if let Some(name) = &completion {
+                        draw_collection_popup(&ui, sess, name, Effect::VISIBLE);
+                    }
+                    // Bandeau bas compact : niveau/XP (L3) et messages
+                    // contextuels, sans libellé de diagnostic en capture.
                     let g = sess.simulation().game();
-                    let bar_h = 58.0;
-                    draw_rectangle(
-                        0.0,
-                        screen_height() - bar_h,
-                        screen_width(),
-                        bar_h,
-                        Color::from_rgba(0, 0, 0, 175),
-                    );
-                    let ty1 = screen_height() - bar_h + 8.0;
-                    let ty2 = ty1 + 24.0;
-                    let gold = Color::from_rgba(255, 214, 90, 255);
-                    let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or("");
-                    // L3 : niveau/XP et seuil du prochain palier via L2.
                     let prog_line = match progression_state(&prog_tables, g) {
                         Some(p) => xp_summary(&p),
                         None => format!("Niv {}  XP {}", g.level, g.xp),
                     };
-                    let line = format!("{}  {}: {}  {}", who, lbl_coins, g.coins, prog_line);
-                    draw_label(
-                        &atlases,
-                        &[],
-                        view,
-                        f,
-                        &line,
-                        [16.0, ty1],
-                        0.85,
-                        gold,
+                    ui.text(
+                        &ui.fit(&prog_line, screen_width() * 0.5, 0.6),
+                        110.0,
+                        screen_height() - 10.0,
+                        0.6,
+                        Color::from_rgba(255, 214, 90, 230),
                         Align::Left,
+                        Effect::VISIBLE,
                     );
-                    let ready = g.ready_count(now);
-                    let ready_line = format!("Recoltable: {} [C]", ready);
-                    draw_label(
-                        &atlases,
-                        &[],
-                        view,
-                        f,
-                        &ready_line,
-                        [430.0, ty1],
-                        0.85,
-                        if ready > 0 {
-                            Color::from_rgba(120, 255, 140, 255)
-                        } else {
-                            WHITE
-                        },
-                        Align::Left,
-                    );
-                    if !shop.is_empty() {
-                        let name = &shop[shop_idx];
-                        let cost = item_cost(sess.simulation(), name);
-                        let price = cost.map(|(_, a)| a).unwrap_or(0);
-                        let afford = cost
-                            .and_then(|(slot, amount)| {
-                                sess.simulation().balance(slot).map(|b| b >= amount)
-                            })
-                            .unwrap_or(false);
-                        let afford_col = if afford {
-                            WHITE
-                        } else {
-                            Color::from_rgba(255, 120, 120, 255)
-                        };
-                        let extra = match cat.production(name) {
-                            Some(p) => format!(
-                                "  +{} / {}m{:02}",
-                                p.coins,
-                                (p.timer_ms / 60000) % 60,
-                                (p.timer_ms / 1000) % 60
-                            ),
-                            None => String::new(),
-                        };
-                        let lock = shop_unlock_refusal(&prog_tables, name, g.level);
-                        let shop_line = format!(
-                            "Boutique [P] {}/{}: {}  {}",
-                            shop_idx + 1,
-                            shop.len(),
-                            name,
-                            match &lock {
-                                Some(refusal) => unlock_refusal_text(refusal),
-                                None => format!("{} pieces{}", price, extra),
-                            }
-                        );
-                        let afford_col = if lock.is_some() {
-                            Color::from_rgba(170, 170, 170, 255)
-                        } else {
-                            afford_col
-                        };
-                        draw_label(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
-                            &shop_line,
-                            [680.0, ty1],
-                            0.85,
-                            afford_col,
-                            Align::Left,
-                        );
-                    }
-                    let info = match selected {
-                        Some(si) => {
-                            if let Some(o) = g.objects.get(si) {
-                                let timer = if o.next_ready_ms == 0 {
-                                    String::new()
-                                } else if o.next_ready_ms <= now {
-                                    "  PRET".to_string()
-                                } else {
-                                    let left = (o.next_ready_ms - now) / 1000;
-                                    let rew =
-                                        cat.production(&o.name).map(|p| p.coins).unwrap_or(0);
-                                    format!(
-                                        "  pret dans {}m{:02}s (+{})",
-                                        left / 60,
-                                        left % 60,
-                                        rew
-                                    )
-                                };
-                                format!(
-                                    "Selection: {} ({},{}){}  X vendre  fleches: curseur",
-                                    o.name, o.x, o.y, timer
-                                )
-                            } else {
-                                String::new()
-                            }
-                        }
-                        None => "Clic: recolter / selectionner / poser  P: boutique  C: recolter tout  M: mini-jeux  O: collections  K: succes  S: sauvegarder  molette: zoom  clic droit: vue  F: echelle".to_string(),
-                    };
-                    draw_label(
-                        &atlases,
-                        &[],
-                        view,
-                        f,
-                        &info,
-                        [16.0, ty2],
-                        0.7,
-                        Color::from_rgba(200, 220, 240, 255),
-                        Align::Left,
-                    );
-                    // L3 : bannière de montée de niveau / refus de déblocage.
                     if let Some((msg, until)) = &notice {
                         if (get_time() as f32) < *until {
-                            draw_label(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                msg,
-                                [16.0, ty2 + 44.0],
-                                0.78,
+                            let fit = ui.fit(msg, screen_width() * 0.6, 0.7);
+                            ui.text(
+                                &fit,
+                                screen_width() * 0.5,
+                                screen_height() * 0.62,
+                                0.7,
                                 Color::from_rgba(255, 214, 90, 255),
-                                Align::Left,
+                                Align::Center,
+                                Effect::VISIBLE,
                             );
                         }
                     }
@@ -3627,16 +4875,34 @@ async fn main() {
                         } else {
                             Color::from_rgba(255, 120, 120, 255)
                         };
-                        draw_label(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
+                        ui.text(
                             msg,
-                            [16.0, ty2 + 22.0],
+                            screen_width() * 0.5,
+                            42.0,
                             0.7,
                             col,
+                            Align::Center,
+                            Effect::VISIBLE,
+                        );
+                    }
+                    if show_debug_hud {
+                        let info = format!(
+                            "[F2] panel={:?} sel={:?} shop={} cat={} curseur=({},{})",
+                            panel,
+                            selected,
+                            shop.len(),
+                            shop_cat,
+                            place_cursor.0,
+                            place_cursor.1
+                        );
+                        ui.text(
+                            &info,
+                            20.0,
+                            52.0,
+                            0.55,
+                            Color::from_rgba(200, 220, 240, 255),
                             Align::Left,
+                            Effect::VISIBLE,
                         );
                     }
                 }
@@ -3647,6 +4913,49 @@ async fn main() {
                 {
                     let g = sess.simulation().game();
                     let ts = 0.62 * 0.72;
+                    // Pastille VIP (boîte mesurée `282,7-400,37`) et accès social
+                    // en haut à droite (recherche/30 §5).
+                    let vip_ref = Hud::Vip.rect();
+                    let vip = hud_rect(hv, vip_ref);
+                    draw_rectangle(
+                        vip.x,
+                        vip.y,
+                        vip.w,
+                        vip.h,
+                        Color::from_rgba(96, 52, 156, 210),
+                    );
+                    draw_rectangle_lines(
+                        vip.x,
+                        vip.y,
+                        vip.w,
+                        vip.h,
+                        2.0,
+                        Color::from_rgba(200, 160, 255, 220),
+                    );
+                    draw_label(
+                        &atlases,
+                        &[],
+                        hv,
+                        f,
+                        "VIP",
+                        [vip_ref.center()[0], vip_ref.origin[1] + vip_ref.size[1] * 0.7],
+                        ts * 0.9,
+                        Color::from_rgba(245, 225, 255, 255),
+                        Align::Center,
+                    );
+                    let soc_w = f.line_width(&lbl_social) * ts * 0.85 + 22.0;
+                    draw_label(
+                        &atlases,
+                        &[],
+                        hv,
+                        f,
+                        &lbl_social,
+                        [908.0, 20.0],
+                        ts * 0.85,
+                        Color::from_rgba(255, 224, 170, 255),
+                        Align::Right,
+                    );
+                    let _ = soc_w;
                     let goals_ref = Hud::Goals.rect();
                     let goals = hud_rect(hv, goals_ref);
                     draw_rectangle(
@@ -4066,6 +5375,106 @@ fn window_conf() -> Conf {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+
+    #[test]
+    fn shop_categories_follow_table_keys_and_name_prefixes() {
+        let mut lang = HashMap::new();
+        lang.insert("Mainstore_category_animals".to_string(), "Animaux".to_string());
+        let labels = shop_category_labels(&lang);
+        assert_eq!(labels.len(), 9);
+        assert_eq!(labels[0], "Decorations");
+        assert_eq!(labels[3], "Animaux");
+        assert_eq!(labels[8], "VIP");
+        assert_eq!(shop_category("ani_aardvark2"), 3);
+        assert_eq!(shop_category("deco_penguin"), 0);
+        assert_eq!(shop_category("env_rock1"), 0);
+        assert_eq!(shop_category("fun_stonedrawingwall"), 4);
+        assert_eq!(shop_category("hab_ice"), 6);
+        assert_eq!(shop_category("spe_pp_snowman"), 1);
+        assert_eq!(shop_category("dino_tree_shrub_006"), 7);
+        assert_eq!(shop_category("deco_vip_gift"), 8);
+    }
+
+    #[test]
+    fn fit_text_truncates_to_panel_width() {
+        let width = |s: &str| s.chars().count() as f32 * 10.0;
+        assert_eq!(fit_text("abc", 100.0, 1.0, &width), "abc");
+        let cut = fit_text("abcdefghij", 60.0, 1.0, &width);
+        assert!(cut.ends_with("..."));
+        assert!(width(&cut) <= 60.0);
+        assert_eq!(fit_text("abc", 10.0, 1.0, &width), "");
+        assert_eq!(fit_text("abc", 30.0, 1.0, &width), "abc");
+        assert_eq!(fit_text("abcdefgh", 40.0, 1.0, &width), "a...");
+    }
+
+    #[test]
+    fn nursery_slot_states_follow_iceagebreeding_fields() {
+        let mut free = NurserySlot::empty();
+        free.flag = 0;
+        free.state = 1;
+        assert_eq!(nursery_slot_state(&free), NurserySlotState::Free);
+        let locked = NurserySlot::empty();
+        assert_eq!(nursery_slot_state(&locked), NurserySlotState::Locked);
+        let mut egg = NurserySlot::empty();
+        egg.species = "ani_up8wombat".into();
+        egg.state = 0;
+        assert_eq!(nursery_slot_state(&egg), NurserySlotState::Egg);
+        let mut sick = egg.clone();
+        sick.state = 2;
+        assert_eq!(nursery_slot_state(&sick), NurserySlotState::Sick);
+        assert_eq!(nursery_state_label(NurserySlotState::Egg), "oeuf");
+    }
+
+    #[test]
+    fn collection_progress_counts_complete_slots() {
+        assert_eq!(collection_progress(None, 4), (0, 4));
+        assert_eq!(collection_progress(Some([4, 4, 0, 0]), 2), (2, 2));
+        assert_eq!(collection_progress(Some([4, 0, 4, 4]), 3), (2, 3));
+        assert_eq!(collection_progress(Some([4, 0, 0, 0]), 0), (1, 1));
+    }
+
+    #[test]
+    fn quest_detail_uses_rewards_and_localized_tasks() {
+        let def = QuestDef {
+            name: "Decoration1".into(),
+            a: 0,
+            b: 0,
+            prereqs: vec![],
+            tasks: vec!["Decoration1_Task1".into()],
+            reward_a: 1000,
+            reward_b: 0,
+            reward_c: 70,
+            entity: String::new(),
+            loc_intro: "Intro_Key".into(),
+            intro_flag: 0,
+            loc_title: "Title_Key".into(),
+            loc_hint: String::new(),
+            loc_end: String::new(),
+            quest_id: 0,
+            condition: String::new(),
+            flags: [0; 4],
+            extra_u16: vec![],
+            tail: [0; 2],
+        };
+        let mut lang = HashMap::new();
+        lang.insert("Title_Key".to_string(), "Ma quete".to_string());
+        lang.insert("Intro_Key".to_string(), "Bonjour".to_string());
+        lang.insert(
+            "Quest_Task_Decoration1_Task1".to_string(),
+            "Placer une decoration".to_string(),
+        );
+        lang.insert("Quest_Reward".to_string(), "RECOMPENSES".to_string());
+        let detail = quest_detail(&def, &lang, 1, &|_| true, &|_| false);
+        assert_eq!(detail.title, "Ma quete");
+        assert_eq!(detail.intro, "Bonjour");
+        assert_eq!(
+            detail.tasks,
+            vec![("Placer une decoration".to_string(), false)]
+        );
+        assert!(detail.rewards.contains("1000"));
+        assert!(detail.rewards.contains("70"));
+        assert!(detail.unlocked);
+    }
 
     #[test]
     fn glyph_mapping_keeps_frames_in_order_for_render_font() {
