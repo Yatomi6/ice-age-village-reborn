@@ -88,6 +88,15 @@ fn word(data: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
 }
 
+/// Consume one length-prefixed UTF-8 field without replacing invalid bytes.
+pub(crate) fn take_string<'a>(input: &mut &'a [u8]) -> Option<&'a str> {
+    let (size, rest) = input.split_first_chunk::<2>()?;
+    let (bytes, tail) = rest.split_at_checked(u16::from_le_bytes(*size) as usize)?;
+    let value = std::str::from_utf8(bytes).ok()?;
+    *input = tail;
+    Some(value)
+}
+
 impl SaveFile {
     /// Six leading words, including the four also visible in header_block.
     pub fn header_words(&self) -> Option<[u32; 6]> {
@@ -101,31 +110,40 @@ impl SaveFile {
 
     /// Parse a decrypted `IceAgeMap` buffer.
     pub fn parse(data: &[u8]) -> Option<Self> {
-        if data.len() < HEADER_LEN {
-            return None;
-        }
-        let header = data[..HEADER_LEN].to_vec();
-        let mut p = HEADER_LEN;
+        let (header, records) = data.split_at_checked(HEADER_LEN)?;
+        let mut records = records.strip_suffix(&[0; 7])?;
         let mut objects = Vec::new();
-        while p + 2 <= data.len() {
-            let len = u16::from_le_bytes([data[p], data[p + 1]]) as usize;
-            if len == 0 {
-                break;
-            }
-            let end = p + 2 + len + PAYLOAD_LEN;
-            if len > 64 || end > data.len() {
+        while !records.is_empty() {
+            let name = take_string(&mut records)?;
+            if !(1..=64).contains(&name.len()) {
                 return None;
             }
-            let name = std::str::from_utf8(&data[p + 2..p + 2 + len]).ok()?.to_string();
-            let pay = &data[p + 2 + len..end];
-            let x = i16::from_le_bytes([pay[0], pay[1]]);
-            let y = i16::from_le_bytes([pay[2], pay[3]]);
-            let mut raw = [0u8; 18];
-            raw.copy_from_slice(&pay[4..22]);
-            objects.push(SaveObject { name, x, y, raw });
-            p = end;
+            let (pay, tail) = records.split_first_chunk::<PAYLOAD_LEN>()?;
+            objects.push(SaveObject {
+                name: name.to_owned(),
+                x: i16::from_le_bytes([pay[0], pay[1]]),
+                y: i16::from_le_bytes([pay[2], pay[3]]),
+                raw: pay[4..].try_into().ok()?,
+            });
+            records = tail;
         }
-        Some(SaveFile { header, objects })
+        Some(Self {
+            header: header.to_vec(),
+            objects,
+        })
+    }
+
+    /// Check externally constructed records before serializing.
+    pub fn try_encode(&self) -> Option<Vec<u8>> {
+        if self.header.len() != HEADER_LEN
+            || self
+                .objects
+                .iter()
+                .any(|o| !(1..=64).contains(&o.name.len()))
+        {
+            return None;
+        }
+        Some(self.encode())
     }
 
     /// Decode the original XTEA-encrypted file.
@@ -355,39 +373,48 @@ pub const QUEST_STATUS_VERSION: &str = "QuestStatus-Version:2.2.0";
 
 /// Parse a decrypted `IceAgeQuestStatuses` buffer.
 pub fn parse_quests(data: &[u8]) -> Option<Vec<QuestStatus>> {
-    let mut p = 0usize;
-    if data.len() < 2 {
+    let mut records = data;
+    if take_string(&mut records)? != QUEST_STATUS_VERSION {
         return None;
     }
-    let vlen = u16::from_le_bytes([data[0], data[1]]) as usize;
-    p += 2 + vlen;
-    if p + 4 > data.len() {
+    let (count, mut records) = records.split_first_chunk::<4>()?;
+    let count = u32::from_le_bytes(*count) as usize;
+    if count > records.len() / (2 + 1 + 35) {
         return None;
     }
-    let count = u32::from_le_bytes(data[p..p + 4].try_into().ok()?) as usize;
-    p += 4;
-    let mut out = Vec::with_capacity(count);
+    let mut out = Vec::new();
     for _ in 0..count {
-        if p + 2 > data.len() {
-            break;
+        let name = take_string(&mut records)?;
+        if name.is_empty() {
+            return None;
         }
-        let len = u16::from_le_bytes([data[p], data[p + 1]]) as usize;
-        p += 2;
-        if len == 0 || p + len + 35 > data.len() {
-            break;
-        }
-        let name = std::str::from_utf8(&data[p..p + len]).ok()?.to_string();
-        p += len;
-        let st = &data[p..p + 35];
-        let state = u32::from_le_bytes(st[0..4].try_into().ok()?);
-        let flag = u32::from_le_bytes(st[12..16].try_into().ok()?);
-        let timestamp_ms = u64::from_le_bytes(st[27..35].try_into().ok()?);
-        let mut raw = [0u8; 35];
-        raw.copy_from_slice(st);
-        p += 35;
-        out.push(QuestStatus { name, state, flag, timestamp_ms, raw });
+        let (raw, tail) = records.split_first_chunk::<35>()?;
+        out.push(QuestStatus {
+            name: name.to_owned(),
+            state: word(raw, 0),
+            flag: word(raw, 12),
+            timestamp_ms: u64::from_le_bytes(raw[27..].try_into().ok()?),
+            raw: *raw,
+        });
+        records = tail;
     }
-    Some(out)
+    records.is_empty().then_some(out)
+}
+
+/// Reject length truncation and edits that would be lost by writing raw state.
+pub fn try_encode_quests(quests: &[QuestStatus]) -> Option<Vec<u8>> {
+    u32::try_from(quests.len()).ok()?;
+    for q in quests {
+        if q.name.is_empty()
+            || q.name.len() > u16::MAX as usize
+            || q.state != word(&q.raw, 0)
+            || q.flag != word(&q.raw, 12)
+            || q.raw[27..] != q.timestamp_ms.to_le_bytes()
+        {
+            return None;
+        }
+    }
+    Some(encode_quests(quests))
 }
 
 /// Serialize `IceAgeQuestStatuses` (plaintext, before XTEA encryption).
