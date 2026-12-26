@@ -1,0 +1,30 @@
+name: Partager une idée
+description: Proposer une amélioration ou une piste à discuter
+title: "[Idée] "
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Besoin ou problème
+      description: À qui cette amélioration serait-elle utile, et pourquoi ?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Idée
+      description: Décrivez votre proposition sans présumer de la solution technique.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Autres pistes ou compromis
+      description: Facultatif — indiquez les alternatives ou contraintes auxquelles vous avez pensé.
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Contraintes vérifiées
+      options:
+        - label: Cette proposition n'inclut pas d'assets propriétaires, d'APK, de sauvegardes ni de secrets.
+          required: true

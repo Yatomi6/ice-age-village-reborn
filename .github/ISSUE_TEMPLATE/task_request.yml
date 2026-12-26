@@ -1,0 +1,40 @@
+name: Proposer une tâche
+description: Définir un changement concret et vérifiable
+title: "[Tâche] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Vérifiez le [tableau des tâches](https://github.com/Yatomi6/ice-age-village-reborn/blob/main/docs/progress/board.md)
+        et le [guide de contribution](https://github.com/Yatomi6/ice-age-village-reborn/blob/main/CONTRIBUTING.md)
+        avant de proposer un travail.
+  - type: textarea
+    id: goal
+    attributes:
+      label: Objectif
+      description: Quel résultat concret faut-il obtenir ?
+    validations:
+      required: true
+  - type: textarea
+    id: context
+    attributes:
+      label: Contexte
+      description: Indiquez les composants ou documents concernés et les dépendances connues.
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: Critères de réussite
+      description: Listez des résultats observables et, si pertinent, les vérifications attendues.
+      placeholder: |
+        - [ ] ...
+    validations:
+      required: true
+  - type: checkboxes
+    id: constraints
+    attributes:
+      label: Contraintes vérifiées
+      options:
+        - label: Cette proposition n'inclut pas d'assets propriétaires, d'APK, de sauvegardes ni de secrets.
+          required: true

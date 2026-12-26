@@ -1,0 +1,8 @@
+cff-version: 1.2.0
+message: "Si vous utilisez ce logiciel, veuillez citer le projet comme indiqué."
+title: "Ice Age Village: Reborn"
+authors:
+  - name: "Ice Age Village: Reborn contributors"
+version: 0.2.0
+license: MIT
+url: "https://github.com/Yatomi6/ice-age-village-reborn"
