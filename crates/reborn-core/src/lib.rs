@@ -13,6 +13,8 @@ use std::path::Path;
 
 pub mod breeding;
 pub mod quests;
+pub mod simulation;
+pub mod village;
 pub use quests::QuestLog;
 
 /// Animal production cycle, taken from the original element template
@@ -424,7 +426,7 @@ mod tests {
         p
     }
 
-    fn tiny_catalog() -> Catalog {
+    pub(crate) fn tiny_catalog() -> Catalog {
         let mut e = Vec::new();
         e.extend_from_slice(&2u32.to_le_bytes()); // count
         e.extend_from_slice(&element_record("deco_test", 2, [0; 8]));
