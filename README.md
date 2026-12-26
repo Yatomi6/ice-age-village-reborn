@@ -17,6 +17,7 @@ L'objectif : une application **Linux** puis un **APK Android**, alimentés par l
 <p align="center">
   <a href="#-démarrage-rapide"><b>Démarrage rapide</b></a> ·
   <a href="#-ce-qui-fonctionne-aujourdhui"><b>État du projet</b></a> ·
+  <a href="#-état-visuel-actuel"><b>État visuel</b></a> ·
   <a href="#-contribuer"><b>Contribuer</b></a> ·
   <a href="ROADMAP.md"><b>Roadmap</b></a> ·
   <a href="docs/ARCHITECTURE.md"><b>Architecture</b></a>
@@ -39,16 +40,41 @@ L'objectif : une application **Linux** puis un **APK Android**, alimentés par l
 
 ## 🎮 Ce qui fonctionne aujourd'hui
 
-- **Extraction complète et vérifiée** : 71 archives AuroraX → 741 blobs, 149 textures, 31 tables `21_0xx`, 16 langues, 381 WAV, 146 entrées `.amz`.
-- **Formats décodés** : AuroraX, BSPRITE/ETC1, `.LANG`, XTEA (« XOR32 »), AMZ, cartes de village, sauvegardes `IceAge*`, audio `.mpc`.
+- **Extraction complète et vérifiée** : 71 archives AuroraX → 741 blobs, 149 textures, 31 tables `21_0xx`, 16 langues, 381 WAV, 146 entrées `.amz` (`tools/verify_extraction.py`).
+- **Formats décodés** : AuroraX, BSPRITE/ETC1, `.LANG`, XTEA (« XOR32 »), AMZ, cartes de village, sauvegardes `IceAge*`, audio `.mpc`, tables `21_0xx`.
 - **Tables de jeu** : 31/31 tables couvertes par des parseurs ; 27 tables ré-encodées à l'identique (round-trip octet pour octet).
-- **Moteur de jeu déterministe (`reborn-core`)** : village, économie, boutique, quêtes et dialogues, élevage, collections, événements, mini-jeux, progression/niveaux, audio.
-- **Rendu (`reborn-render`)** : calques, glyphes Unicode, poses BSPRITE, HUD, transitions et export SVG déterministe.
-- **Client (`reborn-app`)** : façade de jeu, sauvegarde/reprise au format original, collections et mini-jeux branchés ; finalisation des écrans et intégration audio/progression en cours.
-- **Import automatique** : `reborn-import` transforme un APK possédé en cache local prêt à jouer.
-- **Packaging** : scripts Linux (`packaging/linux/`) et squelette Android (`packaging/android/`).
+- **Moteur de jeu déterministe (`reborn-core`)** : village, économie, boutique/inventaire, quêtes et dialogues, élevage et familles, collections, succès, événements, mini-jeux, progression/niveaux, audio (temps injecté).
+- **Rendu et client (`reborn-render`, `reborn-app`)** : calques, glyphes Unicode, poses BSPRITE, HUD, transitions, export SVG déterministe ; le client affiche l'écran titre, le village isométrique avec textures originales et les panneaux (boutique, quêtes, nurserie, collections, succès, mini-jeux, déblocages), avec scènes R9 (liens, boutons, focus clavier) et sauvegarde/reprise au format original.
+- **Import automatique** : la CLI `reborn-import` et l'importeur Android transforment un APK possédé en cache local prêt à jouer.
+- **Android** : APK ARM64 `org.reborn.app` (API 26+, `arm64-v8a`, cible 33) construit et vérifié statiquement (alignement ZIP, signature, DEX, exports JNI) ; lanceur avec sélection locale d'un APK possédé et import Rust dans le stockage privé. CI `Android APK`. Le test sur appareil matériel reste à faire (aucun appareil en ligne lors de la dernière tentative).
+- **Distribution** : packaging Linux (AppImage, archive `.tar.gz`, `PKGBUILD`) et Android ; le workflow `Release` (tag `v*`) construit et vérifie les paquets puis joint `SHA256SUMS` à la GitHub Release. Aucun tag n'est encore publié ; `workflow_dispatch` construit sans publier.
+- **Validation** : référentiel de 11 écrans dans [`docs/validation/`](docs/validation/README.md), harnais de comparaison de captures (`tools/compare_captures.py`) et scénarios (`tools/playthrough_scenarios.py`) ; passes successives V5 → V11, captures conservées localement hors dépôt.
+- **CI** : workflows GitHub Actions Linux, `Android APK`, `Release` et comparaison.
 
 Voir [PROGRESS.md](PROGRESS.md) pour le détail et [ROADMAP.md](ROADMAP.md) pour la suite.
+
+## 🖼️ État visuel actuel
+
+Cette section décrit ce qui est **constaté** à l'écran (passe V11 et notes R9/R10b) et ce qui reste en cours. « Fonctionne » ne signifie pas encore « 1:1 vérifié ».
+
+**Conforme ou vérifié**
+
+- Rendu à partir des assets originaux : textures, atlas BSPRITE, sprites et glyphes Unicode ; **0 pixel magenta** sur les 45 captures finales de la passe V11 (1280×720 et 938×522).
+- Écran titre localisé, village isométrique avec HUD, et panneaux Boutique, Quêtes, Nurserie, Collections, Succès, Mini-jeux, Déblocages accessibles au **clic réel** et au **clavier**.
+- Scènes R9 : boutons dessinés avec la peau UI (`skin.plate`), focus visible (cadre doré) déplaçable avec `F6`/`Maj+F6` et activable avec `Entrée`, liens d'aide fonctionnels.
+- Transition de panneau (fondu/glissement) visible à l'ouverture et à la fermeture ; audio actif (flux PipeWire, libellés UI présents dans le manifeste local).
+- R10b : libellé du bouton « STUFF » corrigé (`MessageHUD_Tools_Menu`), page Événements sans texte fabriqué.
+
+**En cours / non conforme 1:1**
+
+- **Mise en page d'origine absente** : les écrans R9 sont des écrans de remplacement structurés, pas la mise en page ni tous les champs de l'original ; le bloc UI d'origine n'étant pas décompilé, positions et tailles natives ne sont pas mesurées.
+- Menu/pause, options, langue, aide, crédits et contact originaux absents (une aide de remplacement liste des liens).
+- VIP, IAP, bonus quotidien et événements partiels ; des identifiants bruts subsistent (`VIP_LEVEL_1`, `XMAS`, `ani_aardvark sprite…`). Statut et nom du village, social absents. Mini-jeux non lançables sur un profil de niveau 1 (verrous 3/30).
+- Interactions à corriger : un clic sur le sol vide tente un achat, l'achat n'a pas de confirmation distincte, les boutons de scène ne participent pas au fondu, `Retour` revient toujours au village et le focus persiste après `Échap`.
+- Accents limités par le jeu de glyphes ; séparateur de milliers absent ; deux sons d'achat absents du cache local.
+- **Comparaison pixel 1:1 non établie** : le harnais H2 est prêt, mais aucune référence originale appariée à résolution égale n'a encore été comparée.
+
+Détail priorisé : [rapport V11](docs/validation/rapport-v11.md). Une refonte 1:1 de l'interface (atlas UI original) est engagée ; un plan de correction est en cours de rédaction.
 
 ## 🧱 Architecture
 
@@ -62,10 +88,11 @@ Voir [PROGRESS.md](PROGRESS.md) pour le détail et [ROADMAP.md](ROADMAP.md) pour
 | `crates/reborn-import` | CLI : extraction de l'APK vers le cache local |
 | `crates/reborn-core` | Simulation déterministe, sans rendu (temps injecté, testable) |
 | `crates/reborn-render` | Composition graphique, glyphes, HUD, transitions, export SVG |
-| `crates/reborn-app` | Client Linux (et base Android) |
+| `crates/reborn-app` | Client Linux et Android : écrans/scènes, textures, entrées, sauvegarde, audio |
 | `research/` | Notes de rétro-ingénierie, sources et inventaires |
-| `tools/` | Outils d'analyse/extraction et d'infrastructure |
-| `docs/` | Architecture, design, guides de développement |
+| `tools/` | Outils d'analyse/extraction, validation de captures et d'infrastructure |
+| `docs/` | Architecture, design, guides de développement, [validation des écrans](docs/validation/README.md), [releases](docs/release.md) |
+| `packaging/` | Paquetage Linux (AppImage, archive, PKGBUILD) et Android (APK ARM64) |
 
 ## 🚀 Démarrage rapide
 
@@ -98,6 +125,15 @@ cargo run -p reborn-import -- ~/iav-extracted ~/iav-cache
 
 Le cache local reste **hors du dépôt** (p. ex. `~/iav-cache/`, gitignoré). Détails : [docs/import.md](docs/import.md).
 
+### Paquets et Android
+
+```bash
+./dev package            # AppImage portable Linux (sortie hors dépôt)
+./dev android            # APK ARM64 + vérification statique (SDK/NDK requis)
+```
+
+Le workflow `Release` reconstruit et vérifie ces paquets sur tag `v*` (AppImage, archive `.tar.gz`, APK ARM64, `SHA256SUMS`). Prérequis et procédures : [docs/release.md](docs/release.md) et [docs/android.md](docs/android.md).
+
 ## 🤝 Contribuer
 
 Les contributions sont bienvenues — **humaines ou assistées par agents IA** ! Le projet est organisé pour que plusieurs agents puissent travailler en parallèle sans se marcher dessus.
@@ -106,7 +142,7 @@ Les contributions sont bienvenues — **humaines ou assistées par agents IA** !
   <img src="images/workflow.svg" alt="Flux de contribution multi-agents" width="100%">
 </p>
 
-### En 5 étapes
+### En 6 étapes
 
 1. **Choisir une tâche** dans [docs/progress/board.md](docs/progress/board.md) ou proposer une nouvelle fiche dans `docs/progress/tasks/`.
 2. **Créer son worktree isolé** :
@@ -114,12 +150,15 @@ Les contributions sont bienvenues — **humaines ou assistées par agents IA** !
    ./dev agent start <tache>
    ```
 3. **Travailler** dans `/home/yatomi/code/perso/ice-age-village-reborn-agents/<tache>`, en suivant [docs/prompts/worker.md](docs/prompts/worker.md) et les règles de [AGENTS.md](AGENTS.md).
-4. **Vérifier et transmettre** :
+4. **Vérifier** localement (garde-fous, liens, build, tests, Clippy, Python) :
    ```bash
    ./dev agent check
+   ```
+5. **Transmettre** :
+   ```bash
    ./dev agent finish        # note de tâche + SHA complet
    ```
-5. **Intégration** par le coordinateur :
+6. **Intégration** par le coordinateur :
    ```bash
    ./dev agent integrate <tache> <SHA>
    ./dev check
@@ -161,10 +200,10 @@ Guide complet : [CONTRIBUTING.md](CONTRIBUTING.md).
 |---|---|
 | Extraction, formats et tables | ✅ Terminé |
 | Moteur de jeu `reborn-core` | ✅ Large couverture (simulation, quêtes, élevage, audio, progression) |
-| Rendu `reborn-render` + intégration app | 🚧 En cours |
-| Écrans 1:1 et validation comparative | 🚧 En cours |
-| Build Linux final | 🚧 Packaging prêt, release à venir |
-| Android | 🚧 Squelette prêt, build réel en cours |
+| Rendu `reborn-render` + intégration app | 🟡 Écrans et scènes R9 branchés, mise en page 1:1 non vérifiée |
+| Écrans 1:1 et validation comparative | 🚧 Refonte UI 1:1 engagée, harnais prêt, comparaison pixel à faire |
+| Build Linux final | 🟡 AppImage, archive et PKGBUILD prêts, workflow Release en place |
+| Android | 🟡 APK ARM64 construit et vérifié statiquement, test appareil réel en attente |
 | Multijoueur en ligne | ⏸️ Reporté |
 
 Détail complet dans [ROADMAP.md](ROADMAP.md).
@@ -173,8 +212,9 @@ Détail complet dans [ROADMAP.md](ROADMAP.md).
 
 - [Architecture](docs/ARCHITECTURE.md) · [Design du jeu](docs/GAME_DESIGN.md) · [Référence](docs/REFERENCE.md)
 - [Développement](docs/developpement.md) · [Infrastructure](docs/infrastructure.md) · [Orchestration multi-agents](docs/orchestration.md)
-- [Import APK → cache local](docs/import.md) · [Linux](docs/linux.md) · [Android](docs/android.md)
-- [Notes de recherche](research/README.md) · [Progression](PROGRESS.md) · [Roadmap](ROADMAP.md)
+- [Import APK → cache local](docs/import.md) · [Linux](docs/linux.md) · [Android](docs/android.md) · [Releases](docs/release.md)
+- [Validation des écrans](docs/validation/README.md) · [Rapport V11](docs/validation/rapport-v11.md) · [Notes de version](docs/notes-version.md)
+- [Guide du joueur](docs/joueur.md) · [FAQ](docs/faq.md) · [Notes de recherche](research/README.md) · [Progression](PROGRESS.md) · [Roadmap](ROADMAP.md)
 
 ## ⚖️ Note sur les assets et la propriété intellectuelle
 
