@@ -110,7 +110,7 @@ async fn load_atlases(cache: &Path) -> Vec<Atlas> {
             Ok(mut image) => {
                 textures::prepare(&mut image, header.as_ref().and_then(|h| h.pixel_format));
                 let tex = Texture2D::from_image(&image);
-                tex.set_filter(FilterMode::Nearest);
+                tex.set_filter(textures::filter_mode(&name));
                 let w = tex.width();
                 let h = tex.height();
                 out.push(Atlas {
@@ -373,7 +373,7 @@ impl World {
                 height: h,
             };
             let texture = Texture2D::from_image(&image);
-            texture.set_filter(FilterMode::Nearest);
+            texture.set_filter(textures::filter_mode(&blob));
             self.extra.push(Atlas {
                 name: blob,
                 texture,
@@ -2115,6 +2115,7 @@ fn persist_snapshot(
 /// Contexte de dessin texte des panneaux R6 (police bitmap, vue écran, `.LANG`).
 struct Ui<'a, 'b> {
     atlases: &'a [Atlas],
+    skin: &'b textures::Skin<'a>,
     font: &'b RenderFont<'a>,
     view: Viewport,
     lang: &'b HashMap<String, String>,
@@ -2123,6 +2124,40 @@ struct Ui<'a, 'b> {
 }
 
 impl Ui<'_, '_> {
+    fn pixel_rect(&self, rect: Rect) -> Rect {
+        let projected = self.view.project(RenderRect {
+            origin: [rect.x, rect.y],
+            size: [rect.w, rect.h],
+        });
+        Rect::new(
+            projected.origin[0],
+            projected.origin[1],
+            projected.size[0],
+            projected.size[1],
+        )
+    }
+
+    fn rectangle(&self, rect: Rect, color: Color) {
+        let r = self.pixel_rect(rect);
+        draw_rectangle(r.x, r.y, r.w, r.h, color);
+    }
+
+    fn outline(&self, rect: Rect, thickness: f32, color: Color) {
+        let r = self.pixel_rect(rect);
+        let scale = self
+            .view
+            .project(RenderRect {
+                origin: [0.0, 0.0],
+                size: [1.0, 1.0],
+            })
+            .size[0];
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, thickness * scale, color);
+    }
+
+    fn control(&self, rect: Rect, tint: Color) {
+        self.skin.control(self.pixel_rect(rect), tint);
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn text(&self, s: &str, x: f32, y: f32, scale: f32, color: Color, align: Align, fx: Effect) {
         draw_label_effect(
@@ -2151,20 +2186,21 @@ impl Ui<'_, '_> {
         let x = 24.0 + fx.offset[0];
         let y = 56.0 + fx.offset[1];
         let w = (self.w - 48.0).max(240.0);
-        let bottom = hud_viewport(self.w, self.h)
-            .map(|(view, _)| hud_rect(view, Hud::Badge.rect()).y)
-            .unwrap_or(self.h);
+        let bottom = Hud::Badge.rect().origin[1];
         let h = (bottom - y - 8.0).max(180.0);
         let a = fx.alpha;
-        draw_rectangle(x, y, w, h, with_alpha(Color::from_rgba(12, 26, 46, 232), a));
-        draw_rectangle_lines(
-            x,
-            y,
-            w,
-            h,
-            2.0,
-            with_alpha(Color::from_rgba(140, 190, 255, 230), a),
-        );
+        let bounds = Rect::new(x, y, w, h);
+        if !self
+            .skin
+            .panel(self.pixel_rect(bounds), with_alpha(WHITE, a))
+        {
+            self.rectangle(bounds, with_alpha(Color::from_rgba(12, 26, 46, 232), a));
+            self.outline(
+                bounds,
+                2.0,
+                with_alpha(Color::from_rgba(140, 190, 255, 230), a),
+            );
+        }
         self.text(
             &self.fit(title, w - 28.0, 0.95),
             x + 14.0,
@@ -2174,11 +2210,8 @@ impl Ui<'_, '_> {
             Align::Left,
             fx,
         );
-        draw_rectangle(
-            x + 10.0,
-            y + 34.0,
-            w - 20.0,
-            1.0,
+        self.rectangle(
+            Rect::new(x + 10.0, y + 34.0, w - 20.0, 1.0),
             with_alpha(Color::from_rgba(140, 190, 255, 120), a),
         );
         (x, y, w, h)
@@ -2215,11 +2248,8 @@ fn draw_shop_panel(
         let ty = py + 40.0;
         hits.add(Rect::new(tx, ty, tab_w - 4.0, 22.0), Selection::Category(i));
         let selected = i == shop_cat;
-        draw_rectangle(
-            tx,
-            ty,
-            tab_w - 4.0,
-            22.0,
+        ui.control(
+            Rect::new(tx, ty, tab_w - 4.0, 22.0),
             if selected {
                 with_alpha(Color::from_rgba(240, 132, 26, 235), a)
             } else {
@@ -2277,12 +2307,9 @@ fn draw_shop_panel(
         let quote = item_cost(sess.simulation(), name).map(|(_, amount)| amount);
         let price = shop_price_label(quote, shop_prices.get(name).copied(), lock.is_some());
         if sel {
-            draw_rectangle(
-                list_x - 4.0,
-                y - 11.0,
-                list_w,
-                16.0,
-                with_alpha(Color::from_rgba(30, 70, 140, 210), a),
+            ui.control(
+                Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0),
+                with_alpha(WHITE, a),
             );
         }
         let col = if sel {
@@ -2443,12 +2470,9 @@ fn draw_quests_panel(
         hits.add(Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0), Selection::Row(i));
         let sel = i == selected;
         if sel {
-            draw_rectangle(
-                list_x - 4.0,
-                y - 11.0,
-                list_w,
-                16.0,
-                with_alpha(Color::from_rgba(30, 70, 140, 210), a),
+            ui.control(
+                Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0),
+                with_alpha(WHITE, a),
             );
         }
         let mark = if done {
@@ -2590,22 +2614,16 @@ fn draw_nursery_panel(
         let state = nursery_slot_state(slot);
         hits.add(Rect::new(sx, slot_y, slot_w, slot_h), Selection::Row(i));
         let sel = i == selected;
-        draw_rectangle(
-            sx,
-            slot_y,
-            slot_w,
-            slot_h,
+        ui.control(
+            Rect::new(sx, slot_y, slot_w, slot_h),
             if sel {
-                with_alpha(Color::from_rgba(30, 70, 140, 235), a)
+                with_alpha(WHITE, a)
             } else {
-                with_alpha(Color::from_rgba(20, 44, 86, 200), a)
+                with_alpha(Color::from_rgba(185, 205, 230, 210), a)
             },
         );
-        draw_rectangle_lines(
-            sx,
-            slot_y,
-            slot_w,
-            slot_h,
+        ui.outline(
+            Rect::new(sx, slot_y, slot_w, slot_h),
             2.0,
             if sel {
                 gold
@@ -2741,12 +2759,9 @@ fn draw_collections_panel(
         hits.add(Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0), Selection::Row(i));
         let sel = i == selected;
         if sel {
-            draw_rectangle(
-                list_x - 4.0,
-                y - 11.0,
-                list_w,
-                16.0,
-                with_alpha(Color::from_rgba(30, 70, 140, 210), a),
+            ui.control(
+                Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0),
+                with_alpha(WHITE, a),
             );
         }
         let mark = if done { "[x]" } else { "[ ]" };
@@ -2876,12 +2891,12 @@ fn draw_completion(ui: &Ui<'_, '_>, sess: &Session, item: &Completion, fx: Effec
     let h = 220.0;
     let x = (ui.w - w) * 0.5 + fx.offset[0];
     let y = (ui.h - h) * 0.5 + fx.offset[1];
-    draw_rectangle(x, y, w, h, with_alpha(Color::from_rgba(12, 26, 46, 245), a));
-    draw_rectangle_lines(
-        x,
-        y,
-        w,
-        h,
+    let bounds = Rect::new(x, y, w, h);
+    if !ui.skin.panel(ui.pixel_rect(bounds), with_alpha(WHITE, a)) {
+        ui.rectangle(bounds, with_alpha(Color::from_rgba(12, 26, 46, 245), a));
+    }
+    ui.outline(
+        bounds,
         2.0,
         with_alpha(Color::from_rgba(255, 214, 90, 230), a),
     );
@@ -4787,14 +4802,17 @@ async fn main() {
                 // plein écran avec transition `Transition::PANEL`, sons
                 // d'ouverture/fermeture et textes `.LANG`.
                 hud = String::new();
-                if let (Some(f), Some(view)) = (ui_font.as_ref(), sv) {
+                if let (Some(f), Some((view, _))) =
+                    (ui_font.as_ref(), hud_viewport(screen_width(), screen_height()))
+                {
                     let ui = Ui {
                         atlases: &atlases,
+                        skin: &skin,
                         font: f,
                         view,
                         lang: &lang,
-                        w: screen_width(),
-                        h: screen_height(),
+                        w: 938.0,
+                        h: 522.0,
                     };
                     if let Some(p) = panel_shown {
                         let fx = panel_fade.effect();
@@ -4853,7 +4871,11 @@ async fn main() {
                                 fx,
                             ),
                         }
-                        if let Some(selection) = hits.hit(p, mouse_position().into(), [ui.w as u32, ui.h as u32]) {
+                        if let Some(selection) = hits.hit(
+                            p,
+                            mouse_position().into(),
+                            [screen_width() as u32, screen_height() as u32],
+                        ) {
                             match (p, selection) {
                                 (Panel::Shop, Selection::Category(i)) => {
                                     shop_cat = i;
@@ -4920,7 +4942,7 @@ async fn main() {
                         };
                         ui.text(
                             msg,
-                            screen_width() * 0.5,
+                            ui.w * 0.5,
                             42.0,
                             0.7,
                             col,
@@ -4960,21 +4982,7 @@ async fn main() {
                     // en haut à droite (recherche/30 §5).
                     let vip_ref = Hud::Vip.rect();
                     let vip = hud_rect(hv, vip_ref);
-                    draw_rectangle(
-                        vip.x,
-                        vip.y,
-                        vip.w,
-                        vip.h,
-                        Color::from_rgba(96, 52, 156, 210),
-                    );
-                    draw_rectangle_lines(
-                        vip.x,
-                        vip.y,
-                        vip.w,
-                        vip.h,
-                        2.0,
-                        Color::from_rgba(200, 160, 255, 220),
-                    );
+                    skin.plate(vip);
                     draw_label(
                         &atlases,
                         &[],

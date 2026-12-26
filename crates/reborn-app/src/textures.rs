@@ -7,8 +7,20 @@ pub(super) fn prepare(image: &mut Image, format: Option<u16>) {
     }
 }
 
-use super::{blob_name, draw_label, screen_view, Align, Atlas, RenderFont};
+use super::{Align, Atlas, RenderFont, blob_name, draw_label, screen_view};
 use reborn_formats::bsprite::Module;
+
+pub(super) fn filter_mode(name: &str) -> FilterMode {
+    let stem = name
+        .rsplit_once('.')
+        .map_or(name, |(stem, _)| stem)
+        .replace(".pak_", "_");
+    if stem.starts_with("1_") {
+        FilterMode::Nearest
+    } else {
+        FilterMode::Linear
+    }
+}
 
 fn source(module: &Module, size: [f32; 2]) -> Option<Rect> {
     let &Module::Image { x, y, w, h } = module else {
@@ -27,6 +39,19 @@ impl Sprite<'_> {
         self.tinted(dst, WHITE);
     }
 
+    fn contained(self, dst: Rect, tint: Color) {
+        let scale = (dst.w / self.1.w).min(dst.h / self.1.h);
+        if !scale.is_finite() || scale <= 0.0 {
+            return;
+        }
+        let w = self.1.w * scale;
+        let h = self.1.h * scale;
+        self.tinted(
+            Rect::new(dst.x + (dst.w - w) * 0.5, dst.y + (dst.h - h) * 0.5, w, h),
+            tint,
+        );
+    }
+
     fn tinted(self, dst: Rect, tint: Color) {
         draw_texture_ex(
             self.0,
@@ -40,6 +65,75 @@ impl Sprite<'_> {
             },
         );
     }
+
+    fn nine_slice(self, dst: Rect, tint: Color) {
+        let inset = self.1.w.min(self.1.h) * 0.22;
+        for slice in nine_slice_parts(self.1, dst, inset) {
+            if slice.source.w > 0.0
+                && slice.source.h > 0.0
+                && slice.dest.w > 0.0
+                && slice.dest.h > 0.0
+            {
+                Sprite(self.0, slice.source).tinted(slice.dest, tint);
+            }
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct Slice {
+    source: Rect,
+    dest: Rect,
+}
+
+fn nine_slice_parts(source: Rect, dest: Rect, inset: f32) -> [Slice; 9] {
+    let inset_x = inset.clamp(0.0, source.w * 0.5);
+    let inset_y = inset.clamp(0.0, source.h * 0.5);
+    let scale = (dest.w / source.w).min(dest.h / source.h).max(0.0);
+    let dest_inset_x = (inset_x * scale).min(dest.w * 0.5);
+    let dest_inset_y = (inset_y * scale).min(dest.h * 0.5);
+    let sx = [
+        source.x,
+        source.x + inset_x,
+        source.right() - inset_x,
+        source.right(),
+    ];
+    let sy = [
+        source.y,
+        source.y + inset_y,
+        source.bottom() - inset_y,
+        source.bottom(),
+    ];
+    let dx = [
+        dest.x,
+        dest.x + dest_inset_x,
+        dest.right() - dest_inset_x,
+        dest.right(),
+    ];
+    let dy = [
+        dest.y,
+        dest.y + dest_inset_y,
+        dest.bottom() - dest_inset_y,
+        dest.bottom(),
+    ];
+    std::array::from_fn(|i| {
+        let col = i % 3;
+        let row = i / 3;
+        Slice {
+            source: Rect::new(
+                sx[col],
+                sy[row],
+                sx[col + 1] - sx[col],
+                sy[row + 1] - sy[row],
+            ),
+            dest: Rect::new(
+                dx[col],
+                dy[row],
+                dx[col + 1] - dx[col],
+                dy[row + 1] - dy[row],
+            ),
+        }
+    })
 }
 
 pub(super) struct Skin<'a> {
@@ -61,7 +155,8 @@ fn module(atlas: &Atlas, index: usize) -> Option<Sprite<'_>> {
 }
 
 impl<'a> Skin<'a> {
-    // Module IDs identified visually in the local I2 sheets. See R7 handoff.
+    // Module IDs identified visually in local cache sheets; confidence is
+    // recorded in docs/progress/ui-1to1.md.
     pub(super) fn new(atlases: &'a [Atlas]) -> Self {
         let find = |id: &str| {
             atlases.iter().find(|a| {
@@ -176,16 +271,18 @@ impl<'a> Skin<'a> {
         true
     }
 
-    fn paint(&self, index: usize, dst: Rect) -> bool {
-        let Some(sprite) = self.ui.and_then(|a| module(a, index)) else {
+    pub(super) fn panel(&self, dst: Rect, tint: Color) -> bool {
+        let Some(sprite) = self.ui.and_then(|a| module(a, 471)) else {
             return false;
         };
-        sprite.draw(dst);
+        sprite.nine_slice(dst, tint);
         true
     }
 
     pub(super) fn bar(&self, dst: Rect) {
-        if !self.paint(366, dst) {
+        if let Some(sprite) = self.ui.and_then(|a| module(a, 366)) {
+            sprite.nine_slice(dst, WHITE);
+        } else {
             draw_rectangle(
                 dst.x,
                 dst.y,
@@ -199,7 +296,7 @@ impl<'a> Skin<'a> {
     // Existing R7 plate. Tint is client feedback, not a decoded state map.
     pub(super) fn control(&self, dst: Rect, tint: Color) {
         if let Some(sprite) = self.ui.and_then(|a| module(a, 471)) {
-            sprite.tinted(dst, tint);
+            sprite.nine_slice(dst, tint);
         } else {
             draw_rectangle(
                 dst.x,
@@ -212,7 +309,7 @@ impl<'a> Skin<'a> {
     }
 
     pub(super) fn plate(&self, dst: Rect) {
-        if !self.paint(471, dst) {
+        if !self.panel(dst, WHITE) {
             draw_rectangle(
                 dst.x,
                 dst.y,
@@ -224,16 +321,18 @@ impl<'a> Skin<'a> {
     }
 
     pub(super) fn currency(&self, acorn: bool, x: f32, y: f32, r: f32, fallback: Color) {
-        if !self.paint(
-            if acorn { 2 } else { 467 },
-            centered(x, y, 3.2 * r, 3.2 * r),
-        ) {
+        let dst = centered(x, y, 3.2 * r, 3.2 * r);
+        if let Some(sprite) = self.ui.and_then(|a| module(a, if acorn { 2 } else { 467 })) {
+            sprite.contained(dst, WHITE);
+        } else {
             draw_circle(x, y, r, fallback);
         }
     }
 
     pub(super) fn button(&self, goals: bool, dst: Rect) {
-        if !self.paint(if goals { 16 } else { 14 }, dst) {
+        if let Some(sprite) = self.ui.and_then(|a| module(a, if goals { 16 } else { 14 })) {
+            sprite.nine_slice(dst, WHITE);
+        } else {
             draw_rectangle(
                 dst.x,
                 dst.y,
@@ -245,7 +344,9 @@ impl<'a> Skin<'a> {
     }
 
     pub(super) fn badge(&self, dst: Rect) {
-        if !self.paint(27, dst) {
+        if let Some(sprite) = self.ui.and_then(|a| module(a, 27)) {
+            sprite.contained(dst, WHITE);
+        } else {
             draw_circle(
                 dst.x + dst.w / 2.,
                 dst.y + dst.h / 2.,
@@ -306,7 +407,28 @@ mod tests {
     fn partial_cache_needs_no_gpu_for_missing_sprites() {
         let skin = Skin::new(&[]);
         assert!(!skin.ground(0., 0., 1.));
-        assert!(!skin.paint(14, centered(1., 1., 2., 2.)));
+        assert!(!skin.panel(centered(1., 1., 2., 2.), WHITE));
         assert_eq!(blob_name("24.pak_004"), blob_name("24_004"));
+    }
+
+    #[test]
+    fn art_is_linear_and_bitmap_font_atlases_stay_nearest() {
+        assert_eq!(filter_mode("1_000.png"), FilterMode::Nearest);
+        assert_eq!(filter_mode("1_000.bin"), FilterMode::Nearest);
+        assert_eq!(filter_mode("24_004.png"), FilterMode::Linear);
+        assert_eq!(filter_mode("50.pak_000.bin"), FilterMode::Linear);
+    }
+
+    #[test]
+    fn nine_slice_keeps_corners_fixed_and_fills_the_center() {
+        let source = Rect::new(10., 20., 40., 30.);
+        let dest = Rect::new(3., 5., 200., 80.);
+        let slices = nine_slice_parts(source, dest, 6.);
+        assert_eq!(slices[0].source, Rect::new(10., 20., 6., 6.));
+        assert_eq!(slices[0].dest, Rect::new(3., 5., 16., 16.));
+        assert_eq!(slices[4].source, Rect::new(16., 26., 28., 18.));
+        assert_eq!(slices[4].dest, Rect::new(19., 21., 168., 48.));
+        assert_eq!(slices[8].dest.right(), dest.right());
+        assert_eq!(slices[8].dest.bottom(), dest.bottom());
     }
 }

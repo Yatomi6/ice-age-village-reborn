@@ -38,28 +38,54 @@ impl Hud {
 }
 
 #[derive(Clone, Copy, Debug)]
-pub struct Viewport([f32; 2]);
+pub struct Viewport {
+    reference: [f32; 2],
+    scale: [f32; 2],
+    offset: [f32; 2],
+}
 
 impl Viewport {
     pub fn new(reference: [u32; 2], target: [u32; 2]) -> Option<Self> {
         if reference.contains(&0) || target.contains(&0) {
             return None;
         }
-        Some(Self(std::array::from_fn(|i| {
-            target[i] as f32 / reference[i] as f32
-        })))
+        Some(Self {
+            reference: reference.map(|v| v as f32),
+            scale: std::array::from_fn(|i| target[i] as f32 / reference[i] as f32),
+            offset: [0.0; 2],
+        })
     }
 
     pub fn hud(target: [u32; 2]) -> Option<Self> {
-        Self::new([938, 522], target)
+        if target.contains(&0) {
+            return None;
+        }
+        let scale = (target[0] as f32 / 938.0).min(target[1] as f32 / 522.0);
+        let used = [938.0 * scale, 522.0 * scale];
+        Some(Self {
+            reference: [938.0, 522.0],
+            scale: [scale; 2],
+            offset: [
+                (target[0] as f32 - used[0]) * 0.5,
+                (target[1] as f32 - used[1]) * 0.5,
+            ],
+        })
     }
 
     pub fn project(self, rect: Rect) -> Rect {
-        let scale = |p: [f32; 2]| [p[0] * self.0[0], p[1] * self.0[1]];
         Rect {
-            origin: scale(rect.origin),
-            size: scale(rect.size),
+            origin: std::array::from_fn(|i| self.offset[i] + rect.origin[i] * self.scale[i]),
+            size: std::array::from_fn(|i| rect.size[i] * self.scale[i]),
         }
+    }
+
+    pub fn unproject(self, point: [f32; 2]) -> Option<[f32; 2]> {
+        let point = std::array::from_fn(|i| (point[i] - self.offset[i]) / self.scale[i]);
+        (point[0] >= 0.0
+            && point[0] <= self.reference[0]
+            && point[1] >= 0.0
+            && point[1] <= self.reference[1])
+            .then_some(point)
     }
 }
 
@@ -115,11 +141,27 @@ mod tests {
         assert_eq!(
             v.project(Hud::Goals.rect()),
             Rect {
-                origin: [28., 442.],
-                size: [138., 69.]
+                origin: [483., 442.],
+                size: [69., 69.]
             }
         );
         assert_eq!(Hud::Stuff.rect().center(), [888.5, 483.]);
+    }
+
+    #[test]
+    fn hud_fits_uniformly_and_rejects_letterbox_clicks() {
+        let view = Viewport::hud([1280, 720]).unwrap();
+        let projected = view.project(Hud::Goals.rect());
+        assert_eq!(projected.size[0], projected.size[1]);
+        let scale = 1280.0 / 938.0;
+        assert!((projected.origin[0] - 14.0 * scale).abs() < 0.001);
+        assert!(
+            (projected.origin[1] - (720.0 - 522.0 * scale) * 0.5 - 442.0 * scale).abs() < 0.001
+        );
+        assert_eq!(view.unproject([640., 0.]), None);
+        let reference = view.unproject(projected.center()).unwrap();
+        assert!((reference[0] - 48.5).abs() < 0.001);
+        assert!((reference[1] - 476.5).abs() < 0.001);
     }
 
     #[test]
