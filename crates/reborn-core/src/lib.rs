@@ -44,11 +44,19 @@ pub struct Catalog {
 
 impl Catalog {
     pub fn from_tables(elements: &[u8], prices: &[u8]) -> Result<Self, String> {
-        let elems = parse_elements(elements).ok_or("21_001 parse failed")?;
+        let mut catalog = Self::from_elements(elements)?;
         let price_list = parse_prices(prices).ok_or("21_002 parse failed")?;
+        catalog.prices = price_list.into_iter().map(|p| (p.name.clone(), p)).collect();
+        Ok(catalog)
+    }
+
+    /// E3 uses the complete market records in simulation::Commerce. Avoid
+    /// parsing 21_002 a second time with the legacy, shifted prices layout.
+    pub fn from_elements(elements: &[u8]) -> Result<Self, String> {
+        let elems = parse_elements(elements).ok_or("21_001 parse failed")?;
         Ok(Self {
             elements: elems.into_iter().map(|e| (e.name.clone(), e)).collect(),
-            prices: price_list.into_iter().map(|p| (p.name.clone(), p)).collect(),
+            prices: HashMap::new(),
         })
     }
 
@@ -136,6 +144,7 @@ pub enum BuyError {
 pub enum CollectError {
     NoSuchObject,
     NoProduction,
+    TimeOverflow,
     NotReady { ready_in_ms: u64 },
 }
 
