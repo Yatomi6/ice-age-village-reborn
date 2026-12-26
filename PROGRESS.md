@@ -447,3 +447,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `reborn-core::game` avec sauvegarde/reprise et replay déterministe.
 - **Nouvelle vague** : U1 (intégration app, FreePi), V3 (campagne de captures,
   FreeBuff), R2 (crate `reborn-render`, Codex).
+- **N1 — Audio en jeu intégrée** (branche `agent/audio-jeu`, commit
+  `dbe890fe`). `research/34-audio-jeu.md` : musiques, ambiances,
+  déclenchements `sfx_*`, canaux et banques associées.
+- **T2 (dialogues et textes de quêtes)** attribuée à Copilot dans
+  `agent/dialogues-quetes`.

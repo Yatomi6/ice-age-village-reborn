@@ -30,7 +30,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | G2 | Façade de jeu complète et sauvegarde unifiée | P1 | intégrée | E3/T1/W1/J1 | `agent/jeu-complet` |
 | R2 | Crate `reborn-render` : couche de rendu 1:1 | P1 | attribuée | I1/F1/F2/R1/D2 | `agent/rendu-1to1` |
 | B2 | Boutique, inventaire, décorations, bâtiments fun | P1 | intégrée | Ghidra (copie) | `agent/boutique-inventaire` |
-| N1 | Audio en jeu : déclenchements, musiques, canaux | P1 | attribuée | Ghidra (copie) | `agent/audio-jeu` |
+| N1 | Audio en jeu : déclenchements, musiques, canaux | P1 | intégrée | Ghidra (copie) | `agent/audio-jeu` |
+| T2 | Dialogues et textes de quêtes (`.LANG`) | P1 | attribuée | cache local | `agent/dialogues-quetes` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | attribuée | H2/D2/Q2 | `agent/validation-captures` |
