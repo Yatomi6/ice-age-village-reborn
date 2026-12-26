@@ -1,4 +1,4 @@
-//! Remaining `21_0xx` tables with no parser in the original table module.
+//! Additional `21_0xx` table schemas outside the original table module.
 //!
 //! Schemas are documented in `research/40-tables-restantes.md`. Fields whose
 //! meaning was not established are retained as raw integers or bytes.
@@ -169,6 +169,153 @@ pub fn parse_21_028(data: &[u8]) -> Option<Vec<Table028Record>> {
     }
     let tail = data.get(reader.pos()..)?;
     (tail.len() <= 8 && tail.iter().all(|byte| *byte == 0)).then_some(records)
+}
+
+/// One language's entries from the plaintext `21_010` word list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table010Language {
+    pub code: String,
+    pub words: Vec<String>,
+}
+
+/// Lossless decoded form of the plaintext `21_010` word list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table010Record {
+    pub header: [u8; 8],
+    pub languages: Vec<Table010Language>,
+}
+
+/// Parse `21_010`: eight opaque header bytes, then language/code and word lists
+/// through EOF. The table is plaintext and must not be passed through XOR32.
+pub fn parse_21_010(data: &[u8]) -> Option<Table010Record> {
+    let header = data.get(..8)?.try_into().ok()?;
+    let mut reader = Reader::new(data.get(8..)?);
+    let mut languages = Vec::new();
+    while reader.remaining() != 0 {
+        let code = reader.utf8_string()?;
+        let count = reader.u32()? as usize;
+        if count > 100_000 || count > reader.remaining() / 2 {
+            return None;
+        }
+        let mut words = Vec::with_capacity(count);
+        for _ in 0..count {
+            words.push(reader.utf8_string()?);
+        }
+        languages.push(Table010Language { code, words });
+    }
+    Some(Table010Record { header, languages })
+}
+
+/// One purchase option in a `21_017` event.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table017Item {
+    pub name: String,
+    pub purchase_currency: String,
+    pub purchase_amount: u32,
+    pub duration_seconds: u32,
+    pub cost_tokens: Vec<(String, u32)>,
+    pub reward_tokens: Vec<(String, u32)>,
+}
+
+/// One event and its purchase options from `21_017`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table017Event {
+    pub event: String,
+    pub items: Vec<Table017Item>,
+}
+
+/// Parse `21_017`: counted event/item records with counted cost/reward pairs.
+pub fn parse_21_017(data: &[u8]) -> Option<Vec<Table017Event>> {
+    let mut reader = Reader::new(data);
+    let count = reader.u32()? as usize;
+    if count > 100_000 || count > reader.remaining() / 6 {
+        return None;
+    }
+    let mut events = Vec::with_capacity(count);
+    for _ in 0..count {
+        let event = reader.utf8_string()?;
+        let item_count = reader.u32()? as usize;
+        if item_count > 100_000 || item_count > reader.remaining() / 20 {
+            return None;
+        }
+        let mut items = Vec::with_capacity(item_count);
+        for _ in 0..item_count {
+            let name = reader.utf8_string()?;
+            let purchase_currency = reader.utf8_string()?;
+            let purchase_amount = reader.u32()?;
+            let duration_seconds = reader.u32()?;
+            let cost_count = reader.u32()? as usize;
+            if cost_count > 100_000 || cost_count > reader.remaining() / 6 {
+                return None;
+            }
+            let mut cost_tokens = Vec::with_capacity(cost_count);
+            for _ in 0..cost_count {
+                cost_tokens.push((reader.utf8_string()?, reader.u32()?));
+            }
+            let reward_count = reader.u32()? as usize;
+            if reward_count > 100_000 || reward_count > reader.remaining() / 6 {
+                return None;
+            }
+            let mut reward_tokens = Vec::with_capacity(reward_count);
+            for _ in 0..reward_count {
+                reward_tokens.push((reader.utf8_string()?, reader.u32()?));
+            }
+            items.push(Table017Item {
+                name,
+                purchase_currency,
+                purchase_amount,
+                duration_seconds,
+                cost_tokens,
+                reward_tokens,
+            });
+        }
+        events.push(Table017Event { event, items });
+    }
+    let suffix = data.get(reader.pos()..)?;
+    (suffix.len() <= 8 && suffix.iter().all(|byte| *byte == 0)).then_some(events)
+}
+
+/// One unlock or feature row from `21_018`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table018Record {
+    pub name: String,
+    pub description: String,
+    pub category: String,
+    pub fields: [u16; 4],
+    pub values: Vec<u16>,
+}
+
+/// Parse `21_018`, preserving the uninterpreted fixed fields and value list.
+pub fn parse_21_018(data: &[u8]) -> Option<Vec<Table018Record>> {
+    let mut reader = Reader::new(data);
+    let count = reader.u32()? as usize;
+    if count > 100_000 || count > reader.remaining() / 16 {
+        return None;
+    }
+    let mut records = Vec::with_capacity(count);
+    for _ in 0..count {
+        let name = reader.utf8_string()?;
+        let description = reader.utf8_string()?;
+        let category = reader.utf8_string()?;
+        let fields = [reader.u16()?, reader.u16()?, reader.u16()?, reader.u16()?];
+        let value_count = reader.u16()? as usize;
+        if value_count > reader.remaining() / 2 {
+            return None;
+        }
+        let mut values = Vec::with_capacity(value_count);
+        for _ in 0..value_count {
+            values.push(reader.u16()?);
+        }
+        records.push(Table018Record {
+            name,
+            description,
+            category,
+            fields,
+            values,
+        });
+    }
+    let suffix = data.get(reader.pos()..)?;
+    (suffix.len() <= 8 && suffix.iter().all(|byte| *byte == 0)).then_some(records)
 }
 
 #[cfg(test)]

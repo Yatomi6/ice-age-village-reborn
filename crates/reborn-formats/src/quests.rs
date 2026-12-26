@@ -112,6 +112,16 @@ impl QuestDef {
     }
 }
 
+/// Lossless serialized form of one `21_003` record.
+///
+/// `definition.tasks` remains the gameplay-facing list of non-empty names;
+/// `task_slots` preserves empty entries that are present in the file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestRecord {
+    pub definition: QuestDef,
+    pub task_slots: Vec<String>,
+}
+
 /// Task kind (`21_004`, low 16 bits of the kind/c/d/e block).
 ///
 /// Decoded from the progress dispatcher `FUN_006c6428` (Ghidra) and the
@@ -263,78 +273,107 @@ impl TaskDef {
 
 /// Parse `21_003` (quest definitions).
 pub fn parse_quests(data: &[u8]) -> Option<Vec<QuestDef>> {
+    parse_quest_records(data).map(|records| {
+        records
+            .into_iter()
+            .map(|record| record.definition)
+            .collect()
+    })
+}
+
+/// Parse `21_003`, retaining empty task slots for exact re-encoding.
+pub fn parse_quest_records(data: &[u8]) -> Option<Vec<QuestRecord>> {
     let mut r = Reader::new(data);
     let count = r.u32()? as usize;
-    if count == 0 || count > 100_000 {
+    if count > 100_000 || count > r.remaining() / 72 {
         return None;
     }
     let mut out = Vec::with_capacity(count);
     for _ in 0..count {
-        let name = r.string()?;
+        let name = r.utf8_string()?;
         let a = r.u32()?;
         let b = r.u32()?;
         let np = r.u16()? as usize;
+        if np > 100_000 || np > r.remaining() / 8 {
+            return None;
+        }
         let mut prereqs = Vec::with_capacity(np);
         for _ in 0..np {
             let mode = r.u16()?;
-            let value = r.string()?;
+            let value = r.utf8_string()?;
             let extra = r.u16()?;
-            let quest = r.string()?;
-            prereqs.push(Prereq { mode, value, extra, quest });
+            let quest = r.utf8_string()?;
+            prereqs.push(Prereq {
+                mode,
+                value,
+                extra,
+                quest,
+            });
         }
         let nt = r.u16()? as usize;
-        let mut tasks = Vec::with_capacity(nt);
-        for _ in 0..nt {
-            let t = r.string()?;
-            if !t.is_empty() {
-                tasks.push(t);
-            }
+        if nt > 100_000 || nt > r.remaining() / 2 {
+            return None;
         }
+        let mut task_slots = Vec::with_capacity(nt);
+        for _ in 0..nt {
+            task_slots.push(r.utf8_string()?);
+        }
+        let tasks = task_slots
+            .iter()
+            .filter(|task| !task.is_empty())
+            .cloned()
+            .collect();
         let reward_a = r.u32()?;
         let reward_b = r.u32()?;
         let reward_c = r.u32()?;
-        let entity = r.string()?;
-        let loc_intro = r.string()?;
+        let entity = r.utf8_string()?;
+        let loc_intro = r.utf8_string()?;
         let intro_flag = r.u32()?;
-        let loc_title = r.string()?;
-        let loc_hint = r.string()?;
-        let loc_end = r.string()?;
+        let loc_title = r.utf8_string()?;
+        let loc_hint = r.utf8_string()?;
+        let loc_end = r.utf8_string()?;
         let quest_id = r.u32()?;
-        let condition = r.string()?;
+        let condition = r.utf8_string()?;
         let mut flags = [0u32; 4];
         for f in flags.iter_mut() {
             *f = r.u32()?;
         }
         let ne = r.u16()? as usize;
+        if ne > 100_000 || ne > r.remaining() / 2 {
+            return None;
+        }
         let mut extra_u16 = Vec::with_capacity(ne);
         for _ in 0..ne {
             extra_u16.push(r.u16()?);
         }
         let tail = [r.u32()?, r.u32()?];
-        out.push(QuestDef {
-            name,
-            a,
-            b,
-            prereqs,
-            tasks,
-            reward_a,
-            reward_b,
-            reward_c,
-            entity,
-            loc_intro,
-            intro_flag,
-            loc_title,
-            loc_hint,
-            loc_end,
-            quest_id,
-            condition,
-            flags,
-            extra_u16,
-            tail,
+        out.push(QuestRecord {
+            definition: QuestDef {
+                name,
+                a,
+                b,
+                prereqs,
+                tasks,
+                reward_a,
+                reward_b,
+                reward_c,
+                entity,
+                loc_intro,
+                intro_flag,
+                loc_title,
+                loc_hint,
+                loc_end,
+                quest_id,
+                condition,
+                flags,
+                extra_u16,
+                tail,
+            },
+            task_slots,
         });
     }
-    // The file ends with a small zero terminator.
-    if data.len().saturating_sub(r.pos()) > 8 {
+    let suffix = data.get(r.pos()..)?;
+    if suffix.len() > 8 || suffix.iter().any(|byte| *byte != 0) {
         return None;
     }
     Some(out)

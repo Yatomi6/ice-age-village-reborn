@@ -44,6 +44,13 @@ impl<'a> Reader<'a> {
         self.pos += len;
         Some(String::from_utf8_lossy(b).into_owned())
     }
+    pub fn utf8_string(&mut self) -> Option<String> {
+        let len = self.u16()? as usize;
+        let b = self.data.get(self.pos..self.pos + len)?;
+        let value = std::str::from_utf8(b).ok()?.to_owned();
+        self.pos += len;
+        Some(value)
+    }
     pub fn tag4(&mut self) -> Option<[u8; 4]> {
         let b = self.data.get(self.pos..self.pos + 4)?;
         self.pos += 4;
