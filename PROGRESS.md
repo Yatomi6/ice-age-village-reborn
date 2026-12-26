@@ -476,3 +476,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `docs/linux.md` (installation nouvelle machine), tests à blanc.
 - **L2 (progression/niveaux/déblocages)** attribuée à FreeBuff dans
   `agent/progression-core`.
+- **Q3 — Audit de conformité intégré** (commit `934fd921`).
+  `tools/audit_donnees.py`, 39 tests Python, `research/39-audit-donnees.md` :
+  31/31 tables inventoriées, 8 tables sans parseur identifiées.
+- **E4 (8 tables restantes)** attribuée à Copilot dans `agent/tables-restantes`.
