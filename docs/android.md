@@ -1,150 +1,102 @@
-# Android
+# Android ARM64
 
-## État du portage
+Le paquet de développement `org.reborn.app` contient une activité de sélection,
+le client Macroquad et un importeur Rust. Il ne contient aucune donnée du jeu.
+Il cible Android 8 (API 26) ou ultérieur, ABI `arm64-v8a`, SDK cible 33.
+Les contrôles sur Linux couvrent le paquet et la conversion locale. Le lancement
+sur appareil reste à valider.
 
-`packaging/android/` contient une APK-sonde ARM64 minimale pour vérifier la
-chaîne Rust/JNI/Android. Elle affiche la valeur renvoyée par une petite
-bibliothèque Rust ; elle **n'est pas le jeu**, n'embarque aucun asset original
-et ne charge pas encore le cache local. Le client Android et l'importateur
-complet restent à développer.
+## Construire et vérifier
 
-Le binaire `reborn-app` se compile pour `aarch64-linux-android`, mais son
-attribut `macroquad::main` produit actuellement un exécutable Android, pas la
-bibliothèque native et l'activité nécessaires à l'APK. `reborn-import` est un
-outil CLI hôte ; l'activité Java de la sonde n'offre ni sélection d'APK ni
-import vers le stockage privé Android. La commande
-`bash tools/agent.sh env bash packaging/android/build.sh --client-build`
-reproduit les vérifications et le cross-build du binaire avec le linker NDK.
-Elle ne construit pas l'APK du jeu. Tant que le point d'entrée Android et le
-flux d'import vers le cache privé ne sont pas intégrés, seule l'APK-sonde peut
-être empaquetée et vérifiée par le script ci-dessous.
-
-## Prérequis et build
-
-Le build est testé et prévu sur Linux x86_64. Il requiert :
-
-- JDK 17 ou supérieur (`java`, `javac`, `keytool`), `zip`, `realpath` et
-  Python 3 (vérification de l'APK) ;
-- Rust stable via rustup, `cargo` et la cible `aarch64-linux-android` ;
-- Android SDK en `ANDROID_HOME` ou `ANDROID_SDK_ROOT` (à défaut
-  `~/android-sdk`), avec Platform 33, Build Tools 34.0.0 et NDK 27.2.12479018 ;
-- `sdkmanager` installé sous `cmdline-tools/latest/bin/` pour le setup.
-
-Après installation du JDK et des outils en ligne de commande du SDK, accepter
-les licences Android, puis installer les composants et compiler :
+Sur Linux x86_64, prévoir JDK 17 ou supérieur, Python 3, zip, realpath, Rust
+stable via rustup et les outils en ligne de commande du SDK Android. Le script
+utilise Platform 33, Build Tools 34.0.0 et NDK 27.2.12479018.
 
 ```sh
 sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}"
 "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" --licenses
 ./dev setup android
-./dev android
-```
-
-`./dev setup android` installe la cible Rust et les composants SDK épinglés.
-Le build vérifie aussi `reborn-core` pour ARM64, compile la sonde JNI et crée
-`~/iav-build/android/reborn-diagnostic-arm64.apk`. Définir
-`REBORN_ANDROID_OUT_DIR` pour choisir un autre dossier, toujours hors du dépôt ;
-le script refuse une destination dans le worktree.
-
-Pour afficher le plan sans compiler, ou vérifier un APK produit :
-
-```sh
 bash packaging/android/build.sh --dry-run
+bash tools/agent.sh env bash packaging/android/build.sh
 bash packaging/android/build.sh --verify
-bash packaging/android/build.sh --verify /chemin/hors-du-depot/diagnostic.apk
 ```
 
-`--dry-run` ne contrôle pas les prérequis. `--verify` vérifie l'alignement ZIP,
-la signature Android, le package attendu, les entrées DEX/manifest et que la
-bibliothèque native de l'APK-sonde est un ELF64 ARM64 valide. Sans argument
-APK, il vérifie celui du dossier de sortie configuré. Ce contrôle ne prouve
-pas que le jeu ni l'import de cache sont présents. `./dev android --verify`
-transmet cette option au script. `gradle -p packaging/android assembleDebug`
-appelle le build de la sonde.
-Les outils NDK ciblent Linux x86_64 ; les autres systèmes hôtes ne sont pas
-configurés.
+Hors branche agent, utiliser `./dev android` pour construire. Gradle propose
+aussi `gradle -p packaging/android assembleDebug`. La sortie par défaut est
+`~/iav-build/android/reborn-arm64.apk`. Pour la déplacer, exporter
+`REBORN_ANDROID_OUT_DIR` vers un dossier hors dépôt. Le script refuse une
+destination dans ce worktree. L’option `--client-build` compile uniquement les
+deux bibliothèques sous `$CARGO_TARGET_DIR/aarch64-linux-android/release`
+(par défaut dans `target/`).
 
-Pour contrôler et compiler seulement le client Rust ARM64, sans produire
-d'APK :
+Le build prépare hors dépôt une copie temporaire des sources Rust et des
+manifestes. Il y ajoute deux cibles `cdylib` et leurs points d’entrée au niveau
+racine des crates. Cargo utilise le verrou du projet avec `--locked`. Les
+classes Java de Miniquad viennent de la même dépendance que le code Rust.
+L’option `-parameters` de javac permet à D8 de traiter les classes anonymes
+avec le JDK 27 testé. Aucun changement de manifeste Cargo partagé n’est requis.
+
+`--verify [chemin.apk]` vérifie l’alignement ZIP, la signature, le package et
+l’activité de lancement, les entrées ZIP autorisées, les descripteurs du DEX
+et les exports JNI des deux ELF64 AArch64. Le build vérifie aussi le paquet
+avant publication. La clé de développement éphémère est supprimée avec le
+dossier temporaire. Chaque build a donc une signature et une empreinte
+différentes. Une mise à jour en place avec une autre clé échouera.
+**Désinstaller ou effacer les données supprime le cache et les sauvegardes.**
+Aucune clé de distribution n’est configurée.
+
+## Importer puis jouer
+
+Sur un appareil de test ARM64 avec ADB autorisé, installer le paquet et
+ouvrir le lanceur.
 
 ```sh
-bash tools/agent.sh env bash packaging/android/build.sh --client-build
+adb install "${REBORN_ANDROID_OUT_DIR:-$HOME/iav-build/android}/reborn-arm64.apk"
+adb shell am start -n org.reborn.app/.Launcher
 ```
 
-La commande configure explicitement
-`aarch64-linux-android26-clang` comme linker puis lance `cargo check` et
-`cargo build` pour `reborn-app`. Le binaire généré dans le `target` isolé du
-profil agent n'est pas une bibliothèque JNI ni un paquet installable. Ne pas
-confondre cette étape avec `./dev android`, qui génère l'APK-sonde.
+1. Placer un APK complet possédé localement sur l’appareil. Appuyer sur
+   **Choisir mon APK** et sélectionner le document local. Aucune permission de
+   stockage globale ou d’accès réseau n’est demandée.
+2. Garder l’application ouverte pendant la conversion. Un thread dédié copie
+   le document dans le stockage interne. Java vérifie les CRC et ne transmet
+   que les groupes numériques et `assets/iav_data.amz`. Aucun code de l’APK
+   sélectionné n’est chargé. Les plafonds sont de 1 Gio pour le document,
+   512 Mio pour les entrées sélectionnées décompressées et 128 Mio par groupe
+   reconstitué. Prévoir aussi de la place pour les fichiers convertis.
+3. Rust réutilise le regroupement, les lecteurs AuroraX et AMZ et la conversion
+   stricte de `reborn-import`. Les groupes bruts 0 et 999 sont ignorés.
+   Le dossier temporaire est renommé en `files/iav-cache` après création de
+   l’index et contrôle des textures, de `tables/21_001.bin` et de
+   `amz/start.data`. Des conversions individuelles peuvent échouer. Une
+   erreur avant publication permet une nouvelle sélection. Après interruption,
+   le lanceur nettoie les fichiers temporaires et l’import repart du début.
+4. Appuyer sur **Jouer**. Le client démarre dans le processus privé
+   `:game` en paysage. `HOME` pointe sur `getFilesDir()`, les PNG sont lus
+   directement depuis le système de fichiers et `REBORN_EXTRACTED` désigne
+   les blobs privés. Les sauvegardes du client sont séparées sous
+   `files/iav-save`. Le mode village (`REBORN_MODE=2`) évite l’écran titre
+   qui attend un clavier. Les lancements suivants réutilisent le cache.
 
-## Signature
+Utiliser uniquement un APK de confiance. La sélection ne valide pas l’identité
+du fournisseur. Aucun remplacement de cache existant, assemblage de splits,
+OBB, DLC ou conversion audio WAV n’est prévu. Les raccourcis clavier, le zoom
+à la molette et le déplacement au bouton droit restent des commandes de bureau.
 
-La sonde est signée en mode debug avec une clé temporaire créée dans le
-répertoire de build, puis supprimée. `apksigner verify` valide l'APK produite.
-Comme la clé change à chaque build, cette APK ne peut pas servir de mise à jour
-en place d'une installation signée précédemment. Aucune signature de
-distribution/release n'est configurée. Un futur paquet distribuable devra
-utiliser une clé stable conservée hors du dépôt et protégée comme un secret ;
-ne jamais commiter keystore, mot de passe ou APK.
-
-## Import local d'un APK possédé par l'utilisateur
-
-L'importeur se teste sur la machine de développement, pas dans l'APK-sonde.
-Avec un APK possédé localement, le test de bout en bout lit directement son ZIP
-et importe ses ressources dans un cache temporaire hors du dépôt :
+## Test sur hôte et validation matérielle
 
 ```sh
-apk="$HOME/apks/ice-age-village.apk"
-tmp="$(mktemp -d "${TMPDIR:-/tmp}/reborn-android-import.XXXXXX")"
-trap 'rm -rf "$tmp"' EXIT
-bash tools/agent.sh env cargo run --locked -p reborn-import -- \
-  "$apk" "$tmp/cache"
-test -s "$tmp/cache/index.json"
+bash tools/agent.sh env bash packaging/android/test-import.sh /chemin/prive/source.apk
 ```
 
-Le code de sortie indique le succès du pipeline ; la ligne `cache:` compte
-également les entrées qui n'ont pas pu être converties. Un code zéro ne signifie
-donc pas que tous les formats présents dans toute version d'APK sont pris en
-charge. Si aucun APK possédé n'est disponible, `cargo test --locked -p
-reborn-import` utilise des APK synthétiques et vérifie les formats et erreurs,
-mais ne remplace pas ce test réel.
+Ce test exécute le même lecteur ZIP Java et la fonction Rust de conversion
+sur Linux, dans un répertoire temporaire privé supprimé à la fin. Il ne passe
+pas par le fournisseur de documents Android ni JNI. Les sorties et APK sources
+doivent rester hors Git. Voir aussi [l’import CLI](import.md).
 
-L'import se fait sur la machine de développement, pas dans l'APK-sonde. Les
-APK, extractions, tables, textes et images sont des données propriétaires :
-ne les copier ni dans le dépôt, ni dans `assets/`, ni dans un artefact CI, et
-ne pas les téléverser vers un service. Garder l'APK source et les sorties dans
-des dossiers privés hors du worktree, par exemple `~/apks/` et
-`~/iav-extracted/`.
-
-Exemple de pipeline local, en adaptant le nom du fichier et les chemins à
-l'inventaire :
-
-```sh
-mkdir -p "$HOME/iav-extracted"
-python3 tools/apk_inventory.py "$HOME/apks/ice-age-village.apk" \
-  --out "$HOME/iav-extracted/apk-inventory.json"
-unzip -q "$HOME/apks/ice-age-village.apk" 'assets/*' \
-  -d "$HOME/iav-extracted/source"
-python3 tools/aurora_extract.py "$HOME/iav-extracted/source/assets" \
-  "$HOME/iav-extracted/decoded"
-python3 tools/bsprite_extract.py --input "$HOME/iav-extracted/decoded" \
-  --output "$HOME/iav-extracted/textures" \
-  --manifest "$HOME/iav-extracted/texture-manifest.json"
-python3 tools/lang_extract.py "$HOME/iav-extracted/decoded" \
-  "$HOME/iav-extracted/languages" \
-  --catalog "$HOME/iav-extracted/language-catalog.json"
-```
-
-`apk_inventory.py` inspecte l'archive ZIP et écrit un inventaire structurel ;
-il ne décode pas les ressources. Les extracteurs attendent les répertoires et
-formats indiqués dans leurs options et leurs scripts. Vérifier d'abord
-l'inventaire : si les chunks ne sont pas dans `assets/`, adapter le répertoire
-source. Les APK fractionnés, fichiers OBB et téléchargements ultérieurs ne
-sont pas automatiquement réunis par ce pipeline.
-
-Ces commandes sont des outils de recherche ; `reborn-import` peut produire un
-cache local à partir des groupes d'assets qu'il reconnaît, mais ne construit
-pas encore un cache Android consommé par l'application. Les APK fractionnés,
-fichiers OBB et téléchargements ultérieurs ne sont pas réunis automatiquement.
-N'utiliser `tools/cachectl.py` qu'une fois un répertoire de cache local complet
-disponible, en choisissant une destination hors du dépôt.
+Sur appareil, vérifier encore l’annulation du sélecteur, le rejet d’un mauvais
+fichier, la reprise après interruption, le premier rendu et les interactions
+tactiles, puis le retour après mise en veille et la persistance après relance.
+Mesurer la mémoire pendant l’import et le chargement de toutes les textures,
+l’espace libre, le temps de démarrage et le comportement audio. Aucun de ces
+résultats matériels n’est déduit de la vérification statique.
