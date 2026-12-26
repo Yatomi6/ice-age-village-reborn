@@ -555,3 +555,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   import privé, village lancé, limites matérielles documentées.
 - **R8 (correctifs bloquants)** attribuée à Codex ; **D6 (templates GitHub)**
   attribuée à Copilot.
+- **E7 — Finalisation extraction/formats/données (objectif 100 %)** : tâche
+  P0 préparée et réservée à Codex après R8.

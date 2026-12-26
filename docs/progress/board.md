@@ -49,6 +49,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | P5 | APK Android complet : activité, cache privé, client jouable | P0 | intégrée (Codex) | P3/P4/I2/I3/R7 | `agent/android-app` |
 | E6 | Finaliser le round-trip des tables restantes | P1 | intégrée (Copilot) | E5 | `agent/roundtrip-complet` |
 | R8 | Lot de petits correctifs bloquants du client | P0 | attribuée (Codex) | R6/R7/V5/V9 | `agent/correctifs-bloquants` |
+| E7 | Finalisation extraction, formats et données (100 %) | P0 | réservée (Codex, après R8) | I3/E4/E5/E6/Q3/N3 | `agent/finalisation-donnees` |
 | D6 | Templates GitHub et première contribution | P2 | attribuée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
