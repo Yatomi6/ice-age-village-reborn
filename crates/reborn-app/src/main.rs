@@ -2406,8 +2406,7 @@ fn draw_shop_panel(
 
 /// Panneau Quêtes / Objectifs (checklist 04) : liste des quêtes `21_003`
 /// (statuts `IceAgeQuestStatuses`), détail (titre, intro, tâches, récompenses,
-/// prérequis) et boutons localisés `Quest_AcceptBTN`, `Quest_GoToBTN`,
-/// `Quest_SkipBTN`.
+/// prérequis) et acceptation via `Quest_AcceptBTN`.
 #[allow(clippy::too_many_arguments)]
 fn draw_quests_panel(
     hits: &mut Rows,
@@ -2530,18 +2529,8 @@ fn draw_quests_panel(
             Align::Left,
             fx,
         );
-        dy += 34.0;
-        let accept = label(ui.lang, "Quest_AcceptBTN", "C'est parti !");
-        let goto = label(ui.lang, "Quest_GoToBTN", "Go !");
-        let skip = label(ui.lang, "Quest_SkipBTN", "Passer");
-        let col = if detail.unlocked {
-            gold
-        } else {
-            dim
-        };
-        let buttons = format!("{}   {}   {}", accept, goto, skip);
-        let fit = ui.fit(&buttons, detail_w, 0.62);
-        ui.text(&fit, detail_x, dy, 0.62, col, Align::Left, fx);
+        // Only acceptance is actionable (footer). No decoded skip price
+        // or go-to route, so don't advertise those actions (V10 §9).
     }
     if debug {
         ui.text(
@@ -4625,49 +4614,25 @@ async fn main() {
                     let top_bar = hud_rect(hv, Hud::TopBar.rect());
                     skin.bar(top_bar);
                     // name plate (inside the top bar)
-                    let who_raw = profile
-                        .as_ref()
-                        .map(|p| p.name.clone())
-                        .unwrap_or_else(|| lbl_name.clone());
-                    let who = who_raw.to_uppercase();
-                    let name_scale = (150.0 / f.line_width(&who).max(1.0)).min(0.78);
-                    let name_w = f.line_width(&who) * name_scale;
-                    let name_rect = hud_rect(
-                        hv,
-                        RenderRect {
-                            origin: [88.0, 8.0],
-                            size: [name_w + 22.0, 28.0],
-                        },
-                    );
-                    skin.plate(name_rect);
-                    draw_label(
-                        &atlases,
-                        &[],
-                        hv,
-                        f,
-                        &who,
-                        [88.0 + 11.0, 8.0 + 28.0 * 0.78],
-                        name_scale,
-                        Color::from_rgba(255, 255, 255, 255),
-                        Align::Left,
-                    );
+                    // Local HUD capture iav_screen.png, 938 × 522 (research/30 §5).
+                    // The star overlaps the name plate. Preserve the profile's case.
+                    let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or(&lbl_name);
+                    let project = |origin, size| hud_rect(hv, RenderRect { origin, size });
+                    skin.plate(project([101., 9.], [163., 25.]));
+                    skin.badge(project([82., 2.], [39., 37.]));
+                    let level = g.level.to_string();
+                    for (text, center, width) in [(who, 192., 143.), (&level[..], 101., 31.)] {
+                        draw_label(
+                            &atlases, &[], hv, f, text, [center, 26.],
+                            hud_label_scale(f.line_width(text), width, 0.78),
+                            WHITE, Align::Center,
+                        );
+                    }
                     // coins + acorns pills on the right
-                    let (pill_w, pill_h, py) = (164.0f32, 30.0f32, 8.0f32);
-                    let ax2 = 800.0 - pill_w;
-                    let ax1 = ax2 - pill_w - 8.0;
+                    let (pill_w, pill_h, py) = (150.0f32, 25.0f32, 9.0f32);
                     for (px, acorn, amount, icon_col) in [
-                        (
-                            ax1,
-                            false,
-                            g.coins,
-                            Color::from_rgba(255, 196, 48, 255),
-                        ),
-                        (
-                            ax2,
-                            true,
-                            g.acorns,
-                            Color::from_rgba(170, 116, 60, 255),
-                        ),
+                        (499., false, g.coins, Color::from_rgba(255, 196, 48, 255)),
+                        (650., true, g.acorns, Color::from_rgba(170, 116, 60, 255)),
                     ] {
                         let pill = hud_rect(
                             hv,
@@ -4681,17 +4646,17 @@ async fn main() {
                         let cy = pill.y + pill.h * 0.5;
                         let r = 9.0 * hv_scale[0];
                         skin.currency(acorn, cx, cy, r, icon_col);
-                        let amt = amount.to_string();
+                        let amt = scene_ui::counter(amount);
                         draw_label(
                             &atlases,
                             &[],
                             hv,
                             f,
                             &amt,
-                            [px + pill_w - 9.0, py + pill_h * 0.8],
-                            0.62,
-                            Color::from_rgba(255, 250, 230, 255),
-                            Align::Right,
+                            [px + pill_w * 0.5, 26.],
+                            hud_label_scale(f.line_width(&amt), pill_w - 64., 0.62),
+                            WHITE,
+                            Align::Center,
                         );
                     }
                 }
@@ -5177,7 +5142,7 @@ async fn main() {
                     }
                 }
                 if completion.is_none() && (!arcade_open || (arcade_last.is_none() && sess.run().is_none())) {
-                    controls.draw(&skin, ui_font.as_ref(), &atlases);
+                    controls.draw(&skin, ui_font.as_ref(), &atlases, &lang);
                 }
                 // Fade-in after leaving the title screen, sampled from
                 // `reborn_render::Transition::PANEL`.

@@ -2,6 +2,54 @@
 use super::*;
 use reborn_render::scenes::{Action, Kind, Navigation, Node, Scene, Screen};
 
+// Grouping seen on the 938 × 522 reference HUD (research/30 §5).
+pub fn counter(amount: impl std::fmt::Display) -> String {
+    let digits = amount.to_string();
+    let mut result = String::new();
+    for (i, c) in digits.char_indices() {
+        if i > 0
+            && (digits.len() - i).is_multiple_of(3)
+            && digits.as_bytes()[i - 1].is_ascii_digit()
+        {
+            result.push(',');
+        }
+        result.push(c);
+    }
+    result
+}
+
+// research/30 §4 and 22.pak_000/001. Bind by action, independent of fallback text.
+fn caption<'a>(
+    lang: &'a HashMap<String, String>,
+    screen: Screen,
+    action: &Action,
+    fallback: &'a str,
+) -> &'a str {
+    use Screen::*;
+    let key = match action {
+        Action::Back if screen == Help => "MainResume",
+        Action::Back => "MainHelp_Button_Back",
+        Action::Open(Shop) => "MessageHUD_Tools_Shop",
+        Action::Open(Quests) => "MessageHUD_Quest",
+        Action::Open(Nursery) => "MessageBreedingMenu_Title",
+        Action::Open(Collections) => "MessageCollection_Title",
+        Action::Open(VillageStatus) => "MessageVillageStatus_Title",
+        Action::Open(Vip) => "VIP_Title_VIP",
+        Action::Open(Help) => "MessageHUD_Tools",
+        Action::Command(id) => match (screen, id.as_str()) {
+            (_, "prev") | (Nursery, "left") => "MainButtonPrevious",
+            (_, "next") | (Nursery, "right") => "Network_WorldMap_Next",
+            (Shop, "confirm") => "MainMiscBuy",
+            (Quests, "confirm") => "Quest_AcceptBTN",
+            _ => return fallback,
+        },
+        _ => return fallback,
+    };
+    lang.get(key)
+        .filter(|s| !s.is_empty())
+        .map_or(fallback, String::as_str)
+}
+
 pub fn intro(loading: bool) -> Scene {
     let (screen, key, next) = if loading {
         (Screen::Loading, "MainMiscTapToCont", Screen::Title)
@@ -189,7 +237,13 @@ impl Controls {
         pointer(scene)
     }
 
-    pub fn draw(&self, skin: &textures::Skin, font: Option<&RenderFont>, atlases: &[Atlas]) {
+    pub fn draw(
+        &self,
+        skin: &textures::Skin,
+        font: Option<&RenderFont>,
+        atlases: &[Atlas],
+        lang: &HashMap<String, String>,
+    ) {
         let scene = self.nav.current();
         let Some((view, scale)) = hud_viewport(screen_width(), screen_height()) else {
             return;
@@ -198,6 +252,7 @@ impl Controls {
             let Kind::Button { label, action, .. } = &e.kind else {
                 continue;
             };
+            let label = caption(lang, scene.screen, action, label);
             let r = hud_rect(view, e.rect);
             if font.is_none()
                 || scene.screen != Screen::Village
@@ -420,6 +475,17 @@ impl Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn localized_controls_and_hud_numbers() {
+        let lang = HashMap::from([("Quest_AcceptBTN".into(), "test".into())]);
+        let confirm = Action::Command("confirm".into());
+        assert_eq!(caption(&lang, Screen::Quests, &confirm, "-"), "test");
+        assert_eq!(caption(&lang, Screen::Shop, &confirm, "-"), "-");
+        assert_eq!(counter(123), "123");
+        assert_eq!(counter(1234567), "1,234,567");
+        assert_eq!(counter(-123), "-123");
+    }
+
     #[test]
     fn intro_accepts_taps_and_confirmation() {
         for (loading, next) in [(true, Screen::Title), (false, Screen::Village)] {
