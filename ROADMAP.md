@@ -49,7 +49,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Carte exacte, caméra, grille, placement, déplacement, collisions (règles de grille/placement décodées en V1 ; rendu/caméra à faire)
 - [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (production animaux : cycle + récompense depuis `21_001`, confiance moyenne, boucle collecte OK)
 - [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte
-- [ ] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération
+- [ ] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération (format sauvegarde G1 + nurserie moteur A1 faits ; familles/accélération en cours A2)
 - [ ] Quêtes chaînées complètes avec dialogues des personnages (1 472 quêtes)
 - [ ] Collections, succès, bonus quotidiens, événements datés
 - [ ] Mini-jeux originaux (Kung Fu Scrat, Sid's Egg Rescue)

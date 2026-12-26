@@ -400,3 +400,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `a06e9c75`). `research/26-village-rules.md`, `crates/reborn-core/src/village.rs`
   + tests déterministes (occupation, placement, insertion par couche).
 - **F2 (suite glyphes)** attribuée à Codex dans `agent/glyphes-suite`.
+- **A1 — Élevage moteur intégrée** (branche `agent/elevage-moteur`, commit
+  `e809c7b5`). `crates/reborn-core/src/breeding.rs` + tests, `research/22-breeding.md`
+  complété.
+- **A2 (familles/accélération/collecte d'élevage)** attribuée à Copilot dans
+  `agent/familles-elevage`.

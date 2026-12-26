@@ -19,7 +19,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | E1 | Économie / progression (prix, déblocages, VIP, accélérations) | P1 | disponible | Ghidra exclusif | — |
 | V1 | Règles du village (grille, collisions, placement) | P1 | intégrée | Ghidra exclusif | `agent/village-regles` |
 | S1 | Champs restants des sauvegardes `IceAge*` | P2 | intégrée | captures | `agent/sauvegardes` |
-| A1 | Élevage dans le moteur (`reborn-core`) | P1 | attribuée | G1 | `agent/elevage-moteur` |
+| A1 | Élevage dans le moteur (`reborn-core`) | P1 | intégrée | G1 | `agent/elevage-moteur` |
+| A2 | Familles, accélération et collecte d'élevage | P1 | attribuée | G1/A1 | `agent/familles-elevage` |
 | M1 | Mini-jeux et Dino World | P1 | attribuée | Ghidra (copie) | `agent/mini-jeux` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.
