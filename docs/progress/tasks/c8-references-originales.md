@@ -6,18 +6,17 @@
   dépôt dans `~/iav-validation/references/`, et consigner le protocole et les
   limites dans   `research/58-references-originales.md`.
   Sans code, sans modification du client.
-- **Priorité** : P0 (débloque PC-01)
+- **Priorité** : P2 (non bloquante, PC-01 remplacé par UI Reborn)
 - **Dépendances** : aucune (non bloquante, PC-01 remplacé par UI Reborn).
-- **Accès jeu original (vérifié le 26 déc. 2026)** : le jeu tourne dans
-  Waydroid, fenêtre Hyprland `class:Waydroid` (~1168×730, bureau 3). Pour
-  capturer : `hyprctl dispatch 'hl.dsp.focus({ workspace = "3" })'` (Hyprland
-  0.56.2 en config Lua ; la syntaxe `workspace 3` échoue), `grim -g "<x>,<y> <w>x<h>"`
-  (géométrie via `hyprctl clients -j`), puis revenir au bureau d'origine.
-  Entrées uinput disponibles (`evdev`, `/dev/uinput`, aides V11 dans
-  `/tmp/v11_helpers.sh` et `/tmp/v11_mouse.py`). Session moddée (XP × 100,
-  dépenser = gagner) et rootée/GameGuardian : usage libre. Profil « Yatomi »
-  niveau 36. Sorties uniquement dans `~/iav-validation/references/` (hors
-  dépôt) ; aucun contenu propriétaire dans le dépôt.
+- **Accès jeu original (vérifié le 27 déc. 2026, R16)** : utiliser **adb**
+  (`adb devices` : `192.168.240.112:5555`) et le harnais `tools/orig_capture.py`.
+  Voir `research/59-captures-animations.md`. Le jeu s'arrête sur l'invite
+  tutorielle et les taps adb simples ne l'avancent pas : diagnostiquer et
+  débloquer cette interaction avant les captures (coordonnées réelles vs
+  fenêtre, `adb shell wm size`, `input tap/swipe/motionevent`, focus). Sans
+  root ni modification de l'APK. Profil « Yatomi » niveau 36. Sorties
+  uniquement dans `~/iav-validation/references/` (hors dépôt) ; aucun contenu
+  propriétaire dans le dépôt.
 - **Fichiers autorisés** : `research/58-references-originales.md`,
   `docs/progress/references-originales.md`, sorties locales hors dépôt
   `~/iav-validation/references/`.

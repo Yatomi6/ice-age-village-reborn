@@ -728,3 +728,12 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   (`agent/nurserie-reborn`, base `main` après C10, seul écrivain sur
   `main.rs`). Prompt `docs/prompts/c11-nurserie-reborn.md` mis à jour
   (référence à `ui_shop.rs`).
+- **R16 — Captures de référence des animations et dialogues intégrée**
+  (branche `agent/captures-animations`, commit `0834a53`, intégrée en
+  `70a6ce1`). `research/59-captures-animations.md` documente les captures
+  via adb ; `tools/orig_capture.py` et son test ajustés. `./dev agent check` OK.
+- **C8 — Références originales appariées attribuée à Copilot**
+  (`agent/references-originales`, base `70a6ce1`, hors `main.rs`, via `adb`).
+  Fiche et prompt mis à jour : d'abord débloquer l'invite tutorielle bloquée
+  (constat R16, `research/59-captures-animations.md`), puis produire les
+  paires de références ; C8 reste non bloquante (PC-01).
