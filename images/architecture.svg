@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 520" role="img" aria-label="Architecture Ice Age Village Reborn">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" role="img" aria-label="Architecture Ice Age Village Reborn">
   <defs>
     <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#0b1a2b"/><stop offset="1" stop-color="#13314a"/>
@@ -12,41 +12,56 @@
       .box { rx: 14; }
     </style>
   </defs>
-  <rect width="960" height="520" fill="url(#bg)"/>
+  <rect width="960" height="600" fill="url(#bg)"/>
   <text x="48" y="52" class="t h">Architecture — Ice Age Village: Reborn</text>
-  <text x="48" y="76" class="t s">Rust workspace · moteur déterministe · rendu 1:1 · cache local hors dépôt</text>
+  <text x="48" y="76" class="t s">Rust workspace · moteur déterministe · rendu depuis les assets originaux · cache local hors dépôt</text>
 
   <g>
-    <rect x="48" y="108" width="864" height="76" class="box" fill="#1b3a55" stroke="#4d8ab5" stroke-width="1.5"/>
-    <text x="68" y="137" class="t b">reborn-app · client Linux / Android</text>
-    <text x="68" y="160" class="t d">Écrans, boucle de jeu, entrées, sauvegarde, audio — consomme core + render</text>
+    <rect x="48" y="100" width="864" height="84" class="box" fill="#1b3a55" stroke="#4d8ab5" stroke-width="1.5"/>
+    <text x="68" y="130" class="t b">reborn-app · client Linux / Android</text>
+    <text x="68" y="153" class="t d">Scènes R9 (écrans, liens, focus), textures originales, entrées, sauvegarde, audio</text>
+    <text x="68" y="171" class="t d">Android : lanceur, sélection locale d'un APK possédé, import Rust dans le stockage privé</text>
   </g>
   <g>
-    <rect x="48" y="204" width="420" height="96" class="box" fill="#17324a" stroke="#3f7aa3" stroke-width="1.5"/>
-    <text x="68" y="233" class="t b">reborn-render</text>
-    <text x="68" y="256" class="t d">Calques, glyphes Unicode, sprites BSPRITE,</text>
-    <text x="68" y="274" class="t d">HUD, transitions, export SVG déterministe</text>
+    <rect x="48" y="200" width="420" height="88" class="box" fill="#17324a" stroke="#3f7aa3" stroke-width="1.5"/>
+    <text x="68" y="229" class="t b">reborn-render</text>
+    <text x="68" y="252" class="t d">Calques, glyphes Unicode, sprites BSPRITE,</text>
+    <text x="68" y="270" class="t d">HUD, transitions, export SVG déterministe</text>
   </g>
   <g>
-    <rect x="492" y="204" width="420" height="96" class="box" fill="#17324a" stroke="#3f7aa3" stroke-width="1.5"/>
-    <text x="512" y="233" class="t b">reborn-core</text>
-    <text x="512" y="256" class="t d">Simulation, village, quêtes, élevage, économie,</text>
-    <text x="512" y="274" class="t d">progression, audio, collections, mini-jeux</text>
+    <rect x="492" y="200" width="420" height="88" class="box" fill="#17324a" stroke="#3f7aa3" stroke-width="1.5"/>
+    <text x="512" y="229" class="t b">reborn-core</text>
+    <text x="512" y="252" class="t d">Simulation déterministe (temps injecté) : village,</text>
+    <text x="512" y="270" class="t d">économie, quêtes, élevage, progression, audio…</text>
   </g>
   <g>
-    <rect x="48" y="320" width="420" height="96" class="box" fill="#12293d" stroke="#35688c" stroke-width="1.5"/>
-    <text x="68" y="349" class="t b">reborn-formats</text>
-    <text x="68" y="372" class="t d">Parseurs / encodeurs AuroraX, BSPRITE, LANG,</text>
-    <text x="68" y="390" class="t d">XOR32, MPC, AMZ, tables 21_0xx, sauvegardes</text>
+    <rect x="48" y="304" width="420" height="88" class="box" fill="#12293d" stroke="#35688c" stroke-width="1.5"/>
+    <text x="68" y="333" class="t b">reborn-formats</text>
+    <text x="68" y="356" class="t d">Parseurs / encodeurs AuroraX, BSPRITE, LANG,</text>
+    <text x="68" y="374" class="t d">XOR32, MPC, AMZ, tables 21_0xx, sauvegardes</text>
   </g>
   <g>
-    <rect x="492" y="320" width="420" height="96" class="box" fill="#12293d" stroke="#35688c" stroke-width="1.5"/>
-    <text x="512" y="349" class="t b">reborn-import</text>
-    <text x="512" y="372" class="t d">CLI d'import : APK → cache local</text>
-    <text x="512" y="390" class="t d">(textures, sons, tables, langues)</text>
+    <rect x="492" y="304" width="420" height="88" class="box" fill="#12293d" stroke="#35688c" stroke-width="1.5"/>
+    <text x="512" y="333" class="t b">reborn-import</text>
+    <text x="512" y="356" class="t d">CLI d'import : APK possédé → cache local</text>
+    <text x="512" y="374" class="t d">(textures, sons, tables, langues)</text>
   </g>
   <g>
-    <rect x="48" y="440" width="864" height="52" class="box" fill="#0e2235" stroke="#2d5878" stroke-width="1.5" stroke-dasharray="6 5"/>
-    <text x="68" y="471" class="t d">Cache local hors dépôt (~/iav-cache) — assets originaux chargés à l'exécution depuis l'APK possédé, jamais commités</text>
+    <rect x="48" y="412" width="420" height="96" class="box" fill="#12293d" stroke="#35688c" stroke-width="1.5"/>
+    <text x="68" y="441" class="t b">packaging/ · CI GitHub Actions</text>
+    <text x="68" y="464" class="t d">Linux : AppImage, archive .tar.gz, PKGBUILD</text>
+    <text x="68" y="482" class="t d">Android : APK ARM64 ; workflows Linux,</text>
+    <text x="68" y="497" class="t d">Android APK et Release (tag v*), comparaison</text>
+  </g>
+  <g>
+    <rect x="492" y="412" width="420" height="96" class="box" fill="#12293d" stroke="#35688c" stroke-width="1.5"/>
+    <text x="512" y="441" class="t b">docs/validation · outils de validation</text>
+    <text x="512" y="464" class="t d">Checklists des 11 écrans, rapports V5 → V11</text>
+    <text x="512" y="482" class="t d">tools/compare_captures.py, playthrough_scenarios.py</text>
+    <text x="512" y="497" class="t d">Captures et références conservées hors dépôt</text>
+  </g>
+  <g>
+    <rect x="48" y="528" width="864" height="52" class="box" fill="#0e2235" stroke="#2d5878" stroke-width="1.5" stroke-dasharray="6 5"/>
+    <text x="68" y="559" class="t d">Cache local hors dépôt (~/iav-cache) — assets originaux chargés à l'exécution depuis l'APK possédé, jamais commités</text>
   </g>
 </svg>
