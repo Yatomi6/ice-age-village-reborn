@@ -9,25 +9,26 @@ use crate::{
     collections::{self, AchievementDef, CollectionDef},
     npcs::{self, NpcVillageDef},
     projects::{self, ProjectLevelDef},
-    quests::{self, Prereq, QuestDef, TaskDef},
+    quests::{self, Prereq, QuestDef, QuestRecord, TaskDef},
     tables::{
         self, CurrencyDef, ElementDef, EventDef, FrenzyBracket, FrenzyConfig, FrenzyOutcome,
         GroupDef, IndexedFloat, LevelProgressDef, LevelStep, ShopEntry,
     },
     tables_extra::{
-        self, HelpTableRecord, OpaqueTable, Table006Record, Table020Record, Table028Record,
+        self, HelpTableRecord, OpaqueTable, Table006Record, Table010Record, Table017Event,
+        Table018Record, Table020Record, Table028Record,
     },
     vip::{self, LabelDef, VipBenefitDef, VipBenefitInfo, VipLevelDef},
 };
 
 /// Table IDs with a decoder in `reborn-formats` and an encoder here.
 pub const ENCODED_TABLE_IDS: &[u16] = &[
-    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 11, 12, 13, 14, 15, 16, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28,
-    29, 30,
+    0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25,
+    26, 27, 28, 29, 30,
 ];
 
 /// Known parser losses that prevent reconstructing these shipped files.
-pub const NON_ROUNDTRIP_TABLE_IDS: &[u16] = &[3];
+pub const NON_ROUNDTRIP_TABLE_IDS: &[u16] = &[];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RoundTripError {
@@ -163,9 +164,21 @@ fn encode_002(values: &[ShopEntry]) -> Option<Vec<u8>> {
 }
 
 fn encode_003(values: &[QuestDef]) -> Option<Vec<u8>> {
+    let records: Vec<_> = values
+        .iter()
+        .map(|definition| QuestRecord {
+            definition: definition.clone(),
+            task_slots: definition.tasks.clone(),
+        })
+        .collect();
+    encode_quest_records_inner(&records)
+}
+
+fn encode_quest_records_inner(values: &[QuestRecord]) -> Option<Vec<u8>> {
     let mut w = Writer::default();
     w.count(values.len())?;
-    for v in values {
+    for record in values {
+        let v = &record.definition;
         w.string(&v.name)?;
         w.u32(v.a);
         w.u32(v.b);
@@ -173,8 +186,8 @@ fn encode_003(values: &[QuestDef]) -> Option<Vec<u8>> {
         for p in &v.prereqs {
             encode_prereq(&mut w, p)?;
         }
-        w.u16(u16::try_from(v.tasks.len()).ok()?);
-        for s in &v.tasks {
+        w.u16(u16::try_from(record.task_slots.len()).ok()?);
+        for s in &record.task_slots {
             w.string(s)?;
         }
         w.u32(v.reward_a);
@@ -197,6 +210,63 @@ fn encode_003(values: &[QuestDef]) -> Option<Vec<u8>> {
         }
         for n in v.tail {
             w.u32(n);
+        }
+    }
+    Some(w.0)
+}
+
+fn encode_010(value: &Table010Record) -> Option<Vec<u8>> {
+    let mut w = Writer::default();
+    w.0.extend_from_slice(&value.header);
+    for language in &value.languages {
+        w.string(&language.code)?;
+        w.count(language.words.len())?;
+        for word in &language.words {
+            w.string(word)?;
+        }
+    }
+    Some(w.0)
+}
+
+fn encode_017(values: &[Table017Event]) -> Option<Vec<u8>> {
+    let mut w = Writer::default();
+    w.count(values.len())?;
+    for event in values {
+        w.string(&event.event)?;
+        w.count(event.items.len())?;
+        for item in &event.items {
+            w.string(&item.name)?;
+            w.string(&item.purchase_currency)?;
+            w.u32(item.purchase_amount);
+            w.u32(item.duration_seconds);
+            w.count(item.cost_tokens.len())?;
+            for (currency, amount) in &item.cost_tokens {
+                w.string(currency)?;
+                w.u32(*amount);
+            }
+            w.count(item.reward_tokens.len())?;
+            for (currency, amount) in &item.reward_tokens {
+                w.string(currency)?;
+                w.u32(*amount);
+            }
+        }
+    }
+    Some(w.0)
+}
+
+fn encode_018(values: &[Table018Record]) -> Option<Vec<u8>> {
+    let mut w = Writer::default();
+    w.count(values.len())?;
+    for record in values {
+        w.string(&record.name)?;
+        w.string(&record.description)?;
+        w.string(&record.category)?;
+        for field in record.fields {
+            w.u16(field);
+        }
+        w.u16(u16::try_from(record.values.len()).ok()?);
+        for value in &record.values {
+            w.u16(*value);
         }
     }
     Some(w.0)
@@ -604,6 +674,16 @@ pub fn encode_quests(values: &[QuestDef]) -> Option<Vec<u8>> {
     encode_003(values)
 }
 
+/// Encode the lossless serialized form of `21_003`, including empty task slots.
+pub fn encode_quest_records(values: &[QuestRecord]) -> Option<Vec<u8>> {
+    encode_quest_records_inner(values)
+}
+
+/// Encode the plaintext `21_010` word list without a file suffix.
+pub fn encode_21_010(value: &Table010Record) -> Option<Vec<u8>> {
+    encode_010(value)
+}
+
 /// Encode the `21_004` task records without a file suffix.
 pub fn encode_tasks(values: &[TaskDef]) -> Option<Vec<u8>> {
     encode_004(values)
@@ -617,6 +697,16 @@ pub fn encode_achievements(values: &[AchievementDef]) -> Option<Vec<u8>> {
 /// Encode the opaque five-word records of `21_006`.
 pub fn encode_21_006(values: &[Table006Record]) -> Option<Vec<u8>> {
     encode_006(values)
+}
+
+/// Encode the `21_017` event item records without a file suffix.
+pub fn encode_21_017(values: &[Table017Event]) -> Option<Vec<u8>> {
+    encode_017(values)
+}
+
+/// Encode the `21_018` unlock records without a file suffix.
+pub fn encode_21_018(values: &[Table018Record]) -> Option<Vec<u8>> {
+    encode_018(values)
 }
 
 /// Encode an empty-table stub (`21_007` or `21_008`).
@@ -729,7 +819,9 @@ pub fn encode_table(table_id: u16, data: &[u8]) -> Result<Vec<u8>, RoundTripErro
         2 => encode_002(
             &tables::parse_shop_entries(data).ok_or(RoundTripError::InvalidTable(table_id))?,
         ),
-        3 => encode_003(&quests::parse_quests(data).ok_or(RoundTripError::InvalidTable(table_id))?),
+        3 => encode_quest_records_inner(
+            &quests::parse_quest_records(data).ok_or(RoundTripError::InvalidTable(table_id))?,
+        ),
         4 => encode_004(&quests::parse_tasks(data).ok_or(RoundTripError::InvalidTable(table_id))?),
         5 => encode_005(
             &collections::parse_achievements(data).ok_or(RoundTripError::InvalidTable(table_id))?,
@@ -748,6 +840,9 @@ pub fn encode_table(table_id: u16, data: &[u8]) -> Result<Vec<u8>, RoundTripErro
                 .reserved,
         ),
         9 => encode_009(&tables::parse_groups(data).ok_or(RoundTripError::InvalidTable(table_id))?),
+        10 => encode_010(
+            &tables_extra::parse_21_010(data).ok_or(RoundTripError::InvalidTable(table_id))?,
+        ),
         11 => {
             encode_011(&tables::parse_levels(data).ok_or(RoundTripError::InvalidTable(table_id))?)
         }
@@ -765,6 +860,12 @@ pub fn encode_table(table_id: u16, data: &[u8]) -> Result<Vec<u8>, RoundTripErro
         ),
         16 => encode_016(
             &projects::parse_project_levels(data).ok_or(RoundTripError::InvalidTable(table_id))?,
+        ),
+        17 => encode_017(
+            &tables_extra::parse_21_017(data).ok_or(RoundTripError::InvalidTable(table_id))?,
+        ),
+        18 => encode_018(
+            &tables_extra::parse_21_018(data).ok_or(RoundTripError::InvalidTable(table_id))?,
         ),
         19 => encode_019(
             &tables::parse_currencies(data).ok_or(RoundTripError::InvalidTable(table_id))?,
@@ -837,6 +938,123 @@ mod tests {
         out.extend_from_slice(value.as_bytes());
     }
 
+    fn quest_table(task_slots: &[&str]) -> Vec<u8> {
+        let mut data = Vec::new();
+        u32_bytes(&mut data, 1);
+        string(&mut data, "synthetic");
+        u32_bytes(&mut data, 1);
+        u32_bytes(&mut data, 2);
+        u16_bytes(&mut data, 0);
+        u16_bytes(&mut data, task_slots.len() as u16);
+        for task in task_slots {
+            string(&mut data, task);
+        }
+        for value in [3, 4, 5] {
+            u32_bytes(&mut data, value);
+        }
+        for value in ["entity", "intro"] {
+            string(&mut data, value);
+        }
+        u32_bytes(&mut data, 6);
+        for value in ["title", "hint", "end"] {
+            string(&mut data, value);
+        }
+        u32_bytes(&mut data, 7);
+        string(&mut data, "condition");
+        for value in [8, 9, 10, 11] {
+            u32_bytes(&mut data, value);
+        }
+        u16_bytes(&mut data, 0);
+        u32_bytes(&mut data, 12);
+        u32_bytes(&mut data, 13);
+        data
+    }
+
+    #[test]
+    fn preserves_empty_quest_task_slots_without_changing_gameplay_tasks() {
+        let data = quest_table(&["", "task", ""]);
+        let parsed = quests::parse_quests(&data).unwrap();
+        assert_eq!(parsed[0].tasks, vec!["task"]);
+
+        let records = quests::parse_quest_records(&data).unwrap();
+        assert_eq!(records[0].task_slots, vec!["", "task", ""]);
+        assert_eq!(encode_quest_records(&records), Some(data.clone()));
+        assert_eq!(encode_table(3, &data).unwrap(), data);
+    }
+
+    #[test]
+    fn roundtrips_newly_covered_tables_and_rejects_malformed_lengths() {
+        let word_list = Table010Record {
+            header: *b"12345678",
+            languages: vec![
+                tables_extra::Table010Language {
+                    code: "EN".into(),
+                    words: vec!["alpha".into(), String::new(), "é".into()],
+                },
+                tables_extra::Table010Language {
+                    code: "EN".into(),
+                    words: vec!["beta".into()],
+                },
+            ],
+        };
+        let bytes = encode_21_010(&word_list).unwrap();
+        assert_eq!(tables_extra::parse_21_010(&bytes), Some(word_list));
+        assert_eq!(encode_table(10, &bytes).unwrap(), bytes);
+
+        let events = vec![Table017Event {
+            event: "event".into(),
+            items: vec![tables_extra::Table017Item {
+                name: "free".into(),
+                purchase_currency: String::new(),
+                purchase_amount: 0,
+                duration_seconds: 1,
+                cost_tokens: vec![],
+                reward_tokens: vec![("token".into(), 2)],
+            }],
+        }];
+        let bytes = encode_21_017(&events).unwrap();
+        assert_eq!(tables_extra::parse_21_017(&bytes), Some(events));
+        assert_eq!(encode_table(17, &bytes).unwrap(), bytes);
+
+        let unlocks = vec![Table018Record {
+            name: "feature".into(),
+            description: String::new(),
+            category: "group".into(),
+            fields: [1, 2, 3, u16::MAX],
+            values: vec![0, u16::MAX],
+        }];
+        let bytes = encode_21_018(&unlocks).unwrap();
+        assert_eq!(tables_extra::parse_21_018(&bytes), Some(unlocks));
+        assert_eq!(encode_table(18, &bytes).unwrap(), bytes);
+
+        assert!(tables_extra::parse_21_010(b"short").is_none());
+        assert!(tables_extra::parse_21_017(&[1, 0, 0, 0]).is_none());
+        assert!(tables_extra::parse_21_018(&[1, 0, 0, 0]).is_none());
+    }
+
+    #[test]
+    fn rejects_invalid_utf8_and_bad_terminators_in_new_schemas() {
+        let invalid_utf8 = [1u8, 0, 0, 0, 1, 0, 0xff];
+        assert!(tables_extra::parse_21_018(&invalid_utf8).is_none());
+
+        let mut data = quest_table(&[]);
+        data.extend_from_slice(&[0, 0, 0]);
+        assert_eq!(encode_table(3, &data).unwrap(), data);
+
+        let mut bad_suffix = quest_table(&[]);
+        bad_suffix.extend_from_slice(&[0, 0, 1]);
+        assert_eq!(
+            encode_table(3, &bad_suffix),
+            Err(RoundTripError::InvalidTable(3))
+        );
+        let mut long_suffix = quest_table(&[]);
+        long_suffix.extend_from_slice(&[0; 9]);
+        assert_eq!(
+            encode_table(3, &long_suffix),
+            Err(RoundTripError::InvalidTable(3))
+        );
+    }
+
     #[test]
     fn roundtrips_synthetic_simple_tables_and_opaque_data() {
         let mut data = Vec::new();
@@ -880,8 +1098,8 @@ mod tests {
     #[test]
     fn reports_unsupported_and_malformed_tables() {
         assert_eq!(
-            encode_table(10, &[0; 4]),
-            Err(RoundTripError::UnsupportedTable(10))
+            encode_table(31, &[0; 4]),
+            Err(RoundTripError::UnsupportedTable(31))
         );
         assert_eq!(
             encode_table(14, &[0; 3]),
