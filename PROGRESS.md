@@ -547,3 +547,6 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **V8 — Validation des écrans restants intégrée** (commit `16977e9d`) :
   12 captures locales, rapport `docs/validation/rapport-v8.md`.
 - **V9 (validation post-R7)** attribuée à FreeBuff.
+- **R6 — Écrans du client intégré** (commit `90a4d28b`, conflit `main.rs`
+  résolu avec R7 : écran titre R6 + habillage textures R7).
+- **D5 (guide du joueur et FAQ)** attribuée à FreePi (tâche légère).

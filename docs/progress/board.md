@@ -66,7 +66,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R3 | Brancher `reborn-render` dans l'application | P1 | intégrée | R2/D2/U1 | `agent/app-render` |
 | N4 | Intégration audio dans le client | P1 | intégrée | N1/N2/N3/R3 | `agent/audio-app` |
 | L3 | Intégration progression et déblocages dans le client | P1 | intégrée | L2/R3/N4 | `agent/progression-app` |
-| R6 | Finalisation des écrans du client | P1 | attribuée | R3/N4/L3/V4 | `agent/ecrans-client` |
+| R6 | Finalisation des écrans du client | P1 | intégrée | R3/N4/L3/V4 | `agent/ecrans-client` |
+| D5 | Guide du joueur et FAQ | P2 | attribuée | L1/I2 | `agent/guide-joueur` |
 | P2 | Préparation portage Android (packaging) | P2 | intégrée | — | `agent/android-packaging` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.
