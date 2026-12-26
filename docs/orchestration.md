@@ -34,8 +34,11 @@ des tâches : [docs/progress/board.md](progress/board.md). Règles communes :
 - Le nombre exact de sessions principales simultanées autorisées par compte est
   fixé côté serveur : commencer par 1 session, ajouter une 2ᵉ session, et en cas
   d'erreur `concurrent_session` revenir à 1 session + sous-agents.
-- 3 sessions principales (1 orchestre + 2 productives) est le plafond pratique
-  recommandé ; au-delà, les requêtes se sérialisent et la RAM de compilation manque.
+- Politique retenue (décision utilisateur, 26 déc. 2026) : **1 seule session
+  productive à la fois** + l'orchestrateur. Avec 2 productives, des erreurs
+  serveur `HTTP 502 — This model has no healthy route right now` sont apparues.
+  Pour paralléliser à l'intérieur d'une tâche, l'agent productif utilise des
+  **sous-agents lecture seule** (`subagent`, mode `parallel`, max 4).
 
 ## 2. Ressources de la machine (mesurées)
 
@@ -48,8 +51,8 @@ des tâches : [docs/progress/board.md](progress/board.md). Règles communes :
 
 Conséquences :
 
-- **2 compilations Cargo simultanées au maximum**, chacune avec
-  `CARGO_BUILD_JOBS=3` pour rester sous la RAM disponible.
+- **1 seule session productive à la fois** (voir §1) ; une compilation Cargo
+  à la fois, `CARGO_BUILD_JOBS=3` pour rester sous la RAM disponible.
 - Tests ciblés pendant le développement (`cargo test --locked -p <crate>`),
   suite complète `./dev agent check` seulement avant remise.
 - **Un seul agent à la fois ouvre le projet Ghidra** (verrou de projet). Les
@@ -106,7 +109,7 @@ bash tools/agent.sh finish           # dans le worktree agent/<tache>
 | Deux agents modifient le même fichier | `./dev agent conflicts`, périmètres par crate, fichiers partagés réservés à l'intégrateur |
 | Épuisement RAM/OOM | 2 compilations max, `CARGO_BUILD_JOBS=3` |
 | Conflit d'accès Ghidra | une seule tâche Ghidra active à la fois |
-| Limite de sessions/compte | repli sur 1 session + sous-agents lecture |
+| Limite de débit / 502 modèle | 1 seule session productive + sous-agents lecture ; reprendre avec `--continue` si 502 |
 | Compaction qui perd une décision | décisions écrites dans le board/PROGRESS |
 | Worktree obsolète | `./dev agent integrate` refuse un SHA périmé ; refaire `start` sur base à jour |
 | Assets/secrets dans Git | `./dev check` et `tools/infra/guard.py` avant commit |

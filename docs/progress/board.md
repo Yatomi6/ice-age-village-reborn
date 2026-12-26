@@ -12,7 +12,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 |---|---|---|---|---|---|
 | O1 | Orchestration (board, prompts, lanceur) | P0 | intégrée | — | `main` |
 | G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | intégrée | Ghidra exclusif | `agent/elevage` |
-| Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | attribuée | Ghidra exclusif | `agent/quetes-recompenses` |
+| Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | intégrée | Ghidra exclusif | `agent/quetes-recompenses` |
 | F1 | Mapping glyphe → codepoint Unicode | P1 | attribuée | cache local | `agent/glyphes` |
 | H1 | Harnais de comparaison / playthrough | P1 | disponible | captures | — |
 | E1 | Économie / progression (prix, déblocages, VIP, accélérations) | P1 | bloquée par G1/Q1 | Ghidra exclusif | — |

@@ -822,9 +822,9 @@ async fn main() {
                                 .and_then(|ql| ql.harvest(name, coins, g.now_ms));
                             if let Some(done) = done_quest {
                                 if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
-                                    g.add_xp(def.reward_a as u64);
-                                    g.coins = g.coins.saturating_add(def.reward_c as u64);
-                                    event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
+                                    g.add_xp(def.reward_xp() as u64);
+                                    g.coins = g.coins.saturating_add(def.reward_coins() as u64);
+                                    event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_xp(), def.reward_coins());
                                     if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
                                 }
                             }
@@ -974,9 +974,9 @@ async fn main() {
                                     .and_then(|ql| ql.harvest(&nm, coins, g.now_ms));
                                 if let Some(done) = done_quest {
                                     if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
-                                        g.add_xp(def.reward_a as u64);
-                                        g.coins = g.coins.saturating_add(def.reward_c as u64);
-                                        event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
+                                        g.add_xp(def.reward_xp() as u64);
+                                        g.coins = g.coins.saturating_add(def.reward_coins() as u64);
+                                        event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_xp(), def.reward_coins());
                                         if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
                                     }
                                 }
@@ -1001,9 +1001,9 @@ async fn main() {
                                 .and_then(|ql| ql.on_placed(&name, g.now_ms));
                             if let Some(done) = done_quest {
                                 if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
-                                    g.add_xp(def.reward_a as u64);
-                                    g.coins = g.coins.saturating_add(def.reward_c as u64);
-                                    event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
+                                    g.add_xp(def.reward_xp() as u64);
+                                    g.coins = g.coins.saturating_add(def.reward_coins() as u64);
+                                    event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_xp(), def.reward_coins());
                                     if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
                                 }
                             }

@@ -9,6 +9,10 @@ Tu es l'agent de la tâche indiquée. Travaille uniquement dans son périmètre.
    confiance de chaque valeur (fichier/table/adresse Ghidra/capture).
 4. Préfixe les lancements par `bash tools/agent.sh env` (profil isolé). Tests
    ciblés d'abord, puis `./dev agent check` avant la remise.
+   Tu peux déléguer les lectures, recherches et analyses indépendantes à des
+   sous-agents internes (`subagent`, mode `parallel`, jusqu'à 4 à la fois,
+   lecture seule) pour accélérer ; ils partagent ton dossier : ne leur fais
+   jamais écrire de fichiers ni lancer de build.
 5. Commits courts par responsabilité, uniquement dans les fichiers autorisés.
    Ne touche jamais : `AGENTS.md`, `PROGRESS.md`, `Cargo.toml`/`Cargo.lock`
    racine, `.github/`, `tools/check.sh`, `crates/*/AGENTS.md`, ni les assets,

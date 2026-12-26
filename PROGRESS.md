@@ -371,3 +371,11 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **F1 — Glyphes** : première session interrompue par une erreur d'image
   (`this image cannot be used`) sans commit ; relancée dans le même worktree
   avec consigne d'analyser les PNG en Python.
+
+- **Q1 — Quêtes intégrée** (branche `agent/quetes-recompenses`, commit
+  `4b63c4d5`). Récompenses confirmées par Ghidra (`reward_a` = pièces,
+  `reward_b` = 2ᵉ monnaie, `reward_c` = XP) et bloc d'état de 35 octets ;
+  `research/23-quest-rewards.md`, 52 `TaskKinds` couverts. `main.rs` corrigé
+  pour utiliser `reward_coins()` / `reward_xp()`.
+- **Politique d'orchestration** : 1 seule session productive à la fois ;
+  parallélisme interne par sous-agents lecture seule.
