@@ -636,5 +636,11 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   commit `d6847842`). `docs/design/ui-reborn.md` (palette mesurée, typographie,
   composants, gabarits, provenance/confiance) et `docs/design/inventaire-captures.md`
   (28 captures 1168×730 décrites et mappées). Décision canvas : positions en %
-  de la zone utile, layout testé en 1280×720 et 938×522. **C3 attribuée à
-  Copilot, C4 attribuée à FreeBuff** (Ghidra exclusif) en attendant C1 pour C9.
+  de la zone utile, layout testé en 1280×720 et 938×522. **C4 attribuée à
+  FreeBuff** (Ghidra exclusif).
+- **C3 — Accents et glyphes manquants intégrée** (branche `agent/glyphes-accents`,
+  commit `598f3993`). L'atlas latin `1_000.bin` contient les 7 accents français
+  et l'apostrophe droite : mapping avec blob, frame et confiance élevée dans
+  `tools/glyph_mapping.py` + cache local régénéré ; 7 tests Python OK.
+- **C9 attribuée à Copilot** (libre pendant C4), à lancer sur `main` dès que C1
+  est intégrée (seul écrivain `main.rs`).
