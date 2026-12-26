@@ -218,6 +218,71 @@ fn preview_string(data: &[u8]) -> String {
         .collect()
 }
 
+fn decode_opaque_etc1_plane(data: &[u8]) -> Option<reborn_formats::BspriteImage> {
+    let header = parse_bsprite_header(data)?;
+    if header.pixel_format.is_some() || header.width % 4 != 0 || header.height % 4 != 0 {
+        return None;
+    }
+
+    let width = usize::from(header.width);
+    let height = usize::from(header.height);
+    let pixels = width.checked_mul(height)?;
+    let plane = pixels.checked_div(2)?;
+    let plane_size = u32::try_from(plane).ok()?;
+    if plane == 0 || header.image_size != plane_size {
+        return None;
+    }
+    let rgb_size = pixels.checked_mul(3)?;
+    let rgba_size = pixels.checked_mul(4)?;
+
+    // In this observed layout the parsed tail may consume the first four colour bytes.
+    let start = data.len().checked_sub(plane)?;
+    if start != header.header_len && Some(start) != header.header_len.checked_sub(4) {
+        return None;
+    }
+    let colour = data.get(start..start.checked_add(plane)?)?;
+    let colour = reborn_formats::etc1::swap_block_words(colour);
+    let rgb = reborn_formats::etc1::decode_etc1_rgb(&colour, width, height);
+    if rgb.len() != rgb_size {
+        return None;
+    }
+
+    let mut rgba = Vec::with_capacity(rgba_size);
+    for pixel in rgb.as_chunks::<3>().0 {
+        rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+    }
+    Some(reborn_formats::BspriteImage {
+        width,
+        height,
+        header_len: header.header_len,
+        rgba,
+        header,
+    })
+}
+
+fn bsprite_failure_reason(data: &[u8]) -> &'static str {
+    let Some(header) = parse_bsprite_header(data) else {
+        return "BSprite header parse failed";
+    };
+    if header.width == 0 || header.height == 0 || header.image_size == 0 {
+        return "BSprite header has no image payload";
+    }
+    if header
+        .pixel_format
+        .is_some_and(|format| !matches!(format, 0x8888 | 0x4444))
+    {
+        return "unsupported BSprite pixel format";
+    }
+    if header.pixel_format.is_none()
+        && (header.width % 4 != 0
+            || header.height % 4 != 0
+            || header.image_size != u32::from(header.width) * u32::from(header.height) / 2)
+    {
+        return "inconsistent BSprite ETC1 dimensions or plane size";
+    }
+    "ETC1 pixel payload incomplete or unsupported"
+}
+
 fn convert(files: Vec<PathBuf>, cache: &Path, strict: bool) -> Result<()> {
     let textures_dir = subdir(cache, "textures")?;
     let tables_dir = subdir(cache, "tables")?;
@@ -237,7 +302,7 @@ fn convert(files: Vec<PathBuf>, cache: &Path, strict: bool) -> Result<()> {
         let is_table = name.starts_with("21_");
 
         if is_bsprite && !is_table && !name.starts_with("22.pak_") {
-            match decode_bsprite(&data) {
+            match decode_bsprite(&data).or_else(|| decode_opaque_etc1_plane(&data)) {
                 Some(img) => {
                     let png_name = format!("{}.png", name.trim_end_matches(".bin"));
                     write_png(
@@ -272,13 +337,9 @@ fn convert(files: Vec<PathBuf>, cache: &Path, strict: bool) -> Result<()> {
                 }
                 None => {
                     // Keep the header parse info for diagnostics.
-                    if parse_bsprite_header(&data).is_some() {
-                        index
-                            .failed
-                            .push(format!("{}: header ok, decode failed", name));
-                    } else {
-                        index.failed.push(format!("{}: bsprite parse failed", name));
-                    }
+                    index
+                        .failed
+                        .push(format!("{}: {}", name, bsprite_failure_reason(&data)));
                 }
             }
             continue;
