@@ -67,9 +67,10 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R12 | Spécification UI Reborn à partir des captures | P0 | intégrée (FreeBuff, d6847842) | — | `agent/spec-ui-reborn` |
 | D10 | Actualiser `ROADMAP.md` (UI Reborn, dépôt public, état réel) | P2 | intégrée (FreeBuff, 7c160f65) | R12 | `agent/roadmap-actuel` |
 | R13 | Inventaire des libellés `.LANG` de l'UI Reborn | P2 | attribuée (FreePi, non bloquante) | — | `agent/libelles-ui-reborn` |
-| R14 | Compléments de spécification UI Reborn (écrans secondaires) | P2 | attribuée (FreeBuff, non bloquante) | R12 | `agent/spec-ui-ecrans` |
-| C9 | Socle UI Reborn + HUD du village | P0 | attribuée (Copilot, en cours, base `ec758c0`) | C1/R12 | `agent/hud-reborn` |
-| C10 | Boutique, inventaire, collections UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/boutique-reborn` |
+| R14 | Compléments de spécification UI Reborn (écrans secondaires) | P2 | intégrée (FreeBuff, b8fb0e55) | R12 | `agent/spec-ui-ecrans` |
+| R15 | Harnais de captures du jeu original (Waydroid) | P1 | attribuée (Copilot) | — | `agent/captures-originales` |
+| C9 | Socle UI Reborn + HUD du village | P0 | intégrée (Copilot, b99eb538) | C1/R12 | `agent/hud-reborn` |
+| C10 | Boutique, inventaire, collections UI Reborn | P1 | attribuée (FreeBuff, en cours) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/nurserie-reborn` |
 | C12 | Carte du monde, voisins et social UI Reborn | P2 | bloquée (après C9/C7) | C9/C7 | `agent/carte-social-reborn` |
 | C13 | Mini-jeux UI Reborn | P2 | bloquée (après C9) | C9 | `agent/minijeux-reborn` |
@@ -150,13 +151,14 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-1. En cours : **C9** (Copilot, `agent/hud-reborn`, seul écrivain sur
-   `main.rs`), **R13** (FreePi, `agent/libelles-ui-reborn`, hors `main.rs`),
-   **R14** (FreeBuff, `agent/spec-ui-ecrans`, docs seulement).
-2. Après C9 : C10, C11, C13, C14 (quêtes/dialogues), C15 (tutoriel), C16
+1. En cours : **C10** (FreeBuff, `agent/boutique-reborn`, seul écrivain sur
+   `main.rs`), **R15** (Copilot, `agent/captures-originales`, hors `main.rs`),
+   **R13** (FreePi, `agent/libelles-ui-reborn`, hors `main.rs`).
+2. Après C10 : C11, C13, C14 (quêtes/dialogues), C15 (tutoriel), C16
    (animations de déblocage), C5, C6, C7 **un à un** (même fichier `main.rs`) ;
-   C12 après C7 ; V13 en dernier. FreeBuff enchaîne C10 dès que C9 est
-   intégrée ; FreePi reste sur des tâches sans dépendance (plus lent).
+   C12 après C7 ; V13 en dernier. Copilot enchaîne C11 dès que C10 est
+   intégrée ; FreeBuff reste sur la file UI ; FreePi garde des tâches sans
+   dépendance (plus lent).
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
    mesurée sur les captures 1168×730 ; layout testé en 1280×720 et 938×522.
 4. **C8** (références originales) : non bloquante (PC-01 remplacé par UI Reborn),

@@ -666,6 +666,23 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   après constat que le tutoriel n'est pas implémenté et que les scènes
   guidées de quêtes sont partielles (3 types de tâches sur 52, pas de
   dialogue ni de popup de quête).
+- **R14 — Spécification des écrans secondaires UI Reborn intégrée** (branche
+  `agent/spec-ui-ecrans`, commit `b8fb0e55`). `docs/design/ui-reborn-ecrans.md`
+  (8 familles d'écrans en % de la zone utile, états, clavier/souris, points
+  « à confirmer »).
+- **C9 — Socle UI Reborn + HUD du village intégrée** (branche `agent/hud-reborn`,
+  commit `b99eb538`). Nouveau module `crates/reborn-app/src/ui_reborn.rs`
+  (thème, helpers, HUD village en % de la zone utile, survol/appui/focus) ;
+  `main.rs` et `scene_ui.rs` adaptés ; `./dev agent check` OK.
+- **R15 — Harnais de captures du jeu original attribuée à Copilot** : le jeu
+  original tourne dans Waydroid (fenêtre Hyprland `class:Waydroid`, 1168×730,
+  bureau 3, config Lua Hyprland 0.56.2). Capture par `grim` après bascule de
+  bureau via `hyprctl dispatch 'hl.dsp.focus({ workspace = "3" })'` (la
+  syntaxe `workspace 3` échoue) puis retour au bureau d'origine ; entrées
+  uinput accessibles (`evdev`, `/dev/uinput`). Limite : données de l'appli en
+  uid 10148 mode 700 → pas d'injection de sauvegarde sans root/ADB ; profil
+  « Yatomi » niveau 36 (Dino World et bateau pirate déjà débloqués).
+- **C10 attribuée à FreeBuff** (`agent/boutique-reborn`, base `ece431e`).
 - **C9 lancée sur Copilot** (`agent/hud-reborn`, base `ec758c0`) ; **R13**
   (libellés `.LANG` UI Reborn, non bloquante) attribuée à FreePi et **R14**
   (spécification des écrans secondaires, non bloquante) à FreeBuff en
