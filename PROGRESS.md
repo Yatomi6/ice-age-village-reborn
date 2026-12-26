@@ -705,3 +705,16 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   (libellés `.LANG` UI Reborn, non bloquante) attribuée à FreePi et **R14**
   (spécification des écrans secondaires, non bloquante) à FreeBuff en
   attendant C10.
+- **C8 arrêtée (FreePi, aucune modification)** : la session de jeu original
+  était partagée avec Copilot (R16) ; le worktree `agent/references-originales`
+  reste propre à sa base. `adb` est maintenant disponible
+  (`192.168.240.112:5555`), Copilot termine R16 avec. C8 redevient
+  `disponible` au board (non bloquante).
+- **R17 — Audit des chaînes d'interface et de la couverture `.LANG` attribuée
+  à FreePi** (`agent/audit-libelles-client`, sans accès jeu, sans Rust) :
+  outil `tools/audit_ui_lang.py`, tests synthétiques, rapport
+  `docs/design/ui-reborn-audit-langues.md`. Fiche
+  `docs/progress/tasks/r17-audit-libelles-client.md`, prompt
+  `docs/prompts/r17-audit-libelles-client.md`.
+- **C10 commitée par FreeBuff** (`agent/boutique-reborn`, `9df665e`) : en
+  attente du SHA de remise pour intégration.
