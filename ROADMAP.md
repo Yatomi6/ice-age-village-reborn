@@ -76,9 +76,10 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1 en cours)
 - [ ] Tous les champs des sauvegardes `IceAge*`
 - [ ] Animations/rendu exacts, collections/succès, événements, mini-jeux, Dino World
-- [ ] Mettre en place le harnais de comparaison (captures émulateur, playthroughs)
+- [x] Mettre en place le harnais de comparaison (captures émulateur ; playthroughs restant à couvrir) — H1
 
 ## Phase 5 — Validation 1:1
+- [x] Harnais de comparaison de captures (H1 : `tools/compare_captures.py`, seuils, verdict JSON, tests)
 - [ ] Comparaison pixel par pixel avec des captures de l'APK original (émulateur Android)
 - [ ] Comparaison de playthrough : mêmes coûts, durées, récompenses, déblocages
 - [ ] Lecture d'une sauvegarde originale dans Reborn, et inverse
