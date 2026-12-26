@@ -63,3 +63,9 @@ python3 tools/lang_extract.py <dir> ...
 - [Guide Linux](docs/infrastructure.md) pour le lancement, les profils isolés, F3/F4/F5, les mesures et la récupération.
 - Les modules diagnostics.rs, mods.rs et transaction.rs restent séparés de la simulation. Les changements de schéma ont un test de compatibilité ou de rejet. Pour les deux lecteurs JSON techniques, lancer `REBORN_FUZZ_RUNS=100000 cargo test -p reborn-app fuzz_`.
 - Tester les outils de cache et de coordination avec `python3 -m unittest discover -s tools -p 'test_infra*.py'`. Garder les instantanés, profils, journaux et mesures locaux hors du dépôt.
+
+### Point d’entrée et transmission
+- Préférer `./dev` et le [guide de reprise](docs/developpement.md). Lire le AGENTS.md de la crate avant modification. `./dev doctor` contrôle les prérequis, `./dev check` exécute la suite locale. Le profil de chaque branche agent/* est isolé automatiquement par ./dev.
+- Commencer par `./dev agent status` et `./dev agent conflicts`. Pour une tâche achevée, utiliser `./dev agent finish`. Seul l’intégrateur utilise `./dev agent integrate nom` depuis main après revue du SHA. Une fusion validée reste locale.
+- Commits courts par responsabilité. Dans la note de transmission, inclure base, périmètre, décisions et raisons, tests réellement exécutés, limites et prochaine vérification. Pour une évolution d’architecture durable, ajouter une note datée sous docs/decisions.
+- Pour toute évolution du build ou de la distribution, contrôler `./dev deps` et `./dev audit`. Documenter les alertes, sans les masquer. Les journaux, mesures et diagnostics restent hors Git.

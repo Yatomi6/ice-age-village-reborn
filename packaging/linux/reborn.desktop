@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Reborn
+Exec=reborn-app
+Icon=reborn
+Categories=Game;
+Terminal=false

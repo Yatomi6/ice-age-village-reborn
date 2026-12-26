@@ -337,3 +337,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   capture de sauvegarde disponible pour valider le format.
 - **Tests** : `cargo test --workspace` → 44 tests OK (7 formats + 9 autres +
   28 core). Prochaine priorité inchangée : élevage/familles et déblocages.
+
+## Outillage autonome du 26 décembre 2026
+
+- [Commandes et reprise multi-agents](docs/developpement.md), consignes locales par crate, intégration testée dans un worktree éphémère, vérification des liens et de l’index.
+- Diagnostics, graphe des dépendances, changelog, historique des mesures et rapports de crash locaux. Contrôle strict des dépendances avec une alerte connue sur Macroquad 0.4.16.
+- Paquet Arch et AppImage produits, test graphique synthétique passé sur le client et l’AppImage. APK de diagnostic JNI ARM64 signé et vérifié, sans essai sur appareil. Le portage du client reste à faire.

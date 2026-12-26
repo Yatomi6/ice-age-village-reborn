@@ -2,6 +2,9 @@ name: Linux
 on: [push, pull_request, workflow_dispatch]
 permissions:
   contents: read
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
 jobs:
   verify:
     runs-on: ubuntu-latest
@@ -9,18 +12,60 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
+          fetch-depth: 0
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev
+          sudo apt-get install -y libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libgl1-mesa-dri xvfb xauth
           rustup default stable
           rustup component add clippy rustfmt
-      - run: bash tools/check.sh
+          echo "RUST_ID=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_ENV"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry/cache
+            ~/.cargo/registry/index
+            target/debug/deps
+            target/debug/build
+            target/debug/.fingerprint
+          key: linux-${{ runner.arch }}-${{ env.RUST_ID }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-v1
+      - run: ./dev check
+      - name: Audit licenses, sources and advisories
+        run: bash tools/infra/ci-audit.sh
+      - name: Synthetic graphics smoke test
+        run: xvfb-run -a ./dev smoke
+      - run: ./dev docs && ./dev changelog
+      - uses: actions/upload-artifact@v4
+        with:
+          name: reports
+          retention-days: 7
+          path: |
+            dist/bench.jsonl
+            dist/*.md
+          if-no-files-found: error
       - if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-        run: cargo build --locked --release -p reborn-app
+        run: |
+          ./dev package
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a ./dev smoke dist/Reborn-*.AppImage
       - if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
         uses: actions/upload-artifact@v4
         with:
           name: linux-x86_64
-          path: target/release/reborn-app
+          path: |
+            target/release/reborn-app
+            dist/*.AppImage
+          if-no-files-found: error
+  android-diagnostic:
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: ./dev setup android && ./dev android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: diagnostic-arm64
+          path: dist/reborn-diagnostic-arm64.apk
           if-no-files-found: error

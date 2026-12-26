@@ -1,10 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")/.."
-if git ls-files | grep -Ei '(^|/)(local-assets|saves|iav-cache|iav-extracted)/|\.(apk|obb|dex|amz|mpc|pack|bin|lang|wav|reborn.json)$'; then
-  echo 'Unexpected local game data in Git' >&2
-  exit 1
-fi
+python3 tools/infra/guard.py
+python3 tools/infra/links.py
 # Existing workspace has formatting debt. Enforce new infrastructure modules.
 for file in crates/reborn-app/src/{diagnostics,transaction,mods,mutations}.rs; do
   if [[ -f "$file" ]]; then rustfmt --edition 2021 --check "$file"; fi

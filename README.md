@@ -6,7 +6,7 @@ Réimplémentation **1:1** du jeu mobile **Ice Age Village** (Gameloft, 2012) : 
 
 > 🔒 **Dépôt privé.** Les assets, sons, polices et données extraits de l'APK ne sont **jamais commités** : ils restent dans un cache local alimenté par l'APK possédé par le joueur. Le code du remake est indépendant de celui de Gameloft.
 
-[Guide de développement Linux et multi-agents](docs/infrastructure.md) · [Consignes de coordination](AGENTS.md)
+[Guide de reprise et commandes ./dev](docs/developpement.md) · [Guide de développement Linux et multi-agents](docs/infrastructure.md) · [Consignes de coordination](AGENTS.md)
 
 ## État actuel
 
