@@ -18,6 +18,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | E1 | Économie / progression (prix, déblocages, VIP, accélérations) | P1 | disponible | Ghidra exclusif | — |
 | V1 | Règles du village (grille, collisions, placement) | P1 | attribuée | Ghidra exclusif | `agent/village-regles` |
 | S1 | Champs restants des sauvegardes `IceAge*` | P2 | intégrée | captures | `agent/sauvegardes` |
+| A1 | Élevage dans le moteur (`reborn-core`) | P1 | attribuée | G1 | `agent/elevage-moteur` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.
 Les tâches sans Ghidra (F1, H1, S1) peuvent tourner en parallèle.
