@@ -15,17 +15,18 @@ mod diagnostics;
 macro_rules! event {
     ($level:expr, $($arg:tt)*) => { crate::diagnostics::log($level, format_args!($($arg)*)) };
 }
+mod menu;
 mod mods;
 #[cfg(test)]
 mod mutations;
 mod progress;
-mod transaction;
+mod scene_ui;
 mod textures;
-mod menu;
+mod transaction;
+mod ui_minigames;
+mod ui_nursery;
 mod ui_reborn;
 mod ui_shop;
-mod ui_nursery;
-mod scene_ui;
 use reborn_render::scenes::Screen;
 use scene_ui::{Rows, Selection};
 
@@ -35,8 +36,8 @@ use macroquad::audio::{
 use macroquad::prelude::*;
 use reborn_core::audio::{
     ActiveCue, AmbientRoll, AudioModel, Bank, Command, Cue, GameplaySound, GameplayTransition,
-    PlaybackBehaviour, PlaybackStatus, RandomEvent, RandomInputs, VillageFrame, World as AudioWorld,
-    BANK_RULES,
+    PlaybackBehaviour, PlaybackStatus, RandomEvent, RandomInputs, VillageFrame,
+    World as AudioWorld, BANK_RULES,
 };
 use reborn_core::breeding::Nursery;
 use reborn_core::collections::{AchievementLog, CollectionLog, World as CollWorld};
@@ -62,8 +63,8 @@ use reborn_formats::tables::{
     level_steps, parse_elements, parse_frenzy_config, parse_indexed_floats, parse_level_progress,
     parse_levels, parse_shop_entries, sprite_archive, ShopEntry,
 };
-use reborn_formats::vip::{parse_vip_benefits, VipBenefitDef};
 use reborn_formats::village::{parse_village, Village};
+use reborn_formats::vip::{parse_vip_benefits, VipBenefitDef};
 use reborn_render::{
     compose, Align, Atlas as RenderAtlas, Content, Draw as RenderDraw, Effect, Font as RenderFont,
     Hud, Item, Rect as RenderRect, Transition, Viewport,
@@ -301,7 +302,10 @@ fn hud_label_scale(width: f32, available: f32, preferred: f32) -> f32 {
 // Les marges suivent la projection des boutons, y compris le badge de niveau.
 #[cfg(test)]
 fn hud_footer(view: Viewport) -> Rect {
-    hud_rect(view, ui_reborn::HudLayout::new(938.0, 522.0).footer.render_rect())
+    hud_rect(
+        view,
+        ui_reborn::HudLayout::new(938.0, 522.0).footer.render_rect(),
+    )
 }
 
 /// Resolved element sprite: render sheet id and animation index (`21_001`).
@@ -507,10 +511,12 @@ struct FontSource {
 }
 
 fn load_font_source(cache_dir: &Path, atlases: &[Atlas]) -> Option<FontSource> {
-    let atlas = atlases
-        .iter()
-        .position(|a| a.name.strip_suffix(".png").is_some_and(|s| blob_name(s) == "1_000.bin")
-            && a.header.is_some())?;
+    let atlas = atlases.iter().position(|a| {
+        a.name
+            .strip_suffix(".png")
+            .is_some_and(|s| blob_name(s) == "1_000.bin")
+            && a.header.is_some()
+    })?;
     let header = atlases[atlas].header.as_ref()?;
     let mapping = std::fs::read_to_string(cache_dir.join("fonts/glyph-map.json"))
         .ok()
@@ -911,7 +917,9 @@ impl AudioEngine {
     fn apply(&mut self, command: Command, now_ms: u64) {
         match command {
             Command::Play { cue, looping } => self.start_cue(cue, looping, false, now_ms),
-            Command::PlayIfNotPlaying { cue, looping } => self.start_cue(cue, looping, true, now_ms),
+            Command::PlayIfNotPlaying { cue, looping } => {
+                self.start_cue(cue, looping, true, now_ms)
+            }
             Command::Stop { cue, fade_ms } => self.stop_cue(cue, fade_ms, now_ms),
             Command::Resume { cue } => {
                 if !self.instances.iter().any(|i| i.cue == Some(cue)) {
@@ -966,7 +974,8 @@ impl AudioEngine {
     fn start_cue(&mut self, cue: Cue, looping: Option<bool>, if_not_playing: bool, now_ms: u64) {
         let label = cue.label().trim().to_ascii_lowercase();
         let meta = self.meta.get(&label).cloned();
-        let looping_flag = looping.unwrap_or_else(|| meta.as_ref().map(|m| m.looping).unwrap_or(false));
+        let looping_flag =
+            looping.unwrap_or_else(|| meta.as_ref().map(|m| m.looping).unwrap_or(false));
         let active = self.instances.iter().any(|i| i.cue == Some(cue));
         if active && (if_not_playing || looping_flag) {
             return;
@@ -1026,9 +1035,7 @@ impl AudioEngine {
             return;
         };
         let looping_flag = looping.unwrap_or(meta.looping);
-        let bank = event
-            .bank()
-            .or_else(|| bank_from_name(&meta.bank));
+        let bank = event.bank().or_else(|| bank_from_name(&meta.bank));
         let Some(sound) = self.sounds.get(&label).cloned() else {
             return;
         };
@@ -1440,6 +1447,112 @@ fn nursery_slot_state(slot: &NurserySlot) -> NurserySlotState {
     ui_nursery::slot_state(slot)
 }
 
+/// C13 : lance une partie en mode entraînement (aucun coût décodé, aucune
+/// récompense, W1 `PlayMode::Practice`) avec les sons de mini-jeu existants.
+fn start_minigame_practice(
+    sess: &mut Session<'_>,
+    rules: Option<&UnlockRules>,
+    game: MiniGame,
+    audio: &mut Option<AudioEngine>,
+    now: u64,
+) -> bool {
+    let Some(rules) = rules else {
+        return false;
+    };
+    if sess.start_run(game, PlayMode::Practice, rules).is_err() {
+        return false;
+    }
+    if let Some(a) = audio.as_mut() {
+        a.play_label("sfx_ui_open", 0.6);
+        a.stop_map_music(300, now);
+        match game {
+            MiniGame::KungFuScrat => a.gameplay_transition(GameplayTransition::KungFuIntro, now),
+            MiniGame::SidEggRescue => {
+                a.gameplay_transition(GameplayTransition::SidDiveIntro, now);
+                a.gameplay_sound(GameplaySound::DiveNisStart, now);
+                a.gameplay_sound(GameplaySound::DiveUnderwaterAmbience, now);
+            }
+        }
+    }
+    true
+}
+
+/// C13 : termine la partie en cours (résultats puis fin sans récompense) pour
+/// revenir proprement au menu des mini-jeux.
+fn abort_minigame_run(sess: &mut Session<'_>, audio: &mut Option<AudioEngine>, now: u64) {
+    if sess.run().is_none() {
+        return;
+    }
+    if sess.run().is_some_and(|r| r.state == RunState::Paused) {
+        let _ = sess.play(game::Input::Resume);
+    }
+    if sess.run().is_some_and(|r| {
+        r.game == MiniGame::KungFuScrat && r.phase == GamePhase::KungFuScrat(KungFuPhase::Startup)
+    }) {
+        let _ = sess.play(game::Input::Waves);
+    }
+    let _ = sess.play(game::Input::Results);
+    let _ = sess.finish_run(&RewardScale::default());
+    if let Some(a) = audio.as_mut() {
+        a.gameplay_transition(GameplayTransition::KungFuExit, now);
+        a.stop_sid_dive(300, now);
+    }
+}
+
+/// C13 : clic sur le plateau de jeu (souris) = même action que la touche
+/// principale (démarrer/frapper à Kung Fu Scrat, bulle à Sid).
+fn minigame_board_click(
+    sess: &mut Session<'_>,
+    audio: &mut Option<AudioEngine>,
+    kungfu_punch_turn: &mut bool,
+    now: u64,
+) {
+    let Some(run) = sess.run() else {
+        return;
+    };
+    if run.state != RunState::Running {
+        return;
+    }
+    let game = run.game;
+    let startup = run.phase == GamePhase::KungFuScrat(KungFuPhase::Startup);
+    let combo = match run.stats() {
+        RunStats::KungFuScrat {
+            hits, max_combo, ..
+        } => (*max_combo).max(hits + 1),
+        _ => 1,
+    };
+    match game {
+        MiniGame::KungFuScrat if startup => {
+            if sess.play(game::Input::Waves).is_ok() {
+                if let Some(a) = audio.as_mut() {
+                    a.gameplay_transition(GameplayTransition::KungFuFight, now);
+                    a.gameplay_sound(GameplaySound::KungFuWarCry, now);
+                }
+            }
+        }
+        MiniGame::KungFuScrat => {
+            if sess.play(game::Input::Hit { score: 10, combo }).is_ok() {
+                if let Some(a) = audio.as_mut() {
+                    let sound = if *kungfu_punch_turn {
+                        GameplaySound::KungFuPunch
+                    } else {
+                        GameplaySound::KungFuKick
+                    };
+                    *kungfu_punch_turn = !*kungfu_punch_turn;
+                    a.gameplay_sound(sound, now);
+                }
+            }
+        }
+        MiniGame::SidEggRescue => {
+            if sess.play(game::Input::Bubble(10)).is_ok() {
+                if let Some(a) = audio.as_mut() {
+                    a.gameplay_sound(GameplaySound::DiveStroke, now);
+                }
+            }
+        }
+    }
+}
+
 /// Vue complète d'une quête (liste + détail, checklist 04) assemblée depuis
 /// `21_003`/`21_004`, les `.LANG` et la progression `IceAgeQuestStatuses`.
 struct QuestDetail {
@@ -1677,7 +1790,6 @@ fn attempt_buy(
     }
 }
 
-
 /// Demande d'achat depuis la boutique C10 : premier appui = confirmation
 /// armée (PC-11), second appui sur le même objet = `attempt_buy`.
 #[allow(clippy::too_many_arguments)]
@@ -1740,12 +1852,7 @@ fn place_inventory_item(
     place_cursor: (i32, i32),
     now_time: f32,
 ) -> bool {
-    let placement = make_placement(
-        catalog,
-        name,
-        place_cursor.0.max(0),
-        place_cursor.1.max(0),
-    );
+    let placement = make_placement(catalog, name, place_cursor.0.max(0), place_cursor.1.max(0));
     match sess.place_from_stock(name, placement) {
         Ok(idx) => {
             world.resolve(name);
@@ -2152,7 +2259,11 @@ fn level_up_message(event: &LevelUp, tables: &ProgressionTables) -> String {
 
 /// Condition de déblocage d'un élément de boutique (`21_002.category`,
 /// `flags == 0`). `None` = achetable ou condition non décodée.
-fn shop_unlock_refusal(tables: &ProgressionTables, name: &str, level: u32) -> Option<UnlockRefusal> {
+fn shop_unlock_refusal(
+    tables: &ProgressionTables,
+    name: &str,
+    level: u32,
+) -> Option<UnlockRefusal> {
     let entry = tables.shop.get(name)?;
     check_element_unlock(entry, level).err()
 }
@@ -2218,7 +2329,10 @@ fn quest_condition_lines(
                 }
             }
             2 => {
-                let ok = prereq.min_level().map(|need| level >= need).unwrap_or(false);
+                let ok = prereq
+                    .min_level()
+                    .map(|need| level >= need)
+                    .unwrap_or(false);
                 out.push((format!("Niveau {} requis", prereq.value), ok));
             }
             _ => out.push(("Condition non remplie".to_string(), false)),
@@ -2507,7 +2621,10 @@ fn draw_quests_panel(
         };
         let done = quest_completed(ql, &def.name);
         let active = ql.active.as_deref() == Some(def.name.as_str());
-        hits.add(Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0), Selection::Row(i));
+        hits.add(
+            Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0),
+            Selection::Row(i),
+        );
         let sel = i == selected;
         if sel {
             ui.control(
@@ -2628,7 +2745,11 @@ fn nursery_activate(
                 // Aucune table de familles decodee : cf.
                 // MessageBreedingMenu_NoFamilies.
                 *notice = Some((
-                    label(lang, "MessageBreedingMenu_NoFamilies", "Aucune famille disponible"),
+                    label(
+                        lang,
+                        "MessageBreedingMenu_NoFamilies",
+                        "Aucune famille disponible",
+                    ),
                     get_time() as f32 + 2.5,
                 ));
                 if let Some(a) = audio.as_mut() {
@@ -2679,21 +2800,37 @@ fn draw_completion(ui: &Ui<'_, '_>, sess: &Session, item: &Completion, fx: Effec
         Completion::Collection(name) => name,
         Completion::Achievement(name) => {
             let title = label(ui.lang, "Achievement_Popup_Complete", "Succès");
-            let text = sess.achievements().def(name)
-                .and_then(|a| ui.lang.get(&a.loc_title)).map_or("", String::as_str);
+            let text = sess
+                .achievements()
+                .def(name)
+                .and_then(|a| ui.lang.get(&a.loc_title))
+                .map_or("", String::as_str);
             for (line, baseline, scale, color) in [
                 (title.as_str(), 34., 1., gold),
                 (text, 78., 0.65, dim),
                 (ok.as_str(), h - 34., 0.7, gold),
             ] {
-                ui.text(&ui.fit(line, w - 40., scale), x + w * 0.5, y + baseline,
-                    scale, color, Align::Center, fx);
+                ui.text(
+                    &ui.fit(line, w - 40., scale),
+                    x + w * 0.5,
+                    y + baseline,
+                    scale,
+                    color,
+                    Align::Center,
+                    fx,
+                );
             }
             return;
         }
     };
-    let Some(def) = sess.collections().def(name) else { return };
-    let title = label(ui.lang, "MessageCollectionComplete_Title", "FELICITATIONS !");
+    let Some(def) = sess.collections().def(name) else {
+        return;
+    };
+    let title = label(
+        ui.lang,
+        "MessageCollectionComplete_Title",
+        "FELICITATIONS !",
+    );
     ui.text(
         &ui.fit(&title, w - 32.0, 1.0),
         x + w * 0.5,
@@ -2730,9 +2867,21 @@ fn draw_completion(ui: &Ui<'_, '_>, sess: &Session, item: &Completion, fx: Effec
         Align::Center,
         fx,
     );
-    let share = label(ui.lang, "MessageCollectionComplete_Button_Share", "PARTAGER");
+    let share = label(
+        ui.lang,
+        "MessageCollectionComplete_Button_Share",
+        "PARTAGER",
+    );
     ui.text(&ok, x + w * 0.3, y + h - 34.0, 0.7, gold, Align::Center, fx);
-    ui.text(&share, x + w * 0.7, y + h - 34.0, 0.7, dim, Align::Center, fx);
+    ui.text(
+        &share,
+        x + w * 0.7,
+        y + h - 34.0,
+        0.7,
+        dim,
+        Align::Center,
+        fx,
+    );
 }
 
 /// Panneau Succès (`21_005`, `IceAgeNewAchievements`) : 37 entrées, titres
@@ -2813,7 +2962,9 @@ fn draw_unlocks_panel(ui: &Ui, prog_tables: &ProgressionTables, level: u32, fx: 
 /// de sprites du cache) au lieu des bandes dégradées de remplacement (écart
 /// V3 P0). Repli : aplat sombre quand aucune scène n'est disponible.
 fn draw_title_backdrop(atlases: &[Atlas], world: &World, w: f32, h: f32) {
-    let Some(view) = screen_view(w, h) else { return };
+    let Some(view) = screen_view(w, h) else {
+        return;
+    };
     let (mut minx, mut miny, mut maxx, mut maxy) = (
         f32::INFINITY,
         f32::INFINITY,
@@ -2867,7 +3018,13 @@ fn draw_title_backdrop(atlases: &[Atlas], world: &World, w: f32, h: f32) {
             .saturating_add(o.x);
         items.push(item);
     }
-    draw_items(atlases, &world.extra, view, &items, Color::new(0.7, 0.75, 0.85, 1.0));
+    draw_items(
+        atlases,
+        &world.extra,
+        view,
+        &items,
+        Color::new(0.7, 0.75, 0.85, 1.0),
+    );
 }
 
 #[macroquad::main(window_conf)]
@@ -2898,7 +3055,13 @@ async fn main() {
                 28.0,
                 WHITE,
             );
-            draw_text("Entree ou clic ici pour reessayer", 40., screen_height() * 0.8, 24., WHITE);
+            draw_text(
+                "Entree ou clic ici pour reessayer",
+                40.,
+                screen_height() * 0.8,
+                24.,
+                WHITE,
+            );
             next_frame().await;
             if is_key_pressed(KeyCode::Enter) || scene_ui::pointer(&mut retry).is_some() {
                 break;
@@ -2996,7 +3159,10 @@ async fn main() {
     }
     // Localized strings (French if available, else English).
     let mut menu = menu::Menu::new(&cache);
-    let mut lang = menu.load(&cache, true).or_else(|| menu.load(&cache, false)).unwrap_or_default();
+    let mut lang = menu
+        .load(&cache, true)
+        .or_else(|| menu.load(&cache, false))
+        .unwrap_or_default();
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
 
@@ -3228,7 +3394,10 @@ async fn main() {
         AudioEngine::load(&cache).await
     };
     if audio.is_none() {
-        event!(2, "audio: cache audio absent ou illisible, repli silencieux");
+        event!(
+            2,
+            "audio: cache audio absent ou illisible, repli silencieux"
+        );
     }
     let mut audio_title_started = false;
     let mut kungfu_punch_turn = false;
@@ -3309,6 +3478,12 @@ async fn main() {
     let mut notice: Option<(String, f32)> = None;
     let mut arcade_open = false;
     let mut arcade_last: Option<RunResult> = None;
+    let mut arcade_sel = 0usize;
+    let mut arcade_focus = false;
+    let mut arcade_result_sel = 0usize;
+    let mut arcade_result_focus = false;
+    let mut arcade_pause_sel = 0usize;
+    let mut arcade_pause_focus = false;
     let mut place_cursor: (i32, i32) = (40, 40);
 
     let env_mode = std::env::var("REBORN_MODE")
@@ -3575,21 +3750,16 @@ async fn main() {
                 if let Some(a) = audio.as_mut() {
                     // N1 §4 : les dinosaures du village imposent l'ambiance
                     // `env_p_amb_dino` aux déclenchements ponctuels.
-                    let dinosaurs_present = sess
-                        .simulation()
-                        .game()
-                        .objects
-                        .iter()
-                        .any(|o| {
-                            matches!(
-                                o.name.as_str(),
-                                "ani_trex"
-                                    | "ani_triceratops"
-                                    | "ani_baryonyx"
-                                    | "ani_pteranodon"
-                                    | "ani_stegosaurus"
-                            )
-                        });
+                    let dinosaurs_present = sess.simulation().game().objects.iter().any(|o| {
+                        matches!(
+                            o.name.as_str(),
+                            "ani_trex"
+                                | "ani_triceratops"
+                                | "ani_baryonyx"
+                                | "ani_pteranodon"
+                                | "ani_stegosaurus"
+                        )
+                    });
                     // État d'écran 0 : membre des MAP_STATES (research/34 §4).
                     a.tick_village(now, 0, AudioWorld::Village, arcade_open, dinosaurs_present);
                 }
@@ -3607,9 +3777,8 @@ async fn main() {
                     }
                 }
                 let popup = !completion.is_empty();
-                let arcade_menu = arcade_open && arcade_last.is_none() && sess.run().is_none();
                 let world_input = !popup && panel_shown.is_none() && !arcade_open;
-                let action = if !popup && (!arcade_open || arcade_menu) {
+                let action = if !popup && !arcade_open {
                     controls.read(&mut audio)
                 } else {
                     None
@@ -3632,8 +3801,10 @@ async fn main() {
                 let pressed = |key| match &action {
                     Some(a) => scene_ui::key(a) == Some(key),
                     None if popup => {
-                        matches!(key, KeyCode::Enter | KeyCode::Space | KeyCode::T | KeyCode::Escape)
-                            && is_key_pressed(key)
+                        matches!(
+                            key,
+                            KeyCode::Enter | KeyCode::Space | KeyCode::T | KeyCode::Escape
+                        ) && is_key_pressed(key)
                     }
                     None => is_key_pressed(key),
                 };
@@ -3645,10 +3816,8 @@ async fn main() {
                     if panel == Some(Panel::Shop) && !popup {
                         let (_, wheel) = mouse_wheel();
                         if wheel != 0.0 {
-                            let total = shop
-                                .iter()
-                                .filter(|n| shop_category(n) == shop_cat)
-                                .count();
+                            let total =
+                                shop.iter().filter(|n| shop_category(n) == shop_cat).count();
                             let rows = if wheel > 0.0 { -1 } else { 1 };
                             shop_scroll = ui_shop::scroll_by(
                                 shop_scroll,
@@ -3691,6 +3860,12 @@ async fn main() {
                         panel_fade.set(false);
                         arcade_open = true;
                         arcade_last = None;
+                        arcade_sel = 0;
+                        arcade_focus = false;
+                        arcade_result_sel = 0;
+                        arcade_result_focus = false;
+                        arcade_pause_sel = 0;
+                        arcade_pause_focus = false;
                         if let Some(a) = audio.as_mut() {
                             a.play_label("sfx_ui_open", 0.6);
                             // Sortie de la carte : arrêt des 8 pistes m_map (N1 §4)
@@ -3751,7 +3926,9 @@ async fn main() {
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_confirm", 0.6);
                             }
-                        } else if pressed(KeyCode::T) && matches!(completion.front(), Some(Completion::Collection(_))) {
+                        } else if pressed(KeyCode::T)
+                            && matches!(completion.front(), Some(Completion::Collection(_)))
+                        {
                             if let Some(Completion::Collection(name)) = completion.front() {
                                 event!(3, "share collection {}", name);
                             }
@@ -3802,10 +3979,8 @@ async fn main() {
                                         &mut audio,
                                     );
                                 }
-                                let n_cat = shop
-                                    .iter()
-                                    .filter(|n| shop_category(n) == shop_cat)
-                                    .count();
+                                let n_cat =
+                                    shop.iter().filter(|n| shop_category(n) == shop_cat).count();
                                 if pressed(KeyCode::Up) && n_cat > 0 {
                                     shop_idx = (shop_idx + n_cat - 1) % n_cat;
                                     shop_scroll = ui_shop::scroll_to_show(
@@ -3917,7 +4092,13 @@ async fn main() {
                                     }
                                 }
                                 if pressed(KeyCode::Enter) {
-                                    nursery_activate(nursery_sel, sess, &lang, &mut audio, &mut notice);
+                                    nursery_activate(
+                                        nursery_sel,
+                                        sess,
+                                        &lang,
+                                        &mut audio,
+                                        &mut notice,
+                                    );
                                 }
                             }
                             Some(Panel::Collections) => {
@@ -4025,9 +4206,15 @@ async fn main() {
                                 // Physical volume keys already handled globally.
                                 if action.is_some() {
                                     if let Some(a) = audio.as_mut() {
-                                        if pressed(KeyCode::F8) { a.toggle_mute(); }
-                                        if pressed(KeyCode::Minus) { a.adjust_volume(-0.1); }
-                                        if pressed(KeyCode::Equal) { a.adjust_volume(0.1); }
+                                        if pressed(KeyCode::F8) {
+                                            a.toggle_mute();
+                                        }
+                                        if pressed(KeyCode::Minus) {
+                                            a.adjust_volume(-0.1);
+                                        }
+                                        if pressed(KeyCode::Equal) {
+                                            a.adjust_volume(0.1);
+                                        }
                                     }
                                 }
                                 if pressed(KeyCode::R) {
@@ -4039,13 +4226,17 @@ async fn main() {
                                     } else {
                                         "sfx_ui_denied"
                                     };
-                                    if let Some(a) = audio.as_mut() { a.play_label(sound, 0.6); }
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label(sound, 0.6);
+                                    }
                                 }
                                 menu.audio = audio.as_ref().map(|a| (a.muted, a.master));
                             }
                             Some(p @ (Panel::Achievements | Panel::Vip | Panel::Guide)) => {
                                 let (start, count) = match p {
-                                    Panel::Achievements => (&mut achievement_start, sess.achievements().defs().len()),
+                                    Panel::Achievements => {
+                                        (&mut achievement_start, sess.achievements().defs().len())
+                                    }
                                     Panel::Guide => (&mut menu.topic, menu.topics.len()),
                                     _ => (&mut menu.vip_start, prog_tables.benefits.len()),
                                 };
@@ -4168,30 +4359,52 @@ async fn main() {
                     // Seul le menu déjà ouvert au début de cette image reçoit les touches.
                     // Sinon M serait aussi interprété comme une fermeture.
                     if arcade_last.is_some() {
-                        if is_key_pressed(KeyCode::Space)
-                            || is_key_pressed(KeyCode::Enter)
-                            || is_key_pressed(KeyCode::Escape)
-                        {
+                        let result_game = arcade_last.as_ref().map(|r| r.game);
+                        if is_key_pressed(KeyCode::Escape) {
                             arcade_last = None;
+                            arcade_result_focus = false;
                             if let Some(a) = audio.as_mut() {
                                 // État 7 (sortie) : arrêt des pistes du mini-jeu.
                                 a.gameplay_transition(GameplayTransition::KungFuExit, now);
                                 a.stop_sid_dive(300, now);
                             }
+                        } else if is_key_pressed(KeyCode::Left)
+                            || is_key_pressed(KeyCode::Right)
+                            || is_key_pressed(KeyCode::Tab)
+                            || is_key_pressed(KeyCode::Up)
+                            || is_key_pressed(KeyCode::Down)
+                        {
+                            arcade_result_sel = 1 - arcade_result_sel.min(1);
+                            arcade_result_focus = true;
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_select", 0.6);
+                            }
+                        } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                            if arcade_result_sel == 0 {
+                                if let Some(game) = result_game {
+                                    if start_minigame_practice(
+                                        sess,
+                                        unlock_rules.as_ref(),
+                                        game,
+                                        &mut audio,
+                                        now,
+                                    ) {
+                                        arcade_last = None;
+                                        arcade_result_focus = false;
+                                    }
+                                }
+                            } else {
+                                arcade_last = None;
+                                arcade_result_focus = false;
+                                if let Some(a) = audio.as_mut() {
+                                    a.gameplay_transition(GameplayTransition::KungFuExit, now);
+                                    a.stop_sid_dive(300, now);
+                                }
+                            }
                         }
                     } else if let Some(run_game) = sess.run().map(|r| r.game) {
                         if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
-                            if sess.run().map(|r| r.state) == Some(RunState::Running) {
-                                let _ = sess.play(game::Input::Pause);
-                            }
-                            arcade_open = false;
-                            if let Some(a) = audio.as_mut() {
-                                a.gameplay_transition(GameplayTransition::KungFuExit, now);
-                                a.stop_sid_dive(300, now);
-                            }
-                        }
-                        if is_key_pressed(KeyCode::P) {
-                            let input = if sess.run().map(|r| r.state) == Some(RunState::Paused) {
+                            let input = if sess.run().is_some_and(|r| r.state == RunState::Paused) {
                                 game::Input::Resume
                             } else {
                                 game::Input::Pause
@@ -4199,8 +4412,47 @@ async fn main() {
                             if let Err(e) = sess.play(input) {
                                 event!(2, "minigame pause: {e:?}");
                             }
+                            arcade_pause_sel = 0;
+                            arcade_pause_focus = false;
                         }
-                        if is_key_pressed(KeyCode::Space) {
+                        if is_key_pressed(KeyCode::P) {
+                            let input = if sess.run().is_some_and(|r| r.state == RunState::Paused) {
+                                game::Input::Resume
+                            } else {
+                                game::Input::Pause
+                            };
+                            if let Err(e) = sess.play(input) {
+                                event!(2, "minigame pause: {e:?}");
+                            }
+                            arcade_pause_sel = 0;
+                            arcade_pause_focus = false;
+                        }
+                        if sess.run().is_some_and(|r| r.state == RunState::Paused) {
+                            if is_key_pressed(KeyCode::Left)
+                                || is_key_pressed(KeyCode::Right)
+                                || is_key_pressed(KeyCode::Tab)
+                                || is_key_pressed(KeyCode::Up)
+                                || is_key_pressed(KeyCode::Down)
+                            {
+                                arcade_pause_sel = 1 - arcade_pause_sel.min(1);
+                                arcade_pause_focus = true;
+                            }
+                            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                                if arcade_pause_sel == 0 {
+                                    if let Err(e) = sess.play(game::Input::Resume) {
+                                        event!(2, "minigame pause: {e:?}");
+                                    }
+                                    arcade_pause_focus = false;
+                                } else {
+                                    abort_minigame_run(sess, &mut audio, now);
+                                    arcade_pause_sel = 0;
+                                    arcade_pause_focus = false;
+                                }
+                            }
+                        }
+                        if is_key_pressed(KeyCode::Space)
+                            && sess.run().is_some_and(|r| r.state == RunState::Running)
+                        {
                             match run_game {
                                 MiniGame::KungFuScrat => {
                                     let phase = sess.run().map(|r| r.phase);
@@ -4248,13 +4500,17 @@ async fn main() {
                         }
                         if run_game == MiniGame::KungFuScrat
                             && is_key_pressed(KeyCode::X)
+                            && sess.run().is_some_and(|r| r.state == RunState::Running)
                             && sess.play(game::Input::Miss).is_ok()
                         {
                             if let Some(a) = audio.as_mut() {
                                 a.gameplay_sound(GameplaySound::ScratCryout, now);
                             }
                         }
-                        if run_game == MiniGame::SidEggRescue && is_key_pressed(KeyCode::Down) {
+                        if run_game == MiniGame::SidEggRescue
+                            && is_key_pressed(KeyCode::Down)
+                            && sess.run().is_some_and(|r| r.state == RunState::Running)
+                        {
                             let depth = match sess.run().map(|r| r.stats()) {
                                 Some(RunStats::SidEggRescue {
                                     deepest_distance, ..
@@ -4268,6 +4524,7 @@ async fn main() {
                             }
                         }
                         if is_key_pressed(KeyCode::Enter)
+                            && sess.run().is_some_and(|r| r.state == RunState::Running)
                             && sess.play(game::Input::Results).is_ok()
                         {
                             if run_game == MiniGame::SidEggRescue {
@@ -4296,41 +4553,37 @@ async fn main() {
                                 Err(e) => event!(2, "finish run refused: {e:?}"),
                             }
                         }
-
                     } else {
-                        if pressed(KeyCode::Escape) || pressed(KeyCode::M) {
+                        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
                             arcade_open = false;
+                            arcade_focus = false;
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_close", 0.6);
                             }
                         }
-                        if let Some(r) = &unlock_rules {
-                            if pressed(KeyCode::Key1)
-                                && sess
-                                    .start_run(MiniGame::KungFuScrat, PlayMode::Practice, r)
-                                    .is_ok()
-                            {
-                                if let Some(a) = audio.as_mut() {
-                                    a.play_label("sfx_ui_open", 0.6);
-                                    a.stop_map_music(300, now);
-                                    a.gameplay_transition(GameplayTransition::KungFuIntro, now);
-                                }
+                        if is_key_pressed(KeyCode::Left)
+                            || is_key_pressed(KeyCode::Right)
+                            || is_key_pressed(KeyCode::Up)
+                            || is_key_pressed(KeyCode::Down)
+                            || is_key_pressed(KeyCode::Tab)
+                        {
+                            arcade_sel = (arcade_sel + 1) % ui_minigames::GAMES.len();
+                            arcade_focus = true;
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_select", 0.6);
                             }
-                            if pressed(KeyCode::Key2)
-                                && sess
-                                    .start_run(MiniGame::SidEggRescue, PlayMode::Practice, r)
-                                    .is_ok()
-                            {
-                                if let Some(a) = audio.as_mut() {
-                                    a.play_label("sfx_ui_open", 0.6);
-                                    a.stop_map_music(300, now);
-                                    a.gameplay_transition(GameplayTransition::SidDiveIntro, now);
-                                    a.gameplay_sound(GameplaySound::DiveNisStart, now);
-                                    a.gameplay_sound(
-                                        GameplaySound::DiveUnderwaterAmbience,
-                                        now,
-                                    );
-                                }
+                        }
+                        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                            let game =
+                                ui_minigames::GAMES[arcade_sel.min(ui_minigames::GAMES.len() - 1)];
+                            if start_minigame_practice(
+                                sess,
+                                unlock_rules.as_ref(),
+                                game,
+                                &mut audio,
+                                now,
+                            ) {
+                                arcade_focus = false;
                             }
                         }
                     }
@@ -4378,7 +4631,8 @@ async fn main() {
                     )
                 };
                 if gx0 <= gx1
-                    && (extensions.ground.is_some() || extensions.background.is_some()
+                    && (extensions.ground.is_some()
+                        || extensions.background.is_some()
                         || !skin.ground(ox, oy, scale))
                 {
                     let p = |x: i32, y: i32| {
@@ -4590,20 +4844,21 @@ async fn main() {
                         xp_fraction,
                         &controls,
                     );
-                    macroquad::miniquad::window::set_mouse_cursor(if hud_hovered
-                        || collectible_hovered
-                    {
-                        macroquad::miniquad::CursorIcon::Pointer
-                    } else {
-                        macroquad::miniquad::CursorIcon::Default
-                    });
+                    macroquad::miniquad::window::set_mouse_cursor(
+                        if hud_hovered || collectible_hovered {
+                            macroquad::miniquad::CursorIcon::Pointer
+                        } else {
+                            macroquad::miniquad::CursorIcon::Default
+                        },
+                    );
                 }
                 // Quests overlay (top-left): active quest with its task texts.
                 let sv = screen_view(screen_width(), screen_height());
-                if let (Some(f), Some(ql), Some(view)) =
-                    (ui_font.as_ref(), Some(sess.simulation().quests()),
-                        sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_empty()))
-                {
+                if let (Some(f), Some(ql), Some(view)) = (
+                    ui_font.as_ref(),
+                    Some(sess.simulation().quests()),
+                    sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_empty()),
+                ) {
                     if let Some(q) = ql.active_def() {
                         let title = ql
                             .def(&q.name)
@@ -4677,9 +4932,10 @@ async fn main() {
                 // plein écran avec transition `Transition::PANEL`, sons
                 // d'ouverture/fermeture et textes `.LANG`.
                 hud = String::new();
-                if let (Some(f), Some((view, _))) =
-                    (ui_font.as_ref(), hud_viewport(screen_width(), screen_height()))
-                {
+                if let (Some(f), Some((view, _))) = (
+                    ui_font.as_ref(),
+                    hud_viewport(screen_width(), screen_height()),
+                ) {
                     let ui = Ui {
                         atlases: &atlases,
                         skin: &skin,
@@ -4692,8 +4948,12 @@ async fn main() {
                     if let Some(p) = panel_shown {
                         let fx = panel_fade.effect();
                         let mut hits = Rows::new(
-                            panel == Some(p) && !popup && completion.is_empty() && !arcade_open
-                                && action.is_none() && fx.alpha >= 1.0
+                            panel == Some(p)
+                                && !popup
+                                && completion.is_empty()
+                                && !arcade_open
+                                && action.is_none()
+                                && fx.alpha >= 1.0
                                 && is_mouse_button_pressed(MouseButton::Left),
                         );
                         match p {
@@ -4714,9 +4974,14 @@ async fn main() {
                                 fx,
                                 show_debug_hud,
                             ),
-                            Panel::Quests => {
-                                draw_quests_panel(&mut hits, &ui, sess, quest_sel, fx, show_debug_hud)
-                            }
+                            Panel::Quests => draw_quests_panel(
+                                &mut hits,
+                                &ui,
+                                sess,
+                                quest_sel,
+                                fx,
+                                show_debug_hud,
+                            ),
                             Panel::Nursery => ui_nursery::draw_nursery(
                                 &mut hits,
                                 &ui,
@@ -4739,10 +5004,19 @@ async fn main() {
                                 fx,
                                 show_debug_hud,
                             ),
-                            Panel::Achievements => {
-                                draw_achievements_panel(&ui, sess, achievement_start, fx, show_debug_hud)
-                            }
-                            Panel::Status | Panel::Vip | Panel::Help | Panel::Guide | Panel::Options | Panel::Events => {
+                            Panel::Achievements => draw_achievements_panel(
+                                &ui,
+                                sess,
+                                achievement_start,
+                                fx,
+                                show_debug_hud,
+                            ),
+                            Panel::Status
+                            | Panel::Vip
+                            | Panel::Help
+                            | Panel::Guide
+                            | Panel::Options
+                            | Panel::Events => {
                                 scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, &menu, fx)
                             }
                             Panel::Unlocks => draw_unlocks_panel(
@@ -4892,20 +5166,15 @@ async fn main() {
                                         "sfx_ui_back",
                                     );
                                 }
-                                (Panel::Collections, Selection::Row(i)) => {
-                                    match coll_tab {
-                                        ui_shop::StoreTab::Inventory => inv_sel = i,
-                                        ui_shop::StoreTab::Collections => coll_sel = i,
-                                    }
-                                }
+                                (Panel::Collections, Selection::Row(i)) => match coll_tab {
+                                    ui_shop::StoreTab::Inventory => inv_sel = i,
+                                    ui_shop::StoreTab::Collections => coll_sel = i,
+                                },
                                 (Panel::Collections, Selection::Place(i)) => {
                                     inv_sel = i;
-                                    let name = ui_shop::inventory_items(
-                                        sess.simulation(),
-                                        cat,
-                                    )
-                                    .get(i)
-                                    .map(|(name, _)| name.clone());
+                                    let name = ui_shop::inventory_items(sess.simulation(), cat)
+                                        .get(i)
+                                        .map(|(name, _)| name.clone());
                                     if let Some(name) = name {
                                         place_inventory_item(
                                             &name,
@@ -4992,167 +5261,195 @@ async fn main() {
                         );
                     }
                 }
-                // ---- Mini-game overlay screen (M)
+                // ---- Mini-game overlay screen (M) — C13 UI Reborn
                 if arcade_open {
-                    draw_rectangle(
-                        0.0,
-                        0.0,
-                        screen_width(),
-                        screen_height(),
-                        Color::from_rgba(6, 12, 24, 232),
-                    );
-                    if let (Some(f), Some(view)) = (&ui_font, sv) {
-                        let text = |s: &str, x: f32, y: f32, sc: f32, col: Color| {
-                            draw_label(&atlases, &[], view, f, s, [x, y], sc, col, Align::Left);
+                    if let (Some(f), Some((view, _))) = (
+                        ui_font.as_ref(),
+                        hud_viewport(screen_width(), screen_height()),
+                    ) {
+                        let ui = Ui {
+                            atlases: &atlases,
+                            skin: &skin,
+                            font: f,
+                            view,
+                            lang: &lang,
+                            w: 938.0,
+                            h: 522.0,
                         };
-                        text(
-                            "MINI-JEUX",
-                            60.0,
-                            90.0,
-                            1.4,
-                            Color::from_rgba(255, 214, 90, 255),
+                        let fx = Effect::VISIBLE;
+                        let mut hits = Rows::new(
+                            action.is_none()
+                                && completion.is_empty()
+                                && is_mouse_button_pressed(MouseButton::Left),
                         );
-                        if let Some(res) = &arcade_last {
-                            let rec = if res.new_record {
-                                "  NOUVEAU RECORD"
-                            } else {
-                                ""
-                            };
-                            let line = format!(
-                                "Resultat: {:?}  score {}  duree {} ms{}",
-                                res.game, res.score, res.elapsed_ms, rec
-                            );
-                            text(
-                                &line,
-                                60.0,
-                                150.0,
-                                0.9,
-                                Color::from_rgba(255, 240, 200, 255),
-                            );
-                            text(
-                                "Entree / Espace: continuer",
-                                60.0,
-                                200.0,
-                                0.75,
-                                Color::from_rgba(180, 220, 255, 255),
-                            );
-                        } else if let Some(run) = sess.run() {
-                            let name = match run.game {
-                                MiniGame::KungFuScrat => "Kung Fu Scrat",
-                                MiniGame::SidEggRescue => "Sid's Egg Rescue",
-                            };
-                            let line = format!("{}   score {}   {:?}", name, run.score, run.phase);
-                            text(
-                                &line,
-                                60.0,
-                                150.0,
-                                0.9,
-                                Color::from_rgba(255, 240, 200, 255),
-                            );
-                            let stats = format!("{:?}", run.stats());
-                            text(
-                                &stats,
-                                60.0,
-                                185.0,
-                                0.68,
-                                Color::from_rgba(220, 230, 240, 255),
-                            );
-                            let help = match run.game {
-                                MiniGame::KungFuScrat => "Espace: frapper (ou demarrer)  X: manquer  P: pause  Entree: resultats  Echap: quitter",
-                                MiniGame::SidEggRescue => "Espace: bulle  Bas: plonger  P: pause  Entree: resultats  Echap: quitter",
-                            };
-                            text(
-                                help,
-                                60.0,
-                                240.0,
-                                0.65,
-                                Color::from_rgba(180, 220, 255, 255),
-                            );
-                        } else {
-                            text(
-                                "1: Kung Fu Scrat   2: Sid's Egg Rescue   M/Echap: fermer",
-                                60.0,
-                                140.0,
-                                0.8,
-                                Color::from_rgba(180, 220, 255, 255),
-                            );
-                            for (i, game_kind) in [MiniGame::KungFuScrat, MiniGame::SidEggRescue]
-                                .iter()
-                                .enumerate()
-                            {
-                                let level = sess.simulation().game().level;
-                                let prog = sess.progress(*game_kind);
-                                let (name, key, need) = match game_kind {
-                                    MiniGame::KungFuScrat => (
-                                        "Kung Fu Scrat",
-                                        "1",
-                                        unlock_rules.as_ref().map(|r| r.kung_fu_scrat.value),
-                                    ),
-                                    MiniGame::SidEggRescue => (
-                                        "Sid's Egg Rescue",
-                                        "2",
-                                        unlock_rules.as_ref().map(|r| r.sid_egg_rescue.value),
-                                    ),
-                                };
-                                let locked = unlock_rules
-                                    .as_ref()
-                                    .map(|r| !r.is_mini_game_unlocked(*game_kind, level))
-                                    .unwrap_or(true);
-                                let state = if locked {
-                                    format!("verrouille (niveau {})", need.unwrap_or(0))
-                                } else {
-                                    "disponible".to_string()
-                                };
-                                let best = prog
-                                    .high_score
-                                    .map(|v| v.to_string())
-                                    .unwrap_or_else(|| "-".to_string());
-                                let line = format!(
-                                    "[{}] {}  {}  record {}  parties {}",
-                                    key, name, state, best, prog.completed_runs
+                        {
+                            if let Some(res) = arcade_last.as_ref() {
+                                ui_minigames::draw_result(
+                                    &mut hits,
+                                    &ui,
+                                    res,
+                                    arcade_result_sel,
+                                    arcade_result_focus,
+                                    fx,
+                                    show_debug_hud,
                                 );
-                                text(
-                                    &line,
-                                    80.0,
-                                    200.0 + 34.0 * i as f32,
-                                    0.8,
-                                    Color::from_rgba(235, 235, 235, 255),
+                            } else if let Some(run) = sess.run() {
+                                let paused = run.state == RunState::Paused;
+                                ui_minigames::draw_play(
+                                    &mut hits,
+                                    &ui,
+                                    run,
+                                    paused && arcade_pause_focus,
+                                    fx,
+                                    show_debug_hud,
+                                );
+                                if paused {
+                                    ui_minigames::draw_pause(
+                                        &mut hits,
+                                        &ui,
+                                        arcade_pause_sel,
+                                        arcade_pause_focus,
+                                        fx,
+                                    );
+                                }
+                            } else {
+                                ui_minigames::draw_menu(
+                                    &mut hits,
+                                    &ui,
+                                    sess,
+                                    unlock_rules.as_ref(),
+                                    arcade_sel,
+                                    arcade_focus,
+                                    fx,
+                                    show_debug_hud,
                                 );
                             }
-                            text(
-                                "Mode entrainement (aucune recompense chiffree decodee)",
-                                60.0,
-                                290.0,
-                                0.62,
-                                Color::from_rgba(190, 190, 190, 255),
-                            );
+                        }
+                        if let Some(selection) = hits.hit(
+                            Panel::Help,
+                            mouse_position().into(),
+                            [screen_width() as u32, screen_height() as u32],
+                        ) {
+                            match selection {
+                                Selection::MinigameCard(i) => {
+                                    arcade_sel = i.min(ui_minigames::GAMES.len() - 1);
+                                    arcade_focus = false;
+                                }
+                                Selection::MinigamePractice(i) => {
+                                    let game =
+                                        ui_minigames::GAMES[i.min(ui_minigames::GAMES.len() - 1)];
+                                    if start_minigame_practice(
+                                        sess,
+                                        unlock_rules.as_ref(),
+                                        game,
+                                        &mut audio,
+                                        now,
+                                    ) {
+                                        arcade_focus = false;
+                                    }
+                                }
+                                Selection::MinigamePlay(_) => {
+                                    // Coût non décodé (PC-20) : aucune partie payante.
+                                }
+                                Selection::MinigameClose => {
+                                    arcade_open = false;
+                                    arcade_focus = false;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_close", 0.6);
+                                    }
+                                }
+                                Selection::MinigamePause => {
+                                    if let Err(e) = sess.play(game::Input::Pause) {
+                                        event!(2, "minigame pause: {e:?}");
+                                    }
+                                    arcade_pause_sel = 0;
+                                    arcade_pause_focus = false;
+                                }
+                                Selection::MinigameField => {
+                                    minigame_board_click(
+                                        sess,
+                                        &mut audio,
+                                        &mut kungfu_punch_turn,
+                                        now,
+                                    );
+                                }
+                                Selection::MinigameResume => {
+                                    if let Err(e) = sess.play(game::Input::Resume) {
+                                        event!(2, "minigame pause: {e:?}");
+                                    }
+                                    arcade_pause_focus = false;
+                                }
+                                Selection::MinigameQuit => {
+                                    abort_minigame_run(sess, &mut audio, now);
+                                    arcade_pause_sel = 0;
+                                    arcade_pause_focus = false;
+                                }
+                                Selection::MinigameReplay => {
+                                    let game = arcade_last.as_ref().map(|r| r.game);
+                                    if let Some(game) = game {
+                                        if start_minigame_practice(
+                                            sess,
+                                            unlock_rules.as_ref(),
+                                            game,
+                                            &mut audio,
+                                            now,
+                                        ) {
+                                            arcade_last = None;
+                                            arcade_result_focus = false;
+                                        }
+                                    }
+                                }
+                                Selection::MinigameMenu => {
+                                    arcade_last = None;
+                                    arcade_result_focus = false;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.gameplay_transition(GameplayTransition::KungFuExit, now);
+                                        a.stop_sid_dive(300, now);
+                                    }
+                                }
+                                _ => {}
+                            }
                         }
                     }
                 }
-                if completion.is_empty() && (!arcade_open || (arcade_last.is_none() && sess.run().is_none())) {
-                    if arcade_open {
-                        for (id, game) in [("game1", MiniGame::KungFuScrat), ("game2", MiniGame::SidEggRescue)] {
-                            controls.enable(id, unlock_rules.as_ref().is_some_and(|r| r.is_mini_game_unlocked(game, cur_level)));
-                        }
-                    } else if panel == Some(Panel::Options) {
+                if completion.is_empty() && !arcade_open {
+                    if panel == Some(Panel::Options) {
                         for id in ["minus", "mute", "plus"] {
                             controls.enable(id, audio.is_some());
                         }
                     } else if panel == Some(Panel::Quests) {
                         let log = sess.simulation().quests();
-                        controls.enable("confirm", log.defs.get(quest_sel).is_some_and(|def| {
-                            quest_unlocked(def, cur_level, |name| quest_completed(log, name)).is_ok()
-                        }));
+                        controls.enable(
+                            "confirm",
+                            log.defs.get(quest_sel).is_some_and(|def| {
+                                quest_unlocked(def, cur_level, |name| quest_completed(log, name))
+                                    .is_ok()
+                            }),
+                        );
                     } else if panel == Some(Panel::Shop) {
-                        let item = shop.iter().filter(|n| shop_category(n) == shop_cat).nth(shop_idx);
-                        controls.enable("confirm", item.is_some_and(|name| {
-                            shop_unlock_refusal(&prog_tables, name, cur_level).is_none()
-                                && item_cost(sess.simulation(), name).is_some_and(|(slot, amount)| {
-                                    sess.simulation().balance(slot).is_some_and(|b| b >= amount)
-                                })
-                        }));
+                        let item = shop
+                            .iter()
+                            .filter(|n| shop_category(n) == shop_cat)
+                            .nth(shop_idx);
+                        controls.enable(
+                            "confirm",
+                            item.is_some_and(|name| {
+                                shop_unlock_refusal(&prog_tables, name, cur_level).is_none()
+                                    && item_cost(sess.simulation(), name).is_some_and(
+                                        |(slot, amount)| {
+                                            sess.simulation()
+                                                .balance(slot)
+                                                .is_some_and(|b| b >= amount)
+                                        },
+                                    )
+                            }),
+                        );
                     }
-                    let alpha = if panel.is_some() { panel_fade.effect().alpha } else { 1. };
+                    let alpha = if panel.is_some() {
+                        panel_fade.effect().alpha
+                    } else {
+                        1.
+                    };
                     if !matches!(panel, Some(Panel::Shop | Panel::Collections)) {
                         controls.draw(&skin, ui_font.as_ref(), &atlases, &lang, alpha);
                     }
@@ -5372,7 +5669,10 @@ mod ui_tests {
     #[test]
     fn shop_categories_follow_table_keys_and_name_prefixes() {
         let mut lang = HashMap::new();
-        lang.insert("Mainstore_category_animals".to_string(), "Animaux".to_string());
+        lang.insert(
+            "Mainstore_category_animals".to_string(),
+            "Animaux".to_string(),
+        );
         let labels = shop_category_labels(&lang);
         assert_eq!(labels.len(), 9);
         assert_eq!(labels[0], "Decorations");
@@ -5454,11 +5754,7 @@ mod ui_tests {
         // PC-18 : plus de nom brut `ani_*`, libelle generique localise + log.
         let elems = element_table(&[("ani_inconnu", 0, 1, 1), ("ani_beaver", 0, 1, 1)]);
         let mut catalog = Catalog::from_elements(&elems).unwrap();
-        catalog
-            .elements
-            .get_mut("ani_beaver")
-            .unwrap()
-            .loc_key = "Animal_Beaver".into();
+        catalog.elements.get_mut("ani_beaver").unwrap().loc_key = "Animal_Beaver".into();
         let lang = HashMap::from([
             ("MessageQuestionMark".to_string(), "?".to_string()),
             ("Animal_Beaver".to_string(), "Castor".to_string()),
@@ -5836,11 +6132,8 @@ mod ui_tests {
                 group: "VIP".into(),
                 value: "0".into(),
             }])),
-            tiers: parse_unlock_tiers(&unlock_table(&[
-                ("KUNG_FU_SCRAT", 3),
-                ("DINO_WORLD", 25),
-            ]))
-            .unwrap(),
+            tiers: parse_unlock_tiers(&unlock_table(&[("KUNG_FU_SCRAT", 3), ("DINO_WORLD", 25)]))
+                .unwrap(),
             shop,
         }
     }
