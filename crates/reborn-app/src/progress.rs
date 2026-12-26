@@ -101,9 +101,9 @@ pub fn load_levels(cache: &Path, game: &mut Game) {
                     return;
                 }
             }
-            eprintln!("invalid level table: {}", path.display());
+            event!(2, "invalid level table: {}", path.display());
         }
-        None => eprintln!("cannot read level table: {}", path.display()),
+        None => event!(2, "cannot read level table: {}", path.display()),
     }
 }
 

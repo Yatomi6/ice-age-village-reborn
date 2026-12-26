@@ -10,6 +10,10 @@
 //!   SPACE            pause / resume animation
 //!   mouse wheel      zoom, left-drag pan, F reset
 
+mod diagnostics;
+macro_rules! event {
+    ($level:expr, $($arg:tt)*) => { crate::diagnostics::log($level, format_args!($($arg)*)) };
+}
 mod progress;
 
 use macroquad::audio::{load_sound, play_sound, stop_sound, PlaySoundParams, Sound};
@@ -72,7 +76,7 @@ async fn load_atlases(cache: &Path) -> Vec<Atlas> {
                 let h = tex.height();
                 out.push(Atlas { name, texture: tex, w, h, header });
             }
-            Err(e) => eprintln!("failed to load {}: {}", p.display(), e),
+            Err(e) => event!(2, "failed to load {}: {}", p.display(), e),
         }
     }
     out
@@ -433,6 +437,7 @@ async fn load_ui_font(extracted: &Path) -> Option<UiFont> {
 
 #[macroquad::main(window_conf)]
 async fn main() {
+    let mut monitor = diagnostics::Monitor::new();
     let args: Vec<String> = std::env::args().collect();
     let cache = args
         .get(1)
@@ -460,7 +465,7 @@ async fn main() {
         .and_then(|t| parse_village(&t).ok());
     let mut world = load_world(&cache);
     if let Some(w) = &world {
-        eprintln!("world: {} objects, {} sprites, {} unresolved", w.objects.len(), w.sprites.len(), w.unresolved);
+        event!(3, "world: {} objects, {} sprites, {} unresolved", w.objects.len(), w.sprites.len(), w.unresolved);
     }
 
     let catalog = Catalog::load(&cache).ok();
@@ -470,7 +475,7 @@ async fn main() {
     let map_bytes = std::fs::read(&save_path).ok();
     let base_save = map_bytes.as_deref().and_then(SaveFile::decode);
     if base_save.is_some() {
-        eprintln!("save loaded: {} ({} objects)", save_path.display(), base_save.as_ref().unwrap().objects.len());
+        event!(3, "save loaded: {} ({} objects)", save_path.display(), base_save.as_ref().unwrap().objects.len());
     }
     // Optional player profile next to the map save (original IceAgePlayerVO).
     let profile: Option<PlayerProfile> = std::fs::read(save_path.with_file_name("IceAgePlayerVO"))
@@ -478,7 +483,7 @@ async fn main() {
         .map(|b| reborn_formats::xor32_decode(&b))
         .and_then(|d| parse_player(&d));
     if let Some(p) = &profile {
-        eprintln!("player: {} (level {}, xp {}, acorns {})", p.name, p.level, p.xp, p.acorns);
+        event!(4, "profile loaded, level {}", p.level);
     }
     let quests: Vec<QuestStatus> = std::fs::read(save_path.with_file_name("IceAgeQuestStatuses"))
         .ok()
@@ -499,14 +504,14 @@ async fn main() {
             })
             .unwrap_or_default()
     };
-    eprintln!("quests: {} (lang entries: {})", quests.len(), lang.len());
+    event!(3, "quests: {} (lang entries: {})", quests.len(), lang.len());
     let mut quest_log: Option<QuestLog> = QuestLog::load(&cache)
         .ok()
         .map(|l| l.with_statuses(quests.clone()));
     if let Some(ql) = quest_log.as_mut() {
         ql.ensure_active_status(now_ms());
         if let Some(d) = ql.active_def() {
-            eprintln!(
+            event!(3,
                 "quest log: {} quests, {} tasks, active={} ({} tasks)",
                 ql.defs.len(),
                 ql.tasks.len(),
@@ -535,7 +540,7 @@ async fn main() {
             (e.name.clone(), p)
         })
         .collect();
-    eprintln!("collections: {} defs, {} save entries", collections.len(), collection_progress.len());
+    event!(3, "collections: {} defs, {} save entries", collections.len(), collection_progress.len());
     let achievements: Vec<AchievementDef> = std::fs::read(cache.join("tables/21_005.bin"))
         .ok()
         .and_then(|d| parse_achievements(&d))
@@ -546,7 +551,7 @@ async fn main() {
         .and_then(|d| parse_new_achievements(&d))
         .map(|v| v.into_iter().collect())
         .unwrap_or_default();
-    eprintln!("achievements: {} defs, {} earned", achievements.len(), earned_achievements.len());
+    event!(3, "achievements: {} defs, {} earned", achievements.len(), earned_achievements.len());
     let mut show_collections = false;
     let mut show_achievements = false;
 
@@ -560,7 +565,7 @@ async fn main() {
         g.tick(now_ms());
         if let (Some(_), Some(bytes)) = (&base_save, &map_bytes) {
             if let Err(e) = progress::restore(&save_path, bytes, g, quest_log.as_mut()) {
-                eprintln!("local progress ignored: {e}");
+                event!(2, "local progress ignored: {e}");
             }
         }
         if let Some(p) = &profile {
@@ -580,11 +585,11 @@ async fn main() {
         .unwrap_or_else(|_| home().join("iav-extracted"));
     let ui_font = load_ui_font(&extracted_dir).await;
     if ui_font.is_none() {
-        eprintln!("ui font not loaded (extracted dir: {})", extracted_dir.display());
+        event!(2, "ui font not loaded (extracted dir: {})", extracted_dir.display());
     }
     let audio = AudioBank::load(&cache).await;
     if let Some(a) = &audio {
-        eprintln!("audio: loaded {} sounds", a.sounds.len());
+        event!(3, "audio: loaded {} sounds", a.sounds.len());
     }
     let mut audio_started = false;
     // Resolve sprites for every object coming from the save, then build the
@@ -624,7 +629,7 @@ async fn main() {
 
     let env_mode = std::env::var("REBORN_MODE").ok().and_then(|v| v.parse().ok());
     let mut mode = env_mode.unwrap_or(2u8);
-    let mut started = env_mode.is_some();
+    let mut started = env_mode.is_some() || std::env::var_os("REBORN_BENCH_FRAMES").is_some();
     let mut index = std::env::var("REBORN_INDEX").ok().and_then(|v| v.parse().ok()).unwrap_or(0usize) % atlases.len();
     let mut anim_idx = 0usize;
     let mut frame_idx = 0usize;
@@ -809,7 +814,7 @@ async fn main() {
                                 if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
                                     g.add_xp(def.reward_a as u64);
                                     g.coins = g.coins.saturating_add(def.reward_c as u64);
-                                    eprintln!("quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
+                                    event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
                                     if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
                                 }
                             }
@@ -859,13 +864,13 @@ async fn main() {
                     })();
                     save_flash_ok = result.is_ok();
                     if let Err(e) = result {
-                        eprintln!("save error: {e}");
+                        event!(1, "save error: {e}");
                     }
                     save_flash_until = get_time() as f32 + 2.5;
                     if save_flash_ok {
-                        eprintln!("saved {} objects -> {}", save.objects.len(), save_path.display());
+                        event!(3, "saved {} objects -> {}", save.objects.len(), save_path.display());
                     } else {
-                        eprintln!("save FAILED -> {}", save_path.display());
+                        event!(1, "save FAILED -> {}", save_path.display());
                     }
                 }
                 if is_key_pressed(KeyCode::Left) {
@@ -961,7 +966,7 @@ async fn main() {
                                     if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
                                         g.add_xp(def.reward_a as u64);
                                         g.coins = g.coins.saturating_add(def.reward_c as u64);
-                                        eprintln!("quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
+                                        event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
                                         if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
                                     }
                                 }
@@ -988,7 +993,7 @@ async fn main() {
                                 if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
                                     g.add_xp(def.reward_a as u64);
                                     g.coins = g.coins.saturating_add(def.reward_c as u64);
-                                    eprintln!("quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
+                                    event!(3, "quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
                                     if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
                                 }
                             }
@@ -1007,11 +1012,11 @@ async fn main() {
                                     raw[0] = c.animals.len().min(255) as u8;
                                     coll_save.entries.push(CollectionSaveEntry { name: c.name.clone(), raw });
                                     g.coins = g.coins.saturating_add(c.reward as u64);
-                                    eprintln!("collection done: {} (+{} coins)", c.name, c.reward);
+                                    event!(3, "collection done: {} (+{} coins)", c.name, c.reward);
                                     if let Some(a) = &audio { a.play("sfx_ui_collection_complete", 0.7); }
                                     if let Some(ach) = achievements.iter().find(|a| a.reference == c.name) {
                                         if earned_achievements.insert(ach.name.clone()) {
-                                            eprintln!("achievement earned: {}", ach.name);
+                                            event!(3, "achievement earned: {}", ach.name);
                                             if let Some(a) = &audio { a.play("sfx_achievement", 0.7); }
                                         }
                                     }
@@ -1060,6 +1065,10 @@ async fn main() {
                                 ..Default::default()
                             },
                         );
+                        if monitor.bounds {
+                            draw_rectangle_lines(ax + sp.bx as f32 * scale, ay + sp.by as f32 * scale, sp.w * scale, sp.h * scale, 1., RED);
+                            draw_circle(ax, ay, 3., BLUE);
+                        }
                     } else {
                         draw_rectangle(ax - 2.0, ay - 2.0, 4.0, 4.0, Color::from_rgba(200, 120, 120, 200));
                     }
@@ -1442,6 +1451,7 @@ async fn main() {
                 draw_text(&hud, 10.0, 21.0, 18.0, WHITE);
             }
         }
+        if monitor.frame(game.as_ref(), selected, zoom, offset) { break; }
         next_frame().await;
     }
 }

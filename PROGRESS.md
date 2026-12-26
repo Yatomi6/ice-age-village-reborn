@@ -293,3 +293,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 ## Infrastructure Linux et outils de développement
 
 - CI Linux et artefact manuel ou tagué. Vérifications locales réussies, avertissements Clippy existants.
+
+- Diagnostics et benchmark Linux testés sur un atlas synthétique de 90 images sous Xvnc.
