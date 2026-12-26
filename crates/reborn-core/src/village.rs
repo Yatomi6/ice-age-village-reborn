@@ -1,0 +1,133 @@
+//! Pure village rules. See research/26-village-rules.md for ARM64 sources.
+//! Dimensions, object masks and layer keys come from the caller.
+
+use std::ops::Range;
+
+const EMPTY: u32 = 1;
+const COMMON_BLOCKERS: u32 = 0x606;
+
+#[derive(Clone, Copy, Debug)]
+pub struct Rect {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Mask {
+    Object(u32),
+    Override(u32),
+}
+
+#[derive(Clone, Copy, Debug)]
+pub enum Bounds {
+    Strict,
+    Clip,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub struct Grid {
+    width: i32,
+    height: i32,
+    cells: Vec<u32>,
+}
+
+fn clip(start: i32, size: u32, bound: i32) -> Range<i32> {
+    start.max(0)..start.saturating_add_unsigned(size).min(bound)
+}
+
+impl Grid {
+    /// Reject negative dimensions or storage inconsistent with the row stride.
+    pub fn new(width: i32, height: i32, cells: Vec<u32>) -> Option<Self> {
+        let len = usize::try_from(width)
+            .ok()?
+            .checked_mul(usize::try_from(height).ok()?)?;
+        (len == cells.len()).then_some(Self {
+            width,
+            height,
+            cells,
+        })
+    }
+
+    pub fn cells(&self) -> &[u32] {
+        &self.cells
+    }
+
+    fn indices(&self, rect: Rect) -> impl Iterator<Item = usize> + use<> {
+        let stride = self.width as usize;
+        let xs = clip(rect.x, rect.width, self.width);
+        let mut ys = clip(rect.y, rect.height, self.height);
+        if xs.is_empty() {
+            ys.end = ys.start;
+        }
+        ys.flat_map(move |y| xs.clone().map(move |x| y as usize * stride + x as usize))
+    }
+
+    /// The original marks bits, without counting overlapping owners.
+    pub fn occupy(&mut self, rect: Rect, mask: u32) {
+        for i in self.indices(rect) {
+            let word = self.cells[i] | mask;
+            self.cells[i] = if word > EMPTY { word & !EMPTY } else { word };
+        }
+    }
+
+    pub fn release(&mut self, rect: Rect, mask: u32) {
+        for i in self.indices(rect) {
+            self.cells[i] = (self.cells[i] & !mask).max(EMPTY);
+        }
+    }
+
+    pub fn blocked(&self, rect: Rect, mask: Mask, bounds: Bounds) -> bool {
+        if matches!(bounds, Bounds::Strict)
+            && (rect.x < 0
+                || rect.y < 0
+                || i64::from(rect.x) + i64::from(rect.width) > i64::from(self.width)
+                || i64::from(rect.y) + i64::from(rect.height) > i64::from(self.height))
+        {
+            return true;
+        }
+        let bits = match mask {
+            Mask::Object(bits) => bits | COMMON_BLOCKERS,
+            Mask::Override(bits) => bits,
+        };
+        self.indices(rect).any(|i| self.cells[i] & bits != 0)
+    }
+
+    /// 0x65d4f0. Supply the resolved limit. Bound work by the grid even for
+    /// distant origins by ranking legal anchors in the original probe order.
+    pub fn first_free(&self, rect: Rect, mask: Mask, limit: u32) -> Option<(i32, i32)> {
+        if limit == 0 {
+            return None;
+        }
+        let max_x = self.width - i32::try_from(rect.width).ok()?;
+        let max_y = self.height - i32::try_from(rect.height).ok()?;
+        let mut best = None;
+        for x in 0..=max_x {
+            let i = x.abs_diff(rect.x);
+            if i >= limit {
+                continue;
+            }
+            for y in 0..=max_y {
+                let j = y.abs_diff(rect.y);
+                // The positive-y probes also test origin.x + j. At j=0
+                // the negative-y probes still visit the same coordinate.
+                if j > limit || (y > rect.y && rect.x.saturating_add_unsigned(j) < 0) {
+                    continue;
+                }
+                let rank = (i, j, y < rect.y, x < rect.x);
+                if best.is_none_or(|(old, _)| rank < old)
+                    && !self.blocked(Rect { x, y, ..rect }, mask, Bounds::Strict)
+                {
+                    best = Some((rank, (x, y)));
+                }
+            }
+        }
+        best.map(|(_, point)| point)
+    }
+}
+
+/// 0x52fd10. Keys must already be ordered within one layer.
+pub fn insertion_index(keys: &[i32], key: i32) -> usize {
+    keys.partition_point(|&existing| existing < key)
+}
