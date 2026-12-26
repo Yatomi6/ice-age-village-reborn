@@ -539,3 +539,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **R7 (textures originales)** attribuée à Codex ; **H4 (CI comparaison)**
   attribuée à Copilot ; **V8 (validation écrans restants)** attribuée à
   FreeBuff.
+- **H4 — Comparaison CI intégrée** (commit `a2204a78`).
+- **R7 — Textures originales intégrées** (commit `9afdbab6`) : module
+  `reborn-app::textures`, atlas/UI/fonds/logo/sol, clé magenta corrigée.
+- **P5 (APK Android complet)** attribuée à Codex ; **E6 (round-trip complet)**
+  attribuée à Copilot.

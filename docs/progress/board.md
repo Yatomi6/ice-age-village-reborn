@@ -44,7 +44,9 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | V8 | Validation des écrans restants | P1 | attribuée | V4/V5/R3/N4/L3 | `agent/validation-restants` |
 | R5 | Système de scènes et mise en page multi-écrans | P1 | intégrée | R2/R3/R4/V4 | `agent/scenes-render` |
 | S3 | Robustesse et compatibilité des sauvegardes originales | P1 | intégrée | S1/J1 | `agent/sauvegardes-robustesse` |
-| R7 | Chargement et rendu des textures originales dans le client | P0 | attribuée (Codex) | R6/V5/I2 | `agent/textures-originales` |
+| R7 | Chargement et rendu des textures originales dans le client | P0 | intégrée | R6/V5/I2 | `agent/textures-originales` |
+| P5 | APK Android complet : activité, cache privé, client jouable | P0 | attribuée (Codex) | P3/P4/I2/I3/R7 | `agent/android-app` |
+| E6 | Finaliser le round-trip des tables restantes | P1 | attribuée (Copilot) | E5 | `agent/roundtrip-complet` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |
@@ -55,7 +57,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | V4 | Référentiel de conformité des écrans et checklist | P1 | intégrée | V3/H2 | `agent/checklist-ecrans` |
 | V5 | Première passe de validation des écrans | P1 | intégrée | V4/R3/N4 | `agent/validation-ecrans` |
 | V6 | Scénarios de comparaison automatisés | P1 | intégrée | H1/H2/V3/V5/H3 | `agent/scenarios-comparaison` |
-| H4 | Scénarios V6 dans la CI et tendance | P1 | attribuée | H3/V6 | `agent/ci-comparaison` |
+| H4 | Scénarios V6 dans la CI et tendance | P1 | intégrée | H3/V6 | `agent/ci-comparaison` |
 | W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | intégrée | M1 | `agent/mini-jeux-core` |
 | Q2 | Intégration app : économie E1 et interface I1 | P1 | intégrée | E1/Q1/I1 | `agent/app-economie` |
 | D2 | Rendu app : polices, glyphes et écrans 1:1 | P1 | intégrée | F1/F2/I1/Q2 | `agent/app-rendu` |
