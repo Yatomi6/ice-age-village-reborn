@@ -59,13 +59,13 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C1 | Correctifs client rapides (PC-06/08/11/18) | P0 | attribuée (FreePi) | V12/R11 | `agent/correctifs-clic` |
 | C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | intégrée (Copilot, dcced5c8) | V12/N3 | `agent/audio-achats` |
 | C3 | Accents et glyphes manquants (PC-17) | P2 | attribuée (Copilot) | V12/F1/F2 | `agent/glyphes-accents` |
-| C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | disponible (Ghidra exclusif) | V12/M1/W1 | `agent/decompilation-recompenses` |
+| C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | attribuée (FreeBuff, Ghidra exclusif) | V12/M1/W1 | `agent/decompilation-recompenses` |
 | C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/menu-pause` |
 | C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/vip-evenements` |
 | C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
 | C8 | Références originales appariées (PC-01) | P2 | disponible (non bloquante, PC-01 remplacé par UI Reborn) | accès émulateur | `agent/references-originales` |
-| R12 | Spécification UI Reborn à partir des captures | P0 | attribuée (FreeBuff) | — | `agent/spec-ui-reborn` |
-| C9 | Socle UI Reborn + HUD du village | P0 | bloquée (après C1/R12) | C1/R12 | `agent/hud-reborn` |
+| R12 | Spécification UI Reborn à partir des captures | P0 | intégrée (FreeBuff, d6847842) | — | `agent/spec-ui-reborn` |
+| C9 | Socle UI Reborn + HUD du village | P0 | bloquée (après C1) | C1/R12 | `agent/hud-reborn` |
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/nurserie-reborn` |
 | C12 | Carte du monde, voisins et social UI Reborn | P2 | bloquée (après C9/C7) | C9/C7 | `agent/carte-social-reborn` |
@@ -144,12 +144,13 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-1. Lancer **R12** (`bash tools/session.sh spec-ui-reborn`) — docs only, rapide.
-2. Lancer **C1** (`bash tools/session.sh correctifs-clic`) — seul agent sur `main.rs`.
-3. Après R12 + C1 : lancer **C9** (kit `ui_reborn.rs` + HUD), puis C10, C11,
-   C13, C5, C6, C7 **un à un** (même fichier `main.rs`) ; C12 après C7 ; V13
-   en dernier.
-4. Hors `main.rs`, à placer quand un créneau serveur est libre : **C2** (audio),
-   **C3** (glyphes), **C4** (Ghidra exclusif, pas de `main.rs`).
-5. **C8** (références originales) : non bloquante (PC-01 remplacé par UI Reborn),
+1. En cours : **C1** (FreePi, `agent/correctifs-clic`, seul écrivain sur
+   `main.rs`), **C3** (Copilot, `agent/glyphes-accents`), **C4** (FreeBuff,
+   `agent/decompilation-recompenses`, Ghidra exclusif).
+2. Dès que C1 est intégrée : lancer **C9** (kit `ui_reborn.rs` + HUD),
+   puis C10, C11, C13, C5, C6, C7 **un à un** (même fichier `main.rs`) ;
+   C12 après C7 ; V13 en dernier.
+3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
+   mesurée sur les captures 1168×730 ; layout testé en 1280×720 et 938×522.
+4. **C8** (références originales) : non bloquante (PC-01 remplacé par UI Reborn),
    disponible tant que l'accès Waydroid/émulateur n'est pas rétabli.

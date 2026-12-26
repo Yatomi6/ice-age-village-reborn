@@ -632,3 +632,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `sfx_shop_object_locked` sont absents du pack audio APK, des splits AMZ et du
   cache local (absence documentée) ; test Python ajouté pour suivre ce trou de
   couverture. Intégration : 53 tests Python OK, `./dev check` OK.
+- **R12 — Spécification UI Reborn intégrée** (branche `agent/spec-ui-reborn`,
+  commit `d6847842`). `docs/design/ui-reborn.md` (palette mesurée, typographie,
+  composants, gabarits, provenance/confiance) et `docs/design/inventaire-captures.md`
+  (28 captures 1168×730 décrites et mappées). Décision canvas : positions en %
+  de la zone utile, layout testé en 1280×720 et 938×522. **C3 attribuée à
+  Copilot, C4 attribuée à FreeBuff** (Ghidra exclusif) en attendant C1 pour C9.
