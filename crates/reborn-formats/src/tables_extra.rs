@@ -78,8 +78,11 @@ pub fn parse_21_020(data: &[u8]) -> Option<Table020Record> {
     (reader.remaining() == 0).then_some(Table020Record { name, opaque })
 }
 
-/// Structured views used for byte-exact checks (research/50). The original
-/// fixed-size and opaque readers below remain available for raw inspection.
+/// Structured view of `21_020`, used for byte-exact checks (research/50).
+/// `FUN_008360f8` reads exactly a string, a `u32`, then two strings; the
+/// preloader `FUN_004c3ed8` loads index `0x14` (research/54). The role of the
+/// record is not established. The original fixed-size reader below remains
+/// available for raw inspection.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table020Fields {
     pub name: String,
@@ -378,7 +381,9 @@ pub struct Table018Record {
 }
 
 impl Table018Record {
-    /// FUN_00526f88 compares +0x84 to the player level (research/28 §5.1).
+    /// FUN_00526f88 compares +0x84 to the player level (research/28 §5.1,
+    /// reconfirmed in research/54). The table holds unlock levels only; no
+    /// reward column was found.
     pub fn unlock_level(&self) -> u16 {
         self.fields[3]
     }
@@ -505,6 +510,37 @@ mod tests {
         assert_eq!(records[0].value_as_f32().to_bits(), 14);
         assert_eq!(records[0].trailing, [15, 16, 17]);
         assert!(parse_21_026(&data[..data.len() - 1]).is_none());
+    }
+
+    #[test]
+    fn parses_21_018_unlock_level_and_21_020_structured_fields() {
+        // Synthetic fixtures only: schema from FUN_00526f88 (21_018) and
+        // FUN_008360f8 (21_020), research/54.
+        let mut unlock = Vec::new();
+        put_u32(&mut unlock, 1);
+        put_str(&mut unlock, "DINO_WORLD");
+        put_str(&mut unlock, "MainLevelDescDinoWorld1");
+        put_str(&mut unlock, "Environment");
+        for value in [9u16, 2, 2, 25] {
+            put_u16(&mut unlock, value);
+        }
+        put_u16(&mut unlock, 1);
+        put_u16(&mut unlock, 1);
+        let records = parse_21_018(&unlock).unwrap();
+        assert_eq!(records[0].unlock_level(), 25);
+        assert_eq!(records[0].fields, [9, 2, 2, 25]);
+        assert_eq!(records[0].values, vec![1]);
+
+        let mut fields = Vec::new();
+        put_u32(&mut fields, 1);
+        put_str(&mut fields, "synthetic service");
+        put_u32(&mut fields, 364);
+        put_str(&mut fields, "ALPHA");
+        put_str(&mut fields, "AHPLA");
+        let parsed = parse_020_fields(&fields).unwrap();
+        assert_eq!(parsed[0].name, "synthetic service");
+        assert_eq!(parsed[0].value, 364);
+        assert_eq!(parsed[0].codes, ["ALPHA".to_string(), "AHPLA".to_string()]);
     }
 
     #[test]

@@ -358,3 +358,40 @@ Confiance **élevée** sur les ids et leur usage, **nulle** sur les valeurs.
   (notamment le bénéfice VIP référencé dans `.LANG`).
 - Tous les temps de session sont des paramètres d'API. Aucune lecture de
   l'horloge système n'est effectuée.
+
+## 10. Compléments C4 — barèmes, tables et loterie (26 décembre 2026)
+
+Vérification en lecture seule de `/tmp/ghidra_proj` (`Info.java` confirme
+`imageBase=00100000`) et du cache. Détail complet dans
+`research/54-recompenses-minijeux.md`.
+
+- **Aucun barème chiffré dans le client** : l'état 3/4 de `FUN_006a3608` met à
+  jour le record, la quête 26 (`FUN_006c6428`), le classement (`FUN_0050d26c`)
+  et un événement analytique (`FUN_00847e6c`/`FUN_0068eb28`), sans crédit de
+  devise. Les valeurs passent par `FUN_004929b8` → `FUN_0067cd78` (maps distantes
+  `int → f32`, valeur par défaut `DAT_01666898` si l'id est absent).
+- **Kung Fu Scrat, confiance élevée** : durée du bonus jackpot = **6000 ms**
+  (littéral `this+0xb3c = 6000` dans `FUN_006a3608`) ; après la cible, le
+  palier `L` passe à `FUN_0072ac14() % 5 + 10` si `this+0x838 < 0`, sinon
+  `% 5 + 5`. Formule des paliers `FUN_006a1f38` reconfirmée.
+- **Sid's Egg Rescue / chasse au trésor** : `FUN_006db16c` et `FUN_006dc558`
+  affichent `Lottery_TreasureHunt_Reward_Title` ; `FUN_006e0264` ne crédite
+  aucune devise. Les noms de champs `.rodata` `DivingObjectPrize`,
+  `DivingObjectPrizePool`, `DivingObjectPool`, `DivingObjectPiranha`,
+  `DivingObjectSid` indiquent une configuration LiveOps serveur (confiance
+  élevée sur les noms, moyenne sur l'usage).
+- **Loterie / roue** : `FUN_00893864`, `FUN_00893b48`, `FUN_008a6f5c` et
+  `FUN_008a7518` parsent des champs JSON LiveOps (`LotteryType`,
+  `LotteryTieredPrizeSet`, `LotteryCurrencyTier`, `LotteryPrizeType/Amount/
+  MaxCount/Weight/ID/UniqueID`, `LotteryCurrencyCostPerSpin`, etc.).
+  `FUN_008ae348` charge `LiveOpLotteryEventUnitTest.xml` (test).
+  `IceAgeLotteryData` (`FUN_004b6b34`/`FUN_004b79d0`, XTEA `0x7fa1e9`) ne
+  contient que l'état. `FUN_00817d14`/`FUN_008194c8`/`FUN_00819838` animent la
+  roue avec des réglages distants `0x41f..0x427`, `0x451..0x459`.
+- **Table `21_020`** : le préchargeur `FUN_004c3ed8` charge l'index `0x14` et
+  `FUN_006cc9a0` → `FUN_006cce70` ; `FUN_008360f8` lit exactement `str, u32,
+  str, str` et `FUN_006cc3c4` insère l'entrée par nom dans une map
+  (`manager+0x190`). Cache : une entrée `"Ice Age Adventures"`, `364`,
+  `"EPIC"`, `"EPCI"`. Schéma confirmé (élevée), rôle non établi (basse).
+- **Table `21_018`** : reconfirmée (10 entrées, 6 octets nuls finaux) ; elle
+  ne contient que des paliers de déblocage, pas de récompense.
