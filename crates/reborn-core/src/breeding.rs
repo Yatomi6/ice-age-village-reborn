@@ -12,17 +12,21 @@ use reborn_formats::breeding::{BreedingFile, NurserySlot, SLOT_COUNT};
 pub struct Baby {
     pub species: String,
     pub baby_id: i64,
-    pub parent_a: i64,
-    pub parent_b: i64,
-    pub timer_or_value: u32,
-    pub kind: i32,
+    /// Raw nursery-slot value copied from the entity template at `+0xec`.
+    pub template_value_a: i64,
+    /// Raw nursery-slot value copied from the entity template at `+0xf0`.
+    pub template_value_b: i64,
+    /// Raw value written to the slot at `+0x90` (the purchase caller supplies
+    /// the negative final price; its meaning may differ in other call paths).
+    pub value_90: u32,
+    /// Raw action code written to the slot at `+0x9c`.
+    pub action_code: i32,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum AdoptionError {
     NoFreeSlot,
     SpeciesNameTooLong,
-    UnsupportedKind,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -75,6 +79,15 @@ impl Nursery {
         self.file.slots.get(index)
     }
 
+    /// Match a species and its raw nursery status, as the three family
+    /// predicates do. The status codes' biological meaning is unconfirmed.
+    pub fn has_species_state(&self, species: &str, state: u32) -> bool {
+        self.file
+            .slots
+            .iter()
+            .any(|slot| slot.species == species && slot.state == state)
+    }
+
     /// Set the current simulation time. Time never comes from the system clock.
     pub fn tick(&mut self, now_ms: u64) {
         self.now_ms = now_ms;
@@ -87,15 +100,12 @@ impl Nursery {
     /// Put the baby into the first free slot (`state == 1`).
     ///
     /// The adoption routine's evidence establishes the free-slot predicate and
-    /// field values, but not the occupied state encoding. After writing the
-    /// baby, state 0 is used to make this slot unavailable for later adoptions;
-    /// confirm this inferred transition against an occupied save capture.
+    /// copied field values, but not the occupied state encoding. State 0 is
+    /// still used as an inferred transition; the routine itself does not write
+    /// `+0xc0`, so confirm it against an occupied save capture.
     pub fn adopt(&mut self, baby: Baby) -> Result<usize, AdoptionError> {
         if baby.species.len() > u16::MAX as usize {
             return Err(AdoptionError::SpeciesNameTooLong);
-        }
-        if !matches!(baby.kind, 0 | 1 | 3) {
-            return Err(AdoptionError::UnsupportedKind);
         }
         let index = self
             .file
@@ -106,13 +116,22 @@ impl Nursery {
         let slot = &mut self.file.slots[index];
         slot.species = baby.species;
         slot.baby_id = baby.baby_id;
-        slot.parent_a = baby.parent_a;
-        slot.parent_b = baby.parent_b;
-        slot.timer_or_value = baby.timer_or_value;
-        slot.kind = baby.kind;
+        slot.parent_a = baby.template_value_a;
+        slot.parent_b = baby.template_value_b;
+        slot.timer_or_value = baby.value_90;
+        slot.kind = baby.action_code;
         slot.state = 0;
         Ok(index)
     }
+}
+
+/// Apply the `AnimalFamilyMembersPrice_Discount` benefit to an existing price.
+///
+/// This mirrors `FUN_0049ac34`: `price + (price * benefit_value / 100)`.
+/// The signed benefit value comes from table `21_023` (for example, -15 or
+/// -30); it is passed in rather than embedded in the simulation.
+pub fn apply_family_member_discount(price: i32, benefit_value: i32) -> i32 {
+    price + ((price as f32 * benefit_value as f32) / 100.0) as i32
 }
 
 #[cfg(test)]
@@ -137,10 +156,10 @@ mod tests {
         Baby {
             species: species.into(),
             baby_id,
-            parent_a: 42,
-            parent_b: 84,
-            timer_or_value: 1234,
-            kind: 3,
+            template_value_a: 42,
+            template_value_b: 84,
+            value_90: 1234,
+            action_code: 3,
         }
     }
 
@@ -197,6 +216,38 @@ mod tests {
     }
 
     #[test]
+    fn matches_raw_family_status_by_exact_species() {
+        let nursery = Nursery::new(save([
+            NurserySlot {
+                species: "ani_up8wombat".into(),
+                state: 2,
+                ..NurserySlot::empty()
+            },
+            NurserySlot {
+                species: "ani_up8wombat".into(),
+                state: 4,
+                ..NurserySlot::empty()
+            },
+            NurserySlot {
+                species: "ani_up8panda".into(),
+                state: 3,
+                ..NurserySlot::empty()
+            },
+        ]));
+
+        assert!(nursery.has_species_state("ani_up8wombat", 2));
+        assert!(nursery.has_species_state("ani_up8wombat", 4));
+        assert!(!nursery.has_species_state("ani_up8wombat", 3));
+        assert!(!nursery.has_species_state("ani_up8panda", 4));
+    }
+
+    #[test]
+    fn family_discount_uses_signed_table_value_as_percent() {
+        assert_eq!(apply_family_member_discount(1_000, -15), 850);
+        assert_eq!(apply_family_member_discount(1_000, -30), 700);
+    }
+
+    #[test]
     fn legacy_species_are_normalized_when_loaded() {
         let legacy = save([
             NurserySlot {
@@ -227,13 +278,21 @@ mod tests {
             nursery.adopt(baby(&too_long, 1)),
             Err(AdoptionError::SpeciesNameTooLong)
         );
-        let mut invalid_kind = baby("ani_up8wombat", 1);
-        invalid_kind.kind = 2;
-        assert_eq!(
-            nursery.adopt(invalid_kind),
-            Err(AdoptionError::UnsupportedKind)
-        );
         assert!(nursery.slot(0).unwrap().is_free());
+    }
+
+    #[test]
+    fn adoption_preserves_unclassified_action_codes() {
+        let mut nursery = Nursery::new(save([
+            free_slot(),
+            NurserySlot::empty(),
+            NurserySlot::empty(),
+        ]));
+        let mut baby = baby("ani_up8wombat", 1);
+        baby.action_code = 5;
+
+        assert_eq!(nursery.adopt(baby), Ok(0));
+        assert_eq!(nursery.slot(0).unwrap().kind, 5);
     }
 
     #[test]
