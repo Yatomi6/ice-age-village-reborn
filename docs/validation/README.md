@@ -53,6 +53,17 @@ Glyphes magenta : résolus ; prix boutique `0` : résolus pour le cas V5 ;
 entrée `M` des mini-jeux : toujours bloquée. Captures locales hors Git dans
 `~/iav-validation/post-r7/`.
 
+Passe V10 du 26 décembre 2026 (base `842577f`, R6/R7/R8 intégrées) :
+revalidation ciblée après R8, avant/après des P0/P1. Rapport priorisé :
+[rapport-v10.md](rapport-v10.md) ; note :
+[research/51-validation-post-r8.md](../../research/51-validation-post-r8.md).
+Menu mini-jeux `M` : ouvert/fermé correctement (parties non lançables sur
+profil niveau 1) ; prix boutique `0` : résolu ; recouvrements HUD et
+libellés `[P]`/`[O]`/`[K]`/`ani_aardvark2` : retirés ; glyphes : 0 magenta ;
+écrans R6 vérifiés ; menu/pause/aide, VIP/IAP/événements et statut
+village toujours absents. Captures locales hors Git dans
+`~/iav-validation/post-r8/final/`.
+
 ## 2. Méthode de capture et de comparaison (harnais H2)
 
 Protocole détaillé : [research/35-validation-1to1.md](../../research/35-validation-1to1.md)
