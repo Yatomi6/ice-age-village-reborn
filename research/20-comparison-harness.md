@@ -82,6 +82,15 @@ Une capture manquante produit une erreur à son étape et les suivantes sont
 invalide rejette le scénario entier. Les seuils et le recadrage sont communs.
 Pour produire un `--diff`, relancer la paire concernée seule.
 
+## Suite de scénarios (H2)
+
+Pour plusieurs scénarios avec des seuils propres, utiliser
+`tools/playthrough_scenarios.py` et son manifeste décrit dans
+[35-validation-1to1.md](35-validation-1to1.md). Le script réutilise les
+fonctions de ce module, ajoute un rapport global `summary` et conserve les
+codes de sortie 0/1/2 (maximum des scénarios). Le protocole de validation et de
+non-régression y est détaillé.
+
 ## Protocole et vérification
 
 1. Consigner versions, résolution, langue, état initial, actions et instant de
