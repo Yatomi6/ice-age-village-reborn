@@ -4,7 +4,7 @@ pkgrel=1
 pkgdesc='Reborn Linux client, local resources required'
 arch=('x86_64')
 license=('MIT')
-depends=('alsa-lib' 'libx11' 'libxi' 'libglvnd' 'gcc-libs')
+depends=('alsa-lib' 'libx11' 'libxi' 'libxrandr' 'libxcursor' 'libglvnd' 'gcc-libs')
 options=('!debug' '!strip')
 package() {
     install -Dm755 "$startdir/reborn-app" "$pkgdir/usr/bin/reborn-app"
