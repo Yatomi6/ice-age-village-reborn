@@ -409,3 +409,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `research/24-economy.md`, parseurs `21_002/21_000/21_029/21_015` et
   `vip_adjust_percent` dans `reborn-formats::tables` (+ tests).
 - **I1 (interface 1:1)** attribuée à FreeBuff dans `agent/interface-1to1`.
+- **F2 — Glyphes suite intégrée** (branche `agent/glyphes-suite`, commit
+  `6093cb60`). Frames/alphabets complétés, correctif BSPRITE >1024 modules
+  (`crates/reborn-formats/src/bsprite.rs`) + tests, docs mis à jour.
+- **J1 (simulation déterministe intégrée)** attribuée à Codex dans
+  `agent/simulation-core`.

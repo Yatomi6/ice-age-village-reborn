@@ -28,7 +28,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Décodage des textures ETC1+alpha → 78 PNG avec manifeste
 - [x] **BSPRITE v5** : en-tête + tables de sous-images (modules/atlas, FModules, frames, bornes, AFrames, animations) — 207/207 blobs
 - [ ] Définitions de sprites/animations (timelines, transitions, vitesses) et d'interface (positions, tailles)
-- [ ] **Bitmap fonts** originales (glyphes + métriques) — mapping glyphe → Unicode produit (F1, `tools/glyph_mapping.py`) ; frames restantes et BSPRITE >1024 modules en cours (F2)
+- [x] **Bitmap fonts** originales (glyphes + métriques) — mapping glyphe → Unicode produit (F1 `tools/glyph_mapping.py`, F2 complété ; BSPRITE >1024 modules corrigé)
 - [x] **Carte** : `iav_data.amz` extrait (`tile.data` = grille 11×22 de tuiles 0..4) — reste la correspondance tuile → texture
 - [x] **Audio** : décoder les banques `.mpc` du soundpack (381 `.mpc` → WAV ; 212 référencés absents de l'APK)
 - [ ] Clarifier la sentinelle FModule `255/0xC0` (hyperframes), les flags flip/rotation et la méta de queue
@@ -73,7 +73,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Élevage / familles / nurserie : format `IceAgeBreeding` décodé, parseur/encodeur + tests (G1, `research/22-breeding.md`) ; intégration moteur et validation sur capture occupée à faire
 - [x] Sémantique complète des tâches `21_004` et récompenses/états de quêtes (Q1, `research/23-quest-rewards.md` ; 52 `TaskKinds`, `reward_a/b/c`, bloc d'état 35 octets)
 - [x] Règles du village (grille, collisions, placement, occupation) — V1, `research/26-village-rules.md` + API `reborn-core`
-- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1 intégré, F2 en cours ; écrans/transitions en cours I1)
+- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1/F2 intégrés ; écrans/transitions en cours I1)
 - [x] Tous les champs des sauvegardes `IceAge*` (S1 ; champs inconnus explicitement listés dans `research/27-saves-fields.md`)
 - [ ] Animations/rendu exacts, collections/succès, événements, mini-jeux, Dino World
 - [x] Mettre en place le harnais de comparaison (captures émulateur ; playthroughs restant à couvrir) — H1
