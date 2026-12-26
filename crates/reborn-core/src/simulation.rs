@@ -359,6 +359,16 @@ impl<'a> Simulation<'a> {
         Ok(sim)
     }
 
+    pub(crate) fn set_map_header(&mut self, header: Vec<u8>) {
+        self.map_header = Some(header);
+    }
+
+    pub(crate) fn credit(&mut self, coins: u64, acorns: u64) {
+        use crate::collections::credit_capped;
+        self.game.coins = credit_capped(self.game.coins, coins);
+        self.game.acorns = credit_capped(self.game.acorns, acorns);
+    }
+
     pub fn game(&self) -> &Game {
         &self.game
     }
@@ -752,9 +762,9 @@ impl<'a> Simulation<'a> {
 /// partial tasks are not inferred from opaque fields or written into them.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Checkpoint {
-    map: Vec<u8>,
-    statuses: Vec<u8>,
-    nursery: Vec<u8>,
+    pub(crate) map: Vec<u8>,
+    pub(crate) statuses: Vec<u8>,
+    pub(crate) nursery: Vec<u8>,
     grid: Grid,
     commerce: Option<Commerce>,
     coins: u64,
@@ -800,7 +810,7 @@ impl Checkpoint {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::quests::tests::{quest_table, task_table};
     use crate::tests::tiny_catalog;
@@ -809,7 +819,7 @@ mod tests {
 
     // Synthetic inputs only. Combine the existing unit fixtures into one
     // quest with placement, production and a two-harvest coin threshold.
-    fn quests() -> QuestLog {
+    pub(crate) fn quests() -> QuestLog {
         let mut log = QuestLog::from_data(&quest_table(), &task_table()).unwrap();
         log.defs[0].reward_b = 7;
         let place = log.tasks.get_mut("Test1_Task1").unwrap();
@@ -842,7 +852,7 @@ mod tests {
         Simulation::start(catalog, game, quests(), grid, nursery, 100)
     }
 
-    fn placement(x: i32) -> Placement {
+    pub(crate) fn placement(x: i32) -> Placement {
         Placement {
             position: (30, 20),
             footprint: Rect {
@@ -856,7 +866,7 @@ mod tests {
         }
     }
 
-    fn baby() -> Baby {
+    pub(crate) fn baby() -> Baby {
         Baby {
             species: "test".into(),
             baby_id: 23,
@@ -962,7 +972,7 @@ mod tests {
     }
 
     // Synthetic E3 inputs. Deliberately different legacy prices and timers.
-    fn catalog_e3() -> Catalog {
+    pub(crate) fn catalog_e3() -> Catalog {
         let mut cat = tiny_catalog();
         for (name, kind, ints) in [
             ("fun", 1, [1000, 77, 0, 9, 101, 11, 0, 0]),
@@ -1003,7 +1013,7 @@ mod tests {
         }
     }
 
-    fn market() -> Commerce {
+    pub(crate) fn market() -> Commerce {
         let rows: Vec<_> = [(4, -20), (8, 25), (9, -10), (10, 10), (11, 20), (1, 100)]
             .into_iter()
             .map(|(kind, value)| VipBenefitDef {

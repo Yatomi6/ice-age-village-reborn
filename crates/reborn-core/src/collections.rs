@@ -585,7 +585,7 @@ impl EventCalendar {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use reborn_formats::collections::parse_collections_save;
 
@@ -615,7 +615,7 @@ mod tests {
         d.extend_from_slice(&id.to_le_bytes());
     }
 
-    fn collection_table() -> Vec<u8> {
+    pub(crate) fn collection_table() -> Vec<u8> {
         let mut d = Vec::new();
         d.extend_from_slice(&3u32.to_le_bytes());
         collection_record(
@@ -672,7 +672,7 @@ mod tests {
         d.extend_from_slice(&sort_order.to_le_bytes());
     }
 
-    fn achievement_table() -> Vec<u8> {
+    pub(crate) fn achievement_table() -> Vec<u8> {
         let mut d = Vec::new();
         d.extend_from_slice(&3u32.to_le_bytes());
         achievement_record(&mut d, "collect_a_ach", 1, "collect_a", 0, 0, 10);
