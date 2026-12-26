@@ -62,3 +62,49 @@ soit :
   pas `env_tree_m`. Hypothèse rejetée dans l'ordre (archive, entrée).
 - Total frames ETC1 bien supérieur à 4524, donc l'id pourrait être un index
   dans une autre énumération (par anim, par module, ou ordre de manifeste).
+
+## Chaîne de chargement des templates d'éléments (trouvée)
+
+Adresses **Ghidra** (= vaddr ELF + 0x100000).
+
+| Rôle | Fonction |
+|------|----------|
+| Init : charge 21_001 puis 21_002… | `FUN_004c4278` |
+| Charge un blob, XTEA `0x7fa1e9`, parse | `FUN_006841a4` |
+| Boucle sur les enregistrements | `FUN_00684234` |
+| Parse **un** enregistrement de 21_001 → template de 0x148 octets | `FUN_006658e4` |
+| Table nom → template (std::map) | `FUN_006849cc` / lookup `FUN_00683f84` |
+| Type de classe = `f(template+0x30, template+0x32)` | `FUN_00665054` |
+| Création d'un objet village depuis un enregistrement | `FUN_0049814c` |
+| Constructeur de base (copie la config + pointe le template) | `FUN_0073b144` |
+
+### Champs du template (0x148 o) lus par `FUN_006658e4`
+
+- `+0x00` nom d'élément (string), `+0x18` clé de localisation (`ElementName_*`)
+- `+0x30` short type, `+0x32` short sous-type (dispatch de classe)
+- `+0x5c` short, `+0x5e` short → string via `FUN_00665e4c` (bucket « /46 », « /48 »…)
+- `+0x38`, `+0xb8`, `+0xd0` : trois strings issus des trois shorts précédents
+- `+0x12c`, `+0x12e`, `+0x130`, `+0x132`, `+0x134`, `+0x136`, `+0x138` : shorts
+- `+0xa0` string, `+0xe8..+0x104` ints, `+0x108/+0x10c` ints, `+0x110` int
+- `+0x114/+0x118` ints, `+0x120` (parse via `FUN_006664dc`), `+0x128` int
+- `+0x13a`, `+0x13c`, `+0x144`, booléens `+0x13e..+0x143`, `+0x60..+0x62`
+- `+0x68` liste de shorts, `+0x88` liste de strings
+- dernier string lu → `FUN_007c0228` comparé à une table de 8 noms `HT_*`
+  (thème saisonnier) → `+0x54`/`+0x58`
+- `FUN_0066545c` : marque `+0x141` selon le nom (`ld_water*`, `ld_land_update3`)
+
+### Objets créés (dispatch `FUN_00665054`)
+
+- type 2 / sous-type ≠ 2 → classe `FUN_00713e80` (taille 0x308)
+- type 2 / sous-type 6 → `FUN_007b290c` (0x310)
+- type 2 / sous-type 2 → classe `0x5e`
+- type 3 → plusieurs classes selon sous-type
+- base : copie de la config (via `FUN_00643140`) + pointeur template stocké à `objet+0x130`
+
+### Prochaine étape
+
+Le template ne contient pas de champ « sprite » évident : le sprite doit être
+résolu dans la construction visuelle de l'objet (méthode vtable appelée par
+`FUN_0073b144`, ou `FUN_00713e80` → `FUN_0073b5fc`). À décompiler ensuite :
+les méthodes vtable des classes `0x308`/`0x310` et la fonction qui charge un
+BSPRITE (pour relier template → animation).
