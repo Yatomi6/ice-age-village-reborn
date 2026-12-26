@@ -438,6 +438,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "reborn-render"
+version = "0.2.0"
+dependencies = [
+ "reborn-core",
+ "reborn-formats",
+]
+
+[[package]]
 name = "serde"
 version = "1.0.230"
 source = "registry+https://github.com/rust-lang/crates.io-index"
