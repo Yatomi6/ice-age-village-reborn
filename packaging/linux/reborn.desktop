@@ -1,7 +1,10 @@
 [Desktop Entry]
 Type=Application
 Name=Reborn
+Comment=Ice Age Village: Reborn — Linux client
 Exec=reborn-app
 Icon=reborn
-Categories=Game;
 Terminal=false
+Categories=Game;
+Keywords=ice-age-village;reborn;game;
+StartupWMClass=reborn-app
