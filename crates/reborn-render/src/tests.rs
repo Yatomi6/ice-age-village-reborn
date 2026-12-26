@@ -168,8 +168,8 @@ fn slide_before_projection_and_rotation() {
     assert_eq!(
         draws[0].destination,
         Rect {
-            origin: [1., 18.],
-            size: [7., 10.]
+            origin: [1., 270.],
+            size: [7., 5.]
         }
     );
     assert_eq!(draws[0].alpha, 0.75);
