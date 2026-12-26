@@ -18,7 +18,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] `crates/reborn-formats` : portage Rust vérifié (AuroraX, BSPRITE/ETC1, `.LANG`)
 - [x] Installer la toolchain Rust et faire compiler `cargo build --workspace`
 - [ ] Découper le workspace : `reborn-formats`, `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`
-- [x] CLI `reborn-import` : assets extraits → cache local (hors dépôt) (I2 : import direct depuis l'APK en cours)
+- [x] CLI `reborn-import` : import direct depuis l'APK possédé → cache local (I2)
 - [x] Supprimer l'ancien prototype TypeScript (`game/`, `content/`)
 
 ## Phase 1 — Rétro-ingénierie des formats (en cours)
@@ -89,7 +89,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 ## Phase 6 — Android
 - [ ] Portage de `reborn-app` en APK Android (même moteur, même rendu) — squelette de packaging prêt (P2, `docs/android.md`) ; cross-compilation à tester
 - [ ] Entrées tactiles, cycle de vie mobile, stockage local
-- [ ] Import des assets depuis l'APK possédé par l'utilisateur (assistant CLI I2 en cours ; packaging P2 prêt)
+- [x] Import des assets depuis l'APK possédé par l'utilisateur (CLI `reborn-import`, I2 ; packaging Android P2 prêt)
 
 ## Phase 7 — Plus tard
 - [ ] Fonctions en ligne (amis, visites de villages, classements, événements serveur) — reportées

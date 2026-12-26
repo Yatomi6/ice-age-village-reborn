@@ -29,7 +29,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | E3 | Simulation complète commerce/inventaire/production | P1 | intégrée | E1/J1/B2 | `agent/economie-simulation` |
 | G2 | Façade de jeu complète et sauvegarde unifiée | P1 | intégrée | E3/T1/W1/J1 | `agent/jeu-complet` |
 | R2 | Crate `reborn-render` : couche de rendu 1:1 | P1 | intégrée | I1/F1/F2/R1/D2 | `agent/rendu-1to1` |
-| I2 | Import automatique des assets (APK → cache) | P1 | attribuée | reborn-import | `agent/import-automatique` |
+| I2 | Import automatique des assets (APK → cache) | P1 | intégrée | reborn-import | `agent/import-automatique` |
 | B2 | Boutique, inventaire, décorations, bâtiments fun | P1 | intégrée | Ghidra (copie) | `agent/boutique-inventaire` |
 | N1 | Audio en jeu : déclenchements, musiques, canaux | P1 | intégrée | Ghidra (copie) | `agent/audio-jeu` |
 | T2 | Dialogues et textes de quêtes (`.LANG`) | P1 | intégrée | cache local | `agent/dialogues-quetes` |

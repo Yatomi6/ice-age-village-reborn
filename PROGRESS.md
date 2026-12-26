@@ -463,3 +463,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **V3 — Campagne de captures intégrée** (commit `60aaa953`).
   `research/36-campagne-captures.md` : écarts 1:1 relevés et priorisés.
 - **L1 (packaging Linux)** attribuée à FreeBuff dans `agent/packaging-linux`.
+- **I2 — Import automatique APK → cache intégrée** (commit `8dbc7057`).
+  `crates/reborn-import` étendu (décompression APK, extraction, reprise,
+  tests synthétiques), `docs/import.md`.
+- **Codex arrêté** (tokens épuisés) ; plus de nouvelle tâche Codex pour l'instant.
