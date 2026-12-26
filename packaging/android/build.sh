@@ -1,13 +1,60 @@
 #!/usr/bin/env bash
 set -euo pipefail
+
+repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
+cd "$repo_root"
+usage() {
+  echo "Usage: bash packaging/android/build.sh [--dry-run|--help]"
+}
+case "${1:-}" in
+  "")
+    ;;
+  --help|-h)
+    usage
+    exit 0
+    ;;
+  --dry-run)
+    [[ $# == 1 ]] || { usage >&2; exit 2; }
+    sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}
+    output_dir=${REBORN_ANDROID_OUT_DIR:-"$HOME/iav-build/android"}
+    printf 'Android diagnostic APK (no build performed)\n'
+    printf '  SDK: %s\n  Rust target: aarch64-linux-android\n' "$sdk"
+    printf '  Output: %s/reborn-diagnostic-arm64.apk\n' "$output_dir"
+    printf '  Signing: temporary debug key; no release signing\n'
+    exit 0
+    ;;
+  *)
+    usage >&2
+    exit 2
+    ;;
+esac
+
 sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}
 tools="$sdk/build-tools/34.0.0"
 jar="$sdk/platforms/android-33/android.jar"
 llvm="$sdk/ndk/27.2.12479018/toolchains/llvm/prebuilt/linux-x86_64/bin"
-for file in "$tools/aapt2" "$jar" "$llvm/aarch64-linux-android26-clang"; do
-  [[ -f "$file" ]] || { echo "Missing $file. Run ./dev setup android" >&2; exit 1; }
+for command in cargo rustc javac keytool zip; do
+  command -v "$command" >/dev/null || { echo "Missing command: $command" >&2; exit 1; }
 done
-mkdir -p target dist
+for tool in aapt2 d8 zipalign apksigner; do
+  [[ -x "$tools/$tool" ]] || { echo "Missing executable: $tools/$tool. Run ./dev setup android" >&2; exit 1; }
+done
+for tool in aarch64-linux-android26-clang llvm-nm; do
+  [[ -x "$llvm/$tool" ]] || { echo "Missing executable: $llvm/$tool. Run ./dev setup android" >&2; exit 1; }
+done
+[[ -f "$jar" ]] || { echo "Missing $jar. Run ./dev setup android" >&2; exit 1; }
+
+requested_output=${REBORN_ANDROID_OUT_DIR:-"$HOME/iav-build/android"}
+mkdir -p "$requested_output"
+output_dir=$(cd "$requested_output" && pwd -P)
+case "$output_dir/" in
+  "$repo_root/"*)
+    echo "Android APK output must be outside the repository: $output_dir" >&2
+    exit 1
+    ;;
+esac
+
+mkdir -p target
 out=$(mktemp -d "$PWD/target/android.XXXXXX")
 trap 'rm -rf "$out"' EXIT
 src=packaging/android
@@ -28,4 +75,4 @@ keytool -genkeypair -keystore "$out/debug.jks" -storepass android -keypass andro
 "$tools/apksigner" sign --ks "$out/debug.jks" --ks-pass pass:android --out "$out/debug.apk" "$out/aligned.apk"
 "$tools/apksigner" verify --verbose "$out/debug.apk"
 "$llvm/llvm-nm" -D "$out/$abi/libprobe.so" | grep 'Java_org_reborn_diagnostic_Probe_bits'
-mv "$out/debug.apk" dist/reborn-diagnostic-arm64.apk
+mv "$out/debug.apk" "$output_dir/reborn-diagnostic-arm64.apk"
