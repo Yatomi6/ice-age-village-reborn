@@ -57,6 +57,22 @@ autre clé échouera.
 **Désinstaller ou effacer les données supprime le cache et les sauvegardes.**
 Aucune clé de distribution n’est configurée.
 
+## Build CI
+
+Le workflow GitHub Actions `Android APK` s’exécute sur push, pull request et
+déclenchement manuel. Il installe les dépendances hôte, JDK 27, Rust stable et
+la cible `aarch64-linux-android`, puis prépare Platform 33, Build Tools 34.0.0
+et NDK 27.2.12479018. `./dev check` vérifie le workspace avant
+`./dev android`, qui compile et vérifie l’APK signé.
+
+Le build ne télécharge ni ne consulte de cache local, APK source, secret ou
+asset de jeu. La vérification de paquet n’autorise que le manifeste, les
+ressources Android compilées, le DEX et les deux bibliothèques ARM64 attendues ;
+elle rejette les entrées supplémentaires. Seul l’APK vérifié est publié comme
+artefact `android-arm64-apk` pour sept jours. La clé de développement est
+éphémère et n’est pas publiée. Sans appareil ADB, le test d’installation est
+ignoré ; la validation d’exécution sur appareil reste à faire.
+
 ## Importer puis jouer
 
 Sur un appareil de test ARM64 avec ADB autorisé, installer le paquet et
