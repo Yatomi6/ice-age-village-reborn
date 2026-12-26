@@ -525,3 +525,6 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **H3 — Validation CI intégrée** (commit `08a4e767`).
 - **V6 (scénarios de comparaison)** attribuée à FreeBuff ;
   **P4 (client Android dans l'APK)** attribuée à Copilot.
+- **R5 — Système de scènes render intégré** (commit `22cad7ea`) :
+  13 vues, navigation, interactions, SVG de contrôle.
+- **S3 (robustesse des sauvegardes)** attribuée à Codex.

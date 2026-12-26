@@ -41,7 +41,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | I3 | Traiter les échecs de conversion de l'import | P1 | intégrée | I2/P3 | `agent/import-echecs` |
 | H3 | Validation automatique en CI | P1 | intégrée | H2/V3/Q3/E5 | `agent/ci-validation` |
 | P4 | Intégration du client de jeu dans l'APK Android | P1 | attribuée | P2/P3/I2/I3 | `agent/android-client` |
-| R5 | Système de scènes et mise en page multi-écrans | P1 | attribuée | R2/R3/R4/V4 | `agent/scenes-render` |
+| R5 | Système de scènes et mise en page multi-écrans | P1 | intégrée | R2/R3/R4/V4 | `agent/scenes-render` |
+| S3 | Robustesse et compatibilité des sauvegardes originales | P1 | attribuée | S1/J1 | `agent/sauvegardes-robustesse` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |
