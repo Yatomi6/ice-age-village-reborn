@@ -44,6 +44,15 @@ note : [research/48-validation-restants.md](../../research/48-validation-restant
 Les sections « Exécution V8 » sont ajoutées aux checklists 07 à 11 ; captures
 locales hors Git dans `~/iav-validation/restants/`.
 
+Passe V9 du 26 décembre 2026 (base `e07c9e3`, R7/H4 intégrées, R6 non
+intégrée) : rejeu V5/V8 sur le client avec textures originales, mesures H2
+avant/après et vérification des P0. Rapport priorisé :
+[rapport-v9.md](rapport-v9.md) ; note :
+[research/50-validation-post-r7.md](../../research/50-validation-post-r7.md).
+Glyphes magenta : résolus ; prix boutique `0` : résolus pour le cas V5 ;
+entrée `M` des mini-jeux : toujours bloquée. Captures locales hors Git dans
+`~/iav-validation/post-r7/`.
+
 ## 2. Méthode de capture et de comparaison (harnais H2)
 
 Protocole détaillé : [research/35-validation-1to1.md](../../research/35-validation-1to1.md)

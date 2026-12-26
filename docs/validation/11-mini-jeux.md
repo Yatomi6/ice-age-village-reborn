@@ -111,3 +111,22 @@ Captures locales : `~/iav-validation/restants/18-minijeux-touche-M.png`,
 - [x] Barèmes : `RewardScale::default()` — aucun paiement inventé (limite
       documentée).
 - Détail et corrections : [rapport-v8.md](rapport-v8.md), §11 et §4.1.
+
+## Exécution V9 (26 décembre 2026, base `e07c9e3`, R7 intégrée)
+
+Captures locales : `~/iav-validation/post-r7/captures/06-minijeux-touche-m.png`,
+`07-minijeux-touche-1.png`, `15-minijeux-touche-m-938x522.png` ; H2
+`~/iav-validation/rapport-post-r7.json`.
+
+- [ ] `M` : **toujours cassé** (P0 ouvert). Ouverture `main.rs` l. 2450-2452
+      puis fermeture dans la même image l. 2629-2630. `06-` identique à
+      `03-boutique.png` (SHA-256 `52c4b6cc58c9a8d7…`) ; à 938×522, `15-`
+      identique à `12-boutique-938x522.png` (SHA-256 `99919404a2a4a411…`).
+      H2 `m_egal_boutique_1280`, `m_egal_boutique_938` : `pass`, 0 px.
+- [ ] `1` après `M` : `07-` identique à `03-boutique.png` (H2
+      `touche1_egal_boutique_1280` `pass`, 0 px) ; HUD, pause et résultats
+      inatteignables.
+- [ ] Dino World et loterie absents ; barèmes non décodés
+      (`RewardScale::default`), aucun paiement inventé (conforme W1).
+- Glyphes sains : 0 pixel magenta.
+- Détail : [rapport-v9.md](rapport-v9.md), §P0 2.

@@ -136,3 +136,22 @@ sauvegarde, caméra fixe) avant comparaison.
   (recherche/30 §2, §9).
 - Déclencheurs de sons interprétés (bloc UI non décompilé).
 - Aucune capture de référence pour le placement et les popups.
+
+## Exécution V9 (26 décembre 2026, base `e07c9e3`, R7 intégrée)
+
+Captures locales : `~/iav-validation/post-r7/captures/02-village.png`,
+`11-village-938x522.png`, `16-village-1280.png` ; H2
+`~/iav-validation/rapport-post-r7.json`.
+
+- [x] Glyphes sains : 0 pixel magenta (5 713 en V5 à 938×522).
+- [ ] H2 de référence à 938×522 (seuils stricts, `fail`) : plein 96,950 %
+      (MAE 63,28 ; V5 67,61), haut 97,014 % (MAE 69,58 ; V5 90,54), bas
+      97,219 % (MAE 92,13 ; V5 91,72), XP 96,923 % (MAE 63,25 ; V5 67,35).
+- [~] Barre/plaquettes/icônes originales R7 et sprites GOALS/STUFF branchés ;
+      VIP, avatar, social et bulles d'origine toujours absents/partiels.
+- [ ] Barre basse 58 px recouvrant GOALS/STUFF et ligne boutique tronquée à
+      1280×720 et 938×522 ; libellés `[P]`, `[O]`, `[C]`, identifiant
+      `ani_aardvark` et aide clavier visibles.
+- [x] Prix boutique : les entrées bloquées affichent « verrouille: niveau X
+      requis (vous: 1) » au lieu de `0` (réserve : repli `unwrap_or(0)`).
+- Détail : [rapport-v9.md](rapport-v9.md), §P0 3 et §P1 7-8.
