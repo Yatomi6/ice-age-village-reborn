@@ -38,7 +38,9 @@ avec `analyzeHeadless` + base d'image `0x100000` (voir `research/10-...`).
 7. **Animations / rendu** — timings exacts, ancrages, flips, variantes saisonnières,
    particules, résolution originale.
 8. **Collections/succès, bonus quotidiens, événements datés**.
-9. **Mini-jeux** (Kung Fu Scrat, Sid's Egg Rescue) et **Dino World**.
+9. **Mini-jeux** (Kung Fu Scrat, Sid's Egg Rescue) et **Dino World** —
+   documenté dans `research/28-mini-jeux-dino.md` (déclenchement, tables,
+   écrans ; les valeurs chiffrées restent dans le magasin de réglages distant).
 10. **Android** (après le 1:1 bureau), **en ligne** reporté.
 
 Inutile de décompiler le runtime C++/STL et le code plateforme (la majeure partie
