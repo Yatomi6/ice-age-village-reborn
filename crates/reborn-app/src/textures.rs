@@ -24,11 +24,15 @@ struct Sprite<'a>(&'a Texture2D, Rect);
 
 impl Sprite<'_> {
     fn draw(self, dst: Rect) {
+        self.tinted(dst, WHITE);
+    }
+
+    fn tinted(self, dst: Rect, tint: Color) {
         draw_texture_ex(
             self.0,
             dst.x,
             dst.y,
-            WHITE,
+            tint,
             DrawTextureParams {
                 source: Some(self.1),
                 dest_size: Some(vec2(dst.w, dst.h)),
@@ -89,7 +93,7 @@ impl<'a> Skin<'a> {
         if let (Some(f), Some(view)) = (font, screen_view(screen_width(), screen_height())) {
             if !has_logo {
                 let w1 = f.line_width(title).max(1.0);
-                let scale = (screen_width() * 0.85 / w1).clamp(1.0, 2.4);
+                let scale = (screen_width() * 0.85 / w1).min(2.4);
                 draw_label(
                     atlases,
                     &[],
@@ -109,7 +113,7 @@ impl<'a> Skin<'a> {
                 f,
                 prompt,
                 [screen_width() / 2.0, screen_height() * 0.58],
-                1.0,
+                (screen_width() * 0.85 / f.line_width(prompt).max(1.)).min(1.),
                 Color::from_rgba(180, 220, 255, 255),
                 Align::Center,
             );
@@ -188,6 +192,21 @@ impl<'a> Skin<'a> {
                 dst.w,
                 dst.h,
                 Color::from_rgba(18, 32, 52, 210),
+            );
+        }
+    }
+
+    // Existing R7 plate. Tint is client feedback, not a decoded state map.
+    pub(super) fn control(&self, dst: Rect, tint: Color) {
+        if let Some(sprite) = self.ui.and_then(|a| module(a, 471)) {
+            sprite.tinted(dst, tint);
+        } else {
+            draw_rectangle(
+                dst.x,
+                dst.y,
+                dst.w,
+                dst.h,
+                super::with_alpha(Color::from_rgba(20, 44, 86, 235), tint.a * tint.r),
             );
         }
     }

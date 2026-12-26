@@ -225,6 +225,10 @@ impl Controls {
         self.focused = false;
     }
 
+    pub fn enable(&mut self, id: &str, available: bool) {
+        self.nav.current_mut().enable_command(id, available);
+    }
+
     pub fn read(&mut self, audio: &mut Option<AudioEngine>) -> Option<Action> {
         let scene = self.nav.current_mut();
         if is_key_pressed(KeyCode::F6) {
@@ -256,13 +260,19 @@ impl Controls {
         font: Option<&RenderFont>,
         atlases: &[Atlas],
         lang: &HashMap<String, String>,
+        alpha: f32,
     ) {
         let scene = self.nav.current();
         let Some((view, scale)) = hud_viewport(screen_width(), screen_height()) else {
             return;
         };
         for (i, e) in scene.elements().iter().enumerate() {
-            let Kind::Button { label, action, .. } = &e.kind else {
+            let Kind::Button {
+                label,
+                action,
+                enabled,
+            } = &e.kind
+            else {
                 continue;
             };
             let label = caption(lang, scene.screen, action, label);
@@ -272,14 +282,19 @@ impl Controls {
                 || action == &Action::Open(Screen::Help)
             {
                 let box_rect = Rect::new(r.x + 2., r.y + 2., r.w - 4., r.h - 4.);
-                draw_rectangle(
-                    box_rect.x,
-                    box_rect.y,
-                    box_rect.w,
-                    box_rect.h,
-                    Color::from_rgba(13, 40, 67, 245),
-                );
-                skin.plate(box_rect);
+                let down = scene.focus() == Some(i)
+                    && ((self.focused && is_key_down(KeyCode::Enter))
+                        || (is_mouse_button_down(MouseButton::Left)
+                            && r.contains(mouse_position().into())));
+                let tint = if !enabled {
+                    GRAY
+                } else if down {
+                    LIGHTGRAY
+                } else {
+                    WHITE
+                };
+                skin.control(box_rect, with_alpha(tint, alpha));
+                let ink = with_alpha(if *enabled { WHITE } else { LIGHTGRAY }, alpha);
                 let [x, y] = e.rect.center();
                 if let Some(f) = font {
                     let sc = hud_label_scale(f.line_width(label), e.rect.size[0] - 14., 0.58);
@@ -291,7 +306,7 @@ impl Controls {
                         label,
                         [x, y + 6.],
                         sc,
-                        WHITE,
+                        ink,
                         Align::Center,
                     );
                 } else {
@@ -302,12 +317,12 @@ impl Controls {
                         r.x + (r.w - width) * 0.5,
                         r.y + r.h * 0.65,
                         size,
-                        WHITE,
+                        ink,
                     );
                 }
             }
             if self.focused && scene.focus() == Some(i) {
-                draw_rectangle_lines(r.x, r.y, r.w, r.h, 4., GOLD);
+                draw_rectangle_lines(r.x, r.y, r.w, r.h, 4., with_alpha(GOLD, alpha));
             }
         }
     }
@@ -516,6 +531,19 @@ impl Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn locked_games_skip_focus_and_block_pointer() {
+        let mut scene = layout(Screen::MiniGames);
+        scene.enable_command("game1", false);
+        scene.enable_command("game2", false);
+        assert_eq!(scene.activate(), Some(&Action::Back));
+        let p = scene.elements()[0].rect.center();
+        assert_eq!(scene.click(p, Scene::REFERENCE), None);
+        scene.enable_command("game1", true);
+        scene.cycle(false);
+        assert_eq!(scene.activate(), Some(&Action::Command("game1".into())));
+    }
+
     #[test]
     fn localized_controls_and_hud_numbers() {
         let lang = HashMap::from([("Quest_AcceptBTN".into(), "test".into())]);

@@ -5186,7 +5186,30 @@ async fn main() {
                     }
                 }
                 if completion.is_empty() && (!arcade_open || (arcade_last.is_none() && sess.run().is_none())) {
-                    controls.draw(&skin, ui_font.as_ref(), &atlases, &lang);
+                    if arcade_open {
+                        for (id, game) in [("game1", MiniGame::KungFuScrat), ("game2", MiniGame::SidEggRescue)] {
+                            controls.enable(id, unlock_rules.as_ref().is_some_and(|r| r.is_mini_game_unlocked(game, cur_level)));
+                        }
+                    } else if panel == Some(Panel::Options) {
+                        for id in ["minus", "mute", "plus"] {
+                            controls.enable(id, audio.is_some());
+                        }
+                    } else if panel == Some(Panel::Quests) {
+                        let log = sess.simulation().quests();
+                        controls.enable("confirm", log.defs.get(quest_sel).is_some_and(|def| {
+                            quest_unlocked(def, cur_level, |name| quest_completed(log, name)).is_ok()
+                        }));
+                    } else if panel == Some(Panel::Shop) {
+                        let item = shop.iter().filter(|n| shop_category(n) == shop_cat).nth(shop_idx);
+                        controls.enable("confirm", item.is_some_and(|name| {
+                            shop_unlock_refusal(&prog_tables, name, cur_level).is_none()
+                                && item_cost(sess.simulation(), name).is_some_and(|(slot, amount)| {
+                                    sess.simulation().balance(slot).is_some_and(|b| b >= amount)
+                                })
+                        }));
+                    }
+                    let alpha = if panel.is_some() { panel_fade.effect().alpha } else { 1. };
+                    controls.draw(&skin, ui_font.as_ref(), &atlases, &lang, alpha);
                 }
                 // Fade-in after leaving the title screen, sampled from
                 // `reborn_render::Transition::PANEL`.
