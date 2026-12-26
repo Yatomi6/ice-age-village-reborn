@@ -593,3 +593,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `agent/visuels-1to1` (`81daa1ab`).
 - **D8 — Notes de version et CHANGELOG intégrés** (commit `0d0bf724`).
 - **R10b — Finition visuelle 1:1 intégrée** (commit `2a6b7397`).
+- **R11 — Refonte 1:1 de l'interface (atlas UI original, alignement,
+  filtrage)** attribuée à Copilot après retour visuel du propriétaire.
