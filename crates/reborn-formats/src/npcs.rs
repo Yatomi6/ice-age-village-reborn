@@ -18,7 +18,7 @@ pub struct NpcVillageDef {
     pub npc_message_key: String,
     /// Common version/map id (901 in the shipped table).
     pub a: u16,
-    /// Village origin / coordinates (b, c) and object count (d), confidence medium.
+    /// Raw fields. None of the nine d values matches the map object count (research/50).
     pub b: u16,
     pub c: u16,
     pub d: u16,

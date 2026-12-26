@@ -57,7 +57,7 @@ pub fn parse_21_008(data: &[u8]) -> Option<EmptyTableStub> {
     parse_empty_stub(data)
 }
 
-/// Single named record in `21_020`; the trailing data has no decoded schema.
+/// Legacy fixed view of `21_020`. Use [parse_020_fields] for variable strings.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table020Record {
     pub name: String,
@@ -78,7 +78,80 @@ pub fn parse_21_020(data: &[u8]) -> Option<Table020Record> {
     (reader.remaining() == 0).then_some(Table020Record { name, opaque })
 }
 
-/// Counted table whose record boundaries and fields have not been decoded.
+/// Structured views used for byte-exact checks (research/50). The original
+/// fixed-size and opaque readers below remain available for raw inspection.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Table020Fields {
+    pub name: String,
+    pub value: u32,
+    pub codes: [String; 2],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CreditRow {
+    pub index: u32,
+    pub text: String,
+    pub fields: [u32; 3],
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CountryRow {
+    pub name: String,
+    pub description: String,
+    pub code: String,
+    pub fields: [u32; 2],
+}
+
+fn rows<T>(
+    data: &[u8],
+    minimum: usize,
+    read: impl Fn(&mut Reader<'_>) -> Option<T>,
+) -> Option<Vec<T>> {
+    let mut r = Reader::new(data);
+    let count = r.u32()? as usize;
+    if count > r.remaining() / minimum {
+        return None;
+    }
+    let mut result = Vec::with_capacity(count);
+    for _ in 0..count {
+        result.push(read(&mut r)?);
+    }
+    let suffix = data.get(r.pos()..)?;
+    (suffix.len() <= 8 && suffix.iter().all(|&b| b == 0)).then_some(result)
+}
+
+pub fn parse_020_fields(data: &[u8]) -> Option<Vec<Table020Fields>> {
+    rows(data, 10, |r| {
+        Some(Table020Fields {
+            name: r.utf8_string()?,
+            value: r.u32()?,
+            codes: [r.utf8_string()?, r.utf8_string()?],
+        })
+    })
+}
+
+pub fn parse_credits(data: &[u8]) -> Option<Vec<CreditRow>> {
+    rows(data, 18, |r| {
+        Some(CreditRow {
+            index: r.u32()?,
+            text: r.utf8_string()?,
+            fields: [r.u32()?, r.u32()?, r.u32()?],
+        })
+    })
+}
+
+pub fn parse_countries(data: &[u8]) -> Option<Vec<CountryRow>> {
+    rows(data, 14, |r| {
+        Some(CountryRow {
+            name: r.utf8_string()?,
+            description: r.utf8_string()?,
+            code: r.utf8_string()?,
+            fields: [r.u32()?, r.u32()?],
+        })
+    })
+}
+
+/// Legacy raw view of counted tables.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OpaqueTable {
     pub count: u32,
@@ -181,17 +254,22 @@ pub struct Table010Language {
 /// Lossless decoded form of the plaintext `21_010` word list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Table010Record {
+    /// Original prefix. Encoding regenerates bytes 4..8 from languages.len().
     pub header: [u8; 8],
     pub languages: Vec<Table010Language>,
 }
 
-/// Parse `21_010`: eight opaque header bytes, then language/code and word lists
+/// Parse `21_010`: a raw word and a section count, then language/code and word lists
 /// through EOF. The table is plaintext and must not be passed through XOR32.
 pub fn parse_21_010(data: &[u8]) -> Option<Table010Record> {
     let header = data.get(..8)?.try_into().ok()?;
-    let mut reader = Reader::new(data.get(8..)?);
+    let mut reader = Reader::new(data.get(4..)?);
+    let sections = reader.u32()? as usize;
+    if sections > reader.remaining() / 6 {
+        return None;
+    }
     let mut languages = Vec::new();
-    while reader.remaining() != 0 {
+    for _ in 0..sections {
         let code = reader.utf8_string()?;
         let count = reader.u32()? as usize;
         if count > 100_000 || count > reader.remaining() / 2 {
@@ -203,7 +281,7 @@ pub fn parse_21_010(data: &[u8]) -> Option<Table010Record> {
         }
         languages.push(Table010Language { code, words });
     }
-    Some(Table010Record { header, languages })
+    (reader.remaining() == 0).then_some(Table010Record { header, languages })
 }
 
 /// One purchase option in a `21_017` event.
