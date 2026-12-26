@@ -11,6 +11,42 @@
 
 use crate::tables::Reader;
 
+/// One prerequisite slot of a quest definition (4 slots per quest).
+///
+/// Decoded from Ghidra (`FUN_0073a5e0` / `FUN_008bec80` / `FUN_006ca0c0`):
+/// each slot is `u16 mode, str value, u16 extra, str quest`.
+/// - `mode` 0 or 3: ignored by the unlock check;
+/// - `mode` 1: the quest named in `quest` must be completed;
+/// - `mode` 2: the player level must be at least `value.parse()`;
+/// - `mode` 4: another check (not found in the shipped table).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Prereq {
+    pub mode: u16,
+    pub value: String,
+    pub extra: u16,
+    pub quest: String,
+}
+
+impl Prereq {
+    /// Minimum player level required by this slot, if it is a level gate.
+    pub fn min_level(&self) -> Option<u32> {
+        if self.mode == 2 {
+            self.value.parse().ok()
+        } else {
+            None
+        }
+    }
+
+    /// Required quest name, if this slot is a quest gate.
+    pub fn required_quest(&self) -> Option<&str> {
+        if self.mode == 1 && !self.quest.is_empty() {
+            Some(&self.quest)
+        } else {
+            None
+        }
+    }
+}
+
 /// One quest record from `21_003`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuestDef {
@@ -18,11 +54,11 @@ pub struct QuestDef {
     /// First two u32 fields after the name (unknown semantics, kept verbatim).
     pub a: u32,
     pub b: u32,
-    /// Raw undecoded prelude (the prerequisite graph, see research notes).
-    pub prelude: Vec<u8>,
-    /// Up to 3 task names (`<Name>_TaskN`); empty slots are omitted.
+    /// 4 prerequisite slots (level gate + quest gates).
+    pub prereqs: Vec<Prereq>,
+    /// Task names (`<Name>_TaskN`); empty slots are omitted.
     pub tasks: Vec<String>,
-    /// Three u32 reward/target fields (empirically: XP-like, 0, coins-like).
+    /// Three u32 reward/target fields (empirically: XP, 0, coins).
     pub reward_a: u32,
     pub reward_b: u32,
     pub reward_c: u32,
@@ -36,7 +72,12 @@ pub struct QuestDef {
     /// Unique quest id (e.g. `23306` for `Decoration1`).
     pub quest_id: u32,
     pub condition: String,
-    pub flags: [u32; 7],
+    /// Four trailing u32 flags (usually `1, 1, 1, 1`).
+    pub flags: [u32; 4],
+    /// Variable-length u16 list stored after `flags`.
+    pub extra_u16: Vec<u16>,
+    /// Two trailing u32 fields.
+    pub tail: [u32; 2],
 }
 
 impl QuestDef {
@@ -72,141 +113,61 @@ pub struct TaskDef {
     pub entities: Vec<String>,
 }
 
-fn read_str(data: &[u8], p: usize) -> Option<(String, usize)> {
-    if p + 2 > data.len() {
-        return None;
-    }
-    let len = u16::from_le_bytes([data[p], data[p + 1]]) as usize;
-    if p + 2 + len > data.len() {
-        return None;
-    }
-    let s = String::from_utf8_lossy(&data[p + 2..p + 2 + len]).into_owned();
-    Some((s, p + 2 + len))
-}
-
-fn find_intro(data: &[u8], from: usize) -> Option<usize> {
-    let mut best: Option<usize> = None;
-    for pat in [b"Quest_Intro_".as_slice(), b"Quest2_Intro_".as_slice(), b"Quest3_Intro_".as_slice()] {
-        if let Some(rel) = data[from..].windows(pat.len()).position(|w| w == pat) {
-            let abs = from + rel;
-            if best.map_or(true, |b| abs < b) {
-                best = Some(abs);
-            }
-        }
-    }
-    best
-}
-
 /// Parse `21_003` (quest definitions).
 pub fn parse_quests(data: &[u8]) -> Option<Vec<QuestDef>> {
     let mut r = Reader::new(data);
     let count = r.u32()? as usize;
-    let mut pos = r.pos();
+    if count == 0 || count > 100_000 {
+        return None;
+    }
     let mut out = Vec::with_capacity(count);
-
     for _ in 0..count {
-        let (name, after_name) = read_str(data, pos)?;
-        let mut p = after_name;
-        if p + 8 > data.len() {
-            return None;
+        let name = r.string()?;
+        let a = r.u32()?;
+        let b = r.u32()?;
+        let np = r.u16()? as usize;
+        let mut prereqs = Vec::with_capacity(np);
+        for _ in 0..np {
+            let mode = r.u16()?;
+            let value = r.string()?;
+            let extra = r.u16()?;
+            let quest = r.string()?;
+            prereqs.push(Prereq { mode, value, extra, quest });
         }
-        let a = u32::from_le_bytes(data[p..p + 4].try_into().ok()?);
-        let b = u32::from_le_bytes(data[p + 4..p + 8].try_into().ok()?);
-        p += 8;
-        let prelude_start = p;
-
-        // Locate the intro localization key after the prelude.
-        let intro_text = find_intro(data, p)?;
-        if intro_text < 2 {
-            return None;
-        }
-        let istart = intro_text - 2; // length prefix of the intro string
-
-        // Walk backwards to find the task block: u16 3, three length-prefixed
-        // strings (empty allowed), then 3 u32 and the entity string, reaching
-        // exactly the intro string.
-        let mut marker = None;
-        let mut scan = istart;
-        while scan > p {
-            scan -= 1;
-            if scan + 2 > istart || data[scan] != 3 || data[scan + 1] != 0 {
-                continue;
+        let nt = r.u16()? as usize;
+        let mut tasks = Vec::with_capacity(nt);
+        for _ in 0..nt {
+            let t = r.string()?;
+            if !t.is_empty() {
+                tasks.push(t);
             }
-            let mut q = scan + 2;
-            let mut slots: Vec<String> = Vec::with_capacity(3);
-            let mut ok = true;
-            for _ in 0..3 {
-                if q + 2 > istart {
-                    ok = false;
-                    break;
-                }
-                let len = u16::from_le_bytes([data[q], data[q + 1]]) as usize;
-                if len == 0 {
-                    slots.push(String::new());
-                    q += 2;
-                } else {
-                    if len > 60 || q + 2 + len > istart {
-                        ok = false;
-                        break;
-                    }
-                    slots.push(String::from_utf8_lossy(&data[q + 2..q + 2 + len]).into_owned());
-                    q += 2 + len;
-                }
-            }
-            if !ok || q + 12 > istart {
-                continue;
-            }
-            let reward_a = u32::from_le_bytes(data[q..q + 4].try_into().ok()?);
-            let reward_b = u32::from_le_bytes(data[q + 4..q + 8].try_into().ok()?);
-            let reward_c = u32::from_le_bytes(data[q + 8..q + 12].try_into().ok()?);
-            let q2 = q + 12;
-            if q2 + 2 > istart {
-                continue;
-            }
-            let elen = u16::from_le_bytes([data[q2], data[q2 + 1]]) as usize;
-            if q2 + 2 + elen != istart {
-                continue;
-            }
-            marker = Some((scan, slots, reward_a, reward_b, reward_c, q2, elen));
-            break;
         }
-        let (marker_pos, slots, reward_a, reward_b, reward_c, ent_off, elen) = marker?;
-        let tasks = slots.into_iter().filter(|s| !s.is_empty()).collect();
-        let entity = String::from_utf8_lossy(&data[ent_off + 2..ent_off + 2 + elen]).into_owned();
-        let prelude = data[prelude_start..marker_pos].to_vec();
-
-        // Forward parse from the intro string to the end of the record.
-        let (loc_intro, mut q) = read_str(data, istart)?;
-        if q + 4 > data.len() {
-            return None;
+        let reward_a = r.u32()?;
+        let reward_b = r.u32()?;
+        let reward_c = r.u32()?;
+        let entity = r.string()?;
+        let loc_intro = r.string()?;
+        let intro_flag = r.u32()?;
+        let loc_title = r.string()?;
+        let loc_hint = r.string()?;
+        let loc_end = r.string()?;
+        let quest_id = r.u32()?;
+        let condition = r.string()?;
+        let mut flags = [0u32; 4];
+        for f in flags.iter_mut() {
+            *f = r.u32()?;
         }
-        let intro_flag = u32::from_le_bytes(data[q..q + 4].try_into().ok()?);
-        q += 4;
-        let (loc_title, q2) = read_str(data, q)?;
-        let (loc_hint, q3) = read_str(data, q2)?;
-        let (loc_end, q4) = read_str(data, q3)?;
-        q = q4;
-        if q + 4 > data.len() {
-            return None;
+        let ne = r.u16()? as usize;
+        let mut extra_u16 = Vec::with_capacity(ne);
+        for _ in 0..ne {
+            extra_u16.push(r.u16()?);
         }
-        let quest_id = u32::from_le_bytes(data[q..q + 4].try_into().ok()?);
-        q += 4;
-        let (condition, q5) = read_str(data, q)?;
-        q = q5;
-        if q + 28 > data.len() {
-            return None;
-        }
-        let mut flags = [0u32; 7];
-        for (i, f) in flags.iter_mut().enumerate() {
-            *f = u32::from_le_bytes(data[q + i * 4..q + i * 4 + 4].try_into().ok()?);
-        }
-        q += 28;
-
+        let tail = [r.u32()?, r.u32()?];
         out.push(QuestDef {
             name,
             a,
             b,
-            prelude,
+            prereqs,
             tasks,
             reward_a,
             reward_b,
@@ -220,14 +181,27 @@ pub fn parse_quests(data: &[u8]) -> Option<Vec<QuestDef>> {
             quest_id,
             condition,
             flags,
+            extra_u16,
+            tail,
         });
-        pos = q;
     }
-    // The file ends with a 3-byte zero terminator.
-    if data.len().saturating_sub(pos) > 8 {
+    // The file ends with a small zero terminator.
+    if data.len().saturating_sub(r.pos()) > 8 {
         return None;
     }
     Some(out)
+}
+
+fn read_str(data: &[u8], p: usize) -> Option<(String, usize)> {
+    if p + 2 > data.len() {
+        return None;
+    }
+    let len = u16::from_le_bytes([data[p], data[p + 1]]) as usize;
+    if p + 2 + len > data.len() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&data[p + 2..p + 2 + len]).into_owned();
+    Some((s, p + 2 + len))
 }
 
 /// Parse `21_004` (task definitions).
@@ -307,8 +281,19 @@ mod tests {
         put_str(&mut d, "Test1");
         d.extend_from_slice(&39u32.to_le_bytes());
         d.extend_from_slice(&0u32.to_le_bytes());
-        // prelude
-        d.extend_from_slice(&[4, 0, 0, 0]);
+        // 4 prerequisite slots: (mode, value, extra, quest)
+        d.extend_from_slice(&4u16.to_le_bytes());
+        for (mode, value, quest) in [
+            (2u16, "17", ""),
+            (1, "0", "Test0"),
+            (0, "0", ""),
+            (0, "0", ""),
+        ] {
+            d.extend_from_slice(&mode.to_le_bytes());
+            put_str(&mut d, value);
+            d.extend_from_slice(&0u16.to_le_bytes());
+            put_str(&mut d, quest);
+        }
         // task block: marker 3, 3 slots, 3 rewards, entity
         d.extend_from_slice(&3u16.to_le_bytes());
         put_str(&mut d, "Test1_Task1");
@@ -325,9 +310,11 @@ mod tests {
         put_str(&mut d, "Quest_End_Test1");
         d.extend_from_slice(&23306u32.to_le_bytes());
         put_str(&mut d, "0_Always");
-        for _ in 0..5 {
+        for _ in 0..4 {
             d.extend_from_slice(&1u32.to_le_bytes());
         }
+        d.extend_from_slice(&1u16.to_le_bytes());
+        d.extend_from_slice(&0u16.to_le_bytes());
         for _ in 0..2 {
             d.extend_from_slice(&0u32.to_le_bytes());
         }
@@ -347,7 +334,13 @@ mod tests {
         assert_eq!(q.loc_title, "Quest_Title_Test1");
         assert_eq!(q.quest_id, 23306);
         assert_eq!(q.condition, "0_Always");
-        assert_eq!(q.flags, [1, 1, 1, 1, 1, 0, 0]);
+        assert_eq!(q.flags, [1, 1, 1, 1]);
+        assert_eq!(q.extra_u16, vec![0]);
+        assert_eq!(q.tail, [0, 0]);
+        assert_eq!(q.prereqs.len(), 4);
+        assert_eq!(q.prereqs[0].min_level(), Some(17));
+        assert_eq!(q.prereqs[1].required_quest(), Some("Test0"));
+        assert_eq!(q.prereqs[2].required_quest(), None);
     }
 
     fn synthetic_tasks() -> Vec<u8> {

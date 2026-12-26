@@ -1,7 +1,69 @@
 # État d'avancement
 
-_Dernière mise à jour : 26 déc. 2025 — village jouable (sprites originaux), production des animaux
-et sauvegarde/chargement au format original `IceAgeMap`._
+_Mise à jour du 26 décembre 2026 — priorité : décompilation 1:1 ; prototype Linux en pause._
+
+## Orientation actuelle
+
+Le **prototype Linux est mis en pause**. Le travail se concentre sur la
+**rétro-ingénierie / décompilation** du jeu original pour atteindre le 1:1 sans
+rien inventer : chaque comportement observable doit être sourcé (table, fonction
+Ghidra ou capture de l'émulateur). Plan détaillé et priorités :
+[research/18-plan-decompilation-1to1.md](research/18-plan-decompilation-1to1.md).
+
+### Tableau de bord décompilation
+
+| Élément | État |
+|---|---|
+| Assets APK (extraction) | ✅ complet et vérifié (`tools/verify_extraction.py`) |
+| Tables `21_0xx` | ✅ 31/31 extraites et déchiffrées ; 🟡 ~10 schémas complets |
+| Langues `.LANG` | ✅ 16/16, 13 784 entrées |
+| Audio | ✅ 381 WAV ; 212 `.mpc` référencés absents de l'APK |
+| `libiceage.so` | 58 090 fonctions (Ghidra) ; 🟡 ~25 analysées |
+| Validation comparative (captures/playthrough/sauvegardes) | ⚪ à mettre en place |
+
+## Grille de statut (règle de lecture)
+
+| Statut | Signification |
+|---|---|
+| ⚪ Absent | Fonctionnalité non implémentée |
+| 🔴 Provisoire | Comportement approximatif, valeurs non sourcées |
+| 🟠 Documenté | Données et comportement identifiés, pas encore codés |
+| 🟡 Implémenté | Fonctionnel dans Reborn, non comparé à l'original |
+| 🟢 Vérifié | Comparé aux références originales (captures, playthrough, test en jeu) |
+
+Règle : « fonctionne » ≠ « terminé ». Une fonctionnalité n'est 🟢 que si elle a été
+comparée à l'original. Les affirmations trop optimistes sont corrigées ci-dessous.
+
+## Auto-évaluation corrigée (26 déc. 2026)
+
+| Domaine | Statut | Précision |
+|---|---|---|
+| Sprites / animations / polices / textes / audio fournis | 🟡 | rendus depuis les assets originaux, mais échelle, ancrages, transparences, tri de profondeur et durées ne sont pas encore comparés pixel par pixel |
+| Intégrité des assets | 🟡 | extraction complète vérifiée (`tools/verify_extraction.py`) : 741 blobs, 149 textures, 31 tables (dont `21_010` en clair), 16 langues, 381 WAV, 146 entrées `.amz` ; 131 blobs sans pixels (stubs) |
+| Économie (prix, production) | 🟡 | champs `21_001`/`21_002` lus, confiance moyenne, non recoupés en jeu |
+| Niveaux / XP / déblocages / accélérations / bonus de famille | 🟡 | seuils d'XP réels décodés (`21_011`, Ghidra) et intégrés ; déblocages de quêtes (niveau + quêtes requises) décodés ; reste à recouper en jeu |
+| Collisions / grille / placement | 🔴 | données `tile.data`/`collision.data` extraites mais moteur non conforme à l'original |
+| Élevage / nurserie / familles | ⚪ | non implémenté |
+| Quêtes (objectifs, récompenses, dialogues) | 🟡 | prérequis décodés (4 emplacements, niveau + quêtes, ET) et parsés ; 3 types de tâches suivis ; dialogues/récompenses à confirmer en jeu |
+| Collections / succès | 🟡 | fonctionnels, non comparés à l'original |
+| Mini-jeux / Dino World | ⚪ | non implémentés |
+| Sauvegardes | 🟡 | relecture/ré-encodage XTEA vérifiés octet pour octet ; l'acceptation par le jeu original après modification de tous les champs n'est **pas** encore validée |
+| Interface 1:1 (positions/transitions) | ⚪ | UI fonctionnelle mais non calquée sur les écrans originaux |
+| Validation comparative automatique | ⚪ | pas encore de comparaison de captures ni de scénarios |
+| Android | ⚪ | non commencé |
+
+## Progression locale et économie
+- La touche S enregistre aussi `<carte>.reborn.json` à côté de la carte. Conserver
+  les deux fichiers ensemble. Le solde antérieur à la première sauvegarde Reborn
+  reste inconnu (500 par défaut). Le profil existant est prioritaire pour XP,
+  niveau et glands. Voir [format local](research/15-local-progress.md).
+- Les tâches validées et les montants récoltés par quête sont mémorisés.
+  Récoltes individuelles et collectives alimentent le même compteur.
+- Préparation de tous les fichiers avant remplacement, puis renommage atomique
+  par fichier. Une interruption entre deux renommages reste possible.
+- Seuils de niveau facultatifs avec provenance dans le cache. Sans table
+  validée, le niveau est conservé et les XP continuent de progresser.
+- 31 tests réussis, dont reprise hors ligne, progression et erreur d’écriture.
 
 ## Décisions actives
 - **1:1** : visuel, sons, polices, textes, chiffres, sauvegardes = ceux de l'original.
@@ -14,10 +76,10 @@ et sauvegarde/chargement au format original `IceAgeMap`._
 | Phase | État |
 |-------|------|
 | 0 — Socle Rust | ✅ workspace `reborn-formats` / `reborn-import` / `reborn-app`, `cargo test --workspace` OK |
-| 1 — Formats | 🟡 la plupart décodés ; restent `.mpc` (son), palette glyphes, 62 archives `.amz`, quelques tables |
+| 1 — Formats | 🟡 extraction exhaustive terminée ; reste le mapping glyphe → codepoint |
 | 2 — Données exactes | 🟡 tables 21 et lang extraites ; schémas partiels ; sauvegardes lisibles en XTEA |
-| 3 — Moteur (`reborn-core`) | ⬜ pas commencé |
-| 4 — Client Linux | 🟡 `reborn-app` : visionneuse atlas / sprites+animations / carte du village |
+| 3 — Moteur (`reborn-core`) | 🟡 achats, production, quêtes et progression partielle |
+| 4 — Client Linux | 🟡 `reborn-app` : village jouable, boutique, audio, collections et succès |
 | 5 — Validation 1:1 | ⬜ |
 | 6 — Android | ⬜ |
 | 7 — En ligne | ⬜ (plus tard) |
@@ -182,19 +244,48 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 
 ## Points ouverts mineurs
 - Sentinelle FModule `255`/`0xC0` ; flags flip/rotation ; 4 octets de méta de queue BSPRITE ; `40.pak_000`.
-- 62 archives `.amz` non lues (zip64 / data descriptor) ; `21_010` (60 Ko) indéchiffrable.
+- 131 blobs BSPRITE sans charge de pixels (stubs 66–572 o, normaux).
 - Ordre glyphe → codepoint Unicode à déterminer.
-- Décodage des banques `.mpc` (20000–20003, ~315 sons).
+- Couverture audio à vérifier au-delà des 102 fichiers convertis.
 - Préambule de `21_003` (graphe de prérequis des quêtes) non décodé ; sémantique
   exacte de `state` et des récompenses à confirmer en jeu.
+
+## Milestone 11 — extraction complète des fichiers du jeu ✅
+- `tools/verify_extraction.py` : audit de complétude — **OK** (741 blobs AuroraX,
+  2 fichiers bruts, 381 WAV, 146 entrées `.amz`, 149 textures, 31 tables, 16 langues).
+- Les 62 « archives `.amz` non lues » étaient les `.mpc` du pack audio DLC
+  (`20.split_*`) : déjà extraits/convertis (381 WAV) ; plus rien ne manque côté
+  `.amz` ni côté audio.
+- `21_010` identifié : liste noire de mots (filtre de chat) **en clair** en 8
+  langues (5 038 mots) — `reborn-import` ne la déchiffre plus en XTEA,
+  `tools/wordlist_extract.py` l'exporte dans `~/iav-cache/wordlist/`.
+- `tools/aurora_extract.py` conserve aussi les assets non-AuroraX (`raw_0.bin`,
+  `raw_999.bin` = manifeste d'archives).
+- `tools/audio_extract.py` convertit aussi les `.mpc` hors XML
+  (`sfx_roulette_tick`) et copie les fichiers annexes (`soundsInfo.dat`,
+  `m_minigame_water.vxn`) dans `audio/extra/`.
+- Détail et commandes de reproduction : `research/16-extraction-complete.md`.
+
+## Milestone 12 — niveaux/XP et prérequis de quêtes décodés (Ghidra) ✅
+- **`21_011` = seuils d'XP par niveau** : 25 enregistrements
+  `(level, xp_to_next)` ; niveau max 25. `FUN_0071590c` soustrait le seuil
+  et reporte le reliquat. Parsers `tables::parse_levels` / `level_steps`,
+  `Game::set_level_steps` + `add_xp` (report), chargé depuis
+  `~/iav-cache/tables/21_011.bin` (`progress::load_levels`).
+- **Prérequis de quêtes (`21_003`)** : 4 emplacements
+  `(mode, value, extra, quest)` combinés en ET — `mode` 1 = quête requise,
+  `mode` 2 = niveau minimum. Parseur séquentiel corrigé (les 1 320 quêtes,
+  y compris les 2 quêtes à liste `extra` de longueur 2). `QuestDef::prereqs`.
+- Détail des adresses et des formats : `research/17-economy-levels-quests.md`.
+- Vérifié : `cargo test --workspace` (32 tests) et `levels_check` sur le cache.
 
 ## Ancien prototype TypeScript — supprimé
 - Maquette web v0.1 (moteur TS + Phaser) supprimée du dépôt avec son contenu (`content/`, `game/`,
   `tools/validate_content.mjs`). Historique dans Git.
 
 ## Prochaines étapes
-1. Décoder l'en-tête de `IceAgeMap` (pièces) et vérifier niveau/XP du profil sur l'APK.
-2. Décoder `IceAgeBreeding`, `IceAgeQuestStatuses`, `IceAgeInventory`, niveaux/XP (`21_023`/`21_024`).
-3. Terminer les schémas de tables restants, l'ordre glyphe → Unicode et les `.mpc` (sons).
-4. Brancher quêtes, collecte, boutique complète et UI réelle dans `reborn-app`.
-5. Phases 5 (validation 1:1), 6 (APK Android), 7 (en ligne, plus tard).
+1. Valider le solde initial et les seuils de niveau avec des données sourcées.
+2. Tester la reprise de partie sur plusieurs sessions et les interruptions entre écritures.
+3. Compléter élevage, inventaire et conditions de déblocage.
+4. Vérifier les prérequis, compteurs et récompenses des quêtes, puis les interfaces.
+5. Validation, portage Android et, plus tard, fonctions en ligne.

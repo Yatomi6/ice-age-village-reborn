@@ -15,6 +15,7 @@ Schémas décodés (implémentés dans `reborn-formats::tables`) :
 
 | Fichier | Contenu | Schéma par enregistrement |
 |---|---|---|
+| `21_011` | seuils d'XP des niveaux 1..25 | `u32 level` (1..25), `u32 xp_to_next` (voir `17-economy-levels-quests.md`) |
 | `21_009` | groupes d'éléments (animaux par catégorie + pseudo-entrées ressources) | `u32 index, str name, u32 v1, 4-byte tag (mele/roca/nioc), u32 z, u32[4]` |
 | `21_014` | événements saisonniers (XMAS, HALLOWEEN…) | `str name, u32 a, u16 b, u32 c` |
 | `21_019` | ressources/monnaies (ACORNS id=701, COINS id=702…) | `str name, u16 id, u16 kind` |
@@ -29,7 +30,9 @@ Autres schémas partiellement identifiés :
   « stages » par animal : `ani_aardvark`, `ani_aardvark2`, …) avec chaînes de
   localisation (`ElementName_Ani_*`), sons (`sfx_*`), habitats (`hab_*`),
   durées en **millisecondes** (`10800000` = 3 h), coûts, et quelques `f64`.
-- `21_010` reste illisible après XTEA (60 678 o, autre couche).
+- `21_010` — liste noire de mots (filtre de chat) **en clair**, 8 langues
+  (`FR`, `EN`, `JP`, `SP`, `DE`, `IT`, `KR`, `SC`), 5 038 mots ; voir
+  `06-xor32.md` et `tools/wordlist_extract.py`.
 
 Point ouvert : la correspondance `nom d'entité` → **atlas BSPRITE** n'est pas
 encore localisée (les noms d'archives sont numériques `24_000.bin`…).

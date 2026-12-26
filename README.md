@@ -8,10 +8,25 @@ Réimplémentation **1:1** du jeu mobile **Ice Age Village** (Gameloft, 2012) : 
 
 ## État actuel
 
-- **Recherche / rétro-ingénierie (Phase 1)** : inventaire APK, format AuroraX décodé (71 archives → 741 blobs hors dépôt), localisation `.LANG` décodée (16 langues, 13 784 entrées), textures BSPRITE/ETC1+alpha décodées (78 PNG + manifeste), documentation des formats.
-- **Socle Rust (Phase 0)** : `crates/reborn-formats` amorcé (AuroraX, BSPRITE/ETC1, `.LANG`), pas encore de client.
+> **Priorité actuelle : rétro-ingénierie / décompilation pour le 1:1.**
+> Le prototype Linux jouable est **mis en pause** (il sert de bac à sable).
+> Objectif : chaque comportement observable doit avoir une source vérifiable
+> (table `21_0xx`, fonction de `libiceage.so`, capture de l'émulateur).
+
+- **Extraction des assets : terminée et vérifiée** — 71 archives AuroraX → 741 blobs,
+  149 textures, 31 tables `21_0xx` (dont `21_010` en clair), 16 langues, 381 WAV,
+  146 entrées `.amz` (`tools/verify_extraction.py`).
+- **Formats** décodés : AuroraX, BSPRITE/ETC1, `.LANG`, XTEA (« XOR32 »), AMZ,
+  cartes de village, sauvegardes `IceAge*`, tables `21_0xx` (schémas partiels),
+  audio `.mpc`.
+- **Décompilation** : ~25 fonctions de `libiceage.so` (58 090 fonctions) analysées
+  dans Ghidra : chargement tables/sauvegardes, mapping entité→sprite, seuils d'XP
+  (`21_011`), prérequis de quêtes (`21_003`).
+- **Prototype Linux (en pause)** : `reborn-core` / `reborn-app` jouables
+  (village, boutique, production, quêtes, collections, audio, sauvegardes).
 - L'ancien prototype TypeScript a été **supprimé** (historique conservé dans Git).
-- Voir [PROGRESS.md](PROGRESS.md) et [ROADMAP.md](ROADMAP.md).
+- Voir [PROGRESS.md](PROGRESS.md), [ROADMAP.md](ROADMAP.md) et
+  [research/18-plan-decompilation-1to1.md](research/18-plan-decompilation-1to1.md).
 
 ## Décisions de projet (verrouillées)
 

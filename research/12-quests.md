@@ -27,11 +27,13 @@ En-tête `u32 count`, puis par quête :
 | `condition` | str | `0_Always` pour les 1 320 quêtes |
 | `flags` | 7 × u32 | `1,1,1,1,1,0,0` sur les quêtes de base |
 
-Le préambule entre `b` et le marqueur `3` contient des chaînes de noms de
-quêtes (ex. `KungFuScrat1`, `Placement1`) et des petits entiers : c'est le
-graphe de dépendances/déblocages, **non décodé**. Le parseur le conserve brut
-(`QuestDef::prelude`). Les champs utiles (tâches, récompenses, clés de
-localisation, entité, id) sont validés sur les 1 320 enregistrements.
+Le préambule est maintenant décodé (Ghidra, voir `17-economy-levels-quests.md`) :
+4 emplacements `(u16 mode, str value, u16 extra, str quest)` combinés en ET.
+`mode` 1 = quête requise terminée, `mode` 2 = niveau joueur minimum (`value`),
+0/3 = ignoré. Exposé par `QuestDef::prereqs` (`Prereq::min_level`,
+`Prereq::required_quest`). Le reste de l'enregistrement est parsé
+séquentiellement (`flags[4]`, `extra_u16`, `tail[2]`) — l'ancienneté supposait
+7 `u32` et se désalignait sur 2 quêtes.
 
 ## `21_004` — définitions de tâches (1 518 enregistrements)
 
@@ -78,8 +80,6 @@ Capture de référence : 3 entrées (`Breeding1` state 1, `Placement1` state 0,
 
 ## Reste à faire
 
-- Décoder le graphe de prérequis du préambule de `21_003` (ordre réel de la
-  chaîne, conditions de déblocage).
 - Confirmer la sémantique de `state` (0 = en cours, 1 = terminée ?) et des
   récompenses (`reward_a`/`reward_c`) par un test en jeu.
 - Types de tâches restants (`kind` 1, 5, 44, 48…) et leurs compteurs.

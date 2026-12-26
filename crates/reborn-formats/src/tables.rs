@@ -267,3 +267,67 @@ pub fn parse_elements(data: &[u8]) -> Option<Vec<ElementDef>> {
     if r.remaining() > 4 { return None; }
     Some(out)
 }
+
+/// `21_011` — player level XP thresholds (25 records: `level`, `xp_to_next`).
+///
+/// Confirmed by Ghidra: the level-up routine (`FUN_0071590c`) subtracts the
+/// threshold of the current level (`FUN_007156e8` reads record `[level]`,
+/// where the first field is a sanity `level + 1`) and increments the level.
+/// Record 0 (`level 1, 0`) is unused; records 1..24 hold the XP needed to go
+/// from level `L` to `L + 1` (max level 25).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LevelStep {
+    pub level: u32,
+    pub xp_to_next: u32,
+}
+
+pub fn parse_levels(data: &[u8]) -> Option<Vec<LevelStep>> {
+    let mut r = Reader::new(data);
+    let count = r.u32()? as usize;
+    if count == 0 || count > 1000 {
+        return None;
+    }
+    let mut out = Vec::with_capacity(count);
+    for i in 0..count {
+        let level = r.u32()?;
+        let xp_to_next = r.u32()?;
+        // The first field is a sequential sanity check (1, 2, 3, …).
+        if level != i as u32 + 1 {
+            return None;
+        }
+        out.push(LevelStep { level, xp_to_next });
+    }
+    Some(out)
+}
+
+/// Convert the `21_011` record list to per-level XP steps, indexed from
+/// level 1 (`steps[0]` = XP needed from level 1 to 2, …).
+pub fn level_steps(entries: &[LevelStep]) -> Option<Vec<u64>> {
+    if entries.len() < 2 || entries[0].level != 1 {
+        return None;
+    }
+    Some(entries[1..].iter().map(|e| e.xp_to_next as u64).collect())
+}
+
+#[cfg(test)]
+mod level_tests {
+    use super::*;
+
+    #[test]
+    fn parses_level_thresholds() {
+        let mut d = Vec::new();
+        d.extend_from_slice(&3u32.to_le_bytes());
+        for (lvl, xp) in [(1u32, 0u32), (2, 1), (3, 3)] {
+            d.extend_from_slice(&lvl.to_le_bytes());
+            d.extend_from_slice(&xp.to_le_bytes());
+        }
+        let entries = parse_levels(&d).unwrap();
+        assert_eq!(entries.len(), 3);
+        assert_eq!(entries[2], LevelStep { level: 3, xp_to_next: 3 });
+        assert_eq!(level_steps(&entries).unwrap(), vec![1, 3]);
+        // Out-of-order level column is rejected.
+        let mut bad = d.clone();
+        bad[4] = 9;
+        assert!(parse_levels(&bad).is_none());
+    }
+}

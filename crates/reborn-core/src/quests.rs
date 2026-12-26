@@ -17,6 +17,7 @@ pub struct QuestLog {
     pub tasks: HashMap<String, TaskDef>,
     pub statuses: Vec<QuestStatus>,
     /// Completed tasks per quest, keyed by task name.
+    pub collected: HashMap<String, u64>,
     pub done_tasks: HashMap<String, Vec<String>>,
     /// Quest currently shown / being progressed.
     pub active: Option<String>,
@@ -40,6 +41,7 @@ impl QuestLog {
             by_name,
             tasks,
             statuses: Vec::new(),
+            collected: HashMap::new(),
             done_tasks: HashMap::new(),
             active: None,
         })
@@ -155,10 +157,22 @@ impl QuestLog {
         }
     }
 
+    /// Count a harvest once, even when it finishes the current quest.
+    pub fn harvest(&mut self, entity: &str, coins: u64, now_ms: u64) -> Option<String> {
+        self.on_collected(entity, now_ms)
+            .or_else(|| self.on_coins(coins, now_ms))
+    }
+
     /// Coins collected: completes kind-19 tasks when enough coins were gathered.
     pub fn on_coins(&mut self, amount: u64, now_ms: u64) -> Option<String> {
         let Some(quest) = self.active.clone() else { return None };
         let Some(def) = self.def(&quest).cloned() else { return None };
+        if !def.tasks.iter().any(|t| self.tasks.get(t).is_some_and(|td| td.kind == 19)) {
+            return None;
+        }
+        let total = self.collected.entry(quest.clone()).or_default();
+        *total = total.saturating_add(amount);
+        let amount = *total;
         let mut changed = false;
         for t in &def.tasks {
             if self.is_task_done(&quest, t) {
@@ -203,7 +217,13 @@ mod tests {
         put_str(&mut d, "Test1");
         d.extend_from_slice(&39u32.to_le_bytes());
         d.extend_from_slice(&0u32.to_le_bytes());
-        d.extend_from_slice(&[4, 0, 0, 0]);
+        d.extend_from_slice(&4u16.to_le_bytes());
+        for _ in 0..4 {
+            d.extend_from_slice(&0u16.to_le_bytes());
+            put_str(&mut d, "0");
+            d.extend_from_slice(&0u16.to_le_bytes());
+            put_str(&mut d, "");
+        }
         d.extend_from_slice(&3u16.to_le_bytes());
         put_str(&mut d, "Test1_Task1");
         put_str(&mut d, "");
@@ -219,7 +239,12 @@ mod tests {
         put_str(&mut d, "Quest_End_Test1");
         d.extend_from_slice(&23306u32.to_le_bytes());
         put_str(&mut d, "0_Always");
-        for _ in 0..7 {
+        for _ in 0..4 {
+            d.extend_from_slice(&0u32.to_le_bytes());
+        }
+        d.extend_from_slice(&1u16.to_le_bytes());
+        d.extend_from_slice(&0u16.to_le_bytes());
+        for _ in 0..2 {
             d.extend_from_slice(&0u32.to_le_bytes());
         }
         d.extend_from_slice(&[0, 0, 0]);
@@ -257,5 +282,16 @@ mod tests {
         assert_eq!(log.status("Test1").unwrap().state, 1);
         assert_eq!(log.status("Test1").unwrap().timestamp_ms, 2000);
         assert!(log.active.is_none());
+    }
+
+    #[test]
+    fn harvest_accumulates_and_finishes_only_once() {
+        let mut log = QuestLog::from_data(&quest_table(), &task_table()).unwrap().with_statuses(vec![]);
+        let task = log.tasks.get_mut("Test1_Task1").unwrap();
+        task.kind = 19;
+        task.e = 100;
+        assert_eq!(log.harvest("test", 40, 1000), None);
+        assert_eq!(log.harvest("test", 60, 2000).as_deref(), Some("Test1"));
+        assert_eq!(log.harvest("test", 100, 3000), None);
     }
 }

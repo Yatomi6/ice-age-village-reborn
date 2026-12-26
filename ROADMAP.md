@@ -4,6 +4,15 @@ Objectif : **rejouer exactement le vrai jeu** — mêmes images, mêmes sons, m�
 
 Le code et les données de jeu sont écrits par nous ; les **assets originaux** (textures, sons, polices, textes, tables) sont chargés depuis un cache local alimenté par l'APK de l'utilisateur et ne sont **jamais** commités (dépôt privé).
 
+## Stratégie au 26 décembre 2026
+
+**Le prototype Linux est mis en pause.** Priorité : la **décompilation /
+rétro-ingénierie** du jeu original pour garantir le 1:1 (aucune valeur inventée).
+Chaque règle doit être sourcée (table `21_0xx`, fonction de `libiceage.so`, capture
+de l'émulateur). Les cases ci-dessous concernent la validation complète.
+Voir [PROGRESS.md](PROGRESS.md) et
+[research/18-plan-decompilation-1to1.md](research/18-plan-decompilation-1to1.md).
+
 ## Phase 0 — Socle Rust
 - [x] Dépôt rendu privé, décisions verrouillées
 - [x] `crates/reborn-formats` : portage Rust vérifié (AuroraX, BSPRITE/ETC1, `.LANG`)
@@ -21,7 +30,7 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 - [ ] Définitions de sprites/animations (timelines, transitions, vitesses) et d'interface (positions, tailles)
 - [ ] **Bitmap fonts** originales (glyphes + métriques)
 - [x] **Carte** : `iav_data.amz` extrait (`tile.data` = grille 11×22 de tuiles 0..4) — reste la correspondance tuile → texture
-- [ ] **Audio** : décoder les banques `.mpc` du soundpack (315 sons référencés dans le XML)
+- [x] **Audio** : décoder les banques `.mpc` du soundpack (381 `.mpc` → WAV ; 212 référencés absents de l'APK)
 - [ ] Clarifier la sentinelle FModule `255/0xC0` (hyperframes), les flags flip/rotation et la méta de queue
 - [ ] Cartographier les 741 blobs → ressources du jeu (atlas, UI, cartes, tables, sons)
 
@@ -34,6 +43,8 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 - [ ] Convertisseur : tables originales → données de contenu du moteur Rust (avec provenance)
 
 ## Phase 3 — Moteur de jeu 1:1 (`reborn-core`)
+- [x] Persistance locale du solde et des tâches de quête, avec tests de reprise
+- [x] Seuils de niveau configurables, données réelles encore à valider
 - [ ] Isolation 100 % déterministe (temps injecté), aucune dépendance au rendu
 - [ ] Carte exacte, caméra, grille, placement, déplacement, collisions
 - [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (production animaux : cycle + récompense depuis `21_001`, confiance moyenne, boucle collecte OK)
@@ -47,11 +58,25 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 - [ ] 16 langues `.LANG` (FR par défaut)
 
 ## Phase 4 — Client Linux (`reborn-render`, `reborn-app`)
-- [ ] Fenêtre, entrées souris/clavier, résolution de l'original
+- [x] Fenêtre et entrées souris/clavier
+- [ ] Résolution de l’original
 - [ ] Rendu avec les atlas et polices originaux, mêmes animations et timings
 - [ ] UI identique : écrans, positions, transitions, sons
 - [ ] Audio original (`.mpc` décodés → sortie directe)
 - [ ] Sauvegarde/chargement au format original
+
+## Phase 4bis — Décompilation 1:1 (`libiceage.so`, priorité actuelle)
+- [x] Projet Ghidra analysé (base `0x100000`), scripts `DecompAt`/`DecompXrefs`/`FindStr`/`NearFn`
+- [x] Mapping entité → sprite, chargement des tables, parseurs de sauvegardes
+- [x] Seuils d'XP (`21_011`) et prérequis de quêtes (`21_003`) décodés
+- [ ] Économie / progression (prix, production, déblocages, récompenses, VIP, accélérations)
+- [ ] Élevage / familles / nurserie
+- [ ] Sémantique complète des tâches `21_004` et récompenses/états de quêtes
+- [ ] Règles du village (grille, collisions, placement, occupation)
+- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode
+- [ ] Tous les champs des sauvegardes `IceAge*`
+- [ ] Animations/rendu exacts, collections/succès, événements, mini-jeux, Dino World
+- [ ] Mettre en place le harnais de comparaison (captures émulateur, playthroughs)
 
 ## Phase 5 — Validation 1:1
 - [ ] Comparaison pixel par pixel avec des captures de l'APK original (émulateur Android)

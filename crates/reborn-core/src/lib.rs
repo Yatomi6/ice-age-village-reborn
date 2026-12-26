@@ -140,9 +140,11 @@ pub struct Game {
     pub coins: u64,
     /// Premium acorns.
     pub acorns: u64,
-    /// Experience and level (thresholds are provisional until decoded).
+    /// Experience (progress within the current level) and level.
     pub xp: u64,
     pub level: u32,
+    /// XP required for each level up, indexed from level 1 (`21_011`).
+    xp_steps: Vec<u64>,
     /// Last injected time, milliseconds since epoch.
     pub now_ms: u64,
     pub objects: Vec<PlacedObject>,
@@ -156,6 +158,7 @@ impl Game {
             acorns: 0,
             xp: 0,
             level: 1,
+            xp_steps: Vec::new(),
             now_ms: 0,
             objects: start
                 .objects
@@ -176,6 +179,7 @@ impl Game {
             acorns: 0,
             xp: 0,
             level: 1,
+            xp_steps: Vec::new(),
             now_ms: 0,
             objects: save
                 .objects
@@ -261,7 +265,7 @@ impl Game {
         if let Some(o) = self.objects.get_mut(idx) {
             o.next_ready_ms = now + prod.timer_ms;
         }
-        self.coins += prod.coins;
+        self.coins = self.coins.saturating_add(prod.coins);
         Ok(prod.coins)
     }
 
@@ -325,17 +329,39 @@ impl Game {
         }
         let o = self.objects.remove(idx);
         if let Some(p) = catalog.price(&o.name) {
-            self.coins += p as u64;
+            self.coins = self.coins.saturating_add(p as u64);
         }
         Some(o)
     }
 
-    /// Add experience; returns the new level. Provisional thresholds:
-    /// level up every 1000 XP (to be replaced by the decoded table).
+    /// Per-level XP thresholds from the original `21_011` table.
+    /// `steps[0]` is the XP needed to go from level 1 to level 2, and so on.
+    pub fn set_level_steps(&mut self, steps: Vec<u64>) -> bool {
+        if steps.is_empty() || steps.iter().any(|&s| s == 0) {
+            return false;
+        }
+        self.xp_steps = steps;
+        self.add_xp(0);
+        true
+    }
+
+    /// Add XP and level up as in the original: each level up subtracts the
+    /// current threshold from the XP and carries the remainder over.
     pub fn add_xp(&mut self, amount: u64) -> u32 {
-        self.xp += amount;
-        let new_level = 1 + (self.xp / 1000) as u32;
-        self.level = self.level.max(new_level);
+        self.xp = self.xp.saturating_add(amount);
+        loop {
+            if self.level == 0 {
+                self.level = 1;
+            }
+            let Some(&need) = self.xp_steps.get((self.level - 1) as usize) else {
+                break;
+            };
+            if self.xp < need {
+                break;
+            }
+            self.xp -= need;
+            self.level += 1;
+        }
         self.level
     }
 }
@@ -480,5 +506,39 @@ mod tests {
         assert_eq!(g2.objects[0].name, "ani_test");
         assert_eq!((g2.objects[0].x, g2.objects[0].y), (7, 8));
         assert_eq!(g2.objects[0].next_ready_ms, 1000 + 3_600_000);
+    }
+
+    #[test]
+    fn levels_use_original_steps_with_rollover() {
+        let mut g = Game::new(&empty_village());
+        g.level = 2;
+        // Without a decoded table, XP accumulates but the level does not move.
+        assert_eq!(g.add_xp(4038), 2);
+        assert!(!g.set_level_steps(vec![]));
+        assert!(!g.set_level_steps(vec![1, 0]));
+        g.level = 1;
+        g.xp = 0;
+        assert!(g.set_level_steps(vec![1, 3, 5]));
+        assert_eq!(g.add_xp(1), 2);
+        assert_eq!(g.xp, 0);
+        assert_eq!(g.add_xp(4), 3);
+        assert_eq!(g.xp, 1);
+        assert_eq!(g.add_xp(u64::MAX), 4);
+        assert!(g.level == 4 && g.xp >= 5);
+    }
+
+    #[test]
+    fn offline_cycle_pays_once_after_reload() {
+        let cat = tiny_catalog();
+        let mut g = Game::new(&empty_village());
+        g.coins = 1000;
+        g.buy_and_place(&cat, "ani_test", 0, 0).unwrap();
+        let mut loaded = Game::from_save(&g.to_save(None));
+        loaded.tick(9_000_000);
+        loaded.schedule_production(&cat);
+        assert_eq!(loaded.collect_all(&cat), 300);
+        let mut again = Game::from_save(&loaded.to_save(None));
+        again.tick(9_000_000);
+        assert_eq!(again.collect_all(&cat), 0);
     }
 }
