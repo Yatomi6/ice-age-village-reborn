@@ -56,15 +56,15 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | E7 | Finalisation extraction, formats et données (100 %) | P0 | intégrée (Codex) | I3/E4/E5/E6/Q3/N3 | `agent/finalisation-donnees` |
 | R9 | Intégrer les scènes et finaliser les écrans | P0 | intégrée (Codex) | R5/R6/R7/R8/V9 | `agent/integration-scenes` |
 | R10 | Finalisation visuelle 1:1 : menus, boutons, écrans | P0 | intégrée (remplacée par R10b/R11/V12) | R6/R7/R8/R9/V10 | `agent/visuels-1to1` |
-| C1 | Correctifs client rapides (PC-06/08/11/18) | P0 | disponible | V12/R11 | `agent/correctifs-clic` |
-| C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | disponible | V12/N3 | `agent/audio-achats` |
+| C1 | Correctifs client rapides (PC-06/08/11/18) | P0 | attribuée (FreePi) | V12/R11 | `agent/correctifs-clic` |
+| C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | attribuée (Copilot) | V12/N3 | `agent/audio-achats` |
 | C3 | Accents et glyphes manquants (PC-17) | P2 | disponible | V12/F1/F2 | `agent/glyphes-accents` |
 | C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | disponible (Ghidra exclusif) | V12/M1/W1 | `agent/decompilation-recompenses` |
 | C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/menu-pause` |
 | C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/vip-evenements` |
 | C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
 | C8 | Références originales appariées (PC-01) | P2 | disponible (non bloquante, PC-01 remplacé par UI Reborn) | accès émulateur | `agent/references-originales` |
-| R12 | Spécification UI Reborn à partir des captures | P0 | disponible | — | `agent/spec-ui-reborn` |
+| R12 | Spécification UI Reborn à partir des captures | P0 | attribuée (FreeBuff) | — | `agent/spec-ui-reborn` |
 | C9 | Socle UI Reborn + HUD du village | P0 | bloquée (après C1/R12) | C1/R12 | `agent/hud-reborn` |
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/nurserie-reborn` |
