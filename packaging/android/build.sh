@@ -4,7 +4,7 @@ set -euo pipefail
 repo_root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd -P)
 cd "$repo_root"
 usage() {
-  echo "Usage: bash packaging/android/build.sh [--dry-run|--help]"
+  echo "Usage: bash packaging/android/build.sh [--dry-run|--verify [APK]|--help]"
 }
 case "${1:-}" in
   "")
@@ -21,6 +21,51 @@ case "${1:-}" in
     printf '  SDK: %s\n  Rust target: aarch64-linux-android\n' "$sdk"
     printf '  Output: %s/reborn-diagnostic-arm64.apk\n' "$output_dir"
     printf '  Signing: temporary debug key; no release signing\n'
+    exit 0
+    ;;
+  --verify)
+    [[ $# -le 2 ]] || { usage >&2; exit 2; }
+    sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}
+    tools="$sdk/build-tools/34.0.0"
+    apk=${2:-"${REBORN_ANDROID_OUT_DIR:-$HOME/iav-build/android}/reborn-diagnostic-arm64.apk"}
+    [[ -f "$apk" ]] || { echo "APK not found: $apk" >&2; exit 1; }
+    for tool in aapt2 zipalign apksigner; do
+      [[ -x "$tools/$tool" ]] || { echo "Missing executable: $tools/$tool" >&2; exit 1; }
+    done
+    "$tools/zipalign" -c -v 4 "$apk"
+    "$tools/apksigner" verify --verbose "$apk"
+    badging=$("$tools/aapt2" dump badging "$apk")
+    grep -Fq "package: name='org.reborn.diagnostic'" <<<"$badging" || {
+      echo "Unexpected APK package; expected org.reborn.diagnostic" >&2
+      exit 1
+    }
+    python3 - "$apk" <<'PY'
+import hashlib
+import struct
+import sys
+import zipfile
+
+apk = sys.argv[1]
+required = {"AndroidManifest.xml", "classes.dex", "lib/arm64-v8a/libprobe.so"}
+with zipfile.ZipFile(apk) as archive:
+    bad = archive.testzip()
+    if bad is not None:
+        raise SystemExit(f"Corrupt APK entry: {bad}")
+    missing = required - set(archive.namelist())
+    if missing:
+        raise SystemExit(f"APK missing required entries: {', '.join(sorted(missing))}")
+    elf = archive.read("lib/arm64-v8a/libprobe.so")
+if len(elf) < 20 or elf[:4] != b"\x7fELF" or elf[4] != 2 or elf[5] != 1:
+    raise SystemExit("Native library is not a little-endian ELF64 file")
+if struct.unpack_from("<H", elf, 18)[0] != 183:
+    raise SystemExit("Native library is not ARM64/AArch64")
+with open(apk, "rb") as stream:
+    hasher = hashlib.sha256()
+    for chunk in iter(lambda: stream.read(1024 * 1024), b""):
+        hasher.update(chunk)
+    digest = hasher.hexdigest()
+print(f"APK contents valid; ARM64 native library verified; SHA-256 {digest}")
+PY
     exit 0
     ;;
   *)
@@ -45,14 +90,14 @@ done
 [[ -f "$jar" ]] || { echo "Missing $jar. Run ./dev setup android" >&2; exit 1; }
 
 requested_output=${REBORN_ANDROID_OUT_DIR:-"$HOME/iav-build/android"}
-mkdir -p "$requested_output"
-output_dir=$(cd "$requested_output" && pwd -P)
+output_dir=$(realpath -m -- "$requested_output")
 case "$output_dir/" in
   "$repo_root/"*)
     echo "Android APK output must be outside the repository: $output_dir" >&2
     exit 1
     ;;
 esac
+mkdir -p "$output_dir"
 
 mkdir -p target
 out=$(mktemp -d "$PWD/target/android.XXXXXX")
