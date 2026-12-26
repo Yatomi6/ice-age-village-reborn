@@ -62,7 +62,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Résolution de l’original
 - [ ] Rendu avec les atlas et polices originaux, mêmes animations et timings
 - [ ] UI identique : écrans, positions, transitions, sons
-- [x] Audio original : `.mpc` décodés et règles de déclenchement/musiques documentées (N1) ; modèle `reborn-core::audio` en cours (N2), lecture en jeu à brancher
+- [x] Audio original : `.mpc` décodés, règles N1 et modèle `reborn-core::audio` (N2) ; lecture en jeu à brancher
 - [ ] Sauvegarde/chargement au format original
 
 ## Phase 4bis — Décompilation 1:1 (`libiceage.so`, priorité actuelle)
@@ -73,7 +73,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Élevage / familles / nurserie : format `IceAgeBreeding` décodé, parseur/encodeur + tests (G1, `research/22-breeding.md`) ; intégration moteur et validation sur capture occupée à faire
 - [x] Sémantique complète des tâches `21_004` et récompenses/états de quêtes (Q1, `research/23-quest-rewards.md` ; 52 `TaskKinds`, `reward_a/b/c`, bloc d'état 35 octets)
 - [x] Règles du village (grille, collisions, placement, occupation) — V1, `research/26-village-rules.md` + API `reborn-core`
-- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1/F2, I1, Q2, D2, R2 ; intégration app U1 en cours)
+- [x] UI 1:1 : mapping glyphe → Unicode et composition calques/texte/transitions (`reborn-render` R2, rendu app D2, intégration U1) ; branchement `reborn-render` dans l'app en cours (R3)
 - [x] Tous les champs des sauvegardes `IceAge*` (S1 ; champs inconnus explicitement listés dans `research/27-saves-fields.md`)
 - [ ] Animations/rendu exacts (R1 : `reborn-core::anim` ; rendu app D2 en cours), collections/succès/événements (K1, T1 en cours)
 - [x] Mettre en place le harnais de comparaison (captures émulateur ; playthroughs restant à couvrir) — H1

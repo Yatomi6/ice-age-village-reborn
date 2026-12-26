@@ -467,3 +467,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `crates/reborn-import` étendu (décompression APK, extraction, reprise,
   tests synthétiques), `docs/import.md`.
 - **Codex arrêté** (tokens épuisés) ; plus de nouvelle tâche Codex pour l'instant.
+- **U1 (intégration app) et N2 (audio core) intégrées** : la façade G2,
+  collections et mini-jeux sont branchés dans `reborn-app/src/main.rs` ;
+  `reborn-core::audio` modélise musiques/ambiances/sfx avec temps injecté.
+- **R3 (brancher `reborn-render` dans l'app)** attribuée à FreePi ;
+  **Q3 (audit de conformité des données)** attribuée à Copilot.

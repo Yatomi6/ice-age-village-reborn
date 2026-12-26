@@ -33,7 +33,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | B2 | Boutique, inventaire, décorations, bâtiments fun | P1 | intégrée | Ghidra (copie) | `agent/boutique-inventaire` |
 | N1 | Audio en jeu : déclenchements, musiques, canaux | P1 | intégrée | Ghidra (copie) | `agent/audio-jeu` |
 | T2 | Dialogues et textes de quêtes (`.LANG`) | P1 | intégrée | cache local | `agent/dialogues-quetes` |
-| N2 | Modèle audio déterministe (`reborn-core::audio`) | P1 | attribuée | N1 | `agent/audio-core` |
+| N2 | Modèle audio déterministe (`reborn-core::audio`) | P1 | intégrée | N1 | `agent/audio-core` |
+| Q3 | Audit de conformité des données décodées | P1 | attribuée | cache local | `agent/audit-donnees` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |
@@ -41,7 +42,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | intégrée | M1 | `agent/mini-jeux-core` |
 | Q2 | Intégration app : économie E1 et interface I1 | P1 | intégrée | E1/Q1/I1 | `agent/app-economie` |
 | D2 | Rendu app : polices, glyphes et écrans 1:1 | P1 | intégrée | F1/F2/I1/Q2 | `agent/app-rendu` |
-| U1 | Intégration app : façade de jeu, collections, mini-jeux | P1 | attribuée | G2/T1/W1/D2/Q2 | `agent/app-integration` |
+| U1 | Intégration app : façade de jeu, collections, mini-jeux | P1 | intégrée | G2/T1/W1/D2/Q2 | `agent/app-integration` |
+| R3 | Brancher `reborn-render` dans l'application | P1 | attribuée | R2/D2/U1 | `agent/app-render` |
 | P2 | Préparation portage Android (packaging) | P2 | intégrée | — | `agent/android-packaging` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.
