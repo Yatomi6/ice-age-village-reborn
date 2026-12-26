@@ -67,12 +67,9 @@ pub fn pointer(scene: &mut Scene) -> Option<Action> {
     if !is_mouse_button_pressed(MouseButton::Left) {
         return None;
     }
-    scene
-        .click(
-            mouse_position().into(),
-            [screen_width() as u32, screen_height() as u32],
-        )
-        .cloned()
+    let view = Viewport::hud([screen_width() as u32, screen_height() as u32])?;
+    let point = view.unproject(mouse_position().into())?;
+    scene.click(point, Scene::REFERENCE).cloned()
 }
 
 pub fn advance(scene: &mut Scene) -> Option<Screen> {
@@ -512,18 +509,17 @@ impl Rows {
         if self.entries.is_empty() {
             return None;
         }
-        let inverse = Viewport::new(window, Scene::REFERENCE)?;
+        let point = Viewport::hud(window)?.unproject(point)?;
         let nodes = self
             .entries
             .iter()
             .enumerate()
             .map(|(i, (r, _))| {
-                let bounds = inverse.project(rect(r.x, r.y, r.w, r.h));
-                Node::button("", Action::Command(i.to_string())).at(bounds)
+                Node::button("", Action::Command(i.to_string())).at(rect(r.x, r.y, r.w, r.h))
             })
             .collect();
         let mut scene = Scene::new(panel.screen(), Node::Panel(nodes));
-        let Action::Command(id) = scene.click(point, window)? else {
+        let Action::Command(id) = scene.click(point, Scene::REFERENCE)? else {
             return None;
         };
         Some(self.entries.get(id.parse::<usize>().ok()?)?.1)
@@ -581,7 +577,9 @@ mod tests {
             let mut scene = intro(loading);
             let expected = Action::Open(next);
             assert_eq!(scene.activate(), Some(&expected));
-            assert_eq!(scene.click([640., 418.], [1280, 720]), Some(&expected));
+            let view = Viewport::hud([1280, 720]).unwrap();
+            let point = view.unproject([640., 418.]).unwrap();
+            assert_eq!(scene.click(point, Scene::REFERENCE), Some(&expected));
         }
     }
 
@@ -628,8 +626,12 @@ mod tests {
                 (Hud::Stuff, Screen::Shop),
             ] {
                 let p = view.project(hud.rect()).center();
+                let reference_point = view.unproject(p).unwrap();
                 assert_eq!(
-                    controls.nav.current_mut().click(p, window),
+                    controls
+                        .nav
+                        .current_mut()
+                        .click(reference_point, Scene::REFERENCE),
                     Some(&Action::Open(target))
                 );
             }
@@ -656,8 +658,9 @@ mod tests {
                     continue;
                 }
                 for window in [[938, 522], [1280, 720]] {
-                    let p = Viewport::hud(window).unwrap().project(e.rect).center();
-                    assert_eq!(scene.click(p, window), e.action());
+                    let view = Viewport::hud(window).unwrap();
+                    let p = view.unproject(view.project(e.rect).center()).unwrap();
+                    assert_eq!(scene.click(p, Scene::REFERENCE), e.action());
                     scene.cycle(false);
                     scene.cycle(true);
                     assert_eq!(scene.focus(), Some(index));
@@ -672,13 +675,15 @@ mod tests {
         rows.add(Rect::new(44., 110., 150., 24.), Selection::Category(3));
         rows.add(Rect::new(44., 160., 430., 16.), Selection::Row(57));
         for w in [[938, 522], [1280, 720]] {
+            let view = Viewport::hud(w).unwrap();
+            let point = |x, y| view.project(rect(x, y, 1., 1.)).center();
             assert_eq!(
-                rows.hit(Panel::Shop, [60., 120.], w),
+                rows.hit(Panel::Shop, point(60., 120.), w),
                 Some(Selection::Category(3))
             );
-            assert_eq!(rows.hit(Panel::Shop, [60., 150.], w), None);
+            assert_eq!(rows.hit(Panel::Shop, point(60., 150.), w), None);
             assert_eq!(
-                rows.hit(Panel::Shop, [60., 162.], w),
+                rows.hit(Panel::Shop, point(60., 162.), w),
                 Some(Selection::Row(57))
             );
         }
