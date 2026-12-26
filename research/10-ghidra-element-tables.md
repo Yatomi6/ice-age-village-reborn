@@ -142,3 +142,10 @@ Décompilation de la chaîne de rendu :
   taille (footprint), `+0x30`/`+0x32` type/sous-type, `+0x110` id interne,
   `+0x144` bool/u8, `+0x142` flag.
 - `parse_elements` expose tout (dont listes et thème `HT_*`).
+
+### Rendu village (milestone 2)
+
+`reborn-app` mode 2 : `start.data` → templates `21_001` → `(blob, anim)` →
+`decode_bsprite` + `anim_first_frame` → textures macroquad. Projection
+isométrique `sx=(x-y)*32, sy=(x+y)*16`, tri `(x+y)`. 759 objets / 29 animations,
+0 non résolu.

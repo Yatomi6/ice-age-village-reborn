@@ -62,6 +62,16 @@ opérationnels ; verrou restant = mapping nom d'entité → atlas sprite._
   `libiceage.so` (base d'image **0x100000** = vaddr ELF + 0x100000). Note `research/10-ghidra-element-tables.md`.
 - jadx 1.5.7 dans `~/tools/jadx` (DEX), `llvm-objdump`, `grim`.
 
+
+## Milestone 2 — scène du village réelle ✅
+- `reborn-app` mode 2 (TAB) rend maintenant `start.data` avec les **vrais sprites** :
+  projection isométrique 64×32, tri par profondeur `(x+y)`, frame composée
+  (`bsprite::compose_frame` / `anim_first_frame`) par animation.
+- Chargement paresseux : seuls les blobs référencés par les objets placés sont
+  décodés (759 objets → 29 animations → 29 textures, 0 non résolu).
+- Rendu vérifié à l'écran : île enneigée, 4 plans d'eau (`ld_water`), forêt
+  (`env_tree_*`), camp, objets de déco.
+
 ## Mapping entité → sprite — RÉSOLU ✅
 Règle établie par Ghidra et validée (768/768 éléments) :
 - `template+0x5e` = **id sprite** → archive `46 + 2*(id/100)`, blob `id % 100`

@@ -11,8 +11,10 @@
 //!   mouse wheel      zoom, left-drag pan, F reset
 
 use macroquad::prelude::*;
-use reborn_formats::bsprite::{parse_bsprite_header, BspriteHeader, Module};
+use reborn_formats::bsprite::{anim_first_frame, decode_bsprite, parse_bsprite_header, BspriteHeader, Module};
+use reborn_formats::tables::{parse_elements, sprite_archive};
 use reborn_formats::village::{parse_village, Village};
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 struct Atlas {
@@ -123,6 +125,104 @@ fn draw_frame(
     }
 }
 
+
+/// A composed frame (first visible frame of an animation) as a texture.
+struct WorldSprite {
+    texture: Texture2D,
+    bx: i32,
+    by: i32,
+    w: f32,
+    h: f32,
+}
+
+struct WorldObj {
+    name: String,
+    x: i32,
+    y: i32,
+    sprite: Option<usize>,
+}
+
+struct World {
+    objects: Vec<WorldObj>,
+    sprites: Vec<WorldSprite>,
+    unresolved: usize,
+}
+
+fn find_blob(extracted: &Path, logical: &str) -> Option<PathBuf> {
+    let direct = extracted.join(logical);
+    if direct.exists() {
+        return Some(direct);
+    }
+    // "50_007.bin" -> "50.pak_007.bin"
+    if let Some((archive, slot)) = logical.trim_end_matches(".bin").split_once('_') {
+        let alt = extracted.join(format!("{archive}.pak_{slot}.bin"));
+        if alt.exists() {
+            return Some(alt);
+        }
+    }
+    None
+}
+
+fn load_world(cache: &Path) -> Option<World> {
+    let table = std::fs::read(cache.join("tables/21_001.bin")).ok()?;
+    let elems = parse_elements(&table)?;
+    let text = std::fs::read_to_string(cache.join("amz/start.data")).ok()?;
+    let village = parse_village(&text).ok()?;
+    let extracted = std::env::var("REBORN_EXTRACTED")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home().join("iav-extracted"));
+
+    let by_name: HashMap<&str, &reborn_formats::tables::ElementDef> =
+        elems.iter().map(|e| (e.name.as_str(), e)).collect();
+
+    // Collect needed (blob, anim) pairs from the placed objects.
+    let mut needed: HashMap<String, HashSet<usize>> = HashMap::new();
+    for o in &village.objects {
+        if let Some(e) = by_name.get(o.name.as_str()) {
+            if let Some(blob) = sprite_archive(e.sprite_id) {
+                needed.entry(blob).or_default().insert(e.anim as usize);
+            }
+        }
+    }
+
+    let mut sprites: Vec<WorldSprite> = Vec::new();
+    let mut keys: HashMap<(String, usize), usize> = HashMap::new();
+    for (blob, anims) in &needed {
+        let Some(path) = find_blob(&extracted, blob) else { continue };
+        let data = match std::fs::read(&path) { Ok(d) => d, Err(_) => continue };
+        let img = match decode_bsprite(&data) { Some(i) => i, None => continue };
+        let mut anims: Vec<usize> = anims.iter().copied().collect();
+        anims.sort();
+        for a in anims {
+            if let Some((bx, by, w, h, rgba)) = anim_first_frame(&img, a) {
+                let image = Image {
+                    bytes: rgba,
+                    width: w as u16,
+                    height: h as u16,
+                };
+                let texture = Texture2D::from_image(&image);
+                texture.set_filter(FilterMode::Linear);
+                sprites.push(WorldSprite { texture, bx, by, w: w as f32, h: h as f32 });
+                keys.insert((blob.clone(), a), sprites.len() - 1);
+            }
+        }
+    }
+
+    let mut objects = Vec::with_capacity(village.objects.len());
+    let mut unresolved = 0usize;
+    for o in &village.objects {
+        let idx = by_name
+            .get(o.name.as_str())
+            .and_then(|e| sprite_archive(e.sprite_id).map(|b| (b, e.anim as usize)))
+            .and_then(|k| keys.get(&k).copied());
+        if idx.is_none() {
+            unresolved += 1;
+        }
+        objects.push(WorldObj { name: o.name.clone(), x: o.x, y: o.y, sprite: idx });
+    }
+    Some(World { objects, sprites, unresolved })
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     let args: Vec<String> = std::env::args().collect();
@@ -150,6 +250,10 @@ async fn main() {
     let village: Option<Village> = std::fs::read_to_string(cache.join("amz/start.data"))
         .ok()
         .and_then(|t| parse_village(&t).ok());
+    let world = load_world(&cache);
+    if let Some(w) = &world {
+        eprintln!("world: {} objects, {} sprites, {} unresolved", w.objects.len(), w.sprites.len(), w.unresolved);
+    }
 
     let mut mode = std::env::var("REBORN_MODE").ok().and_then(|v| v.parse().ok()).unwrap_or(0u8);
     let mut index = std::env::var("REBORN_INDEX").ok().and_then(|v| v.parse().ok()).unwrap_or(0usize) % atlases.len();
@@ -219,54 +323,71 @@ async fn main() {
         let mut hud = String::new();
 
         if mode == 2 {
-            // Village map overview: plot every object's position from start.data.
-            if let Some(v) = &village {
-                // Fit on the actual object extents (shipped coords are ~0..130).
-                let mut minx = i32::MAX;
-                let mut miny = i32::MAX;
-                let mut maxx = i32::MIN;
-                let mut maxy = i32::MIN;
-                for o in &v.objects {
-                    minx = minx.min(o.x);
-                    miny = miny.min(o.y);
-                    maxx = maxx.max(o.x);
-                    maxy = maxy.max(o.y);
+            // Isometric village scene using the real sprites (mapping from 21_001).
+            if let Some(w) = &world {
+                let tw = 64.0f32;
+                let th = 32.0f32;
+                let mut minx = f32::INFINITY;
+                let mut miny = f32::INFINITY;
+                let mut maxx = f32::NEG_INFINITY;
+                let mut maxy = f32::NEG_INFINITY;
+                for o in &w.objects {
+                    let px = (o.x - o.y) as f32 * (tw * 0.5);
+                    let py = (o.x + o.y) as f32 * (th * 0.5);
+                    minx = minx.min(px);
+                    miny = miny.min(py);
+                    maxx = maxx.max(px);
+                    maxy = maxy.max(py);
                 }
-                if v.objects.is_empty() {
-                    minx = 0;
-                    miny = 0;
-                    maxx = 1;
-                    maxy = 1;
+                if minx.is_infinite() {
+                    minx = 0.0;
+                    miny = 0.0;
+                    maxx = 1.0;
+                    maxy = 1.0;
                 }
-                let bw = (maxx - minx).max(1) as f32;
-                let bh = (maxy - miny).max(1) as f32;
-                let fit = (screen_width() * 0.8 / bw).min(screen_height() * 0.8 / bh);
+                let spanx = (maxx - minx).max(1.0);
+                let spany = (maxy - miny).max(1.0);
+                let fit = (screen_width() * 0.85 / spanx).min(screen_height() * 0.85 / spany);
                 let scale = fit * zoom;
-                let ox = screen_width() / 2.0 - bw * scale / 2.0 + offset.x;
-                let oy = screen_height() / 2.0 - bh * scale / 2.0 + offset.y;
-                for o in &v.objects {
-                    let col = match o.name.split('_').next().unwrap_or("") {
-                        "env" => Color::from_rgba(80, 180, 120, 220),
-                        "ld" => Color::from_rgba(80, 140, 230, 220),
-                        "ani" => Color::from_rgba(240, 160, 60, 220),
-                        "deco" => Color::from_rgba(230, 90, 160, 220),
-                        "hab" => Color::from_rgba(150, 110, 230, 220),
-                        _ => Color::from_rgba(200, 200, 200, 180),
-                    };
-                    let x = ox + (o.x as f32 - minx as f32) * scale;
-                    let y = oy + (o.y as f32 - miny as f32) * scale;
-                    draw_rectangle(x - 2.0, y - 2.0, 4.0, 4.0, col);
+                let ox = screen_width() / 2.0 - spanx * scale / 2.0 - minx * scale + offset.x;
+                let oy = screen_height() / 2.0 - spany * scale / 2.0 - miny * scale + offset.y;
+                let mut order: Vec<usize> = (0..w.objects.len()).collect();
+                order.sort_by_key(|&i| {
+                    let o = &w.objects[i];
+                    (o.x + o.y, o.x)
+                });
+                for i in order {
+                    let o = &w.objects[i];
+                    let ax = ox + (o.x - o.y) as f32 * (tw * 0.5) * scale;
+                    let ay = oy + (o.x + o.y) as f32 * (th * 0.5) * scale;
+                    if let Some(si) = o.sprite {
+                        let sp = &w.sprites[si];
+                        draw_texture_ex(
+                            &sp.texture,
+                            ax + sp.bx as f32 * scale,
+                            ay + sp.by as f32 * scale,
+                            WHITE,
+                            DrawTextureParams {
+                                dest_size: Some(vec2(sp.w * scale, sp.h * scale)),
+                                ..Default::default()
+                            },
+                        );
+                    } else {
+                        draw_rectangle(ax - 2.0, ay - 2.0, 4.0, 4.0, Color::from_rgba(200, 120, 120, 200));
+                    }
                 }
                 hud = format!(
-                    "MAP  {} objects  bounds {}x{}  zoom {:.2}x   (TAB mode, wheel zoom, drag pan, F reset)",
-                    v.objects.len(), bw as i32, bh as i32, zoom
+                    "WORLD  {} objects  {} sprites  {} unresolved  zoom {:.2}x   (TAB mode, wheel zoom, drag pan, F reset)",
+                    w.objects.len(), w.sprites.len(), w.unresolved, zoom
                 );
                 if is_key_pressed(KeyCode::F) {
                     zoom = 1.0;
                     offset = Vec2::ZERO;
                 }
+            } else if let Some(v) = &village {
+                hud = format!("MAP fallback: {} objects (sprites unresolved)", v.objects.len());
             } else {
-                hud = "MAP  (start.data not found in cache/amz)".to_string();
+                hud = "WORLD  (start.data not found in cache/amz)".to_string();
             }
         } else if mode == 0 || header.is_none() {
             // Atlas mode

@@ -479,3 +479,60 @@ mod tests {
         assert!(parse_bsprite_header(&b).is_none());
     }
 }
+
+/// Compose a frame from its modules into a cropped RGBA buffer.
+/// Returns `(bounds_x, bounds_y, width, height, rgba)` or `None` when the frame
+/// is empty / has no bounds.
+pub fn compose_frame(img: &BspriteImage, frame_idx: usize) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
+    let f = img.header.frames.get(frame_idx)?;
+    let bounds = f.bounds?;
+    let (bx, by, bw, bh) = (bounds.x as i32, bounds.y as i32, bounds.w as i32, bounds.h as i32);
+    if bw <= 0 || bh <= 0 {
+        return None;
+    }
+    let mut out = vec![0u8; (bw as usize) * (bh as usize) * 4];
+    for k in 0..f.fmodule_count as usize {
+        let fm = match img.header.fmodules.get(f.first_fmodule as usize + k) {
+            Some(fm) => fm,
+            None => continue,
+        };
+        if fm.module == 255 {
+            continue;
+        }
+        if let Some(Module::Image { x, y, w, h }) = img.header.modules.get(fm.module as usize) {
+            for row in 0..*h as i32 {
+                for col in 0..*w as i32 {
+                    let sx = *x as i32 + col;
+                    let sy = *y as i32 + row;
+                    if sx < 0 || sy < 0 || sx >= img.width as i32 || sy >= img.height as i32 {
+                        continue;
+                    }
+                    let dx = fm.x as i32 + col - bx;
+                    let dy = fm.y as i32 + row - by;
+                    if dx < 0 || dy < 0 || dx >= bw || dy >= bh {
+                        continue;
+                    }
+                    let s = ((sy * img.width as i32 + sx) * 4) as usize;
+                    let d = ((dy * bw + dx) * 4) as usize;
+                    if img.rgba[s + 3] == 0 {
+                        continue;
+                    }
+                    out[d..d + 4].copy_from_slice(&img.rgba[s..s + 4]);
+                }
+            }
+        }
+    }
+    Some((bx, by, bw as u32, bh as u32, out))
+}
+
+/// Compose the first visible frame of an animation.
+pub fn anim_first_frame(img: &BspriteImage, anim_idx: usize) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
+    let anim = img.header.anims.get(anim_idx)?;
+    for k in 0..anim.aframe_count as usize {
+        let af = img.header.aframes.get(anim.first_aframe as usize + k)?;
+        if let Some(r) = compose_frame(img, af.frame as usize) {
+            return Some(r);
+        }
+    }
+    None
+}
