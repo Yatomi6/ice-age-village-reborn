@@ -68,7 +68,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | D10 | Actualiser `ROADMAP.md` (UI Reborn, dépôt public, état réel) | P2 | intégrée (FreeBuff, 7c160f65) | R12 | `agent/roadmap-actuel` |
 | R13 | Inventaire des libellés `.LANG` de l'UI Reborn | P2 | intégrée (FreePi, 76dca743) | — | `agent/libelles-ui-reborn` |
 | R14 | Compléments de spécification UI Reborn (écrans secondaires) | P2 | intégrée (FreeBuff, b8fb0e55) | R12 | `agent/spec-ui-ecrans` |
-| R15 | Harnais de captures du jeu original (Waydroid) | P1 | attribuée (Copilot) | — | `agent/captures-originales` |
+| R15 | Harnais de captures du jeu original (Waydroid) | P1 | intégrée (Copilot, 60463874) | — | `agent/captures-originales` |
+| R16 | Captures de référence des animations et dialogues (Waydroid) | P2 | attribuée (Copilot) | R15 | `agent/captures-animations` |
 | C9 | Socle UI Reborn + HUD du village | P0 | intégrée (Copilot, b99eb538) | C1/R12 | `agent/hud-reborn` |
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | attribuée (FreeBuff, en cours) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/nurserie-reborn` |
@@ -152,7 +153,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 ## Prochaines actions
 
 1. En cours : **C10** (FreeBuff, `agent/boutique-reborn`, seul écrivain sur
-   `main.rs`), **R15** (Copilot, `agent/captures-originales`, hors `main.rs`),
+   `main.rs`), **R16** (Copilot, `agent/captures-animations`, hors `main.rs`),
    **C8** (FreePi, `agent/references-originales`, hors `main.rs` et non
    bloquante).
 2. Après C10 : C11, C13, C14 (quêtes/dialogues), C15 (tutoriel), C16

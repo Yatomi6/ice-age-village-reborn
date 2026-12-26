@@ -682,6 +682,13 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   uinput accessibles (`evdev`, `/dev/uinput`). Limite : données de l'appli en
   uid 10148 mode 700 → pas d'injection de sauvegarde sans root/ADB ; profil
   « Yatomi » niveau 36 (Dino World et bateau pirate déjà débloqués).
+- **R15 — Harnais de captures du jeu original intégrée** (branche
+  `agent/captures-originales`, commit `60463874`). `tools/orig_capture.py`
+  (info, shot, record, move, click, key, garde de fenêtre/bureau, `--dry-run`),
+  tests `tools/test_infra_orig_capture.py`, doc `research/57-captures-originales.md`.
+- **R16 attribuée à Copilot** (`agent/captures-animations`) : captures/films
+  de référence des dialogues de quête, tutoriels de mini-jeux, Dino World/Buck,
+  bateau pirate et nurserie via le harnais R15, hors dépôt.
 - **R13 — Inventaire des libellés `.LANG` de l'UI Reborn intégrée** (branche
   `agent/libelles-ui-reborn`, commit `76dca743`). `tools/ui_reborn_labels.py`,
   tests `tools/test_infra_ui_labels.py`, rapport `docs/design/ui-reborn-libelles.md`.
