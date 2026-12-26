@@ -16,8 +16,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | F1 | Mapping glyphe → codepoint Unicode | P1 | attribuée | cache local | `agent/glyphes` |
 | H1 | Harnais de comparaison / playthrough | P1 | intégrée | captures | `agent/harnais-comparaison` |
 | E1 | Économie / progression (prix, déblocages, VIP, accélérations) | P1 | disponible | Ghidra exclusif | — |
-| V1 | Règles du village (grille, collisions, placement) | P1 | disponible | Ghidra exclusif | — |
-| S1 | Champs restants des sauvegardes `IceAge*` | P2 | attribuée | captures | `agent/sauvegardes` |
+| V1 | Règles du village (grille, collisions, placement) | P1 | attribuée | Ghidra exclusif | `agent/village-regles` |
+| S1 | Champs restants des sauvegardes `IceAge*` | P2 | intégrée | captures | `agent/sauvegardes` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.
 Les tâches sans Ghidra (F1, H1, S1) peuvent tourner en parallèle.

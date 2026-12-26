@@ -37,7 +37,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 ## Phase 2 — Données de jeu exactes (verrou « mêmes chiffres »)
 - [x] Décrypter **« XOR32 »** → XTEA-ECB, clé `0x007FA1E9` (désassemblage de `libiceage.so`)
 - [ ] Extraire toutes les tables : 325 animaux, 51 habitats, 294 décorations, 112 bâtiments fun, 1 472 quêtes, niveaux/XP, prix, timers, production, élevage, inventaire
-- [x] Décoder le format de **sauvegarde original** `IceAgeMap` (XTEA) — lecture et écriture 1:1 (`research/11-save-format.md`) ; autres fichiers `IceAge*` à faire
+- [x] Décoder le format de **sauvegarde original** `IceAgeMap` (XTEA) — lecture et écriture 1:1 (`research/11-save-format.md`) ; champs restants des fichiers `IceAge*` documentés (S1, `research/27-saves-fields.md`)
 - [ ] Décoder la sérialisation binaire des tables de l'archive `21` (animaux, quêtes, décorations…)
 - [ ] Recouper chaque table avec le jeu original (captures, sauvegardes, tests en émulateur)
 - [ ] Convertisseur : tables originales → données de contenu du moteur Rust (avec provenance)
@@ -72,9 +72,9 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Économie / progression (prix, production, déblocages, récompenses, VIP, accélérations)
 - [x] Élevage / familles / nurserie : format `IceAgeBreeding` décodé, parseur/encodeur + tests (G1, `research/22-breeding.md`) ; intégration moteur et validation sur capture occupée à faire
 - [x] Sémantique complète des tâches `21_004` et récompenses/états de quêtes (Q1, `research/23-quest-rewards.md` ; 52 `TaskKinds`, `reward_a/b/c`, bloc d'état 35 octets)
-- [ ] Règles du village (grille, collisions, placement, occupation)
+- [ ] Règles du village (grille, collisions, placement, occupation) — en cours (V1)
 - [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1 en cours)
-- [ ] Tous les champs des sauvegardes `IceAge*`
+- [x] Tous les champs des sauvegardes `IceAge*` (S1 ; champs inconnus explicitement listés dans `research/27-saves-fields.md`)
 - [ ] Animations/rendu exacts, collections/succès, événements, mini-jeux, Dino World
 - [x] Mettre en place le harnais de comparaison (captures émulateur ; playthroughs restant à couvrir) — H1
 

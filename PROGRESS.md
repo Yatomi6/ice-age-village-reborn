@@ -386,3 +386,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   protocole `research/20-comparison-harness.md` mis à jour.
 - **S1 (sauvegardes)** attribuée à Codex dans `agent/sauvegardes` ;
   **E1 (économie)** attribuée à FreeBuff dans `agent/economie`.
+- **S1 — Sauvegardes intégrée** (branche `agent/sauvegardes`, commit
+  `eba069be`). `research/27-saves-fields.md`, `research/11-save-format.md`
+  actualisé, lecture seule des champs et tests de captures
+  (`crates/reborn-formats/tests/save_captures.rs`).
+- **V1 (règles du village)** attribuée à Codex dans `agent/village-regles`.
