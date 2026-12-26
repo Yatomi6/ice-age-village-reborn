@@ -23,6 +23,7 @@ mod transaction;
 mod textures;
 mod scene_ui;
 use reborn_render::scenes::Screen;
+use scene_ui::{Rows, Selection};
 
 use macroquad::audio::{
     load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
@@ -1256,6 +1257,10 @@ enum Panel {
     Collections,
     Achievements,
     Unlocks,
+    Status,
+    Vip,
+    Events,
+    Help,
 }
 
 /// 9 onglets de la boutique (`Mainstore_category_*`, sections `.LANG` 0..8,
@@ -2187,6 +2192,7 @@ impl Ui<'_, '_> {
 /// verrouillage (L3).
 #[allow(clippy::too_many_arguments)]
 fn draw_shop_panel(
+    hits: &mut Rows,
     ui: &Ui<'_, '_>,
     sess: &Session,
     catalog: &Catalog,
@@ -2209,6 +2215,7 @@ fn draw_shop_panel(
     for (i, cat) in categories.iter().enumerate() {
         let tx = px + 12.0 + tab_w * i as f32;
         let ty = py + 40.0;
+        hits.add(Rect::new(tx, ty, tab_w - 4.0, 22.0), Selection::Category(i));
         let selected = i == shop_cat;
         draw_rectangle(
             tx,
@@ -2266,6 +2273,7 @@ fn draw_shop_panel(
             .and_then(|e| ui.lang.get(&e.loc_key))
             .cloned()
             .unwrap_or_else(|| name.to_string());
+        hits.add(Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0), Selection::Row(i));
         let sel = i == shop_idx;
         let lock = shop_unlock_refusal(prog_tables, name, level);
         let quote = item_cost(sess.simulation(), name).map(|(_, amount)| amount);
@@ -2402,6 +2410,7 @@ fn draw_shop_panel(
 /// `Quest_SkipBTN`.
 #[allow(clippy::too_many_arguments)]
 fn draw_quests_panel(
+    hits: &mut Rows,
     ui: &Ui<'_, '_>,
     sess: &Session,
     selected: usize,
@@ -2434,6 +2443,7 @@ fn draw_quests_panel(
         };
         let done = quest_completed(ql, &def.name);
         let active = ql.active.as_deref() == Some(def.name.as_str());
+        hits.add(Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0), Selection::Row(i));
         let sel = i == selected;
         if sel {
             draw_rectangle(
@@ -2550,6 +2560,7 @@ fn draw_quests_panel(
 /// textes `MessageBreedingMenu_*` et boutons `_Button_Breed`, `_Button_Unlock`,
 /// `_Button_Place`, `_Instant` (grisés selon l'emplacement et le solde).
 fn draw_nursery_panel(
+    hits: &mut Rows,
     ui: &Ui<'_, '_>,
     sess: &Session,
     catalog: Option<&Catalog>,
@@ -2590,6 +2601,7 @@ fn draw_nursery_panel(
     for (i, slot) in slots.iter().enumerate() {
         let sx = px + 18.0 + (slot_w + 14.0) * i as f32;
         let state = nursery_slot_state(slot);
+        hits.add(Rect::new(sx, slot_y, slot_w, slot_h), Selection::Row(i));
         let sel = i == selected;
         draw_rectangle(
             sx,
@@ -2705,6 +2717,7 @@ fn draw_nursery_panel(
 /// bonus) et texte `MessageCollectionItemLocked` pour les éléments manquants.
 #[allow(clippy::too_many_arguments)]
 fn draw_collections_panel(
+    hits: &mut Rows,
     ui: &Ui<'_, '_>,
     sess: &Session,
     catalog: Option<&Catalog>,
@@ -2738,6 +2751,7 @@ fn draw_collections_panel(
         let (present, total) =
             collection_progress(sess.collections().slot_states(&c.name), c.animals.len());
         let done = sess.collections().is_complete(&c.name);
+        hits.add(Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0), Selection::Row(i));
         let sel = i == selected;
         if sel {
             draw_rectangle(
@@ -2927,7 +2941,7 @@ fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect
 
 /// Panneau Succès (`21_005`, `IceAgeNewAchievements`) : 37 entrées, titres
 /// localisés `Achievement_*`.
-fn draw_achievements_panel(ui: &Ui, sess: &Session, fx: Effect, debug: bool) {
+fn draw_achievements_panel(ui: &Ui, sess: &Session, start: usize, fx: Effect, debug: bool) {
     let title = label(ui.lang, "Achievement_Popup_Complete", "SUCCES");
     let (px, py, pw, ph) = ui.panel(fx, &title);
     let a = fx.alpha;
@@ -2936,7 +2950,7 @@ fn draw_achievements_panel(ui: &Ui, sess: &Session, fx: Effect, debug: bool) {
     let defs = sess.achievements().defs();
     let mut y = py + 60.0;
     let rows = (((ph - 80.0) / 15.0).max(1.0)) as usize;
-    for a_def in defs.iter().take(rows) {
+    for a_def in defs.iter().skip(start).take(rows) {
         let title = label(ui.lang, &a_def.loc_title, &a_def.name);
         let done = sess.achievements().is_unlocked(&a_def.name);
         let col = if done {
@@ -3071,24 +3085,32 @@ async fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join("iav-cache"));
 
-    let atlases = load_atlases(&cache).await;
-    let skin = textures::Skin::new(&atlases);
-    if atlases.is_empty() {
+    let atlases = loop {
+        let loaded = load_atlases(&cache).await;
+        if !loaded.is_empty() {
+            break loaded;
+        }
+        let mut retry = Screen::Loading.scene();
         loop {
             if is_key_pressed(KeyCode::Escape) {
                 return;
             }
             clear_background(DARKGRAY);
             draw_text(
-                &format!("no textures found in {}", cache.join("textures").display()),
+                format!("no textures found in {}", cache.join("textures").display()),
                 40.0,
                 80.0,
                 28.0,
                 WHITE,
             );
+            draw_text("Entree ou clic ici pour reessayer", 40., screen_height() * 0.8, 24., WHITE);
             next_frame().await;
+            if is_key_pressed(KeyCode::Enter) || scene_ui::pointer(&mut retry).is_some() {
+                break;
+            }
         }
-    }
+    };
+    let skin = textures::Skin::new(&atlases);
 
     // Optional village map (start.data from amz cache), shown in mode 2.
     let village: Option<Village> = std::fs::read_to_string(cache.join("amz/start.data"))
@@ -3475,6 +3497,15 @@ async fn main() {
     let mut save_flash_ok = false;
     // R6 : panneau plein écran courant, dernier panneau dessiné (fermeture
     // animée) et curseurs propres à chaque panneau.
+    let mut controls = scene_ui::Controls::new();
+    let mut achievement_start = 0usize;
+    let mut vip_start = 0usize;
+    // 21_014, research/31 §3.1. No activation dates in this table.
+    let themes: Vec<String> = std::fs::read(cache.join("tables/21_014.bin"))
+        .ok()
+        .and_then(|bytes| reborn_core::collections::EventCalendar::from_table(&bytes))
+        .map(|calendar| calendar.themes().iter().map(|t| label(&lang, &t.name, &t.name)).collect())
+        .unwrap_or_default();
     let mut panel: Option<Panel> = None;
     let mut panel_shown: Option<Panel> = None;
     let mut panel_fade = Fade::default();
@@ -3739,9 +3770,6 @@ async fn main() {
                 let dt = get_frame_time();
                 enter_fade.update(dt);
                 panel_fade.update(dt);
-                if panel.is_some() {
-                    panel_shown = panel;
-                }
                 if !panel_fade.visible() {
                     panel_shown = None;
                 }
@@ -3781,41 +3809,41 @@ async fn main() {
                     // État d'écran 0 : membre des MAP_STATES (research/34 §4).
                     a.tick_village(now, 0, AudioWorld::Village, arcade_open, dinosaurs_present);
                 }
+                let popup = completion.is_some();
+                let arcade_menu = arcade_open && arcade_last.is_none() && sess.run().is_none();
+                let world_input = !popup && panel_shown.is_none() && !arcade_open;
+                let action = if !popup && (!arcade_open || arcade_menu) {
+                    controls.read(&mut audio)
+                } else {
+                    None
+                };
+                // Exactly one scene action per frame. Enter on a focused link must
+                // never also confirm the destination's selected row.
+                let pressed = |key| match &action {
+                    Some(a) => scene_ui::key(a) == Some(key),
+                    None if popup => {
+                        matches!(key, KeyCode::Enter | KeyCode::Space | KeyCode::T | KeyCode::Escape)
+                            && is_key_pressed(key)
+                    }
+                    None => is_key_pressed(key),
+                };
                 // ---- village input (suppressed while the arcade overlay is open)
                 if !arcade_open {
                     if is_key_pressed(KeyCode::F2) {
                         show_debug_hud = !show_debug_hud;
                     }
-                    // R6 : panneaux plein écran (checklist 01..06).
-                    if !shop.is_empty() && is_key_pressed(KeyCode::P) {
-                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Shop);
-                    }
-                    if is_key_pressed(KeyCode::G) {
-                        if panel == Some(Panel::Quests) {
-                            toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Quests);
-                        } else {
+                    if let Some(target) = scene_ui::panel_target(pressed) {
+                        if target == Panel::Quests && panel != Some(target) {
                             let ql = sess.simulation().quests();
                             quest_sel = ql
                                 .active
                                 .as_deref()
                                 .and_then(|n| ql.defs.iter().position(|d| d.name == n))
                                 .unwrap_or(0);
-                            toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Quests);
                         }
+                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, target);
                     }
-                    if is_key_pressed(KeyCode::N) {
-                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Nursery);
-                    }
-                    if is_key_pressed(KeyCode::O) {
-                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Collections);
-                    }
-                    if is_key_pressed(KeyCode::K) {
-                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Achievements);
-                    }
-                    if is_key_pressed(KeyCode::L) {
-                        toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Unlocks);
-                    }
-                    if is_key_pressed(KeyCode::M) {
+                    if pressed(KeyCode::M) {
                         panel = None;
                         panel_fade.set(false);
                         arcade_open = true;
@@ -3828,7 +3856,7 @@ async fn main() {
                             a.stop_village_ambience(now);
                         }
                     }
-                    if is_key_pressed(KeyCode::Escape) {
+                    if pressed(KeyCode::Escape) {
                         if completion.is_some() {
                             completion = None;
                             if let Some(a) = audio.as_mut() {
@@ -3845,12 +3873,15 @@ async fn main() {
                     }
                     // Popup de collection complète : OK (Entree) / Partager (T).
                     if completion.is_some() {
-                        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                        if pressed(KeyCode::Enter)
+                            || pressed(KeyCode::Space)
+                            || is_mouse_button_pressed(MouseButton::Left)
+                        {
                             completion = None;
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_confirm", 0.6);
                             }
-                        } else if is_key_pressed(KeyCode::T) {
+                        } else if pressed(KeyCode::T) {
                             if let Some(name) = completion.clone() {
                                 event!(3, "share collection {}", name);
                             }
@@ -3860,17 +3891,17 @@ async fn main() {
                         }
                     }
                     // Navigation propre au panneau ouvert (fleches).
-                    if panel.is_some() {
+                    if !popup && panel.is_some() {
                         match panel {
                             Some(Panel::Shop) => {
-                                if is_key_pressed(KeyCode::Left) {
+                                if pressed(KeyCode::Left) {
                                     shop_cat = (shop_cat + 8) % 9;
                                     shop_idx = 0;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if is_key_pressed(KeyCode::Right) {
+                                if pressed(KeyCode::Right) {
                                     shop_cat = (shop_cat + 1) % 9;
                                     shop_idx = 0;
                                     if let Some(a) = audio.as_mut() {
@@ -3881,25 +3912,25 @@ async fn main() {
                                     .iter()
                                     .filter(|n| shop_category(n) == shop_cat)
                                     .count();
-                                if is_key_pressed(KeyCode::Up) && n_cat > 0 {
+                                if pressed(KeyCode::Up) && n_cat > 0 {
                                     shop_idx = (shop_idx + n_cat - 1) % n_cat;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if is_key_pressed(KeyCode::Down) && n_cat > 0 {
+                                if pressed(KeyCode::Down) && n_cat > 0 {
                                     shop_idx = (shop_idx + 1) % n_cat;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if is_key_pressed(KeyCode::I) {
+                                if pressed(KeyCode::I) {
                                     shop_info = !shop_info;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ia_shop_info_button", 0.6);
                                     }
                                 }
-                                if is_key_pressed(KeyCode::Enter) {
+                                if pressed(KeyCode::Enter) {
                                     let name = shop
                                         .iter()
                                         .filter(|n| shop_category(n) == shop_cat)
@@ -3929,19 +3960,19 @@ async fn main() {
                             }
                             Some(Panel::Quests) => {
                                 let n = sess.simulation().quests().defs.len();
-                                if n > 0 && is_key_pressed(KeyCode::Up) {
+                                if n > 0 && pressed(KeyCode::Up) {
                                     quest_sel = (quest_sel + n - 1) % n;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if n > 0 && is_key_pressed(KeyCode::Down) {
+                                if n > 0 && pressed(KeyCode::Down) {
                                     quest_sel = (quest_sel + 1) % n;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if is_key_pressed(KeyCode::Enter) {
+                                if pressed(KeyCode::Enter) {
                                     let level = sess.simulation().game().level;
                                     let ql = sess.simulation().quests();
                                     if let Some(def) = ql.defs.get(quest_sel) {
@@ -3966,19 +3997,19 @@ async fn main() {
                                 }
                             }
                             Some(Panel::Nursery) => {
-                                if is_key_pressed(KeyCode::Left) {
+                                if pressed(KeyCode::Left) {
                                     nursery_sel = (nursery_sel + 2) % 3;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if is_key_pressed(KeyCode::Right) {
+                                if pressed(KeyCode::Right) {
                                     nursery_sel = (nursery_sel + 1) % 3;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if is_key_pressed(KeyCode::Enter) {
+                                if pressed(KeyCode::Enter) {
                                     let state = sess
                                         .simulation()
                                         .nursery()
@@ -4015,19 +4046,19 @@ async fn main() {
                             }
                             Some(Panel::Collections) => {
                                 let n = sess.collections().defs().len();
-                                if n > 0 && is_key_pressed(KeyCode::Up) {
+                                if n > 0 && pressed(KeyCode::Up) {
                                     coll_sel = (coll_sel + n - 1) % n;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if n > 0 && is_key_pressed(KeyCode::Down) {
+                                if n > 0 && pressed(KeyCode::Down) {
                                     coll_sel = (coll_sel + 1) % n;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if is_key_pressed(KeyCode::Enter) {
+                                if pressed(KeyCode::Enter) {
                                     let name = sess
                                         .collections()
                                         .defs()
@@ -4051,10 +4082,24 @@ async fn main() {
                                     }
                                 }
                             }
-                            Some(Panel::Achievements) | Some(Panel::Unlocks) | None => {}
+                            Some(p @ (Panel::Achievements | Panel::Vip)) => {
+                                let (start, count) = if p == Panel::Achievements {
+                                    (&mut achievement_start, sess.achievements().defs().len())
+                                } else {
+                                    (&mut vip_start, prog_tables.benefits.len())
+                                };
+                                if count > 0 && (pressed(KeyCode::Up) || pressed(KeyCode::Down)) {
+                                    let step = if pressed(KeyCode::Up) { count - 1 } else { 1 };
+                                    *start = (*start + step) % count;
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                            }
+                            _ => {}
                         }
                     }
-                    if panel.is_none() && completion.is_none() {
+                    if !arcade_open && !popup && panel.is_none() && completion.is_none() {
                         if is_key_pressed(KeyCode::X) {
                             if let Some(si) = selected {
                                 match sess.sell(si) {
@@ -4292,14 +4337,14 @@ async fn main() {
                         }
 
                     } else {
-                        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
+                        if pressed(KeyCode::Escape) || pressed(KeyCode::M) {
                             arcade_open = false;
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_close", 0.6);
                             }
                         }
                         if let Some(r) = &unlock_rules {
-                            if is_key_pressed(KeyCode::Key1)
+                            if pressed(KeyCode::Key1)
                                 && sess
                                     .start_run(MiniGame::KungFuScrat, PlayMode::Practice, r)
                                     .is_ok()
@@ -4310,7 +4355,7 @@ async fn main() {
                                     a.gameplay_transition(GameplayTransition::KungFuIntro, now);
                                 }
                             }
-                            if is_key_pressed(KeyCode::Key2)
+                            if pressed(KeyCode::Key2)
                                 && sess
                                     .start_run(MiniGame::SidEggRescue, PlayMode::Practice, r)
                                     .is_ok()
@@ -4403,10 +4448,16 @@ async fn main() {
                         Color::from_rgba(120, 200, 255, 180),
                     );
                 }
+                controls.sync(panel, arcade_open);
+                if panel.is_some() {
+                    panel_shown = panel;
+                }
                 // mouse click: select / collect an existing object, or buy the
                 // shop item on the clicked cell.
                 let (mx, my) = mouse_position();
-                if !arcade_open
+                if world_input
+                    && action.is_none()
+                    && !arcade_open
                     && panel.is_none()
                     && completion.is_none()
                     && is_mouse_button_pressed(MouseButton::Left)
@@ -4738,8 +4789,14 @@ async fn main() {
                     };
                     if let Some(p) = panel_shown {
                         let fx = panel_fade.effect();
+                        let mut hits = Rows::new(
+                            panel == Some(p) && !popup && completion.is_none() && !arcade_open
+                                && action.is_none() && fx.alpha >= 1.0
+                                && is_mouse_button_pressed(MouseButton::Left),
+                        );
                         match p {
                             Panel::Shop => draw_shop_panel(
+                                &mut hits,
                                 &ui,
                                 sess,
                                 cat,
@@ -4754,9 +4811,10 @@ async fn main() {
                                 show_debug_hud,
                             ),
                             Panel::Quests => {
-                                draw_quests_panel(&ui, sess, quest_sel, fx, show_debug_hud)
+                                draw_quests_panel(&mut hits, &ui, sess, quest_sel, fx, show_debug_hud)
                             }
                             Panel::Nursery => draw_nursery_panel(
+                                &mut hits,
                                 &ui,
                                 sess,
                                 Some(cat),
@@ -4765,6 +4823,7 @@ async fn main() {
                                 show_debug_hud,
                             ),
                             Panel::Collections => draw_collections_panel(
+                                &mut hits,
                                 &ui,
                                 sess,
                                 Some(cat),
@@ -4773,7 +4832,10 @@ async fn main() {
                                 show_debug_hud,
                             ),
                             Panel::Achievements => {
-                                draw_achievements_panel(&ui, sess, fx, show_debug_hud)
+                                draw_achievements_panel(&ui, sess, achievement_start, fx, show_debug_hud)
+                            }
+                            Panel::Status | Panel::Vip | Panel::Help | Panel::Events => {
+                                scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, vip_start, fx)
                             }
                             Panel::Unlocks => draw_unlocks_panel(
                                 &ui,
@@ -4781,6 +4843,22 @@ async fn main() {
                                 sess.simulation().game().level,
                                 fx,
                             ),
+                        }
+                        if let Some(selection) = hits.hit(p, mouse_position().into(), [ui.w as u32, ui.h as u32]) {
+                            match (p, selection) {
+                                (Panel::Shop, Selection::Category(i)) => {
+                                    shop_cat = i;
+                                    shop_idx = 0;
+                                }
+                                (Panel::Shop, Selection::Row(i)) => shop_idx = i,
+                                (Panel::Quests, Selection::Row(i)) => quest_sel = i,
+                                (Panel::Nursery, Selection::Row(i)) => nursery_sel = i,
+                                (Panel::Collections, Selection::Row(i)) => coll_sel = i,
+                                _ => {}
+                            }
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_select", 0.6);
+                            }
                         }
                     }
                     if let Some(name) = &completion {
@@ -5097,6 +5175,9 @@ async fn main() {
                             );
                         }
                     }
+                }
+                if completion.is_none() && (!arcade_open || (arcade_last.is_none() && sess.run().is_none())) {
+                    controls.draw(&skin, ui_font.as_ref(), &atlases);
                 }
                 // Fade-in after leaving the title screen, sampled from
                 // `reborn_render::Transition::PANEL`.
