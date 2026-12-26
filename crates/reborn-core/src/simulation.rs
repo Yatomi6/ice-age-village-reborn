@@ -960,4 +960,283 @@ mod tests {
         sim.game.objects[0].x = i32::MAX;
         assert!(sim.checkpoint(None).is_err());
     }
+
+    // Synthetic E3 inputs. Deliberately different legacy prices and timers.
+    fn catalog_e3() -> Catalog {
+        let mut cat = tiny_catalog();
+        for (name, kind, ints) in [
+            ("fun", 1, [1000, 77, 0, 9, 101, 11, 0, 0]),
+            ("deco", 2, [0, 0, 0, 5, 0, 0, 0, 10]),
+            ("hab", 4, [0; 8]),
+            ("ani_test", 0, [500, 1, 0, 0, 200, 20, 0, 0]),
+        ] {
+            let mut e = cat.elements["deco_test"].clone();
+            e.name = name.into();
+            e.type_ = kind;
+            e.ints = ints;
+            cat.elements.insert(e.name.clone(), e);
+        }
+        cat
+    }
+
+    fn offer(name: &str, flags: u8) -> ShopItemExtended {
+        ShopItemExtended {
+            base: reborn_formats::tables::ShopEntry {
+                tag: 7,
+                name: name.into(),
+                price: 100,
+                price2: 120,
+                flags,
+                category: 1,
+                field_44: 0,
+                id: 0,
+                field_5c: 37,
+                field_48: 0,
+                field_4c: 0,
+            },
+            is_extended: true,
+            flag_68: 1,
+            start_ts: Some(1),
+            end_ts: Some(2),
+            flag_69: 0,
+            visible: true,
+        }
+    }
+
+    fn market() -> Commerce {
+        let rows: Vec<_> = [(4, -20), (8, 25), (9, -10), (10, 10), (11, 20), (1, 100)]
+            .into_iter()
+            .map(|(kind, value)| VipBenefitDef {
+                kind,
+                value,
+                name: String::new(),
+                loc_key: String::new(),
+                vip_level: if kind == 1 { "ENHANCEMENT" } else { "level" }.into(),
+                flag: 0,
+            })
+            .collect();
+        let mut special = offer("hab", 2);
+        special.base.tag = 2;
+        let mut c = Commerce::new(
+            vec![
+                offer("fun", 0),
+                offer("deco", 1),
+                offer("ani_test", 3),
+                special,
+            ],
+            50.0,
+            &[IndexedFloat {
+                index: 798,
+                value: 50.0,
+            }],
+            Vip::for_level(&rows, "level", true),
+        )
+        .unwrap();
+        c.slot3 = 48;
+        c.slot5 = 37;
+        c
+    }
+
+    fn economy(cat: &Catalog, c: Commerce) -> Simulation<'_> {
+        let mut initial = start(cat);
+        initial.game.objects.clear();
+        initial.game.xp_steps.clear();
+        initial.game.acorns = 60;
+        c.start(
+            cat,
+            initial.game,
+            quests(),
+            Grid::new(12, 1, vec![1; 12]).unwrap(),
+            initial.nursery,
+            vec![],
+            1000,
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn market_slots_refunds_and_released_tiles() {
+        let cat = catalog_e3();
+        let mut s = economy(&cat, market());
+        assert_eq!(
+            s.quote("ani_test", 1),
+            Ok(Cost {
+                slot: 3,
+                amount: 24
+            })
+        );
+        assert_eq!(s.quote("ani_test", 2), Err(TradeError::InvalidPrice));
+        assert_eq!(s.buy_and_place("ani_test", placement(0)), Ok(0));
+        assert_eq!(s.balance(3), Some(0));
+        assert_eq!(s.buy_and_place("hab", placement(2)), Ok(1));
+        assert_eq!(s.balance(5), Some(0));
+        assert_eq!(s.buy_and_place("deco", placement(4)), Ok(2));
+        assert_eq!(s.balance(1), Some(0));
+        assert_eq!(s.game().xp, 5);
+        assert_eq!(s.sell(2), Ok(5));
+        assert_eq!(s.balance(0), Some(405));
+        assert_eq!(s.buy_and_place("fun", placement(4)), Ok(2));
+        assert_eq!(s.balance(0), Some(345));
+        assert_eq!(s.game().xp, 14);
+    }
+
+    #[test]
+    fn stock_partial_family_and_resume() {
+        use reborn_formats::shop::InventoryEntry;
+        let cat = catalog_e3();
+        let save = InventorySave {
+            version: 1,
+            items: vec![InventoryEntry {
+                name: "ani_test".into(),
+                count: 6,
+            }],
+            metadata: vec![],
+        };
+        let mut s = economy(&cat, market().with_inventory(&cat, &save).unwrap());
+        assert_eq!(s.place_from_stock("ani_test", placement(0)), Ok(0));
+        assert_eq!(s.stock("ani_test"), 2);
+        let mut s = s
+            .checkpoint(None)
+            .unwrap()
+            .resume(&cat, quests(), 3000)
+            .unwrap();
+        assert_eq!(s.place_from_stock("ani_test", placement(2)), Ok(1));
+        assert_eq!(s.stock("ani_test"), 0);
+        assert_eq!(s.balance(3), Some(48));
+        assert_eq!(s.collect_at_stage(0, Stage::Four { bonus: 5 }), Ok(220));
+        assert_eq!(s.game().xp, 120);
+        s.store(0, 4).unwrap();
+        assert_eq!(s.stock("ani_test"), 4);
+        assert_eq!(s.game().objects[0].next_ready_ms, 3450);
+        assert_eq!(&s.grid().cells()[..4], &[1, 1, 2, 2]);
+    }
+
+    fn offline(resume: bool) -> Checkpoint {
+        let cat = catalog_e3();
+        let mut s = economy(&cat, market());
+        s.buy_and_place("fun", placement(0)).unwrap();
+        s.add_stock("deco", 2).unwrap();
+        s.place_from_stock("deco", placement(4)).unwrap();
+        s.place_from_stock("deco", placement(6)).unwrap();
+        assert_eq!(s.deco_bonus_pct(0), Some(13)); // 12.5 rounded, second aura out of range
+        s.tick(1899);
+        assert_eq!(s.collect(0), Err(CollectError::NotReady { ready_in_ms: 1 }));
+        if resume {
+            s = s
+                .checkpoint(None)
+                .unwrap()
+                .resume(&cat, quests(), 10000)
+                .unwrap();
+        } else {
+            s.tick(10000);
+        }
+        assert_eq!(s.collect(0), Ok(125)); // 101 + 13, then +11
+        assert_eq!(s.game().xp, 35); // placement 9, enhanced 22 + 4
+        assert_eq!(
+            s.collect(0),
+            Err(CollectError::NotReady { ready_in_ms: 900 })
+        );
+        s.store(1, 1).unwrap();
+        assert_eq!(s.deco_bonus_pct(0), Some(0));
+        s.tick(10900);
+        assert_eq!(s.collect(0), Ok(111));
+        s.checkpoint(None).unwrap()
+    }
+
+    #[test]
+    fn fun_vip_and_offline_match_continuous_play() {
+        assert_eq!(offline(true), offline(false));
+    }
+
+    #[test]
+    fn rejected_trades_preserve_checkpoint() {
+        let cat = catalog_e3();
+        let mut c = market();
+        c.market.get_mut("fun").unwrap().base.category = 2;
+        c.market.get_mut("ani_test").unwrap().base.flags = 99;
+        let mut s = economy(&cat, c);
+        s.buy_and_place("deco", placement(0)).unwrap();
+        s.add_stock("deco", i32::MAX as u32).unwrap();
+        let before = s.checkpoint(None).unwrap();
+        assert_eq!(s.store(0, 1), Err(TradeError::StockOverflow));
+        assert_eq!(
+            s.place_from_stock("deco", placement(0)),
+            Err(PlaceError::Blocked)
+        );
+        assert_eq!(s.add_stock("hab", 1), Err(TradeError::Ineligible));
+        assert_eq!(
+            s.place_from_stock("fun", placement(2)),
+            Err(TradeError::OutOfStock.into())
+        );
+        assert_eq!(s.sell(1), Err(TradeError::NoSuchObject));
+        assert_eq!(s.collect(0), Err(CollectError::NoProduction));
+        assert_eq!(
+            s.buy_and_place("fun", placement(2)),
+            Err(TradeError::Unavailable.into())
+        );
+        assert_eq!(
+            s.buy_and_place("ani_test", placement(2)),
+            Err(TradeError::UnsupportedSlot(99).into())
+        );
+        assert!(matches!(
+            s.buy_and_place("deco", placement(2)),
+            Err(PlaceError::Trade(TradeError::Insufficient { .. }))
+        ));
+        s.tick(3000);
+        assert_eq!(
+            s.buy_and_place("hab", placement(2)),
+            Err(TradeError::Unavailable.into())
+        );
+        assert_eq!(before, s.checkpoint(None).unwrap());
+    }
+
+    #[test]
+    fn initial_sites_quest_vip_and_wallet_cap() {
+        let cat = catalog_e3();
+        let initial = start(&cat);
+        let mut game = initial.game;
+        game.coins = WALLET_MAX - 1101;
+        game.xp_steps.clear();
+        let mut c = market();
+        c.vip.quest_coins = 10;
+        c.vip.quest_xp = 50;
+        let mut log = QuestLog::from_data(&quest_table(), &task_table()).unwrap();
+        log.tasks.get_mut("Test1_Task1").unwrap().entity = "deco_test".into();
+        let mut rect = placement(0).footprint;
+        rect.width = 1;
+        let mut s = c
+            .start(
+                &cat,
+                game,
+                log,
+                initial.grid,
+                initial.nursery,
+                vec![Site::new(rect, 2)],
+                1000,
+            )
+            .unwrap();
+        s.add_stock("deco_test", 1).unwrap();
+        s.place_from_stock("deco_test", placement(1)).unwrap();
+        assert_eq!(s.game().coins, WALLET_MAX - 1);
+        assert_eq!(s.game().xp, 3);
+        s.tick(1450);
+        assert_eq!(s.collect(0), Ok(220));
+        assert_eq!(s.game().coins, WALLET_MAX);
+    }
+
+    #[test]
+    fn deadline_overflow_never_debits_or_collects() {
+        let cat = catalog_e3();
+        let mut s = economy(&cat, market());
+        s.buy_and_place("fun", placement(0)).unwrap();
+        s.add_stock("fun", 1).unwrap();
+        s.tick(u64::MAX);
+        let before = s.checkpoint(None).unwrap();
+        assert_eq!(s.collect(0), Err(CollectError::TimeOverflow));
+        assert_eq!(
+            s.place_from_stock("fun", placement(2)),
+            Err(TradeError::TimeOverflow.into())
+        );
+        assert_eq!(s.checkpoint(None).unwrap(), before);
+    }
 }
