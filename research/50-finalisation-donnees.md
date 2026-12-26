@@ -67,3 +67,14 @@ bash tools/agent.sh env cargo test --locked -p reborn-formats local_schema_evide
 - 008be220 utilise 0067d604 pour +30, comme 0067cf20 pour la colonne
   flottante de 000. Sur 576 lignes, 572 représentations IEEE 754 ont une
   partie fractionnaire. Confiance moyenne pour f32, bits bruts conservés.
+
+## Conteneur audio hors manifeste
+
+Sur le fichier VXN local cité en note 41, les chunks ont un type de quatre
+octets suivi d’une taille u32 little-endian hors en-tête. Le premier chunk
+VoxN de 16 octets annonce la longueur totale à +16 depuis le début du
+fichier et le début du contenu Data à +20. Segm contient un compteur u32
+puis six mots u32 par segment. Les deux premiers mots donnent le déplacement
+relatif et la longueur. Les deux intervalles contigus couvrent exactement
+Data jusqu’à EOF. Confiance élevée sur les bornes, aucune hypothèse sur le
+codec ou les autres mots. Le contrôle saute les données sonores.
