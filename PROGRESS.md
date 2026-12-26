@@ -562,3 +562,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **D6 — Templates GitHub intégré** (commit `f220c671`).
 - **V10 (validation post-R8)** réservée à FreeBuff ; **P6 (vérification
   Android)** attribuée à Copilot.
+- **R8 — Correctifs bloquants intégrée** (commit `f63be9d0`) : menu
+  mini-jeux, prix boutique, HUD, libellés.
+- **D5 — Guide du joueur et FAQ intégré** (commit `1d3d8898`).
+- **L4 (release Linux vérifiée)** attribuée à FreePi.

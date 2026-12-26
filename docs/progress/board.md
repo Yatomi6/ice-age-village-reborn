@@ -49,7 +49,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R7 | Chargement et rendu des textures originales dans le client | P0 | intégrée | R6/V5/I2 | `agent/textures-originales` |
 | P5 | APK Android complet : activité, cache privé, client jouable | P0 | intégrée (Codex) | P3/P4/I2/I3/R7 | `agent/android-app` |
 | E6 | Finaliser le round-trip des tables restantes | P1 | intégrée (Copilot) | E5 | `agent/roundtrip-complet` |
-| R8 | Lot de petits correctifs bloquants du client | P0 | attribuée (Codex) | R6/R7/V5/V9 | `agent/correctifs-bloquants` |
+| R8 | Lot de petits correctifs bloquants du client | P0 | intégrée (Codex) | R6/R7/V5/V9 | `agent/correctifs-bloquants` |
 | E7 | Finalisation extraction, formats et données (100 %) | P0 | réservée (Codex, après R8) | I3/E4/E5/E6/Q3/N3 | `agent/finalisation-donnees` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
 | P6 | Vérification Android : lancement, cache et rendu | P1 | attribuée (Copilot) | P5/P4 | `agent/android-verification` |
@@ -72,7 +72,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | N4 | Intégration audio dans le client | P1 | intégrée | N1/N2/N3/R3 | `agent/audio-app` |
 | L3 | Intégration progression et déblocages dans le client | P1 | intégrée | L2/R3/N4 | `agent/progression-app` |
 | R6 | Finalisation des écrans du client | P1 | intégrée | R3/N4/L3/V4 | `agent/ecrans-client` |
-| D5 | Guide du joueur et FAQ | P2 | attribuée | L1/I2 | `agent/guide-joueur` |
+| D5 | Guide du joueur et FAQ | P2 | intégrée | L1/I2 | `agent/guide-joueur` |
+| L4 | Release Linux vérifiée et installation machine vierge | P1 | attribuée | L1/R6/R7/R8 | `agent/release-linux` |
 | P2 | Préparation portage Android (packaging) | P2 | intégrée | — | `agent/android-packaging` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.
