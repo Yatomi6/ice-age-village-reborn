@@ -358,3 +358,16 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Ressources mesurées : 12 threads, ~5 Gio de RAM disponible, 112 Gio de disque ;
   plafond recommandé de 2 compilations simultanées (`CARGO_BUILD_JOBS=3`) et
   accès Ghidra exclusif.
+
+## Étapes du 26 décembre 2026 (agents parallèles)
+
+- **G1 — Élevage (`IceAgeBreeding`) intégrée** (branche `agent/elevage`,
+  commit `aa542c98`). Format décodé et documenté (`research/22-breeding.md`) :
+  3 emplacements, 117 octets utiles + bourrage XTEA, remap des anciens ids
+  d'espèce. `crates/reborn-formats/src/breeding.rs` (parseur/encodeur) +
+  5 tests synthétiques, aller-retour vérifié sur `/tmp/cap1`. Limite : aucune
+  capture avec un emplacement occupé ; sens de `flag` et `timer_or_value` à
+  confirmer. Suite complète OK (intégration validée).
+- **F1 — Glyphes** : première session interrompue par une erreur d'image
+  (`this image cannot be used`) sans commit ; relancée dans le même worktree
+  avec consigne d'analyser les PNG en Python.
