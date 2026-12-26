@@ -26,7 +26,22 @@ Schémas décodés (implémentés dans `reborn-formats::tables`) :
 
 Autres schémas partiellement identifiés :
 
-- `21_006` — 24 octets : `count=1` puis `2, 2, 1, 2, 15` ; rôle inconnu.
+- `21_006` — `u32 count`, puis cinq `u32` bruts par enregistrement ; la
+  sémantique des cinq champs n'est pas établie (`tables_extra`).
+- `21_007` et `21_008` — tables vides observées : compteur nul suivi de quatre
+  octets nuls, sans enregistrement. Aucun lecteur natif de table n'a été
+  identifié.
+- `21_020` — un enregistrement de forme `str name + 16 octets opaques`.
+  L'interprétation des octets et l'usage du nom ne sont pas décodés.
+- `21_021` — l'en-tête indique 330 enregistrements, mais leurs limites/champs
+  n'ont pas été identifiés ; le parseur conserve le payload opaque.
+- `21_026` — lignes d'aide : `u32[2], str, str, u32[2], 4 octets bruts,
+  u32[3]` (`FUN_0081ab20` / `FUN_008be220`; voir
+  `research/40-tables-restantes.md`).
+- `21_027` — l'en-tête indique 37 enregistrements, mais aucun lecteur natif
+  direct n'a été identifié ; le payload reste opaque.
+- `21_028` — `str name, u16[12]` par enregistrement (`FUN_007c6480`).
+  Le sens des champs numériques n'est pas décodé.
 - `21_002` : l'ancien parseur `prices.rs` est décalé d'un `u32` par
   enregistrement ; utiliser `tables::parse_shop_entries` (référence,
   `24-economy.md` §1.1).
