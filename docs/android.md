@@ -134,17 +134,23 @@ résultats matériels n’est déduit de la vérification statique.
 `bash packaging/android/build.sh --verify` a validé l’APK ARM64
 `~/iav-build/android/reborn-arm64.apk` (SHA-256
 `d03c22d28624eb446d1fc3445616ec4761f4d6adf65e7c0ba8ba8c0dc3235486`).
-Le script `device-test.sh` a été exécuté par cette commande, mais a ignoré le
-smoke test : `adb devices -l` ne montrait que `192.168.240.2:5555` à l’état
-`offline`. Le rapport et le journal sont restés hors dépôt sous
-`~/iav-build/android/verification/`.
+Nouvel essai à 20:18 UTC : la vérification statique a réussi et le script
+`device-test.sh` a été exécuté à la fois par `--verify` et directement. Les
+deux tentatives ont ignoré le smoke test : `adb devices -l` ne montrait que
+`192.168.240.2:5555` à l’état `offline`. Rapports :
+`~/iav-build/android/verification/android-verification-20261226T201821Z-3490646.txt`
+et `~/iav-build/android/verification/android-verification-20261226T201829Z-3491377.txt`.
+Leurs journaux logcat correspondants sont restés hors dépôt dans le même
+dossier.
 
 Aucune installation, import Android, ouverture du village ou collecte de logs
 depuis l’application n’a donc été possible. Pour reprendre le test réel, il
-faut démarrer un émulateur ARM64 ou connecter un appareil ARM64 Android 8/API
-26 ou ultérieur, activer et autoriser ADB, et vérifier que `adb devices -l`
-affiche son numéro de série avec l’état `device`. Avec plusieurs appareils,
-définir `REBORN_ANDROID_DEVICE` sur le numéro choisi. Relancer ensuite
+faut démarrer un émulateur ARM64 ou connecter un appareil ARM64 sous Android
+8/API 26 ou ultérieur, activer le débogage, autoriser l’hôte ADB, puis vérifier
+que `adb devices -l` affiche son numéro de série avec l’état `device` (pas
+`offline`). Avec plusieurs appareils, définir `REBORN_ANDROID_DEVICE` sur le
+numéro choisi. Un APK complet possédé, accessible au sélecteur de documents,
+est nécessaire pour valider l’import interactif. Relancer ensuite
 `bash packaging/android/build.sh --verify` : ce smoke test installe l’APK,
 lance le Launcher et vérifie que le processus reste actif cinq secondes.
 L’import du cache depuis l’APK possédé et l’affichage du village restent des
