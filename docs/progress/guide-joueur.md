@@ -44,7 +44,12 @@ compagnon `IceAgeMap.reborn.json`, `IceAgePlayerVO`, transaction
 
 ## Tests exécutés
 
-- `./dev agent check` : voir résultat ci-dessous après exécution.
+- `python3 tools/infra/links.py` puis contrôle des liens relatifs des deux
+  nouveaux fichiers (git ls-files ne couvre pas les fichiers non suivis) :
+  aucun lien manquant.
+- `./dev agent check` : code de sortie 0. Build, tests Rust (un ignoré), Clippy
+  et 52 tests Python d'infrastructure réussis ; seuls les avertissements
+  préexistants hors périmètre subsistent.
 
 ## Prochaine vérification
 
