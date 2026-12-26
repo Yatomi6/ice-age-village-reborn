@@ -37,7 +37,7 @@ fn caption<'a>(
         Action::Open(Collections) => "MessageCollection_Title",
         Action::Open(VillageStatus) => "MessageVillageStatus_Title",
         Action::Open(Vip) => "VIP_Title_VIP",
-        Action::Open(Help) => "MessageHUD_Tools",
+        Action::Open(Help) => "MessageHUD_Tools_Menu",
         Action::Command(id) => match (screen, id.as_str()) {
             (_, "prev") | (Nursery, "left") => "MainButtonPrevious",
             (_, "next") | (Nursery, "right") => "Network_WorldMap_Next",
@@ -407,13 +407,7 @@ pub fn draw_page(
                 ],
             )
         }
-        Panel::Help => (
-            local("MessageHUD_Tools").unwrap_or("Menu"),
-            vec![
-                "F6 : focus    Maj + F6 : precedent    Entree : valider".into(),
-                "Echap : retour    S : sauvegarder    F8 : son".into(),
-            ],
-        ),
+        Panel::Help => (local("MessageHUD_Tools_Menu").unwrap_or("Menu"), Vec::new()),
         Panel::Status => (
             local("MessageVillageStatus_Title").unwrap_or("Village"),
             vec![
@@ -428,8 +422,7 @@ pub fn draw_page(
             ],
         ),
         Panel::Events => {
-            let mut rows = vec!["Themes saisonniers - calendrier indisponible".to_string()];
-            rows.extend(events.iter().map(|key| label(ui.lang, key, key)));
+            let rows = localized_event_names(events, ui.lang);
             ("Evenements", rows)
         }
         Panel::Vip => {
@@ -477,6 +470,15 @@ pub fn draw_page(
             );
         }
     }
+}
+
+fn localized_event_names(events: &[String], lang: &HashMap<String, String>) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|key| lang.get(key))
+        .filter(|name| !name.trim().is_empty())
+        .cloned()
+        .collect()
 }
 
 // Data-dependent rows use exactly the rectangles painted by R6. Only compile
@@ -546,13 +548,31 @@ mod tests {
 
     #[test]
     fn localized_controls_and_hud_numbers() {
-        let lang = HashMap::from([("Quest_AcceptBTN".into(), "test".into())]);
+        let lang = HashMap::from([
+            ("Quest_AcceptBTN".into(), "test".into()),
+            ("MessageHUD_Tools_Menu".into(), "Menu original".into()),
+        ]);
         let confirm = Action::Command("confirm".into());
         assert_eq!(caption(&lang, Screen::Quests, &confirm, "-"), "test");
         assert_eq!(caption(&lang, Screen::Shop, &confirm, "-"), "-");
+        assert_eq!(
+            caption(&lang, Screen::Village, &Action::Open(Screen::Help), "-"),
+            "Menu original"
+        );
         assert_eq!(counter(123), "123");
         assert_eq!(counter(1234567), "1,234,567");
         assert_eq!(counter(-123), "-123");
+    }
+
+    #[test]
+    fn event_names_require_a_nonempty_localized_value() {
+        let events = vec!["LiveOps_Winter".into(), "untranslated-id".into()];
+        let lang = HashMap::from([
+            ("LiveOps_Winter".into(), "Winter".into()),
+            ("untranslated-id".into(), "  ".into()),
+        ]);
+        assert_eq!(localized_event_names(&events, &lang), ["Winter"]);
+        assert!(localized_event_names(&events, &HashMap::new()).is_empty());
     }
 
     #[test]
