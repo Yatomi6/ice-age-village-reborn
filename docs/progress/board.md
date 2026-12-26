@@ -57,7 +57,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
 | P6 | Vérification Android : lancement, cache et rendu | P1 | intégrée (Copilot) | P5/P4 | `agent/android-verification` |
 | H5 | Build Android automatique en CI | P1 | intégrée (Copilot) | P5/P6 | `agent/ci-android` |
-| H6 | Workflow de release GitHub (Linux + Android) | P1 | attribuée (Copilot) | L4/H5 | `agent/ci-release` |
+| H6 | Workflow de release GitHub (Linux + Android) | P1 | intégrée (Copilot) | L4/H5 | `agent/ci-release` |
+| P7 | Test Android réel : émulateur ou appareil | P1 | attribuée (Copilot) | P5/P6/H5 | `agent/android-reel` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |

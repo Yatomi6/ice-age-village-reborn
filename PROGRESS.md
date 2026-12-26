@@ -582,3 +582,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   navigation, menus.
 - **R10 (finalisation visuelle 1:1)** attribuée à Codex ; **V11 (validation
   post-R9)** attribuée à FreeBuff.
+- **H6 — Workflow de release GitHub intégré** (commit `1dd1a9fe`).
+- **P7 (test Android réel)** attribuée à Copilot.
