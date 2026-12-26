@@ -114,6 +114,9 @@ def main() -> int:
             ok += 1
         else:
             skipped += 1
+            # Non-AuroraX assets (raw manifest `999`, empty `0`, …) are kept as-is
+            # so the extraction covers every file.
+            (dst / f"raw_{target.stem}.bin").write_bytes(target.read_bytes())
         if len(parts) > 1:
             target.unlink(missing_ok=True)
     try:

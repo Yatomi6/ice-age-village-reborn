@@ -16,8 +16,11 @@ Décodé le 2026-12-26, implémenté dans `crates/reborn-formats/src/amz.rs`.
 
 Extraction : on balaie chaque EOCD (`PK\x05\x06`), on retrouve le début de
 l'archive via le répertoire central, puis on lit l'entrée (méthode 0 ou 8).
-Résultat : **146 entrées extraites** dans `~/iav-cache/amz/`.
-62 archives n'ont pas pu être lues (formats zip64 / data descriptor à traiter).
+Résultat : **146 entrées extraites** dans `~/iav-cache/amz/` (toutes les entrées
+de l'en-tête). Les 62 en-têtes ZIP locaux supplémentaires repérés dans le fichier
+ne sont pas des entrées manquantes : ce sont les `.mpc` du pack audio DLC
+(`20.split_0001..0006`), déjà extraits et convertis en WAV par
+`tools/audio_extract.py` (381 fichiers).
 
 ## Fichiers intéressants
 
@@ -39,5 +42,4 @@ Résultat : **146 entrées extraites** dans `~/iav-cache/amz/`.
 
 ## Reste à faire
 
-- Finir l'extraction des 62 archives restantes.
 - Utiliser `tile.data` pour reconstituer la carte (correspondance tuile 0..4 → textures de sol).

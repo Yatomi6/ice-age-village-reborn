@@ -38,7 +38,10 @@ Exemple : `m_title.mpc` = 25,34 s, 65 kb/s, 32 kHz stéréo.
 3. écrit `~/iav-cache/audio/manifest.tsv` :
    `label`, `wav`, `loop`, `bus`, `bank`, `group`.
 
-Résultat actuel : 102 WAV (93 Mo) dans `~/iav-cache/audio`.
+Résultat actuel : **381 WAV** dans `~/iav-cache/audio` (base 102 + pack DLC 279
+supplémentaires, dont `sfx_roulette_tick.mpc` hors XML). Les fichiers non audio
+du pack (`soundsInfo.dat`, `m_minigame_water.vxn`) sont copiés dans
+`~/iav-cache/audio/extra/`.
 
 ## Client
 
@@ -54,4 +57,5 @@ du cache (~5 s au démarrage). Musique/ambiance en boucle
 - Décoder `soundsInfo.dat` (liste ordonnée de fichiers + 3 octets de flags).
 - Brancher les SFX animaux (`sfx_*` de `21_001` / labels `ANIMAL`), les
   musiques par carte et les sons d'interface des futurs écrans.
-- Récupérer les 212 `.mpc` manquants depuis les packs DLC de l'APK.
+- Les 212 `.mpc` référencés au XML mais absents des packs ne sont pas dans
+  l'APK (contenu DLC/serveur) ; l'extraction locale est complète.

@@ -10,6 +10,8 @@
 //!   SPACE            pause / resume animation
 //!   mouse wheel      zoom, left-drag pan, F reset
 
+mod progress;
+
 use macroquad::audio::{load_sound, play_sound, stop_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
 use reborn_formats::bsprite::{compose_frame, decode_bsprite, parse_bsprite_header, BspriteHeader, Module};
@@ -278,6 +280,20 @@ struct UiFont {
 }
 
 impl UiFont {
+    fn measure(&self, text: &str, scale: f32) -> f32 {
+        let mut pen = 0.0f32;
+        for ch in text.chars() {
+            if ch == ' ' {
+                pen += 6.0 * scale;
+            } else if let Some(g) = self.glyphs.get(&ch) {
+                pen += (g.w + 2.0) * scale;
+            } else {
+                pen += 6.0 * scale;
+            }
+        }
+        pen
+    }
+
     fn draw(&self, text: &str, x: f32, y: f32, scale: f32, color: Color) -> f32 {
         let mut pen = x;
         for ch in text.chars() {
@@ -451,9 +467,8 @@ async fn main() {
     let save_path = std::env::var("REBORN_SAVE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
-    let base_save: Option<SaveFile> = std::fs::read(&save_path)
-        .ok()
-        .and_then(|b| SaveFile::decode(&b));
+    let map_bytes = std::fs::read(&save_path).ok();
+    let base_save = map_bytes.as_deref().and_then(SaveFile::decode);
     if base_save.is_some() {
         eprintln!("save loaded: {} ({} objects)", save_path.display(), base_save.as_ref().unwrap().objects.len());
     }
@@ -543,6 +558,11 @@ async fn main() {
     let mut save_flash_ok = false;
     if let Some(g) = game.as_mut() {
         g.tick(now_ms());
+        if let (Some(_), Some(bytes)) = (&base_save, &map_bytes) {
+            if let Err(e) = progress::restore(&save_path, bytes, g, quest_log.as_mut()) {
+                eprintln!("local progress ignored: {e}");
+            }
+        }
         if let Some(p) = &profile {
             if p.level > 0 {
                 g.level = p.level;
@@ -550,6 +570,7 @@ async fn main() {
             g.xp = p.xp as u64;
             g.acorns = p.acorns as u64;
         }
+        progress::load_levels(&cache, g);
         if let Some(cat) = &catalog {
             g.schedule_production(cat);
         }
@@ -780,14 +801,14 @@ async fn main() {
                 if is_key_pressed(KeyCode::C) {
                     let names: Vec<String> = g.objects.iter().map(|o| o.name.clone()).collect();
                     for (i, name) in names.iter().enumerate() {
-                        if g.collect(cat, i).is_ok() {
+                        if let Ok(coins) = g.collect(cat, i) {
                             let done_quest = quest_log
                                 .as_mut()
-                                .and_then(|ql| ql.on_collected(name, g.now_ms));
+                                .and_then(|ql| ql.harvest(name, coins, g.now_ms));
                             if let Some(done) = done_quest {
                                 if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
                                     g.add_xp(def.reward_a as u64);
-                                    g.coins += def.reward_c as u64;
+                                    g.coins = g.coins.saturating_add(def.reward_c as u64);
                                     eprintln!("quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
                                     if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
                                 }
@@ -808,37 +829,37 @@ async fn main() {
                 if is_key_pressed(KeyCode::S) {
                     let save = g.to_save(base_save.as_ref());
                     let bytes = save.encode_encrypted();
-                    save_flash_ok = std::fs::create_dir_all(save_path.parent().unwrap_or(Path::new("."))).is_ok()
-                        && std::fs::write(&save_path, bytes).is_ok();
-                    if save_flash_ok {
+                    let result = (|| -> std::io::Result<()> {
+                        std::fs::create_dir_all(save_path.parent().unwrap_or(Path::new(".")))?;
+                        let mut batch = progress::Batch::default();
+                        batch.stage(&save_path, &bytes)?;
+                        progress::save(&mut batch, &save_path, &bytes, g, quest_log.as_ref())?;
                         if let Some(ql) = quest_log.as_ref() {
                             let qbytes = reborn_formats::xor32_encode(&encode_quests(&ql.statuses));
-                            if std::fs::write(save_path.with_file_name("IceAgeQuestStatuses"), qbytes).is_err() {
-                                save_flash_ok = false;
-                            }
+                            batch.stage(&save_path.with_file_name("IceAgeQuestStatuses"), &qbytes)?;
                         }
                         let cbytes = reborn_formats::xor32_encode(&encode_collections_save(&coll_save));
-                        if std::fs::write(save_path.with_file_name("IceAgeCollections"), cbytes).is_err() {
-                            save_flash_ok = false;
-                        }
-                        // Patch level/XP/acorns inside the original IceAgePlayerVO.
+                        batch.stage(&save_path.with_file_name("IceAgeCollections"), &cbytes)?;
                         let pvo_path = save_path.with_file_name("IceAgePlayerVO");
-                        if let Ok(raw) = std::fs::read(&pvo_path) {
+                        if pvo_path.try_exists()? {
+                            let raw = std::fs::read(&pvo_path)?;
                             let dec = reborn_formats::xor32_decode(&raw);
+                            if parse_player(&dec).is_none() {
+                                return Err(std::io::ErrorKind::InvalidData.into());
+                            }
                             let patched = reborn_formats::save::patch_player(
                                 &dec, g.level, g.xp.min(u32::MAX as u64) as u32, g.acorns.min(u32::MAX as u64) as u32,
                             );
-                            let enc = reborn_formats::xor32_encode(&patched);
-                            if std::fs::write(&pvo_path, enc).is_err() {
-                                save_flash_ok = false;
-                            }
+                            batch.stage(&pvo_path, &reborn_formats::xor32_encode(&patched))?;
                         }
-                        // Persist earned achievements.
                         let names: Vec<String> = earned_achievements.iter().cloned().collect();
                         let abytes = reborn_formats::xor32_encode(&encode_new_achievements(&names));
-                        if std::fs::write(save_path.with_file_name("IceAgeNewAchievements"), abytes).is_err() {
-                            save_flash_ok = false;
-                        }
+                        batch.stage(&save_path.with_file_name("IceAgeNewAchievements"), &abytes)?;
+                        batch.commit()
+                    })();
+                    save_flash_ok = result.is_ok();
+                    if let Err(e) = result {
+                        eprintln!("save error: {e}");
                     }
                     save_flash_until = get_time() as f32 + 2.5;
                     if save_flash_ok {
@@ -931,15 +952,15 @@ async fn main() {
                     }
                     if let Some((i, _)) = hit {
                         if g.objects[i].next_ready_ms != 0 && g.objects[i].next_ready_ms <= g.now_ms {
-                            if g.collect(cat, i).is_ok() {
+                            if let Ok(coins) = g.collect(cat, i) {
                                 let nm = g.objects[i].name.clone();
                                 let done_quest = quest_log
                                     .as_mut()
-                                    .and_then(|ql| ql.on_collected(&nm, g.now_ms));
+                                    .and_then(|ql| ql.harvest(&nm, coins, g.now_ms));
                                 if let Some(done) = done_quest {
                                     if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
                                         g.add_xp(def.reward_a as u64);
-                                        g.coins += def.reward_c as u64;
+                                        g.coins = g.coins.saturating_add(def.reward_c as u64);
                                         eprintln!("quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
                                         if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
                                     }
@@ -966,7 +987,7 @@ async fn main() {
                             if let Some(done) = done_quest {
                                 if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
                                     g.add_xp(def.reward_a as u64);
-                                    g.coins += def.reward_c as u64;
+                                    g.coins = g.coins.saturating_add(def.reward_c as u64);
                                     eprintln!("quest done: {} (+{} xp, +{} coins)", def.name, def.reward_a, def.reward_c);
                                     if let Some(a) = &audio { a.play("sfx_ui_level_up", 0.7); }
                                 }
@@ -985,7 +1006,7 @@ async fn main() {
                                     let mut raw = [0u8; 16];
                                     raw[0] = c.animals.len().min(255) as u8;
                                     coll_save.entries.push(CollectionSaveEntry { name: c.name.clone(), raw });
-                                    g.coins += c.reward as u64;
+                                    g.coins = g.coins.saturating_add(c.reward as u64);
                                     eprintln!("collection done: {} (+{} coins)", c.name, c.reward);
                                     if let Some(a) = &audio { a.play("sfx_ui_collection_complete", 0.7); }
                                     if let Some(ach) = achievements.iter().find(|a| a.reference == c.name) {
@@ -1052,6 +1073,53 @@ async fn main() {
                         draw_circle_lines(ax, ay - 26.0 * scale.max(0.5), r, 2.0, Color::from_rgba(120, 80, 10, 255));
                     }
                 }
+                // Original-style top HUD: level badge + player name on the left,
+                // coin and acorn counters on the right (see iav_screen.png).
+                if let Some(f) = &ui_font {
+                    let top_h = 54.0;
+                    draw_rectangle(0.0, 0.0, screen_width(), top_h, Color::from_rgba(18, 32, 52, 210));
+                    draw_rectangle(0.0, top_h, screen_width(), 2.0, Color::from_rgba(255, 214, 90, 160));
+                    // level badge (gold ring + star)
+                    let bx = 36.0;
+                    let by = top_h * 0.5;
+                    draw_circle(bx, by, 21.0, Color::from_rgba(120, 84, 20, 255));
+                    draw_circle(bx, by, 18.0, Color::from_rgba(255, 196, 48, 255));
+                    draw_circle(bx, by, 14.0, Color::from_rgba(40, 74, 130, 255));
+                    let lv = g.level.to_string();
+                    let lw = f.measure(&lv, 0.72);
+                    f.draw(&lv, bx - lw * 0.5, by + 9.0, 0.72, Color::from_rgba(255, 245, 210, 255));
+                    // name plate
+                    let who_raw = profile.as_ref().map(|p| p.name.clone()).unwrap_or_else(|| "Joueur".to_string());
+                    let who = who_raw.to_uppercase();
+                    let name_w = f.measure(&who, 0.9);
+                    draw_rectangle(64.0, 12.0, name_w + 26.0, 30.0, Color::from_rgba(30, 70, 140, 235));
+                    draw_rectangle_lines(64.0, 12.0, name_w + 26.0, 30.0, 2.0, Color::from_rgba(140, 190, 255, 220));
+                    f.draw(&who, 77.0, 38.0, 0.9, Color::from_rgba(255, 255, 255, 255));
+                    // coins + acorns pills on the right
+                    let pill_w = 172.0;
+                    let ax2 = screen_width() - pill_w - 10.0;
+                    let ax1 = ax2 - pill_w - 10.0;
+                    for (px, label, amount, icon_col) in [
+                        (ax1, "PIECES", g.coins, Color::from_rgba(255, 196, 48, 255)),
+                        (ax2, "GLANDS", g.acorns, Color::from_rgba(170, 116, 60, 255)),
+                    ] {
+                        draw_rectangle(px, 11.0, pill_w, 32.0, Color::from_rgba(20, 44, 86, 235));
+                        draw_rectangle_lines(px, 11.0, pill_w, 32.0, 2.0, Color::from_rgba(120, 170, 230, 220));
+                        draw_circle(px + 18.0, 27.0, 10.0, icon_col);
+                        draw_circle_lines(px + 18.0, 27.0, 10.0, 2.0, Color::from_rgba(70, 40, 10, 200));
+                        let amt = amount.to_string();
+                        let aw = f.measure(&amt, 0.9);
+                        f.draw(&amt, px + pill_w - aw - 10.0, 38.0, 0.9, Color::from_rgba(255, 250, 230, 255));
+                    }
+                    // Bottom corner buttons, like the original GOALS / STUFF.
+                    let bi_y = screen_height() - 58.0 - 46.0;
+                    draw_rectangle(12.0, bi_y, 128.0, 38.0, Color::from_rgba(240, 132, 26, 235));
+                    draw_rectangle_lines(12.0, bi_y, 128.0, 38.0, 2.0, Color::from_rgba(255, 220, 160, 230));
+                    f.draw("OBJECTIFS", 24.0, bi_y + 17.0, 0.7, Color::from_rgba(255, 250, 230, 255));
+                    draw_rectangle(screen_width() - 140.0, bi_y, 128.0, 38.0, Color::from_rgba(58, 132, 214, 235));
+                    draw_rectangle_lines(screen_width() - 140.0, bi_y, 128.0, 38.0, 2.0, Color::from_rgba(190, 225, 255, 230));
+                    f.draw("BOUTIQUE", screen_width() - 128.0, bi_y + 17.0, 0.7, Color::from_rgba(255, 250, 230, 255));
+                }
                 // Quests overlay (top-left): active quest with its task texts.
                 if let (Some(ql), Some(f)) = (quest_log.as_ref(), ui_font.as_ref()) {
                     if let Some(q) = ql.active_def() {
@@ -1060,8 +1128,8 @@ async fn main() {
                             .cloned()
                             .unwrap_or_else(|| q.name.clone());
                         let height = 26.0 + 17.0 * q.tasks.len() as f32;
-                        draw_rectangle(8.0, 8.0, 430.0, height, Color::from_rgba(0, 0, 0, 160));
-                        let mut y = 12.0;
+                        draw_rectangle(8.0, 64.0, 430.0, height, Color::from_rgba(0, 0, 0, 160));
+                        let mut y = 80.0;
                         f.draw("QUETE", 14.0, y, 0.78, Color::from_rgba(255, 214, 90, 255));
                         y += 15.0;
                         f.draw(&title, 14.0, y, 0.74, Color::from_rgba(255, 240, 200, 255));
@@ -1093,9 +1161,9 @@ async fn main() {
                         let end = (start + rows).min(n);
                         let x = screen_width() - 360.0;
                         let h = 28.0 + 15.0 * (end - start) as f32;
-                        draw_rectangle(x, 8.0, 352.0, h, Color::from_rgba(0, 0, 0, 160));
-                        f.draw("BOUTIQUE  [P]", x + 6.0, 12.0, 0.78, Color::from_rgba(255, 214, 90, 255));
-                        let mut y = 28.0;
+                        draw_rectangle(x, 64.0, 352.0, h, Color::from_rgba(0, 0, 0, 160));
+                        f.draw("BOUTIQUE  [P]", x + 6.0, 80.0, 0.78, Color::from_rgba(255, 214, 90, 255));
+                        let mut y = 96.0;
                         for i in start..end {
                             let name = &shop[i];
                             let loc = cat
@@ -1134,8 +1202,8 @@ async fn main() {
                 if show_achievements {
                     if let Some(f) = &ui_font {
                         let h = 26.0 + 15.0 * achievements.len() as f32;
-                        draw_rectangle(8.0, 8.0, 600.0, h, Color::from_rgba(0, 0, 0, 185));
-                        let mut y = 12.0;
+                        draw_rectangle(8.0, 64.0, 600.0, h, Color::from_rgba(0, 0, 0, 185));
+                        let mut y = 80.0;
                         f.draw("SUCCES  [K]", 14.0, y, 0.8, Color::from_rgba(255, 214, 90, 255));
                         y += 15.0;
                         for a in &achievements {
@@ -1157,8 +1225,8 @@ async fn main() {
                 if show_collections {
                     if let Some(f) = &ui_font {
                         let h = 26.0 + 15.0 * collections.len() as f32;
-                        draw_rectangle(8.0, 8.0, 520.0, h, Color::from_rgba(0, 0, 0, 180));
-                        let mut y = 12.0;
+                        draw_rectangle(8.0, 64.0, 520.0, h, Color::from_rgba(0, 0, 0, 180));
+                        let mut y = 80.0;
                         f.draw("COLLECTIONS  [O]", 14.0, y, 0.8, Color::from_rgba(255, 214, 90, 255));
                         y += 15.0;
                         let have: std::collections::HashSet<&str> =

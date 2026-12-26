@@ -403,9 +403,12 @@ dependencies = [
 name = "reborn-app"
 version = "0.2.0"
 dependencies = [
+ "crc32fast",
  "macroquad",
  "reborn-core",
  "reborn-formats",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

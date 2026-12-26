@@ -43,6 +43,23 @@ pub fn glyph_frame(c: char) -> Option<usize> {
     }
 }
 
+/// The glyph atlases use the BMP 0x4444 variant with a magenta colour key:
+/// the glyph coverage sits in the green channel over a (255, g, 255)
+/// background. Convert that to opaque white with coverage as alpha so the
+/// glyphs render cleanly (no magenta blocks).
+pub fn magenta_key_to_alpha(mut rgba: Vec<u8>) -> Vec<u8> {
+    for px in rgba.chunks_exact_mut(4) {
+        if px[0] == 255 && px[2] == 255 && px[3] == 255 {
+            let coverage = px[1];
+            px[0] = 255;
+            px[1] = 255;
+            px[2] = 255;
+            px[3] = coverage;
+        }
+    }
+    rgba
+}
+
 /// A loaded bitmap font (one BSPRITE glyph atlas).
 pub struct BitmapFont {
     pub img: BspriteImage,
@@ -68,6 +85,11 @@ impl BitmapFont {
     pub fn glyph(&self, c: char) -> Option<GlyphBitmap> {
         let fi = glyph_frame(c)?;
         let (bx, by, w, h, rgba) = compose_frame(&self.img, fi)?;
+        let rgba = if self.img.header.pixel_format == Some(0x4444) {
+            magenta_key_to_alpha(rgba)
+        } else {
+            rgba
+        };
         Some(GlyphBitmap { w, h, off_x: bx, off_y: by, rgba })
     }
 
@@ -87,5 +109,19 @@ impl BitmapFont {
             Some(g) => g.w as f32 + 2.0,
             None => 6.0,
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn magenta_key_becomes_alpha() {
+        let src = vec![255, 0, 255, 255, 255, 128, 255, 255, 255, 255, 255, 255];
+        let out = magenta_key_to_alpha(src);
+        assert_eq!(&out[0..4], &[255, 255, 255, 0]);
+        assert_eq!(&out[4..8], &[255, 255, 255, 128]);
+        assert_eq!(&out[8..12], &[255, 255, 255, 255]);
     }
 }

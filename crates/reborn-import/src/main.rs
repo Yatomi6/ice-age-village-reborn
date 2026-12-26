@@ -232,7 +232,14 @@ fn main() {
         }
 
         if is_table {
-            let dec = xor32::decode(&data);
+            // `21_010` is not XTEA-encrypted: it is a plaintext profanity word list
+            // (8 language sections, u16-length-prefixed UTF-8 words). See
+            // research/06-xor32.md. Keep the raw bytes.
+            let dec = if name == "21_010.bin" {
+                data.clone()
+            } else {
+                xor32::decode(&data)
+            };
             let out_name = name.clone();
             fs::write(tables_dir.join(&out_name), &dec).expect("write table");
             let first_u32 = if dec.len() >= 4 {
