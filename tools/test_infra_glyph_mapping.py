@@ -6,7 +6,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-import glyph_mapping as gm
+from tools import glyph_mapping as gm
 
 
 def lang_bytes(entries):
@@ -39,6 +39,12 @@ class GlyphMappingTest(unittest.TestCase):
                             "skips": [3], "extra_frames": [4]},
             }
             doc = gm.export(root, corr)
+            latin = doc["atlases"]["1_000"]
+            self.assertEqual(latin["source_blob"], "1_000.bin")
+            self.assertIn(
+                {"codepoint": ord("é"), "blob": "1_000.bin", "frame": 116, "confidence": "high"},
+                latin["glyph_provenance"],
+            )
             # frames 0/1 unresolved, frame 2 -> 'a', skip 'b', frame 3 -> 'c',
             # frame 4 extra -> unresolved, frames 5 -> 'd', 6 -> 'e'
             mapping = doc["atlases"]["13_000"]["mapping"]
@@ -59,6 +65,17 @@ class GlyphMappingTest(unittest.TestCase):
         for start, run in [(109, "ÅÆÇç"), (123, "ìíÎîÏï"), (165, "ŁłŃń"),
                            (188, "ŠšŤťŽžŮů"), (277, "€¿"), (309, "¥₤®")]:
             self.assertEqual(mapping[start:start + len(run)], list(map(ord, run)))
+        provenance = gm.latin_glyph_provenance(mapping)
+        self.assertEqual(
+            [(item["codepoint"], item["frame"]) for item in provenance],
+            [(ord(char), frame) for char, frame in [
+                ("é", 116), ("è", 115), ("à", 101), ("ç", 112),
+                ("ô", 138), ("î", 126), ("ù", 147), ("'", 9),
+            ]],
+        )
+        self.assertTrue(all(item["blob"] == "1_000.bin" for item in provenance))
+        self.assertTrue(all(item["confidence"] == "high" for item in provenance))
+        self.assertTrue(all(mapping[item["frame"]] == item["codepoint"] for item in provenance))
         for i in [97, 175, 176, 196, 203, 276, 287, 308]:
             self.assertIsNone(mapping[i])
         self.assertEqual(gm.map_latin_atlas(100), mapping[:100])

@@ -89,6 +89,18 @@ Les autres trous sont des assemblages sans caractère unique établi, dont
 Ch, Cz, Rz, Sz, Ls, CHF et des combinaisons comme AW et WA. Leur attribuer
 la première lettre perdrait une partie du dessin.
 
+### Vérification C3 — accents français
+
+L’atlas `1_000` contient les glyphes accentués requis dans le blob local
+`1_000.bin` : `à` U+00E0 → frame 101, `ç` U+00E7 → 112, `è` U+00E8 → 115,
+`é` U+00E9 → 116, `î` U+00EE → 126, `ô` U+00F4 → 138 et `ù` U+00F9 → 147.
+L’apostrophe droite U+0027 de `L'Age` suit l’ASCII : frame 9 (frame =
+codepoint − 30). Confiance élevée : les indices viennent de la transcription
+latine de l’atlas ; les glyphes accentués sont vérifiés par leurs formes et
+leurs FModules, et la règle ASCII donne directement l’apostrophe. L’export
+JSON enregistre pour chacun le blob, la frame et ce niveau de confiance.
+Aucune absence d’accent n’est constatée dans l’atlas latin.
+
 ## Indices BSPRITE et retour au glyphe
 
 Dans les polices séquentielles, le module 0 est un marqueur. Chaque frame
@@ -113,10 +125,16 @@ Le test Rust synthétique vérifie les pixels composés aux indices 255, 256,
   code dupliqué garde la frame la plus basse. Repli sur l'ancienne règle
   ASCII (`frame = cp - 30`) si le fichier ou l'atlas manque. Confiance
   élevée sur la table exportée.
-- Les cylindriques de `1_000` n'ont pas de glyphe accentué précomposé dans
-  le JSON (frames 97–203 non mappées, assemblages) : l'app garde le repli
-  `fold_char` (é → e, etc.) pour ces caractères. Les autres atlas
-  (`3_000`, `5.pak_000`, …) ne sont pas encore chargés : le client FR/EN
+- Le JSON F1 précédemment présent dans le cache local ne contenait pas les
+  correspondances latines ; les frames 97–203 ne sont pas toutes des trous :
+  les sept accents ci-dessus sont transcrits depuis ces frames. Après
+  régénération par `tools/glyph_mapping.py`, l'app résout directement ces
+  codepoints. Repli explicite si une entrée manque encore dans la table :
+  `fold_char` retire l'accent (é/è → e, à → a, ç → c, ô → o, î → i, ù → u),
+  puis la règle ASCII existante dessine la lettre de base ; ce repli est
+  dégradé et ne remplace pas les correspondances disponibles. L'apostrophe
+  U+0027 est un caractère ASCII mappé directement en frame 9. Les autres
+  atlas (`3_000`, `5.pak_000`, …) ne sont pas encore chargés : le client FR/EN
   n'utilise que `1_000`.
 - Vérification locale : `ui font 1_000: 214 glyphs (161 mapped, source
   fonts/glyph-map.json)` dans le journal (161 mappés + 53 alias pliés).

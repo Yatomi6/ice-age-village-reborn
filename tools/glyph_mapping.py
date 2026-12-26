@@ -42,6 +42,7 @@ LATIN_RUNS = {
     277: "€¿;@\"*#©™…",
     309: "¥₤®",
 }
+LATIN_PROVENANCE_CODEPOINTS = (0xE9, 0xE8, 0xE0, 0xE7, 0xF4, 0xEE, 0xF9, 0x27)
 
 
 def parse_lang(data: bytes) -> list[str]:
@@ -120,6 +121,23 @@ def map_latin_atlas(frames: int) -> list[int | None]:
     return mapping
 
 
+def latin_glyph_provenance(mapping: list[int | None]) -> list[dict]:
+    """Record source frames for the French accents and straight apostrophe."""
+    entries = []
+    for codepoint in LATIN_PROVENANCE_CODEPOINTS:
+        try:
+            frame = mapping.index(codepoint)
+        except ValueError:
+            continue
+        entries.append({
+            "codepoint": codepoint,
+            "blob": "1_000.bin",
+            "frame": frame,
+            "confidence": "high",
+        })
+    return entries
+
+
 def export(cache: Path, corrections: dict) -> dict:
     counts = frame_counts(cache)
     atlases = {}
@@ -134,9 +152,11 @@ def export(cache: Path, corrections: dict) -> dict:
             mapping = map_latin_atlas(frames)
             info = {
                 "source": "latin_cyrillic",
+                "source_blob": "1_000.bin",
                 "lang": None,
                 "frames": frames,
                 "mapped": sum(v is not None for v in mapping),
+                "glyph_provenance": latin_glyph_provenance(mapping),
             }
         else:
             corr = corrections[name]
