@@ -123,6 +123,26 @@ class AudioCoverageTests(unittest.TestCase):
         self.assertEqual(sp["missing_event_refs"],
                          [{"event": "evt", "sound": "sfx_absent"}])
 
+    def test_shop_purchase_sounds_are_reported_as_coverage_gaps(self):
+        targets = ["sfx_shop_object_buy", "sfx_shop_object_locked"]
+        self.write_bank([
+            ("sfx_ui_confirm", "sfx_ui_confirm.wav", "no", "Master", "UI", "sfx_ui"),
+        ], ["sfx_ui_confirm.wav"])
+        soundpack = self.root / "shop.xml"
+        soundpack.write_text(
+            '<soundpack><sounds>'
+            '<sound label="sfx_shop_object_buy" filename="sfx_shop_object_buy.mpc"/>'
+            '<sound label="sfx_shop_object_locked" filename="sfx_shop_object_locked.mpc"/>'
+            '</sounds></soundpack>',
+            encoding="utf-8",
+        )
+
+        report = ac.analyze(self.cache, soundpack_path=soundpack)
+
+        self.assertEqual(report["soundpack"]["missing_from_manifest"], targets)
+        self.assertEqual(report["soundpack"]["wav_candidates"],
+                         {label: [] for label in targets})
+
     def test_missing_soundpack_and_tables_are_tolerated(self):
         self.write_bank([("sfx_beaver", "sfx_beaver.wav", "no", "Master", "ANIMAL", "x")],
                         ["sfx_beaver.wav"])
