@@ -396,3 +396,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   (hors Git), 4 tests Python ; `research/25-glyph-mapping.md` documente l'ordre
   des frames et le bug d'index de module BSPRITE >1024. Limites : frames extras
   et kana non résolus ; suivi confié à **F2** (`docs/progress/tasks/f2-glyphes-suite.md`).
+- **V1 — Règles du village intégrée** (branche `agent/village-regles`, commit
+  `a06e9c75`). `research/26-village-rules.md`, `crates/reborn-core/src/village.rs`
+  + tests déterministes (occupation, placement, insertion par couche).
+- **F2 (suite glyphes)** attribuée à Codex dans `agent/glyphes-suite`.

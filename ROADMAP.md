@@ -46,7 +46,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Persistance locale du solde et des tâches de quête, avec tests de reprise
 - [x] Seuils de niveau configurables, données réelles encore à valider
 - [ ] Isolation 100 % déterministe (temps injecté), aucune dépendance au rendu
-- [ ] Carte exacte, caméra, grille, placement, déplacement, collisions
+- [ ] Carte exacte, caméra, grille, placement, déplacement, collisions (règles de grille/placement décodées en V1 ; rendu/caméra à faire)
 - [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (production animaux : cycle + récompense depuis `21_001`, confiance moyenne, boucle collecte OK)
 - [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte
 - [ ] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération
@@ -72,7 +72,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Économie / progression (prix, production, déblocages, récompenses, VIP, accélérations)
 - [x] Élevage / familles / nurserie : format `IceAgeBreeding` décodé, parseur/encodeur + tests (G1, `research/22-breeding.md`) ; intégration moteur et validation sur capture occupée à faire
 - [x] Sémantique complète des tâches `21_004` et récompenses/états de quêtes (Q1, `research/23-quest-rewards.md` ; 52 `TaskKinds`, `reward_a/b/c`, bloc d'état 35 octets)
-- [ ] Règles du village (grille, collisions, placement, occupation) — en cours (V1)
+- [x] Règles du village (grille, collisions, placement, occupation) — V1, `research/26-village-rules.md` + API `reborn-core`
 - [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1 intégré, F2 pour les cas restants)
 - [x] Tous les champs des sauvegardes `IceAge*` (S1 ; champs inconnus explicitement listés dans `research/27-saves-fields.md`)
 - [ ] Animations/rendu exacts, collections/succès, événements, mini-jeux, Dino World
