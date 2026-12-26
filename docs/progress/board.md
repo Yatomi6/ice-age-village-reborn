@@ -15,16 +15,21 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | intégrée | Ghidra exclusif | `agent/quetes-recompenses` |
 | F1 | Mapping glyphe → codepoint Unicode | P1 | intégrée | cache local | `agent/glyphes` |
 | F2 | Suite mapping glyphes + BSPRITE >1024 modules | P1 | intégrée | F1 | `agent/glyphes-suite` |
-| J1 | Simulation déterministe intégrée (`reborn-core`) | P1 | attribuée | G1/Q1/E1/V1/A1 | `agent/simulation-core` |
-| K1 | Collections, succès et événements datés | P1 | attribuée | Ghidra (copie) | `agent/collections-evenements` |
+| J1 | Simulation déterministe intégrée (`reborn-core`) | P1 | intégrée | G1/Q1/E1/V1/A1 | `agent/simulation-core` |
+| K1 | Collections, succès et événements datés | P1 | intégrée | Ghidra (copie) | `agent/collections-evenements` |
 | H1 | Harnais de comparaison / playthrough | P1 | intégrée | captures | `agent/harnais-comparaison` |
 | E1 | Économie / progression (prix, déblocages, VIP, accélérations) | P1 | intégrée | Ghidra exclusif | `agent/economie` |
-| I1 | Interface 1:1 (écrans, positions, transitions) | P1 | attribuée | Ghidra (copie) | `agent/interface-1to1` |
+| I1 | Interface 1:1 (écrans, positions, transitions) | P1 | intégrée | Ghidra (copie) | `agent/interface-1to1` |
 | V1 | Règles du village (grille, collisions, placement) | P1 | intégrée | Ghidra exclusif | `agent/village-regles` |
 | S1 | Champs restants des sauvegardes `IceAge*` | P2 | intégrée | captures | `agent/sauvegardes` |
 | A1 | Élevage dans le moteur (`reborn-core`) | P1 | intégrée | G1 | `agent/elevage-moteur` |
-| A2 | Familles, accélération et collecte d'élevage | P1 | attribuée | G1/A1 | `agent/familles-elevage` |
-| M1 | Mini-jeux et Dino World | P1 | attribuée | Ghidra (copie) | `agent/mini-jeux` |
+| A2 | Familles, accélération et collecte d'élevage | P1 | intégrée | G1/A1 | `agent/familles-elevage` |
+| M1 | Mini-jeux et Dino World | P1 | intégrée | Ghidra (copie) | `agent/mini-jeux` |
+| R1 | Rendu et animations exacts | P1 | attribuée | Ghidra (copie) | `agent/rendu-animations` |
+| B2 | Boutique, inventaire, décorations, bâtiments fun | P1 | attribuée | Ghidra (copie) | `agent/boutique-inventaire` |
+| T1 | Collections, succès et événements (`reborn-core`) | P1 | attribuée | K1 | `agent/collections-core` |
+| W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | attribuée | M1 | `agent/mini-jeux-core` |
+| Q2 | Intégration app : économie E1 et interface I1 | P1 | attribuée | E1/Q1/I1 | `agent/app-economie` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.
 Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.

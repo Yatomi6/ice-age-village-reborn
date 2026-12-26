@@ -416,3 +416,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `agent/simulation-core`.
 - **K1 (collections, succès et événements datés)** attribuée à Antigravity
   dans `agent/collections-evenements`.
+- **A2, J1, K1, M1, I1 intégrées** : familles/accélération (A2), simulation
+  déterministe `reborn-core` (J1, champ `Baby` adapté à A2), collections et
+  événements (K1), mini-jeux/Dino World (M1), interface 1:1 (I1).
+- **Nouvelle vague attribuée** : R1 (rendu/animations, Codex), B2
+  (boutique/inventaire, Antigravity), T1 (collections core, FreePi), W1
+  (mini-jeux core, Copilot), Q2 (intégration app, FreeBuff).

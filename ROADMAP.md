@@ -47,13 +47,13 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Seuils de niveau configurables, données réelles encore à valider
 - [ ] Isolation 100 % déterministe (temps injecté), aucune dépendance au rendu
 - [ ] Carte exacte, caméra, grille, placement, déplacement, collisions (règles de grille/placement décodées en V1 ; rendu/caméra à faire)
-- [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (production animaux : cycle + récompense depuis `21_001`, confiance moyenne, boucle collecte OK)
+- [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (E1 décodé ; intégration app Q2 en cours)
 - [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte
-- [ ] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération (format sauvegarde G1 + nurserie moteur A1 faits ; familles/accélération en cours A2)
+- [x] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération (G1, A1, A2 ; `research/22-breeding.md`, `reborn-core::breeding`)
 - [ ] Quêtes chaînées complètes avec dialogues des personnages (1 472 quêtes)
-- [ ] Collections, succès, bonus quotidiens, événements datés
-- [ ] Mini-jeux originaux (Kung Fu Scrat, Sid's Egg Rescue)
-- [ ] Dino World et missions associées
+- [ ] Collections, succès, bonus quotidiens, événements datés (K1 décodé ; intégration core T1 en cours)
+- [ ] Mini-jeux originaux (Kung Fu Scrat, Sid's Egg Rescue) (M1 décodé ; intégration core W1 en cours)
+- [ ] Dino World et missions associées (M1 décodé ; intégration core W1 en cours)
 - [ ] Sauvegardes au format original + reprise hors ligne
 - [ ] 16 langues `.LANG` (FR par défaut)
 
@@ -69,13 +69,13 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Projet Ghidra analysé (base `0x100000`), scripts `DecompAt`/`DecompXrefs`/`FindStr`/`NearFn`
 - [x] Mapping entité → sprite, chargement des tables, parseurs de sauvegardes
 - [x] Seuils d'XP (`21_011`) et prérequis de quêtes (`21_003`) décodés
-- [x] Économie / progression : prix, production, déblocages, récompenses, VIP, accélérations (E1, `research/24-economy.md` + parseurs `reborn-formats`)
+- [x] Économie / progression : prix, production, déblocages, récompenses, VIP, accélérations (E1 ; intégration app Q2 en cours)
 - [x] Élevage / familles / nurserie : format `IceAgeBreeding` décodé, parseur/encodeur + tests (G1, `research/22-breeding.md`) ; intégration moteur et validation sur capture occupée à faire
 - [x] Sémantique complète des tâches `21_004` et récompenses/états de quêtes (Q1, `research/23-quest-rewards.md` ; 52 `TaskKinds`, `reward_a/b/c`, bloc d'état 35 octets)
 - [x] Règles du village (grille, collisions, placement, occupation) — V1, `research/26-village-rules.md` + API `reborn-core`
-- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1/F2 intégrés ; écrans/transitions en cours I1)
+- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1/F2, I1 décodés ; intégration app Q2 en cours)
 - [x] Tous les champs des sauvegardes `IceAge*` (S1 ; champs inconnus explicitement listés dans `research/27-saves-fields.md`)
-- [ ] Animations/rendu exacts, collections/succès, événements, mini-jeux, Dino World
+- [ ] Animations/rendu exacts (R1 en cours), collections/succès/événements (K1, T1), mini-jeux/Dino World (M1, W1)
 - [x] Mettre en place le harnais de comparaison (captures émulateur ; playthroughs restant à couvrir) — H1
 
 ## Phase 5 — Validation 1:1
