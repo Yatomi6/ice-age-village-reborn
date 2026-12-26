@@ -307,3 +307,33 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - 38 tests Rust et 4 Python. 100 000 mutations par cible sur le journal et les mods. Deux agents simulés dans un dépôt temporaire.
 
 - Guide Linux et multi-agents publié dans docs/infrastructure.md. Affichage des statistiques intermédiaires pendant les mesures.
+
+## Milestone 13 — tables VIP/projets/PNJ, types de tâches, harnais de comparaison ✅
+- **Nouvelles tables décodées et parsées** (`reborn-formats`, 100 % des
+  enregistrements lus, tests synthétiques) :
+  - `21_013` — 9 villages PNJ (clés de messages, carte `.amz`) ;
+  - `21_022` — 6 niveaux VIP (seuils 0/20/260/560/1660/4000, récompenses) ;
+  - `21_023` — 51 avantages VIP (types 1..14, valeurs signées) ;
+  - `21_024` — 15 fiches d'avantages VIP ;
+  - `21_025` — 7 libellés de niveaux ;
+  - `21_030` — 5 paliers de niveau animal (niveaux 1..50) ;
+  - `21_016` — 60 niveaux de projets joueur (10 projets × 6 niveaux, prix) ;
+  - `21_029` — structure lue (25 enregistrements) mais sémantique non confirmée.
+  Doc : `research/19-vip-animal-tiers-npcs.md` ;
+  exemple `tables_new_check` (sortie vérifiée sur le cache).
+- **52 types de tâches de quête** décodés depuis Ghidra : `FUN_006c6428`
+  (modèles de progression : correspondance d'entité / valeur absolue / liste
+  d'entités / incrément) et `FUN_006caac0` (déclencheurs périodiques).
+  `reborn_formats::quests::TaskKind` + `TaskDef::kind_enum()` couvrent les
+  52 kinds. Doc mise à jour : `research/12-quests.md`. Récompenses
+  `reward_a/b/c` toujours non confirmées.
+- **Harnais de comparaison de captures** : `tools/compare_captures.py`
+  (PNG pur stdlib, MAE/PSNR/fraction de pixels divergents, image de diff,
+  crop), protocole dans `research/20-comparison-harness.md`. Vérifié sur
+  `~/apks/iav_screen*.png`.
+- **Élevage (préliminaire, Ghidra)** : `IceAgeBreeding` est sérialisé via
+  `FUN_0082edbc` ; `FUN_00670858` gère 3 emplacements de nurserie (slots
+  `+0x48`, ids parents `+0xec`/`+0xf0` de la définition d'élément). Pas de
+  capture de sauvegarde disponible pour valider le format.
+- **Tests** : `cargo test --workspace` → 44 tests OK (7 formats + 9 autres +
+  28 core). Prochaine priorité inchangée : élevage/familles et déblocages.
