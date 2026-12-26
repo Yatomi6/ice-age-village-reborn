@@ -1,0 +1,91 @@
+# Checklist — mini-jeux, Dino World et loterie
+
+Source : [research/30-interface-1to1.md](../../research/30-interface-1to1.md)
+§4, §7 ; notes W1/U1 (`docs/progress/app-integration.md`).
+
+## Écrans attendus
+
+- [ ] **Menu des mini-jeux** (superposé `M` dans le client actuel).
+- [ ] **Kung Fu Scrat** : HUD score/temps/combo, vagues, frappe, manqué,
+      pause, résultats.
+- [ ] **Sid's Egg Rescue** : HUD score/profondeur, bulle, plongée, résultats.
+- [ ] **Dino World** (déblocage lu dans `21_018`, `dino=25/35`).
+- [ ] **Loterie / chasse au trésor** (`Lottery_*`).
+
+## Éléments d'interface
+
+- [ ] Menu : noms des jeux, état verrouillé/débloqué (niveaux `21_018`),
+      record éventuel.
+- [ ] HUD de jeu : score, temps, combo (`Minigame_KungFuScrat_HUD_Score/Time/Combo`).
+- [ ] Écran de pause et écran de résultats (score, gain ou absence de gain).
+- [ ] Loterie : titre/info (`Lottery_TreasureHunt_Info_Title`), roue.
+- [ ] Aucun libellé de diagnostic.
+
+## Clés `.LANG`
+
+- `Minigame_*` (74 clés, §4 ; ex. `Minigame_KungFuScrat_HUD_Time/Combo`).
+- `Lottery_*` (34 clés, §4 ; ex. `Lottery_TreasureHunt_Info_Title`).
+- Confiance élevée sur l'existence, moyenne sur l'affichage par écran.
+
+## Tables et sons
+
+- Tables : `21_018` (mini-jeux/social : `KUNG_FU_SCRAT`,
+  `SID_DIVING_MINIGAME`, `DINO_WORLD`, niveaux de déblocage), `21_020`
+  (publicités/loterie). Confiance élevée sur `21_018` (`parse_unlock_rules`,
+  recherche/28 §5.1).
+- Sons : `sfx_ui_daily_bonus`, banques `MC` et `UI` (`sfx_scrat_*`,
+  `sfx_lottery_*`, `sfx_roulette_tick` — attention : libellé avec espace
+  parasite dans le manifeste, recherche/41), `sfx_ui_open`/`sfx_ui_close`,
+  `sfx_ui_level_up` (client actuel à la fin de partie).
+
+## Transitions
+
+- [ ] Ouverture/fermeture du menu : `sfx_ui_open`/`sfx_ui_close`.
+- [ ] Démarrage/arrêt d'une partie : transition et musique de mini-jeu
+      (`m_minigame_*` du manifeste, à confirmer par capture).
+- [ ] Fin de partie : transition vers résultats, son de victoire/échec
+      (`sfx_lose`/`sfx_win` à confirmer).
+
+## Actions de test
+
+| Action | Effet attendu |
+|---|---|
+| `M` | menu mini-jeux ouvert, `sfx_ui_open` |
+| `1` / `2` | lance Kung Fu Scrat / Sid's Egg Rescue (mode entraînement) |
+| `Espace` | vague / frappe / bulle selon le jeu |
+| `X` (Kung Fu) / `Bas` (Sid) | manqué / plongée |
+| `P` | pause/reprise |
+| `Entrée` | résultats, score enregistré |
+| `Échap`/`M` | fermeture, `sfx_ui_close` |
+| Jeu verrouillé | accès refusé, état de déblocage affiché |
+
+## Scénario H2
+
+```json
+{
+  "scenarios": [
+    {"name": "menu_minijeux", "original": "orig/11-menu-minijeux.png", "reborn": "client/11-menu-minijeux.png"},
+    {"name": "kungfu_scrat_hud", "original": "orig/11-kungfu-hud.png", "reborn": "client/11-kungfu-hud.png", "crop": [0, 0, 1280, 140]},
+    {"name": "kungfu_scrat_resultats", "original": "orig/11-kungfu-resultats.png", "reborn": "client/11-kungfu-resultats.png"}
+  ]
+}
+```
+
+## Critères de réussite
+
+- [ ] Paires original/Reborn de même résolution et même état de partie ;
+      seuil strict passe (ou relâchement justifié).
+- [ ] Niveaux de déblocage et libellés conformes à `21_018`/`.LANG`.
+- [ ] HUD de jeu lisible et sons associés vérifiés au journal.
+- [ ] Aucun barème de récompense inventé (`RewardScale::default` actuel,
+      W1 refuse les paiements devinés) : documenter l'écart en attendant la
+      valeur décodée.
+
+## Limites et points à confirmer
+
+- Barèmes de récompense et réglages distants non décodés (W1/U1).
+- Musique/sons de mini-jeu non vérifiés en fenêtre ; manifeste contient des
+  libellés `sfx_lottery_*`/`sfx_shake_*` absents des chaînes du binaire
+  (recherche/30 §7).
+- Aucune capture de référence ; Dino World et loterie absents du client
+  actuel.
