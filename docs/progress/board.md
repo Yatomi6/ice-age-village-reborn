@@ -15,7 +15,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | intégrée | Ghidra exclusif | `agent/quetes-recompenses` |
 | F1 | Mapping glyphe → codepoint Unicode | P1 | attribuée | cache local | `agent/glyphes` |
 | H1 | Harnais de comparaison / playthrough | P1 | disponible | captures | — |
-| E1 | Économie / progression (prix, déblocages, VIP, accélérations) | P1 | bloquée par G1/Q1 | Ghidra exclusif | — |
+| E1 | Économie / progression (prix, déblocages, VIP, accélérations) | P1 | disponible | Ghidra exclusif | — |
 | V1 | Règles du village (grille, collisions, placement) | P1 | disponible | Ghidra exclusif | — |
 | S1 | Champs restants des sauvegardes `IceAge*` | P2 | disponible | captures | — |
 
@@ -24,12 +24,13 @@ Les tâches sans Ghidra (F1, H1, S1) peuvent tourner en parallèle.
 
 ## Décisions d'orchestration
 
-- 2026-12-26 : 1 orchestre + jusqu'à 2 agents productifs simultanés ; repli
-  1 session + sous-agents en cas de limite serveur.
-- 2026-12-26 : 2 compilations Cargo simultanées max, `CARGO_BUILD_JOBS=3`.
+- 2026-12-26 : **1 seule session productive à la fois** + l'orchestrateur
+  (les 502 serveur apparaissent avec 2 productives) ; parallélisme par
+  sous-agents lecture seule dans la session.
+- 2026-12-26 : 1 compilation Cargo à la fois, `CARGO_BUILD_JOBS=3`.
 - 2026-12-26 : sous-agents réservés aux lectures/analyses/revues.
 - 2026-12-26 : accès Ghidra sérialisé (un seul agent à la fois).
-- 2026-12-26 : 3 sessions principales simultanées vérifiées (orchestre + `elevage` + `glyphes`), aucune erreur de limite de session.
+- 2026-12-26 : 3 sessions principales simultanées vérifiées (orchestre + `elevage` + `glyphes`), aucune erreur de limite de session ; mais des erreurs `HTTP 502` sont apparues avec 2 productives → une seule désormais.
 
 ## Intégrations en attente
 
@@ -41,10 +42,12 @@ Les tâches sans Ghidra (F1, H1, S1) peuvent tourner en parallèle.
 
 - Projet Ghidra dans `/tmp/ghidra_proj` (volatile) : le sauvegarder hors `/tmp`
   ou documenter sa recréation avant de compter sur lui.
-- Pas de capture de sauvegarde `IceAgeBreeding` connue : G1 peut être bloquée
-  côté validation faute de référence (documenter alors la limite).
+- G1 : aucune capture avec un emplacement de nurserie occupé ; le sens de
+  `flag` et `timer_or_value` reste à confirmer (confiance moyenne).
+- Q1 : nom exact de la 2ᵉ monnaie (`reward_b`) non fourni par le code.
 
 ## Prochaines actions
 
-1. Lancer F1 ou H1 (sans Ghidra) et G1 (Ghidra) dans deux worktrees distincts.
-2. À la remise de G1, enchaîner Q1 puis E1 sur le projet Ghidra.
+1. Laisser F1 (glyphes) terminer.
+2. Ensuite lancer, une à la fois : E1 (économie, Ghidra), puis V1 (règles du
+   village, Ghidra), puis H1 (harnais, sans Ghidra), puis S1 (sauvegardes, P2).
