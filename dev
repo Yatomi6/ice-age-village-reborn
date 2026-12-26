@@ -44,6 +44,6 @@ case "$cmd" in
     echo 'Usage: ./dev setup [android|hooks] | doctor | build | test | check | smoke | guard | audit | deps
        ./dev run [cache] | bench [cache] [--frames N] [--mode 0|1|2] | cache --help
        ./dev docs | changelog [base] | android | package [appimage|arch]
-       ./dev agent start <task> [base] | list | status | conflicts | check | finish | integrate <task>' ;;
+       ./dev agent start <task> [base] | list | status | conflicts [--mine] | check | finish | integrate <task> [sha]' ;;
   *) ./dev help >&2; exit 2 ;;
 esac

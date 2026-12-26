@@ -64,3 +64,31 @@ class Safety(unittest.TestCase):
             self.cmd("git", "switch", "main")
             self.cmd("bash", SCRIPTS / "integrate.sh", task, status=result)
             self.assertEqual((self.root / "tools/check.sh").exists(), result == 0)
+
+    def test_force_added_local_captures(self):
+        (self.root / ".freepi").mkdir()
+        (self.root / ".freepi/screen.png").touch()
+        self.cmd("git", "add", "-f", ".freepi")
+        self.assertIn("screen.png", self.cmd("python3", SCRIPTS / "guard.py", status=1))
+
+    def test_finish_unrelated_to_conflict_and_reverted_staged_file(self):
+        (self.root / "tools").mkdir()
+        (self.root / "tools/check.sh").write_text("exit 0\n")
+        self.cmd("git", "add", "tools")
+        self.cmd("git", "commit", "-m", "checks")
+        for task in ["left", "right"]:
+            path = self.root.parent / task
+            self.cmd("git", "worktree", "add", "-b", "agent/" + task, path)
+            (path / "file").write_text(task)
+            self.cmd("git", "-C", path, "add", "file")
+            (path / "file").write_text("initial")
+        self.cmd("git", "switch", "-c", "agent/independent")
+        self.cmd("python3", SCRIPTS / "agents.py", "conflicts", status=1)
+        self.cmd("python3", SCRIPTS / "agents.py", "conflicts", "--mine")
+        report = self.cmd("python3", SCRIPTS / "agents.py", "finish")
+        self.assertIn("./dev agent integrate independent", report)
+
+    def test_stale_review_refused(self):
+        self.cmd("git", "branch", "agent/reviewed")
+        self.assertIn("reviewed SHA", self.cmd("bash", SCRIPTS / "integrate.sh",
+                                              "reviewed", "0" * 40, status=1))

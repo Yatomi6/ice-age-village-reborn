@@ -5,7 +5,7 @@ import subprocess
 import sys
 
 PRIVATE = re.compile(
-    r"(^|/)(local-assets|saves|iav-cache|iav-extracted|iav-save|\.reborn-[^/]+)(/|$)"
+    r"(^|/)(\.freepi|local-assets|saves|iav-cache|iav-extracted|iav-save|\.reborn-[^/]+)(/|$)"
     r"|(^|/)(\.env(\..*)?|IceAgeMap|IceAgePlayerVO|IceAgeQuestStatuses|IceAgeCollections|IceAgeNewAchievements)$"
     r"|\.(apk|obb|dex|amz|mpc|pack|bin|lang|wav|reborn\.json|jks|keystore|pem|idsig|ipa|so|AppImage)$", re.I)
 SECRET = re.compile(rb"-----BEGIN (?:OPENSSH |RSA |EC |DSA |ENCRYPTED )?PRIVATE KEY-----"

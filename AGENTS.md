@@ -69,3 +69,10 @@ python3 tools/lang_extract.py <dir> ...
 - Commencer par `./dev agent status` et `./dev agent conflicts`. Pour une tâche achevée, utiliser `./dev agent finish`. Seul l’intégrateur utilise `./dev agent integrate nom` depuis main après revue du SHA. Une fusion validée reste locale.
 - Commits courts par responsabilité. Dans la note de transmission, inclure base, périmètre, décisions et raisons, tests réellement exécutés, limites et prochaine vérification. Pour une évolution d’architecture durable, ajouter une note datée sous docs/decisions.
 - Pour toute évolution du build ou de la distribution, contrôler `./dev deps` et `./dev audit`. Documenter les alertes, sans les masquer. Les journaux, mesures et diagnostics restent hors Git.
+
+### Sessions concurrentes et reprise
+- Chaque session qui écrit, y compris un sous-agent, travaille dans son propre worktree. Un lecteur peut partager le dossier si ses commandes ne modifient aucun fichier. Ne jamais supposer que la conversation du coordinateur a été transmise.
+- Le coordinateur fixe la base Git, les chemins réservés, les interfaces communes et le critère de fin. Ne pas déléguer une seconde fois un lot déjà attribué. Signaler les dépendances avant de toucher à un chemin partagé.
+- Pour une reprise, lire la note de tâche et vérifier la branche avec `git status -sb`. En fin de lot, indiquer dans la note les fichiers, tests, limites et prochaine action. Garder les captures et journaux de session hors Git.
+- Utiliser `./dev agent conflicts --mine` pour sa branche. Le coordinateur garde la vue globale avec `./dev agent conflicts`. Les chevauchements entre tiers ne bloquent pas une remise indépendante.
+- Après `./dev agent finish`, communiquer le SHA complet affiché. Pour toute intégration concurrente, le coordinateur relit ce commit puis lance `./dev agent integrate nom SHA`. Si le SHA a changé, revoir la nouvelle version. Une seule intégration à la fois sur main.

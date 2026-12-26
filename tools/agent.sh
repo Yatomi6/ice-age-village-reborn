@@ -5,8 +5,8 @@ root=$(git rev-parse --show-toplevel)
 cd "$root"
 case "${1:-}" in
   list) git worktree list ;;
-  integrate) exec bash tools/infra/integrate.sh "${2:-}" ;;
-  status|conflicts|finish) exec python3 tools/infra/agents.py "$1" ;;
+  integrate) exec bash tools/infra/integrate.sh "${@:2}" ;;
+  status|conflicts|finish) exec python3 tools/infra/agents.py "$@" ;;
   check) exec bash tools/check.sh ;;
   start)
     name=${2:?expected task name}
@@ -28,5 +28,5 @@ case "${1:-}" in
     (( $# )) || exit 2
     exec "$@"
     ;;
-  *) echo 'Usage: bash tools/agent.sh list | status | conflicts | check | finish | integrate <task> | start <task> [base] | env <command> ...' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/agent.sh list | status | conflicts [--mine] | check | finish | integrate <task> [sha] | start <task> [base] | env <command> ...' >&2; exit 2 ;;
 esac
