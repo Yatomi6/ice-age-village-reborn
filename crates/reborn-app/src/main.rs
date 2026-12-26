@@ -4105,9 +4105,9 @@ async fn main() {
                             place_cursor.1 += 1;
                         }
                     }
-                }
-                // ---- arcade overlay input (Kung Fu Scrat / Sid's Egg Rescue)
-                if arcade_open {
+                } else {
+                    // Seul le menu déjà ouvert au début de cette image reçoit les touches.
+                    // Sinon M serait aussi interprété comme une fermeture.
                     if arcade_last.is_some() {
                         if is_key_pressed(KeyCode::Space)
                             || is_key_pressed(KeyCode::Enter)
