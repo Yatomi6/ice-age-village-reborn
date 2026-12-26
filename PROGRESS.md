@@ -405,3 +405,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   complété.
 - **A2 (familles/accélération/collecte d'élevage)** attribuée à Copilot dans
   `agent/familles-elevage`.
+- **E1 — Économie intégrée** (branche `agent/economie`, commit `1cb14292`).
+  `research/24-economy.md`, parseurs `21_002/21_000/21_029/21_015` et
+  `vip_adjust_percent` dans `reborn-formats::tables` (+ tests).
+- **I1 (interface 1:1)** attribuée à FreeBuff dans `agent/interface-1to1`.

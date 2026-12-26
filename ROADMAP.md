@@ -69,11 +69,11 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Projet Ghidra analysé (base `0x100000`), scripts `DecompAt`/`DecompXrefs`/`FindStr`/`NearFn`
 - [x] Mapping entité → sprite, chargement des tables, parseurs de sauvegardes
 - [x] Seuils d'XP (`21_011`) et prérequis de quêtes (`21_003`) décodés
-- [ ] Économie / progression (prix, production, déblocages, récompenses, VIP, accélérations)
+- [x] Économie / progression : prix, production, déblocages, récompenses, VIP, accélérations (E1, `research/24-economy.md` + parseurs `reborn-formats`)
 - [x] Élevage / familles / nurserie : format `IceAgeBreeding` décodé, parseur/encodeur + tests (G1, `research/22-breeding.md`) ; intégration moteur et validation sur capture occupée à faire
 - [x] Sémantique complète des tâches `21_004` et récompenses/états de quêtes (Q1, `research/23-quest-rewards.md` ; 52 `TaskKinds`, `reward_a/b/c`, bloc d'état 35 octets)
 - [x] Règles du village (grille, collisions, placement, occupation) — V1, `research/26-village-rules.md` + API `reborn-core`
-- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1 intégré, F2 pour les cas restants)
+- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1 intégré, F2 en cours ; écrans/transitions en cours I1)
 - [x] Tous les champs des sauvegardes `IceAge*` (S1 ; champs inconnus explicitement listés dans `research/27-saves-fields.md`)
 - [ ] Animations/rendu exacts, collections/succès, événements, mini-jeux, Dino World
 - [x] Mettre en place le harnais de comparaison (captures émulateur ; playthroughs restant à couvrir) — H1
