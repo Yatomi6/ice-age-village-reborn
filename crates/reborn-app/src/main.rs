@@ -23,19 +23,26 @@ mod transaction;
 use macroquad::audio::{load_sound, play_sound, stop_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
 use reborn_formats::bsprite::{compose_frame, decode_bsprite, parse_bsprite_header, BspriteHeader, Module};
-use reborn_formats::collections::{
-    encode_collections_save, parse_achievements, parse_collections, parse_collections_save,
-    parse_new_achievements, AchievementDef, CollectionDef, CollectionSaveEntry, CollectionsSave, encode_new_achievements,
+use reborn_core::breeding::Nursery;
+use reborn_core::collections::{AchievementLog, CollectionLog, World as CollWorld};
+use reborn_core::game::{self, Blocks, Initial, Session, Tables};
+use reborn_core::minigames::{
+    Confidence, GamePhase, KungFuPhase, MiniGame, PlayMode, RewardScale, RunResult, RunState,
+    RunStats, Sourced, UnlockRules,
 };
+use reborn_core::simulation::{Commerce, Placement, Simulation, Site, Stage, Vip};
+use reborn_core::village::{Grid, Mask, Rect as GridRect};
 use reborn_core::{Catalog, Game, QuestLog};
+use reborn_formats::breeding::{BreedingFile, NurserySlot};
 use reborn_formats::font::{magenta_key_to_alpha, BitmapFont};
-use reborn_formats::quests::QuestDef;
-use reborn_formats::save::{encode_quests, parse_player, parse_quests, PlayerProfile, QuestStatus, SaveFile};
+use reborn_formats::save::{encode_quests, parse_player, parse_quests, PlayerProfile, SaveFile};
+use reborn_formats::shop::{parse_inventory_save, parse_market_prices};
 use reborn_formats::tables::{
-    parse_elements, parse_frenzy_config, parse_level_progress, parse_shop_entries, sprite_archive,
+    level_steps, parse_elements, parse_frenzy_config, parse_indexed_floats, parse_level_progress,
+    parse_levels, parse_shop_entries, sprite_archive,
 };
 use reborn_formats::village::{parse_village, Village};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 struct Atlas {
@@ -492,24 +499,273 @@ fn shop_price(name: &str, shop_prices: &HashMap<String, u32>, catalog: &Catalog)
     shop_prices.get(name).copied().or_else(|| catalog.price(name))
 }
 
-/// Apply the decoded quest rewards (`21_003`, Q1, research/23 §2): coins
-/// (`reward_a`), secondary wallet currency (`reward_b`, wallet index 1), and
-/// XP (`reward_c`).
-fn grant_quest_reward(game: &mut Game, def: &QuestDef, audio: Option<&AudioBank>) {
-    game.add_xp(def.reward_xp() as u64);
-    game.coins = game.coins.saturating_add(def.reward_coins() as u64);
-    game.acorns = game.acorns.saturating_add(def.reward_currency() as u64);
-    event!(
-        3,
-        "quest done: {} (+{} xp, +{} coins, +{} currency)",
-        def.name,
-        def.reward_xp(),
-        def.reward_coins(),
-        def.reward_currency()
-    );
-    if let Some(a) = audio {
-        a.play("sfx_ui_level_up", 0.7);
+/// Occupation bit for placed objects on the village grid (`research/26`
+/// §Occupation: 0x02 = ground occupation). Shared by the sites of existing
+/// save objects and by new placements so collisions stay consistent.
+const GRID_OCCUPATION: u32 = 0x02;
+const GRID_PLACE_MASK: Mask = Mask::Object(GRID_OCCUPATION);
+
+/// Default `IceAgeMap` header (104 bytes) with the observed field at offset 8.
+fn default_header() -> Vec<u8> {
+    let mut h = vec![0u8; reborn_formats::save::HEADER_LEN];
+    h[8..12].copy_from_slice(&10u32.to_le_bytes());
+    h
+}
+
+/// Empty `IceAgeBreeding` save: slot 0 free (state 1, flag 0), slots 1-2
+/// locked (state 0, flag 1), three zero padding bytes (`research/22`).
+fn default_nursery() -> Vec<u8> {
+    let mut slots: [NurserySlot; 3] = std::array::from_fn(|_| NurserySlot::empty());
+    slots[0].flag = 0;
+    slots[0].state = 1;
+    BreedingFile {
+        slots,
+        padding: vec![0; 3],
     }
+    .encode()
+}
+
+/// Fresh save map for a profile without `IceAgeMap`: start.data objects,
+/// translated so their minimum coordinate sits at the grid origin. The real
+/// mapping of `start.data` coordinates to the 98x98 tile grid is not decoded
+/// yet (`research/26`), confidence low on the translation.
+fn default_map_plain(village: Option<&Village>) -> Vec<u8> {
+    let objects = match village {
+        Some(v) if !v.objects.is_empty() => {
+            let min_x = v.objects.iter().map(|o| o.x).min().unwrap_or(0);
+            let min_y = v.objects.iter().map(|o| o.y).min().unwrap_or(0);
+            v.objects
+                .iter()
+                .map(|o| reborn_formats::save::SaveObject {
+                    name: o.name.clone(),
+                    x: (o.x - min_x).clamp(0, i16::MAX as i32) as i16,
+                    y: (o.y - min_y).clamp(0, i16::MAX as i32) as i16,
+                    raw: [0u8; 18],
+                })
+                .collect()
+        }
+        _ => Vec::new(),
+    };
+    SaveFile {
+        header: default_header(),
+        objects,
+    }
+    .encode()
+}
+
+/// Build the occupied starting grid and one `Site` per map object in map order
+/// (G2 requirement). Footprints come from the `21_001` element width/height
+/// (fields decoded, confidence medium); dimensions default to 1x1 for elements
+/// missing from the table (`panorama`, `land_lock` in the local save). The grid
+/// covers at least the 98x98 original world (`research/26`) plus a 16-tile
+/// placement margin.
+fn build_grid_and_sites(map_plain: &[u8], catalog: &Catalog) -> Option<(Grid, Vec<Site>)> {
+    let map = SaveFile::parse(map_plain)?;
+    let mut specs = Vec::with_capacity(map.objects.len());
+    let (mut w, mut h) = (98i32, 98i32);
+    for o in &map.objects {
+        let (ew, eh) = catalog
+            .elements
+            .get(&o.name)
+            .map(|e| (e.width.max(1) as u32, e.height.max(1) as u32))
+            .unwrap_or((1, 1));
+        let x = i32::from(o.x);
+        let y = i32::from(o.y);
+        if x < 0 || y < 0 {
+            return None;
+        }
+        w = w.max(x.saturating_add(ew as i32).saturating_add(16));
+        h = h.max(y.saturating_add(eh as i32).saturating_add(16));
+        specs.push((x, y, ew, eh));
+    }
+    let len = (w as usize).checked_mul(h as usize)?;
+    let mut grid = Grid::new(w.max(1), h.max(1), vec![1u32; len])?;
+    let mut sites = Vec::with_capacity(specs.len());
+    for (x, y, ew, eh) in specs {
+        let rect = GridRect {
+            x,
+            y,
+            width: ew,
+            height: eh,
+        };
+        grid.occupy(rect, GRID_OCCUPATION);
+        sites.push(Site::new(rect, GRID_OCCUPATION));
+    }
+    Some((grid, sites))
+}
+
+/// Build the E3 market from `21_002` (short shipped layout), `21_000` indexed
+/// floats for family discounts, no VIP benefits (level resolution from
+/// `21_022` is not decoded) and the global sale default of 100 %
+/// (`FUN_00668864`, `research/33` §1.2, confidence high).
+fn build_commerce(cache: &Path, save_dir: &Path, catalog: &Catalog) -> Result<Commerce, String> {
+    let bytes = std::fs::read(cache.join("tables/21_002.bin")).map_err(|e| e.to_string())?;
+    let items = parse_market_prices(&bytes, false).ok_or("21_002 parse failed")?;
+    let values = std::fs::read(cache.join("tables/21_000.bin"))
+        .ok()
+        .and_then(|d| parse_indexed_floats(&d))
+        .unwrap_or_default();
+    let mut commerce = Commerce::new(items, 100.0, &values, Vip::default())
+        .map_err(|e| format!("commerce: {e:?}"))?;
+    if let Ok(raw) = std::fs::read(save_dir.join("IceAgeInventory")) {
+        if let Some(inv) = parse_inventory_save(&reborn_formats::xor32_decode(&raw)) {
+            commerce = commerce
+                .with_inventory(catalog, &inv)
+                .map_err(|e| format!("inventory: {e:?}"))?;
+        }
+    }
+    Ok(commerce)
+}
+
+/// `21_018` unlock levels (`research/28` §5.1, layout verified byte for byte,
+/// confidence high). Missing entries disable the corresponding mini-game.
+fn parse_unlock_rules(data: &[u8]) -> Option<UnlockRules> {
+    let mut p = 4usize;
+    let count = u32::from_le_bytes(data.get(0..4)?.try_into().ok()?) as usize;
+    let read_str = |p: &mut usize| -> Option<String> {
+        let len = u16::from_le_bytes(data.get(*p..*p + 2)?.try_into().ok()?) as usize;
+        *p += 2;
+        let s = std::str::from_utf8(data.get(*p..*p + len)?).ok()?.to_string();
+        *p += len;
+        Some(s)
+    };
+    let read_u16 = |p: &mut usize| -> Option<u16> {
+        let v = u16::from_le_bytes(data.get(*p..*p + 2)?.try_into().ok()?);
+        *p += 2;
+        Some(v)
+    };
+    let (mut kung, mut sid, mut dino, mut dino_free) = (None, None, None, None);
+    for _ in 0..count {
+        let name = read_str(&mut p)?;
+        let _desc = read_str(&mut p)?;
+        let _cat = read_str(&mut p)?;
+        let _a = read_u16(&mut p)?;
+        let _b = read_u16(&mut p)?;
+        let _c = read_u16(&mut p)?;
+        let level = read_u16(&mut p)? as u32;
+        let n = read_u16(&mut p)? as usize;
+        p = p.checked_add(n.checked_mul(2)?)?;
+        if p > data.len() {
+            return None;
+        }
+        match name.as_str() {
+            "KUNG_FU_SCRAT" => kung = Some(level),
+            "SID_DIVING_MINIGAME" => sid = Some(level),
+            "DINO_WORLD" => dino = Some(level),
+            "DINO_WORLD_UNLOCK" => dino_free = Some(level),
+            _ => {}
+        }
+    }
+    let src = "21_018 (research/28 §5.1)";
+    Some(UnlockRules {
+        kung_fu_scrat: Sourced::new(kung?, src, Confidence::High),
+        sid_egg_rescue: Sourced::new(sid?, src, Confidence::High),
+        dino_world_access: Sourced::new(dino?, src, Confidence::High),
+        dino_world_free_unlock: Sourced::new(dino_free?, src, Confidence::High),
+    })
+}
+
+/// Build a placement for `name` at grid coordinates `(x, y)`: footprint from
+/// `21_001` width/height, ground occupation mask (confidence medium).
+fn make_placement(cat: &Catalog, name: &str, x: i32, y: i32) -> Placement {
+    let (w, h) = cat
+        .elements
+        .get(name)
+        .map(|e| (e.width.max(1) as u32, e.height.max(1) as u32))
+        .unwrap_or((1, 1));
+    Placement {
+        position: (x.clamp(0, i16::MAX as i32) as i16, y.clamp(0, i16::MAX as i32) as i16),
+        footprint: GridRect {
+            x,
+            y,
+            width: w,
+            height: h,
+        },
+        collision: GRID_PLACE_MASK,
+        occupation: GRID_OCCUPATION,
+    }
+}
+
+/// Effective purchase cost from the E3 market (wallet slot, amount).
+fn item_cost(sim: &Simulation<'_>, name: &str) -> Option<(u8, u64)> {
+    sim.quote(name, 0).ok().map(|c| (c.slot, c.amount))
+}
+
+/// Collection event inputs for a newly placed element: animals use
+/// `template_flag == 0` with the base stage 1 (the object template flag at
+/// `+0x30` and the per-object stage at `+0xec` are not decoded); other elements
+/// take a non-zero flag so their slot completes directly (`research/31`,
+/// confidence medium on the mapping from element type).
+fn collection_event_args(cat: &Catalog, name: &str) -> (u16, u16) {
+    match cat.elements.get(name) {
+        Some(e) if e.type_ == 0 => (0, 1),
+        _ => (1, 4),
+    }
+}
+
+/// Persist one G2 snapshot to the original on-disk save files
+/// (`IceAgeMap`, `IceAgeQuestStatuses`, `IceAgeBreeding`, `IceAgeCollections`,
+/// `IceAgeNewAchievements`), patch the unmapped opaque fields of
+/// `IceAgePlayerVO` (level/XP/acorns) and keep the in-memory supplement in the
+/// local progress sidecar. Every file is staged in one atomic batch.
+fn stage_save_blocks(
+    b: Blocks<'_>,
+    save_path: &Path,
+    batch: &mut progress::Batch,
+) -> Result<Vec<u8>, String> {
+    let enc_map = reborn_formats::xor32::encode(b.map);
+    batch.stage(save_path, &enc_map).map_err(|e| e.to_string())?;
+    for (name, block) in [
+        ("IceAgeQuestStatuses", b.statuses),
+        ("IceAgeBreeding", b.nursery),
+        ("IceAgeCollections", b.collections),
+        ("IceAgeNewAchievements", b.achievements),
+    ] {
+        let bytes = reborn_formats::xor32_encode(block);
+        batch
+            .stage(&save_path.with_file_name(name), &bytes)
+            .map_err(|e| e.to_string())?;
+    }
+    Ok(enc_map)
+}
+
+fn persist_snapshot(
+    sess: &Session<'_>,
+    save_path: &Path,
+    tx: &transaction::Session,
+) -> Result<usize, String> {
+    let snap = sess.snapshot().map_err(|e| e.to_string())?;
+    let b = snap.blocks();
+    let mut batch = progress::Batch::default();
+    let enc_map = stage_save_blocks(b, save_path, &mut batch)?;
+    progress::save(
+        &mut batch,
+        save_path,
+        &enc_map,
+        sess.simulation().game(),
+        Some(sess.simulation().quests()),
+    )
+    .map_err(|e| e.to_string())?;
+    let pvo_path = save_path.with_file_name("IceAgePlayerVO");
+    if pvo_path.try_exists().map_err(|e| e.to_string())? {
+        let raw = std::fs::read(&pvo_path).map_err(|e| e.to_string())?;
+        let dec = reborn_formats::xor32_decode(&raw);
+        if parse_player(&dec).is_none() {
+            return Err("invalid IceAgePlayerVO".into());
+        }
+        let g = sess.simulation().game();
+        let patched = reborn_formats::save::patch_player(
+            &dec,
+            g.level,
+            g.xp.min(u32::MAX as u64) as u32,
+            g.acorns.min(u32::MAX as u64) as u32,
+        );
+        batch
+            .stage(&pvo_path, &reborn_formats::xor32_encode(&patched))
+            .map_err(|e| e.to_string())?;
+    }
+    batch.commit(tx).map_err(|e| e.to_string())?;
+    Ok(b.map.len())
 }
 
 async fn load_ui_font(extracted: &Path, cache: &Path) -> Option<UiFont> {
@@ -689,7 +945,7 @@ async fn main() {
     let save_path = std::env::var("REBORN_SAVE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
-    let session = match transaction::Session::open(&save_path) {
+    let save_tx = match transaction::Session::open(&save_path) {
         Ok(session) => session,
         Err(e) => { event!(1, "cannot lock or recover save directory: {e}"); return; }
     };
@@ -706,11 +962,6 @@ async fn main() {
     if let Some(p) = &profile {
         event!(4, "profile loaded, level {}", p.level);
     }
-    let quests: Vec<QuestStatus> = std::fs::read(save_path.with_file_name("IceAgeQuestStatuses"))
-        .ok()
-        .map(|b| reborn_formats::xor32_decode(&b))
-        .and_then(|d| parse_quests(&d))
-        .unwrap_or_default();
     // Localized strings (French if available, else English).
     let lang: HashMap<String, String> = {
         let base = cache.join("lang");
@@ -725,7 +976,6 @@ async fn main() {
             })
             .unwrap_or_default()
     };
-    event!(3, "quests: {} (lang entries: {})", quests.len(), lang.len());
     let lbl_quests = label(&lang, "MessageHUD_Quest", "GOALS");
     let lbl_shop = label(&lang, "MessageHUD_Tools_Shop", "SHOP");
     let lbl_collections = label(&lang, "MessageCollection_Title", "COLLECTIONS");
@@ -733,84 +983,169 @@ async fn main() {
     let lbl_acorns = label(&lang, "MainHelp_Resources_Cash_Title", "ACORNS");
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
-    let mut quest_log: Option<QuestLog> = QuestLog::load(&cache)
+
+    // ------------------------------------------------------------------
+    // U1 — G2 game facade (`reborn-core::game`) built from the decoded
+    // tables and the canonical original save blocks.
+    // ------------------------------------------------------------------
+    let collections_table = std::fs::read(cache.join("tables/21_012.bin")).unwrap_or_default();
+    let achievements_table = std::fs::read(cache.join("tables/21_005.bin")).unwrap_or_default();
+    let map_plain = base_save
+        .as_ref()
+        .map(|s| s.encode())
+        .unwrap_or_else(|| default_map_plain(village.as_ref()));
+    let statuses_plain = std::fs::read(save_path.with_file_name("IceAgeQuestStatuses"))
         .ok()
-        .map(|l| l.with_statuses(quests.clone()));
-    if let Some(ql) = quest_log.as_mut() {
-        ql.ensure_active_status(now_ms());
-        if let Some(d) = ql.active_def() {
-            event!(3,
-                "quest log: {} quests, {} tasks, active={} ({} tasks)",
-                ql.defs.len(),
-                ql.tasks.len(),
-                d.name,
-                d.tasks.len()
-            );
+        .map(|b| reborn_formats::xor32_decode(&b))
+        .and_then(|d| parse_quests(&d))
+        .map(|s| encode_quests(&s))
+        .unwrap_or_else(|| encode_quests(&[]));
+    let stem = save_path
+        .parent()
+        .filter(|p| !p.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    let nursery_plain = std::fs::read(save_path.with_file_name("IceAgeBreeding"))
+        .ok()
+        .map(|b| reborn_formats::xor32_decode(&b))
+        .and_then(|d| Nursery::from_plaintext(&d).ok())
+        .map(|n| n.to_plaintext())
+        .unwrap_or_else(default_nursery);
+    let collections_block = std::fs::read(save_path.with_file_name("IceAgeCollections"))
+        .ok()
+        .map(|b| reborn_formats::xor32_decode(&b))
+        .and_then(|d| CollectionLog::from_plaintext(&collections_table, &d))
+        .or_else(|| CollectionLog::from_table(&collections_table))
+        .map(|l| l.to_plaintext());
+    let achievements_block = std::fs::read(save_path.with_file_name("IceAgeNewAchievements"))
+        .ok()
+        .map(|b| reborn_formats::xor32_decode(&b))
+        .and_then(|d| AchievementLog::from_plaintext(&achievements_table, &d))
+        .or_else(|| AchievementLog::from_table(&achievements_table))
+        .map(|l| l.to_plaintext());
+    let unlock_rules: Option<UnlockRules> = std::fs::read(cache.join("tables/21_018.bin"))
+        .ok()
+        .and_then(|d| parse_unlock_rules(&d));
+    if let Some(r) = &unlock_rules {
+        event!(
+            3,
+            "minigame unlocks 21_018: kung_fu={} sid={} dino={}/{}",
+            r.kung_fu_scrat.value,
+            r.sid_egg_rescue.value,
+            r.dino_world_access.value,
+            r.dino_world_free_unlock.value
+        );
+    }
+    event!(
+        3,
+        "quests statuses: {} (lang entries: {})",
+        parse_quests(&statuses_plain).map(|s| s.len()).unwrap_or(0),
+        lang.len()
+    );
+
+    let mut game_session: Option<Session> = None;
+    if let (Some(cat), Some(quests)) = (catalog.as_ref(), QuestLog::load(&cache).ok()) {
+        let map_save = SaveFile::parse(&map_plain);
+        let grid_sites = build_grid_and_sites(&map_plain, cat);
+        let commerce = build_commerce(&cache, stem, cat);
+        if let (Some(map_save), Some((grid, sites)), Ok(commerce), Some(collections), Some(achievements)) = (
+            map_save,
+            grid_sites,
+            commerce,
+            collections_block.as_ref(),
+            achievements_block.as_ref(),
+        ) {
+            // In-memory supplement from the original profile and the local
+            // progress sidecar (coins, level, XP, acorns are not in the five
+            // plaintext blocks; G2 keeps them in memory).
+            let mut meta = Game::from_save(&map_save);
+            meta.tick(now_ms());
+            if let Some(p) = &profile {
+                if p.level > 0 {
+                    meta.level = p.level;
+                }
+                meta.xp = p.xp as u64;
+                meta.acorns = p.acorns as u64;
+            }
+            if let Some(bytes) = map_bytes.as_deref() {
+                if let Err(e) = progress::restore(&save_path, bytes, &mut meta, None) {
+                    event!(2, "local progress ignored: {e}");
+                }
+            }
+            progress::load_levels(&cache, &mut meta);
+            let steps = std::fs::read(cache.join("tables/21_011.bin"))
+                .ok()
+                .and_then(|b| parse_levels(&b))
+                .as_deref()
+                .and_then(level_steps)
+                .unwrap_or_default();
+            let initial = Initial {
+                commerce,
+                grid,
+                sites,
+                coins: meta.coins,
+                acorns: meta.acorns,
+                level: meta.level,
+                xp: meta.xp,
+                steps,
+            };
+            let tables = Tables {
+                catalog: cat,
+                quests,
+                collections: &collections_table,
+                achievements: &achievements_table,
+            };
+            let blocks = Blocks {
+                map: &map_plain,
+                statuses: &statuses_plain,
+                nursery: &nursery_plain,
+                collections,
+                achievements,
+            };
+            match Session::load(blocks, tables, initial, now_ms()) {
+                Ok(mut sess) => {
+                    let g = sess.simulation().game();
+                    let ql = sess.simulation().quests();
+                    event!(
+                        3,
+                        "game session loaded: {} objects, level {} ({} coins, {} acorns), {} quests, active={:?}",
+                        g.objects.len(),
+                        g.level,
+                        g.coins,
+                        g.acorns,
+                        ql.defs.len(),
+                        ql.active
+                    );
+                    event!(
+                        3,
+                        "collections: {} defs, {} complete; achievements: {}/{} unlocked",
+                        sess.collections().defs().len(),
+                        sess.collections()
+                            .defs()
+                            .iter()
+                            .filter(|c| sess.collections().is_complete(&c.name))
+                            .count(),
+                        sess.achievements().unlocked_count(),
+                        sess.achievements().defs().len()
+                    );
+                    for (sns, name) in sess.take_sns_notifications() {
+                        event!(3, "achievement notify: {} (sns {})", name, sns);
+                    }
+                    game_session = Some(sess);
+                }
+                Err(e) => event!(1, "game session load failed: {e}"),
+            }
+        } else if collections_block.is_some() && achievements_block.is_some() {
+            event!(2, "game session inputs incomplete (map, grid, commerce or tables)");
         }
     }
-    let collections: Vec<CollectionDef> = std::fs::read(cache.join("tables/21_012.bin"))
-        .ok()
-        .and_then(|d| parse_collections(&d))
-        .unwrap_or_default();
-    let mut coll_save: CollectionsSave = std::fs::read(save_path.with_file_name("IceAgeCollections"))
-        .ok()
-        .map(|b| reborn_formats::xor32_decode(&b))
-        .and_then(|d| parse_collections_save(&d))
-        .unwrap_or_else(|| CollectionsSave {
-            version: "Collections-Version:1.1.7".to_string(),
-            entries: Vec::new(),
-        });
-    let collection_progress: HashMap<String, u8> = coll_save
-        .entries
-        .iter()
-        .map(|e| {
-            let p = e.progress();
-            (e.name.clone(), p)
-        })
-        .collect();
-    event!(3, "collections: {} defs, {} save entries", collections.len(), collection_progress.len());
-    let achievements: Vec<AchievementDef> = std::fs::read(cache.join("tables/21_005.bin"))
-        .ok()
-        .and_then(|d| parse_achievements(&d))
-        .unwrap_or_default();
-    let mut earned_achievements: HashSet<String> = std::fs::read(save_path.with_file_name("IceAgeNewAchievements"))
-        .ok()
-        .map(|b| reborn_formats::xor32_decode(&b))
-        .and_then(|d| parse_new_achievements(&d))
-        .map(|v| v.into_iter().collect())
-        .unwrap_or_default();
-    event!(3, "achievements: {} defs, {} earned", achievements.len(), earned_achievements.len());
-    let mut show_collections = false;
-    let mut show_achievements = false;
-    let mut coll_fade = Fade::default();
-    let mut ach_fade = Fade::default();
-
-    let mut game = match &base_save {
-        Some(s) => Some(Game::from_save(s)),
-        None => village.as_ref().map(Game::new),
-    };
-    let mut save_flash_until = 0.0f32;
-    let mut save_flash_ok = false;
-    if let Some(g) = game.as_mut() {
-        g.tick(now_ms());
-        if let (Some(_), Some(bytes)) = (&base_save, &map_bytes) {
-            if let Err(e) = progress::restore(&save_path, bytes, g, quest_log.as_mut()) {
-                event!(2, "local progress ignored: {e}");
-            }
-        }
-        if let Some(p) = &profile {
-            if p.level > 0 {
-                g.level = p.level;
-            }
-            g.xp = p.xp as u64;
-            g.acorns = p.acorns as u64;
-        }
-        progress::load_levels(&cache, g);
-        if let Some(p) = level_progress.iter().find(|p| p.level == g.level) {
-            event!(4, "level progress (21_029) level {}: resource {} amount {}", p.level, p.resource_id, p.amount);
-        }
-        if let Some(cat) = &catalog {
-            g.schedule_production(cat);
+    if let Some(sess) = &game_session {
+        let lvl = sess.simulation().game().level;
+        if let Some(p) = level_progress.iter().find(|p| p.level == lvl) {
+            event!(
+                4,
+                "level progress (21_029) level {}: resource {} amount {}",
+                p.level, p.resource_id, p.amount
+            );
         }
     }
     let extracted_dir = std::env::var("REBORN_EXTRACTED")
@@ -830,13 +1165,14 @@ async fn main() {
     // Resolve sprites for every object coming from the save, then build the
     // shop: all animals with a real price and an available sprite blob, plus
     // any decor already present in the village.
-    if let (Some(w), Some(g)) = (world.as_mut(), game.as_ref()) {
-        for o in &g.objects {
+    if let (Some(w), Some(sess)) = (world.as_mut(), game_session.as_ref()) {
+        for o in &sess.simulation().game().objects {
             w.ensure_sprite(&o.name);
         }
     }
     let mut shop: Vec<String> = Vec::new();
-    if let (Some(cat), Some(g), Some(w)) = (&catalog, &game, &world) {
+    if let (Some(cat), Some(sess), Some(w)) = (&catalog, &game_session, &world) {
+        let g = sess.simulation().game();
         for e in cat.elements.values() {
             if shop_price(&e.name, &shop_prices, cat).is_some()
                 && (e.name.starts_with("ani_") || e.name.starts_with("deco_"))
@@ -861,6 +1197,15 @@ async fn main() {
     }
     let mut shop_idx = 0usize;
     let mut selected: Option<usize> = None;
+    let mut save_flash_until = 0.0f32;
+    let mut save_flash_ok = false;
+    let mut show_collections = false;
+    let mut show_achievements = false;
+    let mut coll_fade = Fade::default();
+    let mut ach_fade = Fade::default();
+    let mut arcade_open = false;
+    let mut arcade_last: Option<RunResult> = None;
+    let mut place_cursor: (i32, i32) = (40, 40);
 
     let env_mode = std::env::var("REBORN_MODE").ok().and_then(|v| v.parse().ok());
     let mut mode = env_mode.unwrap_or(2u8);
@@ -1009,13 +1354,14 @@ async fn main() {
         let mut hud = String::new();
 
         if mode == 2 {
-            // Play mode: isometric village rendered from the deterministic game state.
-            if let (Some(w), Some(g), Some(cat)) = (world.as_mut(), game.as_mut(), catalog.as_ref()) {
+            // Play mode driven by the G2 game facade (`reborn-core::game`).
+            if let (Some(w), Some(sess), Some(cat)) =
+                (world.as_mut(), game_session.as_mut(), catalog.as_ref())
+            {
                 let tw = 64.0f32;
                 let th = 32.0f32;
-                // Inject real time each frame; deterministic core does the rest.
-                g.tick(now_ms());
-                g.schedule_production(cat);
+                let now = now_ms();
+                sess.tick(now);
                 let dt = get_frame_time();
                 enter_fade.update(dt);
                 coll_fade.update(dt);
@@ -1031,141 +1377,251 @@ async fn main() {
                     }
                     audio_started = true;
                 }
-                // play-mode input: shop cycling, selection, placement, removal
-                if !shop.is_empty() && is_key_pressed(KeyCode::P) {
-                    shop_idx = (shop_idx + 1) % shop.len();
-                    if let Some(a) = &audio { a.play("sfx_ui_click", 0.6); }
-                }
-                if is_key_pressed(KeyCode::X) {
-                    if let Some(si) = selected {
-                        if let Some(o) = g.remove_object(cat, si) {
-                            // Refund the effective 21_002 price (E1).
-                            let charged = cat.price(&o.name).unwrap_or(0) as u64;
-                            let effective = shop_price(&o.name, &shop_prices, cat).unwrap_or(charged as u32) as u64;
-                            g.coins = g.coins.saturating_add(charged).saturating_sub(effective);
+                // ---- village input (suppressed while the arcade overlay is open)
+                if !arcade_open {
+                    if !shop.is_empty() && is_key_pressed(KeyCode::P) {
+                        shop_idx = (shop_idx + 1) % shop.len();
+                        if let Some(a) = &audio {
+                            a.play("sfx_ui_click", 0.6);
                         }
-                        selected = None;
                     }
-                }
-                if is_key_pressed(KeyCode::C) {
-                    let names: Vec<String> = g.objects.iter().map(|o| o.name.clone()).collect();
-                    for (i, name) in names.iter().enumerate() {
-                        if let Ok(coins) = g.collect(cat, i) {
-                            let done_quest = quest_log
-                                .as_mut()
-                                .and_then(|ql| ql.harvest(name, coins, g.now_ms));
-                            if let Some(done) = done_quest {
-                                if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
-                                    grant_quest_reward(g, &def, audio.as_ref());
+                    if is_key_pressed(KeyCode::X) {
+                        if let Some(si) = selected {
+                            match sess.sell(si) {
+                                Ok(refund) => event!(3, "sold object {} for {} coins", si, refund),
+                                Err(e) => event!(3, "sell refused: {e:?}"),
+                            }
+                            selected = None;
+                        }
+                    }
+                    if is_key_pressed(KeyCode::C) {
+                        let ready: Vec<usize> = sess
+                            .simulation()
+                            .game()
+                            .objects
+                            .iter()
+                            .enumerate()
+                            .filter(|(_, o)| o.next_ready_ms != 0 && o.next_ready_ms <= now)
+                            .map(|(i, _)| i)
+                            .collect();
+                        for i in ready {
+                            let name = sess.simulation().game().objects[i].name.clone();
+                            if let Ok(coins) = sess.collect(i, Stage::Base) {
+                                event!(3, "collected {} (+{} coins)", name, coins);
+                                if let Some(a) = &audio {
+                                    if let Some(e) = cat.elements.get(&name) {
+                                        a.play(&e.a0, 0.6);
+                                    }
+                                    a.play("sfx_ui_coin_collected", 0.7);
                                 }
                             }
-                            if let Some(a) = &audio {
-                                if let Some(e) = cat.elements.get(name) { a.play(&e.a0, 0.6); }
-                                a.play("sfx_ui_coin_collected", 0.7);
-                            }
                         }
                     }
-                }
-                if is_key_pressed(KeyCode::O) {
-                    show_collections = !show_collections;
-                    coll_fade.set(show_collections);
-                    if let Some(a) = &audio {
-                        a.play(if show_collections { "sfx_ui_open" } else { "sfx_ui_close" }, 0.6);
-                    }
-                }
-                if is_key_pressed(KeyCode::K) {
-                    show_achievements = !show_achievements;
-                    ach_fade.set(show_achievements);
-                    if let Some(a) = &audio {
-                        a.play(if show_achievements { "sfx_ui_open" } else { "sfx_ui_close" }, 0.6);
-                    }
-                }
-                if is_key_pressed(KeyCode::S) {
-                    let save = g.to_save(base_save.as_ref());
-                    let bytes = save.encode_encrypted();
-                    let result = (|| -> std::io::Result<()> {
-                        std::fs::create_dir_all(save_path.parent().unwrap_or(Path::new(".")))?;
-                        let mut batch = progress::Batch::default();
-                        batch.stage(&save_path, &bytes)?;
-                        progress::save(&mut batch, &save_path, &bytes, g, quest_log.as_ref())?;
-                        if let Some(ql) = quest_log.as_ref() {
-                            let qbytes = reborn_formats::xor32_encode(&encode_quests(&ql.statuses));
-                            batch.stage(&save_path.with_file_name("IceAgeQuestStatuses"), &qbytes)?;
-                        }
-                        let cbytes = reborn_formats::xor32_encode(&encode_collections_save(&coll_save));
-                        batch.stage(&save_path.with_file_name("IceAgeCollections"), &cbytes)?;
-                        let pvo_path = save_path.with_file_name("IceAgePlayerVO");
-                        if pvo_path.try_exists()? {
-                            let raw = std::fs::read(&pvo_path)?;
-                            let dec = reborn_formats::xor32_decode(&raw);
-                            if parse_player(&dec).is_none() {
-                                return Err(std::io::ErrorKind::InvalidData.into());
-                            }
-                            let patched = reborn_formats::save::patch_player(
-                                &dec, g.level, g.xp.min(u32::MAX as u64) as u32, g.acorns.min(u32::MAX as u64) as u32,
+                    if is_key_pressed(KeyCode::O) {
+                        show_collections = !show_collections;
+                        coll_fade.set(show_collections);
+                        if let Some(a) = &audio {
+                            a.play(
+                                if show_collections { "sfx_ui_open" } else { "sfx_ui_close" },
+                                0.6,
                             );
-                            batch.stage(&pvo_path, &reborn_formats::xor32_encode(&patched))?;
                         }
-                        let names: Vec<String> = earned_achievements.iter().cloned().collect();
-                        let abytes = reborn_formats::xor32_encode(&encode_new_achievements(&names));
-                        batch.stage(&save_path.with_file_name("IceAgeNewAchievements"), &abytes)?;
-                        batch.commit(&session)
-                    })();
-                    save_flash_ok = result.is_ok();
-                    if let Err(e) = result {
-                        event!(1, "save error: {e}");
                     }
-                    save_flash_until = get_time() as f32 + 2.5;
-                    if save_flash_ok {
-                        event!(3, "saved {} objects -> {}", save.objects.len(), save_path.display());
+                    if is_key_pressed(KeyCode::K) {
+                        show_achievements = !show_achievements;
+                        ach_fade.set(show_achievements);
+                        if let Some(a) = &audio {
+                            a.play(
+                                if show_achievements { "sfx_ui_open" } else { "sfx_ui_close" },
+                                0.6,
+                            );
+                        }
+                    }
+                    if is_key_pressed(KeyCode::M) {
+                        arcade_open = true;
+                        arcade_last = None;
+                        if let Some(a) = &audio {
+                            a.play("sfx_ui_open", 0.6);
+                        }
+                    }
+                    if is_key_pressed(KeyCode::S) {
+                        // G2 snapshot -> original files (XTEA) + sidecar.
+                        let result = persist_snapshot(sess, &save_path, &save_tx);
+                        save_flash_ok = result.is_ok();
+                        if let Err(e) = result {
+                            event!(1, "save error: {e}");
+                        }
+                        save_flash_until = get_time() as f32 + 2.5;
+                        if save_flash_ok {
+                            event!(3, "saved snapshot blocks -> {}", save_path.display());
+                        } else {
+                            event!(1, "save FAILED -> {}", save_path.display());
+                        }
+                    }
+                    // Placement cursor (the facade has no move-object API).
+                    if is_key_pressed(KeyCode::Left) {
+                        place_cursor.0 = (place_cursor.0 - 1).max(0);
+                    }
+                    if is_key_pressed(KeyCode::Right) {
+                        place_cursor.0 += 1;
+                    }
+                    if is_key_pressed(KeyCode::Up) {
+                        place_cursor.1 = (place_cursor.1 - 1).max(0);
+                    }
+                    if is_key_pressed(KeyCode::Down) {
+                        place_cursor.1 += 1;
+                    }
+                }
+                // ---- arcade overlay input (Kung Fu Scrat / Sid's Egg Rescue)
+                if arcade_open {
+                    if arcade_last.is_some() {
+                        if is_key_pressed(KeyCode::Space)
+                            || is_key_pressed(KeyCode::Enter)
+                            || is_key_pressed(KeyCode::Escape)
+                        {
+                            arcade_last = None;
+                        }
+                    } else if let Some(run_game) = sess.run().map(|r| r.game) {
+                        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
+                            if sess.run().map(|r| r.state) == Some(RunState::Running) {
+                                let _ = sess.play(game::Input::Pause);
+                            }
+                            arcade_open = false;
+                        }
+                        if is_key_pressed(KeyCode::P) {
+                            let input = if sess.run().map(|r| r.state) == Some(RunState::Paused) {
+                                game::Input::Resume
+                            } else {
+                                game::Input::Pause
+                            };
+                            if let Err(e) = sess.play(input) {
+                                event!(2, "minigame pause: {e:?}");
+                            }
+                        }
+                        if is_key_pressed(KeyCode::Space) {
+                            match run_game {
+                                MiniGame::KungFuScrat => {
+                                    let phase = sess.run().map(|r| r.phase);
+                                    if phase == Some(GamePhase::KungFuScrat(KungFuPhase::Startup))
+                                    {
+                                        if let Err(e) = sess.play(game::Input::Waves) {
+                                            event!(3, "waves refused: {e:?}");
+                                        }
+                                    } else {
+                                        let combo = match sess.run().map(|r| r.stats()) {
+                                            Some(RunStats::KungFuScrat { hits, max_combo, .. }) => {
+                                                (*max_combo).max(hits + 1)
+                                            }
+                                            _ => 1,
+                                        };
+                                        if let Err(e) =
+                                            sess.play(game::Input::Hit { score: 10, combo })
+                                        {
+                                            event!(3, "hit refused: {e:?}");
+                                        }
+                                    }
+                                }
+                                MiniGame::SidEggRescue => {
+                                    if let Err(e) = sess.play(game::Input::Bubble(10)) {
+                                        event!(3, "bubble refused: {e:?}");
+                                    }
+                                }
+                            }
+                        }
+                        if run_game == MiniGame::KungFuScrat && is_key_pressed(KeyCode::X) {
+                            let _ = sess.play(game::Input::Miss);
+                        }
+                        if run_game == MiniGame::SidEggRescue && is_key_pressed(KeyCode::Down) {
+                            let depth = match sess.run().map(|r| r.stats()) {
+                                Some(RunStats::SidEggRescue { deepest_distance, .. }) => {
+                                    deepest_distance.unwrap_or(0) + 1
+                                }
+                                _ => 1,
+                            };
+                            let _ = sess.play(game::Input::Depth(depth));
+                        }
+                        if is_key_pressed(KeyCode::Enter) {
+                            if sess.play(game::Input::Results).is_ok() {
+                                // No decoded reward scale: empty bands (W1 refuses
+                                // to substitute guessed payouts).
+                                let scale = RewardScale::default();
+                                match sess.finish_run(&scale) {
+                                    Ok(result) => {
+                                        event!(
+                                            3,
+                                            "minigame result: {:?} score {} elapsed {} ms",
+                                            result.game,
+                                            result.score,
+                                            result.elapsed_ms
+                                        );
+                                        if let Some(a) = &audio {
+                                            a.play("sfx_ui_level_up", 0.7);
+                                        }
+                                        arcade_last = Some(result);
+                                    }
+                                    Err(e) => event!(2, "finish run refused: {e:?}"),
+                                }
+                            }
+                        }
                     } else {
-                        event!(1, "save FAILED -> {}", save_path.display());
-                    }
-                }
-                if is_key_pressed(KeyCode::Left) {
-                    if let Some(si) = selected {
-                        let (x, y) = (g.objects[si].x, g.objects[si].y);
-                        g.move_object(si, x - 1, y);
-                    }
-                }
-                if is_key_pressed(KeyCode::Right) {
-                    if let Some(si) = selected {
-                        let (x, y) = (g.objects[si].x, g.objects[si].y);
-                        g.move_object(si, x + 1, y);
-                    }
-                }
-                if is_key_pressed(KeyCode::Up) {
-                    if let Some(si) = selected {
-                        let (x, y) = (g.objects[si].x, g.objects[si].y);
-                        g.move_object(si, x, y - 1);
-                    }
-                }
-                if is_key_pressed(KeyCode::Down) {
-                    if let Some(si) = selected {
-                        let (x, y) = (g.objects[si].x, g.objects[si].y);
-                        g.move_object(si, x, y + 1);
+                        if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
+                            arcade_open = false;
+                            if let Some(a) = &audio {
+                                a.play("sfx_ui_close", 0.6);
+                            }
+                        }
+                        if let Some(r) = &unlock_rules {
+                            if is_key_pressed(KeyCode::Key1)
+                                && sess
+                                    .start_run(MiniGame::KungFuScrat, PlayMode::Practice, r)
+                                    .is_ok()
+                            {
+                                if let Some(a) = &audio {
+                                    a.play("sfx_ui_open", 0.6);
+                                }
+                            }
+                            if is_key_pressed(KeyCode::Key2)
+                                && sess
+                                    .start_run(MiniGame::SidEggRescue, PlayMode::Practice, r)
+                                    .is_ok()
+                            {
+                                if let Some(a) = &audio {
+                                    a.play("sfx_ui_open", 0.6);
+                                }
+                            }
+                        }
                     }
                 }
 
-                // Camera fit on current objects.
-                let (mut minx, mut miny, mut maxx, mut maxy) =
-                    (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
-                let (mut gx0, mut gy0, mut gx1, mut gy1) = (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
-                for o in &g.objects {
-                    let px = (o.x - o.y) as f32 * (tw * 0.5);
-                    let py = (o.x + o.y) as f32 * (th * 0.5);
-                    minx = minx.min(px);
-                    miny = miny.min(py);
-                    maxx = maxx.max(px);
-                    maxy = maxy.max(py);
-                    gx0 = gx0.min(o.x);
-                    gy0 = gy0.min(o.y);
-                    gx1 = gx1.max(o.x);
-                    gy1 = gy1.max(o.y);
-                }
-                if minx.is_infinite() {
-                    (minx, miny, maxx, maxy) = (0.0, 0.0, 1.0, 1.0);
-                }
+                // ---- camera fit on current objects
+                let (minx, miny, maxx, maxy, gx0, gy0, gx1, gy1) = {
+                    let (mut minx, mut miny, mut maxx, mut maxy) = (
+                        f32::INFINITY,
+                        f32::INFINITY,
+                        f32::NEG_INFINITY,
+                        f32::NEG_INFINITY,
+                    );
+                    let (mut gx0, mut gy0, mut gx1, mut gy1) =
+                        (i32::MAX, i32::MAX, i32::MIN, i32::MIN);
+                    for o in &sess.simulation().game().objects {
+                        let px = (o.x - o.y) as f32 * (tw * 0.5);
+                        let py = (o.x + o.y) as f32 * (th * 0.5);
+                        minx = minx.min(px);
+                        miny = miny.min(py);
+                        maxx = maxx.max(px);
+                        maxy = maxy.max(py);
+                        gx0 = gx0.min(o.x);
+                        gy0 = gy0.min(o.y);
+                        gx1 = gx1.max(o.x);
+                        gy1 = gy1.max(o.y);
+                    }
+                    (minx, miny, maxx, maxy, gx0, gy0, gx1, gy1)
+                };
+                let (minx, miny, maxx, maxy) = if minx.is_infinite() {
+                    (0.0, 0.0, 1.0, 1.0)
+                } else {
+                    (minx, miny, maxx, maxy)
+                };
                 let spanx = (maxx - minx).max(1.0);
                 let spany = (maxy - miny).max(1.0);
                 let fit = (screen_width() * 0.85 / spanx).min(screen_height() * 0.85 / spany);
@@ -1191,11 +1647,18 @@ async fn main() {
                     draw_triangle(top, right, bottom, snow);
                     draw_triangle(top, bottom, left, snow);
                 }
-                // mouse click: select existing object, or place the shop item on empty ground
+                // Placement preview at the cursor cell.
+                {
+                    let (cx, cy) = iso(place_cursor.0, place_cursor.1);
+                    let r = 10.0 * scale.max(0.4);
+                    draw_poly_lines(cx, cy, 4, r, 45.0, 1.5, Color::from_rgba(120, 200, 255, 180));
+                }
+                // mouse click: select / collect an existing object, or buy the
+                // shop item on the clicked cell.
                 let (mx, my) = mouse_position();
-                if is_mouse_button_pressed(MouseButton::Left) {
+                if !arcade_open && is_mouse_button_pressed(MouseButton::Left) {
                     let mut hit: Option<(usize, f32)> = None;
-                    for (i, o) in g.objects.iter().enumerate() {
+                    for (i, o) in sess.simulation().game().objects.iter().enumerate() {
                         let (ax, ay) = iso(o.x, o.y);
                         let d = ((ax - mx).powi(2) + (ay - my).powi(2)).sqrt();
                         if d < 18.0 * scale.max(0.5) {
@@ -1205,19 +1668,18 @@ async fn main() {
                         }
                     }
                     if let Some((i, _)) = hit {
-                        if g.objects[i].next_ready_ms != 0 && g.objects[i].next_ready_ms <= g.now_ms {
-                            if let Ok(coins) = g.collect(cat, i) {
-                                let nm = g.objects[i].name.clone();
-                                let done_quest = quest_log
-                                    .as_mut()
-                                    .and_then(|ql| ql.harvest(&nm, coins, g.now_ms));
-                                if let Some(done) = done_quest {
-                                    if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
-                                        grant_quest_reward(g, &def, audio.as_ref());
-                                    }
-                                }
+                        let ready = {
+                            let o = &sess.simulation().game().objects[i];
+                            o.next_ready_ms != 0 && o.next_ready_ms <= now
+                        };
+                        if ready {
+                            let nm = sess.simulation().game().objects[i].name.clone();
+                            if let Ok(coins) = sess.collect(i, Stage::Base) {
+                                event!(3, "collected {} (+{} coins)", nm, coins);
                                 if let Some(a) = &audio {
-                                    if let Some(e) = cat.elements.get(&nm) { a.play(&e.a0, 0.6); }
+                                    if let Some(e) = cat.elements.get(&nm) {
+                                        a.play(&e.a0, 0.6);
+                                    }
                                     a.play("sfx_ui_coin_collected", 0.7);
                                 }
                             }
@@ -1230,73 +1692,77 @@ async fn main() {
                         let gxp = ((u + v) * 0.5).round() as i32;
                         let gyp = ((v - u) * 0.5).round() as i32;
                         let name = shop[shop_idx].clone();
-                        // Check the effective 21_002 price before buying; the core
-                        // deducts the legacy catalog price, so align the difference.
-                        let effective = shop_price(&name, &shop_prices, cat).unwrap_or(0) as u64;
-                        if g.coins < effective {
-                            continue;
-                        }
-                        if let Ok(idx) = g.buy_and_place(cat, &name, gxp, gyp) {
-                            let charged = cat.price(&name).unwrap_or(0) as u64;
-                            g.coins = g.coins.saturating_add(charged).saturating_sub(effective);
-                            w.ensure_sprite(&name);
-                            let done_quest = quest_log
-                                .as_mut()
-                                .and_then(|ql| ql.on_placed(&name, g.now_ms));
-                            if let Some(done) = done_quest {
-                                if let Some(def) = quest_log.as_ref().and_then(|ql| ql.def(&done).cloned()) {
-                                    grant_quest_reward(g, &def, audio.as_ref());
-                                }
-                            }
-                            // Collections: check newly completed collections.
-                            for c in &collections {
-                                let cur = coll_save
-                                    .entries
-                                    .iter()
-                                    .find(|e| e.name == c.name)
-                                    .map(|e| e.progress())
-                                    .unwrap_or(0);
-                                if cur > 0 || c.animals.is_empty() { continue; }
-                                let have_all = c.animals.iter().all(|a| g.objects.iter().any(|o| &o.name == a));
-                                if have_all {
-                                    let mut raw = [0u8; 16];
-                                    raw[0] = c.animals.len().min(255) as u8;
-                                    coll_save.entries.push(CollectionSaveEntry { name: c.name.clone(), raw });
-                                    g.coins = g.coins.saturating_add(c.reward as u64);
-                                    event!(3, "collection done: {} (+{} coins)", c.name, c.reward);
-                                    if let Some(a) = &audio { a.play("sfx_ui_collection_complete", 0.7); }
-                                    if let Some(ach) = achievements.iter().find(|a| a.reference == c.name) {
-                                        if earned_achievements.insert(ach.name.clone()) {
-                                            event!(3, "achievement earned: {}", ach.name);
-                                            if let Some(a) = &audio { a.play("sfx_achievement", 0.7); }
+                        let affordable = item_cost(sess.simulation(), &name)
+                            .and_then(|(slot, amount)| {
+                                sess.simulation().balance(slot).map(|b| b >= amount)
+                            })
+                            .unwrap_or(false);
+                        if affordable {
+                            let placement = make_placement(cat, &name, gxp.max(0), gyp.max(0));
+                            match sess.buy_and_place(&name, placement) {
+                                Ok(idx) => {
+                                    w.ensure_sprite(&name);
+                                    let (flag, stage) = collection_event_args(cat, &name);
+                                    let rewards = sess.collection_event(
+                                        &name,
+                                        flag,
+                                        stage,
+                                        CollWorld::Ice,
+                                    );
+                                    for r in &rewards {
+                                        event!(
+                                            3,
+                                            "collection done: {} (+{} coins, +{} acorns)",
+                                            r.collection,
+                                            r.coins,
+                                            r.acorns
+                                        );
+                                        if let Some(a) = &audio {
+                                            a.play("sfx_ui_collection_complete", 0.7);
                                         }
                                     }
+                                    for (sns, ach) in sess.take_sns_notifications() {
+                                        event!(3, "achievement earned: {} (sns {})", ach, sns);
+                                        if let Some(a) = &audio {
+                                            a.play("sfx_achievement", 0.7);
+                                        }
+                                    }
+                                    if let Some(a) = &audio {
+                                        a.play("sfx_ui_buy", 0.7);
+                                        a.play("sfx_ui_animal_place", 0.6);
+                                        if let Some(e) = cat.elements.get(&name) {
+                                            a.play(&e.a0, 0.6);
+                                        }
+                                    }
+                                    selected = Some(idx);
                                 }
+                                Err(e) => event!(3, "placement refused: {e:?}"),
                             }
-                            if let Some(a) = &audio {
-                                a.play("sfx_ui_buy", 0.7);
-                                a.play("sfx_ui_animal_place", 0.6);
-                                if let Some(e) = cat.elements.get(&name) { a.play(&e.a0, 0.6); }
-                            }
-                            selected = Some(idx);
                         }
                     }
                 }
 
-                let mut order: Vec<usize> = (0..g.objects.len()).collect();
+                let mut order: Vec<usize> = (0..sess.simulation().game().objects.len()).collect();
                 order.sort_by_key(|&i| {
-                    let o = &g.objects[i];
+                    let o = &sess.simulation().game().objects[i];
                     (o.x + o.y, o.x)
                 });
                 for i in order {
-                    let o = &g.objects[i];
+                    let o = &sess.simulation().game().objects[i];
                     let (ax, ay) = iso(o.x, o.y);
                     if let Some(si) = w.name_sprite.get(&o.name).copied() {
                         let sp = &w.sprites[si];
-                        let mut t = if paused { 0 } else { (get_time() * 1000.0) as u32 % sp.total.max(1) };
+                        let mut t = if paused {
+                            0
+                        } else {
+                            (get_time() * 1000.0) as u32 % sp.total.max(1)
+                        };
                         let mut fi = 0usize;
                         for (k, d) in sp.times.iter().enumerate() {
-                            if t < *d { fi = k; break; }
+                            if t < *d {
+                                fi = k;
+                                break;
+                            }
                             t -= *d;
                             fi = (k + 1).min(sp.frames.len() - 1);
                         }
@@ -1317,43 +1783,96 @@ async fn main() {
                             },
                         );
                         if monitor.bounds {
-                            draw_rectangle_lines(ax + sp.bx as f32 * scale, ay + sp.by as f32 * scale, sp.w * scale, sp.h * scale, 1., RED);
+                            draw_rectangle_lines(
+                                ax + sp.bx as f32 * scale,
+                                ay + sp.by as f32 * scale,
+                                sp.w * scale,
+                                sp.h * scale,
+                                1.,
+                                RED,
+                            );
                             draw_circle(ax, ay, 3., BLUE);
                         }
                     } else {
-                        draw_rectangle(ax - 2.0, ay - 2.0, 4.0, 4.0, Color::from_rgba(200, 120, 120, 200));
+                        draw_rectangle(
+                            ax - 2.0,
+                            ay - 2.0,
+                            4.0,
+                            4.0,
+                            Color::from_rgba(200, 120, 120, 200),
+                        );
                     }
                 }
                 // ready-to-collect bubbles
-                for o in &g.objects {
-                    if o.next_ready_ms != 0 && o.next_ready_ms <= g.now_ms {
+                for o in &sess.simulation().game().objects {
+                    if o.next_ready_ms != 0 && o.next_ready_ms <= now {
                         let (ax, ay) = iso(o.x, o.y);
                         let r = 9.0 * scale.max(0.5);
-                        draw_circle(ax, ay - 26.0 * scale.max(0.5), r, Color::from_rgba(255, 214, 60, 235));
-                        draw_circle_lines(ax, ay - 26.0 * scale.max(0.5), r, 2.0, Color::from_rgba(120, 80, 10, 255));
+                        draw_circle(
+                            ax,
+                            ay - 26.0 * scale.max(0.5),
+                            r,
+                            Color::from_rgba(255, 214, 60, 235),
+                        );
+                        draw_circle_lines(
+                            ax,
+                            ay - 26.0 * scale.max(0.5),
+                            r,
+                            2.0,
+                            Color::from_rgba(120, 80, 10, 255),
+                        );
                     }
                 }
                 // Original-style top HUD: level badge + player name on the left,
                 // coin and acorn counters on the right (see iav_screen.png).
                 if let Some(f) = &ui_font {
+                    let g = sess.simulation().game();
                     // I1 measured HUD boxes (research/30 §5, confidence medium):
                     // top bar height 44 px on the 938x522 capture, scaled to the window.
                     let hl = HudLayout::new(screen_width(), screen_height());
                     let top_h = hl.rect(0.0, 0.0, 0.0, 44.0).h;
                     let ts = 0.62 * hl.sy;
                     draw_rectangle(0.0, 0.0, screen_width(), top_h, Color::from_rgba(18, 32, 52, 210));
-                    draw_rectangle(0.0, top_h, screen_width(), 2.0 * hl.sy, Color::from_rgba(255, 214, 90, 160));
+                    draw_rectangle(
+                        0.0,
+                        top_h,
+                        screen_width(),
+                        2.0 * hl.sy,
+                        Color::from_rgba(255, 214, 90, 160),
+                    );
                     // name plate (inside the top bar)
-                    let who_raw = profile.as_ref().map(|p| p.name.clone()).unwrap_or_else(|| "Joueur".to_string());
+                    let who_raw = profile
+                        .as_ref()
+                        .map(|p| p.name.clone())
+                        .unwrap_or_else(|| "Joueur".to_string());
                     let who = who_raw.to_uppercase();
                     let name_scale = 0.78 * hl.sy;
                     let name_w = f.measure(&who, name_scale);
                     let name_x = 88.0 * hl.sx;
                     let name_y = 8.0 * hl.sy;
                     let name_h = 28.0 * hl.sy;
-                    draw_rectangle(name_x, name_y, name_w + 22.0 * hl.sx, name_h, Color::from_rgba(30, 70, 140, 235));
-                    draw_rectangle_lines(name_x, name_y, name_w + 22.0 * hl.sx, name_h, 2.0, Color::from_rgba(140, 190, 255, 220));
-                    f.draw(&who, name_x + 11.0 * hl.sx, name_y + name_h * 0.78, name_scale, Color::from_rgba(255, 255, 255, 255));
+                    draw_rectangle(
+                        name_x,
+                        name_y,
+                        name_w + 22.0 * hl.sx,
+                        name_h,
+                        Color::from_rgba(30, 70, 140, 235),
+                    );
+                    draw_rectangle_lines(
+                        name_x,
+                        name_y,
+                        name_w + 22.0 * hl.sx,
+                        name_h,
+                        2.0,
+                        Color::from_rgba(140, 190, 255, 220),
+                    );
+                    f.draw(
+                        &who,
+                        name_x + 11.0 * hl.sx,
+                        name_y + name_h * 0.78,
+                        name_scale,
+                        Color::from_rgba(255, 255, 255, 255),
+                    );
                     // coins + acorns pills on the right
                     let pill_w = 164.0 * hl.sx;
                     let pill_h = 30.0 * hl.sy;
@@ -1365,16 +1884,40 @@ async fn main() {
                         (ax2, lbl_acorns.as_str(), g.acorns, Color::from_rgba(170, 116, 60, 255)),
                     ] {
                         draw_rectangle(px, py, pill_w, pill_h, Color::from_rgba(20, 44, 86, 235));
-                        draw_rectangle_lines(px, py, pill_w, pill_h, 2.0, Color::from_rgba(120, 170, 230, 220));
-                        draw_circle(px + 16.0 * hl.sx, py + pill_h * 0.5, 9.0 * hl.sx, icon_col);
-                        draw_circle_lines(px + 16.0 * hl.sx, py + pill_h * 0.5, 9.0 * hl.sx, 2.0, Color::from_rgba(70, 40, 10, 200));
+                        draw_rectangle_lines(
+                            px,
+                            py,
+                            pill_w,
+                            pill_h,
+                            2.0,
+                            Color::from_rgba(120, 170, 230, 220),
+                        );
+                        draw_circle(
+                            px + 16.0 * hl.sx,
+                            py + pill_h * 0.5,
+                            9.0 * hl.sx,
+                            icon_col,
+                        );
+                        draw_circle_lines(
+                            px + 16.0 * hl.sx,
+                            py + pill_h * 0.5,
+                            9.0 * hl.sx,
+                            2.0,
+                            Color::from_rgba(70, 40, 10, 200),
+                        );
                         let amt = amount.to_string();
                         let aw = f.measure(&amt, ts);
-                        f.draw(&amt, px + pill_w - aw - 9.0 * hl.sx, py + pill_h * 0.8, ts, Color::from_rgba(255, 250, 230, 255));
+                        f.draw(
+                            &amt,
+                            px + pill_w - aw - 9.0 * hl.sx,
+                            py + pill_h * 0.8,
+                            ts,
+                            Color::from_rgba(255, 250, 230, 255),
+                        );
                     }
                 }
                 // Quests overlay (top-left): active quest with its task texts.
-                if let (Some(ql), Some(f)) = (quest_log.as_ref(), ui_font.as_ref()) {
+                if let (Some(f), Some(ql)) = (ui_font.as_ref(), Some(sess.simulation().quests())) {
                     if let Some(q) = ql.active_def() {
                         let title = lang
                             .get(&q.loc_title)
@@ -1398,13 +1941,16 @@ async fn main() {
                             };
                             f.draw(
                                 &format!("{} {}", if done { "[x]" } else { "[ ]" }, text),
-                                14.0, y, 0.68, col,
+                                14.0,
+                                y,
+                                0.68,
+                                col,
                             );
                             y += 15.0;
                         }
                     }
                 }
-                // Shop panel (right side): localized names, prices and production.
+                // Shop panel (right side): localized names, E3 prices and production.
                 if let (Some(f), Some(cat)) = (ui_font.as_ref(), Some(cat)) {
                     if !shop.is_empty() {
                         let n = shop.len();
@@ -1415,7 +1961,13 @@ async fn main() {
                         let x = screen_width() - 360.0;
                         let h = 28.0 + 15.0 * (end - start) as f32;
                         draw_rectangle(x, 64.0, 352.0, h, Color::from_rgba(0, 0, 0, 160));
-                        f.draw(&format!("{}  [P]", lbl_shop), x + 6.0, 80.0, 0.78, Color::from_rgba(255, 214, 90, 255));
+                        f.draw(
+                            &format!("{}  [P]", lbl_shop),
+                            x + 6.0,
+                            80.0,
+                            0.78,
+                            Color::from_rgba(255, 214, 90, 255),
+                        );
                         let mut y = 96.0;
                         for i in start..end {
                             let name = &shop[i];
@@ -1425,17 +1977,25 @@ async fn main() {
                                 .and_then(|e| lang.get(&e.loc_key))
                                 .cloned()
                                 .unwrap_or_else(|| name.clone());
-                            let price = shop_price(name, &shop_prices, cat).unwrap_or(0);
+                            let cost = item_cost(sess.simulation(), name);
+                            let price = cost.map(|(_, a)| a).unwrap_or(0);
+                            let can_buy = cost
+                                .and_then(|(slot, amount)| {
+                                    sess.simulation().balance(slot).map(|b| b >= amount)
+                                })
+                                .unwrap_or(false);
                             let sel = i == center;
                             let col = if sel {
                                 Color::from_rgba(255, 240, 150, 255)
-                            } else if g.coins >= price as u64 {
+                            } else if can_buy {
                                 Color::from_rgba(220, 230, 240, 255)
                             } else {
                                 Color::from_rgba(160, 110, 110, 255)
                             };
                             let prod = match cat.production(name) {
-                                Some(p) => format!(" +{}/{}m", p.coins, (p.timer_ms / 60000).max(1)),
+                                Some(p) => {
+                                    format!(" +{}/{}m", p.coins, (p.timer_ms / 60000).max(1))
+                                }
                                 None => String::new(),
                             };
                             f.draw(
@@ -1446,7 +2006,10 @@ async fn main() {
                                     price,
                                     prod
                                 ),
-                                x + 6.0, y, 0.62, col,
+                                x + 6.0,
+                                y,
+                                0.62,
+                                col,
                             );
                             y += 15.0;
                         }
@@ -1456,14 +2019,30 @@ async fn main() {
                     if let Some(f) = &ui_font {
                         let p = ach_fade.progress();
                         let ox = (1.0 - p) * -40.0;
-                        let h = 26.0 + 15.0 * achievements.len() as f32;
-                        draw_rectangle(8.0 + ox, 64.0, 600.0, h, with_alpha(Color::from_rgba(0, 0, 0, 185), p));
+                        let defs = sess.achievements().defs();
+                        let h = 26.0 + 15.0 * defs.len() as f32;
+                        draw_rectangle(
+                            8.0 + ox,
+                            64.0,
+                            600.0,
+                            h,
+                            with_alpha(Color::from_rgba(0, 0, 0, 185), p),
+                        );
                         let mut y = 80.0;
-                        f.draw("SUCCES  [K]", 14.0 + ox, y, 0.8, with_alpha(Color::from_rgba(255, 214, 90, 255), p));
+                        f.draw(
+                            "SUCCES  [K]",
+                            14.0 + ox,
+                            y,
+                            0.8,
+                            with_alpha(Color::from_rgba(255, 214, 90, 255), p),
+                        );
                         y += 15.0;
-                        for a in &achievements {
-                            let title = lang.get(&a.loc_title).cloned().unwrap_or_else(|| a.name.clone());
-                            let done = earned_achievements.contains(&a.name);
+                        for a in defs {
+                            let title = lang
+                                .get(&a.loc_title)
+                                .cloned()
+                                .unwrap_or_else(|| a.name.clone());
+                            let done = sess.achievements().is_unlocked(&a.name);
                             let col = if done {
                                 Color::from_rgba(120, 255, 140, 255)
                             } else {
@@ -1471,7 +2050,10 @@ async fn main() {
                             };
                             f.draw(
                                 &format!("{} {}", if done { "[x]" } else { "[ ]" }, title),
-                                14.0 + ox, y, 0.6, with_alpha(col, p),
+                                14.0 + ox,
+                                y,
+                                0.6,
+                                with_alpha(col, p),
                             );
                             y += 15.0;
                         }
@@ -1481,18 +2063,35 @@ async fn main() {
                     if let Some(f) = &ui_font {
                         let p = coll_fade.progress();
                         let ox = (1.0 - p) * -40.0;
-                        let h = 26.0 + 15.0 * collections.len() as f32;
-                        draw_rectangle(8.0 + ox, 64.0, 520.0, h, with_alpha(Color::from_rgba(0, 0, 0, 180), p));
+                        let defs = sess.collections().defs();
+                        let h = 26.0 + 15.0 * defs.len() as f32;
+                        draw_rectangle(
+                            8.0 + ox,
+                            64.0,
+                            520.0,
+                            h,
+                            with_alpha(Color::from_rgba(0, 0, 0, 180), p),
+                        );
                         let mut y = 80.0;
-                        f.draw(&format!("{}  [O]", lbl_collections), 14.0 + ox, y, 0.8, with_alpha(Color::from_rgba(255, 214, 90, 255), p));
+                        f.draw(
+                            &format!("{}  [O]", lbl_collections),
+                            14.0 + ox,
+                            y,
+                            0.8,
+                            with_alpha(Color::from_rgba(255, 214, 90, 255), p),
+                        );
                         y += 15.0;
-                        let have: std::collections::HashSet<&str> =
-                            g.objects.iter().map(|o| o.name.as_str()).collect();
-                        for c in &collections {
-                            let title = lang.get(&c.loc_name).cloned().unwrap_or_else(|| c.name.clone());
-                            let present = c.animals.iter().filter(|a| have.contains(a.as_str())).count();
-                            let done = collection_progress.get(&c.name).copied().unwrap_or(0) > 0
-                                || present == c.animals.len();
+                        for c in defs {
+                            let title = lang
+                                .get(&c.loc_name)
+                                .cloned()
+                                .unwrap_or_else(|| c.name.clone());
+                            let present = sess
+                                .collections()
+                                .slot_states(&c.name)
+                                .map(|s| s.iter().filter(|&&v| v == 4).count())
+                                .unwrap_or(0);
+                            let done = sess.collections().is_complete(&c.name);
                             let col = if done {
                                 Color::from_rgba(120, 255, 140, 255)
                             } else {
@@ -1507,91 +2106,210 @@ async fn main() {
                                     c.animals.len(),
                                     c.reward
                                 ),
-                                14.0 + ox, y, 0.62, with_alpha(col, p),
+                                14.0 + ox,
+                                y,
+                                0.62,
+                                with_alpha(col, p),
                             );
                             y += 15.0;
                         }
                     }
                 }
                 if let Some(si) = selected {
-                    if let Some(o) = g.objects.get(si) {
-                        let (ax, ay) = iso(o.x, o.y);
+                    let pos = sess
+                        .simulation()
+                        .game()
+                        .objects
+                        .get(si)
+                        .map(|o| (o.x, o.y));
+                    if let Some((x, y)) = pos {
+                        let (ax, ay) = iso(x, y);
                         let r = 12.0 * scale.max(0.5);
-                        draw_poly_lines(ax, ay + r * 0.4, 4, r, 45.0, 2.0, Color::from_rgba(255, 210, 60, 230));
+                        draw_poly_lines(
+                            ax,
+                            ay + r * 0.4,
+                            4,
+                            r,
+                            45.0,
+                            2.0,
+                            Color::from_rgba(255, 210, 60, 230),
+                        );
                     }
                 }
 
-                // ---- HUD texts (drawn with the real bitmap font below) ----
+                // ---- HUD texts (drawn with the real bitmap font below)
                 hud = String::new();
                 if let Some(f) = &ui_font {
+                    let g = sess.simulation().game();
                     let bar_h = 58.0;
-                    draw_rectangle(0.0, screen_height() - bar_h, screen_width(), bar_h, Color::from_rgba(0, 0, 0, 175));
+                    draw_rectangle(
+                        0.0,
+                        screen_height() - bar_h,
+                        screen_width(),
+                        bar_h,
+                        Color::from_rgba(0, 0, 0, 175),
+                    );
                     let ty1 = screen_height() - bar_h + 8.0;
                     let ty2 = ty1 + 24.0;
                     let gold = Color::from_rgba(255, 214, 90, 255);
                     let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or("");
                     f.draw(
-                        &format!("{}  {}: {}  Niv {}  XP {}", who, lbl_coins, g.coins, g.level, g.xp),
-                        16.0, ty1, 0.85, gold,
+                        &format!(
+                            "{}  {}: {}  Niv {}  XP {}",
+                            who, lbl_coins, g.coins, g.level, g.xp
+                        ),
+                        16.0,
+                        ty1,
+                        0.85,
+                        gold,
                     );
-                    let ready = g.ready_count(g.now_ms);
+                    let ready = g.ready_count(now);
                     f.draw(
                         &format!("Recoltable: {} [C]", ready),
-                        430.0, ty1, 0.85,
-                        if ready > 0 { Color::from_rgba(120, 255, 140, 255) } else { WHITE },
+                        430.0,
+                        ty1,
+                        0.85,
+                        if ready > 0 {
+                            Color::from_rgba(120, 255, 140, 255)
+                        } else {
+                            WHITE
+                        },
                     );
                     if !shop.is_empty() {
                         let name = &shop[shop_idx];
-                        let price = shop_price(name, &shop_prices, cat).unwrap_or(0);
-                        let afford = if g.coins >= price as u64 { WHITE } else { Color::from_rgba(255, 120, 120, 255) };
+                        let cost = item_cost(sess.simulation(), name);
+                        let price = cost.map(|(_, a)| a).unwrap_or(0);
+                        let afford = cost
+                            .and_then(|(slot, amount)| {
+                                sess.simulation().balance(slot).map(|b| b >= amount)
+                            })
+                            .unwrap_or(false);
+                        let afford_col = if afford {
+                            WHITE
+                        } else {
+                            Color::from_rgba(255, 120, 120, 255)
+                        };
                         let extra = match cat.production(name) {
-                            Some(p) => format!("  +{} / {}m{:02}", p.coins, (p.timer_ms / 60000) % 60, (p.timer_ms / 1000) % 60),
+                            Some(p) => format!(
+                                "  +{} / {}m{:02}",
+                                p.coins,
+                                (p.timer_ms / 60000) % 60,
+                                (p.timer_ms / 1000) % 60
+                            ),
                             None => String::new(),
                         };
                         f.draw(
-                            &format!("Boutique [P] {}/{}: {}  {} pieces{}", shop_idx + 1, shop.len(), name, price, extra),
-                            680.0, ty1, 0.85, afford,
+                            &format!(
+                                "Boutique [P] {}/{}: {}  {} pieces{}",
+                                shop_idx + 1,
+                                shop.len(),
+                                name,
+                                price,
+                                extra
+                            ),
+                            680.0,
+                            ty1,
+                            0.85,
+                            afford_col,
                         );
                     }
                     let info = match selected {
                         Some(si) => {
-                            let o = &g.objects[si];
-                            let timer = if o.next_ready_ms == 0 {
-                                String::new()
-                            } else if o.next_ready_ms <= g.now_ms {
-                                "  PRET".to_string()
+                            if let Some(o) = g.objects.get(si) {
+                                let timer = if o.next_ready_ms == 0 {
+                                    String::new()
+                                } else if o.next_ready_ms <= now {
+                                    "  PRET".to_string()
+                                } else {
+                                    let left = (o.next_ready_ms - now) / 1000;
+                                    let rew =
+                                        cat.production(&o.name).map(|p| p.coins).unwrap_or(0);
+                                    format!(
+                                        "  pret dans {}m{:02}s (+{})",
+                                        left / 60,
+                                        left % 60,
+                                        rew
+                                    )
+                                };
+                                format!(
+                                    "Selection: {} ({},{}){}  X vendre  fleches: curseur",
+                                    o.name, o.x, o.y, timer
+                                )
                             } else {
-                                let left = (o.next_ready_ms - g.now_ms) / 1000;
-                                let rew = cat.production(&o.name).map(|p| p.coins).unwrap_or(0);
-                                format!("  pret dans {}m{:02}s (+{})", left / 60, left % 60, rew)
-                            };
-                            format!("Selection: {} ({},{}){}{}  X vendre  fleches deplacer", o.name, o.x, o.y, timer,
-                                if shop.contains(&o.name) { format!("  prix {}", shop_price(&o.name, &shop_prices, cat).unwrap_or(0)) } else { String::new() })
+                                String::new()
+                            }
                         }
-                        None => "Clic: recolter / selectionner / poser  P: boutique  C: recolter tout  O: collections  K: succes  S: sauvegarder  molette: zoom  clic droit: vue  F: echelle".to_string(),
+                        None => "Clic: recolter / selectionner / poser  P: boutique  C: recolter tout  M: mini-jeux  O: collections  K: succes  S: sauvegarder  molette: zoom  clic droit: vue  F: echelle".to_string(),
                     };
                     f.draw(&info, 16.0, ty2, 0.7, Color::from_rgba(200, 220, 240, 255));
                     if (get_time() as f32) < save_flash_until {
-                        let msg = if save_flash_ok { "Sauvegarde OK" } else { "Echec sauvegarde" };
-                        let col = if save_flash_ok { Color::from_rgba(120, 255, 140, 255) } else { Color::from_rgba(255, 120, 120, 255) };
+                        let msg = if save_flash_ok {
+                            "Sauvegarde OK"
+                        } else {
+                            "Echec sauvegarde"
+                        };
+                        let col = if save_flash_ok {
+                            Color::from_rgba(120, 255, 140, 255)
+                        } else {
+                            Color::from_rgba(255, 120, 120, 255)
+                        };
                         f.draw(msg, 16.0, ty2 + 22.0, 0.7, col);
                     }
                 }
                 // I1 measured corner elements (research/30 §5, confidence medium):
                 // level badge, GOALS (bottom-left) and STUFF (bottom-right).
                 if let Some(f) = &ui_font {
+                    let g = sess.simulation().game();
                     let hl = HudLayout::new(screen_width(), screen_height());
                     let ts = 0.62 * hl.sy * 0.72;
                     let goals = hl.rect(14.0, 442.0, 83.0, 511.0);
-                    draw_rectangle(goals.x, goals.y, goals.w, goals.h, Color::from_rgba(240, 132, 26, 235));
-                    draw_rectangle_lines(goals.x, goals.y, goals.w, goals.h, 2.0, Color::from_rgba(255, 220, 160, 230));
+                    draw_rectangle(
+                        goals.x,
+                        goals.y,
+                        goals.w,
+                        goals.h,
+                        Color::from_rgba(240, 132, 26, 235),
+                    );
+                    draw_rectangle_lines(
+                        goals.x,
+                        goals.y,
+                        goals.w,
+                        goals.h,
+                        2.0,
+                        Color::from_rgba(255, 220, 160, 230),
+                    );
                     let qw = f.measure(&lbl_quests, ts);
-                    f.draw(&lbl_quests, goals.x + (goals.w - qw) * 0.5, goals.y + goals.h * 0.62, ts, Color::from_rgba(255, 250, 230, 255));
+                    f.draw(
+                        &lbl_quests,
+                        goals.x + (goals.w - qw) * 0.5,
+                        goals.y + goals.h * 0.62,
+                        ts,
+                        Color::from_rgba(255, 250, 230, 255),
+                    );
                     let stuff = hl.rect(854.0, 458.0, 923.0, 508.0);
-                    draw_rectangle(stuff.x, stuff.y, stuff.w, stuff.h, Color::from_rgba(58, 132, 214, 235));
-                    draw_rectangle_lines(stuff.x, stuff.y, stuff.w, stuff.h, 2.0, Color::from_rgba(190, 225, 255, 230));
+                    draw_rectangle(
+                        stuff.x,
+                        stuff.y,
+                        stuff.w,
+                        stuff.h,
+                        Color::from_rgba(58, 132, 214, 235),
+                    );
+                    draw_rectangle_lines(
+                        stuff.x,
+                        stuff.y,
+                        stuff.w,
+                        stuff.h,
+                        2.0,
+                        Color::from_rgba(190, 225, 255, 230),
+                    );
                     let sw = f.measure(&lbl_shop, ts);
-                    f.draw(&lbl_shop, stuff.x + (stuff.w - sw) * 0.5, stuff.y + stuff.h * 0.62, ts, Color::from_rgba(255, 250, 230, 255));
+                    f.draw(
+                        &lbl_shop,
+                        stuff.x + (stuff.w - sw) * 0.5,
+                        stuff.y + stuff.h * 0.62,
+                        ts,
+                        Color::from_rgba(255, 250, 230, 255),
+                    );
                     let badge = hl.rect(65.0, 439.0, 96.0, 469.0);
                     let bx = badge.x + badge.w * 0.5;
                     let by = badge.y + badge.h * 0.5;
@@ -1601,16 +2319,151 @@ async fn main() {
                     draw_circle(bx, by, r * 0.66, Color::from_rgba(40, 74, 130, 255));
                     let lv = g.level.to_string();
                     let lw = f.measure(&lv, ts);
-                    f.draw(&lv, bx - lw * 0.5, by + r * 0.42, ts, Color::from_rgba(255, 245, 210, 255));
+                    f.draw(
+                        &lv,
+                        bx - lw * 0.5,
+                        by + r * 0.42,
+                        ts,
+                        Color::from_rgba(255, 245, 210, 255),
+                    );
+                }
+                // ---- Mini-game overlay screen (M)
+                if arcade_open {
+                    draw_rectangle(
+                        0.0,
+                        0.0,
+                        screen_width(),
+                        screen_height(),
+                        Color::from_rgba(6, 12, 24, 232),
+                    );
+                    if let Some(f) = &ui_font {
+                        f.draw(
+                            "MINI-JEUX",
+                            60.0,
+                            90.0,
+                            1.4,
+                            Color::from_rgba(255, 214, 90, 255),
+                        );
+                        if let Some(res) = &arcade_last {
+                            let rec = if res.new_record { "  NOUVEAU RECORD" } else { "" };
+                            f.draw(
+                                &format!(
+                                    "Resultat: {:?}  score {}  duree {} ms{}",
+                                    res.game, res.score, res.elapsed_ms, rec
+                                ),
+                                60.0,
+                                150.0,
+                                0.9,
+                                Color::from_rgba(255, 240, 200, 255),
+                            );
+                            f.draw(
+                                "Entree / Espace: continuer",
+                                60.0,
+                                200.0,
+                                0.75,
+                                Color::from_rgba(180, 220, 255, 255),
+                            );
+                        } else if let Some(run) = sess.run() {
+                            let name = match run.game {
+                                MiniGame::KungFuScrat => "Kung Fu Scrat",
+                                MiniGame::SidEggRescue => "Sid's Egg Rescue",
+                            };
+                            f.draw(
+                                &format!("{}   score {}   {:?}", name, run.score, run.phase),
+                                60.0,
+                                150.0,
+                                0.9,
+                                Color::from_rgba(255, 240, 200, 255),
+                            );
+                            f.draw(
+                                &format!("{:?}", run.stats()),
+                                60.0,
+                                185.0,
+                                0.68,
+                                Color::from_rgba(220, 230, 240, 255),
+                            );
+                            let help = match run.game {
+                                MiniGame::KungFuScrat => "Espace: frapper (ou demarrer)  X: manquer  P: pause  Entree: resultats  Echap: quitter",
+                                MiniGame::SidEggRescue => "Espace: bulle  Bas: plonger  P: pause  Entree: resultats  Echap: quitter",
+                            };
+                            f.draw(&help, 60.0, 240.0, 0.65, Color::from_rgba(180, 220, 255, 255));
+                        } else {
+                            f.draw(
+                                "1: Kung Fu Scrat   2: Sid's Egg Rescue   M/Echap: fermer",
+                                60.0,
+                                140.0,
+                                0.8,
+                                Color::from_rgba(180, 220, 255, 255),
+                            );
+                            for (i, game_kind) in
+                                [MiniGame::KungFuScrat, MiniGame::SidEggRescue].iter().enumerate()
+                            {
+                                let level = sess.simulation().game().level;
+                                let prog = sess.progress(*game_kind);
+                                let (name, key, need) = match game_kind {
+                                    MiniGame::KungFuScrat => (
+                                        "Kung Fu Scrat",
+                                        "1",
+                                        unlock_rules.as_ref().map(|r| r.kung_fu_scrat.value),
+                                    ),
+                                    MiniGame::SidEggRescue => (
+                                        "Sid's Egg Rescue",
+                                        "2",
+                                        unlock_rules.as_ref().map(|r| r.sid_egg_rescue.value),
+                                    ),
+                                };
+                                let locked = unlock_rules
+                                    .as_ref()
+                                    .map(|r| !r.is_mini_game_unlocked(*game_kind, level))
+                                    .unwrap_or(true);
+                                let state = if locked {
+                                    format!("verrouille (niveau {})", need.unwrap_or(0))
+                                } else {
+                                    "disponible".to_string()
+                                };
+                                let best = prog
+                                    .high_score
+                                    .map(|v| v.to_string())
+                                    .unwrap_or_else(|| "-".to_string());
+                                f.draw(
+                                    &format!(
+                                        "[{}] {}  {}  record {}  parties {}",
+                                        key, name, state, best, prog.completed_runs
+                                    ),
+                                    80.0,
+                                    200.0 + 34.0 * i as f32,
+                                    0.8,
+                                    Color::from_rgba(235, 235, 235, 255),
+                                );
+                            }
+                            f.draw(
+                                "Mode entrainement (aucune recompense chiffree decodee)",
+                                60.0,
+                                290.0,
+                                0.62,
+                                Color::from_rgba(190, 190, 190, 255),
+                            );
+                        }
+                    }
                 }
                 // Fade-in after leaving the title screen (research/30 §9.4:
                 // no timing in the binary, placeholder duration).
                 let ep = enter_fade.progress();
                 if ep < 1.0 {
-                    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.65 * (1.0 - ep)));
+                    draw_rectangle(
+                        0.0,
+                        0.0,
+                        screen_width(),
+                        screen_height(),
+                        Color::new(0.0, 0.0, 0.0, 0.65 * (1.0 - ep)),
+                    );
                 }
                 if is_key_pressed(KeyCode::F) {
-                    zoom = if (zoom - native_zoom).abs() < 0.01 { 1.0 } else { native_zoom };
+                    zoom = if (zoom - native_zoom).abs() < 0.01 {
+                        1.0
+                    } else {
+                        native_zoom
+                    };
                     offset = Vec2::ZERO;
                 }
             } else if let Some(v) = &village {
@@ -1732,7 +2585,8 @@ async fn main() {
             }
         }
         extensions.draw();
-        if monitor.frame(game.as_ref(), selected, zoom, offset) { break; }
+        let diag_game = game_session.as_ref().map(|s| s.simulation().game());
+        if monitor.frame(diag_game, selected, zoom, offset) { break; }
         next_frame().await;
     }
 }
@@ -1787,5 +2641,224 @@ mod ui_tests {
         let d = HudLayout::new(HUD_CAPTURE_W * 2.0, HUD_CAPTURE_H * 2.0);
         let stuff = d.rect(854.0, 458.0, 923.0, 508.0);
         assert_eq!((stuff.x, stuff.y, stuff.w, stuff.h), (1708.0, 916.0, 138.0, 100.0));
+    }
+
+    fn put_str(d: &mut Vec<u8>, s: &str) {
+        d.extend_from_slice(&(s.len() as u16).to_le_bytes());
+        d.extend_from_slice(s.as_bytes());
+    }
+
+    fn element_record(name: &str, ty: u16, width: u16, height: u16) -> Vec<u8> {
+        let mut e = Vec::new();
+        put_str(&mut e, name);
+        e.extend_from_slice(&ty.to_le_bytes());
+        e.extend_from_slice(&0u16.to_le_bytes()); // subtype
+        put_str(&mut e, ""); // loc_key
+        for _ in 0..8 {
+            e.extend_from_slice(&0u16.to_le_bytes()); // sprite/anim/v12c..v136
+        }
+        put_str(&mut e, ""); // a0
+        for _ in 0..8 {
+            e.extend_from_slice(&0u32.to_le_bytes()); // ints
+        }
+        e.extend_from_slice(&width.to_le_bytes());
+        e.extend_from_slice(&height.to_le_bytes());
+        e.push(0); // v144
+        e.extend_from_slice(&0u32.to_le_bytes()); // v110
+        for _ in 0..4 {
+            e.extend_from_slice(&0u32.to_le_bytes()); // flags_a
+        }
+        e.extend_from_slice(&0u32.to_le_bytes()); // b64
+        e.extend_from_slice(&0u16.to_le_bytes()); // list_a count
+        e.extend_from_slice(&0u32.to_le_bytes()); // flag142
+        e.extend_from_slice(&0u32.to_le_bytes()); // list_strings count
+        e.extend_from_slice(&0u32.to_le_bytes()); // v108
+        e.extend_from_slice(&0u32.to_le_bytes()); // v10c
+        e.extend_from_slice(&0u32.to_le_bytes()); // b60
+        put_str(&mut e, ""); // holiday
+        e.extend_from_slice(&0u16.to_le_bytes()); // v138
+        e.extend_from_slice(&0u32.to_le_bytes()); // flag143
+        e.extend_from_slice(&0u32.to_le_bytes()); // v114
+        e.extend_from_slice(&0u32.to_le_bytes()); // v118
+        e.extend_from_slice(&0u32.to_le_bytes()); // extra[0]
+        e.extend_from_slice(&0u32.to_le_bytes()); // extra[1]
+        e.extend_from_slice(&0u32.to_le_bytes()); // v128
+        e
+    }
+
+    fn element_table(records: &[(&str, u16, u16, u16)]) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&(records.len() as u32).to_le_bytes());
+        for (name, ty, w, h) in records {
+            d.extend_from_slice(&element_record(name, *ty, *w, *h));
+        }
+        d
+    }
+
+    fn collection_table() -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&1u32.to_le_bytes());
+        put_str(&mut d, "collect_a");
+        put_str(&mut d, "loc_name");
+        put_str(&mut d, "loc_desc");
+        for a in ["ani_a", "", "", ""] {
+            put_str(&mut d, a);
+        }
+        d.extend_from_slice(&1u32.to_le_bytes());
+        d.extend_from_slice(&5000u32.to_le_bytes());
+        put_str(&mut d, "");
+        d.extend_from_slice(&1u32.to_le_bytes());
+        d
+    }
+
+    fn achievement_table() -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&1u32.to_le_bytes());
+        put_str(&mut d, "level_05");
+        d.extend_from_slice(&2u32.to_le_bytes());
+        put_str(&mut d, "title");
+        put_str(&mut d, "desc");
+        put_str(&mut d, "");
+        d.extend_from_slice(&5u32.to_le_bytes());
+        d.extend_from_slice(&1u16.to_le_bytes());
+        d.extend_from_slice(&11u16.to_le_bytes());
+        for id in [24924u32, 24925, 26380] {
+            d.extend_from_slice(&id.to_le_bytes());
+        }
+        d.extend_from_slice(&902u16.to_le_bytes());
+        d.extend_from_slice(&25u16.to_le_bytes());
+        d
+    }
+
+    fn unlock_table(entries: &[(&str, u16)]) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&(entries.len() as u32).to_le_bytes());
+        for (name, level) in entries {
+            put_str(&mut d, name);
+            put_str(&mut d, "desc");
+            put_str(&mut d, "UI");
+            d.extend_from_slice(&[0u8; 6]); // a, b, c
+            d.extend_from_slice(&level.to_le_bytes());
+            d.extend_from_slice(&0u16.to_le_bytes()); // empty list
+        }
+        d
+    }
+
+    #[test]
+    fn parses_minigame_unlock_levels_from_21_018() {
+        let d = unlock_table(&[
+            ("SOCIAL", 6),
+            ("KUNG_FU_SCRAT", 3),
+            ("SID_DIVING_MINIGAME", 30),
+            ("DINO_WORLD", 25),
+            ("DINO_WORLD_UNLOCK", 35),
+        ]);
+        let r = parse_unlock_rules(&d).unwrap();
+        assert_eq!(r.kung_fu_scrat.value, 3);
+        assert_eq!(r.sid_egg_rescue.value, 30);
+        assert_eq!(r.dino_world_access.value, 25);
+        assert_eq!(r.dino_world_free_unlock.value, 35);
+        assert!(r.is_mini_game_unlocked(MiniGame::KungFuScrat, 3));
+        assert!(!r.is_mini_game_unlocked(MiniGame::SidEggRescue, 29));
+        assert!(parse_unlock_rules(&unlock_table(&[("SOCIAL", 6)])).is_none());
+    }
+
+    #[test]
+    fn default_nursery_matches_free_first_slot() {
+        let file = BreedingFile::parse(&default_nursery()).unwrap();
+        assert!(file.slots[0].is_free());
+        assert_eq!(file.slots[0].flag, 0);
+        assert_eq!(file.slots[1].state, 0);
+        assert_eq!(file.slots[2].state, 0);
+        assert_eq!(file.padding.len(), 3);
+    }
+
+    #[test]
+    fn grid_and_sites_cover_object_footprints() {
+        let elems = element_table(&[("deco_a", 2, 3, 2), ("ani_b", 0, 1, 1)]);
+        let catalog = Catalog::from_elements(&elems).unwrap();
+        let map = SaveFile {
+            header: default_header(),
+            objects: vec![
+                reborn_formats::save::SaveObject {
+                    name: "deco_a".into(),
+                    x: 2,
+                    y: 3,
+                    raw: [0u8; 18],
+                },
+                reborn_formats::save::SaveObject {
+                    name: "ani_b".into(),
+                    x: 5,
+                    y: 1,
+                    raw: [0u8; 18],
+                },
+            ],
+        };
+        let plain = map.encode();
+        let (grid, sites) = build_grid_and_sites(&plain, &catalog).unwrap();
+        assert_eq!(sites.len(), 2);
+        let rect = GridRect {
+            x: 2,
+            y: 3,
+            width: 3,
+            height: 2,
+        };
+        assert!(grid.blocked(rect, GRID_PLACE_MASK, reborn_core::village::Bounds::Strict));
+        let free = GridRect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        };
+        assert!(!grid.blocked(free, GRID_PLACE_MASK, reborn_core::village::Bounds::Strict));
+        let placement = make_placement(&catalog, "deco_a", 10, 10);
+        assert_eq!((placement.footprint.width, placement.footprint.height), (3, 2));
+        assert_eq!(collection_event_args(&catalog, "ani_b"), (0, 1));
+        assert_eq!(collection_event_args(&catalog, "deco_a"), (1, 4));
+    }
+
+    #[test]
+    fn staged_save_blocks_decode_in_original_formats() {
+        let ct = collection_table();
+        let at = achievement_table();
+        let map = SaveFile {
+            header: default_header(),
+            objects: vec![],
+        };
+        let map_plain = map.encode();
+        let statuses = encode_quests(&[]);
+        let nursery = default_nursery();
+        let collections = CollectionLog::from_table(&ct).unwrap().to_plaintext();
+        let achievements = AchievementLog::from_table(&at).unwrap().to_plaintext();
+        let blocks = Blocks {
+            map: &map_plain,
+            statuses: &statuses,
+            nursery: &nursery,
+            collections: &collections,
+            achievements: &achievements,
+        };
+        let dir = std::env::temp_dir().join(format!("reborn-u1-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let path = dir.join("IceAgeMap");
+        let tx = transaction::Session::open(&path).unwrap();
+        let mut batch = progress::Batch::default();
+        stage_save_blocks(blocks, &path, &mut batch).unwrap();
+        batch.commit(&tx).unwrap();
+        drop(tx);
+        let enc = std::fs::read(&path).unwrap();
+        assert_eq!(SaveFile::decode(&enc), Some(map));
+        let st = std::fs::read(path.with_file_name("IceAgeQuestStatuses")).unwrap();
+        assert_eq!(parse_quests(&reborn_formats::xor32_decode(&st)), Some(vec![]));
+        let br = std::fs::read(path.with_file_name("IceAgeBreeding")).unwrap();
+        let br = Nursery::from_plaintext(&reborn_formats::xor32_decode(&br)).unwrap();
+        assert!(br.slots()[0].is_free());
+        let co = std::fs::read(path.with_file_name("IceAgeCollections")).unwrap();
+        let co = CollectionLog::from_plaintext(&ct, &reborn_formats::xor32_decode(&co)).unwrap();
+        assert_eq!(co.to_plaintext(), collections);
+        let ac = std::fs::read(path.with_file_name("IceAgeNewAchievements")).unwrap();
+        let ac =
+            AchievementLog::from_plaintext(&at, &reborn_formats::xor32_decode(&ac)).unwrap();
+        assert_eq!(ac.to_plaintext(), achievements);
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
