@@ -527,6 +527,17 @@ fn localized_event_names(events: &[String], lang: &HashMap<String, String>) -> V
 pub enum Selection {
     Category(usize),
     Row(usize),
+    Info(usize),
+    Buy(usize),
+    Place(usize),
+    TabUp,
+    TabDown,
+    Close,
+    DetailClose,
+    Confirm,
+    Cancel,
+    InventoryTab,
+    CollectionsTab,
 }
 
 #[derive(Default)]
