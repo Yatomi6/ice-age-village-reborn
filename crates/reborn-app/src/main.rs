@@ -20,6 +20,7 @@ mod mods;
 mod mutations;
 mod progress;
 mod transaction;
+mod textures;
 
 use macroquad::audio::{
     load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
@@ -101,8 +102,10 @@ async fn load_atlases(cache: &Path) -> Vec<Atlas> {
         let header = std::fs::read(meta_dir.join(format!("{}.bin", stem)))
             .ok()
             .and_then(|b| parse_bsprite_header(&b));
-        match load_texture(&p.to_string_lossy()).await {
-            Ok(tex) => {
+        match load_image(&p.to_string_lossy()).await {
+            Ok(mut image) => {
+                textures::prepare(&mut image, header.as_ref().and_then(|h| h.pixel_format));
+                let tex = Texture2D::from_image(&image);
                 tex.set_filter(FilterMode::Nearest);
                 let w = tex.width();
                 let h = tex.height();
