@@ -550,3 +550,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **R6 — Écrans du client intégré** (commit `90a4d28b`, conflit `main.rs`
   résolu avec R7 : écran titre R6 + habillage textures R7).
 - **D5 (guide du joueur et FAQ)** attribuée à FreePi (tâche légère).
+- **E6 — Round-trip des tables restantes intégré** (commit `5638cef1`).
+- **P5 — APK Android complet intégré** (commit `f542c485`) : client ARM64,
+  import privé, village lancé, limites matérielles documentées.
+- **R8 (correctifs bloquants)** attribuée à Codex ; **D6 (templates GitHub)**
+  attribuée à Copilot.
