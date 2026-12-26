@@ -25,12 +25,15 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | A1 | Élevage dans le moteur (`reborn-core`) | P1 | intégrée | G1 | `agent/elevage-moteur` |
 | A2 | Familles, accélération et collecte d'élevage | P1 | intégrée | G1/A1 | `agent/familles-elevage` |
 | M1 | Mini-jeux et Dino World | P1 | intégrée | Ghidra (copie) | `agent/mini-jeux` |
-| R1 | Rendu et animations exacts | P1 | attribuée | Ghidra (copie) | `agent/rendu-animations` |
+| R1 | Rendu et animations exacts | P1 | intégrée | Ghidra (copie) | `agent/rendu-animations` |
+| E3 | Simulation complète commerce/inventaire/production | P1 | attribuée | E1/J1/B2 | `agent/economie-simulation` |
 | B2 | Boutique, inventaire, décorations, bâtiments fun | P1 | intégrée | Ghidra (copie) | `agent/boutique-inventaire` |
 | N1 | Audio en jeu : déclenchements, musiques, canaux | P1 | attribuée | Ghidra (copie) | `agent/audio-jeu` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | attribuée | K1 | `agent/collections-core` |
-| W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | attribuée | M1 | `agent/mini-jeux-core` |
-| Q2 | Intégration app : économie E1 et interface I1 | P1 | attribuée | E1/Q1/I1 | `agent/app-economie` |
+| W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | intégrée | M1 | `agent/mini-jeux-core` |
+| Q2 | Intégration app : économie E1 et interface I1 | P1 | intégrée | E1/Q1/I1 | `agent/app-economie` |
+| D2 | Rendu app : polices, glyphes et écrans 1:1 | P1 | attribuée | F1/F2/I1/Q2 | `agent/app-rendu` |
+| P2 | Préparation portage Android (packaging) | P2 | attribuée | — | `agent/android-packaging` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.
 Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.

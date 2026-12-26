@@ -426,3 +426,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   commit `d36e635e`). `research/33-boutique-inventaire.md` et module
   `crates/reborn-formats/src/shop.rs` (+ tests).
 - **N1 (audio en jeu)** attribuée à Antigravity/Gemini dans `agent/audio-jeu`.
+- **R1, W1, Q2 intégrées** : rendu/animations (`reborn-core::anim`, R1),
+  mini-jeux/Dino World (`reborn-core::minigames`, W1), intégration app des
+  tables E1 et libellés I1 (Q2, `reborn-app/src/main.rs`).
+- **Vague suivante** : E3 (simulation commerce/production, Codex), D2 (rendu
+  app polices/glyphes/écrans, FreeBuff), P2 (packaging Android, Copilot).
