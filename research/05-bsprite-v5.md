@@ -9,7 +9,7 @@ Sources externes (documentation communautaire du conteneur AuroraGT BSprite v5) 
 
 ## Structure observée dans Ice Age Village
 
-Tous les fichiers IAV ont exactement les mêmes drapeaux : `flags = 0x284D8D31`
+Les fichiers ETC1 étudiés ici ont les drapeaux : `flags = 0x284D8D31`
 (`BS_MODULES | BS_MODULES_WH_SHORT | BS_MODULES_XY_SHORT | BS_FRAMES |
 BS_FM_OFF_SHORT | BS_NFM_SHORT | BS_FRAME_RECTS | BS_ANIMS | BS_AF_OFF_SHORT |
 BS_NAF_SHORT | BS_EXTRA_FLAGS | BS_TRANSP_FIRST | BS_SINGLE_IMAGE`).
@@ -60,15 +60,25 @@ u32  méta (4 octets : p. ex. f8 f8 f8 02, 78 78 78 26 — couleur/transparence 
 - Un **AFrame** référence une frame + une durée (ticks) + un décalage.
 - Une **Anim** référence une plage d'AFrames (séquences de frames).
 
+### Lecture à l’exécution (R1)
+
+Pour les indices sur un octet, les deux bits hauts des flags deviennent
+les bits 8 et 9 de l’indice, aussi bien pour AFrame (0x78b9a0) que pour
+FModule (0x78b684). Le quartet bas se combine par XOR avec la transformation
+parente. Les bits 4 et 5 ne participent à aucun de ces deux calculs.
+Les compteurs sur disque occupent deux octets mais le lecteur retient
+seulement l’octet bas (0x78a524, 0x78ad74). Voir [32](32-rendu-animations.md)
+pour les structures, les durées, les exceptions et le contrôle du cache.
+
+L’octet 255 peut donc désigner une vraie entrée. Dans `48_004` et
+`24_001`, le couple (255, 0xc0) donne 1023 pour respectivement 4 et 8
+modules locaux. Dans `26_001`, les deux dernières AFrames donnent 255
+pour 2 frames. La destination effective de ces références hors plage
+reste inconnue (remappage possible). Aucune preuve d’une HyperFrame.
+La voie spéciale des polices est décrite dans [25](25-glyph-mapping.md).
+
 ### Points encore à confirmer
 
-- **FModule avec `module = 255` et `flags = 0xC0` (ou `0xC1`)** : beaucoup de
-  frames n'utilisent que ce type d'entrée (p. ex. `48_004`, `24_001`). Piste :
-  « HyperFrame » (référence à une autre frame) ou module masqué. À élucider
-  pour le rendu fidèle des animations concernées.
-- **AFrame avec `frame = 255`** : sentinelle analogue (observée dans `26_001`).
-- **Signification des flags de FModule/AFrame** (flip X/Y, rotation, extension
-  d'index sur 2 bits : la doc v5 dit « bits 4..7 = extension de l'index »).
 - **4 octets de méta de la queue** (souvent `f8 f8 f8 02`).
 - **`40.pak_000.bin`** : très gros en-tête (2,1 Mio) — zone de pixels inférée à
   revoir.
