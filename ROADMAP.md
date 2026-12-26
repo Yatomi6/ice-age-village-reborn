@@ -81,7 +81,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 ## Phase 5 — Validation 1:1
 - [x] Harnais de comparaison de captures (H1 : `tools/compare_captures.py`, seuils, verdict JSON, tests)
 - [x] Scénarios de validation 1:1 et rapport de non-régression (H2 : `tools/playthrough_scenarios.py`)
-- [ ] Comparaison pixel par pixel avec des captures de l'APK original (émulateur Android) — outillage H2 prêt, campagne V3 en cours
+- [ ] Comparaison pixel par pixel avec des captures de l'APK original (émulateur Android) — outillage H2 prêt, première campagne V3 faite (`research/36-campagne-captures.md`)
 - [ ] Comparaison de playthrough : mêmes coûts, durées, récompenses, déblocages
 - [ ] Lecture d'une sauvegarde originale dans Reborn, et inverse
 - [ ] Tests automatisés du moteur sur chiffres exacts

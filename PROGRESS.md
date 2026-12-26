@@ -460,3 +460,6 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **T2 — Dialogues de quêtes intégrée** (commit `f2d81cdd`).
   `tools/quest_dialogues.py`, tests, `research/38-dialogues-quetes.md`.
 - **N2 (modèle audio déterministe)** attribuée à Copilot dans `agent/audio-core`.
+- **V3 — Campagne de captures intégrée** (commit `60aaa953`).
+  `research/36-campagne-captures.md` : écarts 1:1 relevés et priorisés.
+- **L1 (packaging Linux)** attribuée à FreeBuff dans `agent/packaging-linux`.
