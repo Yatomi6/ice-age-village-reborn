@@ -1,0 +1,534 @@
+//! Client bindings for R5. Keep the R7 title prompt at 58% of the viewport.
+use super::*;
+use reborn_render::scenes::{Action, Kind, Navigation, Node, Scene, Screen};
+
+pub fn intro(loading: bool) -> Scene {
+    let (screen, key, next) = if loading {
+        (Screen::Loading, "MainMiscTapToCont", Screen::Title)
+    } else {
+        (Screen::Title, "MainContinue", Screen::Village)
+    };
+    Scene::new(screen, Node::button(key, Action::Open(next)))
+}
+
+pub fn pointer(scene: &mut Scene) -> Option<Action> {
+    if !is_mouse_button_pressed(MouseButton::Left) {
+        return None;
+    }
+    scene
+        .click(
+            mouse_position().into(),
+            [screen_width() as u32, screen_height() as u32],
+        )
+        .cloned()
+}
+
+pub fn advance(scene: &mut Scene) -> Option<Screen> {
+    let action = if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+        scene.activate().cloned()
+    } else {
+        pointer(scene)
+    };
+    match action {
+        Some(Action::Open(screen)) => Some(screen),
+        _ => None,
+    }
+}
+
+fn rect(x: f32, y: f32, w: f32, h: f32) -> RenderRect {
+    RenderRect {
+        origin: [x, y],
+        size: [w, h],
+    }
+}
+
+fn link(label: &str, screen: Screen) -> Node {
+    Node::button(label, Action::Open(screen))
+}
+
+fn command(label: &str, id: &str) -> Node {
+    Node::button(label, Action::Command(id.into()))
+}
+
+// R5 supplies measured HUD locations. The menu and action strip use client
+// conventions in the free space beside the top bar and above the XP line.
+fn layout(screen: Screen) -> Scene {
+    use Screen::*;
+    let previous = || command("Prec.", "prev");
+    let next = || command("Suiv.", "next");
+    let confirm = |s: &str| command(s, "confirm");
+    let mut buttons = match screen {
+        Loading | Title => return intro(screen == Loading),
+        Village => {
+            let Node::Panel(mut nodes) = screen.layout() else {
+                unreachable!()
+            };
+            nodes.push(link("Menu", Help).at(rect(8., 6., 68., 32.)));
+            return Scene::new(screen, Node::Panel(nodes));
+        }
+        Shop => vec![
+            command("Cat. -", "left"),
+            command("Cat. +", "right"),
+            previous(),
+            next(),
+            command("Info", "info"),
+            confirm("Acheter"),
+        ],
+        Quests => vec![previous(), next(), confirm("Valider")],
+        Collections => vec![previous(), next(), confirm("Details")],
+        Nursery => vec![
+            command("Prec.", "left"),
+            command("Suiv.", "right"),
+            confirm("Choisir"),
+        ],
+        Achievements => vec![previous(), next()],
+        MiniGames => vec![command("1", "game1"), command("2", "game2")],
+        VillageStatus => vec![
+            command("Deblocages", "unlocks"),
+            link("Succes", Achievements),
+        ],
+        Vip => vec![previous(), next(), link("Evenements", Events)],
+        Events => vec![link("Collections", Collections), link("Quetes", Quests)],
+        Help => vec![],
+    };
+    buttons.push(Node::button("Retour", Action::Back));
+    let mut nodes = vec![Node::Row(buttons).at(rect(110., 442., 720., 36.))];
+    if screen == Help {
+        nodes.push(
+            Node::Column(vec![
+                Node::Row(vec![
+                    link("Boutique", Shop),
+                    link("Quetes", Quests),
+                    link("Nurserie", Nursery),
+                ]),
+                Node::Row(vec![
+                    link("Collections", Collections),
+                    link("Succes", Achievements),
+                    link("Mini-jeux", MiniGames),
+                ]),
+                Node::Row(vec![
+                    link("Village", VillageStatus),
+                    link("VIP", Vip),
+                    link("Evenements", Events),
+                ]),
+            ])
+            .at(rect(110., 196., 720., 180.)),
+        );
+    }
+    Scene::new(screen, Node::Panel(nodes))
+}
+
+impl Panel {
+    fn screen(self) -> Screen {
+        match self {
+            Self::Shop => Screen::Shop,
+            Self::Quests => Screen::Quests,
+            Self::Nursery => Screen::Nursery,
+            Self::Collections => Screen::Collections,
+            Self::Achievements => Screen::Achievements,
+            Self::Unlocks | Self::Status => Screen::VillageStatus,
+            Self::Help => Screen::Help,
+            Self::Vip => Screen::Vip,
+            Self::Events => Screen::Events,
+        }
+    }
+}
+
+pub struct Controls {
+    nav: Navigation,
+    focused: bool,
+}
+
+impl Controls {
+    pub fn new() -> Self {
+        Self {
+            nav: Navigation::new(layout(Screen::Village)),
+            focused: false,
+        }
+    }
+
+    // The existing client uses one replaceable panel over the village.
+    pub fn sync(&mut self, panel: Option<Panel>, arcade: bool) {
+        let target = if arcade {
+            Screen::MiniGames
+        } else {
+            panel.map_or(Screen::Village, Panel::screen)
+        };
+        if self.nav.current().screen == target {
+            return;
+        }
+        self.nav.back();
+        if target != Screen::Village {
+            self.nav.open(layout(target));
+        }
+        self.focused = false;
+    }
+
+    pub fn read(&mut self, audio: &mut Option<AudioEngine>) -> Option<Action> {
+        let scene = self.nav.current_mut();
+        if is_key_pressed(KeyCode::F6) {
+            let reverse = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+            if self.focused || reverse {
+                scene.cycle(reverse);
+            }
+            self.focused = true;
+            if let Some(a) = audio {
+                a.play_label("sfx_ui_select", 0.6);
+            }
+        }
+        if self.focused && is_key_pressed(KeyCode::Enter) {
+            return scene.activate().cloned();
+        }
+        if is_mouse_button_pressed(MouseButton::Left)
+            || [KeyCode::Left, KeyCode::Right, KeyCode::Up, KeyCode::Down]
+                .into_iter()
+                .any(is_key_pressed)
+        {
+            self.focused = false;
+        }
+        pointer(scene)
+    }
+
+    pub fn draw(&self, skin: &textures::Skin, font: Option<&RenderFont>, atlases: &[Atlas]) {
+        let scene = self.nav.current();
+        let Some((view, scale)) = hud_viewport(screen_width(), screen_height()) else {
+            return;
+        };
+        for (i, e) in scene.elements().iter().enumerate() {
+            let Kind::Button { label, action, .. } = &e.kind else {
+                continue;
+            };
+            let r = hud_rect(view, e.rect);
+            if font.is_none()
+                || scene.screen != Screen::Village
+                || action == &Action::Open(Screen::Help)
+            {
+                let box_rect = Rect::new(r.x + 2., r.y + 2., r.w - 4., r.h - 4.);
+                draw_rectangle(
+                    box_rect.x,
+                    box_rect.y,
+                    box_rect.w,
+                    box_rect.h,
+                    Color::from_rgba(13, 40, 67, 245),
+                );
+                skin.plate(box_rect);
+                let [x, y] = e.rect.center();
+                if let Some(f) = font {
+                    let sc = hud_label_scale(f.line_width(label), e.rect.size[0] - 14., 0.58);
+                    draw_label(
+                        atlases,
+                        &[],
+                        view,
+                        f,
+                        label,
+                        [x, y + 6.],
+                        sc,
+                        WHITE,
+                        Align::Center,
+                    );
+                } else {
+                    let size = (16. * scale[1]).max(1.);
+                    let width = measure_text(label, None, size as u16, 1.).width;
+                    draw_text(
+                        label,
+                        r.x + (r.w - width) * 0.5,
+                        r.y + r.h * 0.65,
+                        size,
+                        WHITE,
+                    );
+                }
+            }
+            if self.focused && scene.focus() == Some(i) {
+                draw_rectangle_lines(r.x, r.y, r.w, r.h, 4., GOLD);
+            }
+        }
+    }
+}
+
+const SHORTCUTS: [(KeyCode, Panel); 10] = [
+    (KeyCode::P, Panel::Shop),
+    (KeyCode::G, Panel::Quests),
+    (KeyCode::N, Panel::Nursery),
+    (KeyCode::O, Panel::Collections),
+    (KeyCode::K, Panel::Achievements),
+    (KeyCode::H, Panel::Help),
+    (KeyCode::V, Panel::Vip),
+    (KeyCode::E, Panel::Events),
+    (KeyCode::B, Panel::Status),
+    (KeyCode::L, Panel::Unlocks),
+];
+
+pub fn panel_target(pressed: impl Fn(KeyCode) -> bool) -> Option<Panel> {
+    SHORTCUTS
+        .into_iter()
+        .find_map(|(key, panel)| pressed(key).then_some(panel))
+}
+
+pub fn key(action: &Action) -> Option<KeyCode> {
+    use KeyCode::*;
+    Some(match action {
+        Action::Back => Escape,
+        Action::Open(Screen::MiniGames) => M,
+        Action::Open(screen) => SHORTCUTS
+            .into_iter()
+            .find_map(|(k, p)| (p != Panel::Unlocks && p.screen() == *screen).then_some(k))?,
+        Action::Command(s) => match s.as_str() {
+            "prev" => Up,
+            "next" => Down,
+            "left" => Left,
+            "right" => Right,
+            "confirm" => Enter,
+            "game1" => Key1,
+            "game2" => Key2,
+            "info" => I,
+            "unlocks" => L,
+            _ => return None,
+        },
+    })
+}
+
+pub fn draw_page(
+    ui: &Ui,
+    page: Panel,
+    sess: &Session,
+    tables: &ProgressionTables,
+    events: &[String],
+    start: usize,
+    fx: Effect,
+) {
+    let g = sess.simulation().game();
+    let (title, lines) = match page {
+        Panel::Help => (
+            "Menu",
+            vec![
+                "F6 : focus    Maj + F6 : precedent    Entree : valider".into(),
+                "Echap : retour    S : sauvegarder    F8 : son".into(),
+            ],
+        ),
+        Panel::Status => (
+            "Village",
+            vec![
+                format!("Niveau {}    XP {}", g.level, g.xp),
+                format!("Pieces : {}    Glands : {}", g.coins, g.acorns),
+                format!(
+                    "Objets : {}    Succes : {} / {}",
+                    g.objects.len(),
+                    sess.achievements().unlocked_count(),
+                    sess.achievements().defs().len()
+                ),
+            ],
+        ),
+        Panel::Events => {
+            let mut rows = vec!["Themes saisonniers - calendrier indisponible".to_string()];
+            rows.extend(events.iter().cloned());
+            ("Evenements", rows)
+        }
+        Panel::Vip => {
+            let mut rows: Vec<_> = tables
+                .benefits
+                .iter()
+                .skip(start)
+                .take(10)
+                .map(|b| {
+                    format!(
+                        "{}   {}   {}",
+                        label(ui.lang, &b.vip_level, &b.vip_level),
+                        label(ui.lang, &b.loc_key, &b.name),
+                        b.value
+                    )
+                })
+                .collect();
+            if rows.is_empty() {
+                rows.push("Avantages indisponibles".into());
+            }
+            ("VIP", rows)
+        }
+        _ => return,
+    };
+    let (x, y, w, h) = ui.panel(fx, title);
+    let count = lines.len() as f32;
+    let scene = Scene::new(
+        page.screen(),
+        Node::Column(lines.into_iter().map(Node::Text).collect()),
+    );
+    let step = ((h - 60.) / count).min(26.);
+    for element in scene.elements() {
+        if let Kind::Text(line) = &element.kind {
+            let row = element.rect.origin[1] / element.rect.size[1];
+            ui.text(
+                &ui.fit(line, w - 44., 0.62),
+                x + 18.,
+                y + 56. + row * step,
+                0.62,
+                with_alpha(WHITE, fx.alpha),
+                Align::Left,
+                fx,
+            );
+        }
+    }
+}
+
+// Data-dependent rows use exactly the rectangles painted by R6. Only compile
+// their hit scene on a click. Selecting a row never confirms a purchase.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Selection {
+    Category(usize),
+    Row(usize),
+}
+
+#[derive(Default)]
+pub struct Rows {
+    enabled: bool,
+    entries: Vec<(Rect, Selection)>,
+}
+
+impl Rows {
+    pub fn new(enabled: bool) -> Self {
+        Self {
+            enabled,
+            ..Self::default()
+        }
+    }
+    pub fn add(&mut self, bounds: Rect, selection: Selection) {
+        if self.enabled {
+            self.entries.push((bounds, selection));
+        }
+    }
+
+    pub fn hit(&self, panel: Panel, point: [f32; 2], window: [u32; 2]) -> Option<Selection> {
+        if self.entries.is_empty() {
+            return None;
+        }
+        let inverse = Viewport::new(window, Scene::REFERENCE)?;
+        let nodes = self
+            .entries
+            .iter()
+            .enumerate()
+            .map(|(i, (r, _))| {
+                let bounds = inverse.project(rect(r.x, r.y, r.w, r.h));
+                Node::button("", Action::Command(i.to_string())).at(bounds)
+            })
+            .collect();
+        let mut scene = Scene::new(panel.screen(), Node::Panel(nodes));
+        let Action::Command(id) = scene.click(point, window)? else {
+            return None;
+        };
+        Some(self.entries.get(id.parse::<usize>().ok()?)?.1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn intro_accepts_taps_and_confirmation() {
+        for (loading, next) in [(true, Screen::Title), (false, Screen::Village)] {
+            let mut scene = intro(loading);
+            let expected = Action::Open(next);
+            assert_eq!(scene.activate(), Some(&expected));
+            assert_eq!(scene.click([640., 418.], [1280, 720]), Some(&expected));
+        }
+    }
+
+    #[test]
+    fn all_views_reachable_and_actions_bound() {
+        let mut queue = vec![Screen::Loading];
+        let mut visited = Vec::new();
+        while let Some(screen) = queue.pop() {
+            if visited.contains(&screen) {
+                continue;
+            }
+            visited.push(screen);
+            let scene = layout(screen);
+            assert!(scene.activate().is_some());
+            for e in scene.elements() {
+                let Some(action) = e.action() else { continue };
+                if let Action::Open(next) = action {
+                    queue.push(*next);
+                }
+                if matches!(screen, Screen::Loading | Screen::Title) {
+                    continue;
+                }
+                let k = key(action).expect("unbound scene button");
+                if let Action::Open(next) = action {
+                    let panel = panel_target(|candidate| candidate == k);
+                    let mut controls = Controls::new();
+                    controls.sync(panel, k == KeyCode::M);
+                    assert_eq!(controls.nav.current().screen, *next);
+                }
+            }
+        }
+        assert_eq!(visited.len(), Screen::ALL.len());
+    }
+
+    #[test]
+    fn hud_priority_and_back_preserve_focus() {
+        for window in [[938, 522], [1280, 720]] {
+            let mut controls = Controls::new();
+            let view = Viewport::hud(window).unwrap();
+            for (hud, target) in [
+                (Hud::TopBar, Screen::VillageStatus),
+                (Hud::Vip, Screen::Vip),
+                (Hud::Goals, Screen::Quests),
+                (Hud::Stuff, Screen::Shop),
+            ] {
+                let p = view.project(hud.rect()).center();
+                assert_eq!(
+                    controls.nav.current_mut().click(p, window),
+                    Some(&Action::Open(target))
+                );
+            }
+            assert_eq!(controls.nav.current_mut().click([300., 250.], window), None);
+            controls.sync(Some(Panel::Shop), false);
+            controls.sync(Some(Panel::Help), false);
+            controls.sync(None, false);
+            assert_eq!(
+                controls.nav.current().activate(),
+                Some(&Action::Open(Screen::Shop))
+            );
+        }
+    }
+
+    #[test]
+    fn controls_project_and_cycle_in_both_directions() {
+        for screen in Screen::ALL {
+            if screen == Screen::Village {
+                continue;
+            }
+            let mut scene = layout(screen);
+            for (index, e) in scene.elements().to_vec().iter().enumerate() {
+                if e.action().is_none() {
+                    continue;
+                }
+                for window in [[938, 522], [1280, 720]] {
+                    let p = Viewport::hud(window).unwrap().project(e.rect).center();
+                    assert_eq!(scene.click(p, window), e.action());
+                    scene.cycle(false);
+                    scene.cycle(true);
+                    assert_eq!(scene.focus(), Some(index));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rows_select_the_visible_index_and_ignore_gaps_and_modals() {
+        let mut rows = Rows::new(true);
+        rows.add(Rect::new(44., 110., 150., 24.), Selection::Category(3));
+        rows.add(Rect::new(44., 160., 430., 16.), Selection::Row(57));
+        for w in [[938, 522], [1280, 720]] {
+            assert_eq!(
+                rows.hit(Panel::Shop, [60., 120.], w),
+                Some(Selection::Category(3))
+            );
+            assert_eq!(rows.hit(Panel::Shop, [60., 150.], w), None);
+            assert_eq!(
+                rows.hit(Panel::Shop, [60., 162.], w),
+                Some(Selection::Row(57))
+            );
+        }
+        let mut modal = Rows::new(false);
+        modal.add(Rect::new(44., 110., 150., 24.), Selection::Row(1));
+        assert_eq!(modal.hit(Panel::Shop, [60., 120.], [938, 522]), None);
+    }
+}
