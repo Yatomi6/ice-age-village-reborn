@@ -23,6 +23,7 @@ mod transaction;
 mod textures;
 mod menu;
 mod ui_reborn;
+mod ui_shop;
 mod scene_ui;
 use reborn_render::scenes::Screen;
 use scene_ui::{Rows, Selection};
@@ -1702,6 +1703,110 @@ fn attempt_buy(
 }
 
 
+/// Demande d'achat depuis la boutique C10 : premier appui = confirmation
+/// armée (PC-11), second appui sur le même objet = `attempt_buy`.
+#[allow(clippy::too_many_arguments)]
+fn confirm_shop_purchase(
+    name: &str,
+    lang: &HashMap<String, String>,
+    catalog: &Catalog,
+    sess: &mut Session,
+    world: &mut World,
+    prog_tables: &ProgressionTables,
+    shop_confirm: &mut PurchaseConfirm,
+    audio: &mut Option<AudioEngine>,
+    notice: &mut Option<(String, f32)>,
+    selected: &mut Option<usize>,
+    completion: &mut std::collections::VecDeque<Completion>,
+    place_cursor: (i32, i32),
+    now_time: f32,
+) {
+    if shop_confirm.request(name) {
+        let placed = attempt_buy(
+            sess,
+            world,
+            catalog,
+            prog_tables,
+            name,
+            place_cursor.0,
+            place_cursor.1,
+            audio,
+            notice,
+            selected,
+            completion,
+            now_time,
+        );
+        if placed {
+            event!(3, "shop buy: {}", name);
+        }
+    } else {
+        let confirm = label(lang, "MessageCoppa_Confirm", "Confirmer");
+        let item = element_label(lang, Some(catalog), name);
+        event!(3, "shop confirm: {}", name);
+        *notice = Some((format!("{confirm} : {item}"), now_time + 2.5));
+        if let Some(a) = audio.as_mut() {
+            a.play_label("sfx_ui_select", 0.6);
+        }
+    }
+}
+
+/// Pose un objet depuis l'inventaire au curseur de placement (`IceAgeInventory`
+/// → `Simulation::place_from_stock`, quantités consommées par le noyau E3).
+#[allow(clippy::too_many_arguments)]
+fn place_inventory_item(
+    name: &str,
+    catalog: &Catalog,
+    sess: &mut Session,
+    world: &mut World,
+    audio: &mut Option<AudioEngine>,
+    notice: &mut Option<(String, f32)>,
+    selected: &mut Option<usize>,
+    completion: &mut std::collections::VecDeque<Completion>,
+    place_cursor: (i32, i32),
+    now_time: f32,
+) -> bool {
+    let placement = make_placement(
+        catalog,
+        name,
+        place_cursor.0.max(0),
+        place_cursor.1.max(0),
+    );
+    match sess.place_from_stock(name, placement) {
+        Ok(idx) => {
+            world.resolve(name);
+            let (flag, stage) = collection_event_args(catalog, name);
+            let rewards = sess.collection_event(name, flag, stage, CollWorld::Ice);
+            for r in &rewards {
+                event!(
+                    3,
+                    "collection done: {} (+{} coins, +{} acorns)",
+                    r.collection,
+                    r.coins,
+                    r.acorns
+                );
+                completion.push_back(Completion::Collection(r.collection.clone()));
+                if let Some(a) = audio.as_mut() {
+                    a.play_label("sfx_ui_collection_complete", 0.7);
+                }
+            }
+            if let Some(a) = audio.as_mut() {
+                a.play_label("sfx_ui_animal_place", 0.6);
+            }
+            *selected = Some(idx);
+            event!(3, "inventory place: {}", name);
+            true
+        }
+        Err(e) => {
+            event!(3, "inventory place refused: {e:?}");
+            *notice = Some(("Placement impossible".to_string(), now_time + 2.5));
+            if let Some(a) = audio.as_mut() {
+                a.play_label("sfx_ui_denied", 0.6);
+            }
+            false
+        }
+    }
+}
+
 /// Rayon de sélection d'un objet du village au clic, en pixels d'écran
 /// multipliés par `scale.max(0.5)` (valeur R6 d'origine).
 const WORLD_CLICK_RADIUS: f32 = 18.0;
@@ -2197,13 +2302,11 @@ fn item_cost(sim: &Simulation<'_>, name: &str) -> Option<(u8, u64)> {
 // Le tarif 21_002 est indicatif si la simulation refuse le devis.
 // Il ne doit jamais servir à autoriser ou à facturer un achat.
 fn shop_price_label(quote: Option<u64>, listed: Option<u32>, locked: bool) -> String {
-    match (quote, locked) {
-        (Some(amount), false) => amount.to_string(),
-        _ => match quote.or(listed.map(u64::from)) {
-            Some(amount) => format!("{amount}  [verrou]"),
-            None => "[verrou]".to_string(),
-        },
-    }
+    let amount = match (quote, locked) {
+        (Some(amount), false) => Some(amount),
+        (quote, _) => quote.or(listed.map(u64::from)),
+    };
+    amount.map(scene_ui::counter).unwrap_or_default()
 }
 
 /// Collection event inputs for a newly placed element: animals use
@@ -2388,213 +2491,6 @@ impl Ui<'_, '_> {
             with_alpha(Color::from_rgba(140, 190, 255, 120), a),
         );
         (x, y, w, h)
-    }
-}
-
-/// Panneau Boutique / Stuff (checklist 03) : 9 onglets `Mainstore_category_*`,
-/// liste d'objets de l'onglet avec prix `21_002`, fiche détail et état de
-/// verrouillage (L3).
-#[allow(clippy::too_many_arguments)]
-fn draw_shop_panel(
-    hits: &mut Rows,
-    ui: &Ui<'_, '_>,
-    sess: &Session,
-    catalog: &Catalog,
-    prog_tables: &ProgressionTables,
-    shop: &[String],
-    shop_prices: &HashMap<String, u32>,
-    categories: &[String],
-    shop_cat: usize,
-    shop_idx: usize,
-    info: bool,
-    confirming: bool,
-    fx: Effect,
-    debug: bool,
-) {
-    let title = label(ui.lang, "MessageHUD_Tools_Shop", "BOUTIQUE");
-    let (px, py, pw, ph) = ui.panel(fx, &title);
-    let a = fx.alpha;
-    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
-    let dim = with_alpha(Color::from_rgba(170, 190, 215, 255), a);
-    let tab_w = (pw - 24.0) / 9.0;
-    for (i, cat) in categories.iter().enumerate() {
-        let tx = px + 12.0 + tab_w * i as f32;
-        let ty = py + 40.0;
-        hits.add(Rect::new(tx, ty, tab_w - 4.0, 22.0), Selection::Category(i));
-        let selected = i == shop_cat;
-        ui.control(
-            Rect::new(tx, ty, tab_w - 4.0, 22.0),
-            if selected {
-                with_alpha(Color::from_rgba(240, 132, 26, 235), a)
-            } else {
-                with_alpha(Color::from_rgba(20, 44, 86, 200), a)
-            },
-        );
-        let text = ui.fit(cat, tab_w - 12.0, 0.52);
-        ui.text(
-            &text,
-            tx + (tab_w - 4.0) * 0.5,
-            ty + 16.0,
-            0.52,
-            if selected { gold } else { dim },
-            Align::Center,
-            fx,
-        );
-    }
-    let items: Vec<&String> = shop
-        .iter()
-        .filter(|name| shop_category(name) == shop_cat)
-        .collect();
-    let list_x = px + 12.0;
-    let list_y = py + 78.0;
-    let list_w = pw * 0.52;
-    let detail_x = list_x + list_w + 16.0;
-    let detail_w = px + pw - detail_x - 12.0;
-    let level = sess.simulation().game().level;
-    if items.is_empty() {
-        ui.text(
-            &label(ui.lang, "MessageCollectionItemLocked", "Indisponible"),
-            list_x,
-            list_y,
-            0.6,
-            dim,
-            Align::Left,
-            fx,
-        );
-    }
-    let rows = (((ph - 96.0) / 17.0).max(1.0)) as usize;
-    let start = shop_idx
-        .saturating_sub(rows / 2)
-        .min(items.len().saturating_sub(rows));
-    let mut y = list_y;
-    for (row, i) in (start..items.len().min(start + rows)).enumerate() {
-        let name = items[i];
-        let loc = element_label(ui.lang, Some(catalog), name);
-        hits.add(Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0), Selection::Row(i));
-        let sel = i == shop_idx;
-        let lock = shop_unlock_refusal(prog_tables, name, level);
-        let quote = item_cost(sess.simulation(), name).map(|(_, amount)| amount);
-        let price = shop_price_label(quote, shop_prices.get(name).copied(), lock.is_some());
-        if sel {
-            ui.control(
-                Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0),
-                with_alpha(WHITE, a),
-            );
-        }
-        let col = if sel {
-            gold
-        } else if lock.is_some() || quote.is_none() {
-            with_alpha(Color::from_rgba(150, 150, 150, 255), a)
-        } else {
-            with_alpha(Color::from_rgba(225, 235, 245, 255), a)
-        };
-        let right = list_x + list_w - 8.0;
-        let name_w = right - list_x - ui.font.line_width(&price) * 0.6 - 8.0;
-        ui.text(&ui.fit(&loc, name_w, 0.6), list_x, y, 0.6, col, Align::Left, fx);
-        ui.text(&price, right, y, 0.6, col, Align::Right, fx);
-        y += 17.0;
-        let _ = row;
-    }
-    if let Some(name) = items.get(shop_idx).copied() {
-        let loc = element_label(ui.lang, Some(catalog), name);
-        let mut dy = list_y + 4.0;
-        ui.text(
-            &ui.fit(&loc, detail_w, 0.8),
-            detail_x,
-            dy,
-            0.8,
-            gold,
-            Align::Left,
-            fx,
-        );
-        dy += 20.0;
-        let cost = item_cost(sess.simulation(), name);
-        if let Some((slot, amount)) = cost {
-            let cur = if slot == 0 {
-                label(ui.lang, "MainHelp_Resources_Coins_Title", "COINS")
-            } else {
-                label(ui.lang, "MainHelp_Resources_Cash_Title", "ACORNS")
-            };
-            ui.text(
-                &format!("{} {}", amount, cur),
-                detail_x,
-                dy,
-                0.62,
-                dim,
-                Align::Left,
-                fx,
-            );
-            dy += 16.0;
-        }
-        if let Some(p) = catalog.production(name) {
-            ui.text(
-                &format!("+{} / {}s", p.coins, (p.timer_ms / 1000).max(1)),
-                detail_x,
-                dy,
-                0.6,
-                dim,
-                Align::Left,
-                fx,
-            );
-            dy += 16.0;
-        }
-        match shop_unlock_refusal(prog_tables, name, level) {
-            Some(refusal) => {
-                let msg = ui.fit(&unlock_refusal_text(&refusal), detail_w, 0.6);
-                ui.text(
-                    &msg,
-                    detail_x,
-                    dy,
-                    0.6,
-                    with_alpha(Color::from_rgba(255, 170, 110, 255), a),
-                    Align::Left,
-                    fx,
-                );
-                dy += 16.0;
-            }
-            None if cost.is_none() => {
-                let msg = label(ui.lang, "MessageCollectionItemLocked", "Indisponible");
-                ui.text(&ui.fit(&msg, detail_w, 0.6), detail_x, dy, 0.6, dim, Align::Left, fx);
-                dy += 16.0;
-            }
-            None => {
-                // PC-11 : le second appui confirme l'achat.
-                let buy = if confirming {
-                    label(ui.lang, "MessageCoppa_Confirm", "Confirmer")
-                } else {
-                    label(ui.lang, "MainMiscBuy", "Acheter")
-                };
-                ui.text(&buy, detail_x, dy, 0.7, gold, Align::Left, fx);
-                dy += 18.0;
-            }
-        }
-        if info {
-            if let Some(e) = catalog.elements.get(name) {
-                let line = format!("{}  sprite {} anim {}", name, e.sprite_id, e.anim);
-                ui.text(
-                    &ui.fit(&line, detail_w, 0.55),
-                    detail_x,
-                    dy,
-                    0.55,
-                    dim,
-                    Align::Left,
-                    fx,
-                );
-                dy += 14.0;
-            }
-        }
-        let _ = dy;
-    }
-    if debug {
-        ui.text(
-            "[R6] fleches: onglet/objet  Entree x2: acheter  I: info  Echap: retour",
-            px + 14.0,
-            py + ph - 10.0,
-            0.5,
-            dim,
-            Align::Left,
-            fx,
-        );
     }
 }
 
@@ -2874,156 +2770,6 @@ fn draw_nursery_panel(
             "[R6] fleches: nid  Entree: elever  Echap: retour",
             px + 14.0,
             py + _ph - 10.0,
-            0.5,
-            dim,
-            Align::Left,
-            fx,
-        );
-    }
-}
-
-/// Panneau Collections (checklist 06) : 32 entrées `21_012` avec compteurs
-/// `(n/4)` et récompense, détail (description, 4 animaux, palier, récompense,
-/// bonus) et texte `MessageCollectionItemLocked` pour les éléments manquants.
-#[allow(clippy::too_many_arguments)]
-fn draw_collections_panel(
-    hits: &mut Rows,
-    ui: &Ui<'_, '_>,
-    sess: &Session,
-    catalog: Option<&Catalog>,
-    selected: usize,
-    fx: Effect,
-    debug: bool,
-) {
-    let title = label(ui.lang, "MessageCollection_Title", "COLLECTIONS");
-    let (px, py, pw, ph) = ui.panel(fx, &title);
-    let a = fx.alpha;
-    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
-    let dim = with_alpha(Color::from_rgba(170, 190, 215, 255), a);
-    let defs = sess.collections().defs();
-    let list_x = px + 12.0;
-    let list_y = py + 66.0;
-    let list_w = pw * 0.46;
-    let detail_x = list_x + list_w + 16.0;
-    let detail_w = px + pw - detail_x - 12.0;
-    let rows = (((ph - 90.0) / 17.0).max(1.0)) as usize;
-    let start = selected
-        .saturating_sub(rows / 2)
-        .min(defs.len().saturating_sub(rows));
-    let mut y = list_y;
-    for (i, c) in defs
-        .iter()
-        .enumerate()
-        .skip(start)
-        .take(rows.min(defs.len().saturating_sub(start)))
-    {
-        let name = label(ui.lang, &c.loc_name, &c.name);
-        let (present, total) =
-            collection_progress(sess.collections().slot_states(&c.name), c.animals.len());
-        let done = sess.collections().is_complete(&c.name);
-        hits.add(Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0), Selection::Row(i));
-        let sel = i == selected;
-        if sel {
-            ui.control(
-                Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0),
-                with_alpha(WHITE, a),
-            );
-        }
-        let mark = if done { "[x]" } else { "[ ]" };
-        let col = if sel {
-            gold
-        } else if done {
-            with_alpha(Color::from_rgba(120, 255, 140, 255), a)
-        } else {
-            with_alpha(Color::from_rgba(225, 235, 245, 255), a)
-        };
-        let line = format!("{} {} ({}/{})  {}", mark, name, present, total, c.reward);
-        let text = ui.fit(&line, list_w - 8.0, 0.58);
-        ui.text(&text, list_x, y, 0.58, col, Align::Left, fx);
-        y += 17.0;
-    }
-    if let Some(c) = defs.get(selected) {
-        let states = sess.collections().slot_states(&c.name);
-        let (present, total) = collection_progress(states, c.animals.len());
-        let mut dy = list_y;
-        let name = label(ui.lang, &c.loc_name, &c.name);
-        ui.text(
-            &ui.fit(&name, detail_w, 0.85),
-            detail_x,
-            dy,
-            0.85,
-            gold,
-            Align::Left,
-            fx,
-        );
-        dy += 20.0;
-        let desc = label(ui.lang, &c.loc_desc, "");
-        if !desc.is_empty() {
-            let fit = ui.fit(&desc, detail_w, 0.52);
-            ui.text(&fit, detail_x, dy, 0.52, dim, Align::Left, fx);
-            dy += 17.0;
-        }
-        ui.text(
-            &format!("{} / {}", present, total),
-            detail_x,
-            dy,
-            0.6,
-            dim,
-            Align::Left,
-            fx,
-        );
-        dy += 18.0;
-        let complete = reborn_formats::collections::SLOT_COMPLETE_STATE;
-        for (slot, animal) in c.animals.iter().enumerate() {
-            let loc = element_label(ui.lang, catalog, animal);
-            let done = states.map(|s| s[slot] == complete).unwrap_or(false);
-            let col = if done {
-                with_alpha(Color::from_rgba(120, 255, 140, 255), a)
-            } else {
-                dim
-            };
-            let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, loc);
-            let fit = ui.fit(&line, detail_w, 0.58);
-            ui.text(&fit, detail_x, dy, 0.58, col, Align::Left, fx);
-            dy += 16.0;
-        }
-        if present < total {
-            let locked = label(
-                ui.lang,
-                "MessageCollectionItemLocked",
-                "Cet item n'a pas encore ete debloque.",
-            );
-            let fit = ui.fit(&locked, detail_w, 0.5);
-            ui.text(&fit, detail_x, dy + 6.0, 0.5, dim, Align::Left, fx);
-            dy += 22.0;
-        }
-        let reward_label = label(ui.lang, "MessageCollectionComplete_Reward", "RECOMPENSES !");
-        let acorns_label = label(ui.lang, "MainHelp_Resources_Cash_Title", "ACORNS");
-        let reward = format!(
-            "{} {} {} + {} {}",
-            reward_label, c.reward, "coins", c.acorns(), acorns_label
-        );
-        ui.text(
-            &ui.fit(&reward, detail_w, 0.58),
-            detail_x,
-            dy,
-            0.58,
-            gold,
-            Align::Left,
-            fx,
-        );
-        dy += 16.0;
-        if !c.bonus.is_empty() {
-            let bonus = element_label(ui.lang, catalog, &c.bonus);
-            let fit = ui.fit(&format!("bonus: {}", bonus), detail_w, 0.55);
-            ui.text(&fit, detail_x, dy, 0.55, dim, Align::Left, fx);
-        }
-    }
-    if debug {
-        ui.text(
-            "[R6] fleches: collection  Entree: voir  Echap: retour",
-            px + 14.0,
-            py + ph - 10.0,
             0.5,
             dim,
             Align::Left,
@@ -3653,8 +3399,11 @@ async fn main() {
     let mut shop_labels = shop_category_labels(&lang);
     let mut shop_cat = 0usize;
     let mut shop_idx = 0usize;
-    let mut shop_info = false;
+    let mut shop_scroll = 0usize;
+    let mut shop_detail = false;
     let mut shop_confirm = PurchaseConfirm::default();
+    let mut coll_tab = ui_shop::StoreTab::Collections;
+    let mut inv_sel = 0usize;
     let mut selected: Option<usize> = None;
     let mut save_flash_until = 0.0f32;
     let mut save_flash_ok = false;
@@ -4021,6 +3770,23 @@ async fn main() {
                     if is_key_pressed(KeyCode::F2) {
                         show_debug_hud = !show_debug_hud;
                     }
+                    if panel == Some(Panel::Shop) && !popup {
+                        let (_, wheel) = mouse_wheel();
+                        if wheel != 0.0 {
+                            let total = shop
+                                .iter()
+                                .filter(|n| shop_category(n) == shop_cat)
+                                .count();
+                            let rows = if wheel > 0.0 { -1 } else { 1 };
+                            shop_scroll = ui_shop::scroll_by(
+                                shop_scroll,
+                                rows,
+                                total,
+                                ui_shop::SHOP_PAGE,
+                                ui_shop::SHOP_COLUMNS,
+                            );
+                        }
+                    }
                     if let Some(target) = scene_ui::panel_target(pressed) {
                         if target == Panel::Quests && panel != Some(target) {
                             let ql = sess.simulation().quests();
@@ -4046,22 +3812,39 @@ async fn main() {
                         }
                     }
                     if pressed(KeyCode::Escape) {
-                        shop_confirm.cancel();
-                        if !completion.is_empty() {
-                            completion.pop_front();
+                        if panel == Some(Panel::Shop) && shop_confirm.pending.is_some() {
+                            shop_confirm.cancel();
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_back", 0.6);
                             }
-                        } else if matches!(panel, Some(Panel::Guide | Panel::Options)) {
-                            toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Help);
-                        } else if !close_panel(
-                            &mut panel,
-                            &mut panel_fade,
-                            &mut audio,
-                            "sfx_ui_back",
-                        ) {
-                            if selected.take().is_none() {
+                        } else if panel == Some(Panel::Shop) && shop_detail {
+                            shop_detail = false;
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_back", 0.6);
+                            }
+                        } else {
+                            shop_confirm.cancel();
+                            if !completion.is_empty() {
+                                completion.pop_front();
+                                if let Some(a) = audio.as_mut() {
+                                    a.play_label("sfx_ui_back", 0.6);
+                                }
+                            } else if matches!(panel, Some(Panel::Guide | Panel::Options)) {
                                 toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Help);
+                            } else if !close_panel(
+                                &mut panel,
+                                &mut panel_fade,
+                                &mut audio,
+                                "sfx_ui_back",
+                            ) {
+                                if selected.take().is_none() {
+                                    toggle_panel(
+                                        &mut panel,
+                                        &mut panel_fade,
+                                        &mut audio,
+                                        Panel::Help,
+                                    );
+                                }
                             }
                         }
                     }
@@ -4088,21 +3871,43 @@ async fn main() {
                     if !popup && panel.is_some() {
                         match panel {
                             Some(Panel::Shop) => {
-                                if pressed(KeyCode::Left) {
-                                    shop_cat = (shop_cat + 8) % 9;
-                                    shop_idx = 0;
+                                let switch_category = |next: usize,
+                                                        shop_cat: &mut usize,
+                                                        shop_idx: &mut usize,
+                                                        shop_scroll: &mut usize,
+                                                        shop_detail: &mut bool,
+                                                        shop_confirm: &mut PurchaseConfirm,
+                                                        audio: &mut Option<AudioEngine>| {
+                                    *shop_cat = next;
+                                    *shop_idx = 0;
+                                    *shop_scroll = 0;
+                                    *shop_detail = false;
                                     shop_confirm.cancel();
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
+                                };
+                                if pressed(KeyCode::Left) {
+                                    switch_category(
+                                        (shop_cat + 8) % 9,
+                                        &mut shop_cat,
+                                        &mut shop_idx,
+                                        &mut shop_scroll,
+                                        &mut shop_detail,
+                                        &mut shop_confirm,
+                                        &mut audio,
+                                    );
                                 }
                                 if pressed(KeyCode::Right) {
-                                    shop_cat = (shop_cat + 1) % 9;
-                                    shop_idx = 0;
-                                    shop_confirm.cancel();
-                                    if let Some(a) = audio.as_mut() {
-                                        a.play_label("sfx_ui_select", 0.6);
-                                    }
+                                    switch_category(
+                                        (shop_cat + 1) % 9,
+                                        &mut shop_cat,
+                                        &mut shop_idx,
+                                        &mut shop_scroll,
+                                        &mut shop_detail,
+                                        &mut shop_confirm,
+                                        &mut audio,
+                                    );
                                 }
                                 let n_cat = shop
                                     .iter()
@@ -4110,6 +3915,13 @@ async fn main() {
                                     .count();
                                 if pressed(KeyCode::Up) && n_cat > 0 {
                                     shop_idx = (shop_idx + n_cat - 1) % n_cat;
+                                    shop_scroll = ui_shop::scroll_to_show(
+                                        shop_scroll,
+                                        shop_idx,
+                                        n_cat,
+                                        ui_shop::SHOP_PAGE,
+                                    );
+                                    shop_detail = false;
                                     shop_confirm.cancel();
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
@@ -4117,13 +3929,20 @@ async fn main() {
                                 }
                                 if pressed(KeyCode::Down) && n_cat > 0 {
                                     shop_idx = (shop_idx + 1) % n_cat;
+                                    shop_scroll = ui_shop::scroll_to_show(
+                                        shop_scroll,
+                                        shop_idx,
+                                        n_cat,
+                                        ui_shop::SHOP_PAGE,
+                                    );
+                                    shop_detail = false;
                                     shop_confirm.cancel();
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
                                 if pressed(KeyCode::I) {
-                                    shop_info = !shop_info;
+                                    shop_detail = !shop_detail;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ia_shop_info_button", 0.6);
                                     }
@@ -4135,41 +3954,21 @@ async fn main() {
                                         .nth(shop_idx)
                                         .cloned();
                                     if let Some(name) = name {
-                                        if shop_confirm.request(&name) {
-                                            let now_time = get_time() as f32;
-                                            let placed = attempt_buy(
-                                                sess,
-                                                w,
-                                                cat,
-                                                &prog_tables,
-                                                &name,
-                                                place_cursor.0,
-                                                place_cursor.1,
-                                                &mut audio,
-                                                &mut notice,
-                                                &mut selected,
-                                                &mut completion,
-                                                now_time,
-                                            );
-                                            if placed {
-                                                event!(3, "shop buy: {}", name);
-                                            }
-                                        } else {
-                                            let confirm = label(
-                                                &lang,
-                                                "MessageCoppa_Confirm",
-                                                "Confirmer",
-                                            );
-                                            let item = element_label(&lang, Some(cat), &name);
-                                            event!(3, "shop confirm: {}", name);
-                                            notice = Some((
-                                                format!("{confirm} : {item}"),
-                                                get_time() as f32 + 2.5,
-                                            ));
-                                            if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_select", 0.6);
-                                            }
-                                        }
+                                        confirm_shop_purchase(
+                                            &name,
+                                            &lang,
+                                            cat,
+                                            sess,
+                                            w,
+                                            &prog_tables,
+                                            &mut shop_confirm,
+                                            &mut audio,
+                                            &mut notice,
+                                            &mut selected,
+                                            &mut completion,
+                                            place_cursor,
+                                            get_time() as f32,
+                                        );
                                     }
                                 }
                             }
@@ -4260,38 +4059,101 @@ async fn main() {
                                 }
                             }
                             Some(Panel::Collections) => {
-                                let n = sess.collections().defs().len();
-                                if n > 0 && pressed(KeyCode::Up) {
-                                    coll_sel = (coll_sel + n - 1) % n;
+                                if pressed(KeyCode::Tab) {
+                                    coll_tab = coll_tab.toggled();
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if n > 0 && pressed(KeyCode::Down) {
-                                    coll_sel = (coll_sel + 1) % n;
-                                    if let Some(a) = audio.as_mut() {
-                                        a.play_label("sfx_ui_select", 0.6);
-                                    }
-                                }
-                                if pressed(KeyCode::Enter) {
-                                    let name = sess
-                                        .collections()
-                                        .defs()
-                                        .get(coll_sel)
-                                        .map(|c| c.name.clone());
-                                    if let Some(name) = name {
-                                        if sess.collections().is_complete(&name) {
-                                            completion.push_back(Completion::Collection(name));
+                                match coll_tab {
+                                    ui_shop::StoreTab::Inventory => {
+                                        let inventory =
+                                            ui_shop::inventory_items(sess.simulation(), cat);
+                                        let n = inventory.len();
+                                        if n > 0 && pressed(KeyCode::Up) {
+                                            inv_sel = inv_sel.saturating_sub(4);
                                             if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_confirm", 0.6);
+                                                a.play_label("sfx_ui_select", 0.6);
                                             }
-                                        } else {
-                                            notice = Some((
-                                                label(&lang, "MessageCollectionItemLocked", "Item non debloque"),
-                                                get_time() as f32 + 2.5,
-                                            ));
+                                        }
+                                        if n > 0 && pressed(KeyCode::Down) {
+                                            inv_sel = (inv_sel + 4).min(n - 1);
                                             if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_denied", 0.6);
+                                                a.play_label("sfx_ui_select", 0.6);
+                                            }
+                                        }
+                                        if n > 0 && pressed(KeyCode::Left) && inv_sel > 0 {
+                                            inv_sel -= 1;
+                                            if let Some(a) = audio.as_mut() {
+                                                a.play_label("sfx_ui_select", 0.6);
+                                            }
+                                        }
+                                        if n > 0 && pressed(KeyCode::Right) && inv_sel + 1 < n {
+                                            inv_sel += 1;
+                                            if let Some(a) = audio.as_mut() {
+                                                a.play_label("sfx_ui_select", 0.6);
+                                            }
+                                        }
+                                        if pressed(KeyCode::Enter) {
+                                            let name = inventory
+                                                .get(inv_sel)
+                                                .map(|(name, _)| name.clone());
+                                            if let Some(name) = name {
+                                                place_inventory_item(
+                                                    &name,
+                                                    cat,
+                                                    sess,
+                                                    w,
+                                                    &mut audio,
+                                                    &mut notice,
+                                                    &mut selected,
+                                                    &mut completion,
+                                                    place_cursor,
+                                                    get_time() as f32,
+                                                );
+                                            }
+                                        }
+                                    }
+                                    ui_shop::StoreTab::Collections => {
+                                        let n = sess.collections().defs().len();
+                                        if n > 0 && pressed(KeyCode::Up) {
+                                            coll_sel = (coll_sel + n - 1) % n;
+                                            if let Some(a) = audio.as_mut() {
+                                                a.play_label("sfx_ui_select", 0.6);
+                                            }
+                                        }
+                                        if n > 0 && pressed(KeyCode::Down) {
+                                            coll_sel = (coll_sel + 1) % n;
+                                            if let Some(a) = audio.as_mut() {
+                                                a.play_label("sfx_ui_select", 0.6);
+                                            }
+                                        }
+                                        if pressed(KeyCode::Enter) {
+                                            let name = sess
+                                                .collections()
+                                                .defs()
+                                                .get(coll_sel)
+                                                .map(|c| c.name.clone());
+                                            if let Some(name) = name {
+                                                if sess.collections().is_complete(&name) {
+                                                    completion
+                                                        .push_back(Completion::Collection(name));
+                                                    if let Some(a) = audio.as_mut() {
+                                                        a.play_label("sfx_ui_confirm", 0.6);
+                                                    }
+                                                } else {
+                                                    notice = Some((
+                                                        label(
+                                                            &lang,
+                                                            "MessageCollectionItemLocked",
+                                                            "Item non debloque",
+                                                        ),
+                                                        get_time() as f32 + 2.5,
+                                                    ));
+                                                    if let Some(a) = audio.as_mut() {
+                                                        a.play_label("sfx_ui_denied", 0.6);
+                                                    }
+                                                }
                                             }
                                         }
                                     }
@@ -4973,7 +4835,7 @@ async fn main() {
                                 && is_mouse_button_pressed(MouseButton::Left),
                         );
                         match p {
-                            Panel::Shop => draw_shop_panel(
+                            Panel::Shop => ui_shop::draw_shop(
                                 &mut hits,
                                 &ui,
                                 sess,
@@ -4984,7 +4846,8 @@ async fn main() {
                                 &shop_labels,
                                 shop_cat,
                                 shop_idx,
-                                shop_info,
+                                shop_scroll,
+                                shop_detail,
                                 shop_confirm.pending.is_some(),
                                 fx,
                                 show_debug_hud,
@@ -5001,12 +4864,14 @@ async fn main() {
                                 fx,
                                 show_debug_hud,
                             ),
-                            Panel::Collections => draw_collections_panel(
+                            Panel::Collections => ui_shop::draw_collections(
                                 &mut hits,
                                 &ui,
                                 sess,
-                                Some(cat),
+                                cat,
+                                coll_tab,
                                 coll_sel,
+                                inv_sel,
                                 fx,
                                 show_debug_hud,
                             ),
@@ -5032,19 +4897,157 @@ async fn main() {
                                 (Panel::Shop, Selection::Category(i)) => {
                                     shop_cat = i;
                                     shop_idx = 0;
+                                    shop_scroll = 0;
+                                    shop_detail = false;
                                     shop_confirm.cancel();
                                 }
                                 (Panel::Shop, Selection::Row(i)) => {
+                                    let n_cat = shop
+                                        .iter()
+                                        .filter(|n| shop_category(n) == shop_cat)
+                                        .count();
                                     shop_idx = i;
+                                    shop_scroll = ui_shop::scroll_to_show(
+                                        shop_scroll,
+                                        i,
+                                        n_cat,
+                                        ui_shop::SHOP_PAGE,
+                                    );
+                                    shop_detail = false;
                                     shop_confirm.cancel();
+                                }
+                                (Panel::Shop, Selection::Info(i)) => {
+                                    shop_idx = i;
+                                    shop_detail = true;
+                                    shop_confirm.cancel();
+                                }
+                                (Panel::Shop, Selection::Buy(i)) => {
+                                    shop_idx = i;
+                                    let name = shop
+                                        .iter()
+                                        .filter(|n| shop_category(n) == shop_cat)
+                                        .nth(i)
+                                        .cloned();
+                                    if let Some(name) = name {
+                                        confirm_shop_purchase(
+                                            &name,
+                                            &lang,
+                                            cat,
+                                            sess,
+                                            w,
+                                            &prog_tables,
+                                            &mut shop_confirm,
+                                            &mut audio,
+                                            &mut notice,
+                                            &mut selected,
+                                            &mut completion,
+                                            place_cursor,
+                                            get_time() as f32,
+                                        );
+                                    }
+                                }
+                                (Panel::Shop, Selection::TabUp) => {
+                                    shop_cat = (shop_cat + 8) % 9;
+                                    shop_idx = 0;
+                                    shop_scroll = 0;
+                                    shop_detail = false;
+                                    shop_confirm.cancel();
+                                }
+                                (Panel::Shop, Selection::TabDown) => {
+                                    shop_cat = (shop_cat + 1) % 9;
+                                    shop_idx = 0;
+                                    shop_scroll = 0;
+                                    shop_detail = false;
+                                    shop_confirm.cancel();
+                                }
+                                (Panel::Shop, Selection::Close) => {
+                                    shop_detail = false;
+                                    shop_confirm.cancel();
+                                    close_panel(
+                                        &mut panel,
+                                        &mut panel_fade,
+                                        &mut audio,
+                                        "sfx_ui_back",
+                                    );
+                                }
+                                (Panel::Shop, Selection::DetailClose) => shop_detail = false,
+                                (Panel::Shop, Selection::Confirm) => {
+                                    if let Some(name) = shop_confirm.pending.clone() {
+                                        confirm_shop_purchase(
+                                            &name,
+                                            &lang,
+                                            cat,
+                                            sess,
+                                            w,
+                                            &prog_tables,
+                                            &mut shop_confirm,
+                                            &mut audio,
+                                            &mut notice,
+                                            &mut selected,
+                                            &mut completion,
+                                            place_cursor,
+                                            get_time() as f32,
+                                        );
+                                    }
+                                }
+                                (Panel::Shop, Selection::Cancel) => {
+                                    shop_confirm.cancel();
+                                    shop_detail = false;
                                 }
                                 (Panel::Quests, Selection::Row(i)) => quest_sel = i,
                                 (Panel::Nursery, Selection::Row(i)) => nursery_sel = i,
-                                (Panel::Collections, Selection::Row(i)) => coll_sel = i,
+                                (Panel::Collections, Selection::InventoryTab) => {
+                                    coll_tab = ui_shop::StoreTab::Inventory;
+                                }
+                                (Panel::Collections, Selection::CollectionsTab) => {
+                                    coll_tab = ui_shop::StoreTab::Collections;
+                                }
+                                (Panel::Collections, Selection::Close) => {
+                                    close_panel(
+                                        &mut panel,
+                                        &mut panel_fade,
+                                        &mut audio,
+                                        "sfx_ui_back",
+                                    );
+                                }
+                                (Panel::Collections, Selection::Row(i)) => {
+                                    match coll_tab {
+                                        ui_shop::StoreTab::Inventory => inv_sel = i,
+                                        ui_shop::StoreTab::Collections => coll_sel = i,
+                                    }
+                                }
+                                (Panel::Collections, Selection::Place(i)) => {
+                                    inv_sel = i;
+                                    let name = ui_shop::inventory_items(
+                                        sess.simulation(),
+                                        cat,
+                                    )
+                                    .get(i)
+                                    .map(|(name, _)| name.clone());
+                                    if let Some(name) = name {
+                                        place_inventory_item(
+                                            &name,
+                                            cat,
+                                            sess,
+                                            w,
+                                            &mut audio,
+                                            &mut notice,
+                                            &mut selected,
+                                            &mut completion,
+                                            place_cursor,
+                                            get_time() as f32,
+                                        );
+                                    }
+                                }
                                 _ => {}
                             }
+                            let select_sound = if matches!(selection, Selection::Close) {
+                                "sfx_ui_back"
+                            } else {
+                                "sfx_ui_select"
+                            };
                             if let Some(a) = audio.as_mut() {
-                                a.play_label("sfx_ui_select", 0.6);
+                                a.play_label(select_sound, 0.6);
                             }
                         }
                     }
@@ -5268,7 +5271,9 @@ async fn main() {
                         }));
                     }
                     let alpha = if panel.is_some() { panel_fade.effect().alpha } else { 1. };
-                    controls.draw(&skin, ui_font.as_ref(), &atlases, &lang, alpha);
+                    if !matches!(panel, Some(Panel::Shop | Panel::Collections)) {
+                        controls.draw(&skin, ui_font.as_ref(), &atlases, &lang, alpha);
+                    }
                 }
                 // Fade-in after leaving the title screen, sampled from
                 // `reborn_render::Transition::PANEL`.
@@ -5473,11 +5478,13 @@ mod ui_tests {
 
     #[test]
     fn shop_price_distinguishes_unavailable_from_free() {
-        assert_eq!(shop_price_label(None, Some(42), false), "42  [verrou]");
-        assert_eq!(shop_price_label(None, None, false), "[verrou]");
+        assert_eq!(shop_price_label(None, Some(42), false), "42");
+        assert_eq!(shop_price_label(None, None, false), "");
         assert_eq!(shop_price_label(Some(0), Some(42), false), "0");
-        assert_eq!(shop_price_label(Some(31), Some(42), true), "31  [verrou]");
+        assert_eq!(shop_price_label(Some(31), Some(42), true), "31");
         assert_eq!(shop_price_label(Some(31), Some(42), false), "31");
+        assert_eq!(shop_price_label(Some(35_000), Some(42), false), "35,000");
+        assert_eq!(shop_price_label(None, Some(2_000), false), "2,000");
     }
 
     #[test]
