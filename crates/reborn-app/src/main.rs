@@ -22,7 +22,6 @@ mod transaction;
 
 use macroquad::audio::{load_sound, play_sound, stop_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
-use reborn_formats::bsprite::{compose_frame, decode_bsprite, parse_bsprite_header, BspriteHeader, Module};
 use reborn_core::breeding::Nursery;
 use reborn_core::collections::{AchievementLog, CollectionLog, World as CollWorld};
 use reborn_core::game::{self, Blocks, Initial, Session, Tables};
@@ -34,7 +33,7 @@ use reborn_core::simulation::{Commerce, Placement, Simulation, Site, Stage, Vip}
 use reborn_core::village::{Grid, Mask, Rect as GridRect};
 use reborn_core::{Catalog, Game, QuestLog};
 use reborn_formats::breeding::{BreedingFile, NurserySlot};
-use reborn_formats::font::{magenta_key_to_alpha, BitmapFont};
+use reborn_formats::bsprite::{decode_bsprite, parse_bsprite_header, BspriteHeader};
 use reborn_formats::save::{encode_quests, parse_player, parse_quests, PlayerProfile, SaveFile};
 use reborn_formats::shop::{parse_inventory_save, parse_market_prices};
 use reborn_formats::tables::{
@@ -42,6 +41,10 @@ use reborn_formats::tables::{
     parse_levels, parse_shop_entries, sprite_archive,
 };
 use reborn_formats::village::{parse_village, Village};
+use reborn_render::{
+    compose, Align, Atlas as RenderAtlas, Content, Draw as RenderDraw, Effect, Font as RenderFont,
+    Hud, Item, Rect as RenderRect, Transition, Viewport,
+};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
@@ -88,7 +91,13 @@ async fn load_atlases(cache: &Path) -> Vec<Atlas> {
                 tex.set_filter(FilterMode::Nearest);
                 let w = tex.width();
                 let h = tex.height();
-                out.push(Atlas { name, texture: tex, w, h, header });
+                out.push(Atlas {
+                    name,
+                    texture: tex,
+                    w,
+                    h,
+                    header,
+                });
             }
             Err(e) => event!(2, "failed to load {}: {}", p.display(), e),
         }
@@ -96,147 +105,255 @@ async fn load_atlases(cache: &Path) -> Vec<Atlas> {
     out
 }
 
-fn color_of(c: u32) -> Color {
-    Color::from_rgba((c >> 16) as u8, (c >> 8) as u8, c as u8, (c >> 24) as u8)
+/// Animation tick chosen by the client: 30 fps for the sprite viewer (matching
+/// the previous `/30.0` timing), 1 ms for the village (the previous player
+/// treated `AFrame.time` as milliseconds). Confidence low on the native tick.
+const SPRITE_TICK_MS: u32 = 33;
+const WORLD_TICK_MS: u32 = 1;
+
+/// Identity viewport for screen-space HUD panels (1 px reference = 1 px window).
+fn screen_view(w: f32, h: f32) -> Option<Viewport> {
+    Viewport::new(
+        [w.max(1.0) as u32, h.max(1.0) as u32],
+        [w.max(1.0) as u32, h.max(1.0) as u32],
+    )
 }
 
-/// Draw one frame of a BSPRITE.
-fn draw_frame(
-    header: &BspriteHeader,
-    tex: &Texture2D,
-    frame_idx: usize,
-    origin: Vec2,
-    scale: f32,
-    tint: Color,
-) {
-    let Some(frame) = header.frames.get(frame_idx) else {
-        return;
-    };
-    let start = frame.first_fmodule as usize;
-    let end = (start + frame.fmodule_count as usize).min(header.fmodules.len());
-    for fm in &header.fmodules[start..end] {
-        let Some(module) = header.modules.get(fm.module as usize) else {
-            continue;
-        };
-        let x = origin.x + fm.x as f32 * scale;
-        let y = origin.y + fm.y as f32 * scale;
-        match *module {
-            Module::Image { x: sx, y: sy, w, h } => {
-                draw_texture_ex(
-                    tex,
-                    x,
-                    y,
-                    tint,
-                    DrawTextureParams {
-                        dest_size: Some(vec2(w as f32 * scale, h as f32 * scale)),
-                        source: Some(Rect::new(sx as f32, sy as f32, w as f32, h as f32)),
-                        ..Default::default()
-                    },
-                );
-            }
-            Module::FillRect { color, w, h } => {
-                let col = color_of(color).with_alpha(color_of(color).a * tint.a);
-                draw_rectangle(x, y, w as f32 * scale, h as f32 * scale, col);
-            }
-            Module::Rect { color, w, h } => {
-                let col = color_of(color);
-                draw_rectangle_lines(x, y, w as f32 * scale, h as f32 * scale, 1.0, col);
-            }
-            Module::Triangle { fill, color, p2, p3 } => {
-                let col = color_of(color);
-                let a = vec2(x, y);
-                let b = vec2(origin.x + p2.0 as f32 * scale, origin.y + p2.1 as f32 * scale);
-                let c = vec2(origin.x + p3.0 as f32 * scale, origin.y + p3.1 as f32 * scale);
-                if fill {
-                    draw_triangle(a, b, c, col);
-                } else {
-                    draw_line(a.x, a.y, b.x, b.y, 1.0, col);
-                    draw_line(b.x, b.y, c.x, c.y, 1.0, col);
-                    draw_line(c.x, c.y, a.x, a.y, 1.0, col);
-                }
-            }
-            Module::Marker { .. } | Module::FiveBytes => {}
-        }
+/// Sheet registry for `reborn_render`: ids below `cache.len()` are cache
+/// atlases, the rest are lazily decoded blobs from `REBORN_EXTRACTED`.
+fn render_atlas<'a>(cache: &'a [Atlas], extra: &'a [Atlas], id: usize) -> Option<RenderAtlas<'a>> {
+    if id < cache.len() {
+        Some(RenderAtlas {
+            id: id as u32,
+            header: cache[id].header.as_ref()?,
+        })
+    } else {
+        let j = id - cache.len();
+        Some(RenderAtlas {
+            id: id as u32,
+            header: extra.get(j)?.header.as_ref()?,
+        })
     }
 }
 
-
-/// One composed frame of an animation.
-struct WorldFrame {
-    texture: Texture2D,
-    bx: i32,
-    by: i32,
-    w: f32,
-    h: f32,
+fn sheet_texture<'a>(cache: &'a [Atlas], extra: &'a [Atlas], id: u32) -> Option<&'a Texture2D> {
+    let i = id as usize;
+    if i < cache.len() {
+        Some(&cache[i].texture)
+    } else {
+        extra.get(i - cache.len()).map(|a| &a.texture)
+    }
 }
 
-/// An animation: a list of composed frames with per-frame duration (ms).
-struct WorldSprite {
-    frames: Vec<WorldFrame>,
-    times: Vec<u32>,
-    total: u32,
+/// Draw the commands produced by `reborn_render::compose`. Source rects are in
+/// atlas pixels; destination rects are in window pixels, with the quarter turn
+/// already reflected in the bounding box.
+fn flush_draws(cache: &[Atlas], extra: &[Atlas], draws: &[RenderDraw], tint: Color) {
+    for d in draws {
+        let Some(tex) = sheet_texture(cache, extra, d.texture) else {
+            continue;
+        };
+        let color = Color::new(tint.r, tint.g, tint.b, tint.a * d.alpha);
+        let source = Some(Rect::new(
+            d.source.origin[0],
+            d.source.origin[1],
+            d.source.size[0],
+            d.source.size[1],
+        ));
+        let dest = d.destination;
+        let (dest_size, x, y, rotation, pivot) = if d.flags & 4 != 0 {
+            // Clockwise quarter turn: `destination` is the rotated bounding box.
+            let size = vec2(dest.size[1], dest.size[0]);
+            let center = vec2(
+                dest.origin[0] + dest.size[0] / 2.0,
+                dest.origin[1] + dest.size[1] / 2.0,
+            );
+            (
+                Some(size),
+                center.x - size.x / 2.0,
+                center.y - size.y / 2.0,
+                std::f32::consts::FRAC_PI_2,
+                Some(center),
+            )
+        } else {
+            (
+                Some(vec2(dest.size[0], dest.size[1])),
+                dest.origin[0],
+                dest.origin[1],
+                0.0,
+                None,
+            )
+        };
+        draw_texture_ex(
+            tex,
+            x,
+            y,
+            color,
+            DrawTextureParams {
+                dest_size,
+                source,
+                rotation,
+                flip_x: d.flags & 1 != 0,
+                flip_y: d.flags & 2 != 0,
+                pivot,
+            },
+        );
+    }
+}
+
+fn draw_items(cache: &[Atlas], extra: &[Atlas], view: Viewport, items: &[Item<'_>], tint: Color) {
+    let draws = compose(view, items);
+    flush_draws(cache, extra, &draws, tint);
+}
+
+/// One text run through `reborn_render::Font` (Unicode code points mapped to
+/// BSPRITE glyph frames). `origin` is the first-line pen in view pixels.
+#[allow(clippy::too_many_arguments)]
+fn draw_label_effect(
+    cache: &[Atlas],
+    extra: &[Atlas],
+    view: Viewport,
+    font: &RenderFont,
+    text: &str,
+    origin: [f32; 2],
+    scale: f32,
+    color: Color,
+    align: Align,
+    effect: Effect,
+) {
+    let mut item = Item::new(Content::Text(font, text, align), origin);
+    item.scale = [scale, scale];
+    item.effect = effect;
+    draw_items(cache, extra, view, &[item], color);
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_label(
+    cache: &[Atlas],
+    extra: &[Atlas],
+    view: Viewport,
+    font: &RenderFont,
+    text: &str,
+    origin: [f32; 2],
+    scale: f32,
+    color: Color,
+    align: Align,
+) {
+    draw_label_effect(
+        cache,
+        extra,
+        view,
+        font,
+        text,
+        origin,
+        scale,
+        color,
+        align,
+        Effect::VISIBLE,
+    );
+}
+
+/// Project a reference-space `reborn_render` box into window pixels.
+fn hud_rect(view: Viewport, rect: RenderRect) -> Rect {
+    let p = view.project(rect);
+    Rect::new(p.origin[0], p.origin[1], p.size[0], p.size[1])
+}
+
+/// Viewport and per-axis scale of the measured 938x522 HUD reference.
+fn hud_viewport(w: f32, h: f32) -> Option<(Viewport, [f32; 2])> {
+    let view = Viewport::hud([w.max(1.0) as u32, h.max(1.0) as u32])?;
+    let unit = view.project(RenderRect {
+        origin: [0., 0.],
+        size: [1., 1.],
+    });
+    Some((view, unit.size))
+}
+
+/// Resolved element sprite: render sheet id and animation index (`21_001`).
+#[derive(Clone, Copy)]
+struct SpriteRef {
+    sheet: usize,
+    anim: usize,
 }
 
 struct WorldObj {
-    name: String,
     x: i32,
     y: i32,
-    sprite: Option<usize>,
 }
 
 struct World {
     objects: Vec<WorldObj>,
-    sprites: Vec<WorldSprite>,
-    /// element name -> index into `sprites` (from 21_001 sprite/anim).
-    name_sprite: HashMap<String, usize>,
+    /// element name -> resolved sprite (or None when no atlas exists).
+    sprites: HashMap<String, Option<SpriteRef>>,
     unresolved: usize,
     /// full element table (21_001) for lazy sprite resolution.
     elems: HashMap<String, reborn_formats::tables::ElementDef>,
-    /// (blob, anim) -> sprite index, to share animations between elements.
-    keys: HashMap<(String, usize), usize>,
+    /// logical blob name (`50_007.bin`) -> cache atlas index.
+    cache_index: HashMap<String, usize>,
+    /// blobs decoded from `REBORN_EXTRACTED` when the cache lacks them.
+    extra: Vec<Atlas>,
+    cache_len: usize,
     extracted: PathBuf,
 }
 
+/// Cache texture names use the `50.pak_007` form while element sprite ids use
+/// `50_007.bin`; normalise both to the logical blob name.
+fn blob_name(stem: &str) -> String {
+    match stem.split_once(".pak_") {
+        Some((archive, slot)) => format!("{archive}_{slot}.bin"),
+        None => format!("{stem}.bin"),
+    }
+}
+
 impl World {
-    /// Resolve and decode the sprite of any element on demand (animals bought
-    /// from the shop, objects coming from a save, ...).
-    fn ensure_sprite(&mut self, name: &str) -> Option<usize> {
-        if let Some(i) = self.name_sprite.get(name) {
-            return Some(*i);
+    /// Resolve the sprite of any element on demand (animals bought from the
+    /// shop, objects coming from a save, ...).
+    fn resolve(&mut self, name: &str) -> Option<SpriteRef> {
+        if let Some(r) = self.sprites.get(name) {
+            return *r;
         }
+        let resolved = self.load_sprite(name);
+        self.sprites.insert(name.to_string(), resolved);
+        resolved
+    }
+
+    fn load_sprite(&mut self, name: &str) -> Option<SpriteRef> {
         let e = self.elems.get(name)?.clone();
         let blob = sprite_archive(e.sprite_id)?;
-        let key = (blob.clone(), e.anim as usize);
-        if let Some(i) = self.keys.get(&key) {
-            let i = *i;
-            self.name_sprite.insert(name.to_string(), i);
-            return Some(i);
-        }
-        let path = find_blob(&self.extracted, &blob)?;
-        let data = std::fs::read(&path).ok()?;
-        let img = decode_bsprite(&data)?;
-        let anim = img.header.anims.get(e.anim as usize)?;
-        let mut frames: Vec<WorldFrame> = Vec::new();
-        let mut times: Vec<u32> = Vec::new();
-        for k in 0..anim.aframe_count as usize {
-            let Some(af) = img.header.aframes.get(anim.first_aframe as usize + k) else { continue };
-            if let Some((bx, by, w, h, rgba)) = compose_frame(&img, af.frame as usize) {
-                let image = Image { bytes: rgba, width: w as u16, height: h as u16 };
-                let texture = Texture2D::from_image(&image);
-                texture.set_filter(FilterMode::Linear);
-                frames.push(WorldFrame { texture, bx, by, w: w as f32, h: h as f32 });
-                times.push(af.time.max(1) as u32);
-            }
-        }
-        if frames.is_empty() {
-            return None;
-        }
-        let total: u32 = times.iter().sum();
-        self.sprites.push(WorldSprite { frames, times, total });
-        let idx = self.sprites.len() - 1;
-        self.keys.insert(key, idx);
-        self.name_sprite.insert(name.to_string(), idx);
-        Some(idx)
+        let anim = e.anim as usize;
+        let sheet = if let Some(&i) = self.cache_index.get(&blob) {
+            i
+        } else if let Some(j) = self.extra.iter().position(|a| a.name == blob) {
+            self.cache_len + j
+        } else {
+            let path = find_blob(&self.extracted, &blob)?;
+            let data = std::fs::read(&path).ok()?;
+            let img = decode_bsprite(&data)?;
+            let header = img.header;
+            let (w, h) = (img.width as u16, img.height as u16);
+            let image = Image {
+                bytes: img.rgba,
+                width: w,
+                height: h,
+            };
+            let texture = Texture2D::from_image(&image);
+            texture.set_filter(FilterMode::Nearest);
+            self.extra.push(Atlas {
+                name: blob,
+                texture,
+                w: w as f32,
+                h: h as f32,
+                header: Some(header),
+            });
+            self.cache_len + self.extra.len() - 1
+        };
+        Some(SpriteRef { sheet, anim })
+    }
+
+    fn has_sprite_source(&self, sprite_id: u16) -> bool {
+        sprite_archive(sprite_id)
+            .map(|b| self.cache_index.contains_key(&b) || find_blob(&self.extracted, &b).is_some())
+            .unwrap_or(false)
     }
 }
 
@@ -255,7 +372,7 @@ fn find_blob(extracted: &Path, logical: &str) -> Option<PathBuf> {
     None
 }
 
-fn load_world(cache: &Path) -> Option<World> {
+fn load_world(cache: &Path, atlases: &[Atlas]) -> Option<World> {
     let table = std::fs::read(cache.join("tables/21_001.bin")).ok()?;
     let elems = parse_elements(&table)?;
     let text = std::fs::read_to_string(cache.join("amz/start.data")).ok()?;
@@ -263,177 +380,154 @@ fn load_world(cache: &Path) -> Option<World> {
     let extracted = std::env::var("REBORN_EXTRACTED")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-extracted"));
+    let mut cache_index = HashMap::new();
+    for (i, a) in atlases.iter().enumerate() {
+        if a.header.is_some() {
+            if let Some(stem) = a.name.strip_suffix(".png") {
+                cache_index.entry(blob_name(stem)).or_insert(i);
+            }
+        }
+    }
 
     let mut world = World {
         objects: Vec::new(),
-        sprites: Vec::new(),
-        name_sprite: HashMap::new(),
+        sprites: HashMap::new(),
         unresolved: 0,
         elems: elems.into_iter().map(|e| (e.name.clone(), e)).collect(),
-        keys: HashMap::new(),
+        cache_index,
+        extra: Vec::new(),
+        cache_len: atlases.len(),
         extracted,
     };
 
     for o in &village.objects {
-        let idx = world.ensure_sprite(&o.name);
-        if idx.is_none() {
+        if world.resolve(&o.name).is_none() {
             world.unresolved += 1;
         }
-        world.objects.push(WorldObj { name: o.name.clone(), x: o.x, y: o.y, sprite: idx });
+        world.objects.push(WorldObj { x: o.x, y: o.y });
     }
     Some(world)
 }
 
-/// Pre-rendered glyph texture for one bitmap font glyph.
-struct GlyphTex {
-    tex: Texture2D,
-    w: f32,
-    h: f32,
-    ox: i32,
-    oy: i32,
-}
-
-struct UiFont {
-    glyphs: HashMap<char, GlyphTex>,
-    /// Advance for a space at scale 1.
-    space: f32,
-    /// Codepoints taken from the F1/F2 map (or the ASCII fallback).
-    mapped: usize,
-    /// True when the reverse map came from `<cache>/fonts/glyph-map.json`.
-    from_map: bool,
-}
-
-impl UiFont {
-    fn measure(&self, text: &str, scale: f32) -> f32 {
-        let mut pen = 0.0f32;
-        for ch in text.chars() {
-            if ch == ' ' {
-                pen += self.space * scale;
-            } else if let Some(g) = self.glyphs.get(&ch) {
-                pen += (g.w + 2.0) * scale;
-            } else {
-                pen += self.space * scale;
-            }
-        }
-        pen
-    }
-
-    fn draw(&self, text: &str, x: f32, y: f32, scale: f32, color: Color) -> f32 {
-        let mut pen = x;
-        for ch in text.chars() {
-            if ch == ' ' {
-                pen += self.space * scale;
-                continue;
-            }
-            if let Some(g) = self.glyphs.get(&ch) {
-                draw_texture_ex(
-                    &g.tex,
-                    pen + g.ox as f32 * scale,
-                    y + g.oy as f32 * scale,
-                    color,
-                    DrawTextureParams {
-                        dest_size: Some(vec2(g.w * scale, g.h * scale)),
-                        ..Default::default()
-                    },
-                );
-                pen += (g.w + 2.0) * scale;
-            } else {
-                pen += self.space * scale;
-            }
-        }
-        pen - x
-    }
-}
-
-/// Reverse the F1/F2 glyph map (`glyph-map.json`, schema 1, `research/25`):
-/// Unicode codepoint -> BSPRITE frame index for one atlas. Frames 0 and 1
-/// hold advance markers and are skipped; duplicate codepoints keep the lowest
-/// frame. Confidence high on the exported table.
-fn parse_glyph_map(json: &str, atlas: &str) -> Option<HashMap<char, usize>> {
+/// Decoded schema-1 glyph map (`<cache>/fonts/glyph-map.json`, `research/25`)
+/// in frame order for `reborn_render::Font`. Frames 0 and 1 are advance
+/// markers; `Font::new` skips them. Confidence high on the exported table.
+fn parse_glyph_mapping(json: &str, atlas: &str) -> Option<Vec<Option<u32>>> {
     let doc: serde_json::Value = serde_json::from_str(json).ok()?;
     if doc.get("schema")?.as_u64()? != 1 {
         return None;
     }
     let mapping = doc.get("atlases")?.get(atlas)?.get("mapping")?.as_array()?;
-    let mut out: HashMap<char, usize> = HashMap::new();
-    for (frame, cp) in mapping.iter().enumerate() {
-        if frame < 2 {
-            continue;
-        }
-        let Some(cp) = cp.as_u64().and_then(|v| u32::try_from(v).ok()) else { continue };
-        let Some(ch) = char::from_u32(cp) else { continue };
-        out.entry(ch).or_insert(frame);
-    }
-    if out.is_empty() {
-        None
-    } else {
+    let out: Vec<Option<u32>> = mapping
+        .iter()
+        .map(|cp| cp.as_u64().and_then(|v| u32::try_from(v).ok()))
+        .collect();
+    if out.iter().skip(2).any(|cp| cp.is_some()) {
         Some(out)
+    } else {
+        None
     }
 }
 
-/// Reference capture used by `research/30` §5 (confidence medium).
-const HUD_CAPTURE_W: f32 = 938.0;
-const HUD_CAPTURE_H: f32 = 522.0;
-
-/// Maps the pixel boxes measured on `iav_screen.png` (`research/30` §5) onto
-/// the current window.
-struct HudLayout {
-    sx: f32,
-    sy: f32,
+/// Pen advances by frame from the leading marker FModule (`x` of the
+/// `module == 0` advance entry, `research/25`). Frames without a marker use
+/// the mean advance as fallback gap. Confidence medium on the fallback.
+fn font_advances(header: &BspriteHeader) -> (Vec<f32>, f32) {
+    let raw: Vec<Option<f32>> = header
+        .frames
+        .iter()
+        .map(|f| {
+            let start = f.first_fmodule as usize;
+            let count = f.fmodule_count as usize;
+            header
+                .fmodules
+                .get(start..start + count)
+                .and_then(|fms| fms.first())
+                .filter(|fm| fm.module == 0)
+                .map(|fm| fm.x as f32)
+        })
+        .collect();
+    let known: Vec<f32> = raw.iter().filter_map(|v| *v).filter(|v| *v > 0.0).collect();
+    let gap = if known.is_empty() {
+        6.0
+    } else {
+        known.iter().sum::<f32>() / known.len() as f32
+    };
+    let advances = raw.into_iter().map(|v| v.unwrap_or(gap)).collect();
+    (advances, gap)
 }
 
-impl HudLayout {
-    fn new(w: f32, h: f32) -> Self {
+/// Owned inputs for the UI font, kept alive next to the borrowed `Font`.
+struct FontSource {
+    atlas: usize,
+    mapping: Option<Vec<Option<u32>>>,
+    advances: Vec<f32>,
+    gap: f32,
+    line_height: f32,
+}
+
+fn load_font_source(cache_dir: &Path, atlases: &[Atlas]) -> Option<FontSource> {
+    let atlas = atlases
+        .iter()
+        .position(|a| a.name == "1_000.png" && a.header.is_some())?;
+    let header = atlases[atlas].header.as_ref()?;
+    let mapping = std::fs::read_to_string(cache_dir.join("fonts/glyph-map.json"))
+        .ok()
+        .and_then(|json| parse_glyph_mapping(&json, "1_000"));
+    let (advances, gap) = font_advances(header);
+    // Line height is a placeholder: the app renders single lines; the glyph
+    // cell is 51 px and `1_000` has no recovered native line spacing.
+    let line_height = 24.0;
+    Some(FontSource {
+        atlas,
+        mapping,
+        advances,
+        gap,
+        line_height,
+    })
+}
+
+/// Panel transition backed by `reborn_render::Transition::PANEL` (D2
+/// provisional 220 ms fade + 40 px slide, `research/30` §11, low confidence).
+#[derive(Clone, Copy)]
+struct Fade {
+    elapsed_ms: u64,
+    open: bool,
+}
+
+impl Default for Fade {
+    fn default() -> Self {
         Self {
-            sx: w / HUD_CAPTURE_W,
-            sy: h / HUD_CAPTURE_H,
+            elapsed_ms: Transition::PANEL.duration_ms,
+            open: false,
         }
     }
-
-    /// Rectangle from a capture box `(x0, y0, x1, y1)`.
-    fn rect(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
-        Rect::new(
-            x0 * self.sx,
-            y0 * self.sy,
-            (x1 - x0) * self.sx,
-            (y1 - y0) * self.sy,
-        )
-    }
-}
-
-/// Panel/overlay transition length. No timing was recovered from the binary
-/// (`research/30` §9.4): this value is a placeholder (confidence low).
-const UI_TRANSITION_SECS: f32 = 0.22;
-
-/// Fade transition toward an openness target in `0..=1`.
-#[derive(Default)]
-struct Fade {
-    t: f32,
-    target: f32,
 }
 
 impl Fade {
     fn set(&mut self, open: bool) {
-        self.target = if open { 1.0 } else { 0.0 };
-    }
-
-    fn visible(&self) -> bool {
-        self.t > 0.001 || self.target > 0.001
-    }
-
-    fn update(&mut self, dt: f32) {
-        let step = dt / UI_TRANSITION_SECS;
-        if self.t < self.target {
-            self.t = (self.t + step).min(self.target);
-        } else {
-            self.t = (self.t - step).max(self.target);
+        if open != self.open {
+            self.open = open;
+            self.elapsed_ms = 0;
         }
     }
 
-    /// Eased progress in `0..=1`.
+    fn visible(&self) -> bool {
+        self.open || self.elapsed_ms < Transition::PANEL.duration_ms
+    }
+
+    fn update(&mut self, dt: f32) {
+        let elapsed = self.elapsed_ms + (dt.max(0.0) * 1000.0) as u64;
+        self.elapsed_ms = elapsed.min(Transition::PANEL.duration_ms);
+    }
+
+    fn effect(&self) -> Effect {
+        Transition::PANEL.sample(self.elapsed_ms, self.open)
+    }
+
+    #[cfg(test)]
     fn progress(&self) -> f32 {
-        let t = self.t.clamp(0.0, 1.0);
-        1.0 - (1.0 - t) * (1.0 - t)
+        self.effect().alpha
     }
 }
 
@@ -471,13 +565,25 @@ impl AudioBank {
 
     fn play(&self, label: &str, volume: f32) {
         if let Some(s) = self.sounds.get(label) {
-            play_sound(s, PlaySoundParams { looped: false, volume });
+            play_sound(
+                s,
+                PlaySoundParams {
+                    looped: false,
+                    volume,
+                },
+            );
         }
     }
 
     fn play_loop(&self, label: &str, volume: f32) {
         if let Some(s) = self.sounds.get(label) {
-            play_sound(s, PlaySoundParams { looped: true, volume });
+            play_sound(
+                s,
+                PlaySoundParams {
+                    looped: true,
+                    volume,
+                },
+            );
         }
     }
 }
@@ -489,14 +595,19 @@ const MAIN_MENU_PANELS: [u32; 2] = [0x0c, 0x12];
 /// Localized `.LANG` label, falling back to an English default when the key
 /// or the local cache is missing (research/30 §4).
 fn label(lang: &HashMap<String, String>, key: &str, fallback: &str) -> String {
-    lang.get(key).cloned().unwrap_or_else(|| fallback.to_string())
+    lang.get(key)
+        .cloned()
+        .unwrap_or_else(|| fallback.to_string())
 }
 
 /// Effective shop price from `21_002` (E1, research/24 §3.1): `price2` when
 /// non-zero, else `price`. Falls back to the core catalog if the canonical
 /// table could not be parsed.
 fn shop_price(name: &str, shop_prices: &HashMap<String, u32>, catalog: &Catalog) -> Option<u32> {
-    shop_prices.get(name).copied().or_else(|| catalog.price(name))
+    shop_prices
+        .get(name)
+        .copied()
+        .or_else(|| catalog.price(name))
 }
 
 /// Occupation bit for placed objects on the village grid (`research/26`
@@ -625,7 +736,9 @@ fn parse_unlock_rules(data: &[u8]) -> Option<UnlockRules> {
     let read_str = |p: &mut usize| -> Option<String> {
         let len = u16::from_le_bytes(data.get(*p..*p + 2)?.try_into().ok()?) as usize;
         *p += 2;
-        let s = std::str::from_utf8(data.get(*p..*p + len)?).ok()?.to_string();
+        let s = std::str::from_utf8(data.get(*p..*p + len)?)
+            .ok()?
+            .to_string();
         *p += len;
         Some(s)
     };
@@ -674,7 +787,10 @@ fn make_placement(cat: &Catalog, name: &str, x: i32, y: i32) -> Placement {
         .map(|e| (e.width.max(1) as u32, e.height.max(1) as u32))
         .unwrap_or((1, 1));
     Placement {
-        position: (x.clamp(0, i16::MAX as i32) as i16, y.clamp(0, i16::MAX as i32) as i16),
+        position: (
+            x.clamp(0, i16::MAX as i32) as i16,
+            y.clamp(0, i16::MAX as i32) as i16,
+        ),
         footprint: GridRect {
             x,
             y,
@@ -714,7 +830,9 @@ fn stage_save_blocks(
     batch: &mut progress::Batch,
 ) -> Result<Vec<u8>, String> {
     let enc_map = reborn_formats::xor32::encode(b.map);
-    batch.stage(save_path, &enc_map).map_err(|e| e.to_string())?;
+    batch
+        .stage(save_path, &enc_map)
+        .map_err(|e| e.to_string())?;
     for (name, block) in [
         ("IceAgeQuestStatuses", b.statuses),
         ("IceAgeBreeding", b.nursery),
@@ -768,118 +886,6 @@ fn persist_snapshot(
     Ok(b.map.len())
 }
 
-async fn load_ui_font(extracted: &Path, cache: &Path) -> Option<UiFont> {
-    let data = std::fs::read(find_blob(extracted, "1_000.bin")?).ok()?;
-    let font = BitmapFont::load("1_000", &data)?;
-    // F1/F2 glyph mapping: `<cache>/fonts/glyph-map.json`, atlas `1_000`.
-    let map = std::fs::read_to_string(cache.join("fonts/glyph-map.json"))
-        .ok()
-        .and_then(|json| parse_glyph_map(&json, "1_000"));
-    let from_map = map.is_some();
-    let frames: Vec<(char, usize)> = match map {
-        Some(m) => {
-            let mut v: Vec<(char, usize)> = m.into_iter().collect();
-            v.sort_by_key(|&(_, frame)| frame);
-            v
-        }
-        // Fallback (F1 ASCII rule): frame = codepoint - 30 for 32..=126.
-        None => (32u32..=126)
-            .filter_map(|cp| char::from_u32(cp).map(|c| (c, (cp - 30) as usize)))
-            .collect(),
-    };
-    let mapped = frames.len();
-    let mut glyphs: HashMap<char, GlyphTex> = HashMap::new();
-    for (ch, fi) in frames {
-        if ch == ' ' || glyphs.contains_key(&ch) {
-            continue;
-        }
-        let Some((bx, by, w, h, raw)) = compose_frame(&font.img, fi) else { continue };
-        let rgba = if font.img.header.pixel_format == Some(0x4444) {
-            magenta_key_to_alpha(raw)
-        } else {
-            raw
-        };
-        // The font frames are 51x51 cells: crop to the ink bounding box so
-        // text layout uses the real glyph extents.
-        let (w, h) = (w as i32, h as i32);
-        let (mut x0, mut y0, mut x1, mut y1) = (w, h, -1i32, -1i32);
-        for y in 0..h {
-            for x in 0..w {
-                if rgba[((y * w + x) * 4 + 3) as usize] > 8 {
-                    x0 = x0.min(x);
-                    y0 = y0.min(y);
-                    x1 = x1.max(x);
-                    y1 = y1.max(y);
-                }
-            }
-        }
-        if x1 < x0 || y1 < y0 {
-            continue;
-        }
-        let (cw, chh) = (x1 - x0 + 1, y1 - y0 + 1);
-        let mut cropped = vec![0u8; (cw * chh * 4) as usize];
-        for y in 0..chh {
-            for x in 0..cw {
-                let s = (((y0 + y) * w + (x0 + x)) * 4) as usize;
-                let d = ((y * cw + x) * 4) as usize;
-                cropped[d..d + 4].copy_from_slice(&rgba[s..s + 4]);
-            }
-        }
-        let image = Image {
-            bytes: cropped,
-            width: cw as u16,
-            height: chh as u16,
-        };
-        let tex = Texture2D::from_image(&image);
-        tex.set_filter(FilterMode::Nearest);
-        glyphs.insert(
-            ch,
-            GlyphTex {
-                tex,
-                w: cw as f32,
-                h: chh as f32,
-                ox: bx + x0,
-                oy: by + y0,
-            },
-        );
-    }
-    // Diacritic-folded aliases for codepoints absent from the atlas: French
-    // accented letters stay composite frames in `1_000` (`research/25`).
-    for cp in 128u32..=0x24F {
-        if let Some(ch) = char::from_u32(cp) {
-            let folded = reborn_formats::font::fold_char(ch);
-            if folded != ch && !glyphs.contains_key(&ch) {
-                if let Some(g) = glyphs.get(&folded) {
-                    glyphs.insert(
-                        ch,
-                        GlyphTex {
-                            tex: g.tex.clone(),
-                            w: g.w,
-                            h: g.h,
-                            ox: g.ox,
-                            oy: g.oy,
-                        },
-                    );
-                }
-            }
-        }
-    }
-    let ui = UiFont {
-        glyphs,
-        space: 6.0,
-        mapped,
-        from_map,
-    };
-    event!(
-        3,
-        "ui font 1_000: {} glyphs ({} mapped, source {})",
-        ui.glyphs.len(),
-        ui.mapped,
-        if ui.from_map { "fonts/glyph-map.json" } else { "ASCII fallback" }
-    );
-    Some(ui)
-}
-
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut monitor = diagnostics::Monitor::new();
@@ -909,9 +915,15 @@ async fn main() {
     let village: Option<Village> = std::fs::read_to_string(cache.join("amz/start.data"))
         .ok()
         .and_then(|t| parse_village(&t).ok());
-    let mut world = load_world(&cache);
+    let mut world = load_world(&cache, &atlases);
     if let Some(w) = &world {
-        event!(3, "world: {} objects, {} sprites, {} unresolved", w.objects.len(), w.sprites.len(), w.unresolved);
+        event!(
+            3,
+            "world: {} objects, {} resolved sprites, {} unresolved",
+            w.objects.len(),
+            w.sprites.len(),
+            w.unresolved
+        );
     }
 
     let catalog = Catalog::load(&cache).ok();
@@ -923,11 +935,18 @@ async fn main() {
         .map(|entries| {
             entries
                 .into_iter()
-                .map(|e| { let p = e.effective_price(); (e.name, p) })
+                .map(|e| {
+                    let p = e.effective_price();
+                    (e.name, p)
+                })
                 .collect()
         })
         .unwrap_or_default();
-    event!(3, "shop table 21_002: {} effective prices", shop_prices.len());
+    event!(
+        3,
+        "shop table 21_002: {} effective prices",
+        shop_prices.len()
+    );
     // E1 progression 21_029 and economy multipliers 21_015: loaded and
     // reported; their semantics are not confirmed in game (confidence low,
     // research/24 §1.5-1.6), so they are not applied to gameplay yet.
@@ -935,24 +954,41 @@ async fn main() {
         .ok()
         .and_then(|d| parse_level_progress(&d))
         .unwrap_or_default();
-    event!(3, "level progress table 21_029: {} entries", level_progress.len());
+    event!(
+        3,
+        "level progress table 21_029: {} entries",
+        level_progress.len()
+    );
     if let Some(f) = std::fs::read(cache.join("tables/21_015.bin"))
         .ok()
         .and_then(|d| parse_frenzy_config(&d))
     {
-        event!(3, "frenzy config 21_015: {} pairs, {} brackets", f.pairs.len(), f.brackets.len());
+        event!(
+            3,
+            "frenzy config 21_015: {} pairs, {} brackets",
+            f.pairs.len(),
+            f.brackets.len()
+        );
     }
     let save_path = std::env::var("REBORN_SAVE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
     let save_tx = match transaction::Session::open(&save_path) {
         Ok(session) => session,
-        Err(e) => { event!(1, "cannot lock or recover save directory: {e}"); return; }
+        Err(e) => {
+            event!(1, "cannot lock or recover save directory: {e}");
+            return;
+        }
     };
     let map_bytes = std::fs::read(&save_path).ok();
     let base_save = map_bytes.as_deref().and_then(SaveFile::decode);
     if base_save.is_some() {
-        event!(3, "save loaded: {} ({} objects)", save_path.display(), base_save.as_ref().unwrap().objects.len());
+        event!(
+            3,
+            "save loaded: {} ({} objects)",
+            save_path.display(),
+            base_save.as_ref().unwrap().objects.len()
+        );
     }
     // Optional player profile next to the map save (original IceAgePlayerVO).
     let profile: Option<PlayerProfile> = std::fs::read(save_path.with_file_name("IceAgePlayerVO"))
@@ -1047,7 +1083,13 @@ async fn main() {
         let map_save = SaveFile::parse(&map_plain);
         let grid_sites = build_grid_and_sites(&map_plain, cat);
         let commerce = build_commerce(&cache, stem, cat);
-        if let (Some(map_save), Some((grid, sites)), Ok(commerce), Some(collections), Some(achievements)) = (
+        if let (
+            Some(map_save),
+            Some((grid, sites)),
+            Ok(commerce),
+            Some(collections),
+            Some(achievements),
+        ) = (
             map_save,
             grid_sites,
             commerce,
@@ -1135,7 +1177,10 @@ async fn main() {
                 Err(e) => event!(1, "game session load failed: {e}"),
             }
         } else if collections_block.is_some() && achievements_block.is_some() {
-            event!(2, "game session inputs incomplete (map, grid, commerce or tables)");
+            event!(
+                2,
+                "game session inputs incomplete (map, grid, commerce or tables)"
+            );
         }
     }
     if let Some(sess) = &game_session {
@@ -1144,30 +1189,64 @@ async fn main() {
             event!(
                 4,
                 "level progress (21_029) level {}: resource {} amount {}",
-                p.level, p.resource_id, p.amount
+                p.level,
+                p.resource_id,
+                p.amount
             );
         }
     }
-    let extracted_dir = std::env::var("REBORN_EXTRACTED")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home().join("iav-extracted"));
-    let ui_font = load_ui_font(&extracted_dir, &cache).await;
-    if ui_font.is_none() {
-        event!(2, "ui font not loaded (extracted dir: {})", extracted_dir.display());
+    // UI font: cache atlas `1_000` + F1/F2 glyph map, rendered through
+    // `reborn_render::Font`.
+    let font_source = load_font_source(&cache, &atlases);
+    let ui_font: Option<RenderFont> = font_source.as_ref().and_then(|src| {
+        let header = atlases.get(src.atlas)?.header.as_ref()?;
+        let atlas = RenderAtlas {
+            id: src.atlas as u32,
+            header,
+        };
+        Some(RenderFont::new(
+            atlas,
+            src.mapping.as_deref(),
+            &src.advances,
+            src.gap,
+            src.line_height,
+        ))
+    });
+    if ui_font.is_some() {
+        let mapped = font_source
+            .as_ref()
+            .and_then(|s| s.mapping.as_ref())
+            .map(|m| m.iter().skip(2).filter(|c| c.is_some()).count())
+            .unwrap_or(0);
+        event!(
+            3,
+            "ui font 1_000 via reborn-render: {} mapped frames, source {}",
+            mapped,
+            if mapped > 0 {
+                "fonts/glyph-map.json"
+            } else {
+                "ASCII fallback"
+            }
+        );
+    } else {
+        event!(2, "ui font 1_000 not loaded from cache textures");
     }
     let audio = AudioBank::load(&cache).await;
     if let Some(a) = &audio {
         event!(3, "audio: loaded {} sounds", a.sounds.len());
     }
     let mut audio_started = false;
-    // Fade-in from the title screen to the village (placeholder duration).
-    let mut enter_fade = Fade { t: 1.0, target: 1.0 };
+    // Fade-in from the title screen to the village (Transition::PANEL).
+    let mut enter_fade = Fade {
+        elapsed_ms: Transition::PANEL.duration_ms,
+        open: true,
+    };
     // Resolve sprites for every object coming from the save, then build the
     // shop: all animals with a real price and an available sprite blob, plus
     // any decor already present in the village.
     if let (Some(w), Some(sess)) = (world.as_mut(), game_session.as_ref()) {
         for o in &sess.simulation().game().objects {
-            w.ensure_sprite(&o.name);
+            w.resolve(&o.name);
         }
     }
     let mut shop: Vec<String> = Vec::new();
@@ -1176,17 +1255,14 @@ async fn main() {
         for e in cat.elements.values() {
             if shop_price(&e.name, &shop_prices, cat).is_some()
                 && (e.name.starts_with("ani_") || e.name.starts_with("deco_"))
+                && w.has_sprite_source(e.sprite_id)
             {
-                if let Some(blob) = sprite_archive(e.sprite_id) {
-                    if find_blob(&w.extracted, &blob).is_some() {
-                        shop.push(e.name.clone());
-                    }
-                }
+                shop.push(e.name.clone());
             }
         }
         for o in &g.objects {
             if shop_price(&o.name, &shop_prices, cat).is_some()
-                && w.name_sprite.contains_key(&o.name)
+                && w.sprites.get(&o.name).map(|s| s.is_some()).unwrap_or(false)
                 && !shop.contains(&o.name)
             {
                 shop.push(o.name.clone());
@@ -1207,10 +1283,16 @@ async fn main() {
     let mut arcade_last: Option<RunResult> = None;
     let mut place_cursor: (i32, i32) = (40, 40);
 
-    let env_mode = std::env::var("REBORN_MODE").ok().and_then(|v| v.parse().ok());
+    let env_mode = std::env::var("REBORN_MODE")
+        .ok()
+        .and_then(|v| v.parse().ok());
     let mut mode = env_mode.unwrap_or(2u8);
     let mut started = env_mode.is_some() || std::env::var_os("REBORN_BENCH_FRAMES").is_some();
-    let mut index = std::env::var("REBORN_INDEX").ok().and_then(|v| v.parse().ok()).unwrap_or(0usize) % atlases.len();
+    let mut index = std::env::var("REBORN_INDEX")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(0usize)
+        % atlases.len();
     let mut anim_idx = 0usize;
     let mut frame_idx = 0usize;
     let mut paused = false;
@@ -1222,8 +1304,12 @@ async fn main() {
         // Compute the fit-to-screen scale for the isometric map and derive the
         // zoom that renders sprites at native pixel size (in-game camera look).
         let (tw, th) = (64.0f32, 32.0f32);
-        let (mut minx, mut miny, mut maxx, mut maxy) =
-            (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+        let (mut minx, mut miny, mut maxx, mut maxy) = (
+            f32::INFINITY,
+            f32::INFINITY,
+            f32::NEG_INFINITY,
+            f32::NEG_INFINITY,
+        );
         for o in &w.objects {
             let px = (o.x - o.y) as f32 * (tw * 0.5);
             let py = (o.x + o.y) as f32 * (th * 0.5);
@@ -1254,25 +1340,32 @@ async fn main() {
                     Color::from_rgba(220, 235, 250, (alpha * 255.0) as u8),
                 );
             }
-            if let Some(f) = &ui_font {
-                let title = lbl_title.clone();
-                let w1 = f.draw(&title, 0.0, -200.0, 1.0, Color::new(0.0, 0.0, 0.0, 0.0));
-                let scale = (screen_width() * 0.85 / w1.max(1.0)).clamp(1.0, 2.4);
-                f.draw(
-                    &title,
-                    (screen_width() - w1 * scale) / 2.0,
-                    screen_height() * 0.30,
+            if let (Some(f), Some(view)) = (&ui_font, screen_view(screen_width(), screen_height()))
+            {
+                let title = lbl_title.as_str();
+                let w1 = f.line_width(title).max(1.0);
+                let scale = (screen_width() * 0.85 / w1).clamp(1.0, 2.4);
+                draw_label(
+                    &atlases,
+                    &[],
+                    view,
+                    f,
+                    title,
+                    [screen_width() / 2.0, screen_height() * 0.30],
                     scale,
                     Color::from_rgba(255, 244, 214, 255),
+                    Align::Center,
                 );
-                let prompt = lbl_continue.as_str();
-                let pw = f.draw(prompt, 0.0, -200.0, 1.0, Color::new(0.0, 0.0, 0.0, 0.0));
-                f.draw(
-                    prompt,
-                    (screen_width() - pw) / 2.0,
-                    screen_height() * 0.58,
+                draw_label(
+                    &atlases,
+                    &[],
+                    view,
+                    f,
+                    lbl_continue.as_str(),
+                    [screen_width() / 2.0, screen_height() * 0.58],
                     1.0,
                     Color::from_rgba(180, 220, 255, 255),
+                    Align::Center,
                 );
             }
             if !audio_started {
@@ -1283,8 +1376,16 @@ async fn main() {
             }
             if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
                 started = true;
-                enter_fade = Fade { t: 0.0, target: 1.0 };
-                event!(3, "leave main menu panels 0x{:x}/0x{:x}", MAIN_MENU_PANELS[0], MAIN_MENU_PANELS[1]);
+                enter_fade = Fade {
+                    elapsed_ms: 0,
+                    open: true,
+                };
+                event!(
+                    3,
+                    "leave main menu panels 0x{:x}/0x{:x}",
+                    MAIN_MENU_PANELS[0],
+                    MAIN_MENU_PANELS[1]
+                );
                 if let Some(a) = &audio {
                     if let Some(s) = a.sounds.get("m_title") {
                         stop_sound(s);
@@ -1344,14 +1445,24 @@ async fn main() {
             let c = vec2(screen_width() / 2.0, screen_height() / 2.0);
             offset = (offset - (m - c)) * (zoom / old) + (m - c);
         }
-        if is_mouse_button_down(if mode == 2 { MouseButton::Right } else { MouseButton::Left }) {
+        if is_mouse_button_down(if mode == 2 {
+            MouseButton::Right
+        } else {
+            MouseButton::Left
+        }) {
             let d = mouse_delta_position();
             offset += vec2(d.x * screen_width(), d.y * screen_height());
         }
 
-        if is_key_pressed(KeyCode::F5) { extensions = mods::Mods::load(); }
-        clear_background(extensions.background.unwrap_or(Color::from_rgba(24, 26, 32, 255)));
-        let mut hud = String::new();
+        if is_key_pressed(KeyCode::F5) {
+            extensions = mods::Mods::load();
+        }
+        clear_background(
+            extensions
+                .background
+                .unwrap_or(Color::from_rgba(24, 26, 32, 255)),
+        );
+        let hud: String;
 
         if mode == 2 {
             // Play mode driven by the G2 game facade (`reborn-core::game`).
@@ -1422,7 +1533,11 @@ async fn main() {
                         coll_fade.set(show_collections);
                         if let Some(a) = &audio {
                             a.play(
-                                if show_collections { "sfx_ui_open" } else { "sfx_ui_close" },
+                                if show_collections {
+                                    "sfx_ui_open"
+                                } else {
+                                    "sfx_ui_close"
+                                },
                                 0.6,
                             );
                         }
@@ -1432,7 +1547,11 @@ async fn main() {
                         ach_fade.set(show_achievements);
                         if let Some(a) = &audio {
                             a.play(
-                                if show_achievements { "sfx_ui_open" } else { "sfx_ui_close" },
+                                if show_achievements {
+                                    "sfx_ui_open"
+                                } else {
+                                    "sfx_ui_close"
+                                },
                                 0.6,
                             );
                         }
@@ -1502,16 +1621,15 @@ async fn main() {
                             match run_game {
                                 MiniGame::KungFuScrat => {
                                     let phase = sess.run().map(|r| r.phase);
-                                    if phase == Some(GamePhase::KungFuScrat(KungFuPhase::Startup))
-                                    {
+                                    if phase == Some(GamePhase::KungFuScrat(KungFuPhase::Startup)) {
                                         if let Err(e) = sess.play(game::Input::Waves) {
                                             event!(3, "waves refused: {e:?}");
                                         }
                                     } else {
                                         let combo = match sess.run().map(|r| r.stats()) {
-                                            Some(RunStats::KungFuScrat { hits, max_combo, .. }) => {
-                                                (*max_combo).max(hits + 1)
-                                            }
+                                            Some(RunStats::KungFuScrat {
+                                                hits, max_combo, ..
+                                            }) => (*max_combo).max(hits + 1),
                                             _ => 1,
                                         };
                                         if let Err(e) =
@@ -1533,9 +1651,9 @@ async fn main() {
                         }
                         if run_game == MiniGame::SidEggRescue && is_key_pressed(KeyCode::Down) {
                             let depth = match sess.run().map(|r| r.stats()) {
-                                Some(RunStats::SidEggRescue { deepest_distance, .. }) => {
-                                    deepest_distance.unwrap_or(0) + 1
-                                }
+                                Some(RunStats::SidEggRescue {
+                                    deepest_distance, ..
+                                }) => deepest_distance.unwrap_or(0) + 1,
                                 _ => 1,
                             };
                             let _ = sess.play(game::Input::Depth(depth));
@@ -1639,7 +1757,9 @@ async fn main() {
                         let (px, py) = iso(x, y);
                         vec2(px, py)
                     };
-                    let snow = extensions.ground.unwrap_or(Color::from_rgba(226, 237, 247, 255));
+                    let snow = extensions
+                        .ground
+                        .unwrap_or(Color::from_rgba(226, 237, 247, 255));
                     let top = p(gx0, gy0);
                     let right = p(gx1 + 1, gy0);
                     let bottom = p(gx1 + 1, gy1 + 1);
@@ -1651,7 +1771,15 @@ async fn main() {
                 {
                     let (cx, cy) = iso(place_cursor.0, place_cursor.1);
                     let r = 10.0 * scale.max(0.4);
-                    draw_poly_lines(cx, cy, 4, r, 45.0, 1.5, Color::from_rgba(120, 200, 255, 180));
+                    draw_poly_lines(
+                        cx,
+                        cy,
+                        4,
+                        r,
+                        45.0,
+                        1.5,
+                        Color::from_rgba(120, 200, 255, 180),
+                    );
                 }
                 // mouse click: select / collect an existing object, or buy the
                 // shop item on the clicked cell.
@@ -1701,14 +1829,10 @@ async fn main() {
                             let placement = make_placement(cat, &name, gxp.max(0), gyp.max(0));
                             match sess.buy_and_place(&name, placement) {
                                 Ok(idx) => {
-                                    w.ensure_sprite(&name);
+                                    w.resolve(&name);
                                     let (flag, stage) = collection_event_args(cat, &name);
-                                    let rewards = sess.collection_event(
-                                        &name,
-                                        flag,
-                                        stage,
-                                        CollWorld::Ice,
-                                    );
+                                    let rewards =
+                                        sess.collection_event(&name, flag, stage, CollWorld::Ice);
                                     for r in &rewards {
                                         event!(
                                             3,
@@ -1742,6 +1866,17 @@ async fn main() {
                     }
                 }
 
+                // Village composition: animation poses come from
+                // `reborn_render::compose`. Layers: 0 for world sprites, depth
+                // from the pre-projection village key (x + y, then x), as R1.
+                let world_view = screen_view(screen_width(), screen_height());
+                let anim_ms = if paused {
+                    0
+                } else {
+                    (get_time() * 1000.0) as u64
+                };
+                let mut items: Vec<Item> = Vec::new();
+                let mut selected_items: Vec<Item> = Vec::new();
                 let mut order: Vec<usize> = (0..sess.simulation().game().objects.len()).collect();
                 order.sort_by_key(|&i| {
                     let o = &sess.simulation().game().objects[i];
@@ -1750,50 +1885,7 @@ async fn main() {
                 for i in order {
                     let o = &sess.simulation().game().objects[i];
                     let (ax, ay) = iso(o.x, o.y);
-                    if let Some(si) = w.name_sprite.get(&o.name).copied() {
-                        let sp = &w.sprites[si];
-                        let mut t = if paused {
-                            0
-                        } else {
-                            (get_time() * 1000.0) as u32 % sp.total.max(1)
-                        };
-                        let mut fi = 0usize;
-                        for (k, d) in sp.times.iter().enumerate() {
-                            if t < *d {
-                                fi = k;
-                                break;
-                            }
-                            t -= *d;
-                            fi = (k + 1).min(sp.frames.len() - 1);
-                        }
-                        let sp = &sp.frames[fi];
-                        let tint = if selected == Some(i) {
-                            extensions.selection.unwrap_or(Color::new(1.0, 1.0, 0.75, 1.0))
-                        } else {
-                            WHITE
-                        };
-                        draw_texture_ex(
-                            &sp.texture,
-                            ax + sp.bx as f32 * scale,
-                            ay + sp.by as f32 * scale,
-                            tint,
-                            DrawTextureParams {
-                                dest_size: Some(vec2(sp.w * scale, sp.h * scale)),
-                                ..Default::default()
-                            },
-                        );
-                        if monitor.bounds {
-                            draw_rectangle_lines(
-                                ax + sp.bx as f32 * scale,
-                                ay + sp.by as f32 * scale,
-                                sp.w * scale,
-                                sp.h * scale,
-                                1.,
-                                RED,
-                            );
-                            draw_circle(ax, ay, 3., BLUE);
-                        }
-                    } else {
+                    let Some(sr) = w.sprites.get(&o.name).copied().flatten() else {
                         draw_rectangle(
                             ax - 2.0,
                             ay - 2.0,
@@ -1801,7 +1893,54 @@ async fn main() {
                             4.0,
                             Color::from_rgba(200, 120, 120, 200),
                         );
+                        continue;
+                    };
+                    let Some(ra) = render_atlas(&atlases, &w.extra, sr.sheet) else {
+                        continue;
+                    };
+                    let content = Content::Animation {
+                        atlas: ra,
+                        index: sr.anim,
+                        elapsed_ms: anim_ms,
+                        tick_ms: WORLD_TICK_MS,
+                        plays: 0,
+                    };
+                    let mut item = Item::new(content, [ax, ay]);
+                    item.scale = [scale, scale];
+                    item.depth = (o.x.saturating_add(o.y))
+                        .saturating_mul(4096)
+                        .saturating_add(o.x);
+                    if monitor.bounds {
+                        let mut probe = Item::new(content, [ax, ay]);
+                        probe.scale = [scale, scale];
+                        if let Some(view) = world_view {
+                            let draws = compose(view, &[probe]);
+                            if !draws.is_empty() {
+                                let (mut x0, mut y0) = (f32::MAX, f32::MAX);
+                                let (mut x1, mut y1) = (f32::MIN, f32::MIN);
+                                for d in &draws {
+                                    x0 = x0.min(d.destination.origin[0]);
+                                    y0 = y0.min(d.destination.origin[1]);
+                                    x1 = x1.max(d.destination.origin[0] + d.destination.size[0]);
+                                    y1 = y1.max(d.destination.origin[1] + d.destination.size[1]);
+                                }
+                                draw_rectangle_lines(x0, y0, x1 - x0, y1 - y0, 1., RED);
+                            }
+                        }
+                        draw_circle(ax, ay, 3., BLUE);
                     }
+                    if selected == Some(i) {
+                        selected_items.push(item);
+                    } else {
+                        items.push(item);
+                    }
+                }
+                if let Some(view) = world_view {
+                    draw_items(&atlases, &w.extra, view, &items, WHITE);
+                    let sel_tint = extensions
+                        .selection
+                        .unwrap_or(Color::new(1.0, 1.0, 0.75, 1.0));
+                    draw_items(&atlases, &w.extra, view, &selected_items, sel_tint);
                 }
                 // ready-to-collect bubbles
                 for o in &sess.simulation().game().objects {
@@ -1825,19 +1964,26 @@ async fn main() {
                 }
                 // Original-style top HUD: level badge + player name on the left,
                 // coin and acorn counters on the right (see iav_screen.png).
-                if let Some(f) = &ui_font {
+                // I1 measured HUD boxes (research/30 §5, confidence medium):
+                // `reborn_render::Viewport::hud` and `Hud` project the 938x522
+                // reference boxes onto the window.
+                if let (Some(f), Some((hv, hv_scale))) =
+                    (&ui_font, hud_viewport(screen_width(), screen_height()))
+                {
                     let g = sess.simulation().game();
-                    // I1 measured HUD boxes (research/30 §5, confidence medium):
-                    // top bar height 44 px on the 938x522 capture, scaled to the window.
-                    let hl = HudLayout::new(screen_width(), screen_height());
-                    let top_h = hl.rect(0.0, 0.0, 0.0, 44.0).h;
-                    let ts = 0.62 * hl.sy;
-                    draw_rectangle(0.0, 0.0, screen_width(), top_h, Color::from_rgba(18, 32, 52, 210));
+                    let top_bar = hud_rect(hv, Hud::TopBar.rect());
                     draw_rectangle(
-                        0.0,
-                        top_h,
-                        screen_width(),
-                        2.0 * hl.sy,
+                        top_bar.x,
+                        top_bar.y,
+                        top_bar.w,
+                        top_bar.h,
+                        Color::from_rgba(18, 32, 52, 210),
+                    );
+                    draw_rectangle(
+                        top_bar.x,
+                        top_bar.y + top_bar.h,
+                        top_bar.w,
+                        2.0 * hv_scale[1],
                         Color::from_rgba(255, 214, 90, 160),
                     );
                     // name plate (inside the top bar)
@@ -1846,78 +1992,105 @@ async fn main() {
                         .map(|p| p.name.clone())
                         .unwrap_or_else(|| "Joueur".to_string());
                     let who = who_raw.to_uppercase();
-                    let name_scale = 0.78 * hl.sy;
-                    let name_w = f.measure(&who, name_scale);
-                    let name_x = 88.0 * hl.sx;
-                    let name_y = 8.0 * hl.sy;
-                    let name_h = 28.0 * hl.sy;
+                    let name_scale = 0.78;
+                    let name_w = f.line_width(&who) * name_scale;
+                    let name_rect = hud_rect(
+                        hv,
+                        RenderRect {
+                            origin: [88.0, 8.0],
+                            size: [name_w + 22.0, 28.0],
+                        },
+                    );
                     draw_rectangle(
-                        name_x,
-                        name_y,
-                        name_w + 22.0 * hl.sx,
-                        name_h,
+                        name_rect.x,
+                        name_rect.y,
+                        name_rect.w,
+                        name_rect.h,
                         Color::from_rgba(30, 70, 140, 235),
                     );
                     draw_rectangle_lines(
-                        name_x,
-                        name_y,
-                        name_w + 22.0 * hl.sx,
-                        name_h,
+                        name_rect.x,
+                        name_rect.y,
+                        name_rect.w,
+                        name_rect.h,
                         2.0,
                         Color::from_rgba(140, 190, 255, 220),
                     );
-                    f.draw(
+                    draw_label(
+                        &atlases,
+                        &[],
+                        hv,
+                        f,
                         &who,
-                        name_x + 11.0 * hl.sx,
-                        name_y + name_h * 0.78,
+                        [88.0 + 11.0, 8.0 + 28.0 * 0.78],
                         name_scale,
                         Color::from_rgba(255, 255, 255, 255),
+                        Align::Left,
                     );
                     // coins + acorns pills on the right
-                    let pill_w = 164.0 * hl.sx;
-                    let pill_h = 30.0 * hl.sy;
-                    let py = 8.0 * hl.sy;
-                    let ax2 = 900.0 * hl.sx - pill_w;
-                    let ax1 = ax2 - pill_w - 8.0 * hl.sx;
+                    let (pill_w, pill_h, py) = (164.0f32, 30.0f32, 8.0f32);
+                    let ax2 = 900.0 - pill_w;
+                    let ax1 = ax2 - pill_w - 8.0;
                     for (px, _label, amount, icon_col) in [
-                        (ax1, lbl_coins.as_str(), g.coins, Color::from_rgba(255, 196, 48, 255)),
-                        (ax2, lbl_acorns.as_str(), g.acorns, Color::from_rgba(170, 116, 60, 255)),
+                        (
+                            ax1,
+                            lbl_coins.as_str(),
+                            g.coins,
+                            Color::from_rgba(255, 196, 48, 255),
+                        ),
+                        (
+                            ax2,
+                            lbl_acorns.as_str(),
+                            g.acorns,
+                            Color::from_rgba(170, 116, 60, 255),
+                        ),
                     ] {
-                        draw_rectangle(px, py, pill_w, pill_h, Color::from_rgba(20, 44, 86, 235));
+                        let pill = hud_rect(
+                            hv,
+                            RenderRect {
+                                origin: [px, py],
+                                size: [pill_w, pill_h],
+                            },
+                        );
+                        draw_rectangle(
+                            pill.x,
+                            pill.y,
+                            pill.w,
+                            pill.h,
+                            Color::from_rgba(20, 44, 86, 235),
+                        );
                         draw_rectangle_lines(
-                            px,
-                            py,
-                            pill_w,
-                            pill_h,
+                            pill.x,
+                            pill.y,
+                            pill.w,
+                            pill.h,
                             2.0,
                             Color::from_rgba(120, 170, 230, 220),
                         );
-                        draw_circle(
-                            px + 16.0 * hl.sx,
-                            py + pill_h * 0.5,
-                            9.0 * hl.sx,
-                            icon_col,
-                        );
-                        draw_circle_lines(
-                            px + 16.0 * hl.sx,
-                            py + pill_h * 0.5,
-                            9.0 * hl.sx,
-                            2.0,
-                            Color::from_rgba(70, 40, 10, 200),
-                        );
+                        let cx = pill.x + 16.0 * hv_scale[0];
+                        let cy = pill.y + pill.h * 0.5;
+                        let r = 9.0 * hv_scale[0];
+                        draw_circle(cx, cy, r, icon_col);
+                        draw_circle_lines(cx, cy, r, 2.0, Color::from_rgba(70, 40, 10, 200));
                         let amt = amount.to_string();
-                        let aw = f.measure(&amt, ts);
-                        f.draw(
+                        draw_label(
+                            &atlases,
+                            &[],
+                            hv,
+                            f,
                             &amt,
-                            px + pill_w - aw - 9.0 * hl.sx,
-                            py + pill_h * 0.8,
-                            ts,
+                            [px + pill_w - 9.0, py + pill_h * 0.8],
+                            0.62,
                             Color::from_rgba(255, 250, 230, 255),
+                            Align::Right,
                         );
                     }
                 }
                 // Quests overlay (top-left): active quest with its task texts.
-                if let (Some(f), Some(ql)) = (ui_font.as_ref(), Some(sess.simulation().quests())) {
+                let sv = screen_view(screen_width(), screen_height());
+                if let (Some(f), Some(ql), Some(view)) =
+                    (ui_font.as_ref(), Some(sess.simulation().quests()), sv)
+                {
                     if let Some(q) = ql.active_def() {
                         let title = lang
                             .get(&q.loc_title)
@@ -1926,9 +2099,29 @@ async fn main() {
                         let height = 26.0 + 17.0 * q.tasks.len() as f32;
                         draw_rectangle(8.0, 64.0, 430.0, height, Color::from_rgba(0, 0, 0, 160));
                         let mut y = 80.0;
-                        f.draw(&lbl_quests, 14.0, y, 0.78, Color::from_rgba(255, 214, 90, 255));
+                        draw_label(
+                            &atlases,
+                            &[],
+                            view,
+                            f,
+                            &lbl_quests,
+                            [14.0, y],
+                            0.78,
+                            Color::from_rgba(255, 214, 90, 255),
+                            Align::Left,
+                        );
                         y += 15.0;
-                        f.draw(&title, 14.0, y, 0.74, Color::from_rgba(255, 240, 200, 255));
+                        draw_label(
+                            &atlases,
+                            &[],
+                            view,
+                            f,
+                            &title,
+                            [14.0, y],
+                            0.74,
+                            Color::from_rgba(255, 240, 200, 255),
+                            Align::Left,
+                        );
                         y += 15.0;
                         for t in &q.tasks {
                             let done = ql.is_task_done(&q.name, t);
@@ -1939,19 +2132,24 @@ async fn main() {
                             } else {
                                 Color::from_rgba(235, 235, 235, 255)
                             };
-                            f.draw(
-                                &format!("{} {}", if done { "[x]" } else { "[ ]" }, text),
-                                14.0,
-                                y,
+                            let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, text);
+                            draw_label(
+                                &atlases,
+                                &[],
+                                view,
+                                f,
+                                &line,
+                                [14.0, y],
                                 0.68,
                                 col,
+                                Align::Left,
                             );
                             y += 15.0;
                         }
                     }
                 }
                 // Shop panel (right side): localized names, E3 prices and production.
-                if let (Some(f), Some(cat)) = (ui_font.as_ref(), Some(cat)) {
+                if let (Some(f), Some(cat), Some(view)) = (ui_font.as_ref(), Some(cat), sv) {
                     if !shop.is_empty() {
                         let n = shop.len();
                         let center = shop_idx;
@@ -1961,12 +2159,17 @@ async fn main() {
                         let x = screen_width() - 360.0;
                         let h = 28.0 + 15.0 * (end - start) as f32;
                         draw_rectangle(x, 64.0, 352.0, h, Color::from_rgba(0, 0, 0, 160));
-                        f.draw(
-                            &format!("{}  [P]", lbl_shop),
-                            x + 6.0,
-                            80.0,
+                        let head = format!("{}  [P]", lbl_shop);
+                        draw_label(
+                            &atlases,
+                            &[],
+                            view,
+                            f,
+                            &head,
+                            [x + 6.0, 80.0],
                             0.78,
                             Color::from_rgba(255, 214, 90, 255),
+                            Align::Left,
                         );
                         let mut y = 96.0;
                         for i in start..end {
@@ -1998,43 +2201,53 @@ async fn main() {
                                 }
                                 None => String::new(),
                             };
-                            f.draw(
-                                &format!(
-                                    "{} {}  {}{}",
-                                    if sel { ">" } else { " " },
-                                    loc,
-                                    price,
-                                    prod
-                                ),
-                                x + 6.0,
-                                y,
+                            let line = format!(
+                                "{} {}  {}{}",
+                                if sel { ">" } else { " " },
+                                loc,
+                                price,
+                                prod
+                            );
+                            draw_label(
+                                &atlases,
+                                &[],
+                                view,
+                                f,
+                                &line,
+                                [x + 6.0, y],
                                 0.62,
                                 col,
+                                Align::Left,
                             );
                             y += 15.0;
                         }
                     }
                 }
                 if ach_fade.visible() {
-                    if let Some(f) = &ui_font {
-                        let p = ach_fade.progress();
-                        let ox = (1.0 - p) * -40.0;
+                    if let (Some(f), Some(view)) = (ui_font.as_ref(), sv) {
+                        let fx = ach_fade.effect();
+                        let (ox, oy) = (fx.offset[0], fx.offset[1]);
                         let defs = sess.achievements().defs();
                         let h = 26.0 + 15.0 * defs.len() as f32;
                         draw_rectangle(
                             8.0 + ox,
-                            64.0,
+                            64.0 + oy,
                             600.0,
                             h,
-                            with_alpha(Color::from_rgba(0, 0, 0, 185), p),
+                            with_alpha(Color::from_rgba(0, 0, 0, 185), fx.alpha),
                         );
                         let mut y = 80.0;
-                        f.draw(
+                        draw_label_effect(
+                            &atlases,
+                            &[],
+                            view,
+                            f,
                             "SUCCES  [K]",
-                            14.0 + ox,
-                            y,
+                            [14.0, y],
                             0.8,
-                            with_alpha(Color::from_rgba(255, 214, 90, 255), p),
+                            Color::from_rgba(255, 214, 90, 255),
+                            Align::Left,
+                            fx,
                         );
                         y += 15.0;
                         for a in defs {
@@ -2048,37 +2261,49 @@ async fn main() {
                             } else {
                                 Color::from_rgba(235, 235, 235, 255)
                             };
-                            f.draw(
-                                &format!("{} {}", if done { "[x]" } else { "[ ]" }, title),
-                                14.0 + ox,
-                                y,
+                            let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, title);
+                            draw_label_effect(
+                                &atlases,
+                                &[],
+                                view,
+                                f,
+                                &line,
+                                [14.0, y],
                                 0.6,
-                                with_alpha(col, p),
+                                col,
+                                Align::Left,
+                                fx,
                             );
                             y += 15.0;
                         }
                     }
                 }
                 if coll_fade.visible() {
-                    if let Some(f) = &ui_font {
-                        let p = coll_fade.progress();
-                        let ox = (1.0 - p) * -40.0;
+                    if let (Some(f), Some(view)) = (ui_font.as_ref(), sv) {
+                        let fx = coll_fade.effect();
+                        let (ox, oy) = (fx.offset[0], fx.offset[1]);
                         let defs = sess.collections().defs();
                         let h = 26.0 + 15.0 * defs.len() as f32;
                         draw_rectangle(
                             8.0 + ox,
-                            64.0,
+                            64.0 + oy,
                             520.0,
                             h,
-                            with_alpha(Color::from_rgba(0, 0, 0, 180), p),
+                            with_alpha(Color::from_rgba(0, 0, 0, 180), fx.alpha),
                         );
                         let mut y = 80.0;
-                        f.draw(
-                            &format!("{}  [O]", lbl_collections),
-                            14.0 + ox,
-                            y,
+                        let head = format!("{}  [O]", lbl_collections);
+                        draw_label_effect(
+                            &atlases,
+                            &[],
+                            view,
+                            f,
+                            &head,
+                            [14.0, y],
                             0.8,
-                            with_alpha(Color::from_rgba(255, 214, 90, 255), p),
+                            Color::from_rgba(255, 214, 90, 255),
+                            Align::Left,
+                            fx,
                         );
                         y += 15.0;
                         for c in defs {
@@ -2097,31 +2322,32 @@ async fn main() {
                             } else {
                                 Color::from_rgba(235, 235, 235, 255)
                             };
-                            f.draw(
-                                &format!(
-                                    "{} {} ({}/{})  {}",
-                                    if done { "[x]" } else { "[ ]" },
-                                    title,
-                                    present,
-                                    c.animals.len(),
-                                    c.reward
-                                ),
-                                14.0 + ox,
-                                y,
+                            let line = format!(
+                                "{} {} ({}/{})  {}",
+                                if done { "[x]" } else { "[ ]" },
+                                title,
+                                present,
+                                c.animals.len(),
+                                c.reward
+                            );
+                            draw_label_effect(
+                                &atlases,
+                                &[],
+                                view,
+                                f,
+                                &line,
+                                [14.0, y],
                                 0.62,
-                                with_alpha(col, p),
+                                col,
+                                Align::Left,
+                                fx,
                             );
                             y += 15.0;
                         }
                     }
                 }
                 if let Some(si) = selected {
-                    let pos = sess
-                        .simulation()
-                        .game()
-                        .objects
-                        .get(si)
-                        .map(|o| (o.x, o.y));
+                    let pos = sess.simulation().game().objects.get(si).map(|o| (o.x, o.y));
                     if let Some((x, y)) = pos {
                         let (ax, ay) = iso(x, y);
                         let r = 12.0 * scale.max(0.5);
@@ -2137,9 +2363,9 @@ async fn main() {
                     }
                 }
 
-                // ---- HUD texts (drawn with the real bitmap font below)
+                // ---- HUD texts (bitmap font via `reborn_render::Font`)
                 hud = String::new();
-                if let Some(f) = &ui_font {
+                if let (Some(f), Some(view)) = (&ui_font, sv) {
                     let g = sess.simulation().game();
                     let bar_h = 58.0;
                     draw_rectangle(
@@ -2153,27 +2379,37 @@ async fn main() {
                     let ty2 = ty1 + 24.0;
                     let gold = Color::from_rgba(255, 214, 90, 255);
                     let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or("");
-                    f.draw(
-                        &format!(
-                            "{}  {}: {}  Niv {}  XP {}",
-                            who, lbl_coins, g.coins, g.level, g.xp
-                        ),
-                        16.0,
-                        ty1,
+                    let line = format!(
+                        "{}  {}: {}  Niv {}  XP {}",
+                        who, lbl_coins, g.coins, g.level, g.xp
+                    );
+                    draw_label(
+                        &atlases,
+                        &[],
+                        view,
+                        f,
+                        &line,
+                        [16.0, ty1],
                         0.85,
                         gold,
+                        Align::Left,
                     );
                     let ready = g.ready_count(now);
-                    f.draw(
-                        &format!("Recoltable: {} [C]", ready),
-                        430.0,
-                        ty1,
+                    let ready_line = format!("Recoltable: {} [C]", ready);
+                    draw_label(
+                        &atlases,
+                        &[],
+                        view,
+                        f,
+                        &ready_line,
+                        [430.0, ty1],
                         0.85,
                         if ready > 0 {
                             Color::from_rgba(120, 255, 140, 255)
                         } else {
                             WHITE
                         },
+                        Align::Left,
                     );
                     if !shop.is_empty() {
                         let name = &shop[shop_idx];
@@ -2198,19 +2434,24 @@ async fn main() {
                             ),
                             None => String::new(),
                         };
-                        f.draw(
-                            &format!(
-                                "Boutique [P] {}/{}: {}  {} pieces{}",
-                                shop_idx + 1,
-                                shop.len(),
-                                name,
-                                price,
-                                extra
-                            ),
-                            680.0,
-                            ty1,
+                        let shop_line = format!(
+                            "Boutique [P] {}/{}: {}  {} pieces{}",
+                            shop_idx + 1,
+                            shop.len(),
+                            name,
+                            price,
+                            extra
+                        );
+                        draw_label(
+                            &atlases,
+                            &[],
+                            view,
+                            f,
+                            &shop_line,
+                            [680.0, ty1],
                             0.85,
                             afford_col,
+                            Align::Left,
                         );
                     }
                     let info = match selected {
@@ -2241,7 +2482,17 @@ async fn main() {
                         }
                         None => "Clic: recolter / selectionner / poser  P: boutique  C: recolter tout  M: mini-jeux  O: collections  K: succes  S: sauvegarder  molette: zoom  clic droit: vue  F: echelle".to_string(),
                     };
-                    f.draw(&info, 16.0, ty2, 0.7, Color::from_rgba(200, 220, 240, 255));
+                    draw_label(
+                        &atlases,
+                        &[],
+                        view,
+                        f,
+                        &info,
+                        [16.0, ty2],
+                        0.7,
+                        Color::from_rgba(200, 220, 240, 255),
+                        Align::Left,
+                    );
                     if (get_time() as f32) < save_flash_until {
                         let msg = if save_flash_ok {
                             "Sauvegarde OK"
@@ -2253,16 +2504,28 @@ async fn main() {
                         } else {
                             Color::from_rgba(255, 120, 120, 255)
                         };
-                        f.draw(msg, 16.0, ty2 + 22.0, 0.7, col);
+                        draw_label(
+                            &atlases,
+                            &[],
+                            view,
+                            f,
+                            msg,
+                            [16.0, ty2 + 22.0],
+                            0.7,
+                            col,
+                            Align::Left,
+                        );
                     }
                 }
                 // I1 measured corner elements (research/30 §5, confidence medium):
                 // level badge, GOALS (bottom-left) and STUFF (bottom-right).
-                if let Some(f) = &ui_font {
+                if let (Some(f), Some((hv, hv_scale))) =
+                    (&ui_font, hud_viewport(screen_width(), screen_height()))
+                {
                     let g = sess.simulation().game();
-                    let hl = HudLayout::new(screen_width(), screen_height());
-                    let ts = 0.62 * hl.sy * 0.72;
-                    let goals = hl.rect(14.0, 442.0, 83.0, 511.0);
+                    let ts = 0.62 * 0.72;
+                    let goals_ref = Hud::Goals.rect();
+                    let goals = hud_rect(hv, goals_ref);
                     draw_rectangle(
                         goals.x,
                         goals.y,
@@ -2278,15 +2541,20 @@ async fn main() {
                         2.0,
                         Color::from_rgba(255, 220, 160, 230),
                     );
-                    let qw = f.measure(&lbl_quests, ts);
-                    f.draw(
+                    let gc = goals_ref.center();
+                    draw_label(
+                        &atlases,
+                        &[],
+                        hv,
+                        f,
                         &lbl_quests,
-                        goals.x + (goals.w - qw) * 0.5,
-                        goals.y + goals.h * 0.62,
+                        [gc[0], goals_ref.origin[1] + goals_ref.size[1] * 0.62],
                         ts,
                         Color::from_rgba(255, 250, 230, 255),
+                        Align::Center,
                     );
-                    let stuff = hl.rect(854.0, 458.0, 923.0, 508.0);
+                    let stuff_ref = Hud::Stuff.rect();
+                    let stuff = hud_rect(hv, stuff_ref);
                     draw_rectangle(
                         stuff.x,
                         stuff.y,
@@ -2302,15 +2570,20 @@ async fn main() {
                         2.0,
                         Color::from_rgba(190, 225, 255, 230),
                     );
-                    let sw = f.measure(&lbl_shop, ts);
-                    f.draw(
+                    let sc = stuff_ref.center();
+                    draw_label(
+                        &atlases,
+                        &[],
+                        hv,
+                        f,
                         &lbl_shop,
-                        stuff.x + (stuff.w - sw) * 0.5,
-                        stuff.y + stuff.h * 0.62,
+                        [sc[0], stuff_ref.origin[1] + stuff_ref.size[1] * 0.62],
                         ts,
                         Color::from_rgba(255, 250, 230, 255),
+                        Align::Center,
                     );
-                    let badge = hl.rect(65.0, 439.0, 96.0, 469.0);
+                    let badge_ref = Hud::Badge.rect();
+                    let badge = hud_rect(hv, badge_ref);
                     let bx = badge.x + badge.w * 0.5;
                     let by = badge.y + badge.h * 0.5;
                     let r = badge.w.min(badge.h) * 0.46;
@@ -2318,13 +2591,19 @@ async fn main() {
                     draw_circle(bx, by, r * 0.86, Color::from_rgba(255, 196, 48, 255));
                     draw_circle(bx, by, r * 0.66, Color::from_rgba(40, 74, 130, 255));
                     let lv = g.level.to_string();
-                    let lw = f.measure(&lv, ts);
-                    f.draw(
+                    let bc = badge_ref.center();
+                    let r_ref = badge_ref.size[0].min(badge_ref.size[1]) * 0.46;
+                    let _ = hv_scale;
+                    draw_label(
+                        &atlases,
+                        &[],
+                        hv,
+                        f,
                         &lv,
-                        bx - lw * 0.5,
-                        by + r * 0.42,
+                        [bc[0], bc[1] + r_ref * 0.42],
                         ts,
                         Color::from_rgba(255, 245, 210, 255),
+                        Align::Center,
                     );
                 }
                 // ---- Mini-game overlay screen (M)
@@ -2336,8 +2615,11 @@ async fn main() {
                         screen_height(),
                         Color::from_rgba(6, 12, 24, 232),
                     );
-                    if let Some(f) = &ui_font {
-                        f.draw(
+                    if let (Some(f), Some(view)) = (&ui_font, sv) {
+                        let text = |s: &str, x: f32, y: f32, sc: f32, col: Color| {
+                            draw_label(&atlases, &[], view, f, s, [x, y], sc, col, Align::Left);
+                        };
+                        text(
                             "MINI-JEUX",
                             60.0,
                             90.0,
@@ -2345,18 +2627,23 @@ async fn main() {
                             Color::from_rgba(255, 214, 90, 255),
                         );
                         if let Some(res) = &arcade_last {
-                            let rec = if res.new_record { "  NOUVEAU RECORD" } else { "" };
-                            f.draw(
-                                &format!(
-                                    "Resultat: {:?}  score {}  duree {} ms{}",
-                                    res.game, res.score, res.elapsed_ms, rec
-                                ),
+                            let rec = if res.new_record {
+                                "  NOUVEAU RECORD"
+                            } else {
+                                ""
+                            };
+                            let line = format!(
+                                "Resultat: {:?}  score {}  duree {} ms{}",
+                                res.game, res.score, res.elapsed_ms, rec
+                            );
+                            text(
+                                &line,
                                 60.0,
                                 150.0,
                                 0.9,
                                 Color::from_rgba(255, 240, 200, 255),
                             );
-                            f.draw(
+                            text(
                                 "Entree / Espace: continuer",
                                 60.0,
                                 200.0,
@@ -2368,15 +2655,17 @@ async fn main() {
                                 MiniGame::KungFuScrat => "Kung Fu Scrat",
                                 MiniGame::SidEggRescue => "Sid's Egg Rescue",
                             };
-                            f.draw(
-                                &format!("{}   score {}   {:?}", name, run.score, run.phase),
+                            let line = format!("{}   score {}   {:?}", name, run.score, run.phase);
+                            text(
+                                &line,
                                 60.0,
                                 150.0,
                                 0.9,
                                 Color::from_rgba(255, 240, 200, 255),
                             );
-                            f.draw(
-                                &format!("{:?}", run.stats()),
+                            let stats = format!("{:?}", run.stats());
+                            text(
+                                &stats,
                                 60.0,
                                 185.0,
                                 0.68,
@@ -2386,17 +2675,24 @@ async fn main() {
                                 MiniGame::KungFuScrat => "Espace: frapper (ou demarrer)  X: manquer  P: pause  Entree: resultats  Echap: quitter",
                                 MiniGame::SidEggRescue => "Espace: bulle  Bas: plonger  P: pause  Entree: resultats  Echap: quitter",
                             };
-                            f.draw(&help, 60.0, 240.0, 0.65, Color::from_rgba(180, 220, 255, 255));
+                            text(
+                                help,
+                                60.0,
+                                240.0,
+                                0.65,
+                                Color::from_rgba(180, 220, 255, 255),
+                            );
                         } else {
-                            f.draw(
+                            text(
                                 "1: Kung Fu Scrat   2: Sid's Egg Rescue   M/Echap: fermer",
                                 60.0,
                                 140.0,
                                 0.8,
                                 Color::from_rgba(180, 220, 255, 255),
                             );
-                            for (i, game_kind) in
-                                [MiniGame::KungFuScrat, MiniGame::SidEggRescue].iter().enumerate()
+                            for (i, game_kind) in [MiniGame::KungFuScrat, MiniGame::SidEggRescue]
+                                .iter()
+                                .enumerate()
                             {
                                 let level = sess.simulation().game().level;
                                 let prog = sess.progress(*game_kind);
@@ -2425,18 +2721,19 @@ async fn main() {
                                     .high_score
                                     .map(|v| v.to_string())
                                     .unwrap_or_else(|| "-".to_string());
-                                f.draw(
-                                    &format!(
-                                        "[{}] {}  {}  record {}  parties {}",
-                                        key, name, state, best, prog.completed_runs
-                                    ),
+                                let line = format!(
+                                    "[{}] {}  {}  record {}  parties {}",
+                                    key, name, state, best, prog.completed_runs
+                                );
+                                text(
+                                    &line,
                                     80.0,
                                     200.0 + 34.0 * i as f32,
                                     0.8,
                                     Color::from_rgba(235, 235, 235, 255),
                                 );
                             }
-                            f.draw(
+                            text(
                                 "Mode entrainement (aucune recompense chiffree decodee)",
                                 60.0,
                                 290.0,
@@ -2446,16 +2743,16 @@ async fn main() {
                         }
                     }
                 }
-                // Fade-in after leaving the title screen (research/30 §9.4:
-                // no timing in the binary, placeholder duration).
-                let ep = enter_fade.progress();
-                if ep < 1.0 {
+                // Fade-in after leaving the title screen, sampled from
+                // `reborn_render::Transition::PANEL`.
+                let faded = 1.0 - enter_fade.effect().alpha;
+                if faded > 0.0 {
                     draw_rectangle(
                         0.0,
                         0.0,
                         screen_width(),
                         screen_height(),
-                        Color::new(0.0, 0.0, 0.0, 0.65 * (1.0 - ep)),
+                        Color::new(0.0, 0.0, 0.0, 0.65 * faded),
                     );
                 }
                 if is_key_pressed(KeyCode::F) {
@@ -2467,12 +2764,15 @@ async fn main() {
                     offset = Vec2::ZERO;
                 }
             } else if let Some(v) = &village {
-                hud = format!("MAP fallback: {} objects (no catalog/game)", v.objects.len());
+                hud = format!(
+                    "MAP fallback: {} objects (no catalog/game)",
+                    v.objects.len()
+                );
             } else {
                 hud = "WORLD  (start.data not found in cache/amz)".to_string();
             }
         } else if mode == 0 || header.is_none() {
-            // Atlas mode
+            // Atlas mode: raw texture viewer (not sprite composition).
             let fit = (screen_width() / atlas.w).min(screen_height() / atlas.h) * 0.9;
             let scale = fit * zoom;
             let w = atlas.w * scale;
@@ -2500,7 +2800,7 @@ async fn main() {
                 offset = Vec2::ZERO;
             }
         } else {
-            // Sprite mode
+            // Sprite mode: BSPRITE poses and frames composed by `reborn_render`.
             let h = header.unwrap();
             // Pick current frame from animation (if any) or direct frame index.
             let (mut cur_frame, off) = if let Some(anim) = h.anims.get(anim_idx) {
@@ -2547,10 +2847,11 @@ async fn main() {
             };
             let fit = (screen_width() * 0.8 / bw.max(1.0)).min(screen_height() * 0.8 / bh.max(1.0));
             let scale = (fit * zoom * 4.0).round() / 4.0;
-            let origin = vec2(
-                screen_width() / 2.0 - (bw / 2.0 + bx) * scale + offset.x + off.x * scale,
-                screen_height() / 2.0 - (bh / 2.0 + by) * scale + offset.y + off.y * scale,
+            let base = vec2(
+                screen_width() / 2.0 - (bw / 2.0 + bx) * scale + offset.x,
+                screen_height() / 2.0 - (bh / 2.0 + by) * scale + offset.y,
             );
+            let origin = vec2(base.x + off.x * scale, base.y + off.y * scale);
             // subtle frame reference box
             draw_rectangle_lines(
                 origin.x + bx * scale,
@@ -2560,7 +2861,26 @@ async fn main() {
                 1.0,
                 Color::from_rgba(80, 90, 110, 180),
             );
-            draw_frame(h, &atlas.texture, cur_frame, origin, scale, WHITE);
+            if let Some(view) = screen_view(screen_width(), screen_height()) {
+                let ra = RenderAtlas {
+                    id: index as u32,
+                    header: h,
+                };
+                let content = if n_anims > 0 {
+                    Content::Animation {
+                        atlas: ra,
+                        index: anim_idx,
+                        elapsed_ms: (anim_clock * 1000.0) as u64,
+                        tick_ms: SPRITE_TICK_MS,
+                        plays: 0,
+                    }
+                } else {
+                    Content::Frame(ra, cur_frame)
+                };
+                let mut item = Item::new(content, [base.x, base.y]);
+                item.scale = [scale, scale];
+                draw_items(&atlases, &[], view, &[item], WHITE);
+            }
             hud = format!(
                 "SPRITE [{} / {}]  {}   anim {}/{}  frame {}/{}   bounds {}x{}  scale {:.2}  {}   (TAB atlas, LEFT/RIGHT sprite, UP/DOWN anim, SPACE pause)",
                 index + 1, atlases.len(), atlas.name, anim_idx + 1, n_anims.max(1),
@@ -2575,18 +2895,37 @@ async fn main() {
             }
         }
 
-        // HUD bar (legacy text for modes 0/1, bitmap font when available)
+        // HUD bar (legacy draw_text only when the bitmap font is unavailable)
         if !hud.is_empty() {
-            draw_rectangle(0.0, 0.0, screen_width(), 30.0, Color::from_rgba(0, 0, 0, 170));
-            if let Some(f) = &ui_font {
-                f.draw(&hud, 12.0, 4.0, 0.7, WHITE);
+            draw_rectangle(
+                0.0,
+                0.0,
+                screen_width(),
+                30.0,
+                Color::from_rgba(0, 0, 0, 170),
+            );
+            if let (Some(f), Some(view)) = (&ui_font, screen_view(screen_width(), screen_height()))
+            {
+                draw_label(
+                    &atlases,
+                    &[],
+                    view,
+                    f,
+                    &hud,
+                    [12.0, 4.0],
+                    0.7,
+                    WHITE,
+                    Align::Left,
+                );
             } else {
                 draw_text(&hud, 10.0, 21.0, 18.0, WHITE);
             }
         }
         extensions.draw();
         let diag_game = game_session.as_ref().map(|s| s.simulation().game());
-        if monitor.frame(diag_game, selected, zoom, offset) { break; }
+        if monitor.frame(diag_game, selected, zoom, offset) {
+            break;
+        }
         next_frame().await;
     }
 }
@@ -2606,41 +2945,84 @@ mod ui_tests {
     use super::*;
 
     #[test]
-    fn glyph_map_reverse_skips_markers_and_keeps_first_frame() {
+    fn glyph_mapping_keeps_frames_in_order_for_render_font() {
         let json = r#"{"schema":1,"atlases":{"1_000":{"mapping":[null,null,32,65,65,1040]}}}"#;
-        let map = parse_glyph_map(json, "1_000").unwrap();
-        assert_eq!(map.get(&' '), Some(&2));
-        assert_eq!(map.get(&'A'), Some(&3));
-        assert_eq!(map.get(&'А'), Some(&5));
-        assert_eq!(map.len(), 3);
-        assert!(parse_glyph_map(r#"{"schema":2,"atlases":{}}"#, "1_000").is_none());
-        assert!(parse_glyph_map(json, "3_000").is_none());
+        let map = parse_glyph_mapping(json, "1_000").unwrap();
+        assert_eq!(
+            map,
+            vec![None, None, Some(32), Some(65), Some(65), Some(1040)]
+        );
+        assert!(parse_glyph_mapping(r#"{"schema":2,"atlases":{}}"#, "1_000").is_none());
+        assert!(parse_glyph_mapping(json, "3_000").is_none());
     }
 
     #[test]
-    fn fade_moves_toward_target_and_eases() {
+    fn fade_uses_reborn_render_panel_transition() {
         let mut f = Fade::default();
         assert!(!f.visible());
         f.set(true);
         assert!(f.visible());
-        f.update(UI_TRANSITION_SECS / 2.0);
+        f.update(Transition::PANEL.duration_ms as f32 / 2000.0);
         assert!((f.progress() - 0.75).abs() < 1e-6);
-        f.update(UI_TRANSITION_SECS);
+        assert_eq!(f.effect().offset, [0.0, 10.0]);
+        f.update(Transition::PANEL.duration_ms as f32 / 1000.0);
         assert_eq!(f.progress(), 1.0);
         f.set(false);
-        f.update(UI_TRANSITION_SECS * 2.0);
+        f.update(Transition::PANEL.duration_ms as f32 / 500.0);
         assert_eq!(f.progress(), 0.0);
         assert!(!f.visible());
     }
 
     #[test]
-    fn hud_layout_scales_measured_boxes() {
-        let h = HudLayout::new(HUD_CAPTURE_W, HUD_CAPTURE_H);
-        let goals = h.rect(14.0, 442.0, 83.0, 511.0);
-        assert_eq!((goals.x, goals.y, goals.w, goals.h), (14.0, 442.0, 69.0, 69.0));
-        let d = HudLayout::new(HUD_CAPTURE_W * 2.0, HUD_CAPTURE_H * 2.0);
-        let stuff = d.rect(854.0, 458.0, 923.0, 508.0);
-        assert_eq!((stuff.x, stuff.y, stuff.w, stuff.h), (1708.0, 916.0, 138.0, 100.0));
+    fn hud_viewport_scales_measured_boxes() {
+        let (view, scale) = hud_viewport(938.0, 522.0).unwrap();
+        assert_eq!(scale, [1.0, 1.0]);
+        let goals = hud_rect(view, Hud::Goals.rect());
+        assert_eq!(
+            (goals.x, goals.y, goals.w, goals.h),
+            (14.0, 442.0, 69.0, 69.0)
+        );
+        let (view, _) = hud_viewport(1876.0, 1044.0).unwrap();
+        let stuff = hud_rect(view, Hud::Stuff.rect());
+        assert_eq!(
+            (stuff.x, stuff.y, stuff.w, stuff.h),
+            (1708.0, 916.0, 138.0, 100.0)
+        );
+    }
+
+    #[test]
+    fn font_advances_come_from_advance_marker() {
+        use reborn_formats::bsprite::{FModule, Frame};
+        let frame = Frame {
+            first_fmodule: 0,
+            fmodule_count: 1,
+            rect_count: 0,
+            bounds: None,
+            collision: None,
+        };
+        let header = BspriteHeader {
+            flags: 0,
+            modules: vec![],
+            fmodules: vec![FModule {
+                module: 0,
+                x: 7,
+                y: 0,
+                flags: 0,
+            }],
+            rects: vec![],
+            frames: vec![frame, frame],
+            aframes: vec![],
+            anims: vec![],
+            width: 1,
+            height: 1,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        let (advances, gap) = font_advances(&header);
+        assert_eq!(advances, vec![7.0, 7.0]);
+        assert_eq!(gap, 7.0);
     }
 
     fn put_str(d: &mut Vec<u8>, s: &str) {
@@ -2812,7 +3194,10 @@ mod ui_tests {
         };
         assert!(!grid.blocked(free, GRID_PLACE_MASK, reborn_core::village::Bounds::Strict));
         let placement = make_placement(&catalog, "deco_a", 10, 10);
-        assert_eq!((placement.footprint.width, placement.footprint.height), (3, 2));
+        assert_eq!(
+            (placement.footprint.width, placement.footprint.height),
+            (3, 2)
+        );
         assert_eq!(collection_event_args(&catalog, "ani_b"), (0, 1));
         assert_eq!(collection_event_args(&catalog, "deco_a"), (1, 4));
     }
@@ -2848,7 +3233,10 @@ mod ui_tests {
         let enc = std::fs::read(&path).unwrap();
         assert_eq!(SaveFile::decode(&enc), Some(map));
         let st = std::fs::read(path.with_file_name("IceAgeQuestStatuses")).unwrap();
-        assert_eq!(parse_quests(&reborn_formats::xor32_decode(&st)), Some(vec![]));
+        assert_eq!(
+            parse_quests(&reborn_formats::xor32_decode(&st)),
+            Some(vec![])
+        );
         let br = std::fs::read(path.with_file_name("IceAgeBreeding")).unwrap();
         let br = Nursery::from_plaintext(&reborn_formats::xor32_decode(&br)).unwrap();
         assert!(br.slots()[0].is_free());
@@ -2856,8 +3244,7 @@ mod ui_tests {
         let co = CollectionLog::from_plaintext(&ct, &reborn_formats::xor32_decode(&co)).unwrap();
         assert_eq!(co.to_plaintext(), collections);
         let ac = std::fs::read(path.with_file_name("IceAgeNewAchievements")).unwrap();
-        let ac =
-            AchievementLog::from_plaintext(&at, &reborn_formats::xor32_decode(&ac)).unwrap();
+        let ac = AchievementLog::from_plaintext(&at, &reborn_formats::xor32_decode(&ac)).unwrap();
         assert_eq!(ac.to_plaintext(), achievements);
         let _ = std::fs::remove_dir_all(&dir);
     }
