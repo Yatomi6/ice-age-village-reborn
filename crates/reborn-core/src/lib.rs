@@ -11,6 +11,7 @@ use reborn_formats::village::Village;
 use std::collections::HashMap;
 use std::path::Path;
 
+pub mod anim;
 pub mod breeding;
 pub mod quests;
 pub mod simulation;
