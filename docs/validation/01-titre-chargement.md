@@ -80,3 +80,20 @@ Source : [research/30-interface-1to1.md](../../research/30-interface-1to1.md)
   existe (bandes dégradées, écart P0).
 - Durée de fondu et rôle exact des IDs `0x0c`/`0x12` non lus dans le binaire
   (bloc UI non décompilé, recherche/30 §2 et §9).
+
+## Exécution V9 (26 décembre 2026, base `e07c9e3`, R7 intégrée)
+
+Captures locales : `~/iav-validation/post-r7/captures/01-titre.png`,
+`02-village.png`, `10-deblocages.png` ; journal
+`~/iav-validation/post-r7/logs/client.err`.
+
+- [x] Glyphes sains : 0 pixel magenta (contre 7 696 en V5) ; conversion
+      `0x4444` par `textures::prepare`.
+- [ ] Fond de titre : paysage `30_003` module 2 (approximation R7, confiance
+      faible) ; logo toujours absent (texte localisé, convention locale
+      facultative `textures/title-logo.png`).
+- [ ] Écrans de chargement/téléchargement (`MainMiscLoading`,
+      `MainMiscTapToCont`, `MainDownload`, `MainRetry`) toujours absents ;
+      reprise « Continuer » non démontrée par capture.
+- [ ] Transition : durée 0,22 s provisoire (confiance basse), non mesurée.
+- Détail : [rapport-v9.md](rapport-v9.md), §Synthèse et §Écarts restants.

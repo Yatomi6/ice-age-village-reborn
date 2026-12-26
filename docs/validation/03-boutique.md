@@ -97,3 +97,22 @@ Créer un scénario par onglet capturable et un pour la fiche objet.
 - Positions/tailles natives de la grille et des onglets inconnues
   (recherche/30 §2).
 - Déclencheurs exacts des sons de boutique déduits des xréfs.
+
+## Exécution V9 (26 décembre 2026, base `e07c9e3`, R7 intégrée)
+
+Captures locales : `~/iav-validation/post-r7/captures/02-village.png`,
+`03-boutique.png`, `11-village-938x522.png`, `12-boutique-938x522.png`.
+
+- [x] Glyphes sains : 0 pixel magenta.
+- [x] Prix affichés conformes pour les lignes visibles : 30, 100000, 500,
+      50, 75, 200 pièces ; les entrées bloquées (`category` > niveau 1)
+      affichent « verrouille: niveau 17/7/2 requis (vous: 1) » au lieu de `0`
+      (V5).
+- [ ] Onglets `Mainstore_category_*`, fiche objet, confirmation d'achat,
+      verrou/vente UI toujours absents (R6 non intégrée).
+- [ ] Panneau latéral seul ; descriptions coupées à droite (`verrouille:
+      niveau 17 requis (vous…`), identifiant brut `ani_aardvark` en barre
+      basse, libellé `[P]` technique.
+- Réserve P2 : repli `unwrap_or(0)` si `quote` échoue sans condition de
+      déblocage (invisible, hors période, devise non gérée).
+- Détail : [rapport-v9.md](rapport-v9.md), §P0 3 et §P1 7-8.
