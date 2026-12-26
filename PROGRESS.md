@@ -36,6 +36,7 @@ _Dernière mise à jour : décisions « remake Rust 1:1 » verrouillées, dépô
 - Les planches-contact montrent tous les assets d'origine décodés (logo Fox/BlueSky, UI, animaux, tuiles de terrain, villages, icônes…).
 - **Variante BSPRITE « BMP single image »** décodée (flags `0x28090d39`, pixel formats `0x4444`/`0x8888`, tab `BS_EXTRA_FLAGS` conditionnel) : `reborn-import` décode maintenant **149 atlas** (contre 78).
 - **Tables `21_0xx` (début)** : `reborn-formats::tables` — schémas décodés pour `21_009` (groupes), `21_014` (événements), `21_019` (monnaies) ; `21_002` (633 entités + 35 o fixes) et `21_001` documentés. Doc `research/08-tables.md`.
+- **`reborn-app` mode MAP** (TAB) : affiche les 759 objets de `start.data` (coordonnées 161×148, losange isométrique) colorés par préfixe (`env`/`ld`/`ani`/`deco`/`hab`). Vérifié à l'écran.
 - **Cartes de village texte** (`start.data`, `map.data`, `npc.data`, `*village.data`) : parseur `reborn-formats::village` (bornes 11000×11000, parcelles, objets `nom x y a b c d`).
 - **Sauvegardes** : `IceAgeMap` déchiffré en XTEA, structure préambule + enregistrements `u16 nom`.
 - **`iav_data.amz` décodé** (`amz.rs`) : 146 entrées extraites dans `~/iav-cache/amz/`, dont la carte `tile.data` (grille 11×22 de tuiles 0..4), `events.json`, `collision.data`, villages d'exemple, PNJ. Doc `research/07-amz-data.md`.

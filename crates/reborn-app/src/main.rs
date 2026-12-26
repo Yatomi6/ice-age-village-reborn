@@ -12,6 +12,7 @@
 
 use macroquad::prelude::*;
 use reborn_formats::bsprite::{parse_bsprite_header, BspriteHeader, Module};
+use reborn_formats::village::{parse_village, Village};
 use std::path::{Path, PathBuf};
 
 struct Atlas {
@@ -145,6 +146,11 @@ async fn main() {
         }
     }
 
+    // Optional village map (start.data from amz cache), shown in mode 2.
+    let village: Option<Village> = std::fs::read_to_string(cache.join("amz/start.data"))
+        .ok()
+        .and_then(|t| parse_village(&t).ok());
+
     let mut mode = std::env::var("REBORN_MODE").ok().and_then(|v| v.parse().ok()).unwrap_or(0u8);
     let mut index = std::env::var("REBORN_INDEX").ok().and_then(|v| v.parse().ok()).unwrap_or(0usize) % atlases.len();
     let mut anim_idx = 0usize;
@@ -157,7 +163,7 @@ async fn main() {
     loop {
         // Keyboard navigation
         if is_key_pressed(KeyCode::Tab) {
-            mode ^= 1;
+            mode = (mode + 1) % 3;
             zoom = 1.0;
             offset = Vec2::ZERO;
         }
@@ -212,7 +218,57 @@ async fn main() {
         clear_background(Color::from_rgba(24, 26, 32, 255));
         let mut hud = String::new();
 
-        if mode == 0 || header.is_none() {
+        if mode == 2 {
+            // Village map overview: plot every object's position from start.data.
+            if let Some(v) = &village {
+                // Fit on the actual object extents (shipped coords are ~0..130).
+                let mut minx = i32::MAX;
+                let mut miny = i32::MAX;
+                let mut maxx = i32::MIN;
+                let mut maxy = i32::MIN;
+                for o in &v.objects {
+                    minx = minx.min(o.x);
+                    miny = miny.min(o.y);
+                    maxx = maxx.max(o.x);
+                    maxy = maxy.max(o.y);
+                }
+                if v.objects.is_empty() {
+                    minx = 0;
+                    miny = 0;
+                    maxx = 1;
+                    maxy = 1;
+                }
+                let bw = (maxx - minx).max(1) as f32;
+                let bh = (maxy - miny).max(1) as f32;
+                let fit = (screen_width() * 0.8 / bw).min(screen_height() * 0.8 / bh);
+                let scale = fit * zoom;
+                let ox = screen_width() / 2.0 - bw * scale / 2.0 + offset.x;
+                let oy = screen_height() / 2.0 - bh * scale / 2.0 + offset.y;
+                for o in &v.objects {
+                    let col = match o.name.split('_').next().unwrap_or("") {
+                        "env" => Color::from_rgba(80, 180, 120, 220),
+                        "ld" => Color::from_rgba(80, 140, 230, 220),
+                        "ani" => Color::from_rgba(240, 160, 60, 220),
+                        "deco" => Color::from_rgba(230, 90, 160, 220),
+                        "hab" => Color::from_rgba(150, 110, 230, 220),
+                        _ => Color::from_rgba(200, 200, 200, 180),
+                    };
+                    let x = ox + (o.x as f32 - minx as f32) * scale;
+                    let y = oy + (o.y as f32 - miny as f32) * scale;
+                    draw_rectangle(x - 2.0, y - 2.0, 4.0, 4.0, col);
+                }
+                hud = format!(
+                    "MAP  {} objects  bounds {}x{}  zoom {:.2}x   (TAB mode, wheel zoom, drag pan, F reset)",
+                    v.objects.len(), bw as i32, bh as i32, zoom
+                );
+                if is_key_pressed(KeyCode::F) {
+                    zoom = 1.0;
+                    offset = Vec2::ZERO;
+                }
+            } else {
+                hud = "MAP  (start.data not found in cache/amz)".to_string();
+            }
+        } else if mode == 0 || header.is_none() {
             // Atlas mode
             let fit = (screen_width() / atlas.w).min(screen_height() / atlas.h) * 0.9;
             let scale = fit * zoom;
@@ -233,7 +289,7 @@ async fn main() {
                 },
             );
             hud = format!(
-                "ATLAS [{} / {}]  {}   {}x{}   zoom {:.2}x   (TAB sprite, LEFT/RIGHT atlas, wheel zoom, drag pan, F reset)",
+                "ATLAS [{} / {}]  {}   {}x{}   zoom {:.2}x   (TAB sprite/map, LEFT/RIGHT atlas, wheel zoom, drag pan, F reset)",
                 index + 1, atlases.len(), atlas.name, atlas.w, atlas.h, zoom
             );
             if is_key_pressed(KeyCode::F) {
