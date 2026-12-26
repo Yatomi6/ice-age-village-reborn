@@ -90,5 +90,41 @@ le bit bas du quatrième argument est actif, sinon méthode virtuelle
 +0xa8. 0x551a78–0x551ad8 déclenche une réinsertion en mode virtuel si
 Y dépasse celui du suivant ou est inférieur à celui du précédent.
 L'égalité seule ne déclenche rien. Confiance moyenne sur le rôle de Y
-dans le rendu global. La clé virtuelle par classe et l'ordre de parcours
-des couches restent à vérifier. Aucun départage universel par x démontré.
+dans le rendu global. L'ordre de parcours des couches reste à vérifier.
+
+### Clés virtuelles vérifiées
+
+Confiance élevée. Les relocations ELF AArch64 `.rela.dyn` permettent de
+relier la RTTI (pointeur à vtable−8, nom à RTTI+8) au slot +0xa8.
+Les adresses indiquent le début des méthodes de la table, base incluse.
+
+| Classe | Vtable | Méthode |
+|---|---|---|
+| Building | 0x1933ca0 | 0x73dd6c |
+| Producer | 0x1934b00 | 0x73dd6c |
+| ResourceElement | 0x1934d90 | 0x73dd6c |
+| Road | 0x1934ee0 | 0x73dd6c |
+| Villager | 0x1935180 | 0x71c298 |
+
+Avec p = entier à +0x284, la clé vaut en arithmétique i32 modulo 2³²
+`(p << 24) + (Y << 12) + ((X + 128) >> 8)`. Le décalage à droite
+est signé (0x4a4cc8). Deux abscisses distinctes peuvent donc donner
+la même clé.
+
+- 0x73dd6c renvoie directement 0 si p = −1. Sinon u et v sont les
+  coordonnées i16 +0xe0 et +0xe2 augmentées des décalages f32 +0x248
+  et +0x24c. X = tronc((u−v) × A), Y = tronc((u+v) × B) en f32
+  (0x65bfe4 et 0x65c014). Valeurs initiales ELF A = 24, B = 12,
+  C = 48 et D = 24 (offset fichier 0x1876848, ordre C,D,A,B).
+  L'API prend les facteurs en entrée pour accepter les valeurs runtime.
+- 0x71c298 tronque directement les flottants +0x240 et +0x244 vers
+  zéro sans branche spéciale pour −1. Les autres classes restent à tracer.
+
+### Détail du repli de terrain
+
+0x662544 remplit d'entiers nuls les 14 lignes du premier tableau.
+0x6625bc écrit chaque bit du second selon le test de reste modulo 2
+égal à 1 sur un appel à 0x72ac14. Ce dernier appelle 0x7297f4 avec
+0x7fffffff. L’état u32 à 0x19b4ad0 suit la récurrence
+`s = (1664525 × s + 1013904223) mod 2³²`, puis le résultat est
+`s mod 0x7fffffff`. La graine et les appels antérieurs restent inconnus.

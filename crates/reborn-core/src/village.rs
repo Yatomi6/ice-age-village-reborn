@@ -131,3 +131,31 @@ impl Grid {
 pub fn insertion_index(keys: &[i32], key: i32) -> usize {
     keys.partition_point(|&existing| existing < key)
 }
+
+/// 0x71c298 and 0x4a4cc8. Projected coordinates, with signed rounding
+/// of the horizontal component. The ARM64 operations use 32-bit registers.
+pub fn villager_key(priority: i32, x: f32, y: f32) -> i32 {
+    let column = (x as i32).wrapping_add(128) >> 8;
+    (priority << 24)
+        .wrapping_add((y as i32) << 12)
+        .wrapping_add(column)
+}
+
+/// 0x73dd6c. Building, Producer, ResourceElement and Road share this slot.
+pub fn building_key(
+    priority: i32,
+    cell: (i16, i16),
+    offset: (f32, f32),
+    factors: (i32, i32),
+) -> i32 {
+    if priority == -1 {
+        return 0;
+    }
+    let u = f32::from(cell.0) + offset.0;
+    let v = f32::from(cell.1) + offset.1;
+    villager_key(
+        priority,
+        (u - v) * factors.0 as f32,
+        (u + v) * factors.1 as f32,
+    )
+}

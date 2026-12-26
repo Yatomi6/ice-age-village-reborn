@@ -144,3 +144,22 @@ fn insert_before_equal_signed_keys_in_a_layer() {
     assert_eq!(insertion_index(&keys, i32::MIN), 0);
     assert_eq!(insertion_index(&keys, i32::MAX), 4);
 }
+
+#[test]
+fn signed_depth_buckets_and_priority() {
+    use village::villager_key;
+    assert_eq!(villager_key(0, -129.0, 0.0), -1);
+    assert_eq!(villager_key(0, -128.9, 0.0), 0);
+    assert_eq!(villager_key(0, 127.9, 0.0), 0);
+    assert_eq!(villager_key(0, 128.0, -1.9), -4095);
+    assert_eq!(villager_key(-1, 0.0, 0.0), -(1 << 24));
+    assert_eq!(villager_key(128, 0.0, 0.0), i32::MIN);
+}
+
+#[test]
+fn building_offsets_precede_projection_and_sentinel_is_specific() {
+    use village::building_key;
+    let key = |p| building_key(p, (2, 1), (0.5, -0.25), (80, 2));
+    assert_eq!(key(-1), 0);
+    assert_eq!(key(1), (1 << 24) + (6 << 12) + 1);
+}
