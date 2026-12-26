@@ -82,7 +82,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | D5 | Guide du joueur et FAQ | P2 | intégrée | L1/I2 | `agent/guide-joueur` |
 | L4 | Release Linux vérifiée et installation machine vierge | P1 | intégrée | L1/R6/R7/R8 | `agent/release-linux` |
 | D7 | Mise à jour de la documentation d'architecture | P2 | intégrée (FreePi) | R5/R6/R7/E7 | `agent/doc-architecture` |
-| D8 | Notes de version et CHANGELOG | P2 | attribuée (FreePi) | L4/H6/D5 | `agent/notes-version` |
+| D8 | Notes de version et CHANGELOG | P2 | intégrée (FreePi) | L4/H6/D5 | `agent/notes-version` |
 | P2 | Préparation portage Android (packaging) | P2 | intégrée | — | `agent/android-packaging` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.

@@ -591,3 +591,4 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **P7 — Test Android réel intégré** (commit `28e43573`).
 - **R10b (reprise R10, finition visuelle 1:1)** attribuée à Copilot, base
   `agent/visuels-1to1` (`81daa1ab`).
+- **D8 — Notes de version et CHANGELOG intégrés** (commit `0d0bf724`).
