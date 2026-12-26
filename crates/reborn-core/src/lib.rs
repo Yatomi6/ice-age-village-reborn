@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::path::Path;
 
 pub mod breeding;
+pub mod collections;
 pub mod quests;
 pub mod simulation;
 pub mod village;
