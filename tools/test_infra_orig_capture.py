@@ -26,6 +26,10 @@ def window(*, pid=42, workspace=3, at=(445, 203), size=(1168, 730)):
 class CaptureHarnessTests(unittest.TestCase):
     def test_find_window_requires_exactly_one_visible_window(self):
         self.assertEqual(orig_capture.find_window([window()])["pid"], 42)
+        game_class = window()
+        game_class["class"] = orig_capture.WAYDROID_GAME_CLASS
+        game_class["title"] = "Ice Age Village"
+        self.assertEqual(orig_capture.find_window([game_class])["pid"], 42)
         for clients in ([], [window(), window(pid=43)]):
             with self.subTest(clients=clients), self.assertRaises(orig_capture.CaptureError):
                 orig_capture.find_window(clients)
@@ -57,6 +61,12 @@ class CaptureHarnessTests(unittest.TestCase):
                 patch.object(orig_capture, "active_window",
                               return_value={"class": "Waydroid", "pid": 42}):
             orig_capture.assert_target(game)
+        game_class = window()
+        game_class["class"] = orig_capture.WAYDROID_GAME_CLASS
+        with patch.object(orig_capture, "active_workspace", return_value={"id": 3}), \
+                patch.object(orig_capture, "active_window",
+                               return_value={"class": orig_capture.WAYDROID_GAME_CLASS, "pid": 42}):
+            orig_capture.assert_target(game_class)
         with patch.object(orig_capture, "active_workspace", return_value={"id": 2}), \
                 patch.object(orig_capture, "active_window",
                               return_value={"class": "Waydroid", "pid": 42}):
