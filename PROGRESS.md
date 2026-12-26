@@ -379,3 +379,10 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   pour utiliser `reward_coins()` / `reward_xp()`.
 - **Politique d'orchestration** : 1 seule session productive à la fois ;
   parallélisme interne par sous-agents lecture seule.
+
+- **H1 — Harnais de comparaison intégré** (branche `agent/harnais-comparaison`,
+  commit `0fe4ebe2`). `tools/compare_captures.py` étendu (paires/scénarios,
+  seuils, verdict JSON), 17 tests Python (`tools/test_infra_compare.py`),
+  protocole `research/20-comparison-harness.md` mis à jour.
+- **S1 (sauvegardes)** attribuée à Codex dans `agent/sauvegardes` ;
+  **E1 (économie)** attribuée à FreeBuff dans `agent/economie`.
