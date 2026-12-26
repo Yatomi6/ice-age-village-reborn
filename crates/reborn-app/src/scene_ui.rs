@@ -158,7 +158,9 @@ fn layout(screen: Screen) -> Scene {
             confirm("Choisir"),
         ],
         Achievements => vec![previous(), next()],
-        MiniGames => vec![command("1", "game1"), command("2", "game2")],
+        // C13 : le menu des mini-jeux (ui_minigames) porte ses propres
+        // boutons localisés ; plus de raccourcis texte `[1]`/`[2]` ici.
+        MiniGames => Vec::new(),
         VillageStatus => vec![
             command("Deblocages", "unlocks"),
             link("Succes", Achievements),
@@ -544,6 +546,16 @@ pub enum Selection {
     CollectionsTab,
     NurseryAction(usize),
     NurseryDetail(usize),
+    MinigameCard(usize),
+    MinigamePlay(usize),
+    MinigamePractice(usize),
+    MinigameClose,
+    MinigamePause,
+    MinigameField,
+    MinigameResume,
+    MinigameQuit,
+    MinigameReplay,
+    MinigameMenu,
 }
 
 #[derive(Default)]
@@ -590,16 +602,20 @@ impl Rows {
 mod tests {
     use super::*;
     #[test]
-    fn locked_games_skip_focus_and_block_pointer() {
-        let mut scene = layout(Screen::MiniGames);
-        scene.enable_command("game1", false);
-        scene.enable_command("game2", false);
+    fn minigame_scene_has_no_duplicate_shortcut_buttons() {
+        // C13 : seuls les boutons du kit ui_minigames restent visibles ; la
+        // scène générique ne porte plus que Retour (aucun `[1]`/`[2]`).
+        let scene = layout(Screen::MiniGames);
         assert_eq!(scene.activate(), Some(&Action::Back));
-        let p = scene.elements()[0].rect.center();
-        assert_eq!(scene.click(p, Scene::REFERENCE), None);
-        scene.enable_command("game1", true);
-        scene.cycle(false);
-        assert_eq!(scene.activate(), Some(&Action::Command("game1".into())));
+        assert!(scene
+            .elements()
+            .iter()
+            .filter(|e| e.action().is_some())
+            .all(|e| e.action() == Some(&Action::Back)));
+        assert!(scene.elements().iter().all(|e| match &e.kind {
+            Kind::Button { label, .. } => label != "1" && label != "2",
+            _ => true,
+        }));
     }
 
     #[test]
