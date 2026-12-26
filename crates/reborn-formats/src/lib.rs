@@ -19,6 +19,7 @@ pub mod quests;
 pub mod save;
 pub mod shop;
 pub mod tables;
+pub mod tables_extra;
 pub mod village;
 pub mod vip;
 pub mod xor32;
