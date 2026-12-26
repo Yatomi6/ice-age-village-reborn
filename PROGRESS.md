@@ -472,3 +472,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `reborn-core::audio` modélise musiques/ambiances/sfx avec temps injecté.
 - **R3 (brancher `reborn-render` dans l'app)** attribuée à FreePi ;
   **Q3 (audit de conformité des données)** attribuée à Copilot.
+- **L1 — Packaging Linux intégré** (commit `b967005b`). `packaging/linux/`,
+  `docs/linux.md` (installation nouvelle machine), tests à blanc.
+- **L2 (progression/niveaux/déblocages)** attribuée à FreeBuff dans
+  `agent/progression-core`.

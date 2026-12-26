@@ -38,7 +38,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |
-| L1 | Packaging Linux et installation nouvelle machine | P1 | attribuée | — | `agent/packaging-linux` |
+| L1 | Packaging Linux et installation nouvelle machine | P1 | intégrée | — | `agent/packaging-linux` |
+| L2 | Progression, niveaux et déblocages (`reborn-core`) | P1 | attribuée | E1/Q1/G2 | `agent/progression-core` |
 | W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | intégrée | M1 | `agent/mini-jeux-core` |
 | Q2 | Intégration app : économie E1 et interface I1 | P1 | intégrée | E1/Q1/I1 | `agent/app-economie` |
 | D2 | Rendu app : polices, glyphes et écrans 1:1 | P1 | intégrée | F1/F2/I1/Q2 | `agent/app-rendu` |
