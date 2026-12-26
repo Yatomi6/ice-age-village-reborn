@@ -44,7 +44,9 @@ if (( readonly )); then
   echo "Session lecture seule pour la tâche $name (aucune écriture)."
 else
   dir="$root-agents/$name"
-  if ! git -C "$root" worktree list --porcelain | grep -qx "worktree $dir"; then
+  # Pas de grep -q ici : avec pipefail, grep -q ferme le tube et git meurt en
+  # SIGPIPE (141), ce qui fait croire que le worktree n'existe pas.
+  if ! git -C "$root" worktree list --porcelain | grep -Fx "worktree $dir" >/dev/null; then
     bash tools/agent.sh start "$name" >/dev/null
   fi
   set -- bash tools/agent.sh env npx -y free-pi-cli@latest
