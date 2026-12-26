@@ -113,3 +113,29 @@ cargo run -p reborn-formats --example tables_new_check
 ```
 Sortie attendue : 9 villages PNJ, 6 niveaux VIP, 51 avantages, 15 fiches,
 5 paliers animaux.
+
+## `21_016` — projets joueur (60 enregistrements)
+
+10 projets × 6 niveaux. Par enregistrement : `str entity`, `u32 level` (1..6),
+`u32 requirement`, `u32 price`, `u32 order`.
+
+| entité | requirement (niv. 1→6) | price (niv. 1→6) |
+|---|---|---|
+| `spe_pp_snowman` | 1, 3, 9, 16, 24, 0 | 950, 1330, 1710, 2090, 2470, 2850 |
+| `spe_up16_pp_eggpatch` | 1, 4, 8, 16, 24, 0 | 1150, 1510, 1950, 2450, 2850, 3225 |
+| `spe_up18sandcastle` | 1, 4, 8, 16, 24, 0 | 1800, 2150, 2450, 2875, 3250, 3575 |
+| `spe_up19_pp_junglegym` | 6, 12, 18, 24, 36, 0 | 1000, 1300, 1600, 2100, 2500, 3000 |
+| `spe_up19_pp_pumpkincarving` | 6, 12, 18, 24, 36, 0 | 1000, 1300, 1600, 2100, 2500, 3000 |
+| `spe_up20_pp_holidaytree` | 6, 12, 18, 24, 36, 0 | 1000, 1300, 1600, 2100, 2500, 3000 |
+| `spe_up21_pp_bemine` | 6, 12, 18, 24, 36, 0 | 1000, 1300, 1600, 2100, 2500, 3000 |
+| `spe_up22_pp_easterbasket` | 6, 12, 18, 24, 36, 0 | 1000, 1300, 1600, 2100, 2500, 3000 |
+| `spe_up24_pp_secretgarden` | 12, 24, 36, 48, 60, 0 | 1000, 1300, 1600, 2100, 2500, 3000 |
+| `spe_up25_pp_three_ring_tent` | 12, 24, 36, 48, 60, 0 | 1000, 1300, 1600, 2100, 2500, 3000 |
+
+Parseur : `reborn_formats::projects::parse_project_levels`.
+
+## `21_025` — libellés de niveaux (7 enregistrements)
+
+Par enregistrement : `str key`, `str group`, `str value` :
+`VIP_LEVEL_0..5` → (`VIP`, `0..5`), `ENHANCEMENT` → (`GAME_ENHANCEMENT`, `0`).
+Parseur : `reborn_formats::vip::parse_labels`.

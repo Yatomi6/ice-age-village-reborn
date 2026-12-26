@@ -13,6 +13,7 @@ pub mod lang;
 pub mod font;
 pub mod npcs;
 pub mod prices;
+pub mod projects;
 pub mod quests;
 pub mod save;
 pub mod tables;

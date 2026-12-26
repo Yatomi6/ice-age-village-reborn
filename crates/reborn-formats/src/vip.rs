@@ -199,6 +199,34 @@ pub fn parse_vip_benefit_info(data: &[u8]) -> Option<Vec<VipBenefitInfo>> {
     Some(out)
 }
 
+
+/// One record of `21_025` — label mappings (`VIP_LEVEL_n` / `GAME_ENHANCEMENT`).
+/// Record: `str key`, `str group`, `str value`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LabelDef {
+    pub key: String,
+    pub group: String,
+    pub value: String,
+}
+
+/// Parse `21_025` (7 records).
+pub fn parse_labels(data: &[u8]) -> Option<Vec<LabelDef>> {
+    let mut r = Reader::new(data);
+    let n = r.u32()? as usize;
+    let mut out = Vec::with_capacity(n);
+    for _ in 0..n {
+        out.push(LabelDef {
+            key: r.string()?,
+            group: r.string()?,
+            value: r.string()?,
+        });
+    }
+    if r.remaining() > 8 {
+        return None;
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
