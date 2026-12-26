@@ -328,3 +328,33 @@ Confiance **élevée** sur les ids et leur usage, **nulle** sur les valeurs.
    en glands) pour un moteur déterministe.
 3. Décoder `IceAgeDinoMap` / `IceAgeDTData` et le mécanisme de bascule de monde.
 4. Confirmer par capture les écrans de résultat et le jackpot.
+
+## 9. Contrat d'implémentation `reborn-core` (W1)
+
+- `UnlockRules` reçoit les quatre niveaux extraits de `21_018` : Kung Fu Scrat
+  (3), Sid's Egg Rescue (30), accès Dino World (25) et déblocage gratuit (35).
+  Chaque valeur porte la provenance `21_018` et la confiance **élevée** ; le
+  moteur ne duplique pas ces valeurs comme constantes de gameplay.
+- `KungFuSettings` conserve les valeurs distantes par identifiant et provenance.
+  Les identifiants connus sont utilisables, mais l'absence de valeurs dans l'APK
+  signifie qu'aucun barème n'est construit par défaut. Les paliers et la formule
+  observée dans `FUN_006a1f38` restent de confiance **moyenne**.
+- `RewardScale` n'accorde une récompense qu'à partir de paliers fournis avec
+  provenance ; un barème vide ne donne aucune récompense déterminée. Le mode
+  `Practice` refuse un payout, conformément à `Minigame_KungFuScrat_Reward_Practice`.
+- `MiniGameRun` garde les états de session, le score et les indicateurs publiés
+  par les écrans (hits/combo pour Kung Fu Scrat, bulles/profondeur pour Sid).
+  Les deltas de score et la récompense sont des entrées résolues, pas une
+  simulation inventée : la boucle et les barèmes de Sid ne sont pas analysés.
+- Les phases Kung Fu Scrat représentent démarrage, vagues, résultats, nettoyage
+  et bonus jackpot temporisé (états moteur 1, 2, 3/4, 6/7, 8). La fin du bonus
+  est pilotée par une durée injectée (6000 ms observés, confiance **moyenne**),
+  et non par l'horloge système. Sid n'expose que plongée/résultats, car sa boucle
+  de jeu n'a pas été décompilée.
+- `DinoWorldProgress` représente l'état de déblocage et les visites. Le coût
+  d'achat anticipé reste fourni par l'appelant ; 70 glands et sa réduction
+  progressive ne sont que des données wiki à confiance **moyenne**, pas une
+  valeur par défaut. Le déblocage gratuit peut être explicitement accordé
+  (notamment le bénéfice VIP référencé dans `.LANG`).
+- Tous les temps de session sont des paramètres d'API. Aucune lecture de
+  l'horloge système n'est effectuée.
