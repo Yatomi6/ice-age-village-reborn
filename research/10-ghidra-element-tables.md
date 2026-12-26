@@ -49,3 +49,16 @@ soit :
 2. ou trouver la table de résolution **nom logique → (archive, entrée)**
    (probablement une table de hachage interne construite au chargement des
    packs, cf. `FUN_00739bf0`).
+
+## Test d'hypothèse « id = index global de frame »
+
+- `21_002` : `id` séquentiel par ordre alphabétique (ex. `env_road` 4510,
+  `env_tree_m` 4524, `ani_aardvark` 4306) → simple index de tri, pas un
+  pointeur sprite.
+- Nouvel outil `reborn-formats --example frame_probe <dir> <idx> <out.rgba>` :
+  énumère les **frames** des blobs ETC1 (vrais sprites de jeu : archives
+  15/17/24/26/28/30/…/70) et rend la frame demandée en RGBA.
+- Frame #4524 rendue : panier de Pâques (déco événementielle, `52.pak_005`),
+  pas `env_tree_m`. Hypothèse rejetée dans l'ordre (archive, entrée).
+- Total frames ETC1 bien supérieur à 4524, donc l'id pourrait être un index
+  dans une autre énumération (par anim, par module, ou ordre de manifeste).
