@@ -19,8 +19,8 @@ Schémas décodés (implémentés dans `reborn-formats::tables`) :
 | `21_009` | groupes d'éléments (animaux par catégorie + pseudo-entrées ressources) | `u32 index, str name, u32 v1, 4-byte tag (mele/roca/nioc), u32 z, u32[4]` |
 | `21_014` | événements saisonniers (XMAS, HALLOWEEN…) | `str name, u32 a, u16 b, u32 c` |
 | `21_019` | ressources/monnaies (ACORNS id=701, COINS id=702…) | `str name, u16 id, u16 kind` |
-| `21_002` | métadonnées économiques des éléments (621 entrées) | `u32 tag, str name, u32 price, u8 flags, u32 price2, u16 category, u32 f44, u32 id, u32 f5c, u32 f48, u32 f4c` (`FUN_006681ac` ; voir `24-economy.md` §1.1) |
-| `21_000` | valeurs flottantes indexées (1 106 entrées) | `u32 index, f32 value` (`FUN_0067cf20`) |
+| `21_002` | métadonnées économiques des éléments (621 entrées) | `u32 tag, str name, u32 price, u8 flags, u32 price2, u16 category, u32 f44, u32 id, u32 f5c, u32 f48, u32 f4c` (`FUN_006681ac` ; format étendu `IceAgeMarketPrices` avec `start_ts`/`end_ts` et `+0x68`/`+0x69`/`+0x6b` ; voir `24-economy.md` §1.1 et `33-boutique-inventaire.md`) |
+| `21_000` | valeurs flottantes indexées (1 106 entrées) | `u32 index, f32 value` (`FUN_0067cf20` ; clés `798`/`799`/`800` = remises membres de famille d'animaux dans `FUN_0049ab18`) |
 | `21_029` | progression indexée par niveau (25 entrées) | 6 × `u32` : `index, resource_id, level, resource_id_2, level_2, amount` (`FUN_0082e520`) |
 | `21_015` | configuration économie/frénésie (4 352 o) | en-tête 13 champs + `n×(u32,f32)` + 3 brackets imbriqués (`FUN_00727168`/`FUN_008734e8`/`FUN_00727c9c` ; voir `24-economy.md` §1.6) |
 
