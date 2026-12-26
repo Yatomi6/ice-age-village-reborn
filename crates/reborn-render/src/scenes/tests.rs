@@ -143,3 +143,57 @@ fn reversible_layers_and_instant_replacement() {
     };
     assert_eq!(nav.layers(cut, 0)[0].0.screen, Achievements);
 }
+
+#[test]
+fn every_screen_has_distinct_stable_interactive_svg() {
+    let mut outputs = std::collections::BTreeSet::new();
+    for screen in Screen::ALL {
+        let scene = screen.scene();
+        let svg = scene.to_svg();
+        assert_eq!(svg, screen.scene().to_svg());
+        assert!(svg.contains(r#"viewBox="0 0 938 522""#));
+        assert!(svg.contains(&format!(r#"data-screen="{screen:?}""#)));
+        assert_eq!(svg.matches("data-kind=").count(), scene.elements().len());
+        assert_eq!(svg.matches(r#"data-focus="true""#).count(), 1);
+        assert!(scene.activate().is_some());
+        assert!(svg.ends_with("</svg>\n"));
+        assert!(outputs.insert(svg));
+    }
+}
+
+#[test]
+fn svg_escapes_keys_and_tracks_focus() {
+    let key = "é<&>\u{0}\n\"'";
+    let mut scene = Scene::new(
+        Help,
+        Node::Column(vec![
+            Node::Text(key.into()),
+            Node::Sprite(key.into()),
+            Node::button(key, Action::Back),
+            Node::button("other", Action::Back),
+        ]),
+    );
+    let before = scene.to_svg();
+    assert_eq!(
+        before.matches("é&lt;&amp;&gt;�&#10;&quot;&apos;").count(),
+        3
+    );
+    scene.cycle(false);
+    assert_ne!(before, scene.to_svg());
+    scene.cycle(true);
+    assert_eq!(before, scene.to_svg());
+}
+
+#[test]
+fn transition_svg_matches_endpoints_and_midpoint() {
+    let t = Transition::PANEL;
+    let mut nav = Navigation::new(Village.scene());
+    nav.open(Collections.scene());
+    assert_eq!(nav.to_svg(t, 0), Village.scene().to_svg());
+    assert_eq!(nav.to_svg(t, 220), Collections.scene().to_svg());
+    let mid = nav.to_svg(t, 110);
+    assert!(mid.contains(r#"opacity="0.75" transform="translate(0 10)""#));
+    nav.back();
+    assert_eq!(nav.to_svg(t, 110), mid);
+    assert_eq!(nav.to_svg(t, 220), Village.scene().to_svg());
+}

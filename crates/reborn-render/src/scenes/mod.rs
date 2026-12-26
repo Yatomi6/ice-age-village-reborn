@@ -3,6 +3,7 @@
 use crate::{Effect, Rect, Transition, Viewport};
 
 mod catalog;
+mod preview;
 #[cfg(test)]
 mod tests;
 pub use catalog::Screen;

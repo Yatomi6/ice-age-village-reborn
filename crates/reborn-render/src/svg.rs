@@ -112,7 +112,7 @@ pub fn scene_to_svg(view: Viewport, items: &[Item<'_>], options: SvgOptions<'_>)
     out
 }
 
-fn push_header(out: &mut String, options: SvgOptions<'_>) {
+pub(crate) fn push_header(out: &mut String, options: SvgOptions<'_>) {
     let [width, height] = options.window;
     out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n");
     let _ = writeln!(
@@ -326,7 +326,7 @@ fn placeholder_color(id: u32) -> [u8; 3] {
     ]
 }
 
-fn num(value: f32) -> String {
+pub(crate) fn num(value: f32) -> String {
     let value = if value == 0. { 0. } else { value };
     let text = format!("{value:.3}");
     let trimmed = text.trim_end_matches('0').trim_end_matches('.');
@@ -345,7 +345,7 @@ fn push_attr(out: &mut String, name: &str, value: &str) {
     out.push('"');
 }
 
-fn push_escaped(out: &mut String, value: &str) {
+pub(crate) fn push_escaped(out: &mut String, value: &str) {
     for c in value.chars() {
         match c {
             '&' => out.push_str("&amp;"),
