@@ -1,2 +1,3 @@
 - Android ARM64, cargo check du cœur et sonde JNI via Gradle validés. Signature vérifiée, aucun appareil disponible.
 - AppImage et paquet Arch produits. Audit strict bloqué par RUSTSEC-2025-0035 sur Macroquad. Sources et licences acceptées.
+- Commandes dev, contrôle de conflits et secrets, 6 tests Python et 38 tests Rust. AppImage et client testés en affichage isolé sur 120 images chacun.

@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")"
+cmd=${1:-help}
+if (( $# )); then shift; fi
+export CARGO_TARGET_DIR="$PWD/target"
+if [[ $(git branch --show-current) == agent/* && -z ${REBORN_IN_AGENT:-} ]]; then
+    export REBORN_IN_AGENT=1
+    exec bash tools/agent.sh env ./dev "$cmd" "$@"
+fi
+case "$cmd" in
+  setup)
+    case "${1:-linux}" in
+      linux)
+        rustup toolchain install stable --profile minimal --component rustfmt,clippy
+        cargo fetch --locked
+        ./dev doctor ;;
+      android)
+        sdk=${ANDROID_HOME:-${ANDROID_SDK_ROOT:-$HOME/android-sdk}}
+        rustup target add aarch64-linux-android
+        "$sdk/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$sdk" \
+          'platforms;android-33' 'build-tools;34.0.0' 'ndk;27.2.12479018' ;;
+      hooks)
+        if git config --get core.hooksPath >/dev/null || [[ -e $(git rev-parse --git-path hooks/pre-commit) ]]; then
+            echo "Existing hooks detected, refusing to replace them" >&2; exit 1
+        fi
+        git config --local core.hooksPath .githooks ;;
+      *) exit 2 ;;
+    esac ;;
+  doctor|docs|changelog|run|bench) exec python3 tools/infra/project.py "$cmd" "$@" ;;
+  build|test) exec cargo "$cmd" --workspace --locked "$@" ;;
+  check) exec bash tools/check.sh ;;
+  smoke) exec bash tools/infra/smoke.sh "$@" ;;
+  guard) exec python3 tools/infra/guard.py ;;
+  agent) exec bash tools/agent.sh "$@" ;;
+  audit)
+    bash tools/infra/bootstrap.sh deny
+    exec target/tools/cargo-deny --locked check "$@" advisories licenses sources ;;
+  deps) exec cargo update --dry-run "$@" ;;
+  cache) exec python3 tools/cachectl.py "$@" ;;
+  android) exec bash packaging/android/build.sh ;;
+  package) exec bash packaging/linux/package.sh "$@" ;;
+  help|-h|--help)
+    echo 'Usage: ./dev setup [android|hooks] | doctor | build | test | check | smoke | guard | audit | deps
+       ./dev run [cache] | bench [cache] [--frames N] [--mode 0|1|2] | cache --help
+       ./dev docs | changelog [base] | android | package [appimage|arch]
+       ./dev agent start <task> [base] | list | status | conflicts | check | finish' ;;
+  *) ./dev help >&2; exit 2 ;;
+esac
