@@ -29,7 +29,17 @@ jobs:
             target/debug/build
             target/debug/.fingerprint
           key: linux-${{ runner.arch }}-${{ env.RUST_ID }}-${{ hashFiles('Cargo.lock', '**/Cargo.toml') }}-v1
-      - run: ./dev check
+      - name: Synthetic H2/V3 screenshot scenarios
+        run: python3 -m unittest discover -s tools -p 'test_infra_compare.py' -v
+      - name: Audit local data cache when available
+        run: |
+          if [[ -d "$HOME/iav-cache" ]]; then
+            python3 tools/audit_donnees.py --cache "$HOME/iav-cache" --repo-root .
+          else
+            echo "::notice::Data-cache audit skipped: $HOME/iav-cache is absent; synthetic audit tests run in ./dev check."
+          fi
+      - name: Build, format checks, Rust and infrastructure tests
+        run: ./dev check
       - name: Audit licenses, sources and advisories
         run: bash tools/infra/ci-audit.sh
       - name: Synthetic graphics smoke test
