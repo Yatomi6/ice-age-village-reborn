@@ -573,3 +573,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `packaging/android/device-test.sh`, smoke test.
 - **R9 (intégration des scènes dans le client)** attribuée à Codex ;
   **H5 (CI Android)** attribuée à Copilot.
+- **L4 — Release Linux intégrée** (commit `e51ae1b5`).
+- **H5 — CI Android intégrée** (commit `761c8a6b`) : workflow Android.
+- **D7 (doc architecture)** attribuée à FreePi ; **H6 (release GitHub)**
+  attribuée à Copilot.
