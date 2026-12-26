@@ -1,4 +1,5 @@
 """Tests for tools/glyph_mapping.py (stdlib only, synthetic cache)."""
+import hashlib
 import json
 import struct
 import tempfile
@@ -52,6 +53,39 @@ class GlyphMappingTest(unittest.TestCase):
         self.assertEqual(mapping[204], ord("А"))
         self.assertEqual(mapping[269], ord("я"))
         self.assertEqual(mapping[35], ord("A"))
+
+    def test_latin_accents_symbols_and_gaps(self):
+        mapping = gm.map_latin_atlas(312)
+        for start, run in [(109, "ÅÆÇç"), (123, "ìíÎîÏï"), (165, "ŁłŃń"),
+                           (188, "ŠšŤťŽžŮů"), (277, "€¿"), (309, "¥₤®")]:
+            self.assertEqual(mapping[start:start + len(run)], list(map(ord, run)))
+        for i in [97, 175, 176, 196, 203, 276, 287, 308]:
+            self.assertIsNone(mapping[i])
+        self.assertEqual(gm.map_latin_atlas(100), mapping[:100])
+
+    def test_merge_after_skips_preserves_duplicates_and_holes(self):
+        self.assertEqual(
+            gm.map_sorted_atlas(8, list("\n acd"), {3}, {5}, [98, 98, 101]),
+            [None, None, 97, 98, 98, None, 100, 101],
+        )
+
+    def test_export_ranges_and_reject_changed_repertoire(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "lang").mkdir()
+            (root / "index.json").write_text("{}")
+            path = root / "lang" / "test.bin"
+            path.write_bytes(lang_bytes(["\n a"]))
+            corr = {"11_000": {
+                "lang": "test.bin", "frames": 6, "skips": [], "extra_frames": [],
+                "add_ranges": [[0xFE81, 0xFE82]], "add_codepoints": [0x660],
+                "chars_sha256": hashlib.sha256(b"\n a").hexdigest(),
+            }}
+            mapping = gm.export(root, corr)["atlases"]["11_000"]["mapping"]
+            self.assertEqual(mapping, [None, None, 97, 0x660, 0xFE81, 0xFE82])
+            path.write_bytes(lang_bytes(["\n b"]))
+            with self.assertRaisesRegex(ValueError, "11_000"):
+                gm.export(root, corr)
 
     def test_corrections_file_shape(self):
         corr = json.loads((Path(__file__).with_name("glyph_corrections.json")).read_text())
