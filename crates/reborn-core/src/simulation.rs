@@ -263,10 +263,10 @@ mod tests {
         Baby {
             species: "test".into(),
             baby_id: 23,
-            parent_a: 4,
-            parent_b: 5,
-            timer_or_value: 6,
-            kind: 1,
+            template_value_a: 4,
+            template_value_b: 5,
+            value_90: 6,
+            action_code: 1,
         }
     }
 
