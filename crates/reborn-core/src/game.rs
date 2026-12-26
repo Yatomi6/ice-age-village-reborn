@@ -76,8 +76,33 @@ impl Snapshot {
     }
 }
 
+// The format parsers reserve capacity from the declared count. Bound it
+// before parsing, even when a truncated block would later fail re-encoding.
+fn check_count(bytes: &[u8], version: Option<&str>, minimum: usize) -> Result<(), &'static str> {
+    let mut data = bytes;
+    if let Some(version) = version {
+        data = data
+            .strip_prefix(&(version.len() as u16).to_le_bytes())
+            .and_then(|tail| tail.strip_prefix(version.as_bytes()))
+            .ok_or("unsupported save version")?;
+    }
+    let (count, records) = data
+        .split_first_chunk::<4>()
+        .ok_or("missing record count")?;
+    if u32::from_le_bytes(*count) as usize > records.len() / minimum {
+        return Err("truncated save records");
+    }
+    Ok(())
+}
+
 impl Tables<'_> {
     fn logs(&self, blocks: Blocks<'_>) -> Result<(CollectionLog, AchievementLog), &'static str> {
+        check_count(
+            blocks.collections,
+            Some(reborn_formats::collections::COLLECTIONS_VERSION),
+            2 + 16,
+        )?;
+        check_count(blocks.achievements, None, 2 + 1)?;
         let collections = CollectionLog::from_plaintext(self.collections, blocks.collections)
             .ok_or("invalid collections")?;
         let achievements = AchievementLog::from_plaintext(self.achievements, blocks.achievements)
@@ -109,6 +134,11 @@ impl<'a> Session<'a> {
         now_ms: u64,
     ) -> Result<Self, &'static str> {
         let map = SaveFile::parse(blocks.map).ok_or("invalid map")?;
+        check_count(
+            blocks.statuses,
+            Some(reborn_formats::save::QUEST_STATUS_VERSION),
+            2 + 35,
+        )?;
         let statuses = parse_quests(blocks.statuses).ok_or("invalid quest statuses")?;
         let nursery = Nursery::from_plaintext(blocks.nursery).map_err(|_| "invalid nursery")?;
         if map.encode() != blocks.map
@@ -202,7 +232,9 @@ impl<'a> Session<'a> {
     pub fn sell(&mut self, index: usize) -> Result<u64, TradeError> {
         self.simulation.sell(index)
     }
-    pub fn adopt(&mut self, baby: Baby) -> Result<usize, AdoptionError> {
+    pub fn adopt(&mut self, mut baby: Baby) -> Result<usize, AdoptionError> {
+        // Match Nursery::from_plaintext so resuming cannot rename a new adoption.
+        baby.species = reborn_formats::breeding::normalize_species_name(&baby.species).to_owned();
         self.simulation.adopt(baby)
     }
 
@@ -554,6 +586,10 @@ mod tests {
         assert_eq!(loaded.snapshot().unwrap(), snap);
         let mut bad = blocks;
         bad.statuses = &blocks.statuses[..blocks.statuses.len() - 1];
+        assert!(Session::load(bad, f.tables(), f.initial(), 1000).is_err());
+        bad = blocks;
+        let count = u32::MAX.to_le_bytes();
+        bad.achievements = &count;
         assert!(Session::load(bad, f.tables(), f.initial(), 1000).is_err());
         let mut extra = blocks.map.to_vec();
         extra.push(55);
