@@ -584,3 +584,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   post-R9)** attribuée à FreeBuff.
 - **H6 — Workflow de release GitHub intégré** (commit `1dd1a9fe`).
 - **P7 (test Android réel)** attribuée à Copilot.
+- **D7 — Documentation d'architecture intégrée** (commit `03734821`).
+- **R10 (visuels 1:1, Codex)** interrompue faute de tokens : branche partielle
+  conservée dans `agent/visuels-1to1` (commits jusqu'à `81daa1a`).
+- **D8 (notes de version)** attribuée à FreePi.
