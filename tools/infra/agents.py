@@ -21,13 +21,16 @@ def trees():
 
 def touched(root, base):
     tracked = git("diff", "--name-only", "--no-renames", "-z", base, "--", cwd=root)
+    staged = git("diff", "--cached", "--name-only", "--no-renames", "-z", base, "--", cwd=root)
     new = git("ls-files", "-z", "--others", "--exclude-standard", cwd=root)
-    return set((tracked + new).split("\0")) - {""}
+    return set((tracked + staged + new).split("\0")) - {""}
 
 
-def conflicts():
+def conflicts(scope=None):
     count = 0
     for (a, left), (b, right) in itertools.combinations(trees(), 2):
+        if scope is not None and scope not in (left, right):
+            continue
         base = git("merge-base", "HEAD", git("rev-parse", "HEAD", cwd=b).strip(), cwd=a).strip()
         for name in sorted(touched(a, base) & touched(b, base)):
             print(f"{left} <> {right}  {name!r}")
@@ -38,7 +41,7 @@ def conflicts():
 
 def main(command):
     if command == "conflicts":
-        return conflicts()
+        return conflicts(git("branch", "--show-current").strip() if sys.argv[2:] == ["--mine"] else None)
     if command == "status":
         for path, _ in trees():
             print(path, git("status", "-sb", cwd=path).rstrip(), sep="\n")
@@ -48,12 +51,16 @@ def main(command):
         sys.exit("Run finish from agent/<task>")
     if git("status", "--porcelain"):
         sys.exit("Review and commit or move outstanding changes first")
-    if conflicts():
+    if conflicts(branch):
         sys.exit("Coordinate overlapping files before handoff")
+    revision = git("rev-parse", "HEAD").strip()
     subprocess.run(["bash", "tools/check.sh"], check=True)
     if git("status", "--porcelain"):
         sys.exit("Checks left changes in the worktree")
-    print("Ready for review", branch, git("rev-parse", "HEAD").strip())
+    if git("rev-parse", "HEAD").strip() != revision or git("branch", "--show-current").strip() != branch:
+        sys.exit("Branch changed during checks, repeat finish")
+    print("Ready for review", branch, revision)
+    print("./dev agent integrate", branch.removeprefix("agent/"), revision)
     print(git("diff", "--stat", "main...HEAD"))
 
 

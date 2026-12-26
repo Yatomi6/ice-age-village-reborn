@@ -5,6 +5,10 @@ name=${1:?expected task name}
 [[ $name =~ ^[a-z0-9][a-z0-9_-]*$ ]] || exit 2
 base=$(git rev-parse HEAD)
 candidate=$(git rev-parse --verify "refs/heads/agent/$name")
+if (( $# > 2 )) || [[ $# -eq 2 && $candidate != "$2" ]]; then
+  echo "Expected the full reviewed SHA. Branch differs or extra arguments supplied." >&2
+  exit 1
+fi
 verify_base(){
   [[ $(git branch --show-current) == main && $(git rev-parse HEAD) == "$base" &&
      $(git rev-parse "refs/heads/agent/$name") == "$candidate" && -z $(git status --porcelain) ]] ||
