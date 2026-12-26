@@ -6,6 +6,7 @@
 pub mod amz;
 pub mod animal_levels;
 pub mod aurora;
+pub mod breeding;
 pub mod bsprite;
 pub mod collections;
 pub mod etc1;
