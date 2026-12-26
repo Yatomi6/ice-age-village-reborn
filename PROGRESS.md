@@ -499,3 +499,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   ré-encodées à l'identique, `research/43-tables-roundtrip.md`.
 - **V4 (checklist écrans)** attribuée à FreeBuff dans `agent/checklist-ecrans` ;
   **P3 (build Android réel)** attribuée à Copilot dans `agent/build-android`.
+- **R3 — Branchement de `reborn-render` intégré** (commit `667afdff`).
+  Le rendu du client passe par la crate (calques, glyphes, poses BSPRITE,
+  HUD, transitions).
+- **N4 (audio dans le client)** attribuée à FreePi dans `agent/audio-app`.
