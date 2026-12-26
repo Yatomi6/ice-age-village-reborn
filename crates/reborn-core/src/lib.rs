@@ -13,6 +13,8 @@ use std::path::Path;
 
 pub mod breeding;
 pub mod quests;
+pub mod simulation;
+pub mod village;
 pub use quests::QuestLog;
 
 /// Animal production cycle, taken from the original element template

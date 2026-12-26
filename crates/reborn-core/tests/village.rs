@@ -1,8 +1,4 @@
-// The coordinator owns lib.rs. Exercise the exact module until it is exported.
-#[path = "../src/village.rs"]
-mod village;
-
-use village::{insertion_index, Bounds::*, Grid, Mask::*, Rect};
+use reborn_core::village::{insertion_index, Bounds::*, Grid, Mask::*, Rect};
 
 fn cell(x: i32, y: i32) -> Rect {
     Rect {
@@ -147,7 +143,7 @@ fn insert_before_equal_signed_keys_in_a_layer() {
 
 #[test]
 fn signed_depth_buckets_and_priority() {
-    use village::villager_key;
+    use reborn_core::village::villager_key;
     assert_eq!(villager_key(0, -129.0, 0.0), -1);
     assert_eq!(villager_key(0, -128.9, 0.0), 0);
     assert_eq!(villager_key(0, 127.9, 0.0), 0);
@@ -158,7 +154,7 @@ fn signed_depth_buckets_and_priority() {
 
 #[test]
 fn building_offsets_precede_projection_and_sentinel_is_specific() {
-    use village::building_key;
+    use reborn_core::village::building_key;
     let key = |p| building_key(p, (2, 1), (0.5, -0.25), (80, 2));
     assert_eq!(key(-1), 0);
     assert_eq!(key(1), (1 << 24) + (6 << 12) + 1);

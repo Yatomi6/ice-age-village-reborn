@@ -26,7 +26,7 @@ pub enum Bounds {
     Clip,
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Grid {
     width: i32,
     height: i32,

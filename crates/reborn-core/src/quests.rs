@@ -80,7 +80,7 @@ impl QuestLog {
         self
     }
 
-    fn pick_active(&self) -> Option<String> {
+    pub(crate) fn pick_active(&self) -> Option<String> {
         if let Some(s) = self
             .statuses
             .iter()
