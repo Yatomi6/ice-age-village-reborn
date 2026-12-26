@@ -47,14 +47,14 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Seuils de niveau configurables, données réelles encore à valider
 - [ ] Isolation 100 % déterministe (temps injecté), aucune dépendance au rendu
 - [ ] Carte exacte, caméra, grille, placement, déplacement, collisions (règles de grille/placement décodées en V1 ; rendu/caméra à faire)
-- [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (E1 décodé ; intégration app Q2 en cours)
+- [x] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (E1/E3 dans `reborn-core::simulation`, Q2 dans l'app)
 - [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte (B2 décodé `reborn-formats::shop` ; intégration app à faire)
 - [x] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération (G1, A1, A2 ; `research/22-breeding.md`, `reborn-core::breeding`)
 - [ ] Quêtes chaînées complètes avec dialogues des personnages (1 472 quêtes)
 - [x] Collections, succès, bonus quotidiens, événements datés (K1 décodé, T1 `reborn-core::collections`)
 - [x] Mini-jeux originaux (Kung Fu Scrat, Sid's Egg Rescue) — décodés (M1) et modélisés (`reborn-core::minigames`, W1)
 - [x] Dino World et missions associées — décodé (M1) et modélisé (`reborn-core::minigames`, W1)
-- [ ] Sauvegardes au format original + reprise hors ligne
+- [ ] Sauvegardes au format original + reprise hors ligne (format décodé ; façade unifiée `reborn-core::game` en cours G2)
 - [ ] 16 langues `.LANG` (FR par défaut)
 
 ## Phase 4 — Client Linux (`reborn-render`, `reborn-app`)
@@ -62,7 +62,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Résolution de l’original
 - [ ] Rendu avec les atlas et polices originaux, mêmes animations et timings
 - [ ] UI identique : écrans, positions, transitions, sons
-- [ ] Audio original (`.mpc` décodés → sortie directe ; règles de déclenchement/musiques à faire, N1)
+- [ ] Audio original (`.mpc` décodés → sortie directe ; règles de déclenchement/musiques en cours N1)
 - [ ] Sauvegarde/chargement au format original
 
 ## Phase 4bis — Décompilation 1:1 (`libiceage.so`, priorité actuelle)
@@ -87,7 +87,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Tests automatisés du moteur sur chiffres exacts
 
 ## Phase 6 — Android
-- [ ] Portage de `reborn-app` en APK Android (même moteur, même rendu) — packaging préparé par P2
+- [ ] Portage de `reborn-app` en APK Android (même moteur, même rendu) — squelette de packaging prêt (P2, `docs/android.md`) ; cross-compilation à tester
 - [ ] Entrées tactiles, cycle de vie mobile, stockage local
 - [ ] Import des assets depuis l'APK/obb possédé par l'utilisateur (ou cache local)
 

@@ -437,3 +437,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   tâche remise à `disponible`.
 - **H2 (validation 1:1 / non-régression)** attribuée à FreePi dans
   `agent/validation-1to1`.
+- **P2 (packaging Android) et E3 (simulation commerce/inventaire/production)
+  intégrées** : `packaging/android/`, `docs/android.md`, `reborn-core::simulation`
+  étendu (+ tests transactions/VIP/reprise).
+- **N1 (audio)** réattribuée à Copilot ; **G2 (façade de jeu complète et
+  sauvegarde unifiée)** attribuée à Codex.
