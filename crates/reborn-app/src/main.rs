@@ -1226,10 +1226,117 @@ const MAIN_MENU_PANELS: [u32; 2] = [0x0c, 0x12];
 
 /// Localized `.LANG` label, falling back to an English default when the key
 /// or the local cache is missing (research/30 §4).
+/// Icône inline `.LANG` `\[nn]` → clé `.LANG` du libellé de ressource
+/// (research/54). Provenance : usages des mêmes chaînes (`MarketBuyWithCoins`
+/// « Buy with \[22] » → pièces, `MarketBuyWithCash` « Buy with \[29] » →
+/// glands, `MarketBuyWithHearts` « Buy with \[50] » → cœurs). Confiance
+/// moyenne : déduit des chaînes, sans décodage du moteur d'origine.
+fn lang_icon_key(id: &str) -> Option<&'static str> {
+    match id {
+        "22" => Some("MainHelp_Resources_Coins_Title"),
+        "29" => Some("MainHelp_Resources_Cash_Title"),
+        "50" => Some("MainHelp_Resources_Reputation_Title"),
+        _ => None,
+    }
+}
+
+/// Formate une chaîne `.LANG` pour l'affichage (PC-08, research/54) :
+/// `\n`/`\t` décodés, icône inline `\[nn]` remplacée par le libellé localisé
+/// de la ressource (id inconnu retiré), `%i`/`%d`/`%s` consommés dans `args`.
+/// `None` si un substituant n'a pas de valeur : l'appelant masque la chaîne
+/// plutôt que d'afficher un jeton brut.
+fn format_lang(raw: &str, lang: &HashMap<String, String>, args: &[String]) -> Option<String> {
+    let chars: Vec<char> = raw.chars().collect();
+    let mut out = String::new();
+    let mut i = 0usize;
+    let mut next = 0usize;
+    while i < chars.len() {
+        match chars[i] {
+            '\\' => match chars.get(i + 1) {
+                Some('n') => {
+                    out.push('\n');
+                    i += 2;
+                }
+                Some('t') => {
+                    out.push('\t');
+                    i += 2;
+                }
+                Some('[') => {
+                    let mut j = i + 2;
+                    let mut id = String::new();
+                    while j < chars.len() && chars[j].is_ascii_digit() {
+                        id.push(chars[j]);
+                        j += 1;
+                    }
+                    if chars.get(j) == Some(&']') {
+                        if let Some(text) = lang_icon_key(&id).and_then(|k| lang.get(k)) {
+                            out.push_str(text);
+                        }
+                        i = j + 1;
+                    } else {
+                        out.push('[');
+                        i += 2;
+                    }
+                }
+                Some(c) => {
+                    out.push(*c);
+                    i += 2;
+                }
+                None => {
+                    out.push('\\');
+                    i += 1;
+                }
+            },
+            '%' => {
+                if matches!(chars.get(i + 1), Some('i') | Some('d') | Some('s')) {
+                    let value = args.get(next)?;
+                    next += 1;
+                    out.push_str(value);
+                    i += 2;
+                } else {
+                    out.push('%');
+                    i += 1;
+                }
+            }
+            c => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    Some(out)
+}
+
 fn label(lang: &HashMap<String, String>, key: &str, fallback: &str) -> String {
     lang.get(key)
-        .cloned()
+        .and_then(|raw| format_lang(raw, lang, &[]))
         .unwrap_or_else(|| fallback.to_string())
+}
+
+/// Nom localisé d'un élément du catalogue, `None` si la clé `.LANG` manque ou
+/// si la chaîne garde un substituant sans valeur (PC-08).
+fn element_name(lang: &HashMap<String, String>, catalog: &Catalog, name: &str) -> Option<String> {
+    let raw = lang.get(&catalog.elements.get(name)?.loc_key)?;
+    if raw.trim().is_empty() {
+        return None;
+    }
+    format_lang(raw, lang, &[])
+}
+
+/// Libellé générique localisé quand le nom d'un élément n'est pas résolu
+/// (PC-18) : clé `.LANG` `MessageQuestionMark` (FR « ? »), jamais l'identifiant
+/// brut `ani_*`, et diagnostic journalisé hors capture.
+fn missing_name_label(lang: &HashMap<String, String>, name: &str) -> String {
+    event!(3, "loc key missing for {}", name);
+    label(lang, "MessageQuestionMark", "?")
+}
+
+/// Libellé d'affichage d'un élément : nom `.LANG` formaté, sinon libellé
+/// générique localisé + diagnostic (PC-18).
+fn element_label(lang: &HashMap<String, String>, catalog: Option<&Catalog>, name: &str) -> String {
+    catalog
+        .and_then(|c| element_name(lang, c, name))
+        .unwrap_or_else(|| missing_name_label(lang, name))
 }
 
 /// Effective shop price from `21_002` (E1, research/24 §3.1): `price2` when
@@ -1484,6 +1591,31 @@ fn close_panel(
     }
 }
 
+/// Confirmation d'achat en boutique (PC-11) : le premier `Entrée` arme la
+/// confirmation sur l'élément sélectionné, le second déclenche l'achat. Un
+/// changement de sélection ou `Échap` annule. Libellé : clé `.LANG` existante
+/// `MessageCoppa_Confirm` (FR « Confirmer », research/54 §3).
+#[derive(Default)]
+struct PurchaseConfirm {
+    pending: Option<String>,
+}
+
+impl PurchaseConfirm {
+    /// Vrai quand l'achat doit être exécuté (second appui sur le même élément).
+    fn request(&mut self, name: &str) -> bool {
+        if self.pending.as_deref() == Some(name) {
+            self.pending = None;
+            return true;
+        }
+        self.pending = Some(name.to_string());
+        false
+    }
+
+    fn cancel(&mut self) {
+        self.pending = None;
+    }
+}
+
 /// Achète l'élément `name` à la cellule `(gxp, gyp)` de la grille : mêmes
 /// règles de verrouillage `21_002`/`21_018` (L3) et de solde que le clic
 /// village, sons `sfx_shop_object_locked`, `sfx_ui_denied`,
@@ -1571,6 +1703,48 @@ fn attempt_buy(
     }
 }
 
+
+/// Rayon de sélection d'un objet du village au clic, en pixels d'écran
+/// multipliés par `scale.max(0.5)` (valeur R6 d'origine).
+const WORLD_CLICK_RADIUS: f32 = 18.0;
+
+/// Objet du village dont l'ancre est la plus proche du clic dans le rayon
+/// `radius`, ou `None` si le clic tombe sur le sol vide (PC-06).
+fn nearest_object_hit(
+    objects: &[reborn_core::PlacedObject],
+    iso: impl Fn(i32, i32) -> (f32, f32),
+    mx: f32,
+    my: f32,
+    radius: f32,
+) -> Option<usize> {
+    let mut hit: Option<(usize, f32)> = None;
+    for (i, o) in objects.iter().enumerate() {
+        let (ax, ay) = iso(o.x, o.y);
+        let d = ((ax - mx).powi(2) + (ay - my).powi(2)).sqrt();
+        if d < radius && hit.map(|(_, bd)| d < bd).unwrap_or(true) {
+            hit = Some((i, d));
+        }
+    }
+    hit.map(|(i, _)| i)
+}
+
+/// Effet d'un clic sur le village (PC-06) : `Collect`/`Select` uniquement sur
+/// un objet touché ; `Nothing` sur le sol vide (aucun achat implicite, aucune
+/// collecte, aucun déplacement du curseur de placement).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum WorldClick {
+    Collect(usize),
+    Select(usize),
+    Nothing,
+}
+
+fn world_click(hit: Option<usize>, ready: impl Fn(usize) -> bool) -> WorldClick {
+    match hit {
+        Some(i) if ready(i) => WorldClick::Collect(i),
+        Some(i) => WorldClick::Select(i),
+        None => WorldClick::Nothing,
+    }
+}
 
 /// Occupation bit for placed objects on the village grid (`research/26`
 /// §Occupation: 0x02 = ground occupation). Shared by the sites of existing
@@ -2234,6 +2408,7 @@ fn draw_shop_panel(
     shop_cat: usize,
     shop_idx: usize,
     info: bool,
+    confirming: bool,
     fx: Effect,
     debug: bool,
 ) {
@@ -2295,12 +2470,7 @@ fn draw_shop_panel(
     let mut y = list_y;
     for (row, i) in (start..items.len().min(start + rows)).enumerate() {
         let name = items[i];
-        let loc = catalog
-            .elements
-            .get(name)
-            .and_then(|e| ui.lang.get(&e.loc_key))
-            .cloned()
-            .unwrap_or_else(|| name.to_string());
+        let loc = element_label(ui.lang, Some(catalog), name);
         hits.add(Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0), Selection::Row(i));
         let sel = i == shop_idx;
         let lock = shop_unlock_refusal(prog_tables, name, level);
@@ -2327,12 +2497,7 @@ fn draw_shop_panel(
         let _ = row;
     }
     if let Some(name) = items.get(shop_idx).copied() {
-        let loc = catalog
-            .elements
-            .get(name)
-            .and_then(|e| ui.lang.get(&e.loc_key))
-            .cloned()
-            .unwrap_or_else(|| name.to_string());
+        let loc = element_label(ui.lang, Some(catalog), name);
         let mut dy = list_y + 4.0;
         ui.text(
             &ui.fit(&loc, detail_w, 0.8),
@@ -2394,7 +2559,12 @@ fn draw_shop_panel(
                 dy += 16.0;
             }
             None => {
-                let buy = label(ui.lang, "MainMiscBuy", "Acheter");
+                // PC-11 : le second appui confirme l'achat.
+                let buy = if confirming {
+                    label(ui.lang, "MessageCoppa_Confirm", "Confirmer")
+                } else {
+                    label(ui.lang, "MainMiscBuy", "Acheter")
+                };
                 ui.text(&buy, detail_x, dy, 0.7, gold, Align::Left, fx);
                 dy += 18.0;
             }
@@ -2418,7 +2588,7 @@ fn draw_shop_panel(
     }
     if debug {
         ui.text(
-            "[R6] fleches: onglet/objet  Entree: acheter  I: info  Echap: retour",
+            "[R6] fleches: onglet/objet  Entree x2: acheter  I: info  Echap: retour",
             px + 14.0,
             py + ph - 10.0,
             0.5,
@@ -2643,11 +2813,7 @@ fn draw_nursery_panel(
         let species = if slot.species.is_empty() {
             String::new()
         } else {
-            catalog
-                .and_then(|c| c.elements.get(&slot.species))
-                .and_then(|e| ui.lang.get(&e.loc_key))
-                .cloned()
-                .unwrap_or_else(|| slot.species.clone())
+            element_label(ui.lang, catalog, &slot.species)
         };
         if !species.is_empty() {
             let fit = ui.fit(&species, slot_w - 20.0, 0.58);
@@ -2810,11 +2976,7 @@ fn draw_collections_panel(
         dy += 18.0;
         let complete = reborn_formats::collections::SLOT_COMPLETE_STATE;
         for (slot, animal) in c.animals.iter().enumerate() {
-            let loc = catalog
-                .and_then(|cat| cat.elements.get(animal))
-                .and_then(|e| ui.lang.get(&e.loc_key))
-                .cloned()
-                .unwrap_or_else(|| animal.clone());
+            let loc = element_label(ui.lang, catalog, animal);
             let done = states.map(|s| s[slot] == complete).unwrap_or(false);
             let col = if done {
                 with_alpha(Color::from_rgba(120, 255, 140, 255), a)
@@ -2853,11 +3015,7 @@ fn draw_collections_panel(
         );
         dy += 16.0;
         if !c.bonus.is_empty() {
-            let bonus = catalog
-                .and_then(|cat| cat.elements.get(&c.bonus))
-                .and_then(|e| ui.lang.get(&e.loc_key))
-                .cloned()
-                .unwrap_or_else(|| c.bonus.clone());
+            let bonus = element_label(ui.lang, catalog, &c.bonus);
             let fit = ui.fit(&format!("bonus: {}", bonus), detail_w, 0.55);
             ui.text(&fit, detail_x, dy, 0.55, dim, Align::Left, fx);
         }
@@ -3497,6 +3655,7 @@ async fn main() {
     let mut shop_cat = 0usize;
     let mut shop_idx = 0usize;
     let mut shop_info = false;
+    let mut shop_confirm = PurchaseConfirm::default();
     let mut selected: Option<usize> = None;
     let mut save_flash_until = 0.0f32;
     let mut save_flash_ok = false;
@@ -3874,6 +4033,7 @@ async fn main() {
                         }
                     }
                     if pressed(KeyCode::Escape) {
+                        shop_confirm.cancel();
                         if !completion.is_empty() {
                             completion.pop_front();
                             if let Some(a) = audio.as_mut() {
@@ -3918,6 +4078,7 @@ async fn main() {
                                 if pressed(KeyCode::Left) {
                                     shop_cat = (shop_cat + 8) % 9;
                                     shop_idx = 0;
+                                    shop_confirm.cancel();
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
@@ -3925,6 +4086,7 @@ async fn main() {
                                 if pressed(KeyCode::Right) {
                                     shop_cat = (shop_cat + 1) % 9;
                                     shop_idx = 0;
+                                    shop_confirm.cancel();
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
@@ -3935,12 +4097,14 @@ async fn main() {
                                     .count();
                                 if pressed(KeyCode::Up) && n_cat > 0 {
                                     shop_idx = (shop_idx + n_cat - 1) % n_cat;
+                                    shop_confirm.cancel();
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
                                 if pressed(KeyCode::Down) && n_cat > 0 {
                                     shop_idx = (shop_idx + 1) % n_cat;
+                                    shop_confirm.cancel();
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
@@ -3958,23 +4122,40 @@ async fn main() {
                                         .nth(shop_idx)
                                         .cloned();
                                     if let Some(name) = name {
-                                        let now_time = get_time() as f32;
-                                        let placed = attempt_buy(
-                                            sess,
-                                            w,
-                                            cat,
-                                            &prog_tables,
-                                            &name,
-                                            place_cursor.0,
-                                            place_cursor.1,
-                                            &mut audio,
-                                            &mut notice,
-                                            &mut selected,
-                                            &mut completion,
-                                            now_time,
-                                        );
-                                        if placed {
-                                            event!(3, "shop buy: {}", name);
+                                        if shop_confirm.request(&name) {
+                                            let now_time = get_time() as f32;
+                                            let placed = attempt_buy(
+                                                sess,
+                                                w,
+                                                cat,
+                                                &prog_tables,
+                                                &name,
+                                                place_cursor.0,
+                                                place_cursor.1,
+                                                &mut audio,
+                                                &mut notice,
+                                                &mut selected,
+                                                &mut completion,
+                                                now_time,
+                                            );
+                                            if placed {
+                                                event!(3, "shop buy: {}", name);
+                                            }
+                                        } else {
+                                            let confirm = label(
+                                                &lang,
+                                                "MessageCoppa_Confirm",
+                                                "Confirmer",
+                                            );
+                                            let item = element_label(&lang, Some(cat), &name);
+                                            event!(3, "shop confirm: {}", name);
+                                            notice = Some((
+                                                format!("{confirm} : {item}"),
+                                                get_time() as f32 + 2.5,
+                                            ));
+                                            if let Some(a) = audio.as_mut() {
+                                                a.play_label("sfx_ui_select", 0.6);
+                                            }
                                         }
                                     }
                                 }
@@ -4495,8 +4676,10 @@ async fn main() {
                 if panel.is_some() {
                     panel_shown = panel;
                 }
-                // mouse click: select / collect an existing object, or buy the
-                // shop item on the clicked cell.
+                // Clic monde (PC-06) : sélection/collecte d'un objet touché
+                // uniquement. Un clic sur le sol vide n'a aucun effet : plus
+                // d'achat implicite du premier élément de la boutique ni de
+                // déplacement du curseur de placement.
                 let (mx, my) = mouse_position();
                 if world_input
                     && action.is_none()
@@ -4505,22 +4688,19 @@ async fn main() {
                     && completion.is_empty()
                     && is_mouse_button_pressed(MouseButton::Left)
                 {
-                    let mut hit: Option<(usize, f32)> = None;
-                    for (i, o) in sess.simulation().game().objects.iter().enumerate() {
-                        let (ax, ay) = iso(o.x, o.y);
-                        let d = ((ax - mx).powi(2) + (ay - my).powi(2)).sqrt();
-                        if d < 18.0 * scale.max(0.5) {
-                            if hit.map(|(_, bd)| d < bd).unwrap_or(true) {
-                                hit = Some((i, d));
-                            }
-                        }
-                    }
-                    if let Some((i, _)) = hit {
-                        let ready = {
-                            let o = &sess.simulation().game().objects[i];
-                            o.next_ready_ms != 0 && o.next_ready_ms <= now
-                        };
-                        if ready {
+                    let hit = nearest_object_hit(
+                        &sess.simulation().game().objects,
+                        iso,
+                        mx,
+                        my,
+                        WORLD_CLICK_RADIUS * scale.max(0.5),
+                    );
+                    let click = world_click(hit, |i| {
+                        let o = &sess.simulation().game().objects[i];
+                        o.next_ready_ms != 0 && o.next_ready_ms <= now
+                    });
+                    if let WorldClick::Collect(i) | WorldClick::Select(i) = click {
+                        if matches!(click, WorldClick::Collect(_)) {
                             let nm = sess.simulation().game().objects[i].name.clone();
                             let before = quest_progress(sess.simulation().quests());
                             if let Ok(coins) = sess.collect(i, Stage::Base) {
@@ -4543,32 +4723,6 @@ async fn main() {
                         if let Some(a) = audio.as_mut() {
                             a.play_label("sfx_ui_select", 0.6);
                         }
-                    } else if !shop.is_empty() {
-                        // inverse isometric projection -> grid cell
-                        let u = (mx - ox) / (tw * 0.5 * scale);
-                        let v = (my - oy) / (th * 0.5 * scale);
-                        let gxp = ((u + v) * 0.5).round() as i32;
-                        let gyp = ((v - u) * 0.5).round() as i32;
-                        let name = shop
-                            .iter()
-                            .find(|n| shop_category(n) == shop_cat)
-                            .cloned()
-                            .unwrap_or_else(|| shop[0].clone());
-                        let now_time = get_time() as f32;
-                        let _ = attempt_buy(
-                            sess,
-                            w,
-                            cat,
-                            &prog_tables,
-                            &name,
-                            gxp,
-                            gyp,
-                            &mut audio,
-                            &mut notice,
-                            &mut selected,
-                            &mut completion,
-                            now_time,
-                        );
                     }
                 }
 
@@ -4834,6 +4988,7 @@ async fn main() {
                                 shop_cat,
                                 shop_idx,
                                 shop_info,
+                                shop_confirm.pending.is_some(),
                                 fx,
                                 show_debug_hud,
                             ),
@@ -4880,8 +5035,12 @@ async fn main() {
                                 (Panel::Shop, Selection::Category(i)) => {
                                     shop_cat = i;
                                     shop_idx = 0;
+                                    shop_confirm.cancel();
                                 }
-                                (Panel::Shop, Selection::Row(i)) => shop_idx = i,
+                                (Panel::Shop, Selection::Row(i)) => {
+                                    shop_idx = i;
+                                    shop_confirm.cancel();
+                                }
                                 (Panel::Quests, Selection::Row(i)) => quest_sel = i,
                                 (Panel::Nursery, Selection::Row(i)) => nursery_sel = i,
                                 (Panel::Collections, Selection::Row(i)) => coll_sel = i,
@@ -5458,6 +5617,104 @@ mod ui_tests {
         assert_eq!(fit_text("abc", 10.0, 1.0, &width), "");
         assert_eq!(fit_text("abc", 30.0, 1.0, &width), "abc");
         assert_eq!(fit_text("abcdefgh", 40.0, 1.0, &width), "a...");
+    }
+
+    #[test]
+    fn empty_ground_click_has_no_effect() {
+        // PC-06 : clic sur sol vide = aucun achat implicite, aucune collecte,
+        // aucun déplacement du curseur de placement.
+        let objects = vec![reborn_core::PlacedObject::new("ani_beaver", 3, 4)];
+        let iso = |x: i32, y: i32| (x as f32 * 10.0, y as f32 * 10.0);
+        assert_eq!(
+            nearest_object_hit(&objects, iso, 300.0, 300.0, WORLD_CLICK_RADIUS),
+            None
+        );
+        assert_eq!(world_click(None, |_| true), WorldClick::Nothing);
+        // Un clic sur l'objet reste cible (collecte si pret, sinon selection).
+        assert_eq!(
+            nearest_object_hit(&objects, iso, 31.0, 42.0, WORLD_CLICK_RADIUS),
+            Some(0)
+        );
+        assert_eq!(world_click(Some(0), |_| true), WorldClick::Collect(0));
+        assert_eq!(world_click(Some(0), |_| false), WorldClick::Select(0));
+        // Aucun objet : le clic ne cible rien, meme avec un rayon large.
+        assert_eq!(nearest_object_hit(&[], iso, 0.0, 0.0, 100.0), None);
+    }
+
+    #[test]
+    fn lang_format_substitutes_tokens_and_masks_missing_values() {
+        // PC-08 : `Quest_SkipBTN` = « Passer pour %i\\[29] » (FR, 22.pak_001).
+        let mut lang = HashMap::new();
+        lang.insert("MainHelp_Resources_Cash_Title".into(), "Glands".into());
+        lang.insert("Quest_SkipBTN".into(), r"Passer pour %i\[29]".into());
+        lang.insert("MessageCoppa_Confirm".into(), "Valider".into());
+        lang.insert("MainCredits_Line".into(), r"a\nb\[183]%s".into());
+        let args = vec!["25".to_string()];
+        assert_eq!(
+            format_lang(r"Passer pour %i\[29]", &lang, &args),
+            Some("Passer pour 25Glands".to_string())
+        );
+        // Sans valeur pour le substituant, la chaine est masquee (jamais de
+        // jeton `%i` brut a l'ecran).
+        assert_eq!(format_lang(r"Passer pour %i\[29]", &lang, &[]), None);
+        assert_eq!(label(&lang, "Quest_SkipBTN", ""), "");
+        // Echappements : saut de ligne et icone inline inconnue retiree.
+        assert_eq!(
+            format_lang(r"a\nb\[183]%s", &lang, &["x".to_string()]),
+            Some("a\nbx".to_string())
+        );
+        // Cles sans substituant inchangees.
+        assert_eq!(label(&lang, "MessageCoppa_Confirm", "-"), "Valider");
+        assert_eq!(label(&lang, "absente", "-"), "-");
+    }
+
+    #[test]
+    fn missing_loc_key_uses_generic_localized_label() {
+        // PC-18 : plus de nom brut `ani_*`, libelle generique localise + log.
+        let elems = element_table(&[("ani_inconnu", 0, 1, 1), ("ani_beaver", 0, 1, 1)]);
+        let mut catalog = Catalog::from_elements(&elems).unwrap();
+        catalog
+            .elements
+            .get_mut("ani_beaver")
+            .unwrap()
+            .loc_key = "Animal_Beaver".into();
+        let lang = HashMap::from([
+            ("MessageQuestionMark".to_string(), "?".to_string()),
+            ("Animal_Beaver".to_string(), "Castor".to_string()),
+        ]);
+        assert_eq!(element_label(&lang, Some(&catalog), "ani_beaver"), "Castor");
+        // Cle `.LANG` absente, valeur vide ou element hors catalogue : meme
+        // repli generique, jamais l'identifiant technique.
+        for name in ["ani_inconnu", "ani_absent"] {
+            let shown = element_label(&lang, Some(&catalog), name);
+            assert_eq!(shown, "?");
+            assert!(!shown.contains("ani_"));
+        }
+        assert_eq!(element_label(&lang, None, "ani_inconnu"), "?");
+        // Couverture : tout le catalogue charge s'affiche sans identifiant brut.
+        for name in catalog.elements.keys() {
+            let shown = element_label(&lang, Some(&catalog), name);
+            assert!(!shown.is_empty());
+            assert!(!shown.starts_with("ani_") && !shown.starts_with("deco_"));
+        }
+    }
+
+    #[test]
+    fn shop_purchase_requires_a_distinct_confirmation() {
+        // PC-11 : premier appui = armement, second appui = achat.
+        let mut confirm = PurchaseConfirm::default();
+        assert!(!confirm.request("ani_beaver"));
+        assert_eq!(confirm.pending.as_deref(), Some("ani_beaver"));
+        assert!(confirm.request("ani_beaver"));
+        assert!(confirm.pending.is_none());
+        // Changer d'element rearment au lieu d'acheter.
+        assert!(!confirm.request("ani_beaver"));
+        assert!(!confirm.request("ani_aardvark"));
+        assert_eq!(confirm.pending.as_deref(), Some("ani_aardvark"));
+        // Echap ou changement de selection annulent la confirmation.
+        confirm.cancel();
+        assert!(confirm.pending.is_none());
+        assert!(!confirm.request("ani_aardvark"));
     }
 
     #[test]
