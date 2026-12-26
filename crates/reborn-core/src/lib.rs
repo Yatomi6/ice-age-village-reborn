@@ -17,6 +17,7 @@ pub mod breeding;
 pub mod collections;
 pub mod game;
 pub mod minigames;
+pub mod progression;
 pub mod quests;
 pub mod simulation;
 pub mod village;
