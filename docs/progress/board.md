@@ -41,7 +41,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |
 | L1 | Packaging Linux et installation nouvelle machine | P1 | intégrée | — | `agent/packaging-linux` |
 | L2 | Progression, niveaux et déblocages (`reborn-core`) | P1 | intégrée | E1/Q1/G2 | `agent/progression-core` |
-| N3 | Correspondance sfx/banques audio et couverture | P1 | attribuée | N1/cache | `agent/audio-banques` |
+| N3 | Correspondance sfx/banques audio et couverture | P1 | intégrée | N1/cache | `agent/audio-banques` |
+| R4 | Export SVG déterministe des scènes `reborn-render` | P1 | attribuée | R2/D2/U1 | `agent/rendu-svg` |
 | W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | intégrée | M1 | `agent/mini-jeux-core` |
 | Q2 | Intégration app : économie E1 et interface I1 | P1 | intégrée | E1/Q1/I1 | `agent/app-economie` |
 | D2 | Rendu app : polices, glyphes et écrans 1:1 | P1 | intégrée | F1/F2/I1/Q2 | `agent/app-rendu` |

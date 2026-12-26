@@ -485,3 +485,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   déblocages, refus).
 - **N3 (couverture audio sfx/banques)** attribuée à FreeBuff dans
   `agent/audio-banques`.
+- **N3 — Couverture audio intégrée** (commit `d0670776`).
+  `tools/audio_coverage.py`, tests, `research/41-audio-banques.md`.
+- **R4 (export SVG des scènes reborn-render)** attribuée à FreeBuff dans
+  `agent/rendu-svg`.
