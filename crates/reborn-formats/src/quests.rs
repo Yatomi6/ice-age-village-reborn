@@ -58,7 +58,13 @@ pub struct QuestDef {
     pub prereqs: Vec<Prereq>,
     /// Task names (`<Name>_TaskN`); empty slots are omitted.
     pub tasks: Vec<String>,
-    /// Three u32 reward/target fields (empirically: XP, 0, coins).
+    /// Reward fields as stored in `21_003` (`FUN_006cb96c` applies them):
+    /// - `reward_a` (`+0xf8`): coins, multiplied by `Coin_Quest`;
+    /// - `reward_b` (`+0xfc`): secondary wallet currency (index 1);
+    /// - `reward_c` (`+0x100`): XP, multiplied by `XP_Game_Enhanced` and
+    ///   `XP_Quest`.
+    ///
+    /// See `research/23-quest-rewards.md` (confidence high).
     pub reward_a: u32,
     pub reward_b: u32,
     pub reward_c: u32,
@@ -81,6 +87,22 @@ pub struct QuestDef {
 }
 
 impl QuestDef {
+    /// Coins granted on completion (`reward_a`, boosted by `Coin_Quest`).
+    pub fn reward_coins(&self) -> u32 {
+        self.reward_a
+    }
+
+    /// XP granted on completion (`reward_c`, boosted by `XP_Game_Enhanced`
+    /// and `XP_Quest`).
+    pub fn reward_xp(&self) -> u32 {
+        self.reward_c
+    }
+
+    /// Secondary wallet currency (`reward_b`, wallet index 1).
+    pub fn reward_currency(&self) -> u32 {
+        self.reward_b
+    }
+
     /// Task localization keys, e.g. `Quest_Task_<Name>_TaskN`.
     pub fn task_loc_keys(&self) -> Vec<String> {
         self.tasks
@@ -467,6 +489,22 @@ mod tests {
         assert_eq!(q.prereqs[0].min_level(), Some(17));
         assert_eq!(q.prereqs[1].required_quest(), Some("Test0"));
         assert_eq!(q.prereqs[2].required_quest(), None);
+        assert_eq!(q.reward_coins(), 1000);
+        assert_eq!(q.reward_xp(), 2);
+        assert_eq!(q.reward_currency(), 0);
+    }
+
+    #[test]
+    fn covers_all_52_task_kinds() {
+        for raw in 1u16..=52 {
+            assert!(
+                !matches!(TaskKind::from_u16(raw), TaskKind::Other(_)),
+                "kind {raw} missing"
+            );
+        }
+        assert_eq!(TaskKind::from_u16(24), TaskKind::Unused24);
+        assert_eq!(TaskKind::from_u16(45), TaskKind::Unknown45);
+        assert_eq!(TaskKind::from_u16(53), TaskKind::Other(53));
     }
 
     fn synthetic_tasks() -> Vec<u8> {

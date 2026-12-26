@@ -2,14 +2,38 @@
 //!
 //! Definitions come from the original tables (`reborn_formats::quests`,
 //! `21_003` + `21_004`) and the player state from `IceAgeQuestStatuses`.
-//! Task kinds are decoded empirically (confidence medium, see
-//! `research/12-quests.md`): 2 = acquire/place element, 9 = collect
-//! production, 19 = collect coins. Other kinds are shown but not auto-tracked.
+//! Task kinds and quest status flags are documented in
+//! `research/12-quests.md` and `research/23-quest-rewards.md`: 2 =
+//! acquire/place element, 9 = collect production, 19 = collect coins. Other
+//! kinds are shown but not auto-tracked.
+//!
+//! `IceAgeQuestStatuses` raw block (35 bytes): `raw[0..4]` = quest activated
+//! (runtime `+0x50`), `raw[4..8]` = quest completed (runtime `+0x52`,
+//! progression blocked when non-null).
 
 use reborn_formats::quests::{parse_quests, parse_tasks, QuestDef, TaskDef};
 use reborn_formats::save::QuestStatus;
 use std::collections::HashMap;
 use std::path::Path;
+
+/// Raw `u32` at offset 0 of the 35-byte status block: quest started/visible.
+fn status_started(s: &QuestStatus) -> bool {
+    u32::from_le_bytes(s.raw[0..4].try_into().unwrap()) != 0
+}
+
+/// Raw `u32` at offset 4: quest completed/closed (blocks task progress).
+fn status_completed(s: &QuestStatus) -> bool {
+    u32::from_le_bytes(s.raw[4..8].try_into().unwrap()) != 0
+}
+
+fn mark_status_started(s: &mut QuestStatus, now_ms: u64) {
+    s.set_state(1, now_ms);
+}
+
+fn mark_status_completed(s: &mut QuestStatus, now_ms: u64) {
+    s.set_state(1, now_ms);
+    s.raw[4..8].copy_from_slice(&1u32.to_le_bytes());
+}
 
 pub struct QuestLog {
     pub defs: Vec<QuestDef>,
@@ -48,8 +72,8 @@ impl QuestLog {
     }
 
     /// Provide the original `IceAgeQuestStatuses` entries and pick the active
-    /// quest: first status with `state == 0` (in progress), else first quest
-    /// without a status entry (start of the chain).
+    /// quest: first status started and not completed (`raw[0..4] != 0` and
+    /// `raw[4..8] == 0`), else first quest without a status entry.
     pub fn with_statuses(mut self, statuses: Vec<QuestStatus>) -> Self {
         self.statuses = statuses;
         self.active = self.pick_active();
@@ -57,7 +81,11 @@ impl QuestLog {
     }
 
     fn pick_active(&self) -> Option<String> {
-        if let Some(s) = self.statuses.iter().find(|s| s.state == 0) {
+        if let Some(s) = self
+            .statuses
+            .iter()
+            .find(|s| status_started(s) && !status_completed(s))
+        {
             return Some(s.name.clone());
         }
         // Start the first quest that has no status entry yet.
@@ -99,9 +127,11 @@ impl QuestLog {
             return false;
         }
         if let Some(st) = self.statuses.iter_mut().find(|s| s.name == quest) {
-            st.set_state(1, now_ms);
+            mark_status_completed(st, now_ms);
         } else {
-            self.statuses.push(QuestStatus::new(quest, 1, 0, now_ms));
+            let mut st = QuestStatus::new(quest, 1, 0, now_ms);
+            st.raw[4..8].copy_from_slice(&1u32.to_le_bytes());
+            self.statuses.push(st);
         }
         if self.active.as_deref() == Some(quest) {
             self.active = self.pick_active();
@@ -195,8 +225,12 @@ impl QuestLog {
     /// Create the status entry for the active quest if missing (so it is saved).
     pub fn ensure_active_status(&mut self, now_ms: u64) {
         if let Some(name) = self.active.clone() {
-            if self.status(&name).is_none() {
-                self.statuses.push(QuestStatus::new(name, 0, 0, now_ms));
+            if let Some(st) = self.statuses.iter_mut().find(|s| s.name == name) {
+                if !status_started(st) {
+                    mark_status_started(st, now_ms);
+                }
+            } else {
+                self.statuses.push(QuestStatus::new(name, 1, 0, now_ms));
             }
         }
     }
@@ -276,11 +310,15 @@ mod tests {
         log = log.with_statuses(vec![]);
         assert_eq!(log.active.as_deref(), Some("Test1"));
         log.ensure_active_status(1000);
-        assert_eq!(log.status("Test1").unwrap().state, 0);
+        let st = log.status("Test1").unwrap();
+        assert_eq!(st.state, 1);
+        assert_eq!(u32::from_le_bytes(st.raw[4..8].try_into().unwrap()), 0);
         assert_eq!(log.on_placed("deco_other", 1000), None);
         assert_eq!(log.on_placed("deco_sign", 2000).as_deref(), Some("Test1"));
-        assert_eq!(log.status("Test1").unwrap().state, 1);
-        assert_eq!(log.status("Test1").unwrap().timestamp_ms, 2000);
+        let st = log.status("Test1").unwrap();
+        assert_eq!(st.state, 1);
+        assert_eq!(u32::from_le_bytes(st.raw[4..8].try_into().unwrap()), 1);
+        assert_eq!(st.timestamp_ms, 2000);
         assert!(log.active.is_none());
     }
 
@@ -293,5 +331,17 @@ mod tests {
         assert_eq!(log.harvest("test", 40, 1000), None);
         assert_eq!(log.harvest("test", 60, 2000).as_deref(), Some("Test1"));
         assert_eq!(log.harvest("test", 100, 3000), None);
+    }
+
+    #[test]
+    fn picks_started_uncompleted_status() {
+        let mut started = QuestStatus::new("Test1", 1, 0, 10);
+        started.raw[0..4].copy_from_slice(&1u32.to_le_bytes());
+        let mut done = QuestStatus::new("Test0", 1, 0, 5);
+        done.raw[0..4].copy_from_slice(&1u32.to_le_bytes());
+        done.raw[4..8].copy_from_slice(&1u32.to_le_bytes());
+        let log = QuestLog::from_data(&quest_table(), &task_table()).unwrap()
+            .with_statuses(vec![done, started]);
+        assert_eq!(log.active.as_deref(), Some("Test1"));
     }
 }
