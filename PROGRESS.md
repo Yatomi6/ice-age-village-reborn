@@ -588,3 +588,6 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **R10 (visuels 1:1, Codex)** interrompue faute de tokens : branche partielle
   conservée dans `agent/visuels-1to1` (commits jusqu'à `81daa1a`).
 - **D8 (notes de version)** attribuée à FreePi.
+- **P7 — Test Android réel intégré** (commit `28e43573`).
+- **R10b (reprise R10, finition visuelle 1:1)** attribuée à Copilot, base
+  `agent/visuels-1to1` (`81daa1ab`).
