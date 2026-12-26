@@ -28,11 +28,17 @@ Les deux captures sont identiques (sauvegarde par défaut).
 - **Adoption / nurserie** `FUN_00670858` (`kind == 10`) :
   - sélectionne le premier emplacement dont `+0xc0 + i*4 == 1` ;
   - écrit `+0x00 + i*8` (identifiant généré par `FUN_00825060`) ;
-  - écrit les ids parents `*(int *)(entité + 0xec)` à `+0x18 + i*8` et
-    `*(int *)(entité + 0xf0)` à `+0x30 + i*8` (stockés en `i64`) ;
-  - écrit `param_4` à `+0x90 + i*4` et `param_5` (∈ {0, 1, 3}) à
-    `+0x9c + i*4` ;
+  - copie les mots bruts `entité + 0xec` et `entité + 0xf0` dans les champs
+    `+0x18 + i*8` et `+0x30 + i*8` (stockés en `i64`). Leur interprétation
+    comme ids parentaux n'est pas établie : les valeurs de ces offsets dans
+    `21_001` sont des nombres de grande échelle et peuvent être des durées ;
+  - écrit `param_4` à `+0x90 + i*4` et `param_5` à `+0x9c + i*4`. Le premier
+    appelant de boutique passe le coût final négatif dans `param_4`; les codes
+    courants `0`, `1`, `3` ne sont pas exhaustifs (un second chemin transmet
+    aussi `5`). La fonction ne valide pas le code ;
   - lit `+0x110` de l'entité pour le calcul de statistiques.
+  - ne montre pas d'écriture explicite à `+0xc0`; l'état occupé `0` utilisé
+    par le moteur reste une inférence.
 
 ## Format après déchiffrement
 
@@ -42,11 +48,11 @@ Trois emplacements consécutifs, sans en-tête ni compteur :
 u16  species_len
 [u8] species            ascii/UTF-8, ex. "ani_up8wombat" (vide si inutilisé)
 i64  baby_id            -1 si vide
-i64  parent_a           id parent 1 (entité +0xec), -1 si vide
-i64  parent_b           id parent 2 (entité +0xf0), -1 si vide
+i64  value_a            copie de l'entité +0xec, sémantique inconnue
+i64  value_b            copie de l'entité +0xf0, sémantique inconnue
 u8   flag               +0xd8 + i
 u32  timer_or_value     +0x90 + i*4 (param_4 de l'adoption)
-i32  kind               +0x9c + i*4 (param_5 : 0, 1 ou 3 ; -1 si vide)
+i32  kind               +0x9c + i*4 (param_5 opaque ; -1 si vide)
 u32  state              +0xc0 + i*4 (1 = emplacement libre)
 ```
 
@@ -58,15 +64,18 @@ préservés tels quels pour un aller-retour 1:1.
 
 ### Valeurs de la capture par défaut (confiance élevée)
 
-| Emplacement | species | baby_id / parents | flag `+0xd8` | `+0x90` | `+0x9c` | state `+0xc0` |
+| Emplacement | species | baby_id / value_a / value_b | flag `+0xd8` | `+0x90` | `+0x9c` | state `+0xc0` |
 |---|---|---|---|---|---|---|
 | 0 | `""` | `-1` / `-1` / `-1` | `0` | `0` | `-1` | `1` |
 | 1 | `""` | `-1` / `-1` / `-1` | `1` | `0` | `-1` | `0` |
 | 2 | `""` | `-1` / `-1` / `-1` | `1` | `0` | `-1` | `0` |
 
 Seul l'emplacement 0 est libre (`state == 1`). Le sens exact de `flag`
-(verrouillage, emplacement découvert, sexe ?) et de `timer_or_value` reste à
-confirmer sur une capture avec un bébé réel (confiance moyenne).
+(verrouillage, emplacement découvert, sexe ?), de `timer_or_value`, de `kind`
+et des deux mots `value_a/value_b` reste à confirmer sur une capture avec un
+bébé réel (confiance faible à moyenne). Le parseur
+`reborn-formats` conserve les noms historiques `parent_a`/`parent_b` pour les
+deux champs bruts, sans que cela prouve qu'ils identifient des parents.
 
 ## Remap des anciens ids d'espèce (confiance élevée)
 
@@ -108,15 +117,15 @@ Le désérialiseur remplace ces noms avant la recherche dans la table d'entités
 charge et sauvegarde les octets via `BreedingFile::parse` / `encode` (ou les
 variantes chiffrées), et applique le remap historique lors du chargement.
 L'adoption choisit le premier emplacement tel que `state == 1`, conformément
-à `FUN_00670858`, et copie l'espèce, l'identifiant du bébé, les parents,
-`timer_or_value` et `kind`.
+à `FUN_00670858`, et copie l'espèce, l'identifiant généré, les mots bruts
+`+0xec/+0xf0`, `param_4` et `param_5`.
 
 Le moteur passe l'emplacement adopté à `state = 0` pour qu'il ne soit plus
 sélectionnable comme libre. **Cette transition est une inférence, confiance
-moyenne** : `FUN_00670858` confirme le prédicat de sélection mais les notes de
-décompilation ne confirment pas la valeur écrite ensuite. À vérifier avec une
-capture contenant un bébé. Le moteur ne modifie pas `flag` et ne déduit pas
-d'éclosion à partir de `timer_or_value` ; le sens de ces champs demeure à
-**confiance moyenne**. L'horloge est injectée via `Nursery::tick(now_ms)`,
-mais aucune progression temporelle n'est simulée tant que les règles du
-compteur ne sont pas établies.
+faible** : la décompilation de `FUN_00670858` ne montre pas d'écriture de
+`+0xc0`; il faut une capture occupée ou la trace du rappel associé pour la
+confirmer. Le moteur ne modifie pas `flag` et ne déduit pas d'éclosion à partir
+de `timer_or_value`. Il expose aussi une recherche par espèce et code d'état
+brut; les significations biologiques des codes ne sont pas attribuées. L'horloge
+est injectée via `Nursery::tick(now_ms)`, mais aucune progression temporelle
+n'est simulée tant que les règles du compteur ne sont pas établies.
