@@ -5,14 +5,14 @@ root=$(git -C "$(dirname "$0")/.." rev-parse --show-toplevel)
 cd "$root"
 
 usage() {
-  cat <<'EOF'
+  cat <<'USAGE'
 Usage: bash tools/session.sh <tache> [--resume] [--ro]
        bash tools/session.sh board
   <tache>    crée le worktree agent/<tache> si besoin, puis ouvre Freepi dedans
   --resume   reprend la dernière session Freepi du dossier (--continue)
   --ro       session lecture seule dans le dépôt principal (aucun worktree)
   board      affiche le tableau, l'état des worktrees et les conflits
-EOF
+USAGE
 }
 
 if (( $# == 0 )); then usage >&2; exit 2; fi
@@ -37,21 +37,23 @@ done
 
 if (( readonly )); then
   dir=$root
-  set -- npx -y free-pi-cli@latest --name "ro-$name"
+  set -- npx -y free-pi-cli@latest
+  echo "Session lecture seule pour la tâche $name (aucune écriture)."
 else
   dir="$root-agents/$name"
   if ! git -C "$root" worktree list --porcelain | grep -qx "worktree $dir"; then
     bash tools/agent.sh start "$name" >/dev/null
   fi
-  set -- bash tools/agent.sh env npx -y free-pi-cli@latest --name "$name"
+  set -- bash tools/agent.sh env npx -y free-pi-cli@latest
+  echo "Agent $name — worktree $dir"
+  if (( ! resume )); then
+    echo "Consigne : lis docs/prompts/worker.md, docs/progress/board.md et ta fiche docs/progress/tasks/."
+  fi
 fi
 
 cd "$dir"
 if (( resume )); then
   exec "$@" --continue
+else
+  exec "$@" --new
 fi
-prompt="Tu es l'agent de la tâche $name. Lis docs/prompts/worker.md, docs/progress/board.md et docs/progress/tasks/ (fiche correspondante), puis exécute la tâche dans son périmètre."
-if (( readonly )); then
-  prompt="Session lecture seule (aucune écriture) pour la tâche $name. Lis docs/orchestration.md et docs/progress/board.md puis effectue l'analyse demandée sans modifier de fichier."
-fi
-exec "$@" -- "$prompt"
