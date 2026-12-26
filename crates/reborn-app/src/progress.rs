@@ -1,6 +1,6 @@
 use reborn_core::{Game, QuestLog};
 use serde::{Deserialize, Serialize};
-use std::{collections::HashMap, fs, io::{self, Write}, path::Path};
+use std::{collections::HashMap, fs, io, path::Path};
 
 #[derive(Serialize, Deserialize)]
 struct Progress {
@@ -14,40 +14,7 @@ struct Progress {
     collected: HashMap<String, u64>,
 }
 
-// Prepare every file before replacing any existing data. Renames are atomic
-// per file. A system crash between renames can still interrupt the batch.
-#[derive(Default)]
-pub struct Batch(Vec<(std::path::PathBuf, std::path::PathBuf)>);
-
-impl Batch {
-    pub fn stage(&mut self, path: &Path, bytes: &[u8]) -> io::Result<()> {
-        if path.is_dir() {
-            return Err(io::Error::from(io::ErrorKind::IsADirectory));
-        }
-        let mut tmp = path.as_os_str().to_owned();
-        tmp.push(".reborn.tmp");
-        let mut file = fs::File::create_new(&tmp)?;
-        self.0.push((tmp.into(), path.into()));
-        file.write_all(bytes)?;
-        file.sync_all()
-    }
-
-    pub fn commit(mut self) -> io::Result<()> {
-        while let Some((tmp, dest)) = self.0.last() {
-            fs::rename(tmp, dest)?;
-            self.0.pop();
-        }
-        Ok(())
-    }
-}
-
-impl Drop for Batch {
-    fn drop(&mut self) {
-        for (tmp, _) in &self.0 {
-            let _ = fs::remove_file(tmp);
-        }
-    }
-}
+pub use crate::transaction::Batch;
 
 fn sibling(map: &Path) -> std::path::PathBuf {
     let mut path = map.as_os_str().to_owned();
@@ -128,7 +95,7 @@ mod tests {
         let mut batch = Batch::default();
         batch.stage(&path, &bytes).unwrap();
         save(&mut batch, &path, &bytes, &game, None).unwrap();
-        batch.commit().unwrap();
+        batch.commit(&crate::transaction::Session::open(&path).unwrap()).unwrap();
         let disk = fs::read(&path).unwrap();
         let mut loaded = Game::from_save(&SaveFile::decode(&disk).unwrap());
         restore(&path, &disk, &mut loaded, None).unwrap();
@@ -147,6 +114,6 @@ mod tests {
         assert_eq!(loaded.coins, 11);
         fs::remove_file(sibling(&path)).unwrap();
         fs::remove_file(path).unwrap();
-        fs::remove_dir(dir).unwrap();
+        fs::remove_dir_all(dir).unwrap();
     }
 }

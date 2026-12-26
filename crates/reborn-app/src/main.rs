@@ -15,6 +15,7 @@ macro_rules! event {
     ($level:expr, $($arg:tt)*) => { crate::diagnostics::log($level, format_args!($($arg)*)) };
 }
 mod progress;
+mod transaction;
 
 use macroquad::audio::{load_sound, play_sound, stop_sound, PlaySoundParams, Sound};
 use macroquad::prelude::*;
@@ -472,6 +473,10 @@ async fn main() {
     let save_path = std::env::var("REBORN_SAVE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
+    let session = match transaction::Session::open(&save_path) {
+        Ok(session) => session,
+        Err(e) => { event!(1, "cannot lock or recover save directory: {e}"); return; }
+    };
     let map_bytes = std::fs::read(&save_path).ok();
     let base_save = map_bytes.as_deref().and_then(SaveFile::decode);
     if base_save.is_some() {
@@ -860,7 +865,7 @@ async fn main() {
                         let names: Vec<String> = earned_achievements.iter().cloned().collect();
                         let abytes = reborn_formats::xor32_encode(&encode_new_achievements(&names));
                         batch.stage(&save_path.with_file_name("IceAgeNewAchievements"), &abytes)?;
-                        batch.commit()
+                        batch.commit(&session)
                     })();
                     save_flash_ok = result.is_ok();
                     if let Err(e) = result {

@@ -297,3 +297,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Diagnostics et benchmark Linux testés sur un atlas synthétique de 90 images sous Xvnc.
 
 - Protocole multi-agents dans AGENTS.md. Création et isolation vérifiées dans un dépôt temporaire.
+
+- Sauvegardes Linux avec verrou, journal, reprise avant lecture et génération précédente. Tests de concurrence et interruption entre renommages.
