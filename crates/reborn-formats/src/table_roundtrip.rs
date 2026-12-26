@@ -898,7 +898,8 @@ pub fn encode_table(table_id: u16, data: &[u8]) -> Result<Vec<u8>, RoundTripErro
             encode_011(&tables::parse_levels(data).ok_or(RoundTripError::InvalidTable(table_id))?)
         }
         12 => encode_012(
-            &collections::parse_collections(data).ok_or(RoundTripError::InvalidTable(table_id))?,
+            &collections::parse_collection_slots(data)
+                .ok_or(RoundTripError::InvalidTable(table_id))?,
         ),
         13 => encode_013(
             &npcs::parse_npc_villages(data).ok_or(RoundTripError::InvalidTable(table_id))?,
@@ -1075,6 +1076,7 @@ mod tests {
             values: vec![0, u16::MAX],
         }];
         let bytes = encode_21_018(&unlocks).unwrap();
+        assert_eq!(unlocks[0].unlock_level(), u16::MAX);
         assert_eq!(tables_extra::parse_21_018(&bytes), Some(unlocks));
         assert_eq!(encode_table(18, &bytes).unwrap(), bytes);
 
@@ -1156,6 +1158,27 @@ mod tests {
             encode_table(14, &[0; 3]),
             Err(RoundTripError::InvalidTable(14))
         );
+    }
+
+    #[test]
+    fn preserves_empty_collection_slots_without_exposing_them_to_gameplay() {
+        let row = CollectionDef {
+            name: "test".into(),
+            loc_name: String::new(),
+            loc_desc: String::new(),
+            animals: vec![String::new(), "x".into(), String::new(), "y".into()],
+            tier: 3,
+            reward: 4,
+            bonus: String::new(),
+            id: 8,
+        };
+        let bytes = encode_collections(&[row]).unwrap();
+        assert_eq!(
+            collections::parse_collections(&bytes).unwrap()[0].animals,
+            ["x", "y"]
+        );
+        assert_eq!(encode_table(12, &bytes).unwrap(), bytes);
+        assert!(encode_table(12, &bytes[..bytes.len() - 1]).is_err());
     }
 
     #[test]

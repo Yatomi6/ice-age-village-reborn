@@ -78,3 +78,15 @@ puis six mots u32 par segment. Les deux premiers mots donnent le déplacement
 relatif et la longueur. Les deux intervalles contigus couvrent exactement
 Data jusqu’à EOF. Confiance élevée sur les bornes, aucune hypothèse sur le
 codec ou les autres mots. Le contrôle saute les données sonores.
+
+## Vues complémentaires
+
+- 007c6480 charge l’index 0x1c, puis étend les douze short en int
+  dans le même ordre après résolution du nom par 007c0298. Aucun bit
+  de signe actif sur la ligne locale. Confiance élevée sur le stockage,
+  moyenne sur l’extension signée hors échantillon.
+- 00526f88 compare +84 au niveau du joueur. Selon la note 28 §5.1,
+  c’est le quatrième u16 fixe de 018. Confiance élevée.
+- 00830cb8 lit les quatre chaînes de slots même si une chaîne intermédiaire
+  est vide. Leur position est significative pour 00831ab0 (note 31).
+  L’aller-retour doit donc conserver ces vides. Confiance élevée.

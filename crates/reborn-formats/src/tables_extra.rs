@@ -192,6 +192,13 @@ pub struct HelpTableRecord {
     pub trailing: [u32; 3],
 }
 
+impl HelpTableRecord {
+    /// Probable float at +0x30 (FUN_008be220, medium confidence, research/50).
+    pub fn value_as_f32(&self) -> f32 {
+        f32::from_bits(self.value_bits)
+    }
+}
+
 /// Parse `21_026`: two `u32`, two strings, two `u32`, one raw 4-byte value,
 /// then three `u32` per record.
 pub fn parse_21_026(data: &[u8]) -> Option<Vec<HelpTableRecord>> {
@@ -221,6 +228,13 @@ pub fn parse_21_026(data: &[u8]) -> Option<Vec<HelpTableRecord>> {
 pub struct Table028Record {
     pub name: String,
     pub fields: [u16; 12],
+}
+
+impl Table028Record {
+    /// Native widening in FUN_007c6480, retaining raw wire bits in fields.
+    pub fn signed_fields(&self) -> [i32; 12] {
+        self.fields.map(|v| i32::from(v as i16))
+    }
 }
 
 /// Parse `21_028`: a string and twelve `u16` fields per record.
@@ -363,6 +377,13 @@ pub struct Table018Record {
     pub values: Vec<u16>,
 }
 
+impl Table018Record {
+    /// FUN_00526f88 compares +0x84 to the player level (research/28 §5.1).
+    pub fn unlock_level(&self) -> u16 {
+        self.fields[3]
+    }
+}
+
 /// Parse `21_018`, preserving the uninterpreted fixed fields and value list.
 pub fn parse_21_018(data: &[u8]) -> Option<Vec<Table018Record>> {
     let mut reader = Reader::new(data);
@@ -481,6 +502,7 @@ mod tests {
         assert_eq!((&*records[0].text_a, &*records[0].text_b), ("kind", "key"));
         assert_eq!(records[0].after_text, [12, 13]);
         assert_eq!(records[0].value_bits, 14);
+        assert_eq!(records[0].value_as_f32().to_bits(), 14);
         assert_eq!(records[0].trailing, [15, 16, 17]);
         assert!(parse_21_026(&data[..data.len() - 1]).is_none());
     }
@@ -498,5 +520,8 @@ mod tests {
         assert_eq!(records[0].name, "sample");
         assert_eq!(records[0].fields, std::array::from_fn(|index| index as u16));
         assert!(parse_21_028(&data[..data.len() - 5]).is_none());
+        let mut row = records[0].clone();
+        row.fields[11] = u16::MAX;
+        assert_eq!(row.signed_fields()[11], -1);
     }
 }
