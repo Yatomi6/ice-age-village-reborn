@@ -37,17 +37,24 @@ use reborn_core::minigames::{
     Confidence, GamePhase, KungFuPhase, MiniGame, PlayMode, RewardScale, RunResult, RunState,
     RunStats, Sourced, UnlockRules,
 };
+use reborn_core::progression::{
+    check_element_unlock, check_quest_prereqs, check_unlock_tier, level_up_coin_benefit,
+    parse_unlock_tiers, LevelCurve, LevelUp, LevelUpPolicy, Progression, UnlockRefusal, UnlockTier,
+    VipLabels,
+};
 use reborn_core::simulation::{Commerce, Placement, Simulation, Site, Stage, Vip};
 use reborn_core::village::{Grid, Mask, Rect as GridRect};
 use reborn_core::{Catalog, Game, QuestLog};
 use reborn_formats::breeding::{BreedingFile, NurserySlot};
 use reborn_formats::bsprite::{decode_bsprite, parse_bsprite_header, BspriteHeader};
+use reborn_formats::quests::QuestDef;
 use reborn_formats::save::{encode_quests, parse_player, parse_quests, PlayerProfile, SaveFile};
 use reborn_formats::shop::{parse_inventory_save, parse_market_prices};
 use reborn_formats::tables::{
     level_steps, parse_elements, parse_frenzy_config, parse_indexed_floats, parse_level_progress,
-    parse_levels, parse_shop_entries, sprite_archive,
+    parse_levels, parse_shop_entries, sprite_archive, ShopEntry,
 };
+use reborn_formats::vip::{parse_vip_benefits, VipBenefitDef};
 use reborn_formats::village::{parse_village, Village};
 use reborn_render::{
     compose, Align, Atlas as RenderAtlas, Content, Draw as RenderDraw, Effect, Font as RenderFont,
@@ -1377,6 +1384,248 @@ fn parse_unlock_rules(data: &[u8]) -> Option<UnlockRules> {
     })
 }
 
+// =====================================================================
+// Progression (L2/L3) : niveau/XP, récompenses de niveau et conditions de
+// déblocage via `reborn_core::progression`. Les valeurs viennent des tables
+// locales du cache, jamais embarquées :
+// - `21_011` : seuils d'XP par niveau (confiance haute) ;
+// - `21_023` kind 14 + `21_025` : bonus de pièces à la montée de niveau
+//   (confiance moyenne sur l'association, cf. L2) ;
+// - `21_018` : paliers de déblocage des fonctionnalités (`level` haute
+//   confiance, autres champs conservés bruts) ;
+// - `21_002.category` : niveau minimum d'achat d'un élément en pièces
+//   (confiance moyenne, `flags == 0` uniquement).
+// Sans cache, l'affichage retombe sur le niveau/XP brut de `Game` et aucun
+// déblocage n'est inventé.
+// =====================================================================
+
+#[derive(Default)]
+struct ProgressionTables {
+    curve: Option<LevelCurve>,
+    benefits: Vec<VipBenefitDef>,
+    labels: Option<VipLabels>,
+    tiers: Vec<UnlockTier>,
+    shop: HashMap<String, ShopEntry>,
+}
+
+fn load_progression_tables(cache: &Path) -> ProgressionTables {
+    let curve = std::fs::read(cache.join("tables/21_011.bin"))
+        .ok()
+        .and_then(|d| LevelCurve::from_table(&d));
+    let benefits = std::fs::read(cache.join("tables/21_023.bin"))
+        .ok()
+        .and_then(|d| parse_vip_benefits(&d))
+        .unwrap_or_default();
+    let labels = std::fs::read(cache.join("tables/21_025.bin"))
+        .ok()
+        .and_then(|d| VipLabels::from_table(&d));
+    let tiers = std::fs::read(cache.join("tables/21_018.bin"))
+        .ok()
+        .and_then(|d| parse_unlock_tiers(&d))
+        .unwrap_or_default();
+    let shop = std::fs::read(cache.join("tables/21_002.bin"))
+        .ok()
+        .and_then(|d| parse_shop_entries(&d))
+        .map(|entries| entries.into_iter().map(|e| (e.name.clone(), e)).collect())
+        .unwrap_or_default();
+    ProgressionTables {
+        curve,
+        benefits,
+        labels,
+        tiers,
+        shop,
+    }
+}
+
+/// État de progression affichable, construit depuis `Game` et la courbe
+/// `21_011`. `None` quand la table manque (aucun crash sans cache).
+fn progression_state(tables: &ProgressionTables, game: &Game) -> Option<Progression> {
+    let curve = tables.curve.clone()?;
+    let max = curve.max_level();
+    let level = game.level.clamp(1, max);
+    if let Ok(p) = Progression::new(curve.clone(), level, game.xp, game.now_ms) {
+        return Some(p);
+    }
+    // XP au-delà du seuil (sauvegarde incohérente) : on la reporte comme
+    // `Game::add_xp`, sans récompense inventée.
+    let mut p = Progression::new(curve, level, 0, game.now_ms).ok()?;
+    p.add_xp(game.xp);
+    Some(p)
+}
+
+/// Ligne HUD « niveau/XP » : XP courante, seuil du prochain niveau et XP
+/// restante, ou « MAX » au dernier palier de la table.
+fn xp_summary(p: &Progression) -> String {
+    match p.xp_to_next() {
+        Some(rest) => {
+            let total = p.xp().saturating_add(rest);
+            format!(
+                "Niv {}  XP {}/{} ({} restants)",
+                p.level(),
+                p.xp(),
+                total,
+                rest
+            )
+        }
+        None => format!("Niv {} MAX  XP {}", p.level(), p.xp()),
+    }
+}
+
+/// Événements de montée de niveau entre `from_level` (exclu) et `to_level`
+/// (inclus), calculés par `Progression::add_xp_with_rewards` avec la
+/// politique L2. La base des pièces de niveau n'est pas décodée dans l'APK :
+/// `base_coins` reste `None`, donc `LevelUp::reward` vaut `None` (aucune
+/// valeur inventée). Le bonus VIP exact est tout de même résolu par
+/// `21_025` + `21_023` kind 14.
+fn level_up_events(
+    tables: &ProgressionTables,
+    from_level: u32,
+    to_level: u32,
+    now_ms: u64,
+    vip_level: u32,
+) -> Vec<LevelUp> {
+    if to_level <= from_level {
+        return Vec::new();
+    }
+    let Some(curve) = tables.curve.clone() else {
+        return Vec::new();
+    };
+    let Ok(mut p) = Progression::new(curve.clone(), from_level.max(1), 0, now_ms) else {
+        return Vec::new();
+    };
+    let mut amount = 0u64;
+    for level in from_level..to_level {
+        match curve.threshold(level) {
+            Some(step) => amount = amount.saturating_add(step),
+            None => return Vec::new(),
+        }
+    }
+    let labels = tables
+        .labels
+        .clone()
+        .unwrap_or_else(|| VipLabels::from_entries(Vec::new()));
+    let policy = LevelUpPolicy {
+        base_coins: None,
+        benefits: &tables.benefits,
+        labels: &labels,
+        vip_level,
+    };
+    p.add_xp_with_rewards(amount, &policy).1
+}
+
+/// Message de montée de niveau : palier atteint, récompense L2 si fournie,
+/// sinon rappel honnête du bonus VIP ou de l'absence de base décodée.
+fn level_up_message(event: &LevelUp, tables: &ProgressionTables) -> String {
+    let mut line = format!("NIVEAU {} !", event.to_level);
+    match &event.reward {
+        Some(r) => line.push_str(&format!(
+            "  +{} pieces (VIP {}%, bonus {}%)",
+            r.total_coins, r.vip_level, r.bonus_pct
+        )),
+        None => {
+            let bonus = tables
+                .labels
+                .as_ref()
+                .and_then(|l| l.level_key(0))
+                .and_then(|key| level_up_coin_benefit(&tables.benefits, key))
+                .map(|b| b.value);
+            match bonus {
+                Some(pct) => line.push_str(&format!(
+                    "  recompense de niveau: base non decodee, bonus VIP {pct}%"
+                )),
+                None => line.push_str("  recompense de niveau: base de pieces non decodee"),
+            }
+        }
+    }
+    line
+}
+
+/// Condition de déblocage d'un élément de boutique (`21_002.category`,
+/// `flags == 0`). `None` = achetable ou condition non décodée.
+fn shop_unlock_refusal(tables: &ProgressionTables, name: &str, level: u32) -> Option<UnlockRefusal> {
+    let entry = tables.shop.get(name)?;
+    check_element_unlock(entry, level).err()
+}
+
+fn unlock_refusal_text(refusal: &UnlockRefusal) -> String {
+    match refusal {
+        UnlockRefusal::LevelTooLow { required, current } => {
+            format!("verrouille: niveau {required} requis (vous: {current})")
+        }
+        UnlockRefusal::QuestNotCompleted(q) => format!("verrouille: quete {q} requise"),
+        UnlockRefusal::InvalidLevelValue(v) => format!("condition invalide ({v})"),
+        UnlockRefusal::UnsupportedCondition(m) => {
+            format!("condition non decodee (mode {m})")
+        }
+    }
+}
+
+/// Paliers `21_018` avec leur état de déblocage au niveau courant :
+/// `(libellé, débloqué, niveau requis)`.
+fn unlock_tier_lines(
+    tables: &ProgressionTables,
+    level: u32,
+    lang: &HashMap<String, String>,
+) -> Vec<(String, bool, u32)> {
+    tables
+        .tiers
+        .iter()
+        .map(|tier| {
+            let name = lang
+                .get(&tier.desc_key)
+                .cloned()
+                .unwrap_or_else(|| tier.name.clone());
+            let open = check_unlock_tier(tier, level).is_ok();
+            (name, open, tier.level)
+        })
+        .collect()
+}
+
+/// Conditions `21_003` d'une quête sous forme de lignes cochées : niveau
+/// minimum (mode 2) et quêtes terminées (mode 1). Les modes 0/3 sont ignorés
+/// et tout autre mode est signalé comme non décodé, comme dans L2.
+fn quest_condition_lines(
+    def: &QuestDef,
+    level: u32,
+    completed: impl Fn(&str) -> bool,
+) -> Vec<(String, bool)> {
+    let mut out = Vec::new();
+    for prereq in &def.prereqs {
+        match prereq.mode {
+            0 | 3 => {}
+            1 => {
+                if let Some(quest) = prereq.required_quest() {
+                    out.push((format!("Quete {quest} terminee"), completed(quest)));
+                }
+            }
+            2 => {
+                let ok = prereq.min_level().map(|need| level >= need).unwrap_or(false);
+                out.push((format!("Niveau {} requis", prereq.value), ok));
+            }
+            mode => out.push((format!("Condition non decodee (mode {mode})"), false)),
+        }
+    }
+    out
+}
+
+/// Vérifie les prérequis d'une quête avec `check_quest_prereqs` (L2).
+fn quest_unlocked(
+    def: &QuestDef,
+    level: u32,
+    completed: impl Fn(&str) -> bool,
+) -> Result<(), UnlockRefusal> {
+    check_quest_prereqs(def, level, completed)
+}
+
+/// Quête marquée terminée dans `IceAgeQuestStatuses` (`raw[4..8] != 0`,
+/// `research/23` §1, confiance haute).
+fn quest_completed(ql: &QuestLog, name: &str) -> bool {
+    ql.status(name)
+        .and_then(|s| s.raw[4..8].try_into().ok())
+        .map(|b| u32::from_le_bytes(b) != 0)
+        .unwrap_or(false)
+}
+
 /// Build a placement for `name` at grid coordinates `(x, y)`: footprint from
 /// `21_001` width/height, ground occupation mask (confidence medium).
 fn make_placement(cat: &Catalog, name: &str, x: i32, y: i32) -> Placement {
@@ -1670,6 +1919,16 @@ async fn main() {
             r.dino_world_free_unlock.value
         );
     }
+    let prog_tables = load_progression_tables(&cache);
+    event!(
+        3,
+        "progression L2: seuils 21_011={} labels 21_025={} bonus VIP 21_023={} paliers 21_018={} portes boutique={}",
+        prog_tables.curve.is_some(),
+        prog_tables.labels.is_some(),
+        prog_tables.benefits.len(),
+        prog_tables.tiers.len(),
+        prog_tables.shop.len()
+    );
     event!(
         3,
         "quests statuses: {} (lang entries: {})",
@@ -1882,8 +2141,16 @@ async fn main() {
     let mut save_flash_ok = false;
     let mut show_collections = false;
     let mut show_achievements = false;
+    let mut show_unlocks = false;
     let mut coll_fade = Fade::default();
     let mut ach_fade = Fade::default();
+    // Progression L3 : dernier niveau vu (détection des montées de niveau) et
+    // message contextuel (montée de niveau, achat refusé par un déblocage).
+    let mut last_level = game_session
+        .as_ref()
+        .map(|s| s.simulation().game().level)
+        .unwrap_or(1);
+    let mut notice: Option<(String, f32)> = None;
     let mut arcade_open = false;
     let mut arcade_last: Option<RunResult> = None;
     let mut place_cursor: (i32, i32) = (40, 40);
@@ -2094,6 +2361,21 @@ async fn main() {
                 enter_fade.update(dt);
                 coll_fade.update(dt);
                 ach_fade.update(dt);
+                // L3 : montée de niveau détectée -> événement L2 + bannière.
+                let cur_level = sess.simulation().game().level;
+                if cur_level > last_level {
+                    let events = level_up_events(&prog_tables, last_level, cur_level, now, 0);
+                    let msg = events
+                        .last()
+                        .map(|e| level_up_message(e, &prog_tables))
+                        .unwrap_or_else(|| format!("NIVEAU {cur_level} !"));
+                    event!(3, "level up: {}", msg);
+                    if let Some(a) = audio.as_mut() {
+                        a.play_label("sfx_ui_level_up", 0.7);
+                    }
+                    notice = Some((msg, get_time() as f32 + 3.0));
+                }
+                last_level = cur_level;
                 if let Some(a) = audio.as_mut() {
                     // N1 §4 : les dinosaures du village imposent l'ambiance
                     // `env_p_amb_dino` aux déclenchements ponctuels.
@@ -2183,6 +2465,19 @@ async fn main() {
                             );
                         }
                     }
+                    if is_key_pressed(KeyCode::L) {
+                        show_unlocks = !show_unlocks;
+                        if let Some(a) = audio.as_mut() {
+                            a.play_label(
+                                if show_unlocks {
+                                    "sfx_ui_open"
+                                } else {
+                                    "sfx_ui_close"
+                                },
+                                0.6,
+                            );
+                        }
+                    }
                     if is_key_pressed(KeyCode::M) {
                         arcade_open = true;
                         arcade_last = None;
@@ -2203,7 +2498,14 @@ async fn main() {
                         }
                         save_flash_until = get_time() as f32 + 2.5;
                         if save_flash_ok {
-                            event!(3, "saved snapshot blocks -> {}", save_path.display());
+                            let g = sess.simulation().game();
+                            event!(
+                                3,
+                                "saved snapshot blocks -> {} (progression: niveau {} xp {})",
+                                save_path.display(),
+                                g.level,
+                                g.xp
+                            );
                         } else {
                             event!(1, "save FAILED -> {}", save_path.display());
                         }
@@ -2502,12 +2804,18 @@ async fn main() {
                         let gxp = ((u + v) * 0.5).round() as i32;
                         let gyp = ((v - u) * 0.5).round() as i32;
                         let name = shop[shop_idx].clone();
+                        let level = sess.simulation().game().level;
+                        let refusal = shop_unlock_refusal(&prog_tables, &name, level);
                         let affordable = item_cost(sess.simulation(), &name)
                             .and_then(|(slot, amount)| {
                                 sess.simulation().balance(slot).map(|b| b >= amount)
                             })
                             .unwrap_or(false);
-                        if affordable {
+                        if let Some(refusal) = refusal {
+                            let msg = unlock_refusal_text(&refusal);
+                            event!(3, "buy refused: {} ({})", name, msg);
+                            notice = Some((msg, get_time() as f32 + 2.5));
+                        } else if affordable {
                             let placement = make_placement(cat, &name, gxp.max(0), gyp.max(0));
                             match sess.buy_and_place(&name, placement) {
                                 Ok(idx) => {
@@ -2778,7 +3086,15 @@ async fn main() {
                             .get(&q.loc_title)
                             .cloned()
                             .unwrap_or_else(|| q.name.clone());
-                        let height = 26.0 + 17.0 * q.tasks.len() as f32;
+                        let level = sess.simulation().game().level;
+                        // L3 : conditions de déblocage `21_003` de la quête.
+                        let conds = quest_condition_lines(q, level, |name| {
+                            quest_completed(ql, name)
+                        });
+                        let blocked = quest_unlocked(q, level, |name| quest_completed(ql, name))
+                            .is_err();
+                        let height =
+                            26.0 + 17.0 * q.tasks.len() as f32 + 14.0 * conds.len() as f32;
                         draw_rectangle(8.0, 64.0, 430.0, height, Color::from_rgba(0, 0, 0, 160));
                         let mut y = 80.0;
                         draw_label(
@@ -2793,6 +3109,11 @@ async fn main() {
                             Align::Left,
                         );
                         y += 15.0;
+                        let title_col = if blocked {
+                            Color::from_rgba(255, 180, 110, 255)
+                        } else {
+                            Color::from_rgba(255, 240, 200, 255)
+                        };
                         draw_label(
                             &atlases,
                             &[],
@@ -2801,7 +3122,7 @@ async fn main() {
                             &title,
                             [14.0, y],
                             0.74,
-                            Color::from_rgba(255, 240, 200, 255),
+                            title_col,
                             Align::Left,
                         );
                         y += 15.0;
@@ -2828,6 +3149,26 @@ async fn main() {
                             );
                             y += 15.0;
                         }
+                        for (text, ok) in &conds {
+                            let line = format!("{} {}", if *ok { "[x]" } else { "[ ]" }, text);
+                            let col = if *ok {
+                                Color::from_rgba(120, 255, 140, 255)
+                            } else {
+                                Color::from_rgba(255, 180, 110, 255)
+                            };
+                            draw_label(
+                                &atlases,
+                                &[],
+                                view,
+                                f,
+                                &line,
+                                [14.0, y],
+                                0.6,
+                                col,
+                                Align::Left,
+                            );
+                            y += 14.0;
+                        }
                     }
                 }
                 // Shop panel (right side): localized names, E3 prices and production.
@@ -2853,6 +3194,7 @@ async fn main() {
                             Color::from_rgba(255, 214, 90, 255),
                             Align::Left,
                         );
+                        let level = sess.simulation().game().level;
                         let mut y = 96.0;
                         for i in start..end {
                             let name = &shop[i];
@@ -2869,9 +3211,13 @@ async fn main() {
                                     sess.simulation().balance(slot).map(|b| b >= amount)
                                 })
                                 .unwrap_or(false);
+                            // L3 : condition de déblocage `21_002.category`.
+                            let lock = shop_unlock_refusal(&prog_tables, name, level);
                             let sel = i == center;
                             let col = if sel {
                                 Color::from_rgba(255, 240, 150, 255)
+                            } else if lock.is_some() {
+                                Color::from_rgba(150, 150, 150, 255)
                             } else if can_buy {
                                 Color::from_rgba(220, 230, 240, 255)
                             } else {
@@ -2883,13 +3229,21 @@ async fn main() {
                                 }
                                 None => String::new(),
                             };
-                            let line = format!(
-                                "{} {}  {}{}",
-                                if sel { ">" } else { " " },
-                                loc,
-                                price,
-                                prod
-                            );
+                            let line = match &lock {
+                                Some(refusal) => format!(
+                                    "{} {}  {}",
+                                    if sel { ">" } else { " " },
+                                    loc,
+                                    unlock_refusal_text(refusal)
+                                ),
+                                None => format!(
+                                    "{} {}  {}{}",
+                                    if sel { ">" } else { " " },
+                                    loc,
+                                    price,
+                                    prod
+                                ),
+                            };
                             draw_label(
                                 &atlases,
                                 &[],
@@ -3028,6 +3382,67 @@ async fn main() {
                         }
                     }
                 }
+                // Panneau des déblocages (L3) : paliers `21_018` avec leur
+                // condition de niveau, verrouillés ou ouverts au niveau courant.
+                if show_unlocks {
+                    if let (Some(f), Some(view)) = (ui_font.as_ref(), sv) {
+                        let level = sess.simulation().game().level;
+                        let lines = unlock_tier_lines(&prog_tables, level, &lang);
+                        let h = 26.0 + 15.0 * lines.len().max(1) as f32;
+                        draw_rectangle(8.0, 64.0, 560.0, h, Color::from_rgba(0, 0, 0, 185));
+                        let mut y = 80.0;
+                        draw_label(
+                            &atlases,
+                            &[],
+                            view,
+                            f,
+                            "DEBLOCAGES  [L]",
+                            [14.0, y],
+                            0.8,
+                            Color::from_rgba(255, 214, 90, 255),
+                            Align::Left,
+                        );
+                        y += 15.0;
+                        if lines.is_empty() {
+                            draw_label(
+                                &atlases,
+                                &[],
+                                view,
+                                f,
+                                "table 21_018 absente du cache",
+                                [14.0, y],
+                                0.62,
+                                Color::from_rgba(190, 190, 190, 255),
+                                Align::Left,
+                            );
+                        }
+                        for (name, open, need) in &lines {
+                            let line = format!(
+                                "{} {}  (niveau {})",
+                                if *open { "[x]" } else { "[ ]" },
+                                name,
+                                need
+                            );
+                            let col = if *open {
+                                Color::from_rgba(120, 255, 140, 255)
+                            } else {
+                                Color::from_rgba(235, 235, 235, 255)
+                            };
+                            draw_label(
+                                &atlases,
+                                &[],
+                                view,
+                                f,
+                                &line,
+                                [14.0, y],
+                                0.62,
+                                col,
+                                Align::Left,
+                            );
+                            y += 15.0;
+                        }
+                    }
+                }
                 if let Some(si) = selected {
                     let pos = sess.simulation().game().objects.get(si).map(|o| (o.x, o.y));
                     if let Some((x, y)) = pos {
@@ -3061,10 +3476,12 @@ async fn main() {
                     let ty2 = ty1 + 24.0;
                     let gold = Color::from_rgba(255, 214, 90, 255);
                     let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or("");
-                    let line = format!(
-                        "{}  {}: {}  Niv {}  XP {}",
-                        who, lbl_coins, g.coins, g.level, g.xp
-                    );
+                    // L3 : niveau/XP et seuil du prochain palier via L2.
+                    let prog_line = match progression_state(&prog_tables, g) {
+                        Some(p) => xp_summary(&p),
+                        None => format!("Niv {}  XP {}", g.level, g.xp),
+                    };
+                    let line = format!("{}  {}: {}  {}", who, lbl_coins, g.coins, prog_line);
                     draw_label(
                         &atlases,
                         &[],
@@ -3116,14 +3533,22 @@ async fn main() {
                             ),
                             None => String::new(),
                         };
+                        let lock = shop_unlock_refusal(&prog_tables, name, g.level);
                         let shop_line = format!(
-                            "Boutique [P] {}/{}: {}  {} pieces{}",
+                            "Boutique [P] {}/{}: {}  {}",
                             shop_idx + 1,
                             shop.len(),
                             name,
-                            price,
-                            extra
+                            match &lock {
+                                Some(refusal) => unlock_refusal_text(refusal),
+                                None => format!("{} pieces{}", price, extra),
+                            }
                         );
+                        let afford_col = if lock.is_some() {
+                            Color::from_rgba(170, 170, 170, 255)
+                        } else {
+                            afford_col
+                        };
                         draw_label(
                             &atlases,
                             &[],
@@ -3175,6 +3600,22 @@ async fn main() {
                         Color::from_rgba(200, 220, 240, 255),
                         Align::Left,
                     );
+                    // L3 : bannière de montée de niveau / refus de déblocage.
+                    if let Some((msg, until)) = &notice {
+                        if (get_time() as f32) < *until {
+                            draw_label(
+                                &atlases,
+                                &[],
+                                view,
+                                f,
+                                msg,
+                                [16.0, ty2 + 44.0],
+                                0.78,
+                                Color::from_rgba(255, 214, 90, 255),
+                                Align::Left,
+                            );
+                        }
+                    }
                     if (get_time() as f32) < save_flash_until {
                         let msg = if save_flash_ok {
                             "Sauvegarde OK"
@@ -3825,6 +4266,227 @@ mod ui_tests {
         assert!(r.is_mini_game_unlocked(MiniGame::KungFuScrat, 3));
         assert!(!r.is_mini_game_unlocked(MiniGame::SidEggRescue, 29));
         assert!(parse_unlock_rules(&unlock_table(&[("SOCIAL", 6)])).is_none());
+    }
+
+    fn progression_fixture() -> ProgressionTables {
+        use reborn_formats::vip::LabelDef;
+        let mut shop = HashMap::new();
+        shop.insert(
+            "deco_locked".to_string(),
+            ShopEntry {
+                tag: 0,
+                name: "deco_locked".into(),
+                price: 100,
+                flags: 0,
+                price2: 0,
+                category: 5,
+                field_44: 0,
+                id: 1,
+                field_5c: 0,
+                field_48: 0,
+                field_4c: 0,
+            },
+        );
+        shop.insert(
+            "deco_free".to_string(),
+            ShopEntry {
+                tag: 0,
+                name: "deco_free".into(),
+                price: 50,
+                flags: 1,
+                price2: 0,
+                category: 30,
+                field_44: 0,
+                id: 2,
+                field_5c: 0,
+                field_48: 0,
+                field_4c: 0,
+            },
+        );
+        ProgressionTables {
+            curve: Some(LevelCurve::from_steps(vec![5, 10]).unwrap()),
+            benefits: vec![VipBenefitDef {
+                name: "coin_level_up_0".into(),
+                kind: 14,
+                value: 25,
+                loc_key: "coin_level_up_0".into(),
+                vip_level: "VIP_LEVEL_0".into(),
+                flag: 0,
+            }],
+            labels: Some(VipLabels::from_entries(vec![LabelDef {
+                key: "VIP_LEVEL_0".into(),
+                group: "VIP".into(),
+                value: "0".into(),
+            }])),
+            tiers: parse_unlock_tiers(&unlock_table(&[
+                ("KUNG_FU_SCRAT", 3),
+                ("DINO_WORLD", 25),
+            ]))
+            .unwrap(),
+            shop,
+        }
+    }
+
+    fn ui_game(level: u32, xp: u64) -> Game {
+        let mut g = Game::new(&Village {
+            bounds: [0, 0, 10, 10],
+            plots: vec![],
+            objects: vec![],
+        });
+        g.level = level;
+        g.xp = xp;
+        g.now_ms = 1000;
+        g
+    }
+
+    #[test]
+    fn progression_summary_tracks_next_level_and_max() {
+        let tables = progression_fixture();
+        let p = progression_state(&tables, &ui_game(1, 2)).unwrap();
+        assert_eq!(p.xp_to_next(), Some(3));
+        let line = xp_summary(&p);
+        assert!(line.contains("Niv 1"));
+        assert!(line.contains("XP 2/5"));
+        assert!(line.contains("3 restants"));
+        // Niveau max (steps.len() + 1 = 3) : plus de seuil, XP conservée.
+        let p = progression_state(&tables, &ui_game(3, 42)).unwrap();
+        assert_eq!(p.xp_to_next(), None);
+        assert!(xp_summary(&p).contains("MAX"));
+        // Sans table 21_011, pas d'état de progression (aucun crash).
+        assert!(progression_state(&ProgressionTables::default(), &ui_game(1, 0)).is_none());
+    }
+
+    #[test]
+    fn progression_state_rolls_over_inconsistent_saved_xp() {
+        let tables = progression_fixture();
+        // XP 17 dépasse le seuil du niveau 1 (5) : report sur les paliers.
+        let p = progression_state(&tables, &ui_game(1, 17)).unwrap();
+        assert_eq!(p.level(), 3);
+        assert_eq!(p.xp(), 2);
+    }
+
+    #[test]
+    fn level_up_events_resolve_vip_bonus_without_inventing_base() {
+        let tables = progression_fixture();
+        let events = level_up_events(&tables, 1, 2, 7_000, 0);
+        assert_eq!(events.len(), 1);
+        let e = &events[0];
+        assert_eq!((e.from_level, e.to_level, e.at_ms), (1, 2, 7_000));
+        assert!(e.reward.is_none());
+        let msg = level_up_message(e, &tables);
+        assert!(msg.contains("NIVEAU 2"));
+        assert!(msg.contains("bonus VIP 25%"));
+        // Sans bonus VIP dans les tables, le message reste honnête.
+        let no_vip = ProgressionTables {
+            curve: tables.curve.clone(),
+            ..Default::default()
+        };
+        let msg = level_up_message(e, &no_vip);
+        assert!(msg.contains("base de pieces non decodee"));
+        // Sans table de niveaux, aucun événement n'est produit.
+        let empty = ProgressionTables::default();
+        assert!(level_up_events(&empty, 1, 2, 0, 0).is_empty());
+        assert!(level_up_message(e, &empty).contains("NIVEAU 2"));
+    }
+
+    #[test]
+    fn shop_gate_blocks_below_required_level() {
+        let tables = progression_fixture();
+        let refusal = shop_unlock_refusal(&tables, "deco_locked", 4).unwrap();
+        assert_eq!(
+            refusal,
+            UnlockRefusal::LevelTooLow {
+                required: 5,
+                current: 4
+            }
+        );
+        assert!(unlock_refusal_text(&refusal).contains("niveau 5 requis"));
+        assert!(shop_unlock_refusal(&tables, "deco_locked", 5).is_none());
+        // Devise non-pièces (`flags == 1`) : condition non décodée, pas de verrou.
+        assert!(shop_unlock_refusal(&tables, "deco_free", 1).is_none());
+        // Élément absent de `21_002` : aucune condition inventée.
+        assert!(shop_unlock_refusal(&tables, "inconnu", 1).is_none());
+    }
+
+    #[test]
+    fn unlock_tiers_report_conditions_by_level() {
+        let tables = progression_fixture();
+        let lang = HashMap::new();
+        let lines = unlock_tier_lines(&tables, 3, &lang);
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], ("KUNG_FU_SCRAT".to_string(), true, 3));
+        assert_eq!(lines[1], ("DINO_WORLD".to_string(), false, 25));
+        let lines = unlock_tier_lines(&tables, 25, &lang);
+        assert!(lines.iter().all(|(_, open, _)| *open));
+    }
+
+    #[test]
+    fn quest_conditions_list_level_and_completed_gates() {
+        let def = QuestDef {
+            name: "Q".into(),
+            a: 0,
+            b: 0,
+            prereqs: vec![
+                reborn_formats::quests::Prereq {
+                    mode: 2,
+                    value: "5".into(),
+                    extra: 0,
+                    quest: String::new(),
+                },
+                reborn_formats::quests::Prereq {
+                    mode: 1,
+                    value: String::new(),
+                    extra: 0,
+                    quest: "Breeding1".into(),
+                },
+                reborn_formats::quests::Prereq {
+                    mode: 0,
+                    value: "x".into(),
+                    extra: 0,
+                    quest: String::new(),
+                },
+            ],
+            tasks: vec![],
+            reward_a: 0,
+            reward_b: 0,
+            reward_c: 0,
+            entity: String::new(),
+            loc_intro: String::new(),
+            intro_flag: 0,
+            loc_title: String::new(),
+            loc_hint: String::new(),
+            loc_end: String::new(),
+            quest_id: 0,
+            condition: String::new(),
+            flags: [0; 4],
+            extra_u16: vec![],
+            tail: [0; 2],
+        };
+        let lines = quest_condition_lines(&def, 4, |q| q == "Breeding1");
+        assert_eq!(lines.len(), 2);
+        assert_eq!(lines[0], ("Niveau 5 requis".to_string(), false));
+        assert_eq!(lines[1], ("Quete Breeding1 terminee".to_string(), true));
+        assert_eq!(
+            quest_unlocked(&def, 4, |_| true),
+            Err(UnlockRefusal::LevelTooLow {
+                required: 5,
+                current: 4
+            })
+        );
+        assert!(quest_unlocked(&def, 5, |q| q == "Breeding1").is_ok());
+    }
+
+    #[test]
+    fn restored_level_and_xp_feed_the_progression_display() {
+        let tables = progression_fixture();
+        let mut g = ui_game(1, 0);
+        // Ce que `progress::restore` et `patch_player` réinjectent au chargement.
+        g.level = 2;
+        g.xp = 4;
+        let p = progression_state(&tables, &g).unwrap();
+        assert_eq!(p.level(), 2);
+        assert_eq!(p.xp_to_next(), Some(6));
+        assert!(xp_summary(&p).contains("XP 4/10"));
     }
 
     #[test]
