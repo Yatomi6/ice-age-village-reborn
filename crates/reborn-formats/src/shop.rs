@@ -408,34 +408,39 @@ pub struct InventorySave {
 
 /// Parse an XTEA-decrypted `IceAgeInventory` buffer.
 pub fn parse_inventory_save(data: &[u8]) -> Option<InventorySave> {
-    let mut r = Reader::new(data);
-    let first = r.u32()? as i32;
+    let (first, mut records) = data.split_first_chunk::<4>()?;
+    let first = i32::from_le_bytes(*first);
     let (version, count) = if first < 0 {
-        let v = (-(first as i16)) as u16;
-        let c = r.u32()? as usize;
-        (v, c)
+        let version = u16::try_from(first.unsigned_abs()).ok()?;
+        let (count, tail) = records.split_first_chunk::<4>()?;
+        records = tail;
+        (version, u32::from_le_bytes(*count) as usize)
     } else {
         (1u16, first as usize)
     };
-    if count > 100_000 {
+    if count > 100_000 || count > records.len() / 6 {
         return None;
     }
-    let mut items = Vec::with_capacity(count);
+    let mut items = Vec::new();
     for _ in 0..count {
-        let name = r.string()?;
-        let qty = r.u32()? as i32;
-        items.push(InventoryEntry { name, count: qty });
+        let name = crate::save::take_string(&mut records)?.to_owned();
+        let (qty, tail) = records.split_first_chunk::<4>()?;
+        items.push(InventoryEntry {
+            name,
+            count: i32::from_le_bytes(*qty),
+        });
+        records = tail;
     }
     let mut metadata = Vec::new();
     if version > 1 {
-        let kv_count = r.u32()? as usize;
-        if kv_count > 100_000 {
+        let (count, mut pairs) = records.split_first_chunk::<4>()?;
+        let kv_count = u32::from_le_bytes(*count) as usize;
+        if kv_count > 100_000 || kv_count > pairs.len() / 4 {
             return None;
         }
-        metadata.reserve(kv_count);
         for _ in 0..kv_count {
-            let k = r.string()?;
-            let v = r.string()?;
+            let k = crate::save::take_string(&mut pairs)?.to_owned();
+            let v = crate::save::take_string(&mut pairs)?.to_owned();
             metadata.push((k, v));
         }
     }

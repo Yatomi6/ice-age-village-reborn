@@ -4,7 +4,7 @@
 use crate::breeding::{AdoptionError, Baby, Nursery};
 use crate::village::{Bounds, Grid, Mask, Rect};
 use crate::{BuyError, Catalog, CollectError, Game, QuestLog};
-use reborn_formats::save::{encode_quests, parse_quests, SaveFile};
+use reborn_formats::save::{parse_quests, try_encode_quests, SaveFile};
 use std::collections::HashMap;
 
 use reborn_formats::shop::{self, DecorationAura, InventorySave, ShopItemExtended};
@@ -729,18 +729,14 @@ impl<'a> Simulation<'a> {
                 map.header.clone_from(header);
             }
         }
-        let bytes = map.encode();
-        if SaveFile::parse(&bytes).as_ref() != Some(&map)
-            || map.objects.iter().zip(&self.game.objects).any(|(s, o)| {
-                (i32::from(s.x), i32::from(s.y), s.timestamp_ms()) != (o.x, o.y, o.next_ready_ms)
-            })
-        {
+        let bytes = map.try_encode().ok_or("unrepresentable map")?;
+        if map.objects.iter().zip(&self.game.objects).any(|(s, o)| {
+            (i32::from(s.x), i32::from(s.y), s.timestamp_ms()) != (o.x, o.y, o.next_ready_ms)
+        }) {
             return Err("unrepresentable map");
         }
-        let statuses = encode_quests(&self.quests.statuses);
-        if parse_quests(&statuses).as_ref() != Some(&self.quests.statuses) {
-            return Err("unrepresentable quest statuses");
-        }
+        let statuses =
+            try_encode_quests(&self.quests.statuses).ok_or("unrepresentable quest statuses")?;
         Ok(Checkpoint {
             map: bytes,
             statuses,

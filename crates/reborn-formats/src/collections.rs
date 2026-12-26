@@ -118,38 +118,32 @@ pub struct CollectionsSave {
 
 /// Parse a decrypted `IceAgeCollections` buffer.
 pub fn parse_collections_save(data: &[u8]) -> Option<CollectionsSave> {
-    let read_str = |p: &mut usize| -> Option<String> {
-        if *p + 2 > data.len() {
-            return None;
-        }
-        let len = u16::from_le_bytes([data[*p], data[*p + 1]]) as usize;
-        *p += 2;
-        if *p + len > data.len() {
-            return None;
-        }
-        let s = String::from_utf8_lossy(&data[*p..*p + len]).into_owned();
-        *p += len;
-        Some(s)
-    };
-    let mut p = 0usize;
-    let version = read_str(&mut p)?;
-    if p + 4 > data.len() {
+    Some(parse_collections_save_with_tail(data)?.0)
+}
+
+/// Keep all bytes after the structured prefix, including flags and padding.
+/// Append this tail to encode_collections_save when editing the prefix.
+pub fn parse_collections_save_with_tail(mut data: &[u8]) -> Option<(CollectionsSave, &[u8])> {
+    let version = crate::save::take_string(&mut data)?;
+    let (count, mut records) = data.split_first_chunk::<4>()?;
+    let count = u32::from_le_bytes(*count) as usize;
+    if version.is_empty() || count > records.len() / (2 + 16) {
         return None;
     }
-    let count = u32::from_le_bytes(data[p..p + 4].try_into().ok()?) as usize;
-    p += 4;
-    let mut entries = Vec::with_capacity(count);
+    let mut entries = Vec::new();
     for _ in 0..count {
-        let name = read_str(&mut p)?;
-        if p + 16 > data.len() {
-            return None;
-        }
-        let mut raw = [0u8; 16];
-        raw.copy_from_slice(&data[p..p + 16]);
-        p += 16;
-        entries.push(CollectionSaveEntry { name, raw });
+        let name = crate::save::take_string(&mut records)?.to_owned();
+        let (raw, tail) = records.split_first_chunk::<16>()?;
+        entries.push(CollectionSaveEntry { name, raw: *raw });
+        records = tail;
     }
-    Some(CollectionsSave { version, entries })
+    Some((
+        CollectionsSave {
+            version: version.to_owned(),
+            entries,
+        },
+        records,
+    ))
 }
 
 /// Serialize `IceAgeCollections` (plaintext).
@@ -169,43 +163,13 @@ pub fn encode_collections_save(save: &CollectionsSave) -> Vec<u8> {
 /// Parse a decrypted `IceAgeCollections` buffer including the two trailing
 /// world flags present for `Collections-Version:1.1.7` (`FUN_0082feac`).
 pub fn parse_collections_save_with_flags(data: &[u8]) -> Option<(CollectionsSave, Option<[u8; 2]>)> {
-    let read_str = |p: &mut usize| -> Option<String> {
-        if *p + 2 > data.len() {
-            return None;
-        }
-        let len = u16::from_le_bytes([data[*p], data[*p + 1]]) as usize;
-        *p += 2;
-        if *p + len > data.len() {
-            return None;
-        }
-        let s = String::from_utf8_lossy(&data[*p..*p + len]).into_owned();
-        *p += len;
-        Some(s)
-    };
-    let mut p = 0usize;
-    let version = read_str(&mut p)?;
-    if p + 4 > data.len() {
-        return None;
-    }
-    let count = u32::from_le_bytes(data[p..p + 4].try_into().ok()?) as usize;
-    p += 4;
-    let mut entries = Vec::with_capacity(count);
-    for _ in 0..count {
-        let name = read_str(&mut p)?;
-        if p + 16 > data.len() {
-            return None;
-        }
-        let mut raw = [0u8; 16];
-        raw.copy_from_slice(&data[p..p + 16]);
-        p += 16;
-        entries.push(CollectionSaveEntry { name, raw });
-    }
-    let flags = if version == COLLECTIONS_VERSION && p + 2 <= data.len() {
-        Some([data[p], data[p + 1]])
+    let (save, tail) = parse_collections_save_with_tail(data)?;
+    let flags = if save.version == COLLECTIONS_VERSION {
+        tail.first_chunk::<2>().copied()
     } else {
         None
     };
-    Some((CollectionsSave { version, entries }, flags))
+    Some((save, flags))
 }
 
 /// Serialize `IceAgeCollections` (plaintext) with optional trailing world flags
@@ -231,27 +195,22 @@ pub fn parse_new_achievements(data: &[u8]) -> Option<Vec<String>> {
 /// Parse a decrypted `IceAgeNewAchievements` buffer preserving each entry's
 /// `unlocked` byte (`FUN_00832150`).
 pub fn parse_new_achievements_states(data: &[u8]) -> Option<Vec<(String, bool)>> {
-    if data.len() < 4 {
+    let (count, mut records) = data.split_first_chunk::<4>()?;
+    let count = u32::from_le_bytes(*count) as usize;
+    if count > records.len() / 3 {
         return None;
     }
-    let count = u32::from_le_bytes(data[0..4].try_into().ok()?) as usize;
-    let mut p = 4usize;
-    let mut out = Vec::with_capacity(count);
+    let mut out = Vec::new();
     for _ in 0..count {
-        if p + 2 > data.len() {
+        let name = crate::save::take_string(&mut records)?;
+        let (&flag, tail) = records.split_first()?;
+        if flag > 1 {
             return None;
         }
-        let len = u16::from_le_bytes([data[p], data[p + 1]]) as usize;
-        p += 2;
-        if p + len + 1 > data.len() {
-            return None;
-        }
-        let name = String::from_utf8_lossy(&data[p..p + len]).into_owned();
-        let unlocked = data[p + len] != 0;
-        out.push((name, unlocked));
-        p += len + 1;
+        out.push((name.to_owned(), flag == 1));
+        records = tail;
     }
-    Some(out)
+    records.is_empty().then_some(out)
 }
 
 /// Serialize `IceAgeNewAchievements` (plaintext) with all entries locked (`0`).
