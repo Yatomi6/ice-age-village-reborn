@@ -544,3 +544,6 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `reborn-app::textures`, atlas/UI/fonds/logo/sol, clé magenta corrigée.
 - **P5 (APK Android complet)** attribuée à Codex ; **E6 (round-trip complet)**
   attribuée à Copilot.
+- **V8 — Validation des écrans restants intégrée** (commit `16977e9d`) :
+  12 captures locales, rapport `docs/validation/rapport-v8.md`.
+- **V9 (validation post-R7)** attribuée à FreeBuff.

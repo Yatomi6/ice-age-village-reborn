@@ -41,7 +41,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | I3 | Traiter les échecs de conversion de l'import | P1 | intégrée | I2/P3 | `agent/import-echecs` |
 | H3 | Validation automatique en CI | P1 | intégrée | H2/V3/Q3/E5 | `agent/ci-validation` |
 | P4 | Intégration du client de jeu dans l'APK Android | P1 | intégrée | P2/P3/I2/I3 | `agent/android-client` |
-| V8 | Validation des écrans restants | P1 | attribuée | V4/V5/R3/N4/L3 | `agent/validation-restants` |
+| V8 | Validation des écrans restants | P1 | intégrée | V4/V5/R3/N4/L3 | `agent/validation-restants` |
+| V9 | Validation après R7 (textures et P0) | P1 | attribuée | R7/V5/V8 | `agent/validation-post-r7` |
 | R5 | Système de scènes et mise en page multi-écrans | P1 | intégrée | R2/R3/R4/V4 | `agent/scenes-render` |
 | S3 | Robustesse et compatibilité des sauvegardes originales | P1 | intégrée | S1/J1 | `agent/sauvegardes-robustesse` |
 | R7 | Chargement et rendu des textures originales dans le client | P0 | intégrée | R6/V5/I2 | `agent/textures-originales` |
