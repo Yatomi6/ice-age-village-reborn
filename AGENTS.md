@@ -5,7 +5,7 @@ Faire de **Ice Age Village: Reborn** une réimplémentation **1:1 en Rust** d'Ic
 
 ## Règles absolues
 1. **Jamais** de copier du code Gameloft ni d'assets/textes/sauvegardes propriétaires dans le dépôt Git. Les assets originaux (textures, sons, polices, textes `.LANG`, tables de jeu) sont chargés à l'exécution depuis un cache local hors dépôt alimenté par l'APK possédé par l'utilisateur.
-2. Le dépôt GitHub est **privé** et doit le rester. Les APK, assets extraits et sauvegardes restent **hors du dépôt** (ex. `~/apks`, `~/iav-extracted`, `local-assets/`, `/tmp/...`). Vérifier `.gitignore`.
+2. Le dépôt GitHub est **public** depuis le 26 décembre 2026 (décision du propriétaire). Aucun contenu propriétaire ne doit y entrer : les APK, assets extraits, tables, textes `.LANG`, sons, sauvegardes et secrets restent **hors du dépôt** (ex. `~/apks`, `~/iav-extracted`, `local-assets/`, `/tmp/...`). Vérifier `.gitignore` et `tools/infra/guard.py` avant chaque commit.
 3. Toute valeur de gameplay reprise de l'original doit être notée avec sa provenance et son niveau de confiance (wiki, extraction, test).
 4. Ne pas déployer de service payant ni d'API payante sans autorisation de l'utilisateur.
 5. Le contenu doit rester **data-driven** : les tables originales (converties) vivent dans le cache local ; le moteur ne code pas les valeurs en dur.

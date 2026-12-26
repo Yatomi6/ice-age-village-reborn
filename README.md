@@ -78,3 +78,8 @@ Voir [ROADMAP.md](ROADMAP.md) pour la suite et [AGENTS.md](AGENTS.md) pour les r
 - [docs/REFERENCE.md](docs/REFERENCE.md)
 - [research/README.md](research/README.md)
 - [ROADMAP.md](ROADMAP.md) · [PROGRESS.md](PROGRESS.md)
+
+
+## Note sur les assets
+
+Ce dépôt ne contient aucun asset du jeu original (textures, sons, polices, textes, tables, APK, sauvegardes). Le client charge ces fichiers depuis un cache local alimenté par l'APK possédé par l'utilisateur.
