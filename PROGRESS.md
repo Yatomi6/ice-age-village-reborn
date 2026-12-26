@@ -515,3 +515,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   275 textures importées, 5 échecs restants documentés.
 - **H3 (CI validation)** attribuée à Copilot ; **R5 (scènes render)** attribuée
   à Codex.
+- **L3 — Progression dans le client intégrée** (commit `16d44f67`) :
+  niveau/XP au HUD, récompenses de niveau, déblocages et reprise.
+- **R6 (finalisation des écrans du client)** attribuée à FreePi dans
+  `agent/ecrans-client`.
