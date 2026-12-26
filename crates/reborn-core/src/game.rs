@@ -366,3 +366,206 @@ impl Arcade {
         }
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::collections::tests::{achievement_table, collection_table};
+    use crate::minigames::{Confidence, RewardAmount, RewardBand, RewardBundle};
+    use crate::simulation::tests::{baby, catalog_e3, market, placement, quests};
+    use reborn_formats::breeding::{BreedingFile, NurserySlot};
+    use reborn_formats::save::HEADER_LEN;
+
+    // Synthetic tables, events and balances only.
+    struct Fixture {
+        catalog: Catalog,
+        collections: Vec<u8>,
+        achievements: Vec<u8>,
+    }
+    impl Fixture {
+        fn new() -> Self {
+            Self {
+                catalog: catalog_e3(),
+                collections: collection_table(),
+                achievements: achievement_table(),
+            }
+        }
+
+        fn tables(&self) -> Tables<'_> {
+            let mut quests = quests();
+            quests.tasks.get_mut("Test1_Task1").unwrap().entity = "deco".into();
+            Tables {
+                catalog: &self.catalog,
+                quests,
+                collections: &self.collections,
+                achievements: &self.achievements,
+            }
+        }
+
+        fn initial(&self) -> Initial {
+            Initial {
+                commerce: market(),
+                grid: Grid::new(6, 1, vec![1; 6]).unwrap(),
+                sites: vec![],
+                coins: 400,
+                acorns: 60,
+                level: 4,
+                xp: 0,
+                steps: vec![5; 4],
+            }
+        }
+
+        fn load(&self) -> Session<'_> {
+            let mut slots = std::array::from_fn(|_| NurserySlot::empty());
+            slots[0].state = 1;
+            let blocks = Blocks {
+                map: &SaveFile {
+                    header: vec![0xab; HEADER_LEN],
+                    objects: vec![],
+                }
+                .encode(),
+                statuses: &encode_quests(&[]),
+                nursery: &BreedingFile {
+                    slots,
+                    padding: vec![0; 3],
+                }
+                .encode(),
+                collections: &CollectionLog::from_table(&self.collections)
+                    .unwrap()
+                    .to_plaintext(),
+                achievements: &AchievementLog::from_table(&self.achievements)
+                    .unwrap()
+                    .to_plaintext(),
+            };
+            Session::load(blocks, self.tables(), self.initial(), 1000).unwrap()
+        }
+    }
+
+    fn source<T>(value: T) -> Sourced<T> {
+        Sourced::new(value, "synthetic", Confidence::High)
+    }
+    fn rules(level: u32) -> UnlockRules {
+        UnlockRules {
+            kung_fu_scrat: source(level),
+            sid_egg_rescue: source(level),
+            dino_world_access: source(level),
+            dino_world_free_unlock: source(level),
+        }
+    }
+
+    fn scenario(resume: bool) -> Snapshot {
+        let f = Fixture::new();
+        let mut s = f.load();
+        assert_eq!(s.buy_and_place("deco", placement(0)), Ok(0));
+        assert!(s.achievements().is_unlocked("level_05"));
+        assert!(s.simulation().quests().is_task_done("Test1", "Test1_Task1"));
+        assert_eq!(s.buy_and_place("ani_test", placement(2)), Ok(1));
+        assert_eq!(s.adopt(baby()), Ok(0));
+        s.collection_event("ani_a", 0, 4, World::Ice);
+        s.start_run(MiniGame::SidEggRescue, PlayMode::Free, &rules(5))
+            .unwrap();
+        s.play(Input::Bubble(17)).unwrap();
+        s.tick(1500);
+        s.collect(1, Stage::Base).unwrap();
+        s.play(Input::Pause).unwrap();
+        let snap = s.snapshot().unwrap();
+        assert_eq!(&snap.blocks().map[..HEADER_LEN], &[0xab; HEADER_LEN]);
+        if resume {
+            s = snap.resume(f.tables(), 2000).unwrap();
+        } else {
+            s.tick(2000);
+        }
+        assert_eq!(s.simulation().nursery().now_ms(), 2000);
+        assert_eq!(s.simulation().nursery().slots()[0].species, "test");
+        s.play(Input::Resume).unwrap();
+        s.play(Input::Results).unwrap();
+        let scale = RewardScale::new(vec![RewardBand {
+            minimum_score: source(17),
+            payout: source(RewardBundle {
+                amounts: vec![RewardAmount {
+                    currency: Currency::Coins,
+                    amount: 7,
+                }],
+            }),
+        }])
+        .unwrap();
+        let before = s.simulation().game().coins;
+        assert_eq!(s.finish_run(&scale).unwrap().elapsed_ms, 500);
+        assert_eq!(s.finish_run(&scale), Err(RunError::InvalidState));
+        assert_eq!(s.progress(MiniGame::SidEggRescue).high_score, Some(17));
+        assert_eq!(s.collection_event("ani_b", 0, 4, World::Ice).len(), 1);
+        assert!(s.collection_event("ani_b", 0, 4, World::Ice).is_empty());
+        assert_eq!(s.simulation().game().coins, before + 7 + 5000);
+        assert!(s.achievements().is_unlocked("collect_a_ach"));
+        s.collect(1, Stage::Base).unwrap();
+        s.tick(2500);
+        s.collect(1, Stage::Base).unwrap();
+        assert_ne!(s.simulation().quests().active.as_deref(), Some("Test1"));
+        s.store(0, 1).unwrap();
+        assert_eq!(s.simulation().stock("deco"), 1);
+        let expected = s.snapshot().unwrap();
+        let loaded = s.snapshot().unwrap().resume(f.tables(), 2500).unwrap();
+        assert_eq!(loaded.snapshot().unwrap(), expected);
+        expected
+    }
+
+    #[test]
+    fn offline_resume_matches_continuous_play() {
+        assert_eq!(scenario(false), scenario(true));
+    }
+
+    #[test]
+    fn failed_actions_preserve_session() {
+        let f = Fixture::new();
+        let mut s = f.load();
+        let game = MiniGame::KungFuScrat;
+        assert_eq!(
+            s.start_run(game, PlayMode::Practice, &rules(5)),
+            Err(StartError::Locked)
+        );
+        s.start_run(game, PlayMode::Practice, &rules(4)).unwrap();
+        let before = s.snapshot().unwrap();
+        assert_eq!(s.play(Input::Bubble(99)), Err(RunError::InvalidState));
+        assert_eq!(
+            s.finish_run(&RewardScale::default()),
+            Err(RunError::InvalidState)
+        );
+        assert_eq!(
+            s.buy_and_place("deco", placement(6)),
+            Err(PlaceError::Blocked)
+        );
+        assert_eq!(s.snapshot().unwrap(), before);
+        s.play(Input::Waves).unwrap();
+        s.play(Input::Hit {
+            score: 12,
+            combo: 1,
+        })
+        .unwrap();
+        s.play(Input::Results).unwrap();
+        assert_eq!(s.finish_run(&RewardScale::default()).unwrap().score, 12);
+    }
+
+    #[test]
+    fn canonical_blocks_reload_and_lossy_inputs_fail() {
+        let f = Fixture::new();
+        let snap = f.load().snapshot().unwrap();
+        let blocks = snap.blocks();
+        let loaded = Session::load(blocks, f.tables(), f.initial(), 1000).unwrap();
+        assert_eq!(loaded.snapshot().unwrap(), snap);
+        let mut bad = blocks;
+        bad.statuses = &blocks.statuses[..blocks.statuses.len() - 1];
+        assert!(Session::load(bad, f.tables(), f.initial(), 1000).is_err());
+        let mut extra = blocks.map.to_vec();
+        extra.push(55);
+        assert!(Session::load(
+            Blocks {
+                map: &extra,
+                ..blocks
+            },
+            f.tables(),
+            f.initial(),
+            1000
+        )
+        .is_err());
+    }
+}
