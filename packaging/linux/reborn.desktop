@@ -7,4 +7,4 @@ Icon=reborn
 Terminal=false
 Categories=Game;
 Keywords=ice-age-village;reborn;game;
-StartupWMClass=reborn-app
+StartupWMClass=miniquad-application
