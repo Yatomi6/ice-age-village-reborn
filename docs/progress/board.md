@@ -36,14 +36,16 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | N2 | Modèle audio déterministe (`reborn-core::audio`) | P1 | intégrée | N1 | `agent/audio-core` |
 | Q3 | Audit de conformité des données décodées | P1 | intégrée | cache local | `agent/audit-donnees` |
 | E4 | Décoder les 8 tables sans parseur | P1 | intégrée | Ghidra (copie)/cache | `agent/tables-restantes` |
-| E5 | Round-trip et validation des tables `21_0xx` | P1 | attribuée | Q3/E4 | `agent/tables-roundtrip` |
+| E5 | Round-trip et validation des tables `21_0xx` | P1 | intégrée | Q3/E4 | `agent/tables-roundtrip` |
+| P3 | Build Android réel et vérification APK | P1 | attribuée | P2/I2 | `agent/build-android` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |
 | L1 | Packaging Linux et installation nouvelle machine | P1 | intégrée | — | `agent/packaging-linux` |
 | L2 | Progression, niveaux et déblocages (`reborn-core`) | P1 | intégrée | E1/Q1/G2 | `agent/progression-core` |
 | N3 | Correspondance sfx/banques audio et couverture | P1 | intégrée | N1/cache | `agent/audio-banques` |
-| R4 | Export SVG déterministe des scènes `reborn-render` | P1 | attribuée | R2/D2/U1 | `agent/rendu-svg` |
+| R4 | Export SVG déterministe des scènes `reborn-render` | P1 | intégrée | R2/D2/U1 | `agent/rendu-svg` |
+| V4 | Référentiel de conformité des écrans et checklist | P1 | attribuée | V3/H2 | `agent/checklist-ecrans` |
 | W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | intégrée | M1 | `agent/mini-jeux-core` |
 | Q2 | Intégration app : économie E1 et interface I1 | P1 | intégrée | E1/Q1/I1 | `agent/app-economie` |
 | D2 | Rendu app : polices, glyphes et écrans 1:1 | P1 | intégrée | F1/F2/I1/Q2 | `agent/app-rendu` |

@@ -493,3 +493,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `reborn-formats::tables_extra`, `research/40-tables-restantes.md`.
 - **E5 (round-trip des tables 21_0xx)** attribuée à Copilot dans
   `agent/tables-roundtrip`.
+- **R4 — Export SVG des scènes intégré** (commit `fbe44964`).
+  `reborn-render::svg`, tests, `research/42-rendu-svg.md`.
+- **E5 — Round-trip des tables intégré** (commit `f2c1b8ec`) : 27 tables
+  ré-encodées à l'identique, `research/43-tables-roundtrip.md`.
+- **V4 (checklist écrans)** attribuée à FreeBuff dans `agent/checklist-ecrans` ;
+  **P3 (build Android réel)** attribuée à Copilot dans `agent/build-android`.
