@@ -29,6 +29,8 @@ fn caption<'a>(
     let key = match action {
         Action::Back if screen == Help => "MainResume",
         Action::Back => "MainHelp_Button_Back",
+        Action::Open(Guide) => "MainHelp",
+        Action::Open(Options) => "MainOptions",
         Action::Open(Shop) => "MessageHUD_Tools_Shop",
         Action::Open(Quests) => "MessageHUD_Quest",
         Action::Open(Nursery) => "MessageBreedingMenu_Title",
@@ -39,6 +41,8 @@ fn caption<'a>(
         Action::Command(id) => match (screen, id.as_str()) {
             (_, "prev") | (Nursery, "left") => "MainButtonPrevious",
             (_, "next") | (Nursery, "right") => "Network_WorldMap_Next",
+            (Options, "mute") => "MainSounds",
+            (Options, "language") => "MainLanguage",
             (Shop, "confirm") => "MainMiscBuy",
             (Quests, "confirm") => "Quest_AcceptBTN",
             _ => return fallback,
@@ -137,7 +141,14 @@ fn layout(screen: Screen) -> Scene {
         ],
         Vip => vec![previous(), next(), link("Evenements", Events)],
         Events => vec![link("Collections", Collections), link("Quetes", Quests)],
-        Help => vec![],
+        Help => vec![link("Aide", Guide), link("Options", Options)],
+        Guide => vec![previous(), next()],
+        Options => vec![
+            command("-", "minus"),
+            command("Son", "mute"),
+            command("+", "plus"),
+            command("Langue", "language"),
+        ],
     };
     buttons.push(Node::button("Retour", Action::Back));
     let mut nodes = vec![Node::Row(buttons).at(rect(110., 442., 720., 36.))];
@@ -176,6 +187,8 @@ impl Panel {
             Self::Achievements => Screen::Achievements,
             Self::Unlocks | Self::Status => Screen::VillageStatus,
             Self::Help => Screen::Help,
+            Self::Guide => Screen::Guide,
+            Self::Options => Screen::Options,
             Self::Vip => Screen::Vip,
             Self::Events => Screen::Events,
         }
@@ -300,13 +313,15 @@ impl Controls {
     }
 }
 
-const SHORTCUTS: [(KeyCode, Panel); 10] = [
+const SHORTCUTS: [(KeyCode, Panel); 12] = [
     (KeyCode::P, Panel::Shop),
     (KeyCode::G, Panel::Quests),
     (KeyCode::N, Panel::Nursery),
     (KeyCode::O, Panel::Collections),
     (KeyCode::K, Panel::Achievements),
     (KeyCode::H, Panel::Help),
+    (KeyCode::F1, Panel::Guide),
+    (KeyCode::F7, Panel::Options),
     (KeyCode::V, Panel::Vip),
     (KeyCode::E, Panel::Events),
     (KeyCode::B, Panel::Status),
@@ -337,6 +352,10 @@ pub fn key(action: &Action) -> Option<KeyCode> {
             "game2" => Key2,
             "info" => I,
             "unlocks" => L,
+            "minus" => Minus,
+            "plus" => Equal,
+            "mute" => F8,
+            "language" => R,
             _ => return None,
         },
     })
@@ -348,20 +367,40 @@ pub fn draw_page(
     sess: &Session,
     tables: &ProgressionTables,
     events: &[String],
-    start: usize,
+    menu: &menu::Menu,
     fx: Effect,
 ) {
     let g = sess.simulation().game();
+    let local = |key: &str| ui.lang.get(key).map(String::as_str);
     let (title, lines) = match page {
+        Panel::Guide => (local("MainHelp").unwrap_or("Aide"), menu.guide(ui)),
+        Panel::Options => {
+            let volume = match menu.audio {
+                Some((false, v)) => format!("{:.0} %", v * 100.),
+                Some((true, _)) => "0 %".into(),
+                None => "—".into(),
+            };
+            (
+                local("MainOptions").unwrap_or("Options"),
+                vec![
+                    format!("{}    {volume}", local("MainSounds").unwrap_or("Son")),
+                    format!(
+                        "{}    {}",
+                        local("MainLanguage").unwrap_or("Langue"),
+                        menu.language
+                    ),
+                ],
+            )
+        }
         Panel::Help => (
-            "Menu",
+            local("MessageHUD_Tools").unwrap_or("Menu"),
             vec![
                 "F6 : focus    Maj + F6 : precedent    Entree : valider".into(),
                 "Echap : retour    S : sauvegarder    F8 : son".into(),
             ],
         ),
         Panel::Status => (
-            "Village",
+            local("MessageVillageStatus_Title").unwrap_or("Village"),
             vec![
                 format!("Niveau {}    XP {}", g.level, g.xp),
                 format!("Pieces : {}    Glands : {}", g.coins, g.acorns),
@@ -375,28 +414,29 @@ pub fn draw_page(
         ),
         Panel::Events => {
             let mut rows = vec!["Themes saisonniers - calendrier indisponible".to_string()];
-            rows.extend(events.iter().cloned());
+            rows.extend(events.iter().map(|key| label(ui.lang, key, key)));
             ("Evenements", rows)
         }
         Panel::Vip => {
             let mut rows: Vec<_> = tables
                 .benefits
                 .iter()
-                .skip(start)
+                .skip(menu.vip_start)
                 .take(10)
                 .map(|b| {
-                    format!(
-                        "{}   {}   {}",
-                        label(ui.lang, &b.vip_level, &b.vip_level),
-                        label(ui.lang, &b.loc_key, &b.name),
-                        b.value
-                    )
+                    let tier = menu
+                        .tiers
+                        .get(&b.vip_level)
+                        .and_then(|k| local(k))
+                        .unwrap_or("—");
+                    let text = menu::benefit(local(&b.loc_key).unwrap_or("—"), b.value);
+                    format!("{tier}   {text}")
                 })
                 .collect();
             if rows.is_empty() {
                 rows.push("Avantages indisponibles".into());
             }
-            ("VIP", rows)
+            (local("VIP_Title_VIP").unwrap_or("VIP"), rows)
         }
         _ => return,
     };

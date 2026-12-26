@@ -21,6 +21,7 @@ mod mutations;
 mod progress;
 mod transaction;
 mod textures;
+mod menu;
 mod scene_ui;
 use reborn_render::scenes::Screen;
 use scene_ui::{Rows, Selection};
@@ -1261,6 +1262,8 @@ enum Panel {
     Vip,
     Events,
     Help,
+    Guide,
+    Options,
 }
 
 /// 9 onglets de la boutique (`Mainstore_category_*`, sections `.LANG` 0..8,
@@ -3189,24 +3192,8 @@ async fn main() {
         event!(4, "profile loaded, level {}", p.level);
     }
     // Localized strings (French if available, else English).
-    let lang: HashMap<String, String> = {
-        let base = cache.join("lang");
-        ["22.pak_001.bin", "22.pak_000.bin"]
-            .iter()
-            .find_map(|f| std::fs::read(base.join(f)).ok())
-            .map(|d| {
-                reborn_formats::lang::parse_lang(&d)
-                    .into_iter()
-                    .map(|e| (e.id, e.text))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let lbl_quests = label(&lang, "MessageHUD_Quest", "GOALS");
-    // Bouton STUFF : clé `MessageHUD_Tools` (292, recherche/30 §4).
-    let lbl_shop = label(&lang, "MessageHUD_Tools", "STUFF");
-    let lbl_social = label(&lang, "MessageHUD_Tools_Social", "SOCIAL");
-    let lbl_name = label(&lang, "MessageHUD_Name", "Player");
+    let mut menu = menu::Menu::new(&cache);
+    let mut lang = menu.load(&cache, true).or_else(|| menu.load(&cache, false)).unwrap_or_default();
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
 
@@ -3477,7 +3464,7 @@ async fn main() {
         shop.sort();
         shop.dedup();
     }
-    let shop_labels = shop_category_labels(&lang);
+    let mut shop_labels = shop_category_labels(&lang);
     let mut shop_cat = 0usize;
     let mut shop_idx = 0usize;
     let mut shop_info = false;
@@ -3488,12 +3475,11 @@ async fn main() {
     // animée) et curseurs propres à chaque panneau.
     let mut controls = scene_ui::Controls::new();
     let mut achievement_start = 0usize;
-    let mut vip_start = 0usize;
     // 21_014, research/31 §3.1. No activation dates in this table.
     let themes: Vec<String> = std::fs::read(cache.join("tables/21_014.bin"))
         .ok()
         .and_then(|bytes| reborn_core::collections::EventCalendar::from_table(&bytes))
-        .map(|calendar| calendar.themes().iter().map(|t| label(&lang, &t.name, &t.name)).collect())
+        .map(|calendar| calendar.themes().iter().map(|t| t.name.clone()).collect())
         .unwrap_or_default();
     let mut panel: Option<Panel> = None;
     let mut panel_shown: Option<Panel> = None;
@@ -3851,13 +3837,17 @@ async fn main() {
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_back", 0.6);
                             }
+                        } else if matches!(panel, Some(Panel::Guide | Panel::Options)) {
+                            toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Help);
                         } else if !close_panel(
                             &mut panel,
                             &mut panel_fade,
                             &mut audio,
                             "sfx_ui_back",
                         ) {
-                            selected = None;
+                            if selected.take().is_none() {
+                                toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Help);
+                            }
                         }
                     }
                     // Popup de collection complète : OK (Entree) / Partager (T).
@@ -4071,11 +4061,33 @@ async fn main() {
                                     }
                                 }
                             }
-                            Some(p @ (Panel::Achievements | Panel::Vip)) => {
-                                let (start, count) = if p == Panel::Achievements {
-                                    (&mut achievement_start, sess.achievements().defs().len())
-                                } else {
-                                    (&mut vip_start, prog_tables.benefits.len())
+                            Some(Panel::Options) => {
+                                // Physical volume keys already handled globally.
+                                if action.is_some() {
+                                    if let Some(a) = audio.as_mut() {
+                                        if pressed(KeyCode::F8) { a.toggle_mute(); }
+                                        if pressed(KeyCode::Minus) { a.adjust_volume(-0.1); }
+                                        if pressed(KeyCode::Equal) { a.adjust_volume(0.1); }
+                                    }
+                                }
+                                if pressed(KeyCode::R) {
+                                    let french = menu.language != "Français";
+                                    let sound = if let Some(next) = menu.load(&cache, french) {
+                                        lang = next;
+                                        shop_labels = shop_category_labels(&lang);
+                                        "sfx_ui_confirm"
+                                    } else {
+                                        "sfx_ui_denied"
+                                    };
+                                    if let Some(a) = audio.as_mut() { a.play_label(sound, 0.6); }
+                                }
+                                menu.audio = audio.as_ref().map(|a| (a.muted, a.master));
+                            }
+                            Some(p @ (Panel::Achievements | Panel::Vip | Panel::Guide)) => {
+                                let (start, count) = match p {
+                                    Panel::Achievements => (&mut achievement_start, sess.achievements().defs().len()),
+                                    Panel::Guide => (&mut menu.topic, menu.topics.len()),
+                                    _ => (&mut menu.vip_start, prog_tables.benefits.len()),
                                 };
                                 if count > 0 && (pressed(KeyCode::Up) || pressed(KeyCode::Down)) {
                                     let step = if pressed(KeyCode::Up) { count - 1 } else { 1 };
@@ -4607,6 +4619,11 @@ async fn main() {
                 // I1 measured HUD boxes (research/30 §5, confidence medium):
                 // `reborn_render::Viewport::hud` and `Hud` project the 938x522
                 // reference boxes onto the window.
+                let localized = |key: &str| lang.get(key).map(String::as_str);
+                let lbl_quests = localized("MessageHUD_Quest").unwrap_or("GOALS");
+                let lbl_shop = localized("MessageHUD_Tools").unwrap_or("STUFF");
+                let lbl_social = localized("MessageHUD_Tools_Social").unwrap_or("SOCIAL");
+                let lbl_name = localized("MessageHUD_Name").unwrap_or("Player");
                 if let (Some(f), Some((hv, hv_scale))) =
                     (&ui_font, hud_viewport(screen_width(), screen_height()))
                 {
@@ -4616,7 +4633,7 @@ async fn main() {
                     // name plate (inside the top bar)
                     // Local HUD capture iav_screen.png, 938 × 522 (research/30 §5).
                     // The star overlaps the name plate. Preserve the profile's case.
-                    let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or(&lbl_name);
+                    let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or(lbl_name);
                     let project = |origin, size| hud_rect(hv, RenderRect { origin, size });
                     skin.plate(project([101., 9.], [163., 25.]));
                     skin.badge(project([82., 2.], [39., 37.]));
@@ -4691,7 +4708,7 @@ async fn main() {
                             let scale = hud_label_scale(f.line_width(text), 418.0, scale * step / 18.0);
                             draw_label(&atlases, &[], view, f, text, [14.0, y], scale, color, Align::Left);
                         };
-                        row(&lbl_quests, 0.78, Color::from_rgba(255, 214, 90, 255));
+                        row(lbl_quests, 0.78, Color::from_rgba(255, 214, 90, 255));
                         let title_col = if blocked {
                             Color::from_rgba(255, 180, 110, 255)
                         } else {
@@ -4701,7 +4718,7 @@ async fn main() {
                         for t in &q.tasks {
                             let done = ql.is_task_done(&q.name, t);
                             let key = format!("Quest_Task_{t}");
-                            let text = label(&lang, &key, &lbl_quests);
+                            let text = label(&lang, &key, lbl_quests);
                             let col = if done {
                                 Color::from_rgba(120, 255, 140, 255)
                             } else {
@@ -4799,8 +4816,8 @@ async fn main() {
                             Panel::Achievements => {
                                 draw_achievements_panel(&ui, sess, achievement_start, fx, show_debug_hud)
                             }
-                            Panel::Status | Panel::Vip | Panel::Help | Panel::Events => {
-                                scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, vip_start, fx)
+                            Panel::Status | Panel::Vip | Panel::Help | Panel::Guide | Panel::Options | Panel::Events => {
+                                scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, &menu, fx)
                             }
                             Panel::Unlocks => draw_unlocks_panel(
                                 &ui,
@@ -4942,13 +4959,13 @@ async fn main() {
                         Color::from_rgba(245, 225, 255, 255),
                         Align::Center,
                     );
-                    let soc_w = f.line_width(&lbl_social) * ts * 0.85 + 22.0;
+                    let soc_w = f.line_width(lbl_social) * ts * 0.85 + 22.0;
                     draw_label(
                         &atlases,
                         &[],
                         hv,
                         f,
-                        &lbl_social,
+                        lbl_social,
                         [908.0, 20.0],
                         ts * 0.85,
                         Color::from_rgba(255, 224, 170, 255),
@@ -4964,9 +4981,9 @@ async fn main() {
                         &[],
                         hv,
                         f,
-                        &lbl_quests,
+                        lbl_quests,
                         [gc[0], goals_ref.origin[1] + goals_ref.size[1] * 0.84],
-                        hud_label_scale(f.line_width(&lbl_quests), goals_ref.size[0] - 12.0, ts),
+                        hud_label_scale(f.line_width(lbl_quests), goals_ref.size[0] - 12.0, ts),
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
@@ -4979,9 +4996,9 @@ async fn main() {
                         &[],
                         hv,
                         f,
-                        &lbl_shop,
+                        lbl_shop,
                         [sc[0], stuff_ref.origin[1] + stuff_ref.size[1] * 0.84],
-                        hud_label_scale(f.line_width(&lbl_shop), stuff_ref.size[0] - 12.0, ts),
+                        hud_label_scale(f.line_width(lbl_shop), stuff_ref.size[0] - 12.0, ts),
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
