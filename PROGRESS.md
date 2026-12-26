@@ -431,3 +431,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   tables E1 et libellés I1 (Q2, `reborn-app/src/main.rs`).
 - **Vague suivante** : E3 (simulation commerce/production, Codex), D2 (rendu
   app polices/glyphes/écrans, FreeBuff), P2 (packaging Android, Copilot).
+- **T1 — Collections/succès/événements dans `reborn-core` intégrée** (commit
+  `97e3db82`). Module `collections.rs` + tests.
+- **N1 (audio)** : session Antigravity arrêtée sans commit (crédits épuisés) ;
+  tâche remise à `disponible`.
+- **H2 (validation 1:1 / non-régression)** attribuée à FreePi dans
+  `agent/validation-1to1`.

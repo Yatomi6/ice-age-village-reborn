@@ -51,7 +51,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte (B2 décodé `reborn-formats::shop` ; intégration app à faire)
 - [x] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération (G1, A1, A2 ; `research/22-breeding.md`, `reborn-core::breeding`)
 - [ ] Quêtes chaînées complètes avec dialogues des personnages (1 472 quêtes)
-- [ ] Collections, succès, bonus quotidiens, événements datés (K1 décodé ; intégration core T1 en cours)
+- [x] Collections, succès, bonus quotidiens, événements datés (K1 décodé, T1 `reborn-core::collections`)
 - [x] Mini-jeux originaux (Kung Fu Scrat, Sid's Egg Rescue) — décodés (M1) et modélisés (`reborn-core::minigames`, W1)
 - [x] Dino World et missions associées — décodé (M1) et modélisé (`reborn-core::minigames`, W1)
 - [ ] Sauvegardes au format original + reprise hors ligne
@@ -62,7 +62,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Résolution de l’original
 - [ ] Rendu avec les atlas et polices originaux, mêmes animations et timings
 - [ ] UI identique : écrans, positions, transitions, sons
-- [ ] Audio original (`.mpc` décodés → sortie directe ; règles de déclenchement/musiques en cours N1)
+- [ ] Audio original (`.mpc` décodés → sortie directe ; règles de déclenchement/musiques à faire, N1)
 - [ ] Sauvegarde/chargement au format original
 
 ## Phase 4bis — Décompilation 1:1 (`libiceage.so`, priorité actuelle)
@@ -80,7 +80,8 @@ Voir [PROGRESS.md](PROGRESS.md) et
 
 ## Phase 5 — Validation 1:1
 - [x] Harnais de comparaison de captures (H1 : `tools/compare_captures.py`, seuils, verdict JSON, tests)
-- [ ] Comparaison pixel par pixel avec des captures de l'APK original (émulateur Android)
+- [ ] Scénarios de validation 1:1 et rapport de non-régression (H2 en cours)
+- [ ] Comparaison pixel par pixel avec des captures de l'APK original (émulateur Android) — outillage H2 en cours
 - [ ] Comparaison de playthrough : mêmes coûts, durées, récompenses, déblocages
 - [ ] Lecture d'une sauvegarde originale dans Reborn, et inverse
 - [ ] Tests automatisés du moteur sur chiffres exacts
