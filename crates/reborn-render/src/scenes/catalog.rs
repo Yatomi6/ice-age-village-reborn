@@ -14,6 +14,8 @@ pub enum Screen {
     Collections,
     Achievements,
     Help,
+    Guide,
+    Options,
     Vip,
     Events,
     VillageStatus,
@@ -34,7 +36,7 @@ fn link(key: &str, screen: Screen) -> Node {
 }
 
 impl Screen {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 15] = [
         Self::Title,
         Self::Loading,
         Self::Village,
@@ -44,6 +46,8 @@ impl Screen {
         Self::Collections,
         Self::Achievements,
         Self::Help,
+        Self::Guide,
+        Self::Options,
         Self::Vip,
         Self::Events,
         Self::VillageStatus,
@@ -147,8 +151,10 @@ impl Screen {
             ),
             Help => page(
                 "help",
-                menu(&["resources", "options", "language", "credits", "contact"]),
+                Column(vec![link("MainHelp", Guide), link("MainOptions", Options)]),
             ),
+            Guide => page("MainHelp", menu(&["previous", "next"])),
+            Options => page("MainOptions", menu(&["MainSounds", "MainLanguage"])),
             Vip => page(
                 "vip",
                 Column(vec![

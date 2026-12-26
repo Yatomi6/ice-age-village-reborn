@@ -2,6 +2,58 @@
 use super::*;
 use reborn_render::scenes::{Action, Kind, Navigation, Node, Scene, Screen};
 
+// Grouping seen on the 938 × 522 reference HUD (research/30 §5).
+pub fn counter(amount: impl std::fmt::Display) -> String {
+    let digits = amount.to_string();
+    let mut result = String::new();
+    for (i, c) in digits.char_indices() {
+        if i > 0
+            && (digits.len() - i).is_multiple_of(3)
+            && digits.as_bytes()[i - 1].is_ascii_digit()
+        {
+            result.push(',');
+        }
+        result.push(c);
+    }
+    result
+}
+
+// research/30 §4 and 22.pak_000/001. Bind by action, independent of fallback text.
+fn caption<'a>(
+    lang: &'a HashMap<String, String>,
+    screen: Screen,
+    action: &Action,
+    fallback: &'a str,
+) -> &'a str {
+    use Screen::*;
+    let key = match action {
+        Action::Back if screen == Help => "MainResume",
+        Action::Back => "MainHelp_Button_Back",
+        Action::Open(Guide) => "MainHelp",
+        Action::Open(Options) => "MainOptions",
+        Action::Open(Shop) => "MessageHUD_Tools_Shop",
+        Action::Open(Quests) => "MessageHUD_Quest",
+        Action::Open(Nursery) => "MessageBreedingMenu_Title",
+        Action::Open(Collections) => "MessageCollection_Title",
+        Action::Open(VillageStatus) => "MessageVillageStatus_Title",
+        Action::Open(Vip) => "VIP_Title_VIP",
+        Action::Open(Help) => "MessageHUD_Tools_Menu",
+        Action::Command(id) => match (screen, id.as_str()) {
+            (_, "prev") | (Nursery, "left") => "MainButtonPrevious",
+            (_, "next") | (Nursery, "right") => "Network_WorldMap_Next",
+            (Options, "mute") => "MainSounds",
+            (Options, "language") => "MainLanguage",
+            (Shop, "confirm") => "MainMiscBuy",
+            (Quests, "confirm") => "Quest_AcceptBTN",
+            _ => return fallback,
+        },
+        _ => return fallback,
+    };
+    lang.get(key)
+        .filter(|s| !s.is_empty())
+        .map_or(fallback, String::as_str)
+}
+
 pub fn intro(loading: bool) -> Scene {
     let (screen, key, next) = if loading {
         (Screen::Loading, "MainMiscTapToCont", Screen::Title)
@@ -89,7 +141,14 @@ fn layout(screen: Screen) -> Scene {
         ],
         Vip => vec![previous(), next(), link("Evenements", Events)],
         Events => vec![link("Collections", Collections), link("Quetes", Quests)],
-        Help => vec![],
+        Help => vec![link("Aide", Guide), link("Options", Options)],
+        Guide => vec![previous(), next()],
+        Options => vec![
+            command("-", "minus"),
+            command("Son", "mute"),
+            command("+", "plus"),
+            command("Langue", "language"),
+        ],
     };
     buttons.push(Node::button("Retour", Action::Back));
     let mut nodes = vec![Node::Row(buttons).at(rect(110., 442., 720., 36.))];
@@ -128,6 +187,8 @@ impl Panel {
             Self::Achievements => Screen::Achievements,
             Self::Unlocks | Self::Status => Screen::VillageStatus,
             Self::Help => Screen::Help,
+            Self::Guide => Screen::Guide,
+            Self::Options => Screen::Options,
             Self::Vip => Screen::Vip,
             Self::Events => Screen::Events,
         }
@@ -164,6 +225,10 @@ impl Controls {
         self.focused = false;
     }
 
+    pub fn enable(&mut self, id: &str, available: bool) {
+        self.nav.current_mut().enable_command(id, available);
+    }
+
     pub fn read(&mut self, audio: &mut Option<AudioEngine>) -> Option<Action> {
         let scene = self.nav.current_mut();
         if is_key_pressed(KeyCode::F6) {
@@ -189,29 +254,47 @@ impl Controls {
         pointer(scene)
     }
 
-    pub fn draw(&self, skin: &textures::Skin, font: Option<&RenderFont>, atlases: &[Atlas]) {
+    pub fn draw(
+        &self,
+        skin: &textures::Skin,
+        font: Option<&RenderFont>,
+        atlases: &[Atlas],
+        lang: &HashMap<String, String>,
+        alpha: f32,
+    ) {
         let scene = self.nav.current();
         let Some((view, scale)) = hud_viewport(screen_width(), screen_height()) else {
             return;
         };
         for (i, e) in scene.elements().iter().enumerate() {
-            let Kind::Button { label, action, .. } = &e.kind else {
+            let Kind::Button {
+                label,
+                action,
+                enabled,
+            } = &e.kind
+            else {
                 continue;
             };
+            let label = caption(lang, scene.screen, action, label);
             let r = hud_rect(view, e.rect);
             if font.is_none()
                 || scene.screen != Screen::Village
                 || action == &Action::Open(Screen::Help)
             {
                 let box_rect = Rect::new(r.x + 2., r.y + 2., r.w - 4., r.h - 4.);
-                draw_rectangle(
-                    box_rect.x,
-                    box_rect.y,
-                    box_rect.w,
-                    box_rect.h,
-                    Color::from_rgba(13, 40, 67, 245),
-                );
-                skin.plate(box_rect);
+                let down = scene.focus() == Some(i)
+                    && ((self.focused && is_key_down(KeyCode::Enter))
+                        || (is_mouse_button_down(MouseButton::Left)
+                            && r.contains(mouse_position().into())));
+                let tint = if !enabled {
+                    GRAY
+                } else if down {
+                    LIGHTGRAY
+                } else {
+                    WHITE
+                };
+                skin.control(box_rect, with_alpha(tint, alpha));
+                let ink = with_alpha(if *enabled { WHITE } else { LIGHTGRAY }, alpha);
                 let [x, y] = e.rect.center();
                 if let Some(f) = font {
                     let sc = hud_label_scale(f.line_width(label), e.rect.size[0] - 14., 0.58);
@@ -223,7 +306,7 @@ impl Controls {
                         label,
                         [x, y + 6.],
                         sc,
-                        WHITE,
+                        ink,
                         Align::Center,
                     );
                 } else {
@@ -234,24 +317,26 @@ impl Controls {
                         r.x + (r.w - width) * 0.5,
                         r.y + r.h * 0.65,
                         size,
-                        WHITE,
+                        ink,
                     );
                 }
             }
             if self.focused && scene.focus() == Some(i) {
-                draw_rectangle_lines(r.x, r.y, r.w, r.h, 4., GOLD);
+                draw_rectangle_lines(r.x, r.y, r.w, r.h, 4., with_alpha(GOLD, alpha));
             }
         }
     }
 }
 
-const SHORTCUTS: [(KeyCode, Panel); 10] = [
+const SHORTCUTS: [(KeyCode, Panel); 12] = [
     (KeyCode::P, Panel::Shop),
     (KeyCode::G, Panel::Quests),
     (KeyCode::N, Panel::Nursery),
     (KeyCode::O, Panel::Collections),
     (KeyCode::K, Panel::Achievements),
     (KeyCode::H, Panel::Help),
+    (KeyCode::F1, Panel::Guide),
+    (KeyCode::F7, Panel::Options),
     (KeyCode::V, Panel::Vip),
     (KeyCode::E, Panel::Events),
     (KeyCode::B, Panel::Status),
@@ -282,6 +367,10 @@ pub fn key(action: &Action) -> Option<KeyCode> {
             "game2" => Key2,
             "info" => I,
             "unlocks" => L,
+            "minus" => Minus,
+            "plus" => Equal,
+            "mute" => F8,
+            "language" => R,
             _ => return None,
         },
     })
@@ -293,20 +382,34 @@ pub fn draw_page(
     sess: &Session,
     tables: &ProgressionTables,
     events: &[String],
-    start: usize,
+    menu: &menu::Menu,
     fx: Effect,
 ) {
     let g = sess.simulation().game();
+    let local = |key: &str| ui.lang.get(key).map(String::as_str);
     let (title, lines) = match page {
-        Panel::Help => (
-            "Menu",
-            vec![
-                "F6 : focus    Maj + F6 : precedent    Entree : valider".into(),
-                "Echap : retour    S : sauvegarder    F8 : son".into(),
-            ],
-        ),
+        Panel::Guide => (local("MainHelp").unwrap_or("Aide"), menu.guide(ui)),
+        Panel::Options => {
+            let volume = match menu.audio {
+                Some((false, v)) => format!("{:.0} %", v * 100.),
+                Some((true, _)) => "0 %".into(),
+                None => "—".into(),
+            };
+            (
+                local("MainOptions").unwrap_or("Options"),
+                vec![
+                    format!("{}    {volume}", local("MainSounds").unwrap_or("Son")),
+                    format!(
+                        "{}    {}",
+                        local("MainLanguage").unwrap_or("Langue"),
+                        menu.language
+                    ),
+                ],
+            )
+        }
+        Panel::Help => (local("MessageHUD_Tools_Menu").unwrap_or("Menu"), Vec::new()),
         Panel::Status => (
-            "Village",
+            local("MessageVillageStatus_Title").unwrap_or("Village"),
             vec![
                 format!("Niveau {}    XP {}", g.level, g.xp),
                 format!("Pieces : {}    Glands : {}", g.coins, g.acorns),
@@ -319,29 +422,30 @@ pub fn draw_page(
             ],
         ),
         Panel::Events => {
-            let mut rows = vec!["Themes saisonniers - calendrier indisponible".to_string()];
-            rows.extend(events.iter().cloned());
+            let rows = localized_event_names(events, ui.lang);
             ("Evenements", rows)
         }
         Panel::Vip => {
             let mut rows: Vec<_> = tables
                 .benefits
                 .iter()
-                .skip(start)
+                .skip(menu.vip_start)
                 .take(10)
                 .map(|b| {
-                    format!(
-                        "{}   {}   {}",
-                        label(ui.lang, &b.vip_level, &b.vip_level),
-                        label(ui.lang, &b.loc_key, &b.name),
-                        b.value
-                    )
+                    let tier = menu
+                        .tiers
+                        .get(&b.vip_level)
+                        .and_then(|k| local(k))
+                        .unwrap_or("—");
+                    let key = menu.descriptions.get(&b.loc_key).unwrap_or(&b.loc_key);
+                    let text = menu::benefit(local(key).unwrap_or("-"), b.value);
+                    format!("{tier}   {text}")
                 })
                 .collect();
             if rows.is_empty() {
                 rows.push("Avantages indisponibles".into());
             }
-            ("VIP", rows)
+            (local("VIP_Title_VIP").unwrap_or("VIP"), rows)
         }
         _ => return,
     };
@@ -366,6 +470,15 @@ pub fn draw_page(
             );
         }
     }
+}
+
+fn localized_event_names(events: &[String], lang: &HashMap<String, String>) -> Vec<String> {
+    events
+        .iter()
+        .filter_map(|key| lang.get(key))
+        .filter(|name| !name.trim().is_empty())
+        .cloned()
+        .collect()
 }
 
 // Data-dependent rows use exactly the rectangles painted by R6. Only compile
@@ -420,6 +533,48 @@ impl Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn locked_games_skip_focus_and_block_pointer() {
+        let mut scene = layout(Screen::MiniGames);
+        scene.enable_command("game1", false);
+        scene.enable_command("game2", false);
+        assert_eq!(scene.activate(), Some(&Action::Back));
+        let p = scene.elements()[0].rect.center();
+        assert_eq!(scene.click(p, Scene::REFERENCE), None);
+        scene.enable_command("game1", true);
+        scene.cycle(false);
+        assert_eq!(scene.activate(), Some(&Action::Command("game1".into())));
+    }
+
+    #[test]
+    fn localized_controls_and_hud_numbers() {
+        let lang = HashMap::from([
+            ("Quest_AcceptBTN".into(), "test".into()),
+            ("MessageHUD_Tools_Menu".into(), "Menu original".into()),
+        ]);
+        let confirm = Action::Command("confirm".into());
+        assert_eq!(caption(&lang, Screen::Quests, &confirm, "-"), "test");
+        assert_eq!(caption(&lang, Screen::Shop, &confirm, "-"), "-");
+        assert_eq!(
+            caption(&lang, Screen::Village, &Action::Open(Screen::Help), "-"),
+            "Menu original"
+        );
+        assert_eq!(counter(123), "123");
+        assert_eq!(counter(1234567), "1,234,567");
+        assert_eq!(counter(-123), "-123");
+    }
+
+    #[test]
+    fn event_names_require_a_nonempty_localized_value() {
+        let events = vec!["LiveOps_Winter".into(), "untranslated-id".into()];
+        let lang = HashMap::from([
+            ("LiveOps_Winter".into(), "Winter".into()),
+            ("untranslated-id".into(), "  ".into()),
+        ]);
+        assert_eq!(localized_event_names(&events, &lang), ["Winter"]);
+        assert!(localized_event_names(&events, &HashMap::new()).is_empty());
+    }
+
     #[test]
     fn intro_accepts_taps_and_confirmation() {
         for (loading, next) in [(true, Screen::Title), (false, Screen::Village)] {

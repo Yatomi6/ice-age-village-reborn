@@ -169,6 +169,25 @@ impl Scene {
     pub fn elements(&self) -> &[Element] {
         &self.elements
     }
+    /// Update live availability without resetting the current selection.
+    pub fn enable_command(&mut self, command: &str, available: bool) {
+        for element in &mut self.elements {
+            if let Kind::Button {
+                action: Action::Command(id),
+                enabled,
+                ..
+            } = &mut element.kind
+            {
+                if id == command {
+                    *enabled = available;
+                }
+            }
+        }
+        if self.activate().is_none() {
+            self.focus = self.elements.iter().position(|e| e.action().is_some());
+        }
+    }
+
     pub fn focus(&self) -> Option<usize> {
         self.focus
     }

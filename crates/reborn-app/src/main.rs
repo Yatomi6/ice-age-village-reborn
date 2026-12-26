@@ -21,6 +21,7 @@ mod mutations;
 mod progress;
 mod transaction;
 mod textures;
+mod menu;
 mod scene_ui;
 use reborn_render::scenes::Screen;
 use scene_ui::{Rows, Selection};
@@ -1261,6 +1262,8 @@ enum Panel {
     Vip,
     Events,
     Help,
+    Guide,
+    Options,
 }
 
 /// 9 onglets de la boutique (`Mainstore_category_*`, sections `.LANG` 0..8,
@@ -1497,7 +1500,7 @@ fn attempt_buy(
     audio: &mut Option<AudioEngine>,
     notice: &mut Option<(String, f32)>,
     selected: &mut Option<usize>,
-    completion: &mut Option<String>,
+    completion: &mut std::collections::VecDeque<Completion>,
     now_time: f32,
 ) -> bool {
     let level = sess.simulation().game().level;
@@ -1541,15 +1544,9 @@ fn attempt_buy(
                     r.coins,
                     r.acorns
                 );
-                *completion = Some(r.collection.clone());
+                completion.push_back(Completion::Collection(r.collection.clone()));
                 if let Some(a) = audio.as_mut() {
                     a.play_label("sfx_ui_collection_complete", 0.7);
-                }
-            }
-            for (sns, ach) in sess.take_sns_notifications() {
-                event!(3, "achievement earned: {} (sns {})", ach, sns);
-                if let Some(a) = audio.as_mut() {
-                    a.play_label("sfx_achievement", 0.7);
                 }
             }
             if let Some(a) = audio.as_mut() {
@@ -1819,11 +1816,12 @@ fn xp_summary(p: &Progression) -> String {
         Some(rest) => {
             let total = p.xp().saturating_add(rest);
             format!(
-                "Niv {}  XP {}/{} ({} restants)",
+                "Niv {}  XP {}/{} ({} restant{})",
                 p.level(),
                 p.xp(),
                 total,
-                rest
+                rest,
+                if rest == 1 { "" } else { "s" }
             )
         }
         None => format!("Niv {} MAX  XP {}", p.level(), p.xp()),
@@ -2406,8 +2404,7 @@ fn draw_shop_panel(
 
 /// Panneau Quêtes / Objectifs (checklist 04) : liste des quêtes `21_003`
 /// (statuts `IceAgeQuestStatuses`), détail (titre, intro, tâches, récompenses,
-/// prérequis) et boutons localisés `Quest_AcceptBTN`, `Quest_GoToBTN`,
-/// `Quest_SkipBTN`.
+/// prérequis) et acceptation via `Quest_AcceptBTN`.
 #[allow(clippy::too_many_arguments)]
 fn draw_quests_panel(
     hits: &mut Rows,
@@ -2489,7 +2486,7 @@ fn draw_quests_panel(
             detail_x,
             dy,
             0.85,
-            gold,
+            if detail.unlocked { gold } else { dim },
             Align::Left,
             fx,
         );
@@ -2530,18 +2527,8 @@ fn draw_quests_panel(
             Align::Left,
             fx,
         );
-        dy += 34.0;
-        let accept = label(ui.lang, "Quest_AcceptBTN", "C'est parti !");
-        let goto = label(ui.lang, "Quest_GoToBTN", "Go !");
-        let skip = label(ui.lang, "Quest_SkipBTN", "Passer");
-        let col = if detail.unlocked {
-            gold
-        } else {
-            dim
-        };
-        let buttons = format!("{}   {}   {}", accept, goto, skip);
-        let fit = ui.fit(&buttons, detail_w, 0.62);
-        ui.text(&fit, detail_x, dy, 0.62, col, Align::Left, fx);
+        // Only acceptance is actionable (footer). No decoded skip price
+        // or go-to route, so don't advertise those actions (V10 §9).
     }
     if debug {
         ui.text(
@@ -2876,8 +2863,12 @@ fn draw_collections_panel(
 /// Popup de collection complète (`MessageCollectionComplete_*`, checklist 06) :
 /// titre, description avec le nom de la collection, récompense, boutons OK et
 /// Partager (`_Button_OK`, `_Button_Share`).
-fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect) {
-    let Some(def) = sess.collections().def(name) else { return };
+enum Completion {
+    Collection(String),
+    Achievement(String),
+}
+
+fn draw_completion(ui: &Ui<'_, '_>, sess: &Session, item: &Completion, fx: Effect) {
     let a = fx.alpha;
     let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
     let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
@@ -2894,6 +2885,25 @@ fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect
         2.0,
         with_alpha(Color::from_rgba(255, 214, 90, 230), a),
     );
+    let ok = label(ui.lang, "MessageCollectionComplete_Button_OK", "OK");
+    let name = match item {
+        Completion::Collection(name) => name,
+        Completion::Achievement(name) => {
+            let title = label(ui.lang, "Achievement_Popup_Complete", "Succès");
+            let text = sess.achievements().def(name)
+                .and_then(|a| ui.lang.get(&a.loc_title)).map_or("", String::as_str);
+            for (line, baseline, scale, color) in [
+                (title.as_str(), 34., 1., gold),
+                (text, 78., 0.65, dim),
+                (ok.as_str(), h - 34., 0.7, gold),
+            ] {
+                ui.text(&ui.fit(line, w - 40., scale), x + w * 0.5, y + baseline,
+                    scale, color, Align::Center, fx);
+            }
+            return;
+        }
+    };
+    let Some(def) = sess.collections().def(name) else { return };
     let title = label(ui.lang, "MessageCollectionComplete_Title", "FELICITATIONS !");
     ui.text(
         &ui.fit(&title, w - 32.0, 1.0),
@@ -2904,8 +2914,6 @@ fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect
         Align::Center,
         fx,
     );
-    let name = label(ui.lang, &def.loc_desc, &def.name);
-    let _ = name;
     let loc_name = label(ui.lang, &def.loc_name, &def.name);
     let desc = label(
         ui.lang,
@@ -2933,7 +2941,6 @@ fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect
         Align::Center,
         fx,
     );
-    let ok = label(ui.lang, "MessageCollectionComplete_Button_OK", "OK");
     let share = label(ui.lang, "MessageCollectionComplete_Button_Share", "PARTAGER");
     ui.text(&ok, x + w * 0.3, y + h - 34.0, 0.7, gold, Align::Center, fx);
     ui.text(&share, x + w * 0.7, y + h - 34.0, 0.7, dim, Align::Center, fx);
@@ -2942,8 +2949,7 @@ fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect
 /// Panneau Succès (`21_005`, `IceAgeNewAchievements`) : 37 entrées, titres
 /// localisés `Achievement_*`.
 fn draw_achievements_panel(ui: &Ui, sess: &Session, start: usize, fx: Effect, debug: bool) {
-    let title = label(ui.lang, "Achievement_Popup_Complete", "SUCCES");
-    let (px, py, pw, ph) = ui.panel(fx, &title);
+    let (px, py, pw, ph) = ui.panel(fx, "Succès");
     let a = fx.alpha;
     let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
     let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
@@ -3200,24 +3206,8 @@ async fn main() {
         event!(4, "profile loaded, level {}", p.level);
     }
     // Localized strings (French if available, else English).
-    let lang: HashMap<String, String> = {
-        let base = cache.join("lang");
-        ["22.pak_001.bin", "22.pak_000.bin"]
-            .iter()
-            .find_map(|f| std::fs::read(base.join(f)).ok())
-            .map(|d| {
-                reborn_formats::lang::parse_lang(&d)
-                    .into_iter()
-                    .map(|e| (e.id, e.text))
-                    .collect()
-            })
-            .unwrap_or_default()
-    };
-    let lbl_quests = label(&lang, "MessageHUD_Quest", "GOALS");
-    // Bouton STUFF : clé `MessageHUD_Tools` (292, recherche/30 §4).
-    let lbl_shop = label(&lang, "MessageHUD_Tools", "STUFF");
-    let lbl_social = label(&lang, "MessageHUD_Tools_Social", "SOCIAL");
-    let lbl_name = label(&lang, "MessageHUD_Name", "Player");
+    let mut menu = menu::Menu::new(&cache);
+    let mut lang = menu.load(&cache, true).or_else(|| menu.load(&cache, false)).unwrap_or_default();
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
 
@@ -3488,7 +3478,7 @@ async fn main() {
         shop.sort();
         shop.dedup();
     }
-    let shop_labels = shop_category_labels(&lang);
+    let mut shop_labels = shop_category_labels(&lang);
     let mut shop_cat = 0usize;
     let mut shop_idx = 0usize;
     let mut shop_info = false;
@@ -3499,12 +3489,11 @@ async fn main() {
     // animée) et curseurs propres à chaque panneau.
     let mut controls = scene_ui::Controls::new();
     let mut achievement_start = 0usize;
-    let mut vip_start = 0usize;
     // 21_014, research/31 §3.1. No activation dates in this table.
     let themes: Vec<String> = std::fs::read(cache.join("tables/21_014.bin"))
         .ok()
         .and_then(|bytes| reborn_core::collections::EventCalendar::from_table(&bytes))
-        .map(|calendar| calendar.themes().iter().map(|t| label(&lang, &t.name, &t.name)).collect())
+        .map(|calendar| calendar.themes().iter().map(|t| t.name.clone()).collect())
         .unwrap_or_default();
     let mut panel: Option<Panel> = None;
     let mut panel_shown: Option<Panel> = None;
@@ -3512,7 +3501,7 @@ async fn main() {
     let mut quest_sel = 0usize;
     let mut nursery_sel = 0usize;
     let mut coll_sel = 0usize;
-    let mut completion: Option<String> = None;
+    let mut completion = std::collections::VecDeque::new();
     let mut show_debug_hud = false;
     // Écran titre : phase de chargement (`MainMiscLoading`) puis titre.
     let mut intro = scene_ui::intro(true);
@@ -3809,7 +3798,20 @@ async fn main() {
                     // État d'écran 0 : membre des MAP_STATES (research/34 §4).
                     a.tick_village(now, 0, AudioWorld::Village, arcade_open, dinosaurs_present);
                 }
-                let popup = completion.is_some();
+                // Restored SNS notifications were drained at load. Only newly
+                // earned achievements become modals, after collection rewards.
+                if !arcade_open {
+                    for (sns, ach) in sess.take_sns_notifications() {
+                        event!(3, "achievement earned: {} (sns {})", ach, sns);
+                        if ui_font.is_some() {
+                            completion.push_back(Completion::Achievement(ach));
+                        }
+                        if let Some(a) = audio.as_mut() {
+                            a.play_label("sfx_achievement", 0.7);
+                        }
+                    }
+                }
+                let popup = !completion.is_empty();
                 let arcade_menu = arcade_open && arcade_last.is_none() && sess.run().is_none();
                 let world_input = !popup && panel_shown.is_none() && !arcade_open;
                 let action = if !popup && (!arcade_open || arcade_menu) {
@@ -3857,32 +3859,36 @@ async fn main() {
                         }
                     }
                     if pressed(KeyCode::Escape) {
-                        if completion.is_some() {
-                            completion = None;
+                        if !completion.is_empty() {
+                            completion.pop_front();
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_back", 0.6);
                             }
+                        } else if matches!(panel, Some(Panel::Guide | Panel::Options)) {
+                            toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Help);
                         } else if !close_panel(
                             &mut panel,
                             &mut panel_fade,
                             &mut audio,
                             "sfx_ui_back",
                         ) {
-                            selected = None;
+                            if selected.take().is_none() {
+                                toggle_panel(&mut panel, &mut panel_fade, &mut audio, Panel::Help);
+                            }
                         }
                     }
                     // Popup de collection complète : OK (Entree) / Partager (T).
-                    if completion.is_some() {
+                    if popup && !pressed(KeyCode::Escape) {
                         if pressed(KeyCode::Enter)
                             || pressed(KeyCode::Space)
                             || is_mouse_button_pressed(MouseButton::Left)
                         {
-                            completion = None;
+                            completion.pop_front();
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_confirm", 0.6);
                             }
-                        } else if pressed(KeyCode::T) {
-                            if let Some(name) = completion.clone() {
+                        } else if pressed(KeyCode::T) && matches!(completion.front(), Some(Completion::Collection(_))) {
+                            if let Some(Completion::Collection(name)) = completion.front() {
                                 event!(3, "share collection {}", name);
                             }
                             if let Some(a) = audio.as_mut() {
@@ -4066,7 +4072,7 @@ async fn main() {
                                         .map(|c| c.name.clone());
                                     if let Some(name) = name {
                                         if sess.collections().is_complete(&name) {
-                                            completion = Some(name);
+                                            completion.push_back(Completion::Collection(name));
                                             if let Some(a) = audio.as_mut() {
                                                 a.play_label("sfx_ui_confirm", 0.6);
                                             }
@@ -4082,11 +4088,33 @@ async fn main() {
                                     }
                                 }
                             }
-                            Some(p @ (Panel::Achievements | Panel::Vip)) => {
-                                let (start, count) = if p == Panel::Achievements {
-                                    (&mut achievement_start, sess.achievements().defs().len())
-                                } else {
-                                    (&mut vip_start, prog_tables.benefits.len())
+                            Some(Panel::Options) => {
+                                // Physical volume keys already handled globally.
+                                if action.is_some() {
+                                    if let Some(a) = audio.as_mut() {
+                                        if pressed(KeyCode::F8) { a.toggle_mute(); }
+                                        if pressed(KeyCode::Minus) { a.adjust_volume(-0.1); }
+                                        if pressed(KeyCode::Equal) { a.adjust_volume(0.1); }
+                                    }
+                                }
+                                if pressed(KeyCode::R) {
+                                    let french = menu.language != "Français";
+                                    let sound = if let Some(next) = menu.load(&cache, french) {
+                                        lang = next;
+                                        shop_labels = shop_category_labels(&lang);
+                                        "sfx_ui_confirm"
+                                    } else {
+                                        "sfx_ui_denied"
+                                    };
+                                    if let Some(a) = audio.as_mut() { a.play_label(sound, 0.6); }
+                                }
+                                menu.audio = audio.as_ref().map(|a| (a.muted, a.master));
+                            }
+                            Some(p @ (Panel::Achievements | Panel::Vip | Panel::Guide)) => {
+                                let (start, count) = match p {
+                                    Panel::Achievements => (&mut achievement_start, sess.achievements().defs().len()),
+                                    Panel::Guide => (&mut menu.topic, menu.topics.len()),
+                                    _ => (&mut menu.vip_start, prog_tables.benefits.len()),
                                 };
                                 if count > 0 && (pressed(KeyCode::Up) || pressed(KeyCode::Down)) {
                                     let step = if pressed(KeyCode::Up) { count - 1 } else { 1 };
@@ -4099,7 +4127,7 @@ async fn main() {
                             _ => {}
                         }
                     }
-                    if !arcade_open && !popup && panel.is_none() && completion.is_none() {
+                    if !arcade_open && !popup && panel.is_none() && completion.is_empty() {
                         if is_key_pressed(KeyCode::X) {
                             if let Some(si) = selected {
                                 match sess.sell(si) {
@@ -4459,7 +4487,7 @@ async fn main() {
                     && action.is_none()
                     && !arcade_open
                     && panel.is_none()
-                    && completion.is_none()
+                    && completion.is_empty()
                     && is_mouse_button_pressed(MouseButton::Left)
                 {
                     let mut hit: Option<(usize, f32)> = None;
@@ -4618,6 +4646,11 @@ async fn main() {
                 // I1 measured HUD boxes (research/30 §5, confidence medium):
                 // `reborn_render::Viewport::hud` and `Hud` project the 938x522
                 // reference boxes onto the window.
+                let localized = |key: &str| lang.get(key).map(String::as_str);
+                let lbl_quests = localized("MessageHUD_Quest").unwrap_or("GOALS");
+                let lbl_shop = localized("MessageHUD_Tools").unwrap_or("STUFF");
+                let lbl_social = localized("MessageHUD_Tools_Social").unwrap_or("SOCIAL");
+                let lbl_name = localized("MessageHUD_Name").unwrap_or("Player");
                 if let (Some(f), Some((hv, hv_scale))) =
                     (&ui_font, hud_viewport(screen_width(), screen_height()))
                 {
@@ -4625,49 +4658,25 @@ async fn main() {
                     let top_bar = hud_rect(hv, Hud::TopBar.rect());
                     skin.bar(top_bar);
                     // name plate (inside the top bar)
-                    let who_raw = profile
-                        .as_ref()
-                        .map(|p| p.name.clone())
-                        .unwrap_or_else(|| lbl_name.clone());
-                    let who = who_raw.to_uppercase();
-                    let name_scale = (150.0 / f.line_width(&who).max(1.0)).min(0.78);
-                    let name_w = f.line_width(&who) * name_scale;
-                    let name_rect = hud_rect(
-                        hv,
-                        RenderRect {
-                            origin: [88.0, 8.0],
-                            size: [name_w + 22.0, 28.0],
-                        },
-                    );
-                    skin.plate(name_rect);
-                    draw_label(
-                        &atlases,
-                        &[],
-                        hv,
-                        f,
-                        &who,
-                        [88.0 + 11.0, 8.0 + 28.0 * 0.78],
-                        name_scale,
-                        Color::from_rgba(255, 255, 255, 255),
-                        Align::Left,
-                    );
+                    // Local HUD capture iav_screen.png, 938 × 522 (research/30 §5).
+                    // The star overlaps the name plate. Preserve the profile's case.
+                    let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or(lbl_name);
+                    let project = |origin, size| hud_rect(hv, RenderRect { origin, size });
+                    skin.plate(project([101., 9.], [163., 25.]));
+                    skin.badge(project([82., 2.], [39., 37.]));
+                    let level = g.level.to_string();
+                    for (text, center, width) in [(who, 192., 143.), (&level[..], 101., 31.)] {
+                        draw_label(
+                            &atlases, &[], hv, f, text, [center, 26.],
+                            hud_label_scale(f.line_width(text), width, 0.78),
+                            WHITE, Align::Center,
+                        );
+                    }
                     // coins + acorns pills on the right
-                    let (pill_w, pill_h, py) = (164.0f32, 30.0f32, 8.0f32);
-                    let ax2 = 800.0 - pill_w;
-                    let ax1 = ax2 - pill_w - 8.0;
+                    let (pill_w, pill_h, py) = (150.0f32, 25.0f32, 9.0f32);
                     for (px, acorn, amount, icon_col) in [
-                        (
-                            ax1,
-                            false,
-                            g.coins,
-                            Color::from_rgba(255, 196, 48, 255),
-                        ),
-                        (
-                            ax2,
-                            true,
-                            g.acorns,
-                            Color::from_rgba(170, 116, 60, 255),
-                        ),
+                        (499., false, g.coins, Color::from_rgba(255, 196, 48, 255)),
+                        (650., true, g.acorns, Color::from_rgba(170, 116, 60, 255)),
                     ] {
                         let pill = hud_rect(
                             hv,
@@ -4681,17 +4690,17 @@ async fn main() {
                         let cy = pill.y + pill.h * 0.5;
                         let r = 9.0 * hv_scale[0];
                         skin.currency(acorn, cx, cy, r, icon_col);
-                        let amt = amount.to_string();
+                        let amt = scene_ui::counter(amount);
                         draw_label(
                             &atlases,
                             &[],
                             hv,
                             f,
                             &amt,
-                            [px + pill_w - 9.0, py + pill_h * 0.8],
-                            0.62,
-                            Color::from_rgba(255, 250, 230, 255),
-                            Align::Right,
+                            [px + pill_w * 0.5, 26.],
+                            hud_label_scale(f.line_width(&amt), pill_w - 64., 0.62),
+                            WHITE,
+                            Align::Center,
                         );
                     }
                 }
@@ -4699,7 +4708,7 @@ async fn main() {
                 let sv = screen_view(screen_width(), screen_height());
                 if let (Some(f), Some(ql), Some(view)) =
                     (ui_font.as_ref(), Some(sess.simulation().quests()),
-                        sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_none()))
+                        sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_empty()))
                 {
                     if let Some(q) = ql.active_def() {
                         let title = quest_title(ql, &lang, &q.name);
@@ -4726,7 +4735,7 @@ async fn main() {
                             let scale = hud_label_scale(f.line_width(text), 418.0, scale * step / 18.0);
                             draw_label(&atlases, &[], view, f, text, [14.0, y], scale, color, Align::Left);
                         };
-                        row(&lbl_quests, 0.78, Color::from_rgba(255, 214, 90, 255));
+                        row(lbl_quests, 0.78, Color::from_rgba(255, 214, 90, 255));
                         let title_col = if blocked {
                             Color::from_rgba(255, 180, 110, 255)
                         } else {
@@ -4736,7 +4745,7 @@ async fn main() {
                         for t in &q.tasks {
                             let done = ql.is_task_done(&q.name, t);
                             let key = format!("Quest_Task_{t}");
-                            let text = label(&lang, &key, &lbl_quests);
+                            let text = label(&lang, &key, lbl_quests);
                             let col = if done {
                                 Color::from_rgba(120, 255, 140, 255)
                             } else {
@@ -4790,7 +4799,7 @@ async fn main() {
                     if let Some(p) = panel_shown {
                         let fx = panel_fade.effect();
                         let mut hits = Rows::new(
-                            panel == Some(p) && !popup && completion.is_none() && !arcade_open
+                            panel == Some(p) && !popup && completion.is_empty() && !arcade_open
                                 && action.is_none() && fx.alpha >= 1.0
                                 && is_mouse_button_pressed(MouseButton::Left),
                         );
@@ -4834,8 +4843,8 @@ async fn main() {
                             Panel::Achievements => {
                                 draw_achievements_panel(&ui, sess, achievement_start, fx, show_debug_hud)
                             }
-                            Panel::Status | Panel::Vip | Panel::Help | Panel::Events => {
-                                scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, vip_start, fx)
+                            Panel::Status | Panel::Vip | Panel::Help | Panel::Guide | Panel::Options | Panel::Events => {
+                                scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, &menu, fx)
                             }
                             Panel::Unlocks => draw_unlocks_panel(
                                 &ui,
@@ -4861,8 +4870,8 @@ async fn main() {
                             }
                         }
                     }
-                    if let Some(name) = &completion {
-                        draw_collection_popup(&ui, sess, name, Effect::VISIBLE);
+                    if let Some(item) = completion.front() {
+                        draw_completion(&ui, sess, item, Effect::VISIBLE);
                     }
                     // Bandeau bas compact : niveau/XP (L3) et messages
                     // contextuels, sans libellé de diagnostic en capture.
@@ -4977,13 +4986,13 @@ async fn main() {
                         Color::from_rgba(245, 225, 255, 255),
                         Align::Center,
                     );
-                    let soc_w = f.line_width(&lbl_social) * ts * 0.85 + 22.0;
+                    let soc_w = f.line_width(lbl_social) * ts * 0.85 + 22.0;
                     draw_label(
                         &atlases,
                         &[],
                         hv,
                         f,
-                        &lbl_social,
+                        lbl_social,
                         [908.0, 20.0],
                         ts * 0.85,
                         Color::from_rgba(255, 224, 170, 255),
@@ -4999,9 +5008,9 @@ async fn main() {
                         &[],
                         hv,
                         f,
-                        &lbl_quests,
+                        lbl_quests,
                         [gc[0], goals_ref.origin[1] + goals_ref.size[1] * 0.84],
-                        hud_label_scale(f.line_width(&lbl_quests), goals_ref.size[0] - 12.0, ts),
+                        hud_label_scale(f.line_width(lbl_quests), goals_ref.size[0] - 12.0, ts),
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
@@ -5014,9 +5023,9 @@ async fn main() {
                         &[],
                         hv,
                         f,
-                        &lbl_shop,
+                        lbl_shop,
                         [sc[0], stuff_ref.origin[1] + stuff_ref.size[1] * 0.84],
-                        hud_label_scale(f.line_width(&lbl_shop), stuff_ref.size[0] - 12.0, ts),
+                        hud_label_scale(f.line_width(lbl_shop), stuff_ref.size[0] - 12.0, ts),
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
@@ -5176,8 +5185,31 @@ async fn main() {
                         }
                     }
                 }
-                if completion.is_none() && (!arcade_open || (arcade_last.is_none() && sess.run().is_none())) {
-                    controls.draw(&skin, ui_font.as_ref(), &atlases);
+                if completion.is_empty() && (!arcade_open || (arcade_last.is_none() && sess.run().is_none())) {
+                    if arcade_open {
+                        for (id, game) in [("game1", MiniGame::KungFuScrat), ("game2", MiniGame::SidEggRescue)] {
+                            controls.enable(id, unlock_rules.as_ref().is_some_and(|r| r.is_mini_game_unlocked(game, cur_level)));
+                        }
+                    } else if panel == Some(Panel::Options) {
+                        for id in ["minus", "mute", "plus"] {
+                            controls.enable(id, audio.is_some());
+                        }
+                    } else if panel == Some(Panel::Quests) {
+                        let log = sess.simulation().quests();
+                        controls.enable("confirm", log.defs.get(quest_sel).is_some_and(|def| {
+                            quest_unlocked(def, cur_level, |name| quest_completed(log, name)).is_ok()
+                        }));
+                    } else if panel == Some(Panel::Shop) {
+                        let item = shop.iter().filter(|n| shop_category(n) == shop_cat).nth(shop_idx);
+                        controls.enable("confirm", item.is_some_and(|name| {
+                            shop_unlock_refusal(&prog_tables, name, cur_level).is_none()
+                                && item_cost(sess.simulation(), name).is_some_and(|(slot, amount)| {
+                                    sess.simulation().balance(slot).is_some_and(|b| b >= amount)
+                                })
+                        }));
+                    }
+                    let alpha = if panel.is_some() { panel_fade.effect().alpha } else { 1. };
+                    controls.draw(&skin, ui_font.as_ref(), &atlases, &lang, alpha);
                 }
                 // Fade-in after leaving the title screen, sampled from
                 // `reborn_render::Transition::PANEL`.
