@@ -20,6 +20,7 @@ mod mods;
 mod mutations;
 mod progress;
 mod transaction;
+mod textures;
 
 use macroquad::audio::{
     load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
@@ -101,8 +102,10 @@ async fn load_atlases(cache: &Path) -> Vec<Atlas> {
         let header = std::fs::read(meta_dir.join(format!("{}.bin", stem)))
             .ok()
             .and_then(|b| parse_bsprite_header(&b));
-        match load_texture(&p.to_string_lossy()).await {
-            Ok(tex) => {
+        match load_image(&p.to_string_lossy()).await {
+            Ok(mut image) => {
+                textures::prepare(&mut image, header.as_ref().and_then(|h| h.pixel_format));
+                let tex = Texture2D::from_image(&image);
                 tex.set_filter(FilterMode::Nearest);
                 let w = tex.width();
                 let h = tex.height();
@@ -484,7 +487,8 @@ struct FontSource {
 fn load_font_source(cache_dir: &Path, atlases: &[Atlas]) -> Option<FontSource> {
     let atlas = atlases
         .iter()
-        .position(|a| a.name == "1_000.png" && a.header.is_some())?;
+        .position(|a| a.name.strip_suffix(".png").is_some_and(|s| blob_name(s) == "1_000.bin")
+            && a.header.is_some())?;
     let header = atlases[atlas].header.as_ref()?;
     let mapping = std::fs::read_to_string(cache_dir.join("fonts/glyph-map.json"))
         .ok()
@@ -1745,8 +1749,12 @@ async fn main() {
         .unwrap_or_else(|| home().join("iav-cache"));
 
     let atlases = load_atlases(&cache).await;
+    let skin = textures::Skin::new(&atlases);
     if atlases.is_empty() {
         loop {
+            if is_key_pressed(KeyCode::Escape) {
+                return;
+            }
             clear_background(DARKGRAY);
             draw_text(
                 &format!("no textures found in {}", cache.join("textures").display()),
@@ -1864,7 +1872,6 @@ async fn main() {
     let lbl_shop = label(&lang, "MessageHUD_Tools_Shop", "SHOP");
     let lbl_collections = label(&lang, "MessageCollection_Title", "COLLECTIONS");
     let lbl_coins = label(&lang, "MainHelp_Resources_Coins_Title", "COINS");
-    let lbl_acorns = label(&lang, "MainHelp_Resources_Cash_Title", "ACORNS");
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
 
@@ -2213,45 +2220,7 @@ async fn main() {
         }
         if !started {
             clear_background(Color::from_rgba(16, 34, 58, 255));
-            // Simple gradient bands as a placeholder title background.
-            for i in 0..12 {
-                let alpha = 0.08 * i as f32;
-                draw_rectangle(
-                    0.0,
-                    screen_height() * (i as f32 / 12.0),
-                    screen_width(),
-                    screen_height() / 12.0 + 1.0,
-                    Color::from_rgba(220, 235, 250, (alpha * 255.0) as u8),
-                );
-            }
-            if let (Some(f), Some(view)) = (&ui_font, screen_view(screen_width(), screen_height()))
-            {
-                let title = lbl_title.as_str();
-                let w1 = f.line_width(title).max(1.0);
-                let scale = (screen_width() * 0.85 / w1).clamp(1.0, 2.4);
-                draw_label(
-                    &atlases,
-                    &[],
-                    view,
-                    f,
-                    title,
-                    [screen_width() / 2.0, screen_height() * 0.30],
-                    scale,
-                    Color::from_rgba(255, 244, 214, 255),
-                    Align::Center,
-                );
-                draw_label(
-                    &atlases,
-                    &[],
-                    view,
-                    f,
-                    lbl_continue.as_str(),
-                    [screen_width() / 2.0, screen_height() * 0.58],
-                    1.0,
-                    Color::from_rgba(180, 220, 255, 255),
-                    Align::Center,
-                );
-            }
+            skin.title(&atlases, ui_font.as_ref(), &lbl_title, &lbl_continue);
             if !audio_title_started {
                 if let Some(a) = audio.as_mut() {
                     // État d'écran 0x22 : piste titre (N1 §4).
@@ -2736,7 +2705,10 @@ async fn main() {
                         oy + (x + y) as f32 * (th * 0.5) * scale,
                     )
                 };
-                if gx0 <= gx1 {
+                if gx0 <= gx1
+                    && (extensions.ground.is_some() || extensions.background.is_some()
+                        || !skin.ground(ox, oy, scale))
+                {
                     let p = |x: i32, y: i32| {
                         let (px, py) = iso(x, y);
                         vec2(px, py)
@@ -2937,19 +2909,7 @@ async fn main() {
                     if o.next_ready_ms != 0 && o.next_ready_ms <= now {
                         let (ax, ay) = iso(o.x, o.y);
                         let r = 9.0 * scale.max(0.5);
-                        draw_circle(
-                            ax,
-                            ay - 26.0 * scale.max(0.5),
-                            r,
-                            Color::from_rgba(255, 214, 60, 235),
-                        );
-                        draw_circle_lines(
-                            ax,
-                            ay - 26.0 * scale.max(0.5),
-                            r,
-                            2.0,
-                            Color::from_rgba(120, 80, 10, 255),
-                        );
+                        skin.currency(false, ax, ay - 26.0 * scale.max(0.5), r, GOLD);
                     }
                 }
                 // Original-style top HUD: level badge + player name on the left,
@@ -2962,27 +2922,14 @@ async fn main() {
                 {
                     let g = sess.simulation().game();
                     let top_bar = hud_rect(hv, Hud::TopBar.rect());
-                    draw_rectangle(
-                        top_bar.x,
-                        top_bar.y,
-                        top_bar.w,
-                        top_bar.h,
-                        Color::from_rgba(18, 32, 52, 210),
-                    );
-                    draw_rectangle(
-                        top_bar.x,
-                        top_bar.y + top_bar.h,
-                        top_bar.w,
-                        2.0 * hv_scale[1],
-                        Color::from_rgba(255, 214, 90, 160),
-                    );
+                    skin.bar(top_bar);
                     // name plate (inside the top bar)
                     let who_raw = profile
                         .as_ref()
                         .map(|p| p.name.clone())
                         .unwrap_or_else(|| "Joueur".to_string());
                     let who = who_raw.to_uppercase();
-                    let name_scale = 0.78;
+                    let name_scale = (150.0 / f.line_width(&who).max(1.0)).min(0.78);
                     let name_w = f.line_width(&who) * name_scale;
                     let name_rect = hud_rect(
                         hv,
@@ -2991,21 +2938,7 @@ async fn main() {
                             size: [name_w + 22.0, 28.0],
                         },
                     );
-                    draw_rectangle(
-                        name_rect.x,
-                        name_rect.y,
-                        name_rect.w,
-                        name_rect.h,
-                        Color::from_rgba(30, 70, 140, 235),
-                    );
-                    draw_rectangle_lines(
-                        name_rect.x,
-                        name_rect.y,
-                        name_rect.w,
-                        name_rect.h,
-                        2.0,
-                        Color::from_rgba(140, 190, 255, 220),
-                    );
+                    skin.plate(name_rect);
                     draw_label(
                         &atlases,
                         &[],
@@ -3019,18 +2952,18 @@ async fn main() {
                     );
                     // coins + acorns pills on the right
                     let (pill_w, pill_h, py) = (164.0f32, 30.0f32, 8.0f32);
-                    let ax2 = 900.0 - pill_w;
+                    let ax2 = 800.0 - pill_w;
                     let ax1 = ax2 - pill_w - 8.0;
-                    for (px, _label, amount, icon_col) in [
+                    for (px, acorn, amount, icon_col) in [
                         (
                             ax1,
-                            lbl_coins.as_str(),
+                            false,
                             g.coins,
                             Color::from_rgba(255, 196, 48, 255),
                         ),
                         (
                             ax2,
-                            lbl_acorns.as_str(),
+                            true,
                             g.acorns,
                             Color::from_rgba(170, 116, 60, 255),
                         ),
@@ -3042,26 +2975,11 @@ async fn main() {
                                 size: [pill_w, pill_h],
                             },
                         );
-                        draw_rectangle(
-                            pill.x,
-                            pill.y,
-                            pill.w,
-                            pill.h,
-                            Color::from_rgba(20, 44, 86, 235),
-                        );
-                        draw_rectangle_lines(
-                            pill.x,
-                            pill.y,
-                            pill.w,
-                            pill.h,
-                            2.0,
-                            Color::from_rgba(120, 170, 230, 220),
-                        );
+                        skin.plate(pill);
                         let cx = pill.x + 16.0 * hv_scale[0];
                         let cy = pill.y + pill.h * 0.5;
                         let r = 9.0 * hv_scale[0];
-                        draw_circle(cx, cy, r, icon_col);
-                        draw_circle_lines(cx, cy, r, 2.0, Color::from_rgba(70, 40, 10, 200));
+                        skin.currency(acorn, cx, cy, r, icon_col);
                         let amt = amount.to_string();
                         draw_label(
                             &atlases,
@@ -3649,21 +3567,7 @@ async fn main() {
                     let ts = 0.62 * 0.72;
                     let goals_ref = Hud::Goals.rect();
                     let goals = hud_rect(hv, goals_ref);
-                    draw_rectangle(
-                        goals.x,
-                        goals.y,
-                        goals.w,
-                        goals.h,
-                        Color::from_rgba(240, 132, 26, 235),
-                    );
-                    draw_rectangle_lines(
-                        goals.x,
-                        goals.y,
-                        goals.w,
-                        goals.h,
-                        2.0,
-                        Color::from_rgba(255, 220, 160, 230),
-                    );
+                    skin.button(true, goals);
                     let gc = goals_ref.center();
                     draw_label(
                         &atlases,
@@ -3671,28 +3575,14 @@ async fn main() {
                         hv,
                         f,
                         &lbl_quests,
-                        [gc[0], goals_ref.origin[1] + goals_ref.size[1] * 0.62],
+                        [gc[0], goals_ref.origin[1] + goals_ref.size[1] * 0.84],
                         ts,
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
                     let stuff_ref = Hud::Stuff.rect();
                     let stuff = hud_rect(hv, stuff_ref);
-                    draw_rectangle(
-                        stuff.x,
-                        stuff.y,
-                        stuff.w,
-                        stuff.h,
-                        Color::from_rgba(58, 132, 214, 235),
-                    );
-                    draw_rectangle_lines(
-                        stuff.x,
-                        stuff.y,
-                        stuff.w,
-                        stuff.h,
-                        2.0,
-                        Color::from_rgba(190, 225, 255, 230),
-                    );
+                    skin.button(false, stuff);
                     let sc = stuff_ref.center();
                     draw_label(
                         &atlases,
@@ -3700,19 +3590,14 @@ async fn main() {
                         hv,
                         f,
                         &lbl_shop,
-                        [sc[0], stuff_ref.origin[1] + stuff_ref.size[1] * 0.62],
+                        [sc[0], stuff_ref.origin[1] + stuff_ref.size[1] * 0.84],
                         ts,
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
                     let badge_ref = Hud::Badge.rect();
                     let badge = hud_rect(hv, badge_ref);
-                    let bx = badge.x + badge.w * 0.5;
-                    let by = badge.y + badge.h * 0.5;
-                    let r = badge.w.min(badge.h) * 0.46;
-                    draw_circle(bx, by, r, Color::from_rgba(120, 84, 20, 255));
-                    draw_circle(bx, by, r * 0.86, Color::from_rgba(255, 196, 48, 255));
-                    draw_circle(bx, by, r * 0.66, Color::from_rgba(40, 74, 130, 255));
+                    skin.badge(badge);
                     let lv = g.level.to_string();
                     let bc = badge_ref.center();
                     let r_ref = badge_ref.size[0].min(badge_ref.size[1]) * 0.46;
