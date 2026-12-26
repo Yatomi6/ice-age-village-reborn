@@ -1,6 +1,6 @@
 Tu es l'agent de la tâche C11 « Nurserie et élevage en UI Reborn » (worktree agent/nurserie-reborn).
-Lis dans l'ordre : AGENTS.md, crates/reborn-app/AGENTS.md, docs/orchestration.md, docs/prompts/worker.md, docs/progress/tasks/c11-nurserie-reborn.md, docs/progress/board.md, `docs/design/ui-reborn.md`, et `crates/reborn-app/src/ui_reborn.rs` (C9, intégré).
-Vérifie `git status -sb`, `./dev agent conflicts --mine`, et que C9 est bien intégrée dans main (`git log main -5`).
+Lis dans l'ordre : AGENTS.md, crates/reborn-app/AGENTS.md, docs/orchestration.md, docs/prompts/worker.md, docs/progress/tasks/c11-nurserie-reborn.md, docs/progress/board.md, `docs/design/ui-reborn.md`, `crates/reborn-app/src/ui_reborn.rs` (C9, intégré) et `crates/reborn-app/src/ui_shop.rs` (C10, intégré, à prendre comme exemple de module d'écran).
+Vérifie `git status -sb`, `./dev agent conflicts --mine`, et que C9 et C10 sont bien intégrées dans main (`git log main -5`).
 Captures de référence : `/home/yatomi/code/perso/ice-age-village-reborn/screenshots/` (hors worktree, lecture seule, ne rien copier dans le dépôt ; nids `EMPTY NEST`, `Get a Baby` / `Unlock`, progression `X temps restant`, familles complétées/disponibles, éclosion `Hatch your babies…`).
 Objectif :
 - écran Nurserie (`crates/reborn-app/src/ui_nursery.rs`) avec le kit `ui_reborn.rs` : grille des nids avec état (vide, bébé en cours + compte à rebours, verrouillé + condition), actions contextuelles, panneau de famille (animal, stade, récompense) ;

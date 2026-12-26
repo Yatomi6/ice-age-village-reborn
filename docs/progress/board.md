@@ -72,8 +72,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R16 | Captures de référence des animations et dialogues (Waydroid) | P2 | attribuée (Copilot, via adb) | R15 | `agent/captures-animations` |
 | R17 | Audit des chaînes d'interface et de la couverture `.LANG` du client | P2 | attribuée (FreePi) | — | `agent/audit-libelles-client` |
 | C9 | Socle UI Reborn + HUD du village | P0 | intégrée (Copilot, b99eb538) | C1/R12 | `agent/hud-reborn` |
-| C10 | Boutique, inventaire, collections UI Reborn | P1 | attribuée (FreeBuff, en cours) | C9/C1 | `agent/boutique-reborn` |
-| C11 | Nurserie et élevage UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/nurserie-reborn` |
+| C10 | Boutique, inventaire, collections UI Reborn | P1 | intégrée (FreeBuff, 9df665e) | C9/C1 | `agent/boutique-reborn` |
+| C11 | Nurserie et élevage UI Reborn | P1 | attribuée (FreeBuff, en cours) | C9/C1 | `agent/nurserie-reborn` |
 | C12 | Carte du monde, voisins et social UI Reborn | P2 | bloquée (après C9/C7) | C9/C7 | `agent/carte-social-reborn` |
 | C13 | Mini-jeux UI Reborn | P2 | bloquée (après C9) | C9 | `agent/minijeux-reborn` |
 | C14 | Quêtes, dialogues guidés et popups en UI Reborn | P0 | bloquée (après C9) | C9/C1/R14 | `agent/quetes-dialogues-reborn` |
@@ -153,18 +153,17 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-1. En cours : **C10** (FreeBuff, `agent/boutique-reborn`, commit `9df665e`
-   en attente de SHA/intégration), **R16** (Copilot,
-   `agent/captures-animations`, hors `main.rs`, accès `adb`),
-   **R17** (FreePi, `agent/audit-libelles-client`, hors `main.rs` et hors
-   accès jeu). **C8** reste disponible mais n'est plus attribuée : la session
-   de jeu est prise par R16.
-2. Après C10 : C11, C13, C14 (quêtes/dialogues), C15 (tutoriel), C16
+1. En cours : **C11** (FreeBuff, `agent/nurserie-reborn`, seul écrivain
+   sur `main.rs`), **R16** (Copilot, `agent/captures-animations`, hors
+   `main.rs`, accès `adb`), **R17** (FreePi, `agent/audit-libelles-client`,
+   hors `main.rs` et hors accès jeu). **C8** reste disponible mais n'est plus
+   attribuée : la session de jeu est prise par R16.
+2. Après C11 : C13, C14 (quêtes/dialogues), C15 (tutoriel), C16
    (animations de déblocage), C5, C6, C7 **un à un** (même fichier `main.rs`) ;
-   C12 après C7 ; V13 en dernier. Copilot enchaîne C11 dès que C10 est
-   intégrée ; FreeBuff reste sur la file UI ; FreePi garde des tâches sans
-   dépendance (plus lent) et sans accès au jeu original (adb/Waydroid réservé
-   à R16).
+   C12 après C7 ; V13 en dernier. Copilot enchaîne C13 dès que R16 est finie
+   et C11 intégrée ; FreeBuff reste sur la file UI ; FreePi garde des tâches
+   sans dépendance (plus lent) et sans accès au jeu original (adb/Waydroid
+   réservé à R16).
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
    mesurée sur les captures 1168×730 ; layout testé en 1280×720 et 938×522.
 4. **C8** (références originales) : non bloquante (PC-01 remplacé par UI Reborn),

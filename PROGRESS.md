@@ -718,3 +718,13 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `docs/prompts/r17-audit-libelles-client.md`.
 - **C10 commitée par FreeBuff** (`agent/boutique-reborn`, `9df665e`) : en
   attente du SHA de remise pour intégration.
+- **C10 — Boutique, inventaire et collections UI Reborn intégrée** (branche
+  `agent/boutique-reborn`, commit `9df665e`, intégrée en `70afcce`). Nouveau
+  module `crates/reborn-app/src/ui_shop.rs` (onglets, grille, prix à milliers,
+  badge de niveau, détail localisé, confirmation d'achat, onglet Inventaire
+  avec quantités et Placer, icônes d'état pour les collections) ; `main.rs`
+  et `scene_ui.rs` adaptés ; `./dev agent check` OK.
+- **C11 — Nurserie et élevage UI Reborn attribuée à FreeBuff**
+  (`agent/nurserie-reborn`, base `main` après C10, seul écrivain sur
+  `main.rs`). Prompt `docs/prompts/c11-nurserie-reborn.md` mis à jour
+  (référence à `ui_shop.rs`).
