@@ -407,6 +407,7 @@ dependencies = [
  "macroquad",
  "reborn-core",
  "reborn-formats",
+ "reborn-render",
  "serde",
  "serde_json",
 ]
