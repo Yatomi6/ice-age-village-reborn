@@ -24,6 +24,7 @@ pub const MAGIC: [u8; 8] = [0xdf, 0x05, 0x31, 0x8d, 0x4d, 0x28, 0x00, 0x02];
 
 // Export flags (BSprite v5).
 const BS_MODULES: u32 = 1 << 0;
+const BS_MODULE_IMAGES_TC_BMP: u32 = 1 << 3;
 const BS_MODULES_USAGE: u32 = 1 << 6;
 #[allow(dead_code)]
 const BS_IMAGE_SIZE_INT: u32 = 1 << 7;
@@ -35,6 +36,8 @@ const BS_FRAME_COLL_RC: u32 = 1 << 13;
 const BS_FM_PALETTE: u32 = 1 << 14;
 const BS_FRAME_RECTS: u32 = 1 << 15;
 const BS_ANIMS: u32 = 1 << 16;
+const BS_EXTRA_FLAGS: u32 = 1 << 22;
+const BS_SINGLE_IMAGE: u32 = 1 << 29;
 const BS_NO_AF_START: u32 = 1 << 17;
 const BS_AF_OFF_SHORT: u32 = 1 << 18;
 const BS_NAF_SHORT: u32 = 1 << 19;
@@ -115,6 +118,10 @@ pub struct BspriteHeader {
     pub image_size: u32,
     /// Last 4 tail bytes (transparency/colour metadata, semantics TBD).
     pub tail_meta: u32,
+    /// Raw BMP-style pixel format (`0x4444`, `0x8888`) for the variant where
+    /// `BS_SINGLE_IMAGE | BS_MODULE_IMAGES_TC_BMP` are set; `None` for the
+    /// ETC1 two-plane layout.
+    pub pixel_format: Option<u16>,
     /// Offset where pixel data starts.
     pub header_len: usize,
 }
@@ -175,15 +182,16 @@ fn rect(r: &mut Reader) -> Option<Rect> {
 
 /// Parse the BSprite v5 header of a texture blob.
 pub fn parse_bsprite_header(data: &[u8]) -> Option<BspriteHeader> {
-    if !data.starts_with(&MAGIC) {
+    if data.len() < 6 || data[0] != 0xdf || data[1] != 0x05 {
         return None;
     }
     let mut r = Reader::new(data);
-    r.pos = 2; // skip magic (already validated, 8 bytes include the fixed field)
+    r.pos = 2; // skip magic
     let flags = r.u32()?;
-    // 2 fixed bytes at offsets 6..8 (`00 02`, constant on all IAV textures).
-    r.pos = 8;
-    r.skip(2)?; // unknowns at offsets 8..10 (constant 00 00)
+    // BS_EXTRA_FLAGS (bit 22) adds one extra u32 after the flag word.
+    if flags & BS_EXTRA_FLAGS != 0 {
+        r.skip(4)?;
+    }
 
     let mut modules = Vec::new();
     if flags & BS_MODULES != 0 {
@@ -350,13 +358,29 @@ pub fn parse_bsprite_header(data: &[u8]) -> Option<BspriteHeader> {
         }
     }
 
-    // Fixed 14-byte tail describing the single ETC1 image. A few tiny stub
-    // textures (4x4 placeholders, 66 bytes) stop right after the anims section.
     let mut width = 0u16;
     let mut height = 0u16;
     let mut image_size = 0u32;
     let mut tail_meta = 0u32;
-    if r.pos + 14 <= data.len() {
+    let mut pixel_format = None;
+
+    if flags & BS_SINGLE_IMAGE != 0 && flags & BS_MODULE_IMAGES_TC_BMP != 0 {
+        // BMP-style single image: pixel format, data format, image count,
+        // then width/height of the one image.
+        let fmt = r.u16()?;
+        pixel_format = Some(fmt);
+        let _data_fmt = r.u16()?;
+        let ni = r.u8()?;
+        if ni == 0 {
+            return None;
+        }
+        // Only the first image's dimensions are exposed for now.
+        width = r.u16()?;
+        height = r.u16()?;
+        image_size = width as u32 * height as u32 * if fmt == 0x8888 { 4 } else { 2 };
+    } else if r.pos + 14 <= data.len() {
+        // Fixed 14-byte tail describing the single ETC1 image. A few tiny stub
+        // textures (4x4 placeholders, 66 bytes) stop right after the anims section.
         let _marker1 = r.u8()?;
         width = r.u16()?;
         height = r.u16()?;
@@ -378,6 +402,7 @@ pub fn parse_bsprite_header(data: &[u8]) -> Option<BspriteHeader> {
         height,
         image_size,
         tail_meta,
+        pixel_format,
         header_len,
     })
 }
@@ -387,14 +412,48 @@ pub fn decode_bsprite(blob: &[u8]) -> Option<BspriteImage> {
     let header = parse_bsprite_header(blob)?;
     let width = header.width as usize;
     let height = header.height as usize;
-    let plane = width * height / 2;
-    if plane == 0 || blob.len() < header.header_len + 2 * plane {
-        return None;
-    }
     let start = header.header_len;
-    let colour = &blob[start..start + plane];
-    let alpha = &blob[start + plane..start + 2 * plane];
-    let rgba = decode_etc1_rgba(colour, alpha, width, height);
+    let rgba = match header.pixel_format {
+        Some(0x8888) => {
+            let n = width * height * 4;
+            if n == 0 || blob.len() < start + n {
+                return None;
+            }
+            // Stored as ARGB bytes (per the v5 spec "ARGB data"): reorder to RGBA.
+            let mut out = Vec::with_capacity(n);
+            for px in blob[start..start + n].chunks_exact(4) {
+                out.extend_from_slice(&[px[1], px[2], px[3], px[0]]);
+            }
+            out
+        }
+        Some(0x4444) => {
+            let n = width * height * 2;
+            if n == 0 || blob.len() < start + n {
+                return None;
+            }
+            // 16-bit ARGB4444 words: A R G B nibbles, little-endian words.
+            let mut out = Vec::with_capacity(width * height * 4);
+            for px in blob[start..start + n].chunks_exact(2) {
+                let v = u16::from_le_bytes([px[0], px[1]]);
+                let a = ((v >> 12) & 0xf) * 17;
+                let r = ((v >> 8) & 0xf) * 17;
+                let g = ((v >> 4) & 0xf) * 17;
+                let b = (v & 0xf) * 17;
+                out.extend_from_slice(&[r as u8, g as u8, b as u8, a as u8]);
+            }
+            out
+        }
+        Some(_) => return None,
+        None => {
+            let plane = width * height / 2;
+            if plane == 0 || blob.len() < start + 2 * plane {
+                return None;
+            }
+            let colour = &blob[start..start + plane];
+            let alpha = &blob[start + plane..start + 2 * plane];
+            decode_etc1_rgba(colour, alpha, width, height)
+        }
+    };
     Some(BspriteImage {
         width,
         height,

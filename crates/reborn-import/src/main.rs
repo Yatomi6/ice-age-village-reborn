@@ -181,7 +181,7 @@ fn main() {
     for path in &files {
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let data = fs::read(path).expect("read blob");
-        let is_bsprite = data.starts_with(&reborn_formats::bsprite::MAGIC);
+        let is_bsprite = data.len() >= 2 && data[0] == 0xdf && data[1] == 0x05;
         let is_table = name.starts_with("21_");
 
         if is_bsprite {

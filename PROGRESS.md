@@ -34,6 +34,7 @@ _Dernière mise à jour : décisions « remake Rust 1:1 » verrouillées, dépô
 - Produit : `textures/` (78 PNG RGBA décodés depuis les BSPRITE), `tables/` (31 tables `21_*` déchiffrées), `lang/` (16 `.LANG`), `index.json` (manifeste avec métadonnées sprites), `contact/sheet_0..1.png` + `index.txt` (planches-contact 8×8 de vignettes 128 px).
 - 129 échecs = stubs 4×4 sans données de pixels (normal).
 - Les planches-contact montrent tous les assets d'origine décodés (logo Fox/BlueSky, UI, animaux, tuiles de terrain, villages, icônes…).
+- **Variante BSPRITE « BMP single image »** décodée (flags `0x28090d39`, pixel formats `0x4444`/`0x8888`, tab `BS_EXTRA_FLAGS` conditionnel) : `reborn-import` décode maintenant **149 atlas** (contre 78).
 - **Tables `21_0xx` (début)** : `reborn-formats::tables` — schémas décodés pour `21_009` (groupes), `21_014` (événements), `21_019` (monnaies) ; `21_002` (633 entités + 35 o fixes) et `21_001` documentés. Doc `research/08-tables.md`.
 - **Cartes de village texte** (`start.data`, `map.data`, `npc.data`, `*village.data`) : parseur `reborn-formats::village` (bornes 11000×11000, parcelles, objets `nom x y a b c d`).
 - **Sauvegardes** : `IceAgeMap` déchiffré en XTEA, structure préambule + enregistrements `u16 nom`.

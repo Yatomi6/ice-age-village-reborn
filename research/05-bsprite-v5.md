@@ -80,3 +80,23 @@ u32  méta (4 octets : p. ex. f8 f8 f8 02, 78 78 78 26 — couleur/transparence 
 - `crates/reborn-formats` : `parse_bsprite_header`, `decode_bsprite`, exemple
   `bsprite_scan <dir>`, `dump_bsprite <in> <out.rgba> info`.
 - `tools/bsprite_extract.py` : extraction legacy Python (78 PNG + manifeste).
+
+
+## Variante « BMP single image » (flags sans `BS_EXTRA_FLAGS`)
+
+Certains atlas (grandes banques : `11_*`, `13_*`, `17_000`, `19_*`, `43..68`)
+utilisent la **même** en-tête v5 mais un autre jeu de flags :
+
+- `0x28090d39` (avec `BS_MODULE_IMAGES_TC_BMP` bit 3 + `BS_SINGLE_IMAGE` bit 29,
+  sans `BS_EXTRA_FLAGS` bit 22 → pas de `u32` supplémentaire après les flags,
+  contrairement aux atlas ETC1 `0x284d8d31`).
+- Après la section animations : `u16 pixel_format`, `u16 data_format`,
+  `u8 ni`, `u16 width`, `u16 height`, puis les pixels bruts :
+  - `0x4444` → **ARGB4444** LE, 2 octets/pixel ;
+  - `0x8888` → **ARGB8888**, 4 octets/pixel (octets A,R,G,B).
+- Les modules `Image` référencent des rectangles dans cette image unique.
+- Exemples : `13_000` = 2048×29 (164 modules), `17_000` = 1020×1212 (18 modules,
+  58 frames), `11_000` = 247 Ko.
+
+`parse_bsprite_header` / `decode_bsprite` gèrent désormais les deux variantes
+(149 atlas décodés au total au lieu de 78).
