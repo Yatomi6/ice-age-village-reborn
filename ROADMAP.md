@@ -54,7 +54,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Collections, succès, bonus quotidiens, événements datés (K1 décodé, T1 `reborn-core::collections`)
 - [x] Mini-jeux originaux (Kung Fu Scrat, Sid's Egg Rescue) — décodés (M1) et modélisés (`reborn-core::minigames`, W1)
 - [x] Dino World et missions associées — décodé (M1) et modélisé (`reborn-core::minigames`, W1)
-- [ ] Sauvegardes au format original + reprise hors ligne (format décodé ; façade unifiée `reborn-core::game` en cours G2)
+- [x] Sauvegardes au format original + reprise hors ligne (format décodé, façade unifiée `reborn-core::game` G2)
 - [ ] 16 langues `.LANG` (FR par défaut)
 
 ## Phase 4 — Client Linux (`reborn-render`, `reborn-app`)
@@ -73,15 +73,15 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Élevage / familles / nurserie : format `IceAgeBreeding` décodé, parseur/encodeur + tests (G1, `research/22-breeding.md`) ; intégration moteur et validation sur capture occupée à faire
 - [x] Sémantique complète des tâches `21_004` et récompenses/états de quêtes (Q1, `research/23-quest-rewards.md` ; 52 `TaskKinds`, `reward_a/b/c`, bloc d'état 35 octets)
 - [x] Règles du village (grille, collisions, placement, occupation) — V1, `research/26-village-rules.md` + API `reborn-core`
-- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1/F2, I1, Q2 ; rendu app D2 en cours)
+- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1/F2, I1, Q2, D2 ; couche rendu R2 et intégration app U1 en cours)
 - [x] Tous les champs des sauvegardes `IceAge*` (S1 ; champs inconnus explicitement listés dans `research/27-saves-fields.md`)
 - [ ] Animations/rendu exacts (R1 : `reborn-core::anim` ; rendu app D2 en cours), collections/succès/événements (K1, T1 en cours)
 - [x] Mettre en place le harnais de comparaison (captures émulateur ; playthroughs restant à couvrir) — H1
 
 ## Phase 5 — Validation 1:1
 - [x] Harnais de comparaison de captures (H1 : `tools/compare_captures.py`, seuils, verdict JSON, tests)
-- [ ] Scénarios de validation 1:1 et rapport de non-régression (H2 en cours)
-- [ ] Comparaison pixel par pixel avec des captures de l'APK original (émulateur Android) — outillage H2 en cours
+- [x] Scénarios de validation 1:1 et rapport de non-régression (H2 : `tools/playthrough_scenarios.py`)
+- [ ] Comparaison pixel par pixel avec des captures de l'APK original (émulateur Android) — outillage H2 prêt, campagne V3 en cours
 - [ ] Comparaison de playthrough : mêmes coûts, durées, récompenses, déblocages
 - [ ] Lecture d'une sauvegarde originale dans Reborn, et inverse
 - [ ] Tests automatisés du moteur sur chiffres exacts

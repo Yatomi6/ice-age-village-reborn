@@ -442,3 +442,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   étendu (+ tests transactions/VIP/reprise).
 - **N1 (audio)** réattribuée à Copilot ; **G2 (façade de jeu complète et
   sauvegarde unifiée)** attribuée à Codex.
+- **H2 (validation), D2 (rendu app) et G2 (façade de jeu complète) intégrées.**
+  `tools/playthrough_scenarios.py`, rendu texte/HUD via glyphes et repères I1,
+  `reborn-core::game` avec sauvegarde/reprise et replay déterministe.
+- **Nouvelle vague** : U1 (intégration app, FreePi), V3 (campagne de captures,
+  FreeBuff), R2 (crate `reborn-render`, Codex).
