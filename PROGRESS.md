@@ -644,3 +644,11 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `tools/glyph_mapping.py` + cache local régénéré ; 7 tests Python OK.
 - **C9 attribuée à Copilot** (libre pendant C4), à lancer sur `main` dès que C1
   est intégrée (seul écrivain `main.rs`).
+- **C4 — Barèmes mini-jeux / Dino / loterie intégrée** (branche
+  `agent/decompilation-recompenses`, commit `5b77375f`). Ghidra (lecture seule) :
+  aucun barème chiffré dans le client ; configs LiveOps serveur (`21_020`
+  schéma confirmé, `21_018` sans récompense, jackpot Kung Fu Scrat 6000 ms).
+  `research/54-recompenses-minijeux.md`, commentaires de provenance et test
+  synthétique dans `reborn_formats::tables_extra`.
+- **D10 — Actualisation de `ROADMAP.md` attribuée à FreeBuff** (branche
+  `agent/roadmap-actuel`, docs seulement) pendant que C1 reste en cours.

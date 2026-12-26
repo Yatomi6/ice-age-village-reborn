@@ -59,12 +59,13 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C1 | Correctifs client rapides (PC-06/08/11/18) | P0 | attribuée (FreePi) | V12/R11 | `agent/correctifs-clic` |
 | C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | intégrée (Copilot, dcced5c8) | V12/N3 | `agent/audio-achats` |
 | C3 | Accents et glyphes manquants (PC-17) | P2 | intégrée (Copilot, 598f3993) | V12/F1/F2 | `agent/glyphes-accents` |
-| C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | attribuée (FreeBuff, Ghidra exclusif) | V12/M1/W1 | `agent/decompilation-recompenses` |
+| C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | intégrée (FreeBuff, 5b77375) | V12/M1/W1 | `agent/decompilation-recompenses` |
 | C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/menu-pause` |
 | C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/vip-evenements` |
 | C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
 | C8 | Références originales appariées (PC-01) | P2 | disponible (non bloquante, PC-01 remplacé par UI Reborn) | accès émulateur | `agent/references-originales` |
 | R12 | Spécification UI Reborn à partir des captures | P0 | intégrée (FreeBuff, d6847842) | — | `agent/spec-ui-reborn` |
+| D10 | Actualiser `ROADMAP.md` (UI Reborn, dépôt public, état réel) | P2 | attribuée (FreeBuff) | R12 | `agent/roadmap-actuel` |
 | C9 | Socle UI Reborn + HUD du village | P0 | attribuée (Copilot, après C1) | C1/R12 | `agent/hud-reborn` |
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/nurserie-reborn` |
@@ -145,7 +146,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 ## Prochaines actions
 
 1. En cours : **C1** (FreePi, `agent/correctifs-clic`, seul écrivain sur
-   `main.rs`), **C4** (FreeBuff, `agent/decompilation-recompenses`, Ghidra exclusif).
+   `main.rs`), **D10** (FreeBuff, `agent/roadmap-actuel`, docs seulement).
 2. Dès que C1 est intégrée : **C9** attribuée à Copilot (libre ; kit
    `ui_reborn.rs` + HUD, worktree `agent/hud-reborn` créé sur `main` après C1),
    puis C10, C11, C13, C5, C6, C7 **un à un** (même fichier `main.rs`) ;
