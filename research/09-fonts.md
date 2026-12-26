@@ -21,7 +21,7 @@ Chaque blob = un poids/taille de police (plusieurs variantes par famille).
 
 ## Reste à faire
 
-- Trouver l'ordre des modules → point de code Unicode (probablement trié par
-  codepoint, ou piloté par les clés `.LANG` `MainGenerateFontAddChars*`).
+- Ordre établi : voir `research/25-glyph-mapping.md` (tri par point de code des caractères
+  uniques du `.LANG`, avec corrections ; ASCII `frame = cp - 30` confirmé pour `1_000`).
 - Identifier familles/tailles (le HUD du jeu utilise des tailles ~12/16/24 px).
 - Vérifier qu'aucun rendu n'utilise `roboto_medium_numbers.ttf` (seule TTF de l'APK).
