@@ -48,7 +48,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Isolation 100 % déterministe (temps injecté), aucune dépendance au rendu
 - [ ] Carte exacte, caméra, grille, placement, déplacement, collisions (règles de grille/placement décodées en V1 ; rendu/caméra à faire)
 - [ ] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (E1 décodé ; intégration app Q2 en cours)
-- [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte
+- [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte (B2 décodé `reborn-formats::shop` ; intégration app à faire)
 - [x] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération (G1, A1, A2 ; `research/22-breeding.md`, `reborn-core::breeding`)
 - [ ] Quêtes chaînées complètes avec dialogues des personnages (1 472 quêtes)
 - [ ] Collections, succès, bonus quotidiens, événements datés (K1 décodé ; intégration core T1 en cours)
@@ -62,7 +62,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Résolution de l’original
 - [ ] Rendu avec les atlas et polices originaux, mêmes animations et timings
 - [ ] UI identique : écrans, positions, transitions, sons
-- [ ] Audio original (`.mpc` décodés → sortie directe)
+- [ ] Audio original (`.mpc` décodés → sortie directe ; règles de déclenchement/musiques en cours N1)
 - [ ] Sauvegarde/chargement au format original
 
 ## Phase 4bis — Décompilation 1:1 (`libiceage.so`, priorité actuelle)

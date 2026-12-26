@@ -26,7 +26,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | A2 | Familles, accélération et collecte d'élevage | P1 | intégrée | G1/A1 | `agent/familles-elevage` |
 | M1 | Mini-jeux et Dino World | P1 | intégrée | Ghidra (copie) | `agent/mini-jeux` |
 | R1 | Rendu et animations exacts | P1 | attribuée | Ghidra (copie) | `agent/rendu-animations` |
-| B2 | Boutique, inventaire, décorations, bâtiments fun | P1 | attribuée | Ghidra (copie) | `agent/boutique-inventaire` |
+| B2 | Boutique, inventaire, décorations, bâtiments fun | P1 | intégrée | Ghidra (copie) | `agent/boutique-inventaire` |
+| N1 | Audio en jeu : déclenchements, musiques, canaux | P1 | attribuée | Ghidra (copie) | `agent/audio-jeu` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | attribuée | K1 | `agent/collections-core` |
 | W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | attribuée | M1 | `agent/mini-jeux-core` |
 | Q2 | Intégration app : économie E1 et interface I1 | P1 | attribuée | E1/Q1/I1 | `agent/app-economie` |

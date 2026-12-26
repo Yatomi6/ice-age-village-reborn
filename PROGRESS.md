@@ -422,3 +422,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **Nouvelle vague attribuée** : R1 (rendu/animations, Codex), B2
   (boutique/inventaire, Antigravity), T1 (collections core, FreePi), W1
   (mini-jeux core, Copilot), Q2 (intégration app, FreeBuff).
+- **B2 — Boutique/inventaire intégrée** (branche `agent/boutique-inventaire`,
+  commit `d36e635e`). `research/33-boutique-inventaire.md` et module
+  `crates/reborn-formats/src/shop.rs` (+ tests).
+- **N1 (audio en jeu)** attribuée à Antigravity/Gemini dans `agent/audio-jeu`.
