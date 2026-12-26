@@ -2,21 +2,10 @@
 //!
 //! Provenance: emulator captures `/tmp/cap1` + `/tmp/cap2`
 //! (`IceAgeMap`, 17 680 bytes, XTEA "XOR32" encrypted) and
-//! `research/11-save-format.md`. Layout after decryption:
+//! `research/11-save-format.md`.
 //!
-//! ```text
-//! offset 0   ... 104   header (104 bytes, kept opaque; fields 0..24 vary
-//!                      per save, 24..104 looks like a hashed/stats blob)
-//! offset 104 ...       records until a 7-zero-byte terminator:
-//!                        u16 name_len + ascii name
-//!                        22-byte payload: i16 x, i16 y, 18 opaque bytes
-//! ```
-//!
-//! The 18 opaque bytes hold per-object state (timers, owner, spawn time).
-//! A timestamp in unix milliseconds sits at payload offset 11 (see
-//! [`SaveObject::timestamp_ms`]), observed on `ani_sloth` and
-//! `fun_stonedrawingwall`; the remaining fields are documented as open.
-//! Round-tripping keeps the bytes untouched so saves stay 1:1.
+//! See research/27-saves-fields.md for offsets and confidence. The views
+//! below interpret bytes without replacing the original serialization.
 
 use crate::xor32;
 
@@ -34,7 +23,27 @@ pub struct SaveObject {
     pub raw: [u8; 18],
 }
 
+/// Observed grouping of the 18 bytes, not a gameplay interpretation.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ObjectState {
+    pub word_0: i16,
+    pub word_2: u16,
+    pub bytes_4: [u8; 3],
+    pub timestamp_ms: u64,
+    pub bytes_15: [u8; 3],
+}
+
 impl SaveObject {
+    pub fn state(&self) -> ObjectState {
+        ObjectState {
+            word_0: i16::from_le_bytes(self.raw[..2].try_into().unwrap()),
+            word_2: u16::from_le_bytes(self.raw[2..4].try_into().unwrap()),
+            bytes_4: self.raw[4..7].try_into().unwrap(),
+            timestamp_ms: self.timestamp_ms(),
+            bytes_15: self.raw[15..].try_into().unwrap(),
+        }
+    }
+
     /// Unix timestamp in milliseconds stored at payload offset 11 (raw 7),
     /// when the object carries one (animals, some buildings). `0` = none.
     pub fn timestamp_ms(&self) -> u64 {
@@ -59,7 +68,37 @@ pub struct SaveFile {
     pub objects: Vec<SaveObject>,
 }
 
+/// Read-only view shared by the map at offset 8 and the profile at 239.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct SaveBlock<'a> {
+    pub words: [u32; 4],
+    pub opaque: &'a [u8; 80],
+}
+
+impl<'a> SaveBlock<'a> {
+    fn parse(data: &'a [u8]) -> Option<Self> {
+        let opaque = data.get(16..96)?.try_into().ok()?;
+        let words = std::array::from_fn(|i| word(data, i * 4));
+        Some(Self { words, opaque })
+    }
+}
+
+// Callers check the enclosing fixed-size record first.
+fn word(data: &[u8], offset: usize) -> u32 {
+    u32::from_le_bytes(data[offset..offset + 4].try_into().unwrap())
+}
+
 impl SaveFile {
+    /// Six leading words, including the four also visible in header_block.
+    pub fn header_words(&self) -> Option<[u32; 6]> {
+        let header = self.header.get(..HEADER_LEN)?;
+        Some(std::array::from_fn(|i| word(header, i * 4)))
+    }
+
+    pub fn header_block(&self) -> Option<SaveBlock<'_>> {
+        SaveBlock::parse(self.header.get(8..)?)
+    }
+
     /// Parse a decrypted `IceAgeMap` buffer.
     pub fn parse(data: &[u8]) -> Option<Self> {
         if data.len() < HEADER_LEN {
@@ -164,17 +203,55 @@ mod tests {
 ///
 /// Provenance: emulator capture `/tmp/cap2/.../IceAgePlayerVO`
 /// (1 176 bytes, XTEA-encrypted) and `research/11-save-format.md`.
-/// First ints (little-endian): u32 block length (0x26 = 38), then level
-/// (2), an unknown counter (6), XP (4038), acorns (20). The player name is
-/// the second length-prefixed ASCII string ("Player" is the first).
-/// Confidence: medium — level/XP/acorns inferred from the capture values,
-/// still to be confirmed against the live game UI.
+/// Historical labels only. In particular, XP at offset 12 is unconfirmed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayerProfile {
     pub name: String,
     pub level: u32,
     pub xp: u32,
     pub acorns: u32,
+}
+
+/// Additional observations specific to the cap1/cap2 layout. Time units
+/// are probable, and the repeated pair may be historical rather than live.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PlayerFields<'a> {
+    pub prefix: [u32; 5],
+    pub block: SaveBlock<'a>,
+    pub timestamp_ms: u64,
+    pub pair_649: [u32; 2],
+    pub elapsed_ms: u32,
+}
+
+/// Read only the observed layout. Variable-length strings can shift offsets.
+/// Use parse_player for other profiles.
+pub fn player_fields(data: &[u8]) -> Option<PlayerFields<'_>> {
+    if data.len() != 1176 || &data[37..45] != b"\x06\x00Player" {
+        return None;
+    }
+    for (offset, len) in [(61, 6u16), (486, 10), (533, 7), (542, 7), (1100, 9)] {
+        if data[offset..offset + 2] != len.to_le_bytes() {
+            return None;
+        }
+    }
+    Some(PlayerFields {
+        prefix: std::array::from_fn(|i| word(data, 4 * i)),
+        block: SaveBlock::parse(&data[239..335])?,
+        timestamp_ms: u64::from_le_bytes(data[375..383].try_into().ok()?),
+        pair_649: [word(data, 649), word(data, 653)],
+        elapsed_ms: word(data, 1085),
+    })
+}
+
+/// Six candidate time values from decrypted IceAgeDTData (cap1/cap2).
+pub fn dt_words(data: &[u8]) -> Option<[u64; 6]> {
+    if data.len() != 56 {
+        return None;
+    }
+    Some(std::array::from_fn(|i| {
+        let start = 2 + i * 8;
+        u64::from_le_bytes(data[start..start + 8].try_into().unwrap())
+    }))
 }
 
 /// Parse a decrypted `IceAgePlayerVO` buffer.
