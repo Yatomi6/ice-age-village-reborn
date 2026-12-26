@@ -391,3 +391,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   actualisé, lecture seule des champs et tests de captures
   (`crates/reborn-formats/tests/save_captures.rs`).
 - **V1 (règles du village)** attribuée à Codex dans `agent/village-regles`.
+- **F1 — Mapping glyphes intégrée** (branche `agent/glyphes`, commit
+  `55c5995c`). `tools/glyph_mapping.py` produit `~/iav-cache/fonts/glyph-map.json`
+  (hors Git), 4 tests Python ; `research/25-glyph-mapping.md` documente l'ordre
+  des frames et le bug d'index de module BSPRITE >1024. Limites : frames extras
+  et kana non résolus ; suivi confié à **F2** (`docs/progress/tasks/f2-glyphes-suite.md`).
