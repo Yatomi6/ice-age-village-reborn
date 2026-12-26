@@ -8,6 +8,17 @@ bibliothèque Rust ; elle **n'est pas le jeu**, n'embarque aucun asset original
 et ne charge pas encore le cache local. Le client Android et l'importateur
 complet restent à développer.
 
+Le binaire `reborn-app` se compile pour `aarch64-linux-android`, mais son
+attribut `macroquad::main` produit actuellement un exécutable Android, pas la
+bibliothèque native et l'activité nécessaires à l'APK. `reborn-import` est un
+outil CLI hôte ; l'activité Java de la sonde n'offre ni sélection d'APK ni
+import vers le stockage privé Android. La commande
+`bash tools/agent.sh env bash packaging/android/build.sh --client-build`
+reproduit les vérifications et le cross-build du binaire avec le linker NDK.
+Elle ne construit pas l'APK du jeu. Tant que le point d'entrée Android et le
+flux d'import vers le cache privé ne sont pas intégrés, seule l'APK-sonde peut
+être empaquetée et vérifiée par le script ci-dessous.
+
 ## Prérequis et build
 
 Le build est testé et prévu sur Linux x86_64. Il requiert :
@@ -45,11 +56,26 @@ bash packaging/android/build.sh --verify /chemin/hors-du-depot/diagnostic.apk
 
 `--dry-run` ne contrôle pas les prérequis. `--verify` vérifie l'alignement ZIP,
 la signature Android, le package attendu, les entrées DEX/manifest et que la
-bibliothèque native est un ELF64 ARM64 valide. Sans argument APK, il vérifie
-celui du dossier de sortie configuré. `./dev android --verify` transmet cette
-option au script. `gradle -p packaging/android assembleDebug` appelle le build.
+bibliothèque native de l'APK-sonde est un ELF64 ARM64 valide. Sans argument
+APK, il vérifie celui du dossier de sortie configuré. Ce contrôle ne prouve
+pas que le jeu ni l'import de cache sont présents. `./dev android --verify`
+transmet cette option au script. `gradle -p packaging/android assembleDebug`
+appelle le build de la sonde.
 Les outils NDK ciblent Linux x86_64 ; les autres systèmes hôtes ne sont pas
 configurés.
+
+Pour contrôler et compiler seulement le client Rust ARM64, sans produire
+d'APK :
+
+```sh
+bash tools/agent.sh env bash packaging/android/build.sh --client-build
+```
+
+La commande configure explicitement
+`aarch64-linux-android26-clang` comme linker puis lance `cargo check` et
+`cargo build` pour `reborn-app`. Le binaire généré dans le `target` isolé du
+profil agent n'est pas une bibliothèque JNI ni un paquet installable. Ne pas
+confondre cette étape avec `./dev android`, qui génère l'APK-sonde.
 
 ## Signature
 
