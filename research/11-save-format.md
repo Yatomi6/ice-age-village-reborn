@@ -44,7 +44,7 @@ le mot à 2..4 et les trois derniers octets.
   `encode`, `decode` / `encode_encrypted` (XTEA), `timestamp_ms` /
   `set_timestamp_ms`.
 - Vérifié sur `/tmp/cap1` et `/tmp/cap2` : 456 objets, ré-encodage
-   **identique octet pour octet** (test local `save_captures`).
+  **identique octet pour octet** (test local `save_captures`).
 - `crates/reborn-core` : `Game::from_save` / `Game::to_save` (l'en-tête de la
   sauvegarde de base est conservé, chaque objet garde son état brut).
 - Client : lit/écrit `~/iav-save/IceAgeMap` (ou `$REBORN_SAVE`), touche `S`

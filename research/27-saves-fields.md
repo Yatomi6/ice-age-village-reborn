@@ -80,3 +80,18 @@ deuxième vaut toujours la troisième − 817. Temps et durée en ms plausibles
 DailyBonus (64 octets identiques) contient à 4, 14, 24 et 34 les u32
 500, 590, 690 et 790. La périodicité seule ne confirme ni la taille d'une
 entrée ni l'unité. Autres octets inconnus.
+
+NewAchievements contient 37 entrées qui occupent exactement 464 octets
+avec le compteur. Pour Collections, les 32 entrées et l'en-tête s'arrêtent
+à 927 sur 936 octets. Les neuf derniers octets sont nuls dans les deux
+captures. Le sérialiseur de [collections](14-collections.md) reconstruit
+uniquement les 927 octets structurés. Le test conserve explicitement la
+fin du fichier, dont le rôle reste inconnu.
+
+## Lecture dans reborn-formats
+
+`SaveFile::header_words` et `header_block` lisent l'en-tête. `SaveObject::state`
+regroupe les 18 octets sans les modifier. `player_fields` vérifie la taille,
+le type et les longueurs de chaînes observées avant de lire les offsets fixes.
+`dt_words` lit les six valeurs candidates. Ces vues ne changent ni les
+sérialiseurs ni les champs historiques de `PlayerProfile`.
