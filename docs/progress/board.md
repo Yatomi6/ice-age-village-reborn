@@ -38,7 +38,9 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | E4 | Décoder les 8 tables sans parseur | P1 | intégrée | Ghidra (copie)/cache | `agent/tables-restantes` |
 | E5 | Round-trip et validation des tables `21_0xx` | P1 | intégrée | Q3/E4 | `agent/tables-roundtrip` |
 | P3 | Build Android réel et vérification APK | P1 | intégrée | P2/I2 | `agent/build-android` |
-| I3 | Traiter les échecs de conversion de l'import | P1 | attribuée | I2/P3 | `agent/import-echecs` |
+| I3 | Traiter les échecs de conversion de l'import | P1 | intégrée | I2/P3 | `agent/import-echecs` |
+| H3 | Validation automatique en CI | P1 | attribuée | H2/V3/Q3/E5 | `agent/ci-validation` |
+| R5 | Système de scènes et mise en page multi-écrans | P1 | attribuée | R2/R3/R4/V4 | `agent/scenes-render` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |

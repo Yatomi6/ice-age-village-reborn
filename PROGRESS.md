@@ -511,3 +511,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   reproductible, vérification APK, import réel testé.
 - **L3 (progression app)**, **V5 (validation écrans)**, **I3 (échecs import)**
   attribuées à FreePi, FreeBuff et Copilot.
+- **I3 — Échecs d'import corrigés et intégrés** (commit `16772833`) :
+  275 textures importées, 5 échecs restants documentés.
+- **H3 (CI validation)** attribuée à Copilot ; **R5 (scènes render)** attribuée
+  à Codex.
