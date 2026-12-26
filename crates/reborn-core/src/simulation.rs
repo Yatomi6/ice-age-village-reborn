@@ -201,3 +201,166 @@ impl Checkpoint {
         Ok(sim)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::quests::tests::{quest_table, task_table};
+    use crate::tests::tiny_catalog;
+    use reborn_formats::breeding::{BreedingFile, NurserySlot};
+    use reborn_formats::village::parse_village;
+
+    // Synthetic inputs only. Combine the existing unit fixtures into one
+    // quest with placement, production and a two-harvest coin threshold.
+    fn quests() -> QuestLog {
+        let mut log = QuestLog::from_data(&quest_table(), &task_table()).unwrap();
+        log.defs[0].reward_b = 7;
+        let place = log.tasks.get_mut("Test1_Task1").unwrap();
+        place.entity = "deco_test".into();
+        let template = place.clone();
+        for (name, kind) in [("produce", 9), ("coins", 19)] {
+            let mut task = template.clone();
+            task.name = name.into();
+            task.kind = kind;
+            task.entity = "ani_test".into();
+            task.e = 600;
+            log.defs[0].tasks.push(name.into());
+            log.tasks.insert(name.into(), task);
+        }
+        log
+    }
+
+    fn start(catalog: &Catalog) -> Simulation<'_> {
+        let village = parse_village("0 0 100 100\n0\n1\nani_test 12 20 0 0 0 0\n").unwrap();
+        let mut game = Game::new(&village);
+        game.coins = 400;
+        assert!(game.set_level_steps(vec![1, 5]));
+        let grid = Grid::new(3, 1, vec![2, 1, 1]).unwrap();
+        let mut slots = std::array::from_fn(|_| NurserySlot::empty());
+        slots[1].state = 1;
+        let nursery = Nursery::new(BreedingFile {
+            slots,
+            padding: vec![],
+        });
+        Simulation::start(catalog, game, quests(), grid, nursery, 100)
+    }
+
+    fn placement(x: i32) -> Placement {
+        Placement {
+            position: (30, 20),
+            footprint: Rect {
+                x,
+                y: 0,
+                width: 2,
+                height: 1,
+            },
+            collision: Mask::Object(2),
+            occupation: 2,
+        }
+    }
+
+    fn baby() -> Baby {
+        Baby {
+            species: "test".into(),
+            baby_id: 23,
+            parent_a: 4,
+            parent_b: 5,
+            timer_or_value: 6,
+            kind: 1,
+        }
+    }
+
+    #[test]
+    fn failed_actions_preserve_all_blocks_and_counters() {
+        let catalog = tiny_catalog();
+        let mut sim = start(&catalog);
+        let before = sim.checkpoint(None).unwrap();
+        for x in [0, 2] {
+            assert_eq!(
+                sim.buy_and_place("deco_test", placement(x)),
+                Err(PlaceError::Blocked)
+            );
+        }
+        assert!(matches!(
+            sim.buy_and_place("ani_test", placement(1)),
+            Err(PlaceError::Buy(BuyError::NotEnoughCoins { .. }))
+        ));
+        sim.tick(3_600_099);
+        assert_eq!(
+            sim.collect(0),
+            Err(CollectError::NotReady { ready_in_ms: 1 })
+        );
+        assert_eq!(sim.collect(1), Err(CollectError::NoSuchObject));
+        assert_eq!(before, sim.checkpoint(None).unwrap());
+    }
+
+    fn play(resume: bool) -> Checkpoint {
+        let catalog = tiny_catalog();
+        let mut sim = start(&catalog);
+        assert_eq!(sim.quests().status("Test1").unwrap().timestamp_ms, 100);
+        assert_eq!(sim.buy_and_place("deco_test", placement(1)), Ok(1));
+        assert_eq!(sim.grid().cells(), &[2, 2, 2]);
+        assert_eq!(sim.game().coins, 100);
+        sim.tick(3_600_100);
+        assert_eq!(sim.collect(0), Ok(300));
+        assert_eq!(sim.game().coins, 400);
+        assert_eq!(sim.adopt(baby()), Ok(1));
+        if resume {
+            sim = sim
+                .checkpoint(None)
+                .unwrap()
+                .resume(&catalog, quests(), 7_200_100)
+                .unwrap();
+        } else {
+            sim.tick(7_200_100);
+        }
+        assert_eq!(sim.nursery().now_ms(), sim.game().now_ms);
+        assert_eq!(sim.nursery().slots()[1].timer_or_value, 6);
+        assert_eq!(sim.adopt(baby()), Err(AdoptionError::NoFreeSlot));
+        assert_eq!(
+            sim.buy_and_place("deco_test", placement(1)),
+            Err(PlaceError::Blocked)
+        );
+        assert!(sim.quests().is_task_done("Test1", "Test1_Task1"));
+        assert!(sim.quests().is_task_done("Test1", "produce"));
+        assert_eq!(sim.quests().collected["Test1"], 300);
+        assert_eq!(sim.collect(0), Ok(300));
+        assert_eq!(sim.game().coins, 1700);
+        assert_eq!(sim.game().acorns, 7);
+        assert_eq!((sim.game().level, sim.game().xp), (2, 1));
+        assert_eq!(
+            sim.quests().status("Test1").unwrap().timestamp_ms,
+            7_200_100
+        );
+        let done = sim.checkpoint(None).unwrap();
+        let mut loaded = done.resume(&catalog, quests(), 7_200_100).unwrap();
+        assert!(loaded.quests().active.is_none());
+        assert!(matches!(
+            loaded.collect(0),
+            Err(CollectError::NotReady { .. })
+        ));
+        loaded.tick(10_800_100);
+        assert_eq!(loaded.collect(0), Ok(300));
+        assert_eq!(loaded.game().coins, 2000);
+        assert_eq!(loaded.game().acorns, 7);
+        loaded.checkpoint(None).unwrap()
+    }
+
+    #[test]
+    fn uninterrupted_and_resumed_runs_match() {
+        assert_eq!(play(false), play(true));
+    }
+
+    #[test]
+    fn preserve_header_and_reject_truncated_coordinates() {
+        let catalog = tiny_catalog();
+        let mut sim = start(&catalog);
+        let mut base = sim.game().to_save(None);
+        base.header[0] = 45;
+        let checkpoint = sim.checkpoint(Some(&base)).unwrap();
+        let loaded = checkpoint.resume(&catalog, quests(), 100).unwrap();
+        assert_eq!(loaded.checkpoint(None).unwrap().map, base.encode());
+        sim.game.objects[0].x = i32::MAX;
+        assert!(sim.checkpoint(None).is_err());
+    }
+}

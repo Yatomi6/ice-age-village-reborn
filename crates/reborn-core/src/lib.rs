@@ -426,7 +426,7 @@ mod tests {
         p
     }
 
-    fn tiny_catalog() -> Catalog {
+    pub(crate) fn tiny_catalog() -> Catalog {
         let mut e = Vec::new();
         e.extend_from_slice(&2u32.to_le_bytes()); // count
         e.extend_from_slice(&element_record("deco_test", 2, [0; 8]));

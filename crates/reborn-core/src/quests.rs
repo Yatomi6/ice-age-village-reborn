@@ -237,7 +237,7 @@ impl QuestLog {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     fn put_str(v: &mut Vec<u8>, s: &str) {
@@ -245,7 +245,7 @@ mod tests {
         v.extend_from_slice(s.as_bytes());
     }
 
-    fn quest_table() -> Vec<u8> {
+    pub(crate) fn quest_table() -> Vec<u8> {
         let mut d = Vec::new();
         d.extend_from_slice(&1u32.to_le_bytes());
         put_str(&mut d, "Test1");
@@ -285,7 +285,7 @@ mod tests {
         d
     }
 
-    fn task_table() -> Vec<u8> {
+    pub(crate) fn task_table() -> Vec<u8> {
         let mut d = Vec::new();
         d.extend_from_slice(&1u32.to_le_bytes());
         put_str(&mut d, "Test1_Task1");
