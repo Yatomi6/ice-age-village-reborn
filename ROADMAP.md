@@ -28,7 +28,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Décodage des textures ETC1+alpha → 78 PNG avec manifeste
 - [x] **BSPRITE v5** : en-tête + tables de sous-images (modules/atlas, FModules, frames, bornes, AFrames, animations) — 207/207 blobs
 - [ ] Définitions de sprites/animations (timelines, transitions, vitesses) et d'interface (positions, tailles)
-- [ ] **Bitmap fonts** originales (glyphes + métriques)
+- [ ] **Bitmap fonts** originales (glyphes + métriques) — mapping glyphe → Unicode en cours (F1)
 - [x] **Carte** : `iav_data.amz` extrait (`tile.data` = grille 11×22 de tuiles 0..4) — reste la correspondance tuile → texture
 - [x] **Audio** : décoder les banques `.mpc` du soundpack (381 `.mpc` → WAV ; 212 référencés absents de l'APK)
 - [ ] Clarifier la sentinelle FModule `255/0xC0` (hyperframes), les flags flip/rotation et la méta de queue
@@ -70,10 +70,10 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Mapping entité → sprite, chargement des tables, parseurs de sauvegardes
 - [x] Seuils d'XP (`21_011`) et prérequis de quêtes (`21_003`) décodés
 - [ ] Économie / progression (prix, production, déblocages, récompenses, VIP, accélérations)
-- [ ] Élevage / familles / nurserie
-- [ ] Sémantique complète des tâches `21_004` et récompenses/états de quêtes
+- [x] Élevage / familles / nurserie : format `IceAgeBreeding` décodé, parseur/encodeur + tests (G1, `research/22-breeding.md`) ; intégration moteur et validation sur capture occupée à faire
+- [x] Sémantique complète des tâches `21_004` et récompenses/états de quêtes (Q1, `research/23-quest-rewards.md` ; 52 `TaskKinds`, `reward_a/b/c`, bloc d'état 35 octets)
 - [ ] Règles du village (grille, collisions, placement, occupation)
-- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode
+- [ ] UI 1:1 (écrans, positions, transitions) + mapping glyphe → Unicode (F1 en cours)
 - [ ] Tous les champs des sauvegardes `IceAge*`
 - [ ] Animations/rendu exacts, collections/succès, événements, mini-jeux, Dino World
 - [ ] Mettre en place le harnais de comparaison (captures émulateur, playthroughs)
