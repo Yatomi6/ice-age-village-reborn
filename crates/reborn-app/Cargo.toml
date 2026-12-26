@@ -1,0 +1,9 @@
+[package]
+name = "reborn-app"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Ice Age Village: Reborn — Linux client (atlas viewer milestone)"
+
+[dependencies]
+macroquad = "0.4"
