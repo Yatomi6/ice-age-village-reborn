@@ -22,6 +22,7 @@ mod progress;
 mod transaction;
 mod textures;
 mod menu;
+mod ui_reborn;
 mod scene_ui;
 use reborn_render::scenes::Screen;
 use scene_ui::{Rows, Selection};
@@ -296,12 +297,9 @@ fn hud_label_scale(width: f32, available: f32, preferred: f32) -> f32 {
 }
 
 // Les marges suivent la projection des boutons, y compris le badge de niveau.
+#[cfg(test)]
 fn hud_footer(view: Viewport) -> Rect {
-    let goals = hud_rect(view, Hud::Goals.rect());
-    let badge = hud_rect(view, Hud::Badge.rect());
-    let stuff = hud_rect(view, Hud::Stuff.rect());
-    let left = goals.right().max(badge.right()) + 8.0;
-    Rect::new(left, stuff.y, (stuff.x - left - 8.0).max(0.0), stuff.h)
+    hud_rect(view, ui_reborn::HudLayout::new(938.0, 522.0).footer.render_rect())
 }
 
 /// Resolved element sprite: render sheet id and animation index (`21_001`).
@@ -1985,6 +1983,7 @@ fn progression_state(tables: &ProgressionTables, game: &Game) -> Option<Progress
 
 /// Ligne HUD « niveau/XP » : XP courante, seuil du prochain niveau et XP
 /// restante, ou « MAX » au dernier palier de la table.
+#[cfg(test)]
 fn xp_summary(p: &Progression) -> String {
     match p.xp_to_next() {
         Some(rest) => {
@@ -3707,6 +3706,7 @@ async fn main() {
     let mut anim_clock = 0.0f32;
     let mut zoom = 1.0f32;
     let mut native_zoom = 1.0f32;
+    let mut fullscreen = false;
     let mut offset = Vec2::ZERO;
     if let Some(w) = &world {
         // Compute the fit-to-screen scale for the isometric map and derive the
@@ -3993,6 +3993,19 @@ async fn main() {
                 } else {
                     None
                 };
+                let hud_layout = ui_reborn::HudLayout::new(938.0, 522.0);
+                let hud_view = hud_viewport(screen_width(), screen_height()).map(|(view, _)| view);
+                if let Some(reborn_render::scenes::Action::Command(id)) = action.as_ref() {
+                    match id.as_str() {
+                        "zoom_out" => zoom = (zoom / 1.12).max(0.05),
+                        "zoom_in" => zoom = (zoom * 1.12).min(10.0),
+                        "fullscreen" => {
+                            fullscreen = !fullscreen;
+                            set_fullscreen(fullscreen);
+                        }
+                        _ => {}
+                    }
+                }
                 // Exactly one scene action per frame. Enter on a focused link must
                 // never also confirm the destination's selected row.
                 let pressed = |key| match &action {
@@ -4687,6 +4700,11 @@ async fn main() {
                     && panel.is_none()
                     && completion.is_empty()
                     && is_mouse_button_pressed(MouseButton::Left)
+                    && hud_view.is_none_or(|view| {
+                        hud_layout.controls().into_iter().all(|bounds| {
+                            !hud_rect(view, bounds.render_rect()).contains((mx, my).into())
+                        })
+                    })
                 {
                     let hit = nearest_object_hit(
                         &sess.simulation().game().objects,
@@ -4803,75 +4821,58 @@ async fn main() {
                     draw_items(&atlases, &w.extra, view, &selected_items, sel_tint);
                 }
                 // ready-to-collect bubbles
+                let mut collectible_hovered = false;
                 for o in &sess.simulation().game().objects {
                     if o.next_ready_ms != 0 && o.next_ready_ms <= now {
                         let (ax, ay) = iso(o.x, o.y);
                         let r = 9.0 * scale.max(0.5);
-                        skin.currency(false, ax, ay - 26.0 * scale.max(0.5), r, GOLD);
+                        let cy = ay - 26.0 * scale.max(0.5);
+                        skin.currency(false, ax, cy, r, GOLD);
+                        let hit = Rect::new(ax - r * 1.6, cy - r * 1.6, r * 3.2, r * 3.2);
+                        if hit.contains(mouse_position().into()) {
+                            collectible_hovered = true;
+                            draw_circle_lines(ax, cy, r * 1.45, 1.5, WHITE);
+                        }
                     }
                 }
-                // Original-style top HUD: level badge + player name on the left,
-                // coin and acorn counters on the right (see iav_screen.png).
-                // I1 measured HUD boxes (research/30 §5, confidence medium):
-                // `reborn_render::Viewport::hud` and `Hud` project the 938x522
-                // reference boxes onto the window.
-                let localized = |key: &str| lang.get(key).map(String::as_str);
-                let lbl_quests = localized("MessageHUD_Quest").unwrap_or("GOALS");
-                let lbl_shop = localized("MessageHUD_Tools").unwrap_or("STUFF");
-                let lbl_social = localized("MessageHUD_Tools_Social").unwrap_or("SOCIAL");
-                let lbl_name = localized("MessageHUD_Name").unwrap_or("Player");
-                if let (Some(f), Some((hv, hv_scale))) =
-                    (&ui_font, hud_viewport(screen_width(), screen_height()))
-                {
-                    let g = sess.simulation().game();
-                    let top_bar = hud_rect(hv, Hud::TopBar.rect());
-                    skin.bar(top_bar);
-                    // name plate (inside the top bar)
-                    // Local HUD capture iav_screen.png, 938 × 522 (research/30 §5).
-                    // The star overlaps the name plate. Preserve the profile's case.
-                    let who = profile.as_ref().map(|p| p.name.as_str()).unwrap_or(lbl_name);
-                    let project = |origin, size| hud_rect(hv, RenderRect { origin, size });
-                    skin.plate(project([101., 9.], [163., 25.]));
-                    skin.badge(project([82., 2.], [39., 37.]));
-                    let level = g.level.to_string();
-                    for (text, center, width) in [(who, 192., 143.), (&level[..], 101., 31.)] {
-                        draw_label(
-                            &atlases, &[], hv, f, text, [center, 26.],
-                            hud_label_scale(f.line_width(text), width, 0.78),
-                            WHITE, Align::Center,
-                        );
-                    }
-                    // coins + acorns pills on the right
-                    let (pill_w, pill_h, py) = (150.0f32, 25.0f32, 9.0f32);
-                    for (px, acorn, amount, icon_col) in [
-                        (499., false, g.coins, Color::from_rgba(255, 196, 48, 255)),
-                        (650., true, g.acorns, Color::from_rgba(170, 116, 60, 255)),
-                    ] {
-                        let pill = hud_rect(
-                            hv,
-                            RenderRect {
-                                origin: [px, py],
-                                size: [pill_w, pill_h],
-                            },
-                        );
-                        skin.plate(pill);
-                        let cx = pill.x + 16.0 * hv_scale[0];
-                        let cy = pill.y + pill.h * 0.5;
-                        let r = 9.0 * hv_scale[0];
-                        skin.currency(acorn, cx, cy, r, icon_col);
-                        let amt = scene_ui::counter(amount);
-                        draw_label(
-                            &atlases,
-                            &[],
-                            hv,
-                            f,
-                            &amt,
-                            [px + pill_w * 0.5, 26.],
-                            hud_label_scale(f.line_width(&amt), pill_w - 64., 0.62),
-                            WHITE,
-                            Align::Center,
-                        );
-                    }
+                let lbl_quests = ui_reborn::localized(&lang, "MessageHUD_Quest");
+                if let Some((view, _)) = hud_viewport(screen_width(), screen_height()) {
+                    let game = sess.simulation().game();
+                    let quests = sess.simulation().quests();
+                    let goals_count = quests.active_def().map_or(0, |quest| {
+                        quest
+                            .tasks
+                            .iter()
+                            .filter(|task| !quests.is_task_done(&quest.name, task))
+                            .count()
+                    });
+                    let xp_fraction = progression_state(&prog_tables, game).and_then(|state| {
+                        let next = state.xp_to_next()?;
+                        let total = state.xp().saturating_add(next).max(1);
+                        Some(state.xp() as f32 / total as f32)
+                    });
+                    let hud_hovered = ui_reborn::draw_hud(
+                        hud_layout,
+                        view,
+                        &skin,
+                        &atlases,
+                        ui_font.as_ref(),
+                        &lang,
+                        profile.as_ref().map(|player| player.name.as_str()),
+                        game.level,
+                        game.coins,
+                        game.acorns,
+                        goals_count,
+                        xp_fraction,
+                        &controls,
+                    );
+                    macroquad::miniquad::window::set_mouse_cursor(if hud_hovered
+                        || collectible_hovered
+                    {
+                        macroquad::miniquad::CursorIcon::Pointer
+                    } else {
+                        macroquad::miniquad::CursorIcon::Default
+                    });
                 }
                 // Quests overlay (top-left): active quest with its task texts.
                 let sv = screen_view(screen_width(), screen_height());
@@ -4880,57 +4881,53 @@ async fn main() {
                         sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_empty()))
                 {
                     if let Some(q) = ql.active_def() {
-                        let title = quest_title(ql, &lang, &q.name);
-                        let level = sess.simulation().game().level;
-                        // L3 : conditions de déblocage `21_003` de la quête.
-                        let conds = quest_condition_lines(
-                            q,
-                            level,
-                            |name| quest_completed(ql, name),
-                            |name| quest_title(ql, &lang, name),
-                        );
-                        let blocked = quest_unlocked(q, level, |name| quest_completed(ql, name))
-                            .is_err();
-                        let rows = 2 + q.tasks.len() + conds.len();
-                        let bottom = hud_viewport(screen_width(), screen_height())
-                            .map(|(view, _)| hud_rect(view, Hud::Badge.rect()).y)
-                            .unwrap_or(screen_height());
-                        let step = ((bottom - 80.0) / rows as f32).clamp(1.0, 18.0);
-                        let height = 8.0 + step * rows as f32;
-                        draw_rectangle(8.0, 64.0, 430.0, height, Color::from_rgba(0, 0, 0, 160));
-                        let mut y = 68.0;
-                        let mut row = |text: &str, scale: f32, color| {
-                            y += step;
-                            let scale = hud_label_scale(f.line_width(text), 418.0, scale * step / 18.0);
-                            draw_label(&atlases, &[], view, f, text, [14.0, y], scale, color, Align::Left);
-                        };
-                        row(lbl_quests, 0.78, Color::from_rgba(255, 214, 90, 255));
-                        let title_col = if blocked {
-                            Color::from_rgba(255, 180, 110, 255)
-                        } else {
-                            Color::from_rgba(255, 240, 200, 255)
-                        };
-                        row(&title, 0.74, title_col);
+                        let title = ql
+                            .def(&q.name)
+                            .and_then(|def| lang.get(&def.loc_title))
+                            .and_then(|raw| format_lang(raw, &lang, &[]));
+                        let mut rows = Vec::new();
+                        if let Some(label) = lbl_quests.as_ref() {
+                            rows.push((label.clone(), Color::from_rgba(255, 214, 90, 255)));
+                        }
+                        if let Some(title) = title {
+                            rows.push((title, Color::from_rgba(255, 240, 200, 255)));
+                        }
                         for t in &q.tasks {
                             let done = ql.is_task_done(&q.name, t);
                             let key = format!("Quest_Task_{t}");
-                            let text = label(&lang, &key, lbl_quests);
-                            let col = if done {
-                                Color::from_rgba(120, 255, 140, 255)
-                            } else {
-                                Color::from_rgba(235, 235, 235, 255)
-                            };
-                            let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, text);
-                            row(&line, 0.68, col);
+                            if let Some(text) = ui_reborn::localized(&lang, &key) {
+                                let tint = if done {
+                                    Color::from_rgba(120, 255, 140, 255)
+                                } else {
+                                    Color::from_rgba(235, 235, 235, 255)
+                                };
+                                rows.push((text, tint));
+                            }
                         }
-                        for (text, ok) in &conds {
-                            let line = format!("{} {}", if *ok { "[x]" } else { "[ ]" }, text);
-                            let col = if *ok {
-                                Color::from_rgba(120, 255, 140, 255)
-                            } else {
-                                Color::from_rgba(255, 180, 110, 255)
-                            };
-                            row(&line, 0.6, col);
+                        if !rows.is_empty() {
+                            let step = 18.0f32.min((screen_height() - 100.0) / rows.len() as f32);
+                            let height = 8.0 + step * rows.len() as f32;
+                            draw_rectangle(
+                                8.0,
+                                64.0,
+                                430.0,
+                                height,
+                                Color::from_rgba(0, 0, 0, 160),
+                            );
+                            for (index, (text, tint)) in rows.iter().enumerate() {
+                                let scale = hud_label_scale(f.line_width(text), 418.0, 0.68);
+                                draw_label(
+                                    &atlases,
+                                    &[],
+                                    view,
+                                    f,
+                                    text,
+                                    [14.0, 68.0 + step * (index + 1) as f32],
+                                    scale,
+                                    *tint,
+                                    Align::Left,
+                                );
+                            }
                         }
                     }
                 }
@@ -5054,26 +5051,6 @@ async fn main() {
                     if let Some(item) = completion.front() {
                         draw_completion(&ui, sess, item, Effect::VISIBLE);
                     }
-                    // Bandeau bas compact : niveau/XP (L3) et messages
-                    // contextuels, sans libellé de diagnostic en capture.
-                    let g = sess.simulation().game();
-                    let prog_line = match progression_state(&prog_tables, g) {
-                        Some(p) => xp_summary(&p),
-                        None => format!("Niv {}  XP {}", g.level, g.xp),
-                    };
-                    if let Some((hv, _)) = hud_viewport(ui.w, ui.h) {
-                        let footer = hud_footer(hv);
-                        let scale = hud_label_scale(f.line_width(&prog_line), footer.w, 0.6);
-                        ui.text(
-                            &prog_line,
-                            footer.x,
-                            footer.bottom(),
-                            scale,
-                            Color::from_rgba(255, 214, 90, 230),
-                            Align::Left,
-                            Effect::VISIBLE,
-                        );
-                    }
                     if let Some((msg, until)) = &notice {
                         if (get_time() as f32) < *until {
                             let fit = ui.fit(msg, screen_width() * 0.6, 0.7);
@@ -5129,91 +5106,6 @@ async fn main() {
                             Effect::VISIBLE,
                         );
                     }
-                }
-                // I1 measured corner elements (research/30 §5, confidence medium):
-                // level badge, GOALS (bottom-left) and STUFF (bottom-right).
-                if let (Some(f), Some((hv, hv_scale))) =
-                    (&ui_font, hud_viewport(screen_width(), screen_height()))
-                {
-                    let g = sess.simulation().game();
-                    let ts = 0.62 * 0.72;
-                    // Pastille VIP (boîte mesurée `282,7-400,37`) et accès social
-                    // en haut à droite (recherche/30 §5).
-                    let vip_ref = Hud::Vip.rect();
-                    let vip = hud_rect(hv, vip_ref);
-                    skin.plate(vip);
-                    draw_label(
-                        &atlases,
-                        &[],
-                        hv,
-                        f,
-                        "VIP",
-                        [vip_ref.center()[0], vip_ref.origin[1] + vip_ref.size[1] * 0.7],
-                        ts * 0.9,
-                        Color::from_rgba(245, 225, 255, 255),
-                        Align::Center,
-                    );
-                    let soc_w = f.line_width(lbl_social) * ts * 0.85 + 22.0;
-                    draw_label(
-                        &atlases,
-                        &[],
-                        hv,
-                        f,
-                        lbl_social,
-                        [908.0, 20.0],
-                        ts * 0.85,
-                        Color::from_rgba(255, 224, 170, 255),
-                        Align::Right,
-                    );
-                    let _ = soc_w;
-                    let goals_ref = Hud::Goals.rect();
-                    let goals = hud_rect(hv, goals_ref);
-                    skin.button(true, goals);
-                    let gc = goals_ref.center();
-                    draw_label(
-                        &atlases,
-                        &[],
-                        hv,
-                        f,
-                        lbl_quests,
-                        [gc[0], goals_ref.origin[1] + goals_ref.size[1] * 0.84],
-                        hud_label_scale(f.line_width(lbl_quests), goals_ref.size[0] - 12.0, ts),
-                        Color::from_rgba(255, 250, 230, 255),
-                        Align::Center,
-                    );
-                    let stuff_ref = Hud::Stuff.rect();
-                    let stuff = hud_rect(hv, stuff_ref);
-                    skin.button(false, stuff);
-                    let sc = stuff_ref.center();
-                    draw_label(
-                        &atlases,
-                        &[],
-                        hv,
-                        f,
-                        lbl_shop,
-                        [sc[0], stuff_ref.origin[1] + stuff_ref.size[1] * 0.84],
-                        hud_label_scale(f.line_width(lbl_shop), stuff_ref.size[0] - 12.0, ts),
-                        Color::from_rgba(255, 250, 230, 255),
-                        Align::Center,
-                    );
-                    let badge_ref = Hud::Badge.rect();
-                    let badge = hud_rect(hv, badge_ref);
-                    skin.badge(badge);
-                    let lv = g.level.to_string();
-                    let bc = badge_ref.center();
-                    let r_ref = badge_ref.size[0].min(badge_ref.size[1]) * 0.46;
-                    let _ = hv_scale;
-                    draw_label(
-                        &atlases,
-                        &[],
-                        hv,
-                        f,
-                        &lv,
-                        [bc[0], bc[1] + r_ref * 0.42],
-                        ts,
-                        Color::from_rgba(255, 245, 210, 255),
-                        Align::Center,
-                    );
                 }
                 // ---- Mini-game overlay screen (M)
                 if arcade_open {
