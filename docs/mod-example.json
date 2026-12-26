@@ -1,0 +1,9 @@
+{
+  "schema": 1,
+  "id": "lavande",
+  "enabled": true,
+  "background": [48, 34, 69],
+  "ground": [224, 214, 249],
+  "selection": [174, 255, 202],
+  "banner": "Atelier lavande"
+}

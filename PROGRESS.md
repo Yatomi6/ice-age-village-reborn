@@ -301,3 +301,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Sauvegardes Linux avec verrou, journal, reprise avant lecture et génération précédente. Tests de concurrence et interruption entre renommages.
 
 - Cache hors Git, différences par fichier et reconstruction dans un dossier neuf. Trois tests synthétiques réussis.
+
+- Mods déclaratifs v1 et F5, 100 000 mutations synthétiques testées. Exemple lavande chargé sous Xvnc.

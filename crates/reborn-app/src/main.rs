@@ -14,6 +14,7 @@ mod diagnostics;
 macro_rules! event {
     ($level:expr, $($arg:tt)*) => { crate::diagnostics::log($level, format_args!($($arg)*)) };
 }
+mod mods;
 mod progress;
 mod transaction;
 
@@ -439,6 +440,7 @@ async fn load_ui_font(extracted: &Path) -> Option<UiFont> {
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut monitor = diagnostics::Monitor::new();
+    let mut extensions = mods::Mods::load();
     let args: Vec<String> = std::env::args().collect();
     let cache = args
         .get(1)
@@ -775,7 +777,8 @@ async fn main() {
             offset += vec2(d.x * screen_width(), d.y * screen_height());
         }
 
-        clear_background(Color::from_rgba(24, 26, 32, 255));
+        if is_key_pressed(KeyCode::F5) { extensions = mods::Mods::load(); }
+        clear_background(extensions.background.unwrap_or(Color::from_rgba(24, 26, 32, 255)));
         let mut hud = String::new();
 
         if mode == 2 {
@@ -939,7 +942,7 @@ async fn main() {
                         let (px, py) = iso(x, y);
                         vec2(px, py)
                     };
-                    let snow = Color::from_rgba(226, 237, 247, 255);
+                    let snow = extensions.ground.unwrap_or(Color::from_rgba(226, 237, 247, 255));
                     let top = p(gx0, gy0);
                     let right = p(gx1 + 1, gy0);
                     let bottom = p(gx1 + 1, gy1 + 1);
@@ -1056,7 +1059,7 @@ async fn main() {
                         }
                         let sp = &sp.frames[fi];
                         let tint = if selected == Some(i) {
-                            Color::new(1.0, 1.0, 0.75, 1.0)
+                            extensions.selection.unwrap_or(Color::new(1.0, 1.0, 0.75, 1.0))
                         } else {
                             WHITE
                         };
@@ -1456,6 +1459,7 @@ async fn main() {
                 draw_text(&hud, 10.0, 21.0, 18.0, WHITE);
             }
         }
+        extensions.draw();
         if monitor.frame(game.as_ref(), selected, zoom, offset) { break; }
         next_frame().await;
     }
