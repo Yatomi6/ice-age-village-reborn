@@ -42,3 +42,10 @@ __pycache__/
 *.reborn.lock
 *.LANG
 *.wav
+
+.gradle/
+*.jks
+*.keystore
+*.pem
+*.AppImage
+*.pkg.tar.*

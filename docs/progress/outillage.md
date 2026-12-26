@@ -1,0 +1,1 @@
+- Android ARM64, cargo check du cœur et sonde JNI via Gradle validés. Signature vérifiée, aucun appareil disponible.

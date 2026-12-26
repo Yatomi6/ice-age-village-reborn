@@ -1,0 +1,5 @@
+// Same pinned, SDK-only pipeline as ./dev android. No Gradle plugins needed.
+tasks.register('assembleDebug', Exec) {
+    workingDir '../..'
+    commandLine 'bash', 'packaging/android/build.sh'
+}
