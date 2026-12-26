@@ -108,3 +108,37 @@ résolu dans la construction visuelle de l'objet (méthode vtable appelée par
 `FUN_0073b144`, ou `FUN_00713e80` → `FUN_0073b5fc`). À décompiler ensuite :
 les méthodes vtable des classes `0x308`/`0x310` et la fonction qui charge un
 BSPRITE (pour relier template → animation).
+
+## ✅ VERROU LEVÉ (mapping entité → sprite)
+
+Décompilation de la chaîne de rendu :
+
+1. `FUN_0073b7a4` (méthode vtable de l'objet village) appelle
+   `FUN_006e1f58(manager, string, short)` avec :
+   - `string = FUN_006660c8(template, flag)` → template `+0x38` (ou `+0xd0`)
+   - `short  = FUN_00665f6c(template, flag)` → template `+0x5e` (ou `+0x130`)
+2. `FUN_00665e4c(id)` convertit l'id en bucket `/NN` : `NN = 46 + 2*(id/100)`
+   (`/46` pour 0..99, `/48` pour 100..199, … `/70` pour 1200..1299).
+   → c'est **l'archive asset** (`46`, `48`, … `70`, les packs ETC1).
+3. `FUN_006e1f58` : slot = `id % 100` → **blob `{archive}_{slot:03}`**
+   (ex. id 1001 → archive 66, blob 1 = `66_001.bin`).
+4. `FUN_00666220(template, flag)` → template `+0x5c` (ou `+0x132`) =
+   **index d'animation** dans ce blob (passé à `FUN_00856794`).
+5. Variantes saison/DLC : `template+0x70` (map de clés) sélectionne les champs
+   alternatifs `+0x130` (id), `+0xd0` (bucket), `+0x132` (anim).
+
+### Validation
+
+- `reborn-formats::tables::parse_elements` (21_001, 768 records) +
+  `sprite_archive(id)`.
+- `cargo run -p reborn-formats --example elements_check` → **768/768** éléments
+  pointent vers un blob existant.
+- Vérifié à l'image : `env_tree_m` (1001/anim 44) = sapin enneigé,
+  `env_tree_orange` (1001/anim 47) = arbre d'automne, tous deux dans `66_001`.
+
+### Champs utiles du template (0x148)
+
+- `+0x5e` id sprite, `+0x5c` anim, `+0x130`/`+0x132` variante, `+0x13a`/`+0x13c`
+  taille (footprint), `+0x30`/`+0x32` type/sous-type, `+0x110` id interne,
+  `+0x144` bool/u8, `+0x142` flag.
+- `parse_elements` expose tout (dont listes et thème `HT_*`).

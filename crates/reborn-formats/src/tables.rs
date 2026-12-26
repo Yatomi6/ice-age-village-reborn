@@ -150,3 +150,120 @@ mod tests {
         assert_eq!((c[0].id, c[0].kind), (701, 14));
     }
 }
+
+/// One element template from `21_001` (see `research/10-ghidra-element-tables.md`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElementDef {
+    pub name: String,
+    pub type_: u16,
+    pub subtype: u16,
+    pub loc_key: String,
+    /// Sprite image id (`+0x5e`), resolved as archive `46 + 2*(id/100)`,
+    /// blob `id % 100`, animation at `anim`.
+    pub sprite_id: u16,
+    pub anim: u16,
+    pub v12c: u16,
+    pub v12e: u16,
+    pub v130: u16,
+    pub v132: u16,
+    pub v134: u16,
+    pub v136: u16,
+    pub a0: String,
+    pub ints: [u32; 8],
+    pub width: u16,
+    pub height: u16,
+    pub v144: u8,
+    pub v110: u32,
+    pub flags_a: [u32; 4],
+    pub b64: u32,
+    pub list_a: Vec<u16>,
+    pub flag142: u32,
+    pub list_strings: Vec<String>,
+    pub v108: u32,
+    pub v10c: u32,
+    pub b60: u32,
+    pub holiday: String,
+    pub v138: u16,
+    pub flag143: u32,
+    pub v114: u32,
+    pub v118: u32,
+    pub extra: [u32; 2],
+    pub v128: u32,
+}
+
+/// Resolve a sprite image id to `(archive, blob, anim)` naming from the asset
+/// packages, e.g. `1001` -> `("66_001.bin", 44)` with the anim index given
+/// separately by the template.
+pub fn sprite_archive(sprite_id: u16) -> Option<String> {
+    let bucket = sprite_id / 100;
+    if bucket > 12 {
+        return None;
+    }
+    let archive = 46 + 2 * bucket;
+    let slot = sprite_id % 100;
+    Some(format!("{archive}_{slot:03}.bin"))
+}
+
+/// `21_001` — element templates (768 records).
+pub fn parse_elements(data: &[u8]) -> Option<Vec<ElementDef>> {
+    let mut r = Reader::new(data);
+    let count = r.u32()? as usize;
+    let mut out = Vec::with_capacity(count);
+    for _ in 0..count {
+        let name = r.string()?;
+        let type_ = r.u16()?;
+        let subtype = r.u16()?;
+        let loc_key = r.string()?;
+        let sprite_id = r.u16()?;
+        let anim = r.u16()?;
+        let v12c = r.u16()?;
+        let v12e = r.u16()?;
+        let v130 = r.u16()?;
+        let v132 = r.u16()?;
+        let v134 = r.u16()?;
+        let v136 = r.u16()?;
+        let a0 = r.string()?;
+        let mut ints = [0u32; 8];
+        for v in ints.iter_mut() {
+            *v = r.u32()?;
+        }
+        let width = r.u16()?;
+        let height = r.u16()?;
+        let v144 = r.u8()?;
+        let v110 = r.u32()?;
+        let mut flags_a = [0u32; 4];
+        for v in flags_a.iter_mut() {
+            *v = r.u32()?;
+        }
+        let b64 = r.u32()?;
+        let n = r.u16()? as usize;
+        let mut list_a = Vec::with_capacity(n);
+        for _ in 0..n {
+            list_a.push(r.u16()?);
+        }
+        let flag142 = r.u32()?;
+        let ns = r.u32()? as usize;
+        let mut list_strings = Vec::with_capacity(ns);
+        for _ in 0..ns {
+            list_strings.push(r.string()?);
+        }
+        let v108 = r.u32()?;
+        let v10c = r.u32()?;
+        let b60 = r.u32()?;
+        let holiday = r.string()?;
+        let v138 = r.u16()?;
+        let flag143 = r.u32()?;
+        let v114 = r.u32()?;
+        let v118 = r.u32()?;
+        let extra = [r.u32()?, r.u32()?];
+        let v128 = r.u32()?;
+        out.push(ElementDef {
+            name, type_, subtype, loc_key, sprite_id, anim, v12c, v12e, v130, v132,
+            v134, v136, a0, ints, width, height, v144, v110, flags_a, b64, list_a,
+            flag142, list_strings, v108, v10c, b60, holiday, v138, flag143, v114,
+            v118, extra, v128,
+        });
+    }
+    if r.remaining() > 4 { return None; }
+    Some(out)
+}

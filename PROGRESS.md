@@ -62,14 +62,16 @@ opérationnels ; verrou restant = mapping nom d'entité → atlas sprite._
   `libiceage.so` (base d'image **0x100000** = vaddr ELF + 0x100000). Note `research/10-ghidra-element-tables.md`.
 - jadx 1.5.7 dans `~/tools/jadx` (DEX), `llvm-objdump`, `grim`.
 
-## Verrou principal (non résolu)
-**Mapping nom d'entité (`env_tree_m`, `ani_*`, `deco_*`) → atlas/animation.**
-- Les noms n'existent que dans `21_001`/`21_002` (aucun dans les assets, BSPRITE, `.amz`, DLC).
-- Les ids des tables 21 sont des index séquentiels sans lien avec les atlas.
-- Hypothèses testées et rejetées : id = index global de module, id = index global de frame
-  (frame 4524 = panier de Pâques, pas `env_tree_m`), hash CRC32/FNV/DJB2 non présent.
-- Piste : décompiler le chargeur des templates d'éléments (`21_001`/`21_002`) et la méthode de
-  rendu associée (projet Ghidra déjà prêt dans `/tmp/ghidra_proj`).
+## Mapping entité → sprite — RÉSOLU ✅
+Règle établie par Ghidra et validée (768/768 éléments) :
+- `template+0x5e` = **id sprite** → archive `46 + 2*(id/100)`, blob `id % 100`
+  (ex. 1001 → `66_001.bin`) ;
+- `template+0x5c` = **index d'animation** dans ce blob ;
+- variantes saison/DLC dans `template+0x70` → champs alternatifs `+0x130`/`+0xd0`/`+0x132`.
+- `reborn-formats::tables::parse_elements` lit les 768 records de `21_001` ;
+  `elements_check` vérifie la résolution (768/768 OK), `anim_probe` rend une animation.
+- Vérifié à l'image : `env_tree_m` = sapin enneigé, `env_tree_orange` = arbre d'automne.
+- Détail : `research/10-ghidra-element-tables.md`.
 
 ## Points ouverts mineurs
 - Sentinelle FModule `255`/`0xC0` ; flags flip/rotation ; 4 octets de méta de queue BSPRITE ; `40.pak_000`.
