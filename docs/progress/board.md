@@ -45,8 +45,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | V9 | Validation après R7 (textures et P0) | P1 | intégrée | R7/V5/V8 | `agent/validation-post-r7` |
 | V10 | Validation des correctifs R8 | P1 | intégrée | R8/V9 | `agent/validation-post-r8` |
 | V11 | Validation après R9 (scènes, menus, boutons) | P1 | intégrée (FreeBuff) | R9/V10 | `agent/validation-post-r9` |
-| V12 | Plan de correction 1:1 priorisé | P1 | attribuée (FreeBuff) | V9/V10/V11 | `agent/plan-corrections` |
-| D9 | Actualisation page GitHub et diagrammes | P2 | attribuée (FreePi) | R10b/P7/H6 | `agent/readme-actualise` |
+| V12 | Plan de correction 1:1 priorisé | P1 | intégrée (FreeBuff) | V9/V10/V11 | `agent/plan-corrections` |
+| D9 | Actualisation page GitHub et diagrammes | P2 | intégrée (FreePi) | R10b/P7/H6 | `agent/readme-actualise` |
 | R5 | Système de scènes et mise en page multi-écrans | P1 | intégrée | R2/R3/R4/V4 | `agent/scenes-render` |
 | S3 | Robustesse et compatibilité des sauvegardes originales | P1 | intégrée | S1/J1 | `agent/sauvegardes-robustesse` |
 | R7 | Chargement et rendu des textures originales dans le client | P0 | intégrée | R6/V5/I2 | `agent/textures-originales` |
@@ -62,7 +62,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | H6 | Workflow de release GitHub (Linux + Android) | P1 | intégrée (Copilot) | L4/H5 | `agent/ci-release` |
 | P7 | Test Android réel : émulateur ou appareil | P1 | intégrée (Copilot) | P5/P6/H5 | `agent/android-reel` |
 | R10b | Reprise et finition visuelle 1:1 | P0 | intégrée (Copilot) | R6/R7/R8/R9/V10 + R10 partiel | `agent/finalisation-visuels` |
-| R11 | Refonte 1:1 de l'interface : atlas UI, alignement, rendu | P0 | attribuée (Copilot) | R7/R9/R10b/V10 | `agent/ui-1to1` |
+| R11 | Refonte 1:1 de l'interface : atlas UI, alignement, rendu | P0 | intégrée (Copilot) | R7/R9/R10b/V10 | `agent/ui-1to1` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |

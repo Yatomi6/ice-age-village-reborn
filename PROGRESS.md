@@ -598,3 +598,4 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **V11 — Validation post-R9 intégrée** (commit `2cfcc2e3`).
 - **V12 (plan de correction 1:1)** attribuée à FreeBuff ; **D9 (page GitHub
   actualisée)** attribuée à FreePi.
+- **V12 (plan corrections), R11 (UI atlas) et D9 (README) intégrés**.
