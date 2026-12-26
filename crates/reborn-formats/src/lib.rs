@@ -8,6 +8,8 @@ pub mod aurora;
 pub mod bsprite;
 pub mod etc1;
 pub mod lang;
+pub mod tables;
+pub mod village;
 pub mod xor32;
 
 pub use bsprite::{decode_bsprite, parse_bsprite_header, BspriteHeader, BspriteImage};
