@@ -253,6 +253,10 @@ impl Controls {
         self.nav.current_mut().enable_command(id, available);
     }
 
+    pub fn keyboard_focused(&self) -> bool {
+        self.focused
+    }
+
     pub fn is_focused(&self, rect: reborn_render::Rect) -> bool {
         self.focused
             && self
@@ -538,6 +542,8 @@ pub enum Selection {
     Cancel,
     InventoryTab,
     CollectionsTab,
+    NurseryAction(usize),
+    NurseryDetail(usize),
 }
 
 #[derive(Default)]
