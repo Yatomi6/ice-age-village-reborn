@@ -557,3 +557,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   attribuée à Copilot.
 - **E7 — Finalisation extraction/formats/données (objectif 100 %)** : tâche
   P0 préparée et réservée à Codex après R8.
+- **V9 — Validation post-R7 intégrée** (commit `9cbea5b8`) : 13/20 scénarios
+  H2 passent, progression mesurée (99,98 % → 96,9 %), P0 vérifiés.
+- **D6 — Templates GitHub intégré** (commit `f220c671`).
+- **V10 (validation post-R8)** réservée à FreeBuff ; **P6 (vérification
+  Android)** attribuée à Copilot.
