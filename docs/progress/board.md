@@ -63,10 +63,10 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/menu-pause` |
 | C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/vip-evenements` |
 | C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
-| C8 | Références originales appariées (PC-01) | P2 | disponible (non bloquante, PC-01 remplacé par UI Reborn) | accès émulateur | `agent/references-originales` |
+| C8 | Références originales appariées (PC-01) | P2 | attribuée (FreePi, non bloquante) | — (accès Waydroid OK) | `agent/references-originales` |
 | R12 | Spécification UI Reborn à partir des captures | P0 | intégrée (FreeBuff, d6847842) | — | `agent/spec-ui-reborn` |
 | D10 | Actualiser `ROADMAP.md` (UI Reborn, dépôt public, état réel) | P2 | intégrée (FreeBuff, 7c160f65) | R12 | `agent/roadmap-actuel` |
-| R13 | Inventaire des libellés `.LANG` de l'UI Reborn | P2 | attribuée (FreePi, non bloquante) | — | `agent/libelles-ui-reborn` |
+| R13 | Inventaire des libellés `.LANG` de l'UI Reborn | P2 | intégrée (FreePi, 76dca743) | — | `agent/libelles-ui-reborn` |
 | R14 | Compléments de spécification UI Reborn (écrans secondaires) | P2 | intégrée (FreeBuff, b8fb0e55) | R12 | `agent/spec-ui-ecrans` |
 | R15 | Harnais de captures du jeu original (Waydroid) | P1 | attribuée (Copilot) | — | `agent/captures-originales` |
 | C9 | Socle UI Reborn + HUD du village | P0 | intégrée (Copilot, b99eb538) | C1/R12 | `agent/hud-reborn` |
@@ -153,7 +153,8 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 1. En cours : **C10** (FreeBuff, `agent/boutique-reborn`, seul écrivain sur
    `main.rs`), **R15** (Copilot, `agent/captures-originales`, hors `main.rs`),
-   **R13** (FreePi, `agent/libelles-ui-reborn`, hors `main.rs`).
+   **C8** (FreePi, `agent/references-originales`, hors `main.rs` et non
+   bloquante).
 2. Après C10 : C11, C13, C14 (quêtes/dialogues), C15 (tutoriel), C16
    (animations de déblocage), C5, C6, C7 **un à un** (même fichier `main.rs`) ;
    C12 après C7 ; V13 en dernier. Copilot enchaîne C11 dès que C10 est

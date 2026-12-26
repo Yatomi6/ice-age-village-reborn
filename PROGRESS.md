@@ -682,6 +682,12 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   uinput accessibles (`evdev`, `/dev/uinput`). Limite : données de l'appli en
   uid 10148 mode 700 → pas d'injection de sauvegarde sans root/ADB ; profil
   « Yatomi » niveau 36 (Dino World et bateau pirate déjà débloqués).
+- **R13 — Inventaire des libellés `.LANG` de l'UI Reborn intégrée** (branche
+  `agent/libelles-ui-reborn`, commit `76dca743`). `tools/ui_reborn_labels.py`,
+  tests `tools/test_infra_ui_labels.py`, rapport `docs/design/ui-reborn-libelles.md`.
+- **C8 attribuée à FreePi** (`agent/references-originales`, non bloquante) :
+  les références originales appariées deviennent possibles via la session
+  Waydroid (captures `grim` sur le bureau 3, retour au bureau d'origine).
 - **C10 attribuée à FreeBuff** (`agent/boutique-reborn`, base `ece431e`).
 - **Session Waydroid de jeu (propriétaire, 26 déc. 2026)** : les agents
   peuvent s'en servir librement pour capturer et tester. L'APK est moddé
