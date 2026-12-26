@@ -1,0 +1,132 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: aarch64-linux-android
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '27'
+      - uses: android-actions/setup-android@v3
+      - name: Install host dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev \
+            libgl1-mesa-dri xvfb xauth
+      - name: Prepare Android SDK
+        run: |
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          ./dev setup android
+      - name: Run repository checks
+        run: ./dev check
+      - name: Build Linux packages
+        env:
+          REBORN_DIST: ${{ runner.temp }}/release-assets
+        run: |
+          mkdir -p "$REBORN_DIST"
+          bash packaging/linux/package.sh tar
+          bash packaging/linux/package.sh appimage
+          APPIMAGE=$(printf '%s\n' "$REBORN_DIST"/Reborn-*.AppImage)
+          APPIMAGE_EXTRACT_AND_RUN=1 xvfb-run -a ./dev smoke "$APPIMAGE"
+      - name: Verify portable archive contents
+        env:
+          RELEASE_DIR: ${{ runner.temp }}/release-assets
+        run: |
+          python3 - "$RELEASE_DIR" <<'PY'
+          from pathlib import Path
+          import sys
+          import tarfile
+
+          dist = Path(sys.argv[1])
+          [archive_path] = dist.glob("Reborn-*-x86_64.tar.gz")
+          with tarfile.open(archive_path, "r:gz") as archive:
+              files = {member.name for member in archive.getmembers() if member.isfile()}
+          root = archive_path.name.removesuffix(".tar.gz")
+          expected = {
+              f"{root}/reborn-app",
+              f"{root}/reborn.desktop",
+              f"{root}/reborn.svg",
+              f"{root}/PKGBUILD",
+          }
+          if files != expected:
+              raise SystemExit(f"Unexpected portable archive contents: {sorted(files)}")
+          PY
+      - name: Verify AppImage contents
+        env:
+          RELEASE_DIR: ${{ runner.temp }}/release-assets
+        run: |
+          APPIMAGE=$(printf '%s\n' "$RELEASE_DIR"/Reborn-*.AppImage)
+          mkdir -p "$RUNNER_TEMP/appimage-check"
+          (cd "$RUNNER_TEMP/appimage-check" && "$APPIMAGE" --appimage-extract >/dev/null)
+          python3 - "$RUNNER_TEMP/appimage-check/squashfs-root" <<'PY'
+          from pathlib import Path
+          import sys
+
+          root = Path(sys.argv[1])
+          files = {
+              path.relative_to(root).as_posix()
+              for path in root.rglob("*")
+              if path.is_file() and not path.is_symlink()
+          }
+          expected = {"AppRun", "reborn-app", "reborn.desktop", "reborn.svg"}
+          if files != expected:
+              raise SystemExit(f"Unexpected AppImage contents: {sorted(files)}")
+          PY
+      - name: Build and verify Android APK
+        env:
+          REBORN_ANDROID_OUT_DIR: ${{ runner.temp }}/release-assets
+          REBORN_ANDROID_REPORT_DIR: ${{ runner.temp }}/android-report
+        run: ./dev android
+      - name: Create checksums
+        env:
+          RELEASE_DIR: ${{ runner.temp }}/release-assets
+        run: |
+          cd "$RELEASE_DIR"
+          sha256sum Reborn-*-x86_64.tar.gz Reborn-*-x86_64.AppImage reborn-arm64.apk \
+            > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-assets
+          path: ${{ runner.temp }}/release-assets/*
+          if-no-files-found: error
+          retention-days: 7
+
+  publish:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-assets
+          path: release-assets
+      - name: Publish GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" release-assets/* \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
