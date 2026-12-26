@@ -20,7 +20,7 @@ Le code et les données de jeu sont écrits par nous ; les **assets originaux** 
 - [x] **BSPRITE v5** : en-tête + tables de sous-images (modules/atlas, FModules, frames, bornes, AFrames, animations) — 207/207 blobs
 - [ ] Définitions de sprites/animations (timelines, transitions, vitesses) et d'interface (positions, tailles)
 - [ ] **Bitmap fonts** originales (glyphes + métriques)
-- [ ] **Carte** : `iav_data.amz` / `tile.data` (dimensions, tuiles, placements, déblocages)
+- [x] **Carte** : `iav_data.amz` extrait (`tile.data` = grille 11×22 de tuiles 0..4) — reste la correspondance tuile → texture
 - [ ] **Audio** : décoder les banques `.mpc` du soundpack (315 sons référencés dans le XML)
 - [ ] Clarifier la sentinelle FModule `255/0xC0` (hyperframes), les flags flip/rotation et la méta de queue
 - [ ] Cartographier les 741 blobs → ressources du jeu (atlas, UI, cartes, tables, sons)

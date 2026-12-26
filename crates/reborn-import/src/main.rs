@@ -1,7 +1,7 @@
 //! `reborn-import` — build the local asset cache from the extracted APK blobs.
 //!
 //! Usage:
-//!   reborn-import [<extracted_dir>] [<cache_dir>]
+//!   reborn-import [<extracted_dir>] [<cache_dir>] [<iav_data.amz>]
 //!
 //! Defaults: extracted dir `~/iav-extracted`, cache dir `~/iav-cache`.
 //!
@@ -252,6 +252,22 @@ fn main() {
             fs::write(lang_dir.join(&name), &data).expect("write lang");
             index.lang.push(name.clone());
         }
+    }
+
+    // Optional: extract the iav_data.amz container (map tiles + DLC data files).
+    let amz_path = args
+        .get(3)
+        .map(PathBuf::from)
+        .unwrap_or_else(|| home().join("apks/iav_assets/assets/iav_data.amz"));
+    if amz_path.exists() {
+        let data = fs::read(&amz_path).expect("read amz");
+        let entries = reborn_formats::amz::extract_amz(&data);
+        let amz_dir = cache.join("amz");
+        fs::create_dir_all(&amz_dir).expect("create amz dir");
+        for e in &entries {
+            fs::write(amz_dir.join(e.name.replace('/', "_")), &e.data).expect("write amz entry");
+        }
+        println!("amz: {} entries -> {}", entries.len(), amz_dir.display());
     }
 
     sheets.save(&cache.join("contact")).expect("save contact sheets");

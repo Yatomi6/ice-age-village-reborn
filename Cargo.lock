@@ -147,6 +147,7 @@ dependencies = [
 name = "reborn-formats"
 version = "0.2.0"
 dependencies = [
+ "flate2",
  "lzma-rs",
 ]
 

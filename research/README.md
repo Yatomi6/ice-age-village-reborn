@@ -11,6 +11,7 @@ Les fichiers binaires extraits (APK, assets, sauvegardes) restent **hors du dép
 - [04-plan-extraction.md](04-plan-extraction.md) — ce qui est compris, ce qui reste à faire, légalité
 - [05-bsprite-v5.md](05-bsprite-v5.md) — format BSPRITE v5 décodé (atlas, frames, animations)
 - [06-xor32.md](06-xor32.md) — chiffrement « XOR32 » décodé (XTEA, clé 0x7FA1E9) + tables de l'archive 21
+- [07-amz-data.md](07-amz-data.md) — conteneur `iav_data.amz` (carte `tile.data`, événements, villages)
 
 ## Données brutes générées
 

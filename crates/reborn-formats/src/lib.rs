@@ -3,6 +3,7 @@
 //! All formats here were reverse-engineered from the legally obtained APK
 //! outside of this repository. No proprietary data is embedded in this crate.
 
+pub mod amz;
 pub mod aurora;
 pub mod bsprite;
 pub mod etc1;

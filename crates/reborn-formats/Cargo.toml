@@ -7,3 +7,4 @@ description = "Parsers for Ice Age Village / Gameloft binary formats (AuroraX, B
 
 [dependencies]
 lzma-rs = "0.3.0"
+flate2 = "1"

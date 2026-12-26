@@ -34,6 +34,7 @@ _Dernière mise à jour : décisions « remake Rust 1:1 » verrouillées, dépô
 - Produit : `textures/` (78 PNG RGBA décodés depuis les BSPRITE), `tables/` (31 tables `21_*` déchiffrées), `lang/` (16 `.LANG`), `index.json` (manifeste avec métadonnées sprites), `contact/sheet_0..1.png` + `index.txt` (planches-contact 8×8 de vignettes 128 px).
 - 129 échecs = stubs 4×4 sans données de pixels (normal).
 - Les planches-contact montrent tous les assets d'origine décodés (logo Fox/BlueSky, UI, animaux, tuiles de terrain, villages, icônes…).
+- **`iav_data.amz` décodé** (`amz.rs`) : 146 entrées extraites dans `~/iav-cache/amz/`, dont la carte `tile.data` (grille 11×22 de tuiles 0..4), `events.json`, `collision.data`, villages d'exemple, PNJ. Doc `research/07-amz-data.md`.
 - Pas encore de `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`.
 
 ### Ancien prototype TypeScript — supprimé
