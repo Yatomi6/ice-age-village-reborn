@@ -29,6 +29,7 @@ Les tâches sans Ghidra (F1, H1, S1) peuvent tourner en parallèle.
 - 2026-12-26 : 2 compilations Cargo simultanées max, `CARGO_BUILD_JOBS=3`.
 - 2026-12-26 : sous-agents réservés aux lectures/analyses/revues.
 - 2026-12-26 : accès Ghidra sérialisé (un seul agent à la fois).
+- 2026-12-26 : 3 sessions principales simultanées vérifiées (orchestre + `elevage` + `glyphes`), aucune erreur de limite de session.
 
 ## Intégrations en attente
 
