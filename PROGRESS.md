@@ -595,3 +595,6 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **R10b — Finition visuelle 1:1 intégrée** (commit `2a6b7397`).
 - **R11 — Refonte 1:1 de l'interface (atlas UI original, alignement,
   filtrage)** attribuée à Copilot après retour visuel du propriétaire.
+- **V11 — Validation post-R9 intégrée** (commit `2cfcc2e3`).
+- **V12 (plan de correction 1:1)** attribuée à FreeBuff ; **D9 (page GitHub
+  actualisée)** attribuée à FreePi.

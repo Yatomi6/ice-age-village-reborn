@@ -44,7 +44,9 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | V8 | Validation des écrans restants | P1 | intégrée | V4/V5/R3/N4/L3 | `agent/validation-restants` |
 | V9 | Validation après R7 (textures et P0) | P1 | intégrée | R7/V5/V8 | `agent/validation-post-r7` |
 | V10 | Validation des correctifs R8 | P1 | intégrée | R8/V9 | `agent/validation-post-r8` |
-| V11 | Validation après R9 (scènes, menus, boutons) | P1 | attribuée (FreeBuff) | R9/V10 | `agent/validation-post-r9` |
+| V11 | Validation après R9 (scènes, menus, boutons) | P1 | intégrée (FreeBuff) | R9/V10 | `agent/validation-post-r9` |
+| V12 | Plan de correction 1:1 priorisé | P1 | attribuée (FreeBuff) | V9/V10/V11 | `agent/plan-corrections` |
+| D9 | Actualisation page GitHub et diagrammes | P2 | attribuée (FreePi) | R10b/P7/H6 | `agent/readme-actualise` |
 | R5 | Système de scènes et mise en page multi-écrans | P1 | intégrée | R2/R3/R4/V4 | `agent/scenes-render` |
 | S3 | Robustesse et compatibilité des sauvegardes originales | P1 | intégrée | S1/J1 | `agent/sauvegardes-robustesse` |
 | R7 | Chargement et rendu des textures originales dans le client | P0 | intégrée | R6/V5/I2 | `agent/textures-originales` |
