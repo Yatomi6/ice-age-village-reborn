@@ -1364,6 +1364,7 @@ fn quest_detail(
     def: &QuestDef,
     lang: &HashMap<String, String>,
     level: u32,
+    quest_title: &dyn Fn(&str) -> String,
     condition: &dyn Fn(&str) -> bool,
     task_done: &dyn Fn(&str) -> bool,
 ) -> QuestDetail {
@@ -1395,7 +1396,7 @@ fn quest_detail(
         def.reward_xp(),
         "XP"
     );
-    let conds = quest_condition_lines(def, level, condition);
+    let conds = quest_condition_lines(def, level, condition, quest_title);
     let unlocked = quest_unlocked(def, level, condition).is_ok();
     QuestDetail {
         title,
@@ -1511,7 +1512,7 @@ fn attempt_buy(
     };
     let affordable = sess.simulation().balance(slot).is_some_and(|b| b >= amount);
     if !affordable {
-        let msg = format!("{}: solde insuffisant", name);
+        let msg = "Solde insuffisant".to_string();
         event!(3, "buy refused: {} (solde)", name);
         *notice = Some((msg, now_time + 2.5));
         if let Some(a) = audio.as_mut() {
@@ -1557,7 +1558,7 @@ fn attempt_buy(
         }
         Err(e) => {
             event!(3, "placement refused: {e:?}");
-            *notice = Some((format!("placement refuse: {e:?}"), now_time + 2.5));
+            *notice = Some(("Placement impossible".to_string(), now_time + 2.5));
             if let Some(a) = audio.as_mut() {
                 a.play_label("sfx_ui_denied", 0.6);
             }
@@ -1932,13 +1933,22 @@ fn unlock_tier_lines(
         .collect()
 }
 
+fn quest_title(ql: &QuestLog, lang: &HashMap<String, String>, name: &str) -> String {
+    ql.def(name)
+        .and_then(|def| lang.get(&def.loc_title))
+        .filter(|title| !title.is_empty())
+        .cloned()
+        .unwrap_or_else(|| label(lang, "MessageHUD_Quest", "Quête"))
+}
+
 /// Conditions `21_003` d'une quête sous forme de lignes cochées : niveau
 /// minimum (mode 2) et quêtes terminées (mode 1). Les modes 0/3 sont ignorés
-/// et tout autre mode est signalé comme non décodé, comme dans L2.
+/// et les conditions inconnues restent bloquantes.
 fn quest_condition_lines(
     def: &QuestDef,
     level: u32,
     completed: impl Fn(&str) -> bool,
+    title: impl Fn(&str) -> String,
 ) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     for prereq in &def.prereqs {
@@ -1946,14 +1956,14 @@ fn quest_condition_lines(
             0 | 3 => {}
             1 => {
                 if let Some(quest) = prereq.required_quest() {
-                    out.push((format!("Quete {quest} terminee"), completed(quest)));
+                    out.push((format!("Terminer : {}", title(quest)), completed(quest)));
                 }
             }
             2 => {
                 let ok = prereq.min_level().map(|need| level >= need).unwrap_or(false);
                 out.push((format!("Niveau {} requis", prereq.value), ok));
             }
-            mode => out.push((format!("Condition non decodee (mode {mode})"), false)),
+            _ => out.push(("Condition non remplie".to_string(), false)),
         }
     }
     out
@@ -2457,6 +2467,7 @@ fn draw_quests_panel(
             def,
             ui.lang,
             level,
+            &|n| quest_title(ql, ui.lang, n),
             &|n| quest_completed(ql, n),
             &|t| ql.is_task_done(&def.name, t),
         );
@@ -3183,7 +3194,6 @@ async fn main() {
     let lbl_shop = label(&lang, "MessageHUD_Tools", "STUFF");
     let lbl_social = label(&lang, "MessageHUD_Tools_Social", "SOCIAL");
     let lbl_name = label(&lang, "MessageHUD_Name", "Player");
-    let lbl_coins = label(&lang, "MainHelp_Resources_Coins_Title", "COINS");
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
 
@@ -4635,15 +4645,15 @@ async fn main() {
                         sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_none()))
                 {
                     if let Some(q) = ql.active_def() {
-                        let title = lang
-                            .get(&q.loc_title)
-                            .cloned()
-                            .unwrap_or_else(|| q.name.clone());
+                        let title = quest_title(ql, &lang, &q.name);
                         let level = sess.simulation().game().level;
                         // L3 : conditions de déblocage `21_003` de la quête.
-                        let conds = quest_condition_lines(q, level, |name| {
-                            quest_completed(ql, name)
-                        });
+                        let conds = quest_condition_lines(
+                            q,
+                            level,
+                            |name| quest_completed(ql, name),
+                            |name| quest_title(ql, &lang, name),
+                        );
                         let blocked = quest_unlocked(q, level, |name| quest_completed(ql, name))
                             .is_err();
                         let rows = 2 + q.tasks.len() + conds.len();
@@ -4669,7 +4679,7 @@ async fn main() {
                         for t in &q.tasks {
                             let done = ql.is_task_done(&q.name, t);
                             let key = format!("Quest_Task_{t}");
-                            let text = lang.get(&key).cloned().unwrap_or_else(|| t.clone());
+                            let text = label(&lang, &key, &lbl_quests);
                             let col = if done {
                                 Color::from_rgba(120, 255, 140, 255)
                             } else {
@@ -5380,7 +5390,7 @@ mod ui_tests {
             "Placer une decoration".to_string(),
         );
         lang.insert("Quest_Reward".to_string(), "RECOMPENSES".to_string());
-        let detail = quest_detail(&def, &lang, 1, &|_| true, &|_| false);
+        let detail = quest_detail(&def, &lang, 1, &|_| "Quête".into(), &|_| true, &|_| false);
         assert_eq!(detail.title, "Ma quete");
         assert_eq!(detail.intro, "Bonjour");
         assert_eq!(
@@ -5802,10 +5812,10 @@ mod ui_tests {
             extra_u16: vec![],
             tail: [0; 2],
         };
-        let lines = quest_condition_lines(&def, 4, |q| q == "Breeding1");
+        let lines = quest_condition_lines(&def, 4, |q| q == "Breeding1", |_| "La famille".into());
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], ("Niveau 5 requis".to_string(), false));
-        assert_eq!(lines[1], ("Quete Breeding1 terminee".to_string(), true));
+        assert_eq!(lines[1], ("Terminer : La famille".to_string(), true));
         assert_eq!(
             quest_unlocked(&def, 4, |_| true),
             Err(UnlockRefusal::LevelTooLow {
