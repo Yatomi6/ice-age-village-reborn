@@ -31,3 +31,25 @@ repli sans police. La zone plein écran suit l'invitation à toucher l'écran
 - Sans textures, le diagnostic propose une nouvelle lecture du cache ou
   Échap. Sans police, le titre et les commandes ont un repli système.
   Le village jouable dépend toujours d'un monde et d'une session valides.
+
+## Vérifications et limites
+
+- `bash tools/agent.sh env cargo test --locked -p reborn-app` (42 tests)
+  puis `bash tools/agent.sh env cargo test --workspace` (223 tests au total)
+  et `./dev agent check` réussis, dont 52 tests Python. Avertissements Cargo
+  et Clippy non bloquants. Les tests sans cache parcourent les 13 vues par
+  leurs actions, contrôlent le focus, les clics, les priorités du HUD et les
+  sélections à 938 × 522 et 1280 × 720.
+- `./dev build` et `./dev smoke` réussis (atlas synthétique, mode 0, 120
+  images, fenêtre demandée 1280 × 720). Test supplémentaire via
+  `bash tools/agent.sh env env REBORN_SAVE="$(mktemp -d)/IceAgeMap" python3 tools/bench.py ~/iav-cache --binary target/debug/reborn-app --mode 2 --frames 120`
+  réussi avec session, glyphes et audio locaux (fenêtre demandée 1280 × 720).
+  Un premier essai à 60 images avait donné « Incomplete run ».
+- Migration progressive. Les listes et illustrations métier R6, les parties
+  et résultats des deux mini-jeux existants gardent leur dessin spécialisé.
+  Le statut résume les données locales disponibles. Pas de service social,
+  de calendrier en ligne ni de récompenses VIP ajoutées. Les contrôles
+  d'interface ne vérifient pas une partie complète ou la sortie sonore.
+- Prochaine vérification : rejouer les parcours interactifs et comparer des
+  captures appariées V4/V9 sur le même profil. Aucun résultat de parité
+  pixel à pixel ni de validation Android dans cette passe.
