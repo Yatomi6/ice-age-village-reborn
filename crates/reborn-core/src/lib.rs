@@ -14,6 +14,7 @@ use std::path::Path;
 pub mod anim;
 pub mod breeding;
 pub mod collections;
+pub mod game;
 pub mod minigames;
 pub mod quests;
 pub mod simulation;
