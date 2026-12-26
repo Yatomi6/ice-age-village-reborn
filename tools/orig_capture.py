@@ -15,6 +15,7 @@ import time
 
 REPO = Path(__file__).resolve().parents[1]
 WAYDROID_CLASS = "Waydroid"
+WAYDROID_GAME_CLASS = "waydroid.com.gameloft.android.ANMP.GloftIAHM"
 ABS_X_MAX = 1919
 ABS_Y_MAX = 1079
 
@@ -46,8 +47,10 @@ def clients():
 
 
 def find_window(all_clients=None):
-    matches = [client for client in (all_clients if all_clients is not None else clients())
-               if client.get("class") == WAYDROID_CLASS]
+    matches = [
+        client for client in (all_clients if all_clients is not None else clients())
+        if client.get("class") in (WAYDROID_CLASS, WAYDROID_GAME_CLASS)
+    ]
     if not matches:
         raise CaptureError("Waydroid window not found")
     if len(matches) != 1:
@@ -94,7 +97,7 @@ def assert_target(window):
     current_window = active_window()
     if int(current_ws.get("id", -1)) != workspace_id(window):
         raise CaptureError("Waydroid workspace is no longer active")
-    if (current_window.get("class") != WAYDROID_CLASS
+    if (current_window.get("class") != window.get("class")
             or int(current_window.get("pid", -1)) != window_pid(window)):
         raise CaptureError("Waydroid is not the active window")
 
