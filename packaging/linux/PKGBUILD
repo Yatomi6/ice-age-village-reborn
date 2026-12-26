@@ -2,6 +2,7 @@ pkgname=reborn-app
 pkgver=0.2.0
 pkgrel=1
 pkgdesc='Reborn Linux client, local resources required'
+url='https://github.com/Yatomi6/ice-age-village-reborn'
 arch=('x86_64')
 license=('MIT')
 depends=('alsa-lib' 'libx11' 'libxi' 'libxrandr' 'libxcursor' 'libglvnd' 'gcc-libs')
