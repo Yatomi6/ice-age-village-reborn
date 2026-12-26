@@ -5,6 +5,7 @@ pub struct Menu {
     pub topics: Vec<(String, String)>,
     pub topic: usize,
     pub vip_start: usize,
+    pub descriptions: HashMap<String, String>,
     pub tiers: HashMap<String, String>,
     pub audio: Option<(bool, f32)>,
     pub language: &'static str,
@@ -19,7 +20,15 @@ impl Menu {
             .into_iter()
             .map(|t| (format!("VIP_LEVEL_{}", t.level), t.name))
             .collect();
+        let descriptions = std::fs::read(cache.join("tables/21_024.bin"))
+            .ok()
+            .and_then(|b| reborn_formats::vip::parse_vip_benefit_info(&b))
+            .unwrap_or_default()
+            .into_iter()
+            .map(|b| (b.id, b.desc_key))
+            .collect();
         Self {
+            descriptions,
             topics: vec![],
             topic: 0,
             vip_start: 0,
@@ -90,7 +99,8 @@ impl Menu {
 }
 
 pub fn benefit(text: &str, value: i32) -> String {
-    text.replace("%d", &value.to_string()).replace("%%", "%")
+    text.replace("%d", &value.unsigned_abs().to_string())
+        .replace("%%", "%")
 }
 
 #[cfg(test)]
@@ -98,6 +108,7 @@ mod tests {
     #[test]
     fn numeric_benefits_preserve_literal_percent_and_static_descriptions() {
         assert_eq!(super::benefit("%d %%", 17), "17 %");
+        assert_eq!(super::benefit("%d %%", -10), "10 %");
         assert_eq!(super::benefit("fixed", 0), "fixed");
     }
 }

@@ -429,7 +429,8 @@ pub fn draw_page(
                         .get(&b.vip_level)
                         .and_then(|k| local(k))
                         .unwrap_or("—");
-                    let text = menu::benefit(local(&b.loc_key).unwrap_or("—"), b.value);
+                    let key = menu.descriptions.get(&b.loc_key).unwrap_or(&b.loc_key);
+                    let text = menu::benefit(local(key).unwrap_or("-"), b.value);
                     format!("{tier}   {text}")
                 })
                 .collect();
