@@ -1,0 +1,50 @@
+name: Android APK
+
+on: [push, pull_request, workflow_dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
+  cancel-in-progress: true
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '27'
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy, rustfmt
+          targets: aarch64-linux-android
+      - uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: |
+          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
+          sdkmanager --sdk_root="$ANDROID_HOME" 'platform-tools'
+          ./dev setup android
+      - name: Install host build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev
+      - name: Run repository checks
+        run: ./dev check
+      - name: Build and verify asset-free ARM64 APK
+        env:
+          REBORN_ANDROID_OUT_DIR: ${{ runner.temp }}/android-output
+          REBORN_ANDROID_REPORT_DIR: ${{ runner.temp }}/android-report
+        run: ./dev android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-arm64-apk
+          path: ${{ runner.temp }}/android-output/reborn-arm64.apk
+          if-no-files-found: error
+          retention-days: 7
