@@ -16,18 +16,32 @@ Russian alphabet order.
 
 Usage:
     python3 tools/glyph_mapping.py --cache ~/iav-cache \
-        --out ~/iav-cache/fonts/glyph-map.json
+        --out /tmp/glyph-map.json
 """
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import struct
 from pathlib import Path
 
 ATLASES = ["1_000", "3_000", "5.pak_000", "7.pak_000", "9.pak_000", "11_000", "13_000"]
 CYRILLIC = "АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯабвгдеёжзийклмнопрстуфхцчшщъыьэюя"
-MARKUP = set("[]|\u00a0\n\r\t")
+# First frame -> successive visible characters. Repeated shapes are intentional.
+# Composite kerning pairs have no single codepoint (research/25-glyph-mapping.md).
+LATIN_RUNS = {
+    98: "ěÀÁàáÂâÃãÄäÅÆÇç",
+    113: "ÈÉèéÊêËëÌÍìíÎîÏïıĐÑñ",
+    133: "ÒÓòóÔôÕõÖöøÙûÚùúÛÜüÝýß",
+    155: "ĄąĘęŚśĆćŹŻŁłŃń¡İĞğŞş",
+    177: "ÇČčĎďĚěŇňŘřŠšŤťŽžŮů",
+    198: "ǲźż",
+    204: CYRILLIC,
+    270: "Ее$¥£",
+    277: "€¿;@\"*#©™…",
+    309: "¥₤®",
+}
 
 
 def parse_lang(data: bytes) -> list[str]:
@@ -72,7 +86,8 @@ def build_lang_chars(cache: Path, lang_file: str, filt: str) -> list[str]:
     return chars
 
 
-def map_sorted_atlas(frames: int, chars: list[str], skips: set[int], extras: set[int]) -> list[int | None]:
+def map_sorted_atlas(frames: int, chars: list[str], skips: set[int], extras: set[int],
+                     additions: list[int] | None = None) -> list[int | None]:
     """Map frames 2..N-1 to the sorted character list in order.
 
     Frames 0/1 (newline/space or reserved) stay unresolved. Characters whose
@@ -80,15 +95,16 @@ def map_sorted_atlas(frames: int, chars: list[str], skips: set[int], extras: set
     are extra glyphs not found in the current ``.LANG`` file.
     """
     mapping: list[int | None] = [None] * frames
+    # Skips refer to the original .LANG indices. Preserve duplicate glyphs
+    # (notably the Arabic presentation forms) when merging the additions.
+    codes = sorted([ord(ch) for i, ch in enumerate(chars) if i not in skips] + (additions or []))
     ci = 2 if len(chars) > 2 else 0
     for fi in range(2, frames):
         if fi in extras:
             continue
-        while ci < len(chars) and ci in skips:
-            ci += 1
-        if ci >= len(chars):
+        if ci >= len(codes):
             break
-        mapping[fi] = ord(chars[ci])
+        mapping[fi] = codes[ci]
         ci += 1
     return mapping
 
@@ -97,10 +113,10 @@ def map_latin_atlas(frames: int) -> list[int | None]:
     mapping: list[int | None] = [None] * frames
     for fi in range(2, min(97, frames)):
         mapping[fi] = fi + 30  # 2 -> space (32), 96 -> '~' (126)
-    for i, char in enumerate(CYRILLIC):
-        fi = 204 + i
-        if fi < frames:
-            mapping[fi] = ord(char)
+    for start, run in LATIN_RUNS.items():
+        for fi, char in enumerate(run, start):
+            if fi < frames:
+                mapping[fi] = ord(char)
     return mapping
 
 
@@ -129,7 +145,15 @@ def export(cache: Path, corrections: dict) -> dict:
             chars = build_lang_chars(cache, lang_file, filt)
             skips = set(int(i) for i in corr["skips"])
             extras = set(int(i) for i in corr["extra_frames"])
-            mapping = map_sorted_atlas(frames, chars, skips, extras)
+            additions = list(corr.get("add_codepoints", []))
+            for first, last in corr.get("add_ranges", []):
+                additions.extend(range(first, last + 1))
+            if "chars_sha256" in corr:
+                digest = hashlib.sha256("".join(chars).encode()).hexdigest()
+                expected = len(chars) - len(skips) + len(additions) + len(extras)
+                if digest != corr["chars_sha256"] or frames != corr["frames"] or frames != expected:
+                    raise ValueError(f"{name}: incompatible atlas or .LANG character set")
+            mapping = map_sorted_atlas(frames, chars, skips, extras, additions)
             info = {
                 "source": "sorted_lang_chars",
                 "lang": lang_file,
