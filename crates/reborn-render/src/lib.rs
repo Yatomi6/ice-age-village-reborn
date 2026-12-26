@@ -1,6 +1,8 @@
 //! Pure screen composition in reference pixels. See research/37-reborn-render.md.
 mod layout;
 pub use layout::*;
+mod svg;
+pub use svg::*;
 mod text;
 use reborn_core::anim::{module_placement, packed_index, Timeline};
 use reborn_formats::bsprite::{BspriteHeader, FModule, Module};
@@ -64,19 +66,33 @@ pub struct Draw {
     pub alpha: f32,
 }
 
+/// A draw command together with the input item that produced it.
+pub(crate) struct TracedDraw {
+    pub item: usize,
+    pub draw: Draw,
+}
+
 /// Ascending layer and signed depth. As in R1, later items precede equal keys.
 /// Each item's modules stay together, in frame order.
 pub fn compose(view: Viewport, items: &[Item<'_>]) -> Vec<Draw> {
-    let mut sorted: Vec<_> = items.iter().rev().collect();
-    sorted.sort_by_key(|item| (item.layer, item.depth));
+    compose_traced(view, items)
+        .into_iter()
+        .map(|traced| traced.draw)
+        .collect()
+}
+
+pub(crate) fn compose_traced(view: Viewport, items: &[Item<'_>]) -> Vec<TracedDraw> {
+    let mut sorted: Vec<_> = items.iter().enumerate().rev().collect();
+    sorted.sort_by_key(|(_, item)| (item.layer, item.depth));
     let mut output = Vec::new();
-    for &item in sorted {
+    for (index, &item) in sorted {
         if item.effect.alpha <= 0. {
             continue;
         }
         let mut painter = Painter {
             view,
             item,
+            item_index: index,
             output: &mut output,
         };
         match item.content {
@@ -113,7 +129,8 @@ pub fn compose(view: Viewport, items: &[Item<'_>]) -> Vec<Draw> {
 struct Painter<'a, 'b> {
     view: Viewport,
     item: Item<'a>,
-    output: &'b mut Vec<Draw>,
+    item_index: usize,
+    output: &'b mut Vec<TracedDraw>,
 }
 
 fn parts(h: &BspriteHeader, index: usize) -> Option<&[FModule]> {
@@ -173,12 +190,15 @@ impl Painter<'_, '_> {
                 }),
                 size: std::array::from_fn(|i| size[i] * item.scale[i]),
             });
-            self.output.push(Draw {
-                texture: atlas.id,
-                source,
-                destination,
-                flags,
-                alpha: item.effect.alpha.clamp(0., 1.),
+            self.output.push(TracedDraw {
+                item: self.item_index,
+                draw: Draw {
+                    texture: atlas.id,
+                    source,
+                    destination,
+                    flags,
+                    alpha: item.effect.alpha.clamp(0., 1.),
+                },
             });
         }
     }
