@@ -38,7 +38,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Décrypter **« XOR32 »** → XTEA-ECB, clé `0x007FA1E9` (désassemblage de `libiceage.so`)
 - [ ] Extraire toutes les tables : 325 animaux, 51 habitats, 294 décorations, 112 bâtiments fun, 1 472 quêtes, niveaux/XP, prix, timers, production, élevage, inventaire
 - [x] Décoder le format de **sauvegarde original** `IceAgeMap` (XTEA) — lecture et écriture 1:1 (`research/11-save-format.md`) ; champs restants des fichiers `IceAge*` documentés (S1, `research/27-saves-fields.md`)
-- [ ] Décoder la sérialisation binaire des tables de l'archive `21` (animaux, quêtes, décorations…)
+- [x] Décoder la sérialisation binaire des tables de l'archive `21` (animaux, quêtes, décorations…) — parseurs E1/E4 ; round-trip E5 en cours
 - [ ] Recouper chaque table avec le jeu original (captures, sauvegardes, tests en émulateur)
 - [ ] Convertisseur : tables originales → données de contenu du moteur Rust (avec provenance)
 

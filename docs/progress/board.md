@@ -35,7 +35,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | T2 | Dialogues et textes de quêtes (`.LANG`) | P1 | intégrée | cache local | `agent/dialogues-quetes` |
 | N2 | Modèle audio déterministe (`reborn-core::audio`) | P1 | intégrée | N1 | `agent/audio-core` |
 | Q3 | Audit de conformité des données décodées | P1 | intégrée | cache local | `agent/audit-donnees` |
-| E4 | Décoder les 8 tables sans parseur | P1 | attribuée | Ghidra (copie)/cache | `agent/tables-restantes` |
+| E4 | Décoder les 8 tables sans parseur | P1 | intégrée | Ghidra (copie)/cache | `agent/tables-restantes` |
+| E5 | Round-trip et validation des tables `21_0xx` | P1 | attribuée | Q3/E4 | `agent/tables-roundtrip` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |

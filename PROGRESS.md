@@ -489,3 +489,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `tools/audio_coverage.py`, tests, `research/41-audio-banques.md`.
 - **R4 (export SVG des scènes reborn-render)** attribuée à FreeBuff dans
   `agent/rendu-svg`.
+- **E4 — Tables restantes intégrée** (commit `490b1064`). Parsers
+  `reborn-formats::tables_extra`, `research/40-tables-restantes.md`.
+- **E5 (round-trip des tables 21_0xx)** attribuée à Copilot dans
+  `agent/tables-roundtrip`.
