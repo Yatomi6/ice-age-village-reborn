@@ -15,7 +15,7 @@
   - remise à faux du focus sur fermeture/`Échap`, ordre de focus visuel.
   - Mettre à jour la checklist `docs/validation/08-menu-aide.md`.
 - **Priorité** : P0
-- **Dépendances** : **C1 intégrée** (même fichier `main.rs`), PC-01 ; tables
+- **Dépendances** : **C1 et C9 intégrées** (même fichier `main.rs`), R12 (design system UI Reborn) ; tables
   `.LANG`/`21_026` (champs numériques en confiance basse, ne pas figer).
 - **Fichiers autorisés** : `crates/reborn-app/src/main.rs`,
   `crates/reborn-app/src/scene_ui.rs`, `crates/reborn-render/src/**`,

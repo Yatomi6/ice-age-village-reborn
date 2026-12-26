@@ -611,3 +611,19 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Vérification de base avant répartition : `./dev check` vert (52 tests Python,
   build + tests + Clippy Rust OK, avertissements Clippy préexistants).
 - `R10` marquée intégrée : son contenu est absorbé par R10b/R11/V12.
+
+## Orchestration — 26 décembre 2026 (vague UI Reborn)
+
+- **Nouvelle direction (propriétaire)** : le HUD, les menus et l'interface sont
+  reconstruits par nous (UI Reborn) à partir des 28 captures du jeu original
+  (`screenshots/`, hors Git, ignoré). Objectif : efficacité du projet et QoL
+  joueur. La conformité pixel 1:1 de l'interface (PC-01/C8) n'est plus
+  bloquante ; les valeurs de gameplay restent data-driven (`.LANG`/tables).
+- Fiches créées : **R12** (design system + inventaire des captures), **C9**
+  (kit `ui_reborn.rs` + HUD), **C10** (boutique/inventaire/collections),
+  **C11** (nurserie), **C12** (carte/social), **C13** (mini-jeux), **V13**
+  (validation QoL hors dépôt). Prompts `docs/prompts/r12-*`, `c9-*`..`c13-*`,
+  `v13-*` ajoutés ; prompts C5/C6/C7 réorientés vers `ui_reborn.rs`.
+- Ordre retenu : R12 → C1 (seul agent sur `main.rs`) → C9 → C10/C11/C13/C5/C6/C7
+  un à un → C12 (après C7) → V13 ; C2/C3/C4 hors `main.rs` selon les créneaux
+  serveur (C4 : Ghidra exclusif).

@@ -15,7 +15,7 @@
   - événements localisés (`21_014`/`21_016`/`21_017`), titre et description.
   - Ne figer aucun champ numérique non décodé ; le noter « à confirmer ».
 - **Priorité** : P0
-- **Dépendances** : **C1 intégrée** (même fichier `main.rs`), PC-01, PC-07.
+- **Dépendances** : **C1 et C9 intégrées** (même fichier `main.rs`), R12, PC-07.
 - **Fichiers autorisés** : `crates/reborn-app/src/main.rs`,
   `crates/reborn-app/src/scene_ui.rs`, `crates/reborn-render/src/**`,
   `crates/reborn-core/src/**`, `crates/reborn-formats/src/**` (+ tests),

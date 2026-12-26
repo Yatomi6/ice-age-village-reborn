@@ -60,10 +60,17 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | disponible | V12/N3 | `agent/audio-achats` |
 | C3 | Accents et glyphes manquants (PC-17) | P2 | disponible | V12/F1/F2 | `agent/glyphes-accents` |
 | C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | disponible (Ghidra exclusif) | V12/M1/W1 | `agent/decompilation-recompenses` |
-| C5 | Menu pause, options, langue, aide, crédits (PC-02/13) | P0 | bloquée (après C1) | C1/PC-01 | `agent/menu-pause` |
-| C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) | P0 | bloquée (après C1) | C1/PC-01 | `agent/vip-evenements` |
-| C7 | Statut, nom du village et social (PC-04) | P0 | bloquée (après C1) | C1/PC-01 | `agent/statut-village` |
-| C8 | Références originales appariées (PC-01) | P0 | bloquée (accès émulateur) | PC-01 | `agent/references-originales` |
+| C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/menu-pause` |
+| C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/vip-evenements` |
+| C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
+| C8 | Références originales appariées (PC-01) | P2 | disponible (non bloquante, PC-01 remplacé par UI Reborn) | accès émulateur | `agent/references-originales` |
+| R12 | Spécification UI Reborn à partir des captures | P0 | disponible | — | `agent/spec-ui-reborn` |
+| C9 | Socle UI Reborn + HUD du village | P0 | bloquée (après C1/R12) | C1/R12 | `agent/hud-reborn` |
+| C10 | Boutique, inventaire, collections UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/boutique-reborn` |
+| C11 | Nurserie et élevage UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/nurserie-reborn` |
+| C12 | Carte du monde, voisins et social UI Reborn | P2 | bloquée (après C9/C7) | C9/C7 | `agent/carte-social-reborn` |
+| C13 | Mini-jeux UI Reborn | P2 | bloquée (après C9) | C9 | `agent/minijeux-reborn` |
+| V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
 | P6 | Vérification Android : lancement, cache et rendu | P1 | intégrée (Copilot) | P5/P4 | `agent/android-verification` |
 | H5 | Build Android automatique en CI | P1 | intégrée (Copilot) | P5/P6 | `agent/ci-android` |
@@ -101,6 +108,12 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Décisions d'orchestration
 
+- 2026-12-26 : **direction UI Reborn** (propriétaire) — le HUD, les menus et
+  l'interface sont **reconstruits par nous** à partir des 28 captures du jeu
+  original (`screenshots/`, hors Git) : meilleure efficacité et QoL joueur.
+  La conformité pixel 1:1 (PC-01/C8) n'est plus bloquante. Lot R12 (design
+  system) puis C9 (kit `ui_reborn.rs` + HUD), C10/C11/C12/C13 et C5/C6/C7
+  réorientés vers ce kit. Les valeurs de gameplay restent data-driven.
 - 2026-12-26 : **un seul agent à la fois sur `crates/reborn-app/src/main.rs`**
   (C1 puis C5/C6/C7, séquentiellement). C2/C3/C4/C8 n'y touchent pas et
   peuvent tourner en parallèle.
@@ -131,9 +144,12 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-1. Lancer **C1** (`agent/correctifs-clic`) — seul agent sur `main.rs`.
-2. En parallèle, si la machine le permet : **C2** (audio) et **C3** (glyphes),
-   puis **C4** (Ghidra exclusif, pas de `main.rs`).
-3. Après intégration de C1 : lancer C5, C6, C7 un à un (même fichier `main.rs`).
-4. **C8** (références originales) est bloquée tant que l'accès
-   Waydroid/émulateur n'est pas rétabli (adb offline, shell root).
+1. Lancer **R12** (`bash tools/session.sh spec-ui-reborn`) — docs only, rapide.
+2. Lancer **C1** (`bash tools/session.sh correctifs-clic`) — seul agent sur `main.rs`.
+3. Après R12 + C1 : lancer **C9** (kit `ui_reborn.rs` + HUD), puis C10, C11,
+   C13, C5, C6, C7 **un à un** (même fichier `main.rs`) ; C12 après C7 ; V13
+   en dernier.
+4. Hors `main.rs`, à placer quand un créneau serveur est libre : **C2** (audio),
+   **C3** (glyphes), **C4** (Ghidra exclusif, pas de `main.rs`).
+5. **C8** (références originales) : non bloquante (PC-01 remplacé par UI Reborn),
+   disponible tant que l'accès Waydroid/émulateur n'est pas rétabli.

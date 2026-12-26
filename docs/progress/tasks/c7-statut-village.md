@@ -15,7 +15,7 @@
   - sons `sfx_ui_confirm`/`denied`/`open`/`close` ; mettre à jour la
     checklist `docs/validation/10-statut-village.md`.
 - **Priorité** : P0
-- **Dépendances** : **C1 intégrée** (même fichier `main.rs`), PC-01 ; champs
+- **Dépendances** : **C1 et C9 intégrées** (même fichier `main.rs`), R12 ; champs
   `IceAgeVillage` à confirmer (`research/22`-`research/30`).
 - **Fichiers autorisés** : `crates/reborn-app/src/main.rs`,
   `crates/reborn-app/src/scene_ui.rs`, `crates/reborn-render/src/**`,

@@ -1,0 +1,11 @@
+Tu es l'agent de la tâche C11 « Nurserie et élevage en UI Reborn » (worktree agent/nurserie-reborn).
+Lis dans l'ordre : AGENTS.md, crates/reborn-app/AGENTS.md, docs/orchestration.md, docs/prompts/worker.md, docs/progress/tasks/c11-nurserie-reborn.md, docs/progress/board.md, `docs/design/ui-reborn.md`, et `crates/reborn-app/src/ui_reborn.rs` (C9, intégré).
+Vérifie `git status -sb`, `./dev agent conflicts --mine`, et que C9 est bien intégrée dans main (`git log main -5`).
+Captures de référence : `/home/yatomi/code/perso/ice-age-village-reborn/screenshots/` (hors worktree, lecture seule, ne rien copier dans le dépôt ; nids `EMPTY NEST`, `Get a Baby` / `Unlock`, progression `X temps restant`, familles complétées/disponibles, éclosion `Hatch your babies…`).
+Objectif :
+- écran Nurserie (`crates/reborn-app/src/ui_nursery.rs`) avec le kit `ui_reborn.rs` : grille des nids avec état (vide, bébé en cours + compte à rebours, verrouillé + condition), actions contextuelles, panneau de famille (animal, stade, récompense) ;
+- libellés `.LANG`/tables locales, aucune valeur de gameplay inventée (durées/coûts issus des tables locales ; logique élevage existante `reborn-core` A1/A2, aucune nouvelle règle de jeu) ;
+- icônes/états au lieu de marqueurs texte ; survol/appui/focus ; molette ;
+- tests de layout et d'état (nid vide, en cours, verrouillé) aux résolutions 1280×720 et 938×522.
+Périmètre autorisé : crates/reborn-app/src/ui_nursery.rs (nouveau), crates/reborn-app/src/main.rs, crates/reborn-app/src/scene_ui.rs, tests de crates/reborn-app/, docs/progress/nurserie-reborn.md.
+Règles : travaille uniquement dans ce worktree (branche agent/nurserie-reborn). Ne touche jamais AGENTS.md, PROGRESS.md, Cargo.toml/Cargo.lock racine, .github/, tools/check.sh, crates/*/AGENTS.md, docs/progress/board.md, les assets, sauvegardes ou secrets. Préfixe les builds par `bash tools/agent.sh env`. Tests ciblés d'abord, puis `./dev agent check` avant remise. Commits courts par responsabilité, puis consigne résultat/commandes/tests/limites dans docs/progress/nurserie-reborn.md, lance `./dev agent finish` et communique le SHA complet, les chemins touchés et les tests exécutés. N'intègre pas toi-même dans main. Sous-agents internes lecture seule uniquement.
