@@ -23,6 +23,7 @@ input, 1 with `--strict` when a referenced sound or WAV is missing.
 import json
 import os
 import re
+import struct
 import sys
 from collections import Counter
 from pathlib import Path
@@ -115,6 +116,55 @@ def prefix_family(label):
     return "sfx"
 
 
+def vxn_segments(stream):
+    """Validate the observed VoxN layout without reading the audio (research/50).
+
+    >>> from io import BytesIO
+    >>> chunk = lambda kind, data: kind + struct.pack("<I", len(data)) + data
+    >>> header = chunk(b"VoxN", struct.pack("<8xII", 69, 68))
+    >>> segments = chunk(b"Segm", struct.pack("<III16x", 1, 0, 1))
+    >>> sample = header + segments + chunk(b"Data", b"x")
+    >>> vxn_segments(BytesIO(sample))
+    1
+    >>> vxn_segments(BytesIO(sample[:-1])) is None
+    True
+    >>> vxn_segments(BytesIO(sample[:36] + bytes([1]) + sample[37:])) is None
+    True
+    """
+    size = stream.seek(0, 2)
+    stream.seek(0)
+    header = stream.read(24)
+    if len(header) != 24:
+        return None
+    magic, length, total, start = struct.unpack("<4sI8xII", header)
+    if (magic, length, total) != (b"VoxN", 16, size):
+        return None
+    count = None
+    covered = 0
+    while stream.tell() + 8 <= size:
+        kind, length = struct.unpack("<4sI", stream.read(8))
+        end = stream.tell() + length
+        if end > size:
+            return None
+        if kind == b"Data":
+            if stream.tell() == start and end == size and length == covered and count:
+                return count
+            return None
+        if kind == b"Segm":
+            if length < 4 or count is not None:
+                return None
+            count = int.from_bytes(stream.read(4), "little")
+            if length != 4 + 24 * count:
+                return None
+            for _ in range(count):
+                offset, span = struct.unpack("<II16x", stream.read(24))
+                if offset != covered or not span:
+                    return None
+                covered += span
+        stream.seek(end)
+    return None
+
+
 def analyze(cache_dir, soundpack_path=None, tables_dir=None):
     """Build the deterministic coverage report dict. Reads only, never writes."""
     cache = Path(cache_dir)
@@ -156,6 +206,20 @@ def analyze(cache_dir, soundpack_path=None, tables_dir=None):
             for ref in ev["sounds"]:
                 if ref not in manifest_set:
                     missing_events.append({"event": ev["label"], "sound": ref})
+        # Match local files only. XML strings never become filesystem paths.
+        external = {}
+        for path in sorted((audio_dir / "extra").glob("*.vxn")):
+            if path.name in xml_files and path.is_file() and not path.is_symlink():
+                with path.open("rb") as stream:
+                    external[path.name] = vxn_segments(stream)
+        soundpack["vxn_segments"] = external
+        soundpack["wav_candidates"] = {
+            label: sorted({r["label"] for r in rows if r["wav"] in disk_wavs
+                           and (r["label"] == label.strip()
+                                or r["wav"] == filename[:-4] + ".wav")})
+            for label, filename in sorted(zip(xml_labels, xml_files))
+            if label not in manifest_set and filename.endswith(".mpc")
+        }
         soundpack.update({
             "sounds": len(sounds),
             "unique_labels": len(set(xml_labels)),
@@ -298,6 +362,8 @@ def format_report(report):
         lines.append(f"fichiers dupliqués: {sp['duplicate_filenames']}")
         lines.append(f"espaces parasites: {sp['whitespace']}")
         lines.append(f"non .mpc: {sp['non_mpc']}")
+        lines.append(f"candidats WAV hors manifeste: {sp['wav_candidates']}")
+        lines.append(f"segments VXN vérifiés: {sp['vxn_segments']}")
         lines.append(f"déclarés hors manifeste: {len(sp['missing_from_manifest'])}"
                      + (f" {sp['missing_from_manifest']}" if sp["missing_from_manifest"] else ""))
         lines.append(f"manifeste hors XML: {len(sp['not_in_xml'])}"

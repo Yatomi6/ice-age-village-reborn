@@ -217,7 +217,8 @@ fn encode_quest_records_inner(values: &[QuestRecord]) -> Option<Vec<u8>> {
 
 fn encode_010(value: &Table010Record) -> Option<Vec<u8>> {
     let mut w = Writer::default();
-    w.0.extend_from_slice(&value.header);
+    w.0.extend_from_slice(&value.header[..4]);
+    w.count(value.languages.len())?;
     for language in &value.languages {
         w.string(&language.code)?;
         w.count(language.words.len())?;
@@ -488,6 +489,46 @@ fn encode_019(values: &[CurrencyDef]) -> Option<Vec<u8>> {
         w.string(&v.name)?;
         w.u16(v.id);
         w.u16(v.kind);
+    }
+    Some(w.0)
+}
+
+pub fn encode_020_fields(rows: &[tables_extra::Table020Fields]) -> Option<Vec<u8>> {
+    let mut w = Writer::default();
+    w.count(rows.len())?;
+    for row in rows {
+        w.string(&row.name)?;
+        w.u32(row.value);
+        for code in &row.codes {
+            w.string(code)?;
+        }
+    }
+    Some(w.0)
+}
+
+pub fn encode_credits(rows: &[tables_extra::CreditRow]) -> Option<Vec<u8>> {
+    let mut w = Writer::default();
+    w.count(rows.len())?;
+    for row in rows {
+        w.u32(row.index);
+        w.string(&row.text)?;
+        for field in row.fields {
+            w.u32(field);
+        }
+    }
+    Some(w.0)
+}
+
+pub fn encode_countries(rows: &[tables_extra::CountryRow]) -> Option<Vec<u8>> {
+    let mut w = Writer::default();
+    w.count(rows.len())?;
+    for row in rows {
+        w.string(&row.name)?;
+        w.string(&row.description)?;
+        w.string(&row.code)?;
+        for field in row.fields {
+            w.u32(field);
+        }
     }
     Some(w.0)
 }
@@ -809,6 +850,16 @@ pub fn encode_animal_tiers(values: &[AnimalTierDef]) -> Option<Vec<u8>> {
 /// Returns an error if the ID has no serializer, parsing fails, or a decoded
 /// field cannot reproduce the source bytes exactly.
 pub fn encode_table(table_id: u16, data: &[u8]) -> Result<Vec<u8>, RoundTripError> {
+    // Older readers reserve count entries before the first read. Every
+    // counted row takes at least one byte, except the non-counted headers.
+    if table_id <= 30 && !matches!(table_id, 10 | 15) {
+        let (word, body) = data
+            .split_first_chunk::<4>()
+            .ok_or(RoundTripError::InvalidTable(table_id))?;
+        if u32::from_le_bytes(*word) as usize > body.len() {
+            return Err(RoundTripError::InvalidTable(table_id));
+        }
+    }
     let body = match table_id {
         0 => encode_000(
             &tables::parse_indexed_floats(data).ok_or(RoundTripError::InvalidTable(table_id))?,
@@ -847,7 +898,8 @@ pub fn encode_table(table_id: u16, data: &[u8]) -> Result<Vec<u8>, RoundTripErro
             encode_011(&tables::parse_levels(data).ok_or(RoundTripError::InvalidTable(table_id))?)
         }
         12 => encode_012(
-            &collections::parse_collections(data).ok_or(RoundTripError::InvalidTable(table_id))?,
+            &collections::parse_collection_slots(data)
+                .ok_or(RoundTripError::InvalidTable(table_id))?,
         ),
         13 => encode_013(
             &npcs::parse_npc_villages(data).ok_or(RoundTripError::InvalidTable(table_id))?,
@@ -870,11 +922,11 @@ pub fn encode_table(table_id: u16, data: &[u8]) -> Result<Vec<u8>, RoundTripErro
         19 => encode_019(
             &tables::parse_currencies(data).ok_or(RoundTripError::InvalidTable(table_id))?,
         ),
-        20 => encode_020(
-            &tables_extra::parse_21_020(data).ok_or(RoundTripError::InvalidTable(table_id))?,
+        20 => encode_020_fields(
+            &tables_extra::parse_020_fields(data).ok_or(RoundTripError::InvalidTable(table_id))?,
         ),
-        21 => encode_opaque(
-            &tables_extra::parse_21_021(data).ok_or(RoundTripError::InvalidTable(table_id))?,
+        21 => encode_credits(
+            &tables_extra::parse_credits(data).ok_or(RoundTripError::InvalidTable(table_id))?,
         ),
         22 => {
             encode_022(&vip::parse_vip_levels(data).ok_or(RoundTripError::InvalidTable(table_id))?)
@@ -889,8 +941,8 @@ pub fn encode_table(table_id: u16, data: &[u8]) -> Result<Vec<u8>, RoundTripErro
         26 => encode_026(
             &tables_extra::parse_21_026(data).ok_or(RoundTripError::InvalidTable(table_id))?,
         ),
-        27 => encode_opaque(
-            &tables_extra::parse_21_027(data).ok_or(RoundTripError::InvalidTable(table_id))?,
+        27 => encode_countries(
+            &tables_extra::parse_countries(data).ok_or(RoundTripError::InvalidTable(table_id))?,
         ),
         28 => encode_028(
             &tables_extra::parse_21_028(data).ok_or(RoundTripError::InvalidTable(table_id))?,
@@ -985,7 +1037,7 @@ mod tests {
     #[test]
     fn roundtrips_newly_covered_tables_and_rejects_malformed_lengths() {
         let word_list = Table010Record {
-            header: *b"12345678",
+            header: *b"1234\x02\0\0\0",
             languages: vec![
                 tables_extra::Table010Language {
                     code: "EN".into(),
@@ -1024,6 +1076,7 @@ mod tests {
             values: vec![0, u16::MAX],
         }];
         let bytes = encode_21_018(&unlocks).unwrap();
+        assert_eq!(unlocks[0].unlock_level(), u16::MAX);
         assert_eq!(tables_extra::parse_21_018(&bytes), Some(unlocks));
         assert_eq!(encode_table(18, &bytes).unwrap(), bytes);
 
@@ -1072,8 +1125,8 @@ mod tests {
         );
 
         let opaque = [2, 0, 0, 0, 9, 8, 7];
-        assert_eq!(encode_table(21, &opaque).unwrap(), opaque);
-        assert_eq!(encode_table(27, &opaque).unwrap(), opaque);
+        assert!(encode_table(21, &opaque).is_err());
+        assert!(encode_table(27, &opaque).is_err());
         let records = tables_extra::parse_21_021(&opaque).unwrap();
         assert_eq!(encode_opaque_table(&records), Some(opaque.to_vec()));
     }
@@ -1108,6 +1161,74 @@ mod tests {
     }
 
     #[test]
+    fn preserves_empty_collection_slots_without_exposing_them_to_gameplay() {
+        let row = CollectionDef {
+            name: "test".into(),
+            loc_name: String::new(),
+            loc_desc: String::new(),
+            animals: vec![String::new(), "x".into(), String::new(), "y".into()],
+            tier: 3,
+            reward: 4,
+            bonus: String::new(),
+            id: 8,
+        };
+        let bytes = encode_collections(&[row]).unwrap();
+        assert_eq!(
+            collections::parse_collections(&bytes).unwrap()[0].animals,
+            ["x", "y"]
+        );
+        assert_eq!(encode_table(12, &bytes).unwrap(), bytes);
+        assert!(encode_table(12, &bytes[..bytes.len() - 1]).is_err());
+    }
+
+    #[test]
+    fn structured_rows_require_exact_lengths_and_bounded_padding() {
+        use tables_extra::*;
+        let a = encode_020_fields(&[Table020Fields {
+            name: "x".into(),
+            value: 7,
+            codes: ["y".into(), "π".into()],
+        }])
+        .unwrap();
+        let b = encode_credits(&[CreditRow {
+            index: 5,
+            text: "é".into(),
+            fields: [1, 2, 3],
+        }])
+        .unwrap();
+        let c = encode_countries(&[CountryRow {
+            name: "x".into(),
+            description: String::new(),
+            code: "ZZ".into(),
+            fields: [4, 5],
+        }])
+        .unwrap();
+        for (id, mut bytes, text_offset) in [(20, a, 6), (21, b, 10), (27, c, 6)] {
+            for end in 0..bytes.len() {
+                assert!(encode_table(id, &bytes[..end]).is_err());
+            }
+            assert!(encode_table(id, &u32::MAX.to_le_bytes()).is_err());
+            let mut invalid = bytes.clone();
+            invalid[text_offset] = 255;
+            assert!(encode_table(id, &invalid).is_err());
+            bytes.extend([0; 8]);
+            assert_eq!(encode_table(id, &bytes).unwrap(), bytes);
+            bytes.push(0);
+            assert!(encode_table(id, &bytes).is_err());
+            bytes.truncate(bytes.len() - 8);
+            *bytes.last_mut().unwrap() = 1;
+            assert!(encode_table(id, &bytes).is_err());
+        }
+        for &id in ENCODED_TABLE_IDS {
+            assert!(encode_table(id, &u32::MAX.to_le_bytes()).is_err());
+        }
+        let mut header = [0; 8];
+        header[4] = 1;
+        assert!(parse_21_010(&header).is_none());
+        assert!(parse_21_010(&[0; 14]).is_none());
+    }
+
+    #[test]
     fn verifies_local_cached_tables_read_only_when_available() {
         let root = std::env::var_os("IAV_CACHE")
             .map(std::path::PathBuf::from)
@@ -1125,7 +1246,7 @@ mod tests {
 
         for &id in ENCODED_TABLE_IDS {
             let path = dir.join(format!("21_{id:03}.bin"));
-            if !path.is_file() {
+            if !path.is_file() && std::env::var_os("IAV_CACHE").is_none() {
                 continue;
             }
             let data = std::fs::read(&path).expect("read-only cache table");
@@ -1139,9 +1260,110 @@ mod tests {
             } else {
                 assert!(
                     matches!(result, Ok(ref encoded) if encoded.as_slice() == data.as_slice()),
-                    "21_{id:03} did not round-trip byte-for-byte: {result:?}"
+                    "21_{id:03} did not round-trip byte-for-byte"
                 );
             }
         }
+    }
+}
+
+/// Aggregate evidence only. No local identifiers or row contents in diagnostics.
+#[cfg(test)]
+mod evidence {
+    use super::*;
+    use std::collections::BTreeSet;
+
+    fn distinct<T: Ord>(values: impl Iterator<Item = T>) -> usize {
+        values.collect::<BTreeSet<_>>().len()
+    }
+
+    #[test]
+    #[ignore = "requires an explicit IAV_CACHE, see research/50"]
+    fn local_schema_evidence() {
+        let root = std::path::PathBuf::from(std::env::var_os("IAV_CACHE").expect("IAV_CACHE"));
+        let read = |id: u16| std::fs::read(root.join(format!("tables/21_{id:03}.bin"))).unwrap();
+        let elements = tables::parse_elements(&read(1)).unwrap();
+        for i in [1, 2, 3, 6, 7] {
+            eprintln!(
+                "ints[{i}] distinct={} nonzero={}",
+                distinct(elements.iter().map(|e| e.ints[i])),
+                elements.iter().filter(|e| e.ints[i] != 0).count()
+            );
+        }
+        eprintln!(
+            "v114/v118 distinct={}/{}",
+            distinct(elements.iter().map(|e| e.v114)),
+            distinct(elements.iter().map(|e| e.v118))
+        );
+        let prices = tables::parse_shop_entries(&read(2)).unwrap();
+        eprintln!(
+            "tag/flags distinct={}/{}",
+            distinct(prices.iter().map(|e| e.tag)),
+            distinct(prices.iter().map(|e| e.flags))
+        );
+        let quests = quests::parse_quests(&read(3)).unwrap();
+        eprintln!(
+            "nonzero wallet 1={}",
+            quests.iter().filter(|q| q.reward_currency() != 0).count()
+        );
+        let tasks = quests::parse_tasks(&read(4)).unwrap();
+        assert!(!tasks.is_empty() && tasks.iter().all(|t| !matches!(t.kind, 24 | 45)));
+        eprintln!("tasks={}", tasks.len());
+        let achievements = collections::parse_achievements(&read(5)).unwrap();
+        eprintln!(
+            "icons/badge/extras distinct={}/{}/{}/{}/{}",
+            distinct(achievements.iter().map(|e| e.icon_ids().0)),
+            distinct(achievements.iter().map(|e| e.icon_ids().1)),
+            distinct(achievements.iter().map(|e| e.badge_id())),
+            distinct(achievements.iter().map(|e| e.extra_ids().0)),
+            distinct(achievements.iter().map(|e| e.extra_ids().1))
+        );
+        let npcs = npcs::parse_npc_villages(&read(13)).unwrap();
+        eprintln!(
+            "npc b/c/d distinct={}/{}/{}",
+            distinct(npcs.iter().map(|e| e.b)),
+            distinct(npcs.iter().map(|e| e.c)),
+            distinct(npcs.iter().map(|e| e.d))
+        );
+        let unlocks = tables_extra::parse_21_018(&read(18)).unwrap();
+        eprintln!(
+            "unlock distinct={:?}, lists={}",
+            [0, 1, 2, 3].map(|i| distinct(unlocks.iter().map(|e| e.fields[i]))),
+            distinct(unlocks.iter().map(|e| &e.values))
+        );
+        let credits = tables_extra::parse_credits(&read(21)).unwrap();
+        assert!(credits
+            .iter()
+            .enumerate()
+            .all(|(i, r)| r.index as usize == i));
+        let vip = vip::parse_vip_levels(&read(22)).unwrap();
+        eprintln!(
+            "VIP tail distinct={:?}",
+            [0, 1, 2, 3, 4, 5, 6].map(|i| distinct(vip.iter().map(|e| e.tail[i])))
+        );
+        let help = tables_extra::parse_21_026(&read(26)).unwrap();
+        assert!(help
+            .iter()
+            .all(|r| f32::from_bits(r.value_bits).is_finite()));
+        eprintln!(
+            "help ids={} rows={} fractions={}",
+            distinct(help.iter().map(|e| e.leading[0])),
+            help.len(),
+            help.iter()
+                .filter(|r| f32::from_bits(r.value_bits).fract() != 0.)
+                .count()
+        );
+        let countries = tables_extra::parse_countries(&read(27)).unwrap();
+        assert!(countries
+            .iter()
+            .all(|r| r.code.len() == 2 && r.code.bytes().all(|b| b.is_ascii_uppercase())));
+        assert_eq!(countries.len(), distinct(countries.iter().map(|r| &r.code)));
+        let tiers = animal_levels::parse_animal_tiers(&read(30)).unwrap();
+        eprintln!(
+            "tier arrays distinct={}/{}/{}",
+            distinct(tiers.iter().map(|t| &t.ids_a)),
+            distinct(tiers.iter().map(|t| &t.ids_b)),
+            distinct(tiers.iter().map(|t| &t.ids_c))
+        );
     }
 }

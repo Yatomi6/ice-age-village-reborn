@@ -260,10 +260,46 @@ fn decode_opaque_etc1_plane(data: &[u8]) -> Option<reborn_formats::BspriteImage>
     })
 }
 
+fn embedded_png_failure(tail: &[u8]) -> Option<&'static str> {
+    let (size, payload) = tail.split_first_chunk::<2>()?;
+    let size = usize::from(u16::from_le_bytes(*size));
+    if !payload.starts_with(b"\x89PNG\r\n\x1a\n") || payload.len() != size + 2 {
+        return None;
+    }
+    let Ok(mut reader) = png::Decoder::new(&payload[..size]).read_info() else {
+        return Some("invalid embedded PNG header");
+    };
+    let info = reader.info();
+    if (info.width, info.height) == (1, 1)
+        && info.color_type == png::ColorType::Indexed
+        && info.bit_depth == png::BitDepth::Eight
+        && reader.next_frame(&mut [0]).is_err()
+    {
+        return Some("invalid embedded PNG pixel data (indexed 1x1)");
+    }
+    Some("unsupported embedded PNG")
+}
+
 fn bsprite_failure_reason(data: &[u8]) -> &'static str {
     let Some(header) = parse_bsprite_header(data) else {
         return "BSprite header parse failed";
     };
+    // research/50: the generic reader interpreted a length-prefixed PNG as
+    // a 14-byte ETC1 tail. Verify the envelope and the actual PNG scanline.
+    if header.pixel_format.is_none() {
+        if let Some(tail) = header
+            .header_len
+            .checked_sub(14)
+            .and_then(|pos| data.get(pos..))
+        {
+            if let Some(reason) = embedded_png_failure(tail) {
+                return reason;
+            }
+        }
+        if header.width == 0 && matches!(data.get(header.header_len..), Some([1, _, _, _, _])) {
+            return "BSprite dimensions only, no pixel data";
+        }
+    }
     if header.width == 0 || header.height == 0 || header.image_size == 0 {
         return "BSprite header has no image payload";
     }
@@ -674,5 +710,51 @@ fn main() {
     if let Err(e) = run() {
         eprintln!("Import impossible : {e}");
         std::process::exit(1)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn distinguishes_missing_pixels_from_missing_dimensions() {
+        let mut data = vec![0xdf, 5, 0, 0, 0, 0];
+        assert_eq!(
+            bsprite_failure_reason(&data),
+            "BSprite header has no image payload"
+        );
+        data.extend([1, 4, 0, 8, 0]);
+        assert_eq!(
+            bsprite_failure_reason(&data),
+            "BSprite dimensions only, no pixel data"
+        );
+    }
+
+    #[test]
+    fn checks_png_length_and_pixel_stream() {
+        let mut image = Vec::new();
+        {
+            let mut enc = png::Encoder::new(&mut image, 1, 1);
+            enc.set_color(png::ColorType::Indexed);
+            enc.set_depth(png::BitDepth::Eight);
+            enc.set_palette(vec![0, 1, 2]);
+            enc.write_header().unwrap().write_image_data(&[0]).unwrap();
+        }
+        let mut tail = (image.len() as u16).to_le_bytes().to_vec();
+        tail.extend(image);
+        tail.extend([0, 0]);
+        assert_eq!(
+            embedded_png_failure(&tail),
+            Some("unsupported embedded PNG")
+        );
+        let idat = tail.windows(4).position(|w| w == b"IDAT").unwrap();
+        tail[idat + 4] ^= 255;
+        assert_eq!(
+            embedded_png_failure(&tail),
+            Some("invalid embedded PNG pixel data (indexed 1x1)")
+        );
+        tail.pop();
+        assert_eq!(embedded_png_failure(&tail), None);
     }
 }

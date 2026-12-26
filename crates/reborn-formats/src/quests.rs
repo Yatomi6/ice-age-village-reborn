@@ -98,7 +98,7 @@ impl QuestDef {
         self.reward_c
     }
 
-    /// Secondary wallet currency (`reward_b`, wallet index 1).
+    /// Acorns (wallet index 1, FUN_006cb96c and FUN_004cbb10, research/50).
     pub fn reward_currency(&self) -> u32 {
         self.reward_b
     }

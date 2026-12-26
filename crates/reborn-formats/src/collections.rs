@@ -45,8 +45,21 @@ impl CollectionDef {
 
 /// Parse `21_012` (collections definitions).
 pub fn parse_collections(data: &[u8]) -> Option<Vec<CollectionDef>> {
+    let mut rows = parse_collection_slots(data)?;
+    for row in &mut rows {
+        row.animals.retain(|name| !name.is_empty());
+    }
+    Some(rows)
+}
+
+/// Preserve all four positions for the table encoder. FUN_00830cb8 reads
+/// no field at object offset +0xc8 (research/50).
+pub(crate) fn parse_collection_slots(data: &[u8]) -> Option<Vec<CollectionDef>> {
     let mut r = Reader::new(data);
     let count = r.u32()? as usize;
+    if count > r.remaining() / 28 {
+        return None;
+    }
     let mut out = Vec::with_capacity(count);
     for _ in 0..count {
         let name = r.string()?;
@@ -54,10 +67,7 @@ pub fn parse_collections(data: &[u8]) -> Option<Vec<CollectionDef>> {
         let loc_desc = r.string()?;
         let mut animals = Vec::new();
         for _ in 0..4 {
-            let a = r.string()?;
-            if !a.is_empty() {
-                animals.push(a);
-            }
+            animals.push(r.string()?);
         }
         let tier = r.u32()?;
         let reward = r.u32()?;

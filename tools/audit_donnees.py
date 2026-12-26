@@ -24,21 +24,29 @@ TABLE_PARSERS = {
     "21_003": ParserSpec("crates/reborn-formats/src/quests.rs", "parse_quests"),
     "21_004": ParserSpec("crates/reborn-formats/src/quests.rs", "parse_tasks"),
     "21_005": ParserSpec("crates/reborn-formats/src/collections.rs", "parse_achievements"),
+    "21_006": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_21_006"),
+    "21_007": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_21_007"),
+    "21_008": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_21_008"),
     "21_009": ParserSpec("crates/reborn-formats/src/tables.rs", "parse_groups"),
-    "21_010": ParserSpec("tools/wordlist_extract.py", "parse", "python"),
+    "21_010": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_21_010"),
     "21_011": ParserSpec("crates/reborn-formats/src/tables.rs", "parse_levels"),
     "21_012": ParserSpec("crates/reborn-formats/src/collections.rs", "parse_collections"),
     "21_013": ParserSpec("crates/reborn-formats/src/npcs.rs", "parse_npc_villages"),
     "21_014": ParserSpec("crates/reborn-formats/src/tables.rs", "parse_events"),
     "21_015": ParserSpec("crates/reborn-formats/src/tables.rs", "parse_frenzy_config"),
     "21_016": ParserSpec("crates/reborn-formats/src/projects.rs", "parse_project_levels"),
-    "21_017": ParserSpec("crates/reborn-core/src/collections.rs", "parse_event_items"),
-    "21_018": ParserSpec("crates/reborn-app/src/main.rs", "parse_unlock_rules"),
+    "21_017": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_21_017"),
+    "21_018": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_21_018"),
     "21_019": ParserSpec("crates/reborn-formats/src/tables.rs", "parse_currencies"),
+    "21_020": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_020_fields"),
+    "21_021": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_credits"),
     "21_022": ParserSpec("crates/reborn-formats/src/vip.rs", "parse_vip_levels"),
     "21_023": ParserSpec("crates/reborn-formats/src/vip.rs", "parse_vip_benefits"),
     "21_024": ParserSpec("crates/reborn-formats/src/vip.rs", "parse_vip_benefit_info"),
     "21_025": ParserSpec("crates/reborn-formats/src/vip.rs", "parse_labels"),
+    "21_026": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_21_026"),
+    "21_027": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_countries"),
+    "21_028": ParserSpec("crates/reborn-formats/src/tables_extra.rs", "parse_21_028"),
     "21_029": ParserSpec("crates/reborn-formats/src/tables.rs", "parse_level_progress"),
     "21_030": ParserSpec("crates/reborn-formats/src/animal_levels.rs", "parse_animal_tiers"),
 }
@@ -81,7 +89,7 @@ def _indexed_basenames(index: dict, group: str) -> set[str] | None:
     return names
 
 
-def _cache_summary(cache: Path) -> tuple[dict[str, int], set[str], list[str]]:
+def _cache_summary(cache: Path) -> tuple[dict[str, int], set[str], list[str], int | None]:
     counts: dict[str, int] = {}
     for group in ("tables", "lang", "textures", "meta", "amz", "audio", "wordlist", "fonts"):
         folder = cache / group
@@ -97,6 +105,7 @@ def _cache_summary(cache: Path) -> tuple[dict[str, int], set[str], list[str]]:
                     table_ids.add(match.group(1))
 
     issues = []
+    failures = None
     index_path = cache / "index.json"
     if index_path.is_file():
         try:
@@ -107,6 +116,8 @@ def _cache_summary(cache: Path) -> tuple[dict[str, int], set[str], list[str]]:
             if not isinstance(index, dict):
                 issues.append("index.json n’est pas un objet JSON")
             else:
+                if isinstance(index.get("failed"), list):
+                    failures = len(index["failed"])
                 for group, folder in (("tables", "tables"), ("lang", "lang"), ("textures", "textures")):
                     indexed = _indexed_basenames(index, group)
                     if indexed is not None:
@@ -121,11 +132,11 @@ def _cache_summary(cache: Path) -> tuple[dict[str, int], set[str], list[str]]:
                             )
     else:
         issues.append("index.json absent")
-    return counts, table_ids, issues
+    return counts, table_ids, issues, failures
 
 
 def audit(cache: Path, repo_root: Path) -> str:
-    counts, table_ids, index_issues = _cache_summary(cache)
+    counts, table_ids, index_issues, failures = _cache_summary(cache)
     expected_present = table_ids & TABLE_IDS
     missing = TABLE_IDS - table_ids
     extra = table_ids - TABLE_IDS
@@ -144,6 +155,8 @@ def audit(cache: Path, repo_root: Path) -> str:
         f"({counts['audio']} fichiers au premier niveau); "
         f"listes de mots: {counts['wordlist']}; polices: {counts['fonts']}",
     ]
+    if failures is not None:
+        lines.append(f"  Conversions en échec dans l’index: {failures}")
     if missing:
         lines.append("  Tables attendues absentes: " + ", ".join(sorted(missing)))
     if extra:
@@ -151,6 +164,7 @@ def audit(cache: Path, repo_root: Path) -> str:
     lines.append("  Cohérence de l’index: " + ("; ".join(index_issues) if index_issues else "conforme"))
 
     source_cache: dict[Path, str | None] = {}
+    encoder = _has_source_function(repo_root, "crates/reborn-formats/src/table_roundtrip.rs", "encode_table")
     rows = []
     for table_id in sorted(expected_present):
         spec = TABLE_PARSERS.get(table_id)
@@ -166,8 +180,8 @@ def audit(cache: Path, repo_root: Path) -> str:
         source = source_cache[source_path]
         exists = source is not None and _source_has_function(source, spec.function, spec.language)
         tests = _source_test_count(source, spec.language) if source is not None else 0
-        api = f"{spec.function} ({spec.source})" if exists else f"API absente: {spec.function}"
-        rows.append((table_id, api, f"{tests} test(s) source" if exists else "—", "non (pas de sérialiseur table déclaré)"))
+        api = f"{spec.function} ({spec.source})" if exists else f"aucun parseur table identifié ({spec.function} absent)"
+        rows.append((table_id, api, f"{tests} test(s) source" if exists else "—", "encode_table à vérifier" if encoder and exists else "non vérifié"))
 
     lines.extend(("", "Tables présentes — API source, tests du module et round-trip:"))
     for table_id, api, tests, roundtrip in rows:
@@ -176,7 +190,7 @@ def audit(cache: Path, repo_root: Path) -> str:
     unmapped = sorted(expected_present - TABLE_PARSERS.keys())
     declared_missing = sorted(
         table_id for table_id in expected_present & TABLE_PARSERS.keys()
-        if not any(row[0] == table_id and not row[1].startswith("API absente:") for row in rows)
+        if not any(row[0] == table_id and not row[1].startswith("aucun parseur") for row in rows)
     )
     lines.extend(("", "Synthèse de couverture:"))
     lines.append(
@@ -187,10 +201,11 @@ def audit(cache: Path, repo_root: Path) -> str:
     lines.append("  Sans parseur enregistré: " + (", ".join(unmapped) if unmapped else "aucune"))
     if declared_missing:
         lines.append("  API déclarée mais non trouvée: " + ", ".join(declared_missing))
-    lines.append(
-        "  Round-trip des tables démontré: 0/31; aucun sérialiseur table "
-        "correspondant n’est enregistré dans l’audit."
-    )
+    if encoder:
+        lines.append("  Round-trip non exécuté. Tester avec IAV_CACHE=<cache> cargo test "
+                     "-p reborn-formats verifies_local_cached_tables")
+    else:
+        lines.append("  Round-trip des tables démontré: 0/31 (encode_table absent)")
     lang_parser = _has_source_function(
         repo_root, "crates/reborn-formats/src/lang.rs", "parse_lang"
     )

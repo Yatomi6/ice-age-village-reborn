@@ -43,6 +43,9 @@ fn f64_le(r: &mut Reader) -> Option<f64> {
 pub fn parse_animal_tiers(data: &[u8]) -> Option<Vec<AnimalTierDef>> {
     let mut r = Reader::new(data);
     let n = r.u32()? as usize;
+    if n > r.remaining() / 126 {
+        return None;
+    }
     let mut out = Vec::with_capacity(n);
     for _ in 0..n {
         let id = r.u32()?;
@@ -56,6 +59,9 @@ pub fn parse_animal_tiers(data: &[u8]) -> Option<Vec<AnimalTierDef>> {
             ids_a.push(r.u32()?);
         }
         let nb = r.u32()? as usize;
+        if nb > r.remaining() / 4 {
+            return None;
+        }
         let mut ids_b = Vec::with_capacity(nb);
         for _ in 0..nb {
             ids_b.push(r.u32()?);
