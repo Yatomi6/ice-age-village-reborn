@@ -744,3 +744,17 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   adaptés ; `./dev agent check` OK.
 - **C13 — Mini-jeux en UI Reborn attribuée à FreeBuff** (`agent/minijeux-reborn`,
   base `main` après C11, seul écrivain sur `main.rs`).
+- **C8 — Références originales appariées intégrée** (branche
+  `agent/references-originales`, commit `f8d1536`, intégrée en `a73c3ce`).
+  `research/58-references-originales.md` : diagnostic adb (`motionevent
+  DOWN/UP` débloque le tutoriel), paire village-tutoriel 1280×720 / 938×522 ;
+  limite : profil niveau 1 observé, pas Yatomi niveau 36.
+- **R17 — Audit des libellés d'interface du client intégrée** (branche
+  `agent/audit-libelles-client`, commit `09fa49c`, intégrée en `28fa15c`).
+  `tools/audit_ui_lang.py`, `tools/test_infra_audit_ui.py` (29 tests),
+  `docs/design/ui-reborn-audit-langues.md` : 55 clés `.LANG`, 331 chaînes en
+  dur, 16 clés à ajouter à l'inventaire R13.
+- **R18 — Inventaire des libellés UI complété attribuée à FreePi**
+  (`agent/libelles-ui-complets`, hors `main.rs`, docs/tools).
+- **R19 — Captures originales appariées par adb attribuée à Copilot**
+  (`agent/captures-adb-suite`, hors `main.rs`, via `adb` et `motionevent`).

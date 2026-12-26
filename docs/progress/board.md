@@ -63,14 +63,16 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/menu-pause` |
 | C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/vip-evenements` |
 | C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
-| C8 | Références originales appariées (PC-01) | P2 | attribuée (Copilot, via adb) | — | `agent/references-originales` |
+| C8 | Références originales appariées (PC-01) | P2 | intégrée (Copilot, f8d1536) | — | `agent/references-originales` |
 | R12 | Spécification UI Reborn à partir des captures | P0 | intégrée (FreeBuff, d6847842) | — | `agent/spec-ui-reborn` |
 | D10 | Actualiser `ROADMAP.md` (UI Reborn, dépôt public, état réel) | P2 | intégrée (FreeBuff, 7c160f65) | R12 | `agent/roadmap-actuel` |
 | R13 | Inventaire des libellés `.LANG` de l'UI Reborn | P2 | intégrée (FreePi, 76dca743) | — | `agent/libelles-ui-reborn` |
 | R14 | Compléments de spécification UI Reborn (écrans secondaires) | P2 | intégrée (FreeBuff, b8fb0e55) | R12 | `agent/spec-ui-ecrans` |
 | R15 | Harnais de captures du jeu original (Waydroid) | P1 | intégrée (Copilot, 60463874) | — | `agent/captures-originales` |
 | R16 | Captures de référence des animations et dialogues (Waydroid) | P2 | intégrée (Copilot, 0834a53) | R15 | `agent/captures-animations` |
-| R17 | Audit des chaînes d'interface et de la couverture `.LANG` du client | P2 | attribuée (FreePi) | — | `agent/audit-libelles-client` |
+| R17 | Audit des chaînes d'interface et de la couverture `.LANG` du client | P2 | intégrée (FreePi, 09fa49c) | — | `agent/audit-libelles-client` |
+| R18 | Inventaire des libellés UI complété (suite R17) | P2 | attribuée (FreePi) | R17/R13 | `agent/libelles-ui-complets` |
+| R19 | Captures originales appariées par adb (suite C8/R16) | P2 | attribuée (Copilot, via adb) | C8/R16/R15 | `agent/captures-adb-suite` |
 | C9 | Socle UI Reborn + HUD du village | P0 | intégrée (Copilot, b99eb538) | C1/R12 | `agent/hud-reborn` |
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | intégrée (FreeBuff, 9df665e) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | intégrée (FreeBuff, 682d7b4) | C9/C1 | `agent/nurserie-reborn` |
@@ -154,15 +156,14 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 ## Prochaines actions
 
 1. En cours : **C13** (FreeBuff, `agent/minijeux-reborn`, seul écrivain
-   sur `main.rs`), **C8** (Copilot, `agent/references-originales`, hors
-   `main.rs`, via `adb` : débloquer l'invite tutorielle puis références
-   appariées), **R17** (FreePi, `agent/audit-libelles-client`, hors `main.rs`
-   et hors accès jeu).
+   sur `main.rs`), **R19** (Copilot, `agent/captures-adb-suite`, hors
+   `main.rs`, via `adb` et `motionevent`), **R18** (FreePi,
+   `agent/libelles-ui-complets`, hors `main.rs` et hors accès jeu).
 2. Après C13 : C14 (quêtes/dialogues), C15 (tutoriel), C16
    (animations de déblocage), C5, C6, C7 **un à un** (même fichier `main.rs`) ;
-   C12 après C7 ; V13 en dernier. Copilot reprend C14 dès que C8 est finie et
-   C13 intégrée ; FreeBuff reste sur la file UI ; FreePi garde des tâches sans
-   dépendance (plus lent) et sans accès au jeu original (adb réservé à C8).
+   C12 après C7 ; V13 en dernier. Copilot reprend C14 dès que C13 est
+   intégrée ; FreeBuff reste sur la file UI ; FreePi garde des tâches sans
+   dépendance (plus lent) et sans accès au jeu original (adb réservé à R19).
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
    mesurée sur les captures 1168×730 ; layout testé en 1280×720 et 938×522.
 4. **C8** (références originales) : non bloquante (PC-01 remplacé par UI Reborn),
