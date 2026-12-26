@@ -50,12 +50,24 @@ en-têtes observés, sans comparaison visuelle indépendante.
 
 Sur l’APK P3 réimporté dans un cache temporaire, cette prise en charge a fait
 passer les textures de 149 à 275 et les échecs de conversion de 131 à 5. Les
-31 tables et 16 fichiers de langue sont restés inchangés. Les cinq entrées
-restantes sont trois en-têtes sans dimensions ni payload d’image et deux
-en-têtes ETC1 dont les dimensions et la taille de plan se contredisent ; elles
-restent volontairement signalées plutôt que converties avec des dimensions
-inventées. Aucune donnée ni aucun fichier extrait de l’APK n’est conservé dans
-le dépôt.
+31 tables et 16 fichiers de langue sont restés inchangés. La vérification E7 du 26 décembre 2026 corrige le diagnostic des cinq
+échecs. Trois blobs indiquent des dimensions et s’arrêtent avant les pixels.
+Deux contiennent un PNG indexé 1 × 1 dont la ligne décompressée s’arrête au
+filtre. Aucun des cinq ne contient un plan ETC1 incomplet identifiable.
+Les cinq restent dans `failed`. Voir la [preuve de structure](../research/50-finalisation-donnees.md).
+
+Pour vérifier un import, définir `IAV_CACHE` dans le shell avec le chemin du
+cache importé, puis lancer les contrôles suivants.
+
+```bash
+python3 tools/audit_donnees.py --cache "$IAV_CACHE"
+IAV_CACHE="$IAV_CACHE" bash tools/agent.sh env cargo test --locked -p reborn-formats verifies_local_cached_tables
+```
+
+Le premier compare l’index au disque et recense les API. Le second exige
+les 31 tables quand la variable est fournie et compare le réencodage aux
+octets source. Le contrôle E7 retrouve 275 PNG et 275 métadonnées pour 280
+candidats, 31 tables sur 31 et 16 langues identiques au cache de référence.
 
 L’ancien mode reste disponible pour un dossier de fichiers `.bin` déjà extraits, avec un cache distinct. Sans arguments, il lit `~/iav-extracted`. Si le troisième argument manque, il cherche aussi `~/apks/iav_assets/assets/iav_data.amz`. La reprise par groupe concerne le mode APK.
 
