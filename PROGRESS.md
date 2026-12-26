@@ -289,3 +289,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 3. Compléter élevage, inventaire et conditions de déblocage.
 4. Vérifier les prérequis, compteurs et récompenses des quêtes, puis les interfaces.
 5. Validation, portage Android et, plus tard, fonctions en ligne.
+
+## Infrastructure Linux et outils de développement
+
+- CI Linux et artefact manuel ou tagué. Vérifications locales réussies, avertissements Clippy existants.

@@ -46,3 +46,8 @@ python3 tools/lang_extract.py <dir> ...
 - Mettre à jour `PROGRESS.md` après chaque étape significative.
 - Documenter toute découverte de format dans `research/`.
 - Vérifier le résultat utilisateur (tests, build, capture navigateur) avant de déclarer terminé.
+
+## Travail simultané et intégration
+- Lire `git status --short` avant chaque étape. Préserver les travaux en cours des autres agents, y compris les fichiers non suivis. Utiliser des commits ciblés par chemin et relire le diff des fichiers partagés (notamment PROGRESS.md et main.rs).
+- Garder les outils techniques dans des modules distincts du gameplay. Coordonner les points de branchement partagés avant modification simultanée.
+- Exécuter `bash tools/check.sh` avant livraison. La CI Linux vérifie les fichiers suivis, le format des nouveaux modules d’infrastructure, le build, les tests et Clippy. Les tests doivent fonctionner sans cache utilisateur.

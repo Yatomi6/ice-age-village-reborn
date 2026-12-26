@@ -35,3 +35,10 @@ local-assets/
 /*.png
 *.reborn.json
 *.reborn.tmp
+
+__pycache__/
+*.log
+.reborn-*/
+*.reborn.lock
+*.LANG
+*.wav
