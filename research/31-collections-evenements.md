@@ -188,3 +188,16 @@ Les champs `start_date` et `end_date` sont consommés en **JSON LiveOps serveur*
 - `21_005` : rôle exact des 3 identifiants `icon_id_1`, `icon_id_2`, `badge_id` et de `extra_a`/`extra_b` non vérifié côté UI/atlas BSPRITE.
 - Calendrier réel des événements LiveOps (dates historiques 2012–2017) absent de l'APK ; nécessiterait des captures JSON LiveOps ou des archives externes hors binaire.
 - Récompense `bonus` de `21_012` : les mécaniques de placement/habitat après `FUN_004cbc88` n'ont pas été décompilées intégralement.
+
+---
+
+## 5. Précisions T1 (intégration `reborn-core`)
+
+- **Layout exact de `21_017`** (validé sur `~/iav-cache/tables/21_017.bin`, 280 o ; parser `FUN_0088cab8`) :
+  - `u32 count` d'événements ;
+  - par événement : `str event`, `u32 item_count` ;
+  - par objet : `str name`, `str purchase_currency` (vide = gratuit), `u32 purchase_amount`, `u32 duration_seconds`, `u32 cost_count`, `cost_count × (str currency, u32 amount)`, `u32 reward_count`, `reward_count × (str currency, u32 amount)`.
+  - **Confiance : Haute** (correspondance octet pour octet des 3 objets `EASTER`).
+- **Frontière des fenêtres datées** : le code de `FUN_007e9854` compare `start_date`/`end_date` mais l'inclusivité exacte de la borne de fin n'est pas décompilée. `reborn-core` retient `[start_ms, end_ms)` (fin exclue) comme choix explicite ; **confiance : Basse** sur cette borne, **Haute** sur l'absence de dates en dur dans les tables locales.
+- **Déclencheurs de succès** : kind 1 = collection référencée complétée, kind 2 = `level >= threshold` ; kind 0 (`dino_explorer`) n'a aucun déclencheur décodé et reste verrouillé sauf déverrouillage explicite de l'appelant (`AchievementLog::unlock`). **Confiance : Moyenne** pour kind 0.
+- **Récompense de collection** : le champ `+0xc8` (jetons saisonniers) n'est pas lu par le parseur `21_012` actuel ; `CollectionReward.holiday_tokens` vaut donc toujours `0` en attendant l'extension du parseur. **Confiance : Haute** (champ toujours 0 dans la table).
