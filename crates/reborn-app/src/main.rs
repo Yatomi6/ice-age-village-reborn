@@ -24,6 +24,7 @@ mod textures;
 mod menu;
 mod ui_reborn;
 mod ui_shop;
+mod ui_nursery;
 mod scene_ui;
 use reborn_render::scenes::Screen;
 use scene_ui::{Rows, Selection};
@@ -1431,38 +1432,12 @@ fn fit_text(text: &str, max_px: f32, scale: f32, width_of: &dyn Fn(&str) -> f32)
     String::new()
 }
 
-/// États affichés d'un emplacement de nurserie (`IceAgeBreeding`). `state = 1`
-/// est libre (confiance élevée, `FUN_00670858`) ; emplacement vide non libre
-/// = verrouillé (capture par défaut) ; espèce présente avec `state = 0` = œuf
-/// en cours ; `state >= 2` = bébé malade/parti (inférence basse, cf.
-/// `MessageBreedingMenu_GotSick2`).
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum NurserySlotState {
-    Free,
-    Egg,
-    Sick,
-    Locked,
-}
+/// États affichés d'un emplacement de nurserie (`IceAgeBreeding`), définis
+/// dans `ui_nursery` (même logique A1/R6, aucune règle nouvelle).
+use ui_nursery::NurserySlotState;
 
 fn nursery_slot_state(slot: &NurserySlot) -> NurserySlotState {
-    if slot.is_free() {
-        NurserySlotState::Free
-    } else if slot.species.is_empty() {
-        NurserySlotState::Locked
-    } else if slot.state >= 2 {
-        NurserySlotState::Sick
-    } else {
-        NurserySlotState::Egg
-    }
-}
-
-fn nursery_state_label(state: NurserySlotState) -> &'static str {
-    match state {
-        NurserySlotState::Free => "libre",
-        NurserySlotState::Egg => "oeuf",
-        NurserySlotState::Sick => "malade",
-        NurserySlotState::Locked => "verrouille",
-    }
+    ui_nursery::slot_state(slot)
 }
 
 /// Vue complète d'une quête (liste + détail, checklist 04) assemblée depuis
@@ -2632,149 +2607,45 @@ fn draw_quests_panel(
     }
 }
 
-/// Panneau Nurserie (checklist 05) : 3 emplacements `IceAgeBreeding`, états,
-/// textes `MessageBreedingMenu_*` et boutons `_Button_Breed`, `_Button_Unlock`,
-/// `_Button_Place`, `_Instant` (grisés selon l'emplacement et le solde).
-fn draw_nursery_panel(
-    hits: &mut Rows,
-    ui: &Ui<'_, '_>,
+/// Action contextuelle d'un nid (Entrée clavier ou clic sur le bouton vert) :
+/// comportement existant R6 conservé, aucune nouvelle règle de jeu.
+fn nursery_activate(
+    index: usize,
     sess: &Session,
-    catalog: Option<&Catalog>,
-    selected: usize,
-    fx: Effect,
-    debug: bool,
+    lang: &HashMap<String, String>,
+    audio: &mut Option<AudioEngine>,
+    notice: &mut Option<(String, f32)>,
 ) {
-    let title = label(ui.lang, "MessageBreedingMenu_Title", "NURSERIE");
-    let (px, py, pw, _ph) = ui.panel(fx, &title);
-    let a = fx.alpha;
-    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
-    let dim = with_alpha(Color::from_rgba(170, 190, 215, 255), a);
-    let desc = label(ui.lang, "MessageBreedingMenu_Desc", "");
-    if !desc.is_empty() {
-        let fit = ui.fit(&desc, pw - 28.0, 0.5);
-        ui.text(&fit, px + 14.0, py + 52.0, 0.5, dim, Align::Left, fx);
-    }
-    let slots = sess.simulation().nursery().slots();
-    let free = slots
-        .iter()
-        .filter(|s| nursery_slot_state(s) == NurserySlotState::Free)
-        .count();
-    let info1 = label(ui.lang, "MessageBreedingMenu_Info1", "Familles completes");
-    let info2 = label(ui.lang, "MessageBreedingMenu_Info2", "Familles disponibles");
-    let info = format!("{}: -   {}: {}", info1, info2, free);
-    ui.text(
-        &ui.fit(&info, pw - 28.0, 0.52),
-        px + 14.0,
-        py + 68.0,
-        0.52,
-        gold,
-        Align::Left,
-        fx,
-    );
-    let slot_w = (pw - 64.0) / 3.0;
-    let slot_y = py + 86.0;
-    let slot_h = (_ph - 160.0).max(90.0);
-    for (i, slot) in slots.iter().enumerate() {
-        let sx = px + 18.0 + (slot_w + 14.0) * i as f32;
-        let state = nursery_slot_state(slot);
-        hits.add(Rect::new(sx, slot_y, slot_w, slot_h), Selection::Row(i));
-        let sel = i == selected;
-        ui.control(
-            Rect::new(sx, slot_y, slot_w, slot_h),
-            if sel {
-                with_alpha(WHITE, a)
-            } else {
-                with_alpha(Color::from_rgba(185, 205, 230, 210), a)
-            },
-        );
-        ui.outline(
-            Rect::new(sx, slot_y, slot_w, slot_h),
-            2.0,
-            if sel {
-                gold
-            } else {
-                with_alpha(Color::from_rgba(120, 170, 230, 200), a)
-            },
-        );
-        ui.text(
-            &format!("{} {}", i + 1, nursery_state_label(state)),
-            sx + 10.0,
-            slot_y + 22.0,
-            0.7,
-            if sel { gold } else { dim },
-            Align::Left,
-            fx,
-        );
-        let species = if slot.species.is_empty() {
-            String::new()
-        } else {
-            element_label(ui.lang, catalog, &slot.species)
-        };
-        if !species.is_empty() {
-            let fit = ui.fit(&species, slot_w - 20.0, 0.58);
-            ui.text(&fit, sx + 10.0, slot_y + 42.0, 0.58, dim, Align::Left, fx);
+    let state = sess
+        .simulation()
+        .nursery()
+        .slots()
+        .get(index)
+        .map(nursery_slot_state);
+    if let Some(state) = state {
+        match state {
+            NurserySlotState::Free => {
+                // Aucune table de familles decodee : cf.
+                // MessageBreedingMenu_NoFamilies.
+                *notice = Some((
+                    label(lang, "MessageBreedingMenu_NoFamilies", "Aucune famille disponible"),
+                    get_time() as f32 + 2.5,
+                ));
+                if let Some(a) = audio.as_mut() {
+                    a.play_label("sfx_ui_denied", 0.6);
+                }
+            }
+            NurserySlotState::Locked => {
+                if let Some(a) = audio.as_mut() {
+                    a.play_label("sfx_ui_denied", 0.6);
+                }
+            }
+            NurserySlotState::Egg | NurserySlotState::Sick => {
+                if let Some(a) = audio.as_mut() {
+                    a.play_label("sfx_ui_animal_heal", 0.6);
+                }
+            }
         }
-        if state == NurserySlotState::Egg || state == NurserySlotState::Sick {
-            ui.text(
-                &format!("timer {}", slot.timer_or_value),
-                sx + 10.0,
-                slot_y + 60.0,
-                0.5,
-                dim,
-                Align::Left,
-                fx,
-            );
-        }
-    }
-    let sel_state = slots
-        .get(selected)
-        .map(nursery_slot_state)
-        .unwrap_or(NurserySlotState::Locked);
-    let breed = label(ui.lang, "MessageBreedingMenu_Button_Breed", "Obtenir un bebe");
-    let unlock = label(ui.lang, "MessageBreedingMenu_Button_Unlock", "Dedbloquer");
-    let place = label(ui.lang, "MessageBreedingMenu_Button_Place", "Obtenir un bebe");
-    let instant = label(ui.lang, "MessageBreedingMenu_Instant", "Finir vite");
-    let (breed_on, unlock_on, place_on, instant_on) = (
-        free > 0,
-        sel_state == NurserySlotState::Locked,
-        sel_state == NurserySlotState::Free,
-        sel_state == NurserySlotState::Egg || sel_state == NurserySlotState::Sick,
-    );
-    let by = slot_y + slot_h + 24.0;
-    let buttons = [
-        (breed, breed_on),
-        (unlock, unlock_on),
-        (place, place_on),
-        (instant, instant_on),
-    ];
-    let mut bx = px + 18.0;
-    for (text, on) in &buttons {
-        let col = if *on { gold } else { dim };
-        let fit = ui.fit(text, (pw - 60.0) / 4.0, 0.6);
-        ui.text(&fit, bx, by, 0.6, col, Align::Left, fx);
-        bx += (pw - 60.0) / 4.0;
-    }
-    let message = if sel_state == NurserySlotState::Sick {
-        label(ui.lang, "MessageBreedingMenu_GotSick2", "")
-    } else if free == 0 {
-        label(ui.lang, "MessageBreedingMenu_Full", "")
-    } else {
-        String::new()
-    };
-    if !message.is_empty() {
-        let fit = ui.fit(&message, pw - 36.0, 0.52);
-        ui.text(&fit, px + 18.0, by + 22.0, 0.52, dim, Align::Left, fx);
-    }
-    if debug {
-        ui.text(
-            "[R6] fleches: nid  Entree: elever  Echap: retour",
-            px + 14.0,
-            py + _ph - 10.0,
-            0.5,
-            dim,
-            Align::Left,
-            fx,
-        );
     }
 }
 
@@ -3422,6 +3293,7 @@ async fn main() {
     let mut panel_fade = Fade::default();
     let mut quest_sel = 0usize;
     let mut nursery_sel = 0usize;
+    let mut nursery_detail = false;
     let mut coll_sel = 0usize;
     let mut completion = std::collections::VecDeque::new();
     let mut show_debug_hud = false;
@@ -3787,6 +3659,19 @@ async fn main() {
                             );
                         }
                     }
+                    if panel == Some(Panel::Nursery) && !popup && !nursery_detail {
+                        let (_, wheel) = mouse_wheel();
+                        if wheel != 0.0 {
+                            nursery_sel = if wheel > 0.0 {
+                                (nursery_sel + 2) % 3
+                            } else {
+                                (nursery_sel + 1) % 3
+                            };
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_select", 0.6);
+                            }
+                        }
+                    }
                     if let Some(target) = scene_ui::panel_target(pressed) {
                         if target == Panel::Quests && panel != Some(target) {
                             let ql = sess.simulation().quests();
@@ -3795,6 +3680,9 @@ async fn main() {
                                 .as_deref()
                                 .and_then(|n| ql.defs.iter().position(|d| d.name == n))
                                 .unwrap_or(0);
+                        }
+                        if target != Panel::Nursery {
+                            nursery_detail = false;
                         }
                         toggle_panel(&mut panel, &mut panel_fade, &mut audio, target);
                     }
@@ -3814,6 +3702,11 @@ async fn main() {
                     if pressed(KeyCode::Escape) {
                         if panel == Some(Panel::Shop) && shop_confirm.pending.is_some() {
                             shop_confirm.cancel();
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_back", 0.6);
+                            }
+                        } else if panel == Some(Panel::Nursery) && nursery_detail {
+                            nursery_detail = false;
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_back", 0.6);
                             }
@@ -4024,38 +3917,7 @@ async fn main() {
                                     }
                                 }
                                 if pressed(KeyCode::Enter) {
-                                    let state = sess
-                                        .simulation()
-                                        .nursery()
-                                        .slots()
-                                        .get(nursery_sel)
-                                        .map(nursery_slot_state);
-                                    if let Some(state) = state {
-                                        match state {
-                                            NurserySlotState::Free => {
-                                                // Aucune table de familles decodee : cf.
-                                                // MessageBreedingMenu_NoFamilies.
-                                                notice = Some((
-                                                    label(&lang, "MessageBreedingMenu_NoFamilies", "Aucune famille disponible"),
-                                                    get_time() as f32 + 2.5,
-                                                ));
-                                                if let Some(a) = audio.as_mut() {
-                                                    a.play_label("sfx_ui_denied", 0.6);
-                                                }
-                                            }
-                                            NurserySlotState::Locked => {
-                                                if let Some(a) = audio.as_mut() {
-                                                    a.play_label("sfx_ui_denied", 0.6);
-                                                }
-                                            }
-                                            NurserySlotState::Egg
-                                            | NurserySlotState::Sick => {
-                                                if let Some(a) = audio.as_mut() {
-                                                    a.play_label("sfx_ui_animal_heal", 0.6);
-                                                }
-                                            }
-                                        }
-                                    }
+                                    nursery_activate(nursery_sel, sess, &lang, &mut audio, &mut notice);
                                 }
                             }
                             Some(Panel::Collections) => {
@@ -4855,12 +4717,14 @@ async fn main() {
                             Panel::Quests => {
                                 draw_quests_panel(&mut hits, &ui, sess, quest_sel, fx, show_debug_hud)
                             }
-                            Panel::Nursery => draw_nursery_panel(
+                            Panel::Nursery => ui_nursery::draw_nursery(
                                 &mut hits,
                                 &ui,
                                 sess,
                                 Some(cat),
                                 nursery_sel,
+                                nursery_detail,
+                                controls.keyboard_focused(),
                                 fx,
                                 show_debug_hud,
                             ),
@@ -4996,6 +4860,24 @@ async fn main() {
                                 }
                                 (Panel::Quests, Selection::Row(i)) => quest_sel = i,
                                 (Panel::Nursery, Selection::Row(i)) => nursery_sel = i,
+                                (Panel::Nursery, Selection::NurseryDetail(i)) => {
+                                    nursery_sel = i;
+                                    nursery_detail = true;
+                                }
+                                (Panel::Nursery, Selection::NurseryAction(i)) => {
+                                    nursery_sel = i;
+                                    nursery_activate(i, sess, &lang, &mut audio, &mut notice);
+                                }
+                                (Panel::Nursery, Selection::DetailClose) => nursery_detail = false,
+                                (Panel::Nursery, Selection::Close) => {
+                                    nursery_detail = false;
+                                    close_panel(
+                                        &mut panel,
+                                        &mut panel_fade,
+                                        &mut audio,
+                                        "sfx_ui_back",
+                                    );
+                                }
                                 (Panel::Collections, Selection::InventoryTab) => {
                                     coll_tab = ui_shop::StoreTab::Inventory;
                                 }
@@ -5631,7 +5513,10 @@ mod ui_tests {
         let mut sick = egg.clone();
         sick.state = 2;
         assert_eq!(nursery_slot_state(&sick), NurserySlotState::Sick);
-        assert_eq!(nursery_state_label(NurserySlotState::Egg), "oeuf");
+        assert_eq!(
+            ui_nursery::stage_key(NurserySlotState::Egg),
+            "MessageContextButtonBabyBreedInProg"
+        );
     }
 
     #[test]
