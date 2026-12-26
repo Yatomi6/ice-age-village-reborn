@@ -1,17 +1,9 @@
-//! `reborn-import` — build the local asset cache from the extracted APK blobs.
-//!
-//! Usage:
-//!   reborn-import [<extracted_dir>] [<cache_dir>] [<iav_data.amz>]
-//!
-//! Defaults: extracted dir `~/iav-extracted`, cache dir `~/iav-cache`.
-//!
-//! What it does:
-//!  1. Decodes every BSPRITE blob (ETC1+alpha) to `cache/textures/<name>.png`.
-//!  2. Decrypts the archive-21 tables ("XOR32" = XTEA) to `cache/tables/<name>.bin`.
-//!  3. Copies `.LANG` blobs to `cache/lang/`.
-//!  4. Writes `cache/index.json` (manifest of everything, with sprite metadata).
-//!  5. Builds contact sheets `cache/contact/sheet_N.png` (128px thumbnails, 8x8)
-//!     plus `cache/contact/index.txt` mapping cells to blob names.
+//! Offline APK or extracted directory → local cache. See docs/import.md.
+use reborn_formats::aurora;
+use std::collections::{hash_map::DefaultHasher, BTreeSet};
+use std::hash::{Hash, Hasher};
+use std::io::{self, Write};
+use std::process::Command;
 
 use reborn_formats::{decode_bsprite, parse_bsprite_header, xor32};
 use serde::Serialize;
@@ -53,19 +45,78 @@ struct TableEntry {
     preview: String,
 }
 
-fn home() -> PathBuf {
-    PathBuf::from(std::env::var("HOME").unwrap_or_else(|_| ".".into()))
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
+
+fn home(name: &str) -> Result<PathBuf> {
+    Ok(PathBuf::from(std::env::var_os("HOME").ok_or("HOME absent")?).join(name))
+}
+
+// Check each component before creating it, including paths reached through aliases.
+fn directory(path: &Path) -> Result<PathBuf> {
+    let mut current = std::env::current_dir()?;
+    for component in path.components() {
+        current.push(component);
+        if !current.try_exists()? {
+            check_location(current.parent().ok_or("chemin invalide")?)?;
+            fs::create_dir(&current)?;
+        }
+        current = fs::canonicalize(current)?;
+    }
+    check_location(&current)?;
+    Ok(current)
+}
+
+fn check_location(path: &Path) -> Result<()> {
+    for parent in path.ancestors() {
+        if parent.join(".git").try_exists()? {
+            return Err(format!("cache interdit dans un dépôt Git ({})", path.display()).into());
+        }
+    }
+    Ok(())
+}
+
+fn subdir(root: &Path, name: &str) -> Result<PathBuf> {
+    let path = root.join(name);
+    if path.is_symlink() || path.join(".git").try_exists()? {
+        return Err(format!("dossier de cache refusé : {}", path.display()).into());
+    }
+    if !path.try_exists()? {
+        fs::create_dir(&path)?;
+    }
+    Ok(path)
+}
+
+fn publish(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if path.is_symlink() {
+        return Err(io::Error::other(format!(
+            "lien refusé : {}",
+            path.display()
+        )));
+    }
+    if path.try_exists()? && fs::read(path)? == bytes {
+        return Ok(());
+    }
+    // One writer holds the cache lock. Remove only a stale temporary file.
+    let tmp = path.with_file_name(".reborn-import.tmp");
+    if tmp.try_exists()? {
+        fs::remove_file(&tmp)?;
+    }
+    let mut file = fs::File::create_new(&tmp)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    fs::rename(tmp, path)
 }
 
 fn write_png(path: &Path, width: u32, height: u32, rgba: &[u8]) -> std::io::Result<()> {
-    let file = fs::File::create(path)?;
-    let w = std::io::BufWriter::new(file);
+    let mut bytes = Vec::new();
+    let w = &mut bytes;
     let mut enc = png::Encoder::new(w, width, height);
     enc.set_color(png::ColorType::Rgba);
     enc.set_depth(png::BitDepth::Eight);
     let mut writer = enc.write_header()?;
     writer.write_image_data(rgba)?;
-    Ok(())
+    writer.finish()?;
+    publish(path, &bytes)
 }
 
 fn thumbnail(rgba: &[u8], w: usize, h: usize, cell: usize) -> Vec<u8> {
@@ -104,11 +155,12 @@ impl SheetBuilder {
     }
     fn push(&mut self, name: &str, rgba: &[u8], w: usize, h: usize) -> (usize, u32) {
         let per = self.cols * self.rows;
-        let sheet_idx = self.sheets.len();
+
         if self.sheets.is_empty() || self.sheets.last().unwrap().1.len() >= per {
             let size = self.cols * self.rows * self.cell * self.cell * 4;
             self.sheets.push((vec![0u8; size], Vec::new()));
         }
+        let sheet_idx = self.sheets.len() - 1;
         let sheet = self.sheets.last_mut().unwrap();
         let cell = sheet.1.len();
         let cx = cell % self.cols;
@@ -131,12 +183,24 @@ impl SheetBuilder {
         let mut lines = Vec::new();
         for (si, (data, names)) in self.sheets.iter().enumerate() {
             write_png(&out_dir.join(format!("sheet_{}.png", si)), size, size, data)?;
-            lines.push(format!("sheet_{}.png ({}x{} cellules de {}px)", si, self.cols, self.rows, self.cell));
+            lines.push(format!(
+                "sheet_{}.png ({}x{} cellules de {}px)",
+                si, self.cols, self.rows, self.cell
+            ));
             for (i, n) in names.iter().enumerate() {
-                lines.push(format!("  [{}] {}  (col {}, row {})", i, n, i % self.cols, i / self.cols));
+                lines.push(format!(
+                    "  [{}] {}  (col {}, row {})",
+                    i,
+                    n,
+                    i % self.cols,
+                    i / self.cols
+                ));
             }
         }
-        fs::write(out_dir.join("index.txt"), lines.join("\n") + "\n")?;
+        publish(
+            &out_dir.join("index.txt"),
+            (lines.join("\n") + "\n").as_bytes(),
+        )?;
         Ok(())
     }
 }
@@ -144,57 +208,45 @@ impl SheetBuilder {
 fn preview_string(data: &[u8]) -> String {
     data.iter()
         .take(48)
-        .map(|&b| if (32..127).contains(&b) { b as char } else { '.' })
+        .map(|&b| {
+            if (32..127).contains(&b) {
+                b as char
+            } else {
+                '.'
+            }
+        })
         .collect()
 }
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let input = args
-        .get(1)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join("iav-extracted"));
-    let cache = args
-        .get(2)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join("iav-cache"));
-
-    let textures_dir = cache.join("textures");
-    let tables_dir = cache.join("tables");
-    let lang_dir = cache.join("lang");
-    for d in [&textures_dir, &tables_dir, &lang_dir, &cache.join("contact")] {
-        fs::create_dir_all(d).expect("create cache dirs");
-    }
-
-    let mut files: Vec<PathBuf> = fs::read_dir(&input)
-        .expect("read extracted dir")
-        .filter_map(|e| e.ok())
-        .map(|e| e.path())
-        .filter(|p| p.extension().map(|x| x == "bin").unwrap_or(false))
-        .collect();
-    files.sort();
-
+fn convert(files: Vec<PathBuf>, cache: &Path, strict: bool) -> Result<()> {
+    let textures_dir = subdir(cache, "textures")?;
+    let tables_dir = subdir(cache, "tables")?;
+    let lang_dir = subdir(cache, "lang")?;
+    let meta_dir = subdir(cache, "meta")?;
+    let contact = subdir(cache, "contact")?;
     let mut index = CacheIndex::default();
     let mut sheets = SheetBuilder::new(128, 8, 8);
-    let mut sheet_sizes: BTreeMap<usize, ()> = BTreeMap::new();
 
-    for path in &files {
+    for (i, path) in files.iter().enumerate() {
+        if i % 50 == 0 {
+            eprintln!("Conversion {}/{}", i + 1, files.len());
+        }
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
-        let data = fs::read(path).expect("read blob");
+        let data = fs::read(path)?;
         let is_bsprite = data.len() >= 2 && data[0] == 0xdf && data[1] == 0x05;
         let is_table = name.starts_with("21_");
 
-        if is_bsprite {
+        if is_bsprite && !is_table && !name.starts_with("22.pak_") {
             match decode_bsprite(&data) {
                 Some(img) => {
                     let png_name = format!("{}.png", name.trim_end_matches(".bin"));
-                    if let Err(e) = write_png(&textures_dir.join(&png_name), img.width as u32, img.height as u32, &img.rgba) {
-                        index.failed.push(format!("{}: {}", name, e));
-                        continue;
-                    }
-                    let meta_dir = cache.join("meta");
-                    fs::create_dir_all(&meta_dir).expect("create meta dir");
-                    fs::write(meta_dir.join(format!("{}.bin", name.trim_end_matches(".bin"))), &data[..img.header_len]).expect("write meta");
+                    write_png(
+                        &textures_dir.join(&png_name),
+                        img.width as u32,
+                        img.height as u32,
+                        &img.rgba,
+                    )?;
+                    publish(&meta_dir.join(&name), &data[..img.header_len])?;
                     let h = &img.header;
                     let mut entry = TextureEntry {
                         source: name.clone(),
@@ -215,14 +267,15 @@ fn main() {
                         let (s, c) = sheets.push(&name, &img.rgba, img.width, img.height);
                         entry.sheet = Some(s);
                         entry.cell = Some(c);
-                        sheet_sizes.insert(s, ());
                     }
                     index.textures.push(entry);
                 }
                 None => {
                     // Keep the header parse info for diagnostics.
                     if parse_bsprite_header(&data).is_some() {
-                        index.failed.push(format!("{}: header ok, decode failed", name));
+                        index
+                            .failed
+                            .push(format!("{}: header ok, decode failed", name));
                     } else {
                         index.failed.push(format!("{}: bsprite parse failed", name));
                     }
@@ -241,7 +294,10 @@ fn main() {
                 xor32::decode(&data)
             };
             let out_name = name.clone();
-            fs::write(tables_dir.join(&out_name), &dec).expect("write table");
+            if strict && dec.len() < 4 {
+                return Err(format!("table tronquée : {name}").into());
+            }
+            publish(&tables_dir.join(&out_name), &dec)?;
             let first_u32 = if dec.len() >= 4 {
                 u32::from_le_bytes([dec[0], dec[1], dec[2], dec[3]])
             } else {
@@ -259,31 +315,19 @@ fn main() {
 
         // Localization files (22.pak_*.bin) are kept for reference.
         if name.starts_with("22.pak_") {
-            fs::write(lang_dir.join(&name), &data).expect("write lang");
+            if strict && reborn_formats::lang::parse_lang(&data).is_empty() {
+                return Err(format!("langue illisible : {name}").into());
+            }
+            publish(&lang_dir.join(&name), &data)?;
             index.lang.push(name.clone());
         }
     }
 
-    // Optional: extract the iav_data.amz container (map tiles + DLC data files).
-    let amz_path = args
-        .get(3)
-        .map(PathBuf::from)
-        .unwrap_or_else(|| home().join("apks/iav_assets/assets/iav_data.amz"));
-    if amz_path.exists() {
-        let data = fs::read(&amz_path).expect("read amz");
-        let entries = reborn_formats::amz::extract_amz(&data);
-        let amz_dir = cache.join("amz");
-        fs::create_dir_all(&amz_dir).expect("create amz dir");
-        for e in &entries {
-            fs::write(amz_dir.join(e.name.replace('/', "_")), &e.data).expect("write amz entry");
-        }
-        println!("amz: {} entries -> {}", entries.len(), amz_dir.display());
-    }
-
-    sheets.save(&cache.join("contact")).expect("save contact sheets");
-    let json = serde_json::to_string_pretty(&index).expect("serialize index");
-    fs::write(cache.join("index.json"), json).expect("write index");
-
+    sheets.save(&contact)?;
+    publish(
+        &cache.join("index.json"),
+        &serde_json::to_vec_pretty(&index)?,
+    )?;
     println!(
         "cache: {} textures, {} tables, {} lang files, {} failed -> {}",
         index.textures.len(),
@@ -292,7 +336,282 @@ fn main() {
         index.failed.len(),
         cache.display()
     );
-    for f in &index.failed {
-        println!("  FAILED {}", f);
+    Ok(())
+}
+
+// zipfile understands the APK signing block and checks CRC on read. No ZIP
+// filename is ever passed to the filesystem or interpreted by a shell.
+const ZIP: &str = r#"
+import hashlib,json,re,sys,zipfile
+with zipfile.ZipFile(sys.argv[1]) as z:
+    if len(sys.argv)==2:
+        h=hashlib.sha256()
+        with open(sys.argv[1],'rb') as f:
+            for buf in iter(lambda:f.read(1048576),b''):
+                h.update(buf)
+        print(json.dumps([h.hexdigest(),[i.filename[7:] for i in z.infolist()
+            if re.fullmatch(r'assets/([0-9]{1,9}|iav_data\.amz)',i.filename)]]))
+    else:
+        for name in sys.argv[2:]:
+            sys.stdout.buffer.write(z.read('assets/'+name))
+"#;
+
+fn zip(apk: &Path, names: &[String]) -> Result<Vec<u8>> {
+    let output = Command::new("python3")
+        .args(["-I", "-c", ZIP])
+        .arg(apk)
+        .args(names)
+        .output()
+        .map_err(|e| format!("python3 requis : {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "APK illisible {} : {}",
+            apk.display(),
+            String::from_utf8_lossy(&output.stderr)
+                .lines()
+                .last()
+                .unwrap_or("ZIP invalide")
+        )
+        .into());
+    }
+    Ok(output.stdout)
+}
+
+fn groups(names: Vec<String>) -> Result<BTreeMap<String, Vec<String>>> {
+    let mut groups = BTreeMap::<String, Vec<String>>::new();
+    for name in names {
+        let key = if name == "iav_data.amz" || name.len() < 4 {
+            name.clone()
+        } else {
+            name[..name.len() - 3].to_owned()
+        };
+        groups.entry(key).or_default().push(name);
+    }
+    for (key, parts) in &mut groups {
+        parts.sort();
+        if parts[0] != *key {
+            if parts
+                .iter()
+                .enumerate()
+                .any(|(i, name)| *name != format!("{key}{i:03}"))
+            {
+                return Err(format!("fragments absents ou dupliqués : {key}").into());
+            }
+        } else if parts.len() != 1 {
+            return Err(format!("archive ambiguë : {key}").into());
+        }
+    }
+    for required in ["21", "22", "iav_data.amz"] {
+        if !groups.contains_key(required) {
+            return Err(format!("APK incomplet : assets/{required} absent").into());
+        }
+    }
+    Ok(groups)
+}
+
+fn extract_group(key: &str, split: bool, data: &[u8]) -> Result<Vec<(String, Vec<u8>)>> {
+    if key == "iav_data.amz" {
+        let mut files = Vec::new();
+        let mut seen = BTreeSet::new();
+        for entry in reborn_formats::amz::extract_amz(data) {
+            let name = entry.name.replace('/', "_");
+            if !safe_name(&name) || !seen.insert(name.clone()) {
+                return Err(format!("nom AMZ refusé : {name:?}").into());
+            }
+            files.push((name, entry.data));
+        }
+        if files.is_empty()
+            || !data
+                .windows(4)
+                .rposition(|w| w == b"PK\x05\x06")
+                .is_some_and(|pos| {
+                    data.get(pos + 20..pos + 22).is_some_and(|b| {
+                        pos + 22 + u16::from_le_bytes([b[0], b[1]]) as usize == data.len()
+                    })
+                })
+        {
+            return Err("AMZ vide, tronqué ou invalide".into());
+        }
+        return Ok(files);
+    }
+    let (count, _, offsets) = aurora::parse_header(data).ok_or("en-tête AuroraX invalide")?;
+    if (offsets[0] as usize) < 6 + 4 * (count + 1)
+        || offsets[count] as usize != data.len()
+        || offsets.windows(2).any(|p| p[1].saturating_sub(p[0]) <= 1)
+    {
+        return Err("offsets AuroraX invalides ou archive tronquée".into());
+    }
+    let prefix = match key {
+        "21" => "21".to_owned(),
+        "22" => "22.pak".to_owned(),
+        _ if split => format!("{key}.pak"),
+        _ => key.to_owned(),
+    };
+    let mut files = Vec::new();
+    for entry in aurora::extract_archive(data).ok_or("AuroraX invalide")? {
+        let i = entry.index;
+        let start = offsets[i] as usize;
+        let raw = &data[start + 1..offsets[i + 1] as usize];
+        // The formats reader falls back to raw bytes on LZMA errors.
+        if entry.data == raw && data[start] == 0x7f {
+            return Err(format!("flux LZMA invalide à l’entrée {i}").into());
+        }
+        files.push((format!("{prefix}_{i:03}.bin"), entry.data));
+    }
+    Ok(files)
+}
+
+fn safe_name(name: &str) -> bool {
+    !name.is_empty() && !name.starts_with('.') && !name.contains(['/', '\\', '\0'])
+}
+
+fn fingerprint(bytes: &[u8]) -> u64 {
+    let mut h = DefaultHasher::new();
+    bytes.hash(&mut h);
+    h.finish()
+}
+
+type Checkpoint = BTreeMap<String, u64>;
+
+fn resume(marker: &Path, out: &Path) -> Option<Checkpoint> {
+    if marker.is_symlink() {
+        return None;
+    }
+    let (checksum, saved): (u64, Checkpoint) =
+        serde_json::from_slice(&fs::read(marker).ok()?).ok()?;
+    if fingerprint(&serde_json::to_vec(&saved).ok()?) != checksum {
+        return None;
+    }
+    if saved.is_empty() {
+        return None;
+    }
+    for (name, hash) in &saved {
+        let file = out.join(name);
+        if !safe_name(name) || file.is_symlink() || fingerprint(&fs::read(file).ok()?) != *hash {
+            return None;
+        }
+    }
+    Some(saved)
+}
+
+fn import_apk(apk: &Path, cache: &Path) -> Result<()> {
+    eprintln!("Vérification de l’APK {}", apk.display());
+    let (digest, names): (String, Vec<String>) = serde_json::from_slice(&zip(apk, &[])?)?;
+    let groups = groups(names)?;
+    if !cache.join(".import-v1").try_exists()? && fs::read_dir(cache)?.next().is_some() {
+        return Err("cache non vide sans état de reprise, choisir un dossier vide".into());
+    }
+    let state = subdir(cache, ".import-v1")?;
+    let source = state.join("sha256");
+    if !source.try_exists()?
+        && fs::read_dir(&state)?
+            .filter_map(|e| e.ok())
+            .any(|e| e.path().extension().is_some_and(|x| x == "json"))
+    {
+        return Err("empreinte APK manquante, choisir un cache distinct".into());
+    }
+    if source.try_exists()? && fs::read(&source)? != digest.as_bytes() {
+        return Err("autre APK détecté, choisir un cache distinct".into());
+    }
+    publish(&source, digest.as_bytes())?;
+    let blobs = subdir(cache, "blobs")?;
+    let amz = subdir(cache, "amz")?;
+    let mut files = Vec::new();
+    for (i, (key, parts)) in groups.iter().enumerate() {
+        let is_amz = key == "iav_data.amz";
+        let out = if is_amz { &amz } else { &blobs };
+        let marker = state.join(format!("{key}.json"));
+        let progress = format!("[{}/{}] {key}", i + 1, groups.len());
+        let saved = if let Some(saved) = resume(&marker, out) {
+            eprintln!("{progress} reprise vérifiée ({} fichiers)", saved.len());
+            saved
+        } else {
+            eprintln!("{progress} extraction");
+            let data = zip(apk, parts)?;
+            let entries = match key.as_str() {
+                "0" | "999" => vec![(format!("raw_{key}.bin"), data)],
+                _ => extract_group(key, parts.len() > 1, &data)
+                    .map_err(|e| format!("archive {key} : {e}"))?,
+            };
+            let mut saved = Checkpoint::new();
+            for (name, bytes) in entries {
+                publish(&out.join(&name), &bytes)?;
+                saved.insert(name, fingerprint(&bytes));
+            }
+            let checksum = fingerprint(&serde_json::to_vec(&saved)?);
+            publish(&marker, &serde_json::to_vec(&(checksum, &saved))?)?;
+            saved
+        };
+        if !is_amz {
+            files.extend(saved.keys().map(|name| out.join(name)));
+        }
+    }
+    files.sort();
+    convert(files, cache, true)
+}
+
+fn run() -> Result<()> {
+    let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
+    if args
+        .first()
+        .is_some_and(|p| p == Path::new("--help") || p == Path::new("-h"))
+    {
+        println!("reborn-import <jeu.apk> [cache]\nreborn-import [dossier_extrait] [cache] [iav_data.amz]\nCache par défaut : ~/iav-cache. Reprise automatique.");
+        return Ok(());
+    }
+    let input = match args.first() {
+        Some(p) => p.clone(),
+        None => home("iav-extracted")?,
+    };
+    let dir = input.is_dir();
+    if args.len() > if dir { 3 } else { 2 } {
+        return Err("arguments invalides, voir --help".into());
+    }
+    if !dir && !input.is_file() {
+        return Err(format!("entrée absente : {}", input.display()).into());
+    }
+    let target = match args.get(1) {
+        Some(p) => p.clone(),
+        None => home("iav-cache")?,
+    };
+    let cache = directory(&target).map_err(|e| format!("cache {} : {e}", target.display()))?;
+    let lock = fs::File::open(&cache)?;
+    lock.try_lock()
+        .map_err(|e| format!("verrou du cache {} : {e}", cache.display()))?;
+    if !dir {
+        return import_apk(&input, &cache);
+    }
+    if cache.join(".import-v1").try_exists()? {
+        return Err("cache APK réservé, choisir un autre dossier".into());
+    }
+    let mut files = Vec::new();
+    for entry in fs::read_dir(input)? {
+        let entry = entry?;
+        if entry.file_type()?.is_file() && entry.path().extension().is_some_and(|x| x == "bin") {
+            files.push(entry.path())
+        }
+    }
+    if files.is_empty() {
+        return Err("aucun blob .bin".into());
+    }
+    files.sort();
+    let amz = args.get(2).cloned().or_else(|| {
+        home("apks/iav_assets/assets/iav_data.amz")
+            .ok()
+            .filter(|p| p.is_file())
+    });
+    if let Some(path) = amz {
+        let out = subdir(&cache, "amz")?;
+        for (name, data) in extract_group("iav_data.amz", false, &fs::read(path)?)? {
+            publish(&out.join(name), &data)?;
+        }
+    }
+    convert(files, &cache, false)
+}
+
+fn main() {
+    if let Err(e) = run() {
+        eprintln!("Import impossible : {e}");
+        std::process::exit(1)
     }
 }
