@@ -9,6 +9,7 @@
 //!   UP / DOWN        previous / next animation (sprite mode)
 //!   SPACE            pause / resume animation
 //!   mouse wheel      zoom, left-drag pan, F reset
+//!   F8               mute / unmute audio, - / = volume
 
 mod diagnostics;
 macro_rules! event {
@@ -20,8 +21,15 @@ mod mutations;
 mod progress;
 mod transaction;
 
-use macroquad::audio::{load_sound, play_sound, stop_sound, PlaySoundParams, Sound};
+use macroquad::audio::{
+    load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
+};
 use macroquad::prelude::*;
+use reborn_core::audio::{
+    ActiveCue, AmbientRoll, AudioModel, Bank, Command, Cue, GameplaySound, GameplayTransition,
+    PlaybackBehaviour, PlaybackStatus, RandomEvent, RandomInputs, VillageFrame, World as AudioWorld,
+    BANK_RULES,
+};
 use reborn_core::breeding::Nursery;
 use reborn_core::collections::{AchievementLog, CollectionLog, World as CollWorld};
 use reborn_core::game::{self, Blocks, Initial, Session, Tables};
@@ -535,56 +543,647 @@ fn with_alpha(c: Color, a: f32) -> Color {
     Color::new(c.r, c.g, c.b, c.a * a)
 }
 
-struct AudioBank {
-    sounds: HashMap<String, Sound>,
+// =====================================================================
+// Audio (N1/N2/N3/N4) : lecture des WAV du cache local pilotée par le
+// modèle déterministe `reborn_core::audio`. Les labels, boucles, banques et
+// événements aléatoires viennent des tables locales (`<cache>/audio/manifest.tsv`
+// et `soundpack` XML des splits AMZ). Sans cache audio, le client reste muet.
+// =====================================================================
+
+/// Ligne de `<cache>/audio/manifest.tsv` (6 colonnes sans en-tête, research/41).
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct AudioMeta {
+    label: String,
+    wav: String,
+    looping: bool,
+    bank: String,
+    group: String,
 }
 
-impl AudioBank {
-    /// Load a small set of original sounds from `<cache>/audio/`.
+fn parse_audio_manifest(text: &str) -> Vec<AudioMeta> {
+    let mut out = Vec::new();
+    for line in text.lines() {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let cols: Vec<&str> = line.split('\t').collect();
+        if cols.len() < 2 {
+            continue;
+        }
+        let col = |i: usize| cols.get(i).copied().unwrap_or("").trim();
+        out.push(AudioMeta {
+            label: col(0).to_string(),
+            wav: col(1).to_string(),
+            looping: col(2).eq_ignore_ascii_case("yes"),
+            bank: col(4).to_string(),
+            group: col(5).to_string(),
+        });
+    }
+    out
+}
+
+fn find_subslice(hay: &[u8], needle: &[u8]) -> Option<usize> {
+    if needle.is_empty() || hay.len() < needle.len() {
+        return None;
+    }
+    hay.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Lit le `soundpack` XML embarqué dans `amz/20.split_0001..0006` (N1,
+/// research/34 §3). Retourne `None` si le cache local ne le contient pas.
+fn load_soundpack_xml(cache: &Path) -> Option<String> {
+    let dir = cache.join("amz");
+    let mut blob = Vec::new();
+    for i in 1..=6 {
+        let part = std::fs::read(dir.join(format!("20.split_{:04}", i))).ok()?;
+        blob.extend_from_slice(&part);
+    }
+    let start = find_subslice(&blob, b"<?xml")?;
+    let tail = &blob[start..];
+    let end = find_subslice(tail, b"</soundpack>")? + "</soundpack>".len();
+    Some(String::from_utf8_lossy(&tail[..end]).into_owned())
+}
+
+fn xml_attr(tag: &str, name: &str) -> Option<String> {
+    let needle = format!("{}=\"", name);
+    let start = tag.find(&needle)? + needle.len();
+    let end = tag[start..].find('"')? + start;
+    Some(tag[start..end].to_string())
+}
+
+/// Entrées `<event label="…" value="a,b,…"/>` du soundpack (N1).
+fn parse_soundpack_events(xml: &str) -> Vec<(String, Vec<String>)> {
+    let mut out = Vec::new();
+    let mut rest = xml;
+    while let Some(pos) = rest.find("<event ") {
+        let tag_start = pos + "<event ".len();
+        let Some(end) = rest[tag_start..].find('>') else {
+            break;
+        };
+        let tag = rest[tag_start..tag_start + end].to_string();
+        rest = &rest[tag_start + end + 1..];
+        let Some(label) = xml_attr(&tag, "label") else {
+            continue;
+        };
+        let candidates: Vec<String> = xml_attr(&tag, "value")
+            .unwrap_or_default()
+            .split(',')
+            .map(|v| v.trim().to_string())
+            .filter(|v| !v.is_empty())
+            .collect();
+        out.push((label.trim().to_string(), candidates));
+    }
+    out
+}
+
+/// Banque N2 à partir du nom de colonne `bank` du manifeste (N3).
+fn bank_from_name(name: &str) -> Option<Bank> {
+    match name.trim().to_ascii_uppercase().as_str() {
+        "DEFAULT" => Some(Bank::Default),
+        "MUSIC" => Some(Bank::Music),
+        "MC" => Some(Bank::Mc),
+        "OBJECT" => Some(Bank::Object),
+        "AMB" => Some(Bank::Amb),
+        "P_AMB" => Some(Bank::PersonalAmbience),
+        "NPC" => Some(Bank::Npc),
+        "UI" => Some(Bank::Ui),
+        "ANIMAL" => Some(Bank::Animal),
+        _ => None,
+    }
+}
+
+/// Durée de vie estimée d'un one-shot dans le suivi des limites de banque
+/// (macroquad n'expose pas la fin de lecture). Valeur cliente, pas N1.
+const AUDIO_ONESHOT_TTL_MS: u64 = 5_000;
+const AUDIO_BASE_VOLUME: f32 = 0.7;
+
+/// Tirage pseudo-aléatoire local pour les entrées que le modèle N2 attend du
+/// client (délais carte/ambiance, espèce, choix d'un son d'événement).
+struct Rng(u64);
+
+impl Rng {
+    fn new(seed: u64) -> Self {
+        Self((seed ^ 0x9e37_79b9_7f4a_7c15) | 1)
+    }
+
+    fn next_u64(&mut self) -> u64 {
+        let mut x = self.0;
+        x ^= x << 13;
+        x ^= x >> 7;
+        x ^= x << 17;
+        self.0 = x;
+        x
+    }
+
+    fn range(&mut self, lo: u64, hi: u64) -> u64 {
+        if hi <= lo {
+            return lo;
+        }
+        lo + self.next_u64() % (hi - lo + 1)
+    }
+
+    fn below(&mut self, n: usize) -> usize {
+        if n == 0 {
+            0
+        } else {
+            (self.next_u64() % n as u64) as usize
+        }
+    }
+
+    fn coin(&mut self) -> bool {
+        self.next_u64() & 1 == 0
+    }
+}
+
+#[derive(Debug, Clone, Copy)]
+struct AudioFade {
+    started_ms: u64,
+    fade_ms: u32,
+    from_volume: f32,
+}
+
+struct AudioInstance {
+    label: String,
+    cue: Option<Cue>,
+    looping: bool,
+    bank: Option<Bank>,
+    base_volume: f32,
+    started_ms: u64,
+    fade: Option<AudioFade>,
+}
+
+struct AudioEngine {
+    sounds: HashMap<String, Sound>,
+    meta: HashMap<String, AudioMeta>,
+    events: HashMap<String, Vec<String>>,
+    model: AudioModel,
+    instances: Vec<AudioInstance>,
+    rng: Rng,
+    master: f32,
+    music_gain: f32,
+    ambience_gain: f32,
+    sfx_gain: f32,
+    muted: bool,
+    missing_events: Vec<String>,
+}
+
+const MAP_CUES: [Cue; 8] = [
+    Cue::Map1,
+    Cue::Map2,
+    Cue::Map3,
+    Cue::Map4,
+    Cue::Map5,
+    Cue::Map6,
+    Cue::Map7,
+    Cue::Map8,
+];
+
+impl AudioEngine {
+    /// Charge les WAV listés par `<cache>/audio/manifest.tsv` et les
+    /// événements aléatoires du soundpack. Retourne `None` (repli silencieux)
+    /// quand le cache audio est absent ou illisible.
     async fn load(cache: &Path) -> Option<Self> {
         let dir = cache.join("audio");
         let manifest = std::fs::read_to_string(dir.join("manifest.tsv")).ok()?;
+        let rows = parse_audio_manifest(&manifest);
+        if rows.is_empty() {
+            return None;
+        }
         let mut sounds = HashMap::new();
-        for line in manifest.lines() {
-            let mut it = line.split('\t');
-            let Some(label) = it.next() else { continue };
-            let Some(file) = it.next() else { continue };
-            let path = dir.join(file);
-            if let Some(p) = path.to_str() {
-                if let Ok(snd) = load_sound(p).await {
-                    sounds.insert(label.to_string(), snd);
+        let mut meta = HashMap::new();
+        for row in rows {
+            let path = dir.join(&row.wav);
+            let Some(p) = path.to_str() else { continue };
+            match load_sound(p).await {
+                Ok(snd) => {
+                    // N3 : résolution insensible à la casse (écarts de tables).
+                    let key = row.label.trim().to_ascii_lowercase();
+                    sounds.insert(key.clone(), snd);
+                    meta.insert(key, row);
                 }
+                Err(e) => event!(2, "audio: échec chargement {}: {}", path.display(), e),
             }
         }
         if sounds.is_empty() {
-            None
+            return None;
+        }
+        let mut events = HashMap::new();
+        if let Some(xml) = load_soundpack_xml(cache) {
+            for (label, candidates) in parse_soundpack_events(&xml) {
+                events.insert(label.trim().to_ascii_lowercase(), candidates);
+            }
+        }
+        let seed = std::env::var("REBORN_AUDIO_SEED")
+            .ok()
+            .and_then(|v| v.parse().ok())
+            .unwrap_or_else(now_ms);
+        let master = std::env::var("REBORN_AUDIO_VOLUME")
+            .ok()
+            .and_then(|v| v.parse::<f32>().ok())
+            .unwrap_or(AUDIO_BASE_VOLUME)
+            .clamp(0.0, 1.0);
+        let muted = std::env::var("REBORN_AUDIO_MUTE")
+            .map(|v| v != "0")
+            .unwrap_or(false);
+        event!(
+            3,
+            "audio: {} sons, {} événements aléatoires, volume {:.2}{}",
+            sounds.len(),
+            events.len(),
+            master,
+            if muted { " (muet)" } else { "" }
+        );
+        Some(Self {
+            sounds,
+            meta,
+            events,
+            model: AudioModel::default(),
+            instances: Vec::new(),
+            rng: Rng::new(seed),
+            master,
+            music_gain: 1.0,
+            ambience_gain: 1.0,
+            sfx_gain: 1.0,
+            muted,
+            missing_events: Vec::new(),
+        })
+    }
+
+    fn family_gain(&self, bank: Option<Bank>) -> f32 {
+        match bank {
+            Some(Bank::Music) => self.music_gain,
+            Some(Bank::Amb) | Some(Bank::PersonalAmbience) => self.ambience_gain,
+            _ => self.sfx_gain,
+        }
+    }
+
+    fn gain(&self, bank: Option<Bank>) -> f32 {
+        if self.muted {
+            0.0
         } else {
-            Some(Self { sounds })
+            self.master * self.family_gain(bank)
         }
     }
 
-    fn play(&self, label: &str, volume: f32) {
-        if let Some(s) = self.sounds.get(label) {
-            play_sound(
-                s,
-                PlaySoundParams {
-                    looped: false,
-                    volume,
-                },
-            );
+    /// `IsMusicEnabled` (N1, `0x742a10`) : le groupe MUSIC est audible.
+    fn music_enabled(&self) -> bool {
+        !self.muted && self.master > 0.0 && self.music_gain > 0.0
+    }
+
+    fn adjust_volume(&mut self, delta: f32) {
+        self.master = (self.master + delta).clamp(0.0, 1.0);
+        if self.master > 0.0 {
+            self.muted = false;
+        }
+        self.apply_volumes();
+        event!(
+            3,
+            "audio: volume {:.2}{}",
+            self.master,
+            if self.muted { " (muet)" } else { "" }
+        );
+    }
+
+    fn toggle_mute(&mut self) {
+        self.muted = !self.muted;
+        self.apply_volumes();
+        event!(3, "audio: {}", if self.muted { "muet" } else { "actif" });
+    }
+
+    fn apply_volumes(&mut self) {
+        for inst in &self.instances {
+            if inst.fade.is_some() {
+                continue;
+            }
+            let volume = (inst.base_volume * self.gain(inst.bank)).clamp(0.0, 1.0);
+            if let Some(s) = self.sounds.get(&inst.label) {
+                set_sound_volume(s, volume);
+            }
         }
     }
 
-    fn play_loop(&self, label: &str, volume: f32) {
-        if let Some(s) = self.sounds.get(label) {
-            play_sound(
-                s,
-                PlaySoundParams {
-                    looped: true,
-                    volume,
-                },
-            );
+    fn active_cues(&self) -> Vec<ActiveCue> {
+        self.instances
+            .iter()
+            .filter_map(|i| {
+                i.cue.map(|cue| ActiveCue {
+                    cue,
+                    status: PlaybackStatus::Playing,
+                })
+            })
+            .collect()
+    }
+
+    /// Applique une commande du modèle N2 (musiques, ambiances, effets).
+    fn apply(&mut self, command: Command, now_ms: u64) {
+        match command {
+            Command::Play { cue, looping } => self.start_cue(cue, looping, false, now_ms),
+            Command::PlayIfNotPlaying { cue, looping } => self.start_cue(cue, looping, true, now_ms),
+            Command::Stop { cue, fade_ms } => self.stop_cue(cue, fade_ms, now_ms),
+            Command::Resume { cue } => {
+                if !self.instances.iter().any(|i| i.cue == Some(cue)) {
+                    self.start_cue(cue, None, false, now_ms);
+                }
+            }
+            Command::PlayEvent { event, looping } => self.start_event(event, looping, now_ms),
         }
+    }
+
+    fn reserve_bank(&mut self, bank: Option<Bank>) -> bool {
+        let Some(b) = bank else { return true };
+        let Some(rule) = BANK_RULES.iter().find(|r| r.bank == b) else {
+            return true;
+        };
+        let count = self
+            .instances
+            .iter()
+            .filter(|i| i.bank == Some(b) && i.fade.is_none())
+            .count();
+        if count < rule.max_playbacks as usize {
+            return true;
+        }
+        match rule.behaviour {
+            PlaybackBehaviour::DoNothing => false,
+            PlaybackBehaviour::StealOldest => {
+                let oldest = self
+                    .instances
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, i)| i.bank == Some(b) && i.fade.is_none())
+                    .min_by_key(|(_, i)| i.started_ms)
+                    .map(|(idx, _)| idx);
+                if let Some(idx) = oldest {
+                    self.halt_instance(idx);
+                }
+                true
+            }
+        }
+    }
+
+    fn halt_instance(&mut self, index: usize) {
+        if index >= self.instances.len() {
+            return;
+        }
+        let inst = self.instances.remove(index);
+        if let Some(s) = self.sounds.get(&inst.label) {
+            stop_sound(s);
+        }
+    }
+
+    fn start_cue(&mut self, cue: Cue, looping: Option<bool>, if_not_playing: bool, now_ms: u64) {
+        let label = cue.label().trim().to_ascii_lowercase();
+        let meta = self.meta.get(&label).cloned();
+        let looping_flag = looping.unwrap_or_else(|| meta.as_ref().map(|m| m.looping).unwrap_or(false));
+        let active = self.instances.iter().any(|i| i.cue == Some(cue));
+        if active && (if_not_playing || looping_flag) {
+            return;
+        }
+        let Some(sound) = self.sounds.get(&label).cloned() else {
+            return;
+        };
+        let bank = cue
+            .bank()
+            .or_else(|| meta.as_ref().and_then(|m| bank_from_name(&m.bank)));
+        if !self.reserve_bank(bank) {
+            return;
+        }
+        let volume = (self.gain(bank)).clamp(0.0, 1.0);
+        play_sound(
+            &sound,
+            PlaySoundParams {
+                looped: looping_flag,
+                volume,
+            },
+        );
+        self.instances.push(AudioInstance {
+            label,
+            cue: Some(cue),
+            looping: looping_flag,
+            bank,
+            base_volume: 1.0,
+            started_ms: now_ms,
+            fade: None,
+        });
+    }
+
+    fn start_event(&mut self, event: RandomEvent, looping: Option<bool>, now_ms: u64) {
+        let key = event.label().trim().to_ascii_lowercase();
+        let candidates = self.events.get(&key).cloned().unwrap_or_default();
+        if candidates.is_empty() {
+            if !self.missing_events.contains(&key) {
+                self.missing_events.push(key.clone());
+                event!(2, "audio: événement absent des tables locales: {}", key);
+            }
+            return;
+        }
+        let start = self.rng.below(candidates.len());
+        let mut chosen = None;
+        for step in 0..candidates.len() {
+            let candidate = candidates[(start + step) % candidates.len()]
+                .trim()
+                .to_ascii_lowercase();
+            if let Some(meta) = self.meta.get(&candidate) {
+                if self.sounds.contains_key(&candidate) {
+                    chosen = Some((candidate, meta.clone()));
+                    break;
+                }
+            }
+        }
+        let Some((label, meta)) = chosen else {
+            return;
+        };
+        let looping_flag = looping.unwrap_or(meta.looping);
+        let bank = event
+            .bank()
+            .or_else(|| bank_from_name(&meta.bank));
+        let Some(sound) = self.sounds.get(&label).cloned() else {
+            return;
+        };
+        if !self.reserve_bank(bank) {
+            return;
+        }
+        let volume = (self.gain(bank)).clamp(0.0, 1.0);
+        play_sound(
+            &sound,
+            PlaySoundParams {
+                looped: looping_flag,
+                volume,
+            },
+        );
+        self.instances.push(AudioInstance {
+            label,
+            cue: None,
+            looping: looping_flag,
+            bank,
+            base_volume: 1.0,
+            started_ms: now_ms,
+            fade: None,
+        });
+    }
+
+    fn stop_cue(&mut self, cue: Cue, fade_ms: u32, now_ms: u64) {
+        let mut i = 0;
+        while i < self.instances.len() {
+            if self.instances[i].cue != Some(cue) {
+                i += 1;
+                continue;
+            }
+            if fade_ms == 0 {
+                self.halt_instance(i);
+                continue;
+            }
+            let gain = self.gain(self.instances[i].bank);
+            let base = self.instances[i].base_volume;
+            if self.instances[i].fade.is_none() {
+                self.instances[i].fade = Some(AudioFade {
+                    started_ms: now_ms,
+                    fade_ms,
+                    from_volume: base * gain,
+                });
+            }
+            i += 1;
+        }
+    }
+
+    fn stop_map_music(&mut self, fade_ms: u32, now_ms: u64) {
+        for cue in MAP_CUES {
+            self.stop_cue(cue, fade_ms, now_ms);
+        }
+    }
+
+    fn stop_sid_dive(&mut self, fade_ms: u32, now_ms: u64) {
+        for cue in [
+            Cue::SidIntro,
+            Cue::SidWater,
+            Cue::DiveUnderwaterAmbience,
+            Cue::DiveCountdown,
+        ] {
+            self.stop_cue(cue, fade_ms, now_ms);
+        }
+    }
+
+    /// Progression des fondus et expiration des one-shots suivis.
+    fn update(&mut self, now_ms: u64) {
+        let mut i = 0;
+        while i < self.instances.len() {
+            if let Some(fade) = self.instances[i].fade {
+                let elapsed = now_ms.saturating_sub(fade.started_ms);
+                if elapsed >= fade.fade_ms as u64 {
+                    self.halt_instance(i);
+                    continue;
+                }
+                let k = 1.0 - elapsed as f32 / fade.fade_ms.max(1) as f32;
+                let volume = (fade.from_volume * k).clamp(0.0, 1.0);
+                if let Some(s) = self.sounds.get(&self.instances[i].label) {
+                    set_sound_volume(s, volume);
+                }
+            } else if !self.instances[i].looping
+                && now_ms.saturating_sub(self.instances[i].started_ms) > AUDIO_ONESHOT_TTL_MS
+            {
+                self.halt_instance(i);
+                continue;
+            }
+            i += 1;
+        }
+    }
+
+    /// Tick de la boucle village (N1 §4–5, N2 `tick_village`).
+    fn tick_village(
+        &mut self,
+        now_ms: u64,
+        screen_state: u32,
+        world: AudioWorld,
+        blocked: bool,
+        dinosaurs_present: bool,
+    ) {
+        let random = RandomInputs {
+            map_delay_ms: self.rng.range(5_000, 15_000),
+            ambient_delay_ms: self.rng.range(20_000, 30_000),
+            mammoth_or_sloth: if self.rng.coin() {
+                AmbientRoll::Mammoth
+            } else {
+                AmbientRoll::Sloth
+            },
+        };
+        let frame = VillageFrame {
+            screen_state,
+            world,
+            blocked,
+            dinosaurs_present,
+        };
+        let active = self.active_cues();
+        match self.model.tick_village(now_ms, frame, random, &active) {
+            Ok(commands) => {
+                for command in commands {
+                    self.apply(command, now_ms);
+                }
+            }
+            Err(e) => event!(2, "audio: tick village refusé: {e:?}"),
+        }
+    }
+
+    fn transition_screen(&mut self, to_state: u32, now_ms: u64) {
+        for command in AudioModel::screen_transition(to_state) {
+            self.apply(command, now_ms);
+        }
+    }
+
+    fn gameplay_transition(&mut self, transition: GameplayTransition, now_ms: u64) {
+        for command in AudioModel::gameplay_transition(transition, self.music_enabled()) {
+            self.apply(command, now_ms);
+        }
+    }
+
+    fn gameplay_sound(&mut self, sound: GameplaySound, now_ms: u64) {
+        let command = AudioModel::trigger_gameplay_sound(sound);
+        self.apply(command, now_ms);
+    }
+
+    fn stop_village_ambience(&mut self, now_ms: u64) {
+        for command in AudioModel::stop_village_ambience() {
+            self.apply(command, now_ms);
+        }
+    }
+
+    /// Lecture directe d'un label des tables locales (sons d'entités `21_001`,
+    /// sons UI du client), avec résolution insensible à la casse (N3).
+    fn play_label(&mut self, label: &str, volume: f32) {
+        self.play_with_bank(label, volume, None);
+    }
+
+    fn play_with_bank(&mut self, label: &str, volume: f32, bank: Option<Bank>) {
+        let now_ms = now_ms();
+        let key = label.trim().to_ascii_lowercase();
+        if key.is_empty() {
+            return;
+        }
+        let Some(meta) = self.meta.get(&key).cloned() else {
+            return;
+        };
+        let Some(sound) = self.sounds.get(&key).cloned() else {
+            return;
+        };
+        let bank = bank.or_else(|| bank_from_name(&meta.bank));
+        if !self.reserve_bank(bank) {
+            return;
+        }
+        let volume = volume.clamp(0.0, 1.0);
+        play_sound(
+            &sound,
+            PlaySoundParams {
+                looped: false,
+                volume: (volume * self.gain(bank)).clamp(0.0, 1.0),
+            },
+        );
+        self.instances.push(AudioInstance {
+            label: key,
+            cue: None,
+            looping: false,
+            bank,
+            base_volume: volume,
+            started_ms: now_ms,
+            fade: None,
+        });
     }
 }
 
@@ -1231,11 +1830,17 @@ async fn main() {
     } else {
         event!(2, "ui font 1_000 not loaded from cache textures");
     }
-    let audio = AudioBank::load(&cache).await;
-    if let Some(a) = &audio {
-        event!(3, "audio: loaded {} sounds", a.sounds.len());
+    let mut audio = if std::env::var("REBORN_NO_AUDIO").is_ok() {
+        event!(3, "audio: désactivé par REBORN_NO_AUDIO");
+        None
+    } else {
+        AudioEngine::load(&cache).await
+    };
+    if audio.is_none() {
+        event!(2, "audio: cache audio absent ou illisible, repli silencieux");
     }
-    let mut audio_started = false;
+    let mut audio_title_started = false;
+    let mut kungfu_punch_turn = false;
     // Fade-in from the title screen to the village (Transition::PANEL).
     let mut enter_fade = Fade {
         elapsed_ms: Transition::PANEL.duration_ms,
@@ -1327,6 +1932,18 @@ async fn main() {
     }
 
     loop {
+        if let Some(a) = audio.as_mut() {
+            if is_key_pressed(KeyCode::Equal) {
+                a.adjust_volume(0.1);
+            }
+            if is_key_pressed(KeyCode::Minus) {
+                a.adjust_volume(-0.1);
+            }
+            if is_key_pressed(KeyCode::F8) {
+                a.toggle_mute();
+            }
+            a.update(now_ms());
+        }
         if !started {
             clear_background(Color::from_rgba(16, 34, 58, 255));
             // Simple gradient bands as a placeholder title background.
@@ -1368,11 +1985,12 @@ async fn main() {
                     Align::Center,
                 );
             }
-            if !audio_started {
-                if let Some(a) = &audio {
-                    a.play_loop("m_title", 0.35);
+            if !audio_title_started {
+                if let Some(a) = audio.as_mut() {
+                    // État d'écran 0x22 : piste titre (N1 §4).
+                    a.transition_screen(0x22, now_ms());
                 }
-                audio_started = true;
+                audio_title_started = true;
             }
             if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
                 started = true;
@@ -1386,12 +2004,11 @@ async fn main() {
                     MAIN_MENU_PANELS[0],
                     MAIN_MENU_PANELS[1]
                 );
-                if let Some(a) = &audio {
-                    if let Some(s) = a.sounds.get("m_title") {
-                        stop_sound(s);
-                    }
+                if let Some(a) = audio.as_mut() {
+                    // Fermeture du menu (0x0c) : arrêt de m_title, fondu 300 ms.
+                    a.transition_screen(0x0c, now_ms());
                 }
-                audio_started = false;
+                audio_title_started = false;
             }
             next_frame().await;
             continue;
@@ -1477,23 +2094,33 @@ async fn main() {
                 enter_fade.update(dt);
                 coll_fade.update(dt);
                 ach_fade.update(dt);
-                if !audio_started {
-                    if let Some(a) = &audio {
-                        a.play_loop("sfx_amb_tundra_close", 0.25);
-                        if mode == 2 {
-                            a.play_loop("m_map_1", 0.30);
-                        } else {
-                            a.play_loop("m_title", 0.30);
-                        }
-                    }
-                    audio_started = true;
+                if let Some(a) = audio.as_mut() {
+                    // N1 §4 : les dinosaures du village imposent l'ambiance
+                    // `env_p_amb_dino` aux déclenchements ponctuels.
+                    let dinosaurs_present = sess
+                        .simulation()
+                        .game()
+                        .objects
+                        .iter()
+                        .any(|o| {
+                            matches!(
+                                o.name.as_str(),
+                                "ani_trex"
+                                    | "ani_triceratops"
+                                    | "ani_baryonyx"
+                                    | "ani_pteranodon"
+                                    | "ani_stegosaurus"
+                            )
+                        });
+                    // État d'écran 0 : membre des MAP_STATES (research/34 §4).
+                    a.tick_village(now, 0, AudioWorld::Village, arcade_open, dinosaurs_present);
                 }
                 // ---- village input (suppressed while the arcade overlay is open)
                 if !arcade_open {
                     if !shop.is_empty() && is_key_pressed(KeyCode::P) {
                         shop_idx = (shop_idx + 1) % shop.len();
-                        if let Some(a) = &audio {
-                            a.play("sfx_ui_click", 0.6);
+                        if let Some(a) = audio.as_mut() {
+                            a.play_label("sfx_ui_click", 0.6);
                         }
                     }
                     if is_key_pressed(KeyCode::X) {
@@ -1519,11 +2146,11 @@ async fn main() {
                             let name = sess.simulation().game().objects[i].name.clone();
                             if let Ok(coins) = sess.collect(i, Stage::Base) {
                                 event!(3, "collected {} (+{} coins)", name, coins);
-                                if let Some(a) = &audio {
+                                if let Some(a) = audio.as_mut() {
                                     if let Some(e) = cat.elements.get(&name) {
-                                        a.play(&e.a0, 0.6);
+                                        a.play_label(&e.a0, 0.6);
                                     }
-                                    a.play("sfx_ui_coin_collected", 0.7);
+                                    a.play_label("sfx_ui_coin_collected", 0.7);
                                 }
                             }
                         }
@@ -1531,8 +2158,8 @@ async fn main() {
                     if is_key_pressed(KeyCode::O) {
                         show_collections = !show_collections;
                         coll_fade.set(show_collections);
-                        if let Some(a) = &audio {
-                            a.play(
+                        if let Some(a) = audio.as_mut() {
+                            a.play_label(
                                 if show_collections {
                                     "sfx_ui_open"
                                 } else {
@@ -1545,8 +2172,8 @@ async fn main() {
                     if is_key_pressed(KeyCode::K) {
                         show_achievements = !show_achievements;
                         ach_fade.set(show_achievements);
-                        if let Some(a) = &audio {
-                            a.play(
+                        if let Some(a) = audio.as_mut() {
+                            a.play_label(
                                 if show_achievements {
                                     "sfx_ui_open"
                                 } else {
@@ -1559,8 +2186,12 @@ async fn main() {
                     if is_key_pressed(KeyCode::M) {
                         arcade_open = true;
                         arcade_last = None;
-                        if let Some(a) = &audio {
-                            a.play("sfx_ui_open", 0.6);
+                        if let Some(a) = audio.as_mut() {
+                            a.play_label("sfx_ui_open", 0.6);
+                            // Sortie de la carte : arrêt des 8 pistes m_map (N1 §4)
+                            // et des nappes d'ambiance (fondu 200 ms, FUN_004dfbcc).
+                            a.stop_map_music(300, now);
+                            a.stop_village_ambience(now);
                         }
                     }
                     if is_key_pressed(KeyCode::S) {
@@ -1599,6 +2230,11 @@ async fn main() {
                             || is_key_pressed(KeyCode::Escape)
                         {
                             arcade_last = None;
+                            if let Some(a) = audio.as_mut() {
+                                // État 7 (sortie) : arrêt des pistes du mini-jeu.
+                                a.gameplay_transition(GameplayTransition::KungFuExit, now);
+                                a.stop_sid_dive(300, now);
+                            }
                         }
                     } else if let Some(run_game) = sess.run().map(|r| r.game) {
                         if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
@@ -1606,6 +2242,10 @@ async fn main() {
                                 let _ = sess.play(game::Input::Pause);
                             }
                             arcade_open = false;
+                            if let Some(a) = audio.as_mut() {
+                                a.gameplay_transition(GameplayTransition::KungFuExit, now);
+                                a.stop_sid_dive(300, now);
+                            }
                         }
                         if is_key_pressed(KeyCode::P) {
                             let input = if sess.run().map(|r| r.state) == Some(RunState::Paused) {
@@ -1624,6 +2264,13 @@ async fn main() {
                                     if phase == Some(GamePhase::KungFuScrat(KungFuPhase::Startup)) {
                                         if let Err(e) = sess.play(game::Input::Waves) {
                                             event!(3, "waves refused: {e:?}");
+                                        } else if let Some(a) = audio.as_mut() {
+                                            // Intro → combat : Stop(intro, 300) + Play(loop).
+                                            a.gameplay_transition(
+                                                GameplayTransition::KungFuFight,
+                                                now,
+                                            );
+                                            a.gameplay_sound(GameplaySound::KungFuWarCry, now);
                                         }
                                     } else {
                                         let combo = match sess.run().map(|r| r.stats()) {
@@ -1636,18 +2283,33 @@ async fn main() {
                                             sess.play(game::Input::Hit { score: 10, combo })
                                         {
                                             event!(3, "hit refused: {e:?}");
+                                        } else if let Some(a) = audio.as_mut() {
+                                            let sound = if kungfu_punch_turn {
+                                                GameplaySound::KungFuPunch
+                                            } else {
+                                                GameplaySound::KungFuKick
+                                            };
+                                            kungfu_punch_turn = !kungfu_punch_turn;
+                                            a.gameplay_sound(sound, now);
                                         }
                                     }
                                 }
                                 MiniGame::SidEggRescue => {
                                     if let Err(e) = sess.play(game::Input::Bubble(10)) {
                                         event!(3, "bubble refused: {e:?}");
+                                    } else if let Some(a) = audio.as_mut() {
+                                        a.gameplay_sound(GameplaySound::DiveStroke, now);
                                     }
                                 }
                             }
                         }
-                        if run_game == MiniGame::KungFuScrat && is_key_pressed(KeyCode::X) {
-                            let _ = sess.play(game::Input::Miss);
+                        if run_game == MiniGame::KungFuScrat
+                            && is_key_pressed(KeyCode::X)
+                            && sess.play(game::Input::Miss).is_ok()
+                        {
+                            if let Some(a) = audio.as_mut() {
+                                a.gameplay_sound(GameplaySound::ScratCryout, now);
+                            }
                         }
                         if run_game == MiniGame::SidEggRescue && is_key_pressed(KeyCode::Down) {
                             let depth = match sess.run().map(|r| r.stats()) {
@@ -1656,36 +2318,47 @@ async fn main() {
                                 }) => deepest_distance.unwrap_or(0) + 1,
                                 _ => 1,
                             };
-                            let _ = sess.play(game::Input::Depth(depth));
-                        }
-                        if is_key_pressed(KeyCode::Enter) {
-                            if sess.play(game::Input::Results).is_ok() {
-                                // No decoded reward scale: empty bands (W1 refuses
-                                // to substitute guessed payouts).
-                                let scale = RewardScale::default();
-                                match sess.finish_run(&scale) {
-                                    Ok(result) => {
-                                        event!(
-                                            3,
-                                            "minigame result: {:?} score {} elapsed {} ms",
-                                            result.game,
-                                            result.score,
-                                            result.elapsed_ms
-                                        );
-                                        if let Some(a) = &audio {
-                                            a.play("sfx_ui_level_up", 0.7);
-                                        }
-                                        arcade_last = Some(result);
-                                    }
-                                    Err(e) => event!(2, "finish run refused: {e:?}"),
+                            if sess.play(game::Input::Depth(depth)).is_ok() {
+                                if let Some(a) = audio.as_mut() {
+                                    a.gameplay_sound(GameplaySound::DiveCountdown, now);
                                 }
                             }
                         }
+                        if is_key_pressed(KeyCode::Enter)
+                            && sess.play(game::Input::Results).is_ok()
+                        {
+                            if run_game == MiniGame::SidEggRescue {
+                                if let Some(a) = audio.as_mut() {
+                                    // Fin de NIS plongée : sfx_dive_nis_end + musique.
+                                    a.gameplay_transition(GameplayTransition::SidDiveNisEnd, now);
+                                }
+                            }
+                            // No decoded reward scale: empty bands (W1 refuses
+                            // to substitute guessed payouts).
+                            let scale = RewardScale::default();
+                            match sess.finish_run(&scale) {
+                                Ok(result) => {
+                                    event!(
+                                        3,
+                                        "minigame result: {:?} score {} elapsed {} ms",
+                                        result.game,
+                                        result.score,
+                                        result.elapsed_ms
+                                    );
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_level_up", 0.7);
+                                    }
+                                    arcade_last = Some(result);
+                                }
+                                Err(e) => event!(2, "finish run refused: {e:?}"),
+                            }
+                        }
+
                     } else {
                         if is_key_pressed(KeyCode::Escape) || is_key_pressed(KeyCode::M) {
                             arcade_open = false;
-                            if let Some(a) = &audio {
-                                a.play("sfx_ui_close", 0.6);
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label("sfx_ui_close", 0.6);
                             }
                         }
                         if let Some(r) = &unlock_rules {
@@ -1694,8 +2367,10 @@ async fn main() {
                                     .start_run(MiniGame::KungFuScrat, PlayMode::Practice, r)
                                     .is_ok()
                             {
-                                if let Some(a) = &audio {
-                                    a.play("sfx_ui_open", 0.6);
+                                if let Some(a) = audio.as_mut() {
+                                    a.play_label("sfx_ui_open", 0.6);
+                                    a.stop_map_music(300, now);
+                                    a.gameplay_transition(GameplayTransition::KungFuIntro, now);
                                 }
                             }
                             if is_key_pressed(KeyCode::Key2)
@@ -1703,8 +2378,15 @@ async fn main() {
                                     .start_run(MiniGame::SidEggRescue, PlayMode::Practice, r)
                                     .is_ok()
                             {
-                                if let Some(a) = &audio {
-                                    a.play("sfx_ui_open", 0.6);
+                                if let Some(a) = audio.as_mut() {
+                                    a.play_label("sfx_ui_open", 0.6);
+                                    a.stop_map_music(300, now);
+                                    a.gameplay_transition(GameplayTransition::SidDiveIntro, now);
+                                    a.gameplay_sound(GameplaySound::DiveNisStart, now);
+                                    a.gameplay_sound(
+                                        GameplaySound::DiveUnderwaterAmbience,
+                                        now,
+                                    );
                                 }
                             }
                         }
@@ -1804,11 +2486,11 @@ async fn main() {
                             let nm = sess.simulation().game().objects[i].name.clone();
                             if let Ok(coins) = sess.collect(i, Stage::Base) {
                                 event!(3, "collected {} (+{} coins)", nm, coins);
-                                if let Some(a) = &audio {
+                                if let Some(a) = audio.as_mut() {
                                     if let Some(e) = cat.elements.get(&nm) {
-                                        a.play(&e.a0, 0.6);
+                                        a.play_label(&e.a0, 0.6);
                                     }
-                                    a.play("sfx_ui_coin_collected", 0.7);
+                                    a.play_label("sfx_ui_coin_collected", 0.7);
                                 }
                             }
                         }
@@ -1841,21 +2523,21 @@ async fn main() {
                                             r.coins,
                                             r.acorns
                                         );
-                                        if let Some(a) = &audio {
-                                            a.play("sfx_ui_collection_complete", 0.7);
+                                        if let Some(a) = audio.as_mut() {
+                                            a.play_label("sfx_ui_collection_complete", 0.7);
                                         }
                                     }
                                     for (sns, ach) in sess.take_sns_notifications() {
                                         event!(3, "achievement earned: {} (sns {})", ach, sns);
-                                        if let Some(a) = &audio {
-                                            a.play("sfx_achievement", 0.7);
+                                        if let Some(a) = audio.as_mut() {
+                                            a.play_label("sfx_achievement", 0.7);
                                         }
                                     }
-                                    if let Some(a) = &audio {
-                                        a.play("sfx_ui_buy", 0.7);
-                                        a.play("sfx_ui_animal_place", 0.6);
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_buy", 0.7);
+                                        a.play_label("sfx_ui_animal_place", 0.6);
                                         if let Some(e) = cat.elements.get(&name) {
-                                            a.play(&e.a0, 0.6);
+                                            a.play_label(&e.a0, 0.6);
                                         }
                                     }
                                     selected = Some(idx);
@@ -3247,5 +3929,94 @@ mod ui_tests {
         let ac = AchievementLog::from_plaintext(&at, &reborn_formats::xor32_decode(&ac)).unwrap();
         assert_eq!(ac.to_plaintext(), achievements);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[cfg(test)]
+mod audio_tests {
+    use super::*;
+
+    #[test]
+    fn manifest_parser_reads_loop_bank_and_group() {
+        let text = "m_map_1\tm_map_1.wav\tyes\tMaster\tMUSIC\tm_env\n\
+sfx_lose\tsfx_lose.wav\tno\tMaster\tOBJECT\tsfx_prod_elements\n\
+sfx_roulette_tick\tsfx_roulette_tick.wav\tno\tMaster\t\t\n";
+        let rows = parse_audio_manifest(text);
+        assert_eq!(rows.len(), 3);
+        assert_eq!(rows[0].label, "m_map_1");
+        assert!(rows[0].looping);
+        assert_eq!(rows[0].bank, "MUSIC");
+        assert_eq!(rows[0].group, "m_env");
+        assert!(!rows[1].looping);
+        assert_eq!(rows[1].bank, "OBJECT");
+        assert_eq!(rows[2].bank, "");
+    }
+
+    #[test]
+    fn soundpack_events_parse_candidate_lists() {
+        let xml = "<soundpack><events size=\"2\">\n\
+<event label=\"m_map\" params=\"1.0\" type=\"random\" value=\"m_map_1,m_map_2\"/>\n\
+<event label=\"evt_scrat_moves \" params=\"4.0\" type=\"random\" value=\"sfx_scratch_moves_1, sfx_scratch_moves_2\"/>\n\
+</events></soundpack>";
+        let events = parse_soundpack_events(xml);
+        assert_eq!(events.len(), 2);
+        assert_eq!(events[0].0, "m_map");
+        assert_eq!(events[0].1, ["m_map_1", "m_map_2"]);
+        assert_eq!(events[1].0, "evt_scrat_moves");
+        assert_eq!(events[1].1.len(), 2);
+    }
+
+    #[test]
+    fn bank_names_map_to_core_audio_rules() {
+        assert_eq!(bank_from_name("MUSIC"), Some(Bank::Music));
+        assert_eq!(bank_from_name(" p_amb "), Some(Bank::PersonalAmbience));
+        assert_eq!(bank_from_name("ANIMAL"), Some(Bank::Animal));
+        assert_eq!(bank_from_name(""), None);
+        assert_eq!(bank_from_name("inconnue"), None);
+        for (name, bank) in [
+            ("DEFAULT", Bank::Default),
+            ("MUSIC", Bank::Music),
+            ("MC", Bank::Mc),
+            ("OBJECT", Bank::Object),
+            ("AMB", Bank::Amb),
+            ("P_AMB", Bank::PersonalAmbience),
+            ("NPC", Bank::Npc),
+            ("UI", Bank::Ui),
+            ("ANIMAL", Bank::Animal),
+        ] {
+            assert_eq!(bank_from_name(name), Some(bank));
+            assert!(BANK_RULES.iter().any(|r| r.bank == bank));
+        }
+    }
+
+    #[test]
+    fn rng_is_deterministic_and_stays_in_bounds() {
+        let mut a = Rng::new(42);
+        let mut b = Rng::new(42);
+        for _ in 0..32 {
+            let da = a.range(5_000, 15_000);
+            let db = b.range(5_000, 15_000);
+            assert_eq!(da, db);
+            assert!((5_000..=15_000).contains(&da));
+        }
+        let mut c = Rng::new(7);
+        for _ in 0..64 {
+            assert!((20_000..=30_000).contains(&c.range(20_000, 30_000)));
+            assert!(c.below(4) < 4);
+            assert_eq!(c.below(0), 0);
+        }
+    }
+
+    #[test]
+    fn soundpack_xml_extraction_finds_embedded_document() {
+        let mut blob = vec![0u8, 1, 2];
+        blob.extend_from_slice(b"<?xml version=\"1.0\" ?><soundpack><events/></soundpack>");
+        blob.extend_from_slice(&[0u8, 9]);
+        let start = find_subslice(&blob, b"<?xml").unwrap();
+        let tail = &blob[start..];
+        let end = find_subslice(tail, b"</soundpack>").unwrap() + "</soundpack>".len();
+        let xml = String::from_utf8_lossy(&tail[..end]);
+        assert!(xml.starts_with("<?xml"));
+        assert!(xml.ends_with("</soundpack>"));
     }
 }
