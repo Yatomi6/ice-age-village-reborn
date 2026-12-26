@@ -1489,9 +1489,14 @@ fn attempt_buy(
         }
         return false;
     }
-    let affordable = item_cost(sess.simulation(), name)
-        .and_then(|(slot, amount)| sess.simulation().balance(slot).map(|b| b >= amount))
-        .unwrap_or(false);
+    let Some((slot, amount)) = item_cost(sess.simulation(), name) else {
+        *notice = Some(("Indisponible".to_string(), now_time + 2.5));
+        if let Some(a) = audio.as_mut() {
+            a.play_label("sfx_shop_object_locked", 0.6);
+        }
+        return false;
+    };
+    let affordable = sess.simulation().balance(slot).is_some_and(|b| b >= amount);
     if !affordable {
         let msg = format!("{}: solde insuffisant", name);
         event!(3, "buy refused: {} (solde)", name);
@@ -1988,6 +1993,18 @@ fn item_cost(sim: &Simulation<'_>, name: &str) -> Option<(u8, u64)> {
     sim.quote(name, 0).ok().map(|c| (c.slot, c.amount))
 }
 
+// Le tarif 21_002 est indicatif si la simulation refuse le devis.
+// Il ne doit jamais servir à autoriser ou à facturer un achat.
+fn shop_price_label(quote: Option<u64>, listed: Option<u32>, locked: bool) -> String {
+    match (quote, locked) {
+        (Some(amount), false) => amount.to_string(),
+        _ => match quote.or(listed.map(u64::from)) {
+            Some(amount) => format!("{amount}  [verrou]"),
+            None => "[verrou]".to_string(),
+        },
+    }
+}
+
 /// Collection event inputs for a newly placed element: animals use
 /// `template_flag == 0` with the base stage 1 (the object template flag at
 /// `+0x30` and the per-object stage at `+0xec` are not decoded); other elements
@@ -2147,6 +2164,7 @@ fn draw_shop_panel(
     catalog: &Catalog,
     prog_tables: &ProgressionTables,
     shop: &[String],
+    shop_prices: &HashMap<String, u32>,
     categories: &[String],
     shop_cat: usize,
     shop_idx: usize,
@@ -2222,9 +2240,8 @@ fn draw_shop_panel(
             .unwrap_or_else(|| name.to_string());
         let sel = i == shop_idx;
         let lock = shop_unlock_refusal(prog_tables, name, level);
-        let price = item_cost(sess.simulation(), name)
-            .map(|(_, amount)| amount)
-            .unwrap_or(0);
+        let quote = item_cost(sess.simulation(), name).map(|(_, amount)| amount);
+        let price = shop_price_label(quote, shop_prices.get(name).copied(), lock.is_some());
         if sel {
             draw_rectangle(
                 list_x - 4.0,
@@ -2236,17 +2253,15 @@ fn draw_shop_panel(
         }
         let col = if sel {
             gold
-        } else if lock.is_some() {
+        } else if lock.is_some() || quote.is_none() {
             with_alpha(Color::from_rgba(150, 150, 150, 255), a)
         } else {
             with_alpha(Color::from_rgba(225, 235, 245, 255), a)
         };
-        let line = match &lock {
-            Some(_) => format!("{}  [verrou]", loc),
-            None => format!("{}  {}", loc, price),
-        };
-        let text = ui.fit(&line, list_w - 8.0, 0.6);
-        ui.text(&text, list_x, y, 0.6, col, Align::Left, fx);
+        let right = list_x + list_w - 8.0;
+        let name_w = right - list_x - ui.font.line_width(&price) * 0.6 - 8.0;
+        ui.text(&ui.fit(&loc, name_w, 0.6), list_x, y, 0.6, col, Align::Left, fx);
+        ui.text(&price, right, y, 0.6, col, Align::Right, fx);
         y += 17.0;
         let _ = row;
     }
@@ -2268,7 +2283,8 @@ fn draw_shop_panel(
             fx,
         );
         dy += 20.0;
-        if let Some((slot, amount)) = item_cost(sess.simulation(), name) {
+        let cost = item_cost(sess.simulation(), name);
+        if let Some((slot, amount)) = cost {
             let cur = if slot == 0 {
                 label(ui.lang, "MainHelp_Resources_Coins_Title", "COINS")
             } else {
@@ -2309,6 +2325,11 @@ fn draw_shop_panel(
                     Align::Left,
                     fx,
                 );
+                dy += 16.0;
+            }
+            None if cost.is_none() => {
+                let msg = label(ui.lang, "MessageCollectionItemLocked", "Indisponible");
+                ui.text(&ui.fit(&msg, detail_w, 0.6), detail_x, dy, 0.6, dim, Align::Left, fx);
                 dy += 16.0;
             }
             None => {
@@ -4726,6 +4747,7 @@ async fn main() {
                                 cat,
                                 &prog_tables,
                                 &shop,
+                                &shop_prices,
                                 &shop_labels,
                                 shop_cat,
                                 shop_idx,
@@ -5274,6 +5296,15 @@ fn window_conf() -> Conf {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+
+    #[test]
+    fn shop_price_distinguishes_unavailable_from_free() {
+        assert_eq!(shop_price_label(None, Some(42), false), "42  [verrou]");
+        assert_eq!(shop_price_label(None, None, false), "[verrou]");
+        assert_eq!(shop_price_label(Some(0), Some(42), false), "0");
+        assert_eq!(shop_price_label(Some(31), Some(42), true), "31  [verrou]");
+        assert_eq!(shop_price_label(Some(31), Some(42), false), "31");
+    }
 
     #[test]
     fn shop_categories_follow_table_keys_and_name_prefixes() {
