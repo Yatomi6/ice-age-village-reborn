@@ -51,3 +51,10 @@ python3 tools/lang_extract.py <dir> ...
 - Lire `git status --short` avant chaque étape. Préserver les travaux en cours des autres agents, y compris les fichiers non suivis. Utiliser des commits ciblés par chemin et relire le diff des fichiers partagés (notamment PROGRESS.md et main.rs).
 - Garder les outils techniques dans des modules distincts du gameplay. Coordonner les points de branchement partagés avant modification simultanée.
 - Exécuter `bash tools/check.sh` avant livraison. La CI Linux vérifie les fichiers suivis, le format des nouveaux modules d’infrastructure, le build, les tests et Clippy. Les tests doivent fonctionner sans cache utilisateur.
+
+### Protocole multi-agents pour tous les domaines
+1. Le coordinateur désigne une base Git commune et répartit les tâches par chemins, y compris pour la recherche, les formats et le gameplay. Une tâche possède ses fichiers, les autres agents les consultent en lecture seule. Annoncer les dépendances, API et tests attendus avant les travaux.
+2. Depuis le dépôt principal, `bash tools/agent.sh list` puis `bash tools/agent.sh start <tache> [commit-base]` crée une branche agent/<tache> dans un worktree voisin. Seuls les commits de la base y figurent. Ne pas changer de branche dans le répertoire d’un autre agent.
+3. Dans ce worktree, préfixer les lancements par `bash tools/agent.sh env` pour isoler target, sauvegardes et logs. Le cache partagé reste en lecture seule. Pour les tests d’écriture, utiliser des dossiers temporaires privés, jamais le profil réel.
+4. Confier à un seul intégrateur les fichiers communs (Cargo.lock, Cargo.toml racine, main.rs, AGENTS.md, PROGRESS.md, CI). Les agents parallèles consignent chaque étape dans `docs/progress/<tache>.md` (résultat, commandes, limites). À chaque intégration, le coordinateur reporte l’étape dans PROGRESS.md. En solo, mettre directement à jour PROGRESS.md.
+5. Pour chaque lot, transmettre branche, SHA, chemins, tests et points à intégrer. L’intégrateur fusionne une branche à la fois sur une base propre, relit les conflits, puis relance `bash tools/check.sh`. Aucune suppression de worktree contenant des modifications, aucun push forcé.
