@@ -1,5 +1,5 @@
-// SDK-only smoke APK pipeline; no Android Gradle plugin is required.
+// SDK-only ARM64 APK pipeline; no Android Gradle plugin is required.
 tasks.register('assembleDebug', Exec) {
-    workingDir rootProject.projectDir
+    workingDir rootProject.projectDir.parentFile.parentFile
     commandLine 'bash', 'packaging/android/build.sh'
 }

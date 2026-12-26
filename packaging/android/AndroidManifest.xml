@@ -1,16 +1,21 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    package="org.reborn.diagnostic"
+    package="org.reborn.app"
     android:versionCode="1"
     android:versionName="1.0">
     <uses-sdk
         android:minSdkVersion="26"
         android:targetSdkVersion="33" />
     <application
+        android:name=".PrivateHome"
+        android:theme="@android:style/Theme.Material.NoActionBar"
         android:allowBackup="false"
         android:extractNativeLibs="true"
-        android:label="Reborn Diagnostic">
+        android:label="Reborn">
+        <activity android:name=".MainActivity" android:exported="false"
+            android:process=":game" android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|keyboardHidden|screenSize|smallestScreenSize|uiMode" />
         <activity
-            android:name=".Probe"
+            android:name=".Launcher"
             android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
