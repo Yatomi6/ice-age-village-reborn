@@ -1,4 +1,5 @@
 //! Client bindings for R5. Keep the R7 title prompt at 58% of the viewport.
+use super::ui_reborn::HudLayout;
 use super::*;
 use reborn_render::scenes::{Action, Kind, Navigation, Node, Scene, Screen};
 
@@ -109,10 +110,36 @@ fn layout(screen: Screen) -> Scene {
     let mut buttons = match screen {
         Loading | Title => return intro(screen == Loading),
         Village => {
-            let Node::Panel(mut nodes) = screen.layout() else {
-                unreachable!()
-            };
-            nodes.push(link("Menu", Help).at(rect(8., 6., 68., 32.)));
+            let hud = HudLayout::new(938.0, 522.0);
+            let mut nodes = Vec::new();
+            for (bounds, target) in [
+                (hud.vip, Screen::Vip),
+                (hud.coins_plus, Screen::Shop),
+                (hud.acorns_plus, Screen::Shop),
+                (hud.menu, Screen::Help),
+                (hud.goals, Screen::Quests),
+                (hud.stuff, Screen::Shop),
+                (hud.actions[0], Screen::Shop),
+                (hud.actions[1], Screen::Nursery),
+                (hud.actions[2], Screen::Collections),
+                (hud.actions[3], Screen::Achievements),
+                (hud.actions[4], Screen::Options),
+            ] {
+                nodes.push(Node::button("", Action::Open(target)).at(bounds.render_rect()));
+            }
+            nodes.push(
+                Node::button("", Action::Open(Screen::VillageStatus)).at(hud.avatar.render_rect()),
+            );
+            nodes.push(
+                Node::button("", Action::Command("zoom_out".into())).at(hud.zoom_out.render_rect()),
+            );
+            nodes.push(
+                Node::button("", Action::Command("zoom_in".into())).at(hud.zoom_in.render_rect()),
+            );
+            nodes.push(
+                Node::button("", Action::Command("fullscreen".into()))
+                    .at(hud.fullscreen.render_rect()),
+            );
             return Scene::new(screen, Node::Panel(nodes));
         }
         Shop => vec![
@@ -226,6 +253,16 @@ impl Controls {
         self.nav.current_mut().enable_command(id, available);
     }
 
+    pub fn is_focused(&self, rect: reborn_render::Rect) -> bool {
+        self.focused
+            && self
+                .nav
+                .current()
+                .focus()
+                .and_then(|index| self.nav.current().elements().get(index))
+                .is_some_and(|element| element.rect == rect)
+    }
+
     pub fn read(&mut self, audio: &mut Option<AudioEngine>) -> Option<Action> {
         let scene = self.nav.current_mut();
         if is_key_pressed(KeyCode::F6) {
@@ -264,6 +301,9 @@ impl Controls {
             return;
         };
         for (i, e) in scene.elements().iter().enumerate() {
+            if scene.screen == Screen::Village {
+                continue;
+            }
             let Kind::Button {
                 label,
                 action,
@@ -368,6 +408,9 @@ pub fn key(action: &Action) -> Option<KeyCode> {
             "plus" => Equal,
             "mute" => F8,
             "language" => R,
+            "zoom_out" => Minus,
+            "zoom_in" => Equal,
+            "fullscreen" => F11,
             _ => return None,
         },
     })
@@ -649,9 +692,6 @@ mod tests {
     #[test]
     fn controls_project_and_cycle_in_both_directions() {
         for screen in Screen::ALL {
-            if screen == Screen::Village {
-                continue;
-            }
             let mut scene = layout(screen);
             for (index, e) in scene.elements().to_vec().iter().enumerate() {
                 if e.action().is_none() {

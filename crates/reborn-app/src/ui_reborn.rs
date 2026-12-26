@@ -1,0 +1,865 @@
+use super::*;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Bounds {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Bounds {
+    pub fn percent(width: f32, height: f32, values: [f32; 4]) -> Self {
+        Self {
+            x: width * values[0] / 100.0,
+            y: height * values[1] / 100.0,
+            w: width * values[2] / 100.0,
+            h: height * values[3] / 100.0,
+        }
+    }
+
+    pub fn rect(self) -> Rect {
+        Rect::new(self.x, self.y, self.w, self.h)
+    }
+
+    pub fn render_rect(self) -> RenderRect {
+        RenderRect {
+            origin: [self.x, self.y],
+            size: [self.w, self.h],
+        }
+    }
+
+    #[allow(dead_code)]
+    pub fn contains(self, point: [f32; 2]) -> bool {
+        point[0] >= self.x
+            && point[0] <= self.x + self.w
+            && point[1] >= self.y
+            && point[1] <= self.y + self.h
+    }
+
+    #[allow(dead_code)]
+    pub fn overlaps(self, other: Self) -> bool {
+        self.x < other.x + other.w
+            && self.x + self.w > other.x
+            && self.y < other.y + other.h
+            && self.y + self.h > other.y
+    }
+
+    #[allow(dead_code)]
+    pub fn center(self) -> [f32; 2] {
+        [self.x + self.w * 0.5, self.y + self.h * 0.5]
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct HudLayout {
+    pub top_bar: Bounds,
+    pub player_name: Bounds,
+    pub level: Bounds,
+    pub vip: Bounds,
+    pub avatar: Bounds,
+    pub coins: Bounds,
+    pub coins_plus: Bounds,
+    pub acorns: Bounds,
+    pub acorns_plus: Bounds,
+    pub menu: Bounds,
+    pub goals: Bounds,
+    pub goals_badge: Bounds,
+    pub stuff: Bounds,
+    pub actions: [Bounds; 5],
+    pub zoom_out: Bounds,
+    pub zoom_in: Bounds,
+    pub fullscreen: Bounds,
+    pub footer: Bounds,
+}
+
+impl HudLayout {
+    pub fn new(width: f32, height: f32) -> Self {
+        let area = |values| Bounds::percent(width, height, values);
+        Self {
+            top_bar: area([3.0, 0.0, 88.0, 10.2]),
+            level: area([3.8, 0.4, 4.2, 7.0]),
+            player_name: area([8.4, 0.9, 20.8, 6.3]),
+            vip: area([29.8, 0.8, 13.2, 6.5]),
+            avatar: area([43.6, 0.0, 9.1, 10.8]),
+            coins: area([53.2, 1.1, 16.2, 6.8]),
+            coins_plus: area([67.0, 1.2, 3.5, 6.5]),
+            acorns: area([70.8, 1.1, 16.1, 6.8]),
+            acorns_plus: area([84.5, 1.2, 3.5, 6.5]),
+            menu: area([93.0, 0.8, 5.8, 8.2]),
+            goals: area([1.6, 84.0, 10.2, 13.2]),
+            goals_badge: area([8.6, 82.1, 4.4, 6.2]),
+            stuff: area([88.2, 84.0, 10.2, 13.2]),
+            actions: [
+                area([92.6, 12.0, 6.0, 7.2]),
+                area([92.6, 20.1, 6.0, 7.2]),
+                area([92.6, 28.2, 6.0, 7.2]),
+                area([92.6, 36.3, 6.0, 7.2]),
+                area([92.6, 44.4, 6.0, 7.2]),
+            ],
+            zoom_out: area([87.8, 73.0, 4.2, 7.3]),
+            zoom_in: area([92.5, 73.0, 4.2, 7.3]),
+            fullscreen: area([94.9, 64.8, 4.2, 7.3]),
+            footer: area([14.0, 96.2, 72.0, 1.8]),
+        }
+    }
+
+    pub fn controls(self) -> [Bounds; 20] {
+        [
+            self.vip,
+            self.coins_plus,
+            self.acorns_plus,
+            self.menu,
+            self.goals,
+            self.stuff,
+            self.actions[0],
+            self.actions[1],
+            self.actions[2],
+            self.actions[3],
+            self.actions[4],
+            self.zoom_out,
+            self.zoom_in,
+            self.fullscreen,
+            self.avatar,
+            self.actions[0],
+            self.actions[1],
+            self.actions[2],
+            self.actions[3],
+            self.actions[4],
+        ]
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct ButtonState {
+    pub hovered: bool,
+    pub pressed: bool,
+    pub focused: bool,
+}
+
+fn color(r: u8, g: u8, b: u8, a: u8) -> Color {
+    Color::from_rgba(r, g, b, a)
+}
+
+pub(super) fn panel(bounds: Rect) {
+    draw_rectangle(
+        bounds.x + 2.0,
+        bounds.y + 3.0,
+        bounds.w,
+        bounds.h,
+        color(14, 18, 18, 150),
+    );
+    draw_rectangle(
+        bounds.x,
+        bounds.y,
+        bounds.w,
+        bounds.h,
+        color(41, 172, 255, 245),
+    );
+    draw_rectangle_lines(
+        bounds.x,
+        bounds.y,
+        bounds.w,
+        bounds.h,
+        1.5,
+        color(245, 247, 254, 240),
+    );
+}
+
+pub(super) fn button(bounds: Rect, primary: bool, state: ButtonState) {
+    let mut fill = if primary {
+        color(87, 184, 0, 245)
+    } else {
+        color(35, 150, 200, 245)
+    };
+    if state.hovered {
+        fill = color(103, 202, 30, 255);
+    }
+    if state.pressed {
+        fill = color(54, 134, 0, 255);
+    }
+    draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, fill);
+    draw_rectangle_lines(
+        bounds.x,
+        bounds.y,
+        bounds.w,
+        bounds.h,
+        1.5,
+        color(255, 255, 255, 230),
+    );
+    if state.focused {
+        focus(bounds);
+    }
+}
+
+pub(super) fn tab(bounds: Rect, active: bool, state: ButtonState) {
+    button(bounds, active, state);
+}
+
+#[allow(dead_code)]
+pub(super) fn grid(bounds: Rect, columns: usize, rows: usize, gap: f32) -> Vec<Rect> {
+    if columns == 0 || rows == 0 {
+        return Vec::new();
+    }
+    let cell_w = (bounds.w - gap * (columns.saturating_sub(1) as f32)) / columns as f32;
+    let cell_h = (bounds.h - gap * (rows.saturating_sub(1) as f32)) / rows as f32;
+    (0..rows)
+        .flat_map(|row| {
+            (0..columns).map(move |col| {
+                Rect::new(
+                    bounds.x + col as f32 * (cell_w + gap),
+                    bounds.y + row as f32 * (cell_h + gap),
+                    cell_w,
+                    cell_h,
+                )
+            })
+        })
+        .collect()
+}
+
+pub(super) fn toast(bounds: Rect, fill: Color) {
+    draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, fill);
+    draw_rectangle_lines(
+        bounds.x,
+        bounds.y,
+        bounds.w,
+        bounds.h,
+        1.0,
+        color(255, 255, 255, 220),
+    );
+}
+
+pub(super) fn focus(bounds: Rect) {
+    draw_rectangle_lines(
+        bounds.x - 2.0,
+        bounds.y - 2.0,
+        bounds.w + 4.0,
+        bounds.h + 4.0,
+        2.5,
+        color(255, 214, 90, 255),
+    );
+}
+
+pub(super) fn localized(lang: &HashMap<String, String>, key: &str) -> Option<String> {
+    lang.get(key)
+        .and_then(|raw| super::format_lang(raw, lang, &[]))
+        .filter(|value| !value.trim().is_empty())
+}
+
+fn screen_rect(view: Viewport, bounds: Bounds) -> Rect {
+    let bounds = bounds.rect();
+    super::hud_rect(
+        view,
+        RenderRect {
+            origin: [bounds.x, bounds.y],
+            size: [bounds.w, bounds.h],
+        },
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_localized(
+    atlases: &[Atlas],
+    view: Viewport,
+    font: Option<&RenderFont>,
+    lang: &HashMap<String, String>,
+    key: &str,
+    center: [f32; 2],
+    max_width: f32,
+    preferred: f32,
+    tint: Color,
+) {
+    let (Some(font), Some(text)) = (font, localized(lang, key)) else {
+        return;
+    };
+    let scale = super::hud_label_scale(font.line_width(&text), max_width, preferred);
+    super::draw_label(
+        atlases,
+        &[],
+        view,
+        font,
+        &text,
+        center,
+        scale,
+        tint,
+        Align::Center,
+    );
+}
+
+fn action_icon(bounds: Rect, index: usize, tint: Color) {
+    let center = [bounds.x + bounds.w * 0.5, bounds.y + bounds.h * 0.42];
+    let radius = bounds.w.min(bounds.h) * 0.2;
+    match index {
+        0 => {
+            draw_rectangle(
+                center[0] - radius,
+                center[1] - radius * 0.55,
+                radius * 2.0,
+                radius * 1.55,
+                tint,
+            );
+            draw_rectangle_lines(
+                center[0] - radius,
+                center[1] - radius * 0.55,
+                radius * 2.0,
+                radius * 1.55,
+                1.5,
+                WHITE,
+            );
+            draw_line(
+                center[0] - radius * 0.65,
+                center[1] - radius * 0.8,
+                center[0] + radius * 0.65,
+                center[1] - radius * 0.8,
+                2.0,
+                WHITE,
+            );
+        }
+        1 => {
+            draw_ellipse(center[0], center[1], radius * 0.78, radius, 0.0, tint);
+            draw_ellipse_lines(center[0], center[1], radius * 0.78, radius, 0.0, 1.5, WHITE);
+        }
+        2 => {
+            for (dx, dy) in [(-0.45, -0.4), (0.45, -0.4), (0.0, 0.45)] {
+                draw_rectangle(
+                    center[0] + radius * dx - radius * 0.38,
+                    center[1] + radius * dy - radius * 0.38,
+                    radius * 0.76,
+                    radius * 0.76,
+                    tint,
+                );
+            }
+        }
+        3 => {
+            draw_poly(center[0], center[1], 5, radius, -18.0, tint);
+            draw_poly_lines(center[0], center[1], 5, radius, -18.0, 1.5, WHITE);
+        }
+        _ => {
+            draw_circle(center[0], center[1], radius, tint);
+            for angle in 0..8 {
+                let radians = angle as f32 * std::f32::consts::TAU / 8.0;
+                draw_line(
+                    center[0] + radians.cos() * radius * 0.7,
+                    center[1] + radians.sin() * radius * 0.7,
+                    center[0] + radians.cos() * radius * 1.4,
+                    center[1] + radians.sin() * radius * 1.4,
+                    2.0,
+                    tint,
+                );
+            }
+            draw_circle(
+                center[0],
+                center[1],
+                radius * 0.32,
+                color(41, 172, 255, 255),
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn draw_hud(
+    layout: HudLayout,
+    view: Viewport,
+    skin: &textures::Skin<'_>,
+    atlases: &[Atlas],
+    font: Option<&RenderFont>,
+    lang: &HashMap<String, String>,
+    name: Option<&str>,
+    level: u32,
+    coins: impl std::fmt::Display,
+    acorns: impl std::fmt::Display,
+    goals_count: usize,
+    xp_fraction: Option<f32>,
+    controls: &scene_ui::Controls,
+) -> bool {
+    let mouse: [f32; 2] = mouse_position().into();
+    let state = |bounds: Bounds| {
+        let rect = screen_rect(view, bounds);
+        let hovered = rect.contains(mouse.into());
+        ButtonState {
+            hovered,
+            pressed: hovered && is_mouse_button_down(MouseButton::Left),
+            focused: controls.is_focused(bounds.render_rect()),
+        }
+    };
+
+    let top_bar = screen_rect(view, layout.top_bar);
+    skin.bar(top_bar);
+    panel(top_bar);
+    let player_name = screen_rect(view, layout.player_name);
+    skin.plate(player_name);
+    button(player_name, false, ButtonState::default());
+    let level_badge = screen_rect(view, layout.level);
+    skin.badge(level_badge);
+    button(screen_rect(view, layout.vip), true, state(layout.vip));
+    button(
+        screen_rect(view, layout.avatar),
+        false,
+        state(layout.avatar),
+    );
+    let avatar = screen_rect(view, layout.avatar);
+    draw_circle(
+        avatar.x + avatar.w * 0.5,
+        avatar.y + avatar.h * 0.45,
+        avatar.w.min(avatar.h) * 0.28,
+        color(203, 165, 111, 255),
+    );
+    draw_circle(
+        avatar.x + avatar.w * 0.5,
+        avatar.y + avatar.h * 0.76,
+        avatar.w * 0.26,
+        color(85, 143, 181, 255),
+    );
+
+    for (bounds, acorn, amount, icon) in [
+        (
+            layout.coins,
+            false,
+            coins.to_string(),
+            color(255, 196, 48, 255),
+        ),
+        (
+            layout.acorns,
+            true,
+            acorns.to_string(),
+            color(170, 116, 60, 255),
+        ),
+    ] {
+        let rect = screen_rect(view, bounds);
+        skin.plate(rect);
+        button(rect, false, ButtonState::default());
+        let scale = rect.w / bounds.w;
+        skin.currency(
+            acorn,
+            rect.x + 15.0 * scale,
+            rect.y + rect.h * 0.5,
+            7.0 * scale,
+            icon,
+        );
+        if let Some(font) = font {
+            let amount = scene_ui::counter(amount);
+            let text_scale =
+                super::hud_label_scale(font.line_width(&amount), rect.w - 34.0 * scale, 0.66);
+            super::draw_label(
+                atlases,
+                &[],
+                view,
+                font,
+                &amount,
+                [rect.x + rect.w * 0.53, rect.y + rect.h * 0.68],
+                text_scale,
+                WHITE,
+                Align::Center,
+            );
+        }
+    }
+    for bounds in [layout.coins_plus, layout.acorns_plus] {
+        let rect = screen_rect(view, bounds);
+        button(rect, true, state(bounds));
+        draw_line(
+            rect.x + rect.w * 0.28,
+            rect.y + rect.h * 0.5,
+            rect.x + rect.w * 0.72,
+            rect.y + rect.h * 0.5,
+            2.2,
+            WHITE,
+        );
+        draw_line(
+            rect.x + rect.w * 0.5,
+            rect.y + rect.h * 0.24,
+            rect.x + rect.w * 0.5,
+            rect.y + rect.h * 0.76,
+            2.2,
+            WHITE,
+        );
+    }
+
+    for (bounds, key, index) in [
+        (layout.menu, "MessageHUD_Tools_Menu", 4),
+        (layout.goals, "MessageHUD_Quest", 0),
+        (layout.stuff, "MessageHUD_Tools", 2),
+    ] {
+        let rect = screen_rect(view, bounds);
+        if bounds == layout.goals || bounds == layout.stuff {
+            skin.button(bounds == layout.goals, rect);
+        }
+        let active = state(bounds);
+        if bounds == layout.goals {
+            if active.hovered {
+                draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(255, 255, 255, 42));
+            }
+            if active.pressed {
+                draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(80, 40, 0, 80));
+            }
+            if active.focused {
+                focus(rect);
+            }
+        } else {
+            button(rect, index == 0, active);
+        }
+        if bounds == layout.menu {
+            for row in 0..3 {
+                let y = rect.y + rect.h * (0.34 + row as f32 * 0.16);
+                draw_line(
+                    rect.x + rect.w * 0.25,
+                    y,
+                    rect.x + rect.w * 0.75,
+                    y,
+                    2.0,
+                    WHITE,
+                );
+            }
+        } else {
+            draw_localized(
+                atlases,
+                view,
+                font,
+                lang,
+                key,
+                [rect.x + rect.w * 0.5, rect.y + rect.h * 0.82],
+                rect.w - 6.0,
+                0.55,
+                WHITE,
+            );
+        }
+    }
+
+    let actions = [
+        "MessageHUD_Tools_Shop",
+        "MessageBreedingMenu_Title",
+        "MessageCollection_Title",
+        "Achievement_Popup_Complete",
+        "MainOptions",
+    ];
+    let action_tint = [
+        color(255, 141, 27, 255),
+        color(41, 172, 255, 255),
+        color(87, 184, 0, 255),
+        color(221, 172, 0, 255),
+        color(35, 150, 200, 255),
+    ];
+    let mut hovered = false;
+    for (index, (bounds, key)) in layout.actions.into_iter().zip(actions).enumerate() {
+        let rect = screen_rect(view, bounds);
+        let active = state(bounds);
+        hovered |= active.hovered;
+        tab(rect, false, active);
+        action_icon(rect, index, action_tint[index]);
+        if active.hovered || active.focused {
+            if let (Some(font), Some(label)) = (font, localized(lang, key)) {
+                let tooltip = Rect::new(
+                    (rect.x - rect.w * 1.9).max(2.0),
+                    rect.y + rect.h * 0.2,
+                    rect.w * 1.8,
+                    rect.h * 0.62,
+                );
+                toast(tooltip, color(14, 72, 130, 240));
+                let scale = super::hud_label_scale(font.line_width(&label), tooltip.w - 6.0, 0.48);
+                super::draw_label(
+                    atlases,
+                    &[],
+                    view,
+                    font,
+                    &label,
+                    [tooltip.x + tooltip.w * 0.5, tooltip.y + tooltip.h * 0.72],
+                    scale,
+                    WHITE,
+                    Align::Center,
+                );
+            }
+        }
+    }
+    for bounds in [
+        layout.vip,
+        layout.goals,
+        layout.stuff,
+        layout.menu,
+        layout.avatar,
+    ] {
+        hovered |= state(bounds).hovered;
+    }
+    hovered |= state(layout.coins_plus).hovered;
+    hovered |= state(layout.acorns_plus).hovered;
+
+    let level = level.to_string();
+    if let Some(player_name) = name {
+        draw_text_localized(
+            atlases,
+            view,
+            font,
+            player_name,
+            screen_rect(view, layout.player_name).center().into(),
+            screen_rect(view, layout.player_name).w - 10.0,
+            0.7,
+            WHITE,
+        );
+    } else {
+        draw_localized(
+            atlases,
+            view,
+            font,
+            lang,
+            "MessageHUD_Name",
+            screen_rect(view, layout.player_name).center().into(),
+            screen_rect(view, layout.player_name).w - 10.0,
+            0.7,
+            WHITE,
+        );
+    }
+    let level_rect = screen_rect(view, layout.level);
+    draw_text_localized(
+        atlases,
+        view,
+        font,
+        &level,
+        level_rect.center().into(),
+        level_rect.w - 4.0,
+        0.8,
+        WHITE,
+    );
+    let vip_rect = screen_rect(view, layout.vip);
+    draw_localized(
+        atlases,
+        view,
+        font,
+        lang,
+        "VIP_Title_VIP",
+        [
+            vip_rect.x + vip_rect.w * 0.5,
+            vip_rect.y + vip_rect.h * 0.72,
+        ],
+        vip_rect.w - 8.0,
+        0.66,
+        WHITE,
+    );
+    if goals_count > 0 {
+        let badge = screen_rect(view, layout.goals_badge);
+        draw_circle(
+            badge.x + badge.w * 0.5,
+            badge.y + badge.h * 0.5,
+            badge.w.min(badge.h) * 0.5,
+            color(35, 150, 200, 255),
+        );
+        draw_circle_lines(
+            badge.x + badge.w * 0.5,
+            badge.y + badge.h * 0.5,
+            badge.w.min(badge.h) * 0.5,
+            1.5,
+            WHITE,
+        );
+        draw_text_localized(
+            atlases,
+            view,
+            font,
+            &goals_count.to_string(),
+            [badge.x + badge.w * 0.5, badge.y + badge.h * 0.72],
+            badge.w - 2.0,
+            0.72,
+            WHITE,
+        );
+    }
+
+    let footer = screen_rect(view, layout.footer);
+    draw_rectangle(
+        footer.x,
+        footer.y,
+        footer.w,
+        footer.h,
+        color(14, 72, 130, 210),
+    );
+    if let Some(fraction) = xp_fraction {
+        draw_rectangle(
+            footer.x,
+            footer.y,
+            footer.w * fraction.clamp(0.0, 1.0),
+            footer.h,
+            color(87, 184, 0, 255),
+        );
+    }
+
+    let zoom_controls = [
+        (layout.zoom_out, 0),
+        (layout.zoom_in, 1),
+        (layout.fullscreen, 2),
+    ];
+    for (bounds, kind) in zoom_controls {
+        let rect = screen_rect(view, bounds);
+        let active = ButtonState {
+            hovered: rect.contains(mouse.into()),
+            pressed: rect.contains(mouse.into()) && is_mouse_button_down(MouseButton::Left),
+            focused: false,
+        };
+        hovered |= active.hovered;
+        button(rect, false, active);
+        if kind < 2 {
+            let center = rect.center();
+            draw_line(
+                center[0] - rect.w * 0.22,
+                center[1],
+                center[0] + rect.w * 0.22,
+                center[1],
+                2.0,
+                WHITE,
+            );
+            if kind == 1 {
+                draw_line(
+                    center[0],
+                    center[1] - rect.h * 0.22,
+                    center[0],
+                    center[1] + rect.h * 0.22,
+                    2.0,
+                    WHITE,
+                );
+            }
+        } else {
+            draw_rectangle_lines(
+                rect.x + rect.w * 0.24,
+                rect.y + rect.h * 0.24,
+                rect.w * 0.52,
+                rect.h * 0.52,
+                1.5,
+                WHITE,
+            );
+        }
+    }
+    hovered
+}
+
+#[allow(clippy::too_many_arguments)]
+fn draw_text_localized(
+    atlases: &[Atlas],
+    view: Viewport,
+    font: Option<&RenderFont>,
+    text: &str,
+    center: [f32; 2],
+    max_width: f32,
+    preferred: f32,
+    tint: Color,
+) {
+    let Some(font) = font else {
+        return;
+    };
+    let scale = super::hud_label_scale(font.line_width(text), max_width, preferred);
+    super::draw_label(
+        atlases,
+        &[],
+        view,
+        font,
+        text,
+        center,
+        scale,
+        tint,
+        Align::Center,
+    );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hud_layout_stays_in_bounds_at_reference_and_window_sizes() {
+        for (width, height) in [(938.0, 522.0), (1280.0, 720.0)] {
+            let layout = HudLayout::new(width, height);
+            let all = [
+                layout.top_bar,
+                layout.player_name,
+                layout.level,
+                layout.vip,
+                layout.avatar,
+                layout.coins,
+                layout.coins_plus,
+                layout.acorns,
+                layout.acorns_plus,
+                layout.menu,
+                layout.goals,
+                layout.goals_badge,
+                layout.stuff,
+                layout.zoom_out,
+                layout.zoom_in,
+                layout.fullscreen,
+                layout.footer,
+            ]
+            .into_iter()
+            .chain(layout.actions);
+            for rect in all {
+                assert!(rect.x >= 0.0 && rect.y >= 0.0);
+                assert!(rect.x + rect.w <= width);
+                assert!(rect.y + rect.h <= height);
+                assert!(rect.contains(rect.center()));
+            }
+            assert!(layout.footer.x > layout.goals.x + layout.goals.w);
+            assert!(layout.footer.x + layout.footer.w < layout.stuff.x);
+            assert!(layout.footer.y > layout.goals.y);
+            let controls = [
+                layout.goals,
+                layout.stuff,
+                layout.menu,
+                layout.vip,
+                layout.avatar,
+                layout.coins_plus,
+                layout.acorns_plus,
+                layout.zoom_out,
+                layout.zoom_in,
+                layout.fullscreen,
+            ]
+            .into_iter()
+            .chain(layout.actions);
+            let controls: Vec<_> = controls.collect();
+            for (index, left) in controls.iter().enumerate() {
+                for right in controls.iter().skip(index + 1) {
+                    assert!(!left.overlaps(*right), "{left:?} overlaps {right:?}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn grid_cells_stay_inside_their_panel() {
+        let panel = Rect::new(10.0, 20.0, 300.0, 180.0);
+        let cells = grid(panel, 3, 2, 6.0);
+        assert_eq!(cells.len(), 6);
+        assert!(cells
+            .iter()
+            .all(|cell| { panel.contains(vec2(cell.x, cell.y)) && cell.right() <= panel.right() }));
+        assert_eq!(grid(panel, 0, 2, 6.0).len(), 0);
+    }
+
+    #[test]
+    fn hud_labels_are_formatted_from_language_entries_only() {
+        let keys = [
+            "MessageHUD_Name",
+            "VIP_Title_VIP",
+            "MessageHUD_Quest",
+            "MessageHUD_Tools",
+            "MessageHUD_Tools_Menu",
+            "MessageHUD_Tools_Shop",
+            "MessageBreedingMenu_Title",
+            "MessageCollection_Title",
+            "Achievement_Popup_Complete",
+            "MainOptions",
+        ];
+        let lang: HashMap<_, _> = keys
+            .into_iter()
+            .enumerate()
+            .map(|(index, key)| (key.to_string(), format!("Localized {index}")))
+            .chain([("HUD_Count".to_string(), "Count %i".to_string())])
+            .collect();
+        assert_eq!(
+            localized(&lang, "MessageHUD_Quest").as_deref(),
+            Some("Localized 2")
+        );
+        for key in keys {
+            assert!(localized(&lang, key).is_some());
+        }
+        assert_eq!(
+            super::super::format_lang(lang.get("HUD_Count").unwrap(), &lang, &["3".to_string()])
+                .as_deref(),
+            Some("Count 3")
+        );
+        assert_eq!(localized(&lang, "missing_hud_label"), None);
+        let marker: String = ['[', 'x', ']'].into_iter().collect();
+        assert!(!lang.values().any(|value| value.contains(&marker)));
+    }
+}
