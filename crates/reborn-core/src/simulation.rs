@@ -7,6 +7,270 @@ use crate::{BuyError, Catalog, CollectError, Game, QuestLog};
 use reborn_formats::save::{encode_quests, parse_quests, SaveFile};
 use std::collections::HashMap;
 
+use reborn_formats::shop::{self, DecorationAura, InventorySave, ShopItemExtended};
+use reborn_formats::tables::{vip_adjust_percent, IndexedFloat};
+use reborn_formats::vip::{VipBenefitDef, VipBenefitKind};
+
+// FUN_008085cc, research/24 §2 (high).
+const WALLET_MAX: u64 = 0x7ff89ec0;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cost {
+    pub slot: u8,
+    pub amount: u64,
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum TradeError {
+    MissingMarket,
+    UnknownElement,
+    Unavailable,
+    InvalidPrice,
+    UnsupportedSlot(u8),
+    Insufficient { cost: Cost, have: u64 },
+    Ineligible,
+    OutOfStock,
+    StockOverflow,
+    NoSuchObject,
+    TimeOverflow,
+}
+
+/// Only active benefits from 21_023. Level resolution is external (21_022).
+#[derive(Debug, Default, Clone, PartialEq, Eq)]
+pub struct Vip {
+    family: i32,
+    deco: i32,
+    timer: i32,
+    coins: i32,
+    xp: i32,
+    enhanced: i32,
+    quest_coins: i32,
+    quest_xp: i32,
+}
+
+impl Vip {
+    /// Exact level keys, not a sum over all lower levels. ENHANCEMENT
+    /// shares kind 1 with MysteryBox (research/24 §3.2).
+    pub fn for_level(rows: &[VipBenefitDef], level: &str, enhanced: bool) -> Self {
+        use VipBenefitKind::*;
+        let mut vip = Self::default();
+        for row in rows {
+            if enhanced && row.vip_level == "ENHANCEMENT" && row.kind == 1 {
+                vip.enhanced = row.value;
+            }
+            if row.vip_level != level {
+                continue;
+            }
+            let target = match VipBenefitKind::from_u32(row.kind) {
+                AnimalFamilyDiscount => &mut vip.family,
+                DecoBonusIncrease => &mut vip.deco,
+                TimerReduction => &mut vip.timer,
+                AnimalFunCoins => &mut vip.coins,
+                AnimalFunXp => &mut vip.xp,
+                QuestCoins => &mut vip.quest_coins,
+                QuestXp => &mut vip.quest_xp,
+                _ => continue,
+            };
+            *target = row.value;
+        }
+        vip
+    }
+}
+
+/// One active world. Slots 0 and 1 always live in Game.
+/// Market and discounts are decoded by parse_market_prices and
+/// parse_indexed_floats respectively (research/33 §§1–3, high).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Commerce {
+    market: HashMap<String, ShopItemExtended>,
+    sale_pct: f32,
+    discounts: [Option<f32>; 3],
+    vip: Vip,
+    pub slot3: u64,
+    pub slot5: u64,
+    stock: HashMap<String, u32>,
+    sites: Vec<Site>,
+}
+
+// Private float fields are validated as finite on construction.
+impl Eq for Commerce {}
+
+/// Tile geometry is explicit even for starting objects. Save coordinates
+/// alone cannot identify the tile mask. Stored in Game.objects order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Site {
+    x: i32,
+    y: i32,
+    width: u32,
+    height: u32,
+    occupation: u32,
+}
+
+impl Site {
+    pub fn new(rect: Rect, occupation: u32) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            width: rect.width,
+            height: rect.height,
+            occupation,
+        }
+    }
+    fn rect(self) -> Rect {
+        Rect {
+            x: self.x,
+            y: self.y,
+            width: self.width,
+            height: self.height,
+        }
+    }
+    fn valid(self, grid: &Grid) -> bool {
+        let max = i32::MAX - 2 * shop::DECO_AURA_MARGIN_TILES;
+        self.width > 0
+            && self.height > 0
+            && self.x.saturating_add_unsigned(self.width) <= max
+            && self.y.saturating_add_unsigned(self.height) <= max
+            && !grid.blocked(self.rect(), Mask::Override(0), Bounds::Strict)
+    }
+}
+
+impl Commerce {
+    pub fn new(
+        items: Vec<ShopItemExtended>,
+        sale_pct: f32,
+        values: &[IndexedFloat],
+        vip: Vip,
+    ) -> Result<Self, TradeError> {
+        let discounts = shop::FAMILY_DISCOUNT_KEYS
+            .map(|key| values.iter().find(|r| r.index == key).map(|r| r.value));
+        if !sale_pct.is_finite()
+            || sale_pct < 0.0
+            || discounts
+                .iter()
+                .flatten()
+                .any(|v| !v.is_finite() || !(0.0..=100.0).contains(v))
+        {
+            return Err(TradeError::InvalidPrice);
+        }
+        let mut market = HashMap::new();
+        for item in items {
+            if market.insert(item.base.name.clone(), item).is_some() {
+                return Err(TradeError::InvalidPrice);
+            }
+        }
+        Ok(Self {
+            market,
+            sale_pct,
+            discounts,
+            vip,
+            slot3: 0,
+            slot5: 0,
+            stock: HashMap::new(),
+            sites: Vec::new(),
+        })
+    }
+
+    /// The caller supplies the already occupied starting grid and one site
+    /// per object. Preserve absolute deadlines on offline resume.
+    #[allow(clippy::too_many_arguments)]
+    pub fn start(
+        self,
+        catalog: &Catalog,
+        game: Game,
+        quests: QuestLog,
+        grid: Grid,
+        nursery: Nursery,
+        sites: Vec<Site>,
+        now_ms: u64,
+    ) -> Result<Simulation<'_>, &'static str> {
+        let mut commerce = self;
+        commerce.sites = sites;
+        Simulation::initialize(catalog, game, quests, grid, nursery, now_ms, Some(commerce))
+    }
+
+    fn duration(&self, catalog: &Catalog, name: &str) -> Option<u64> {
+        let e = catalog.elements.get(name)?;
+        // 21_001, research/33 §6 (fun, high), research/24 §1.2
+        // (animal, medium). No inferred production for special buildings.
+        if e.type_ > 1 || (e.ints[4] == 0 && e.ints[5] == 0) {
+            return None;
+        }
+        let ms = vip_adjust_percent(e.ints[0].into(), self.vip.timer);
+        (ms > 0).then_some(ms as u64)
+    }
+
+    fn deadline(&self, catalog: &Catalog, name: &str, now: u64) -> Option<u64> {
+        match self.duration(catalog, name) {
+            Some(ms) => now.checked_add(ms),
+            None => Some(0),
+        }
+    }
+
+    fn add(&mut self, catalog: &Catalog, name: &str, units: u32) -> Result<(), TradeError> {
+        let e = catalog
+            .elements
+            .get(name)
+            .ok_or(TradeError::UnknownElement)?;
+        if !shop::is_inventory_eligible(e.type_) {
+            return Err(TradeError::Ineligible);
+        }
+        let count = self
+            .stock
+            .get(name)
+            .copied()
+            .unwrap_or_default()
+            .checked_add(units)
+            .filter(|n| *n <= i32::MAX as u32)
+            .ok_or(TradeError::StockOverflow)?;
+        if count > 0 {
+            self.stock.insert(name.to_owned(), count);
+        }
+        Ok(())
+    }
+
+    pub fn with_inventory(
+        mut self,
+        catalog: &Catalog,
+        save: &InventorySave,
+    ) -> Result<Self, TradeError> {
+        for item in &save.items {
+            self.add(
+                catalog,
+                &item.name,
+                item.count
+                    .try_into()
+                    .map_err(|_| TradeError::StockOverflow)?,
+            )?;
+        }
+        Ok(self)
+    }
+}
+
+/// Research/24 §3.4. The extra stage-four reward must be supplied.
+#[derive(Debug, Clone, Copy)]
+pub enum Stage {
+    Base,
+    Two,
+    Three,
+    Four { bonus: u32 },
+}
+
+fn adjust(base: i64, pct: i32) -> u64 {
+    // For oversized inputs use the same f32 truncation with a saturating
+    // addition. Normal table inputs use the shared E1 helper.
+    if base <= i64::from(u32::MAX) {
+        return vip_adjust_percent(base, pct).max(0) as u64;
+    }
+    base.saturating_add((base as f32 * pct as f32 / 100.0) as i64)
+        .max(0) as u64
+}
+
+impl From<TradeError> for PlaceError {
+    fn from(error: TradeError) -> Self {
+        Self::Trade(error)
+    }
+}
+
 /// Map coordinates and grid footprint are independent inputs until their
 /// conversion is established (research/26-village-rules.md).
 pub struct Placement {
@@ -20,6 +284,7 @@ pub struct Placement {
 pub enum PlaceError {
     Blocked,
     Buy(BuyError),
+    Trade(TradeError),
 }
 
 pub struct Simulation<'a> {
@@ -28,10 +293,12 @@ pub struct Simulation<'a> {
     map_header: Option<Vec<u8>>,
     quests: QuestLog,
     grid: Grid,
+    commerce: Option<Commerce>,
     nursery: Nursery,
 }
 
 impl<'a> Simulation<'a> {
+    /// Legacy J1 path. Use Commerce::start for E3.
     /// Supply a configured Game (including balances and 21_011 steps), a
     /// grid already marked for starting objects and resolved coin prices.
     /// Production follows Catalog::production (medium confidence, research/24).
@@ -43,7 +310,39 @@ impl<'a> Simulation<'a> {
         nursery: Nursery,
         now_ms: u64,
     ) -> Self {
+        Self::initialize(catalog, game, quests, grid, nursery, now_ms, None)
+            .expect("legacy initialization")
+    }
+
+    fn initialize(
+        catalog: &'a Catalog,
+        mut game: Game,
+        quests: QuestLog,
+        grid: Grid,
+        nursery: Nursery,
+        now_ms: u64,
+        commerce: Option<Commerce>,
+    ) -> Result<Self, &'static str> {
+        if let Some(c) = &commerce {
+            if c.sites.len() != game.objects.len() || c.sites.iter().any(|s| !s.valid(&grid)) {
+                return Err("invalid starting sites");
+            }
+            if [game.coins, game.acorns, c.slot3, c.slot5]
+                .into_iter()
+                .any(|b| b > WALLET_MAX)
+            {
+                return Err("wallet out of range");
+            }
+            for obj in &mut game.objects {
+                if obj.next_ready_ms == 0 {
+                    obj.next_ready_ms = c
+                        .deadline(catalog, &obj.name, now_ms)
+                        .ok_or("time overflow")?;
+                }
+            }
+        }
         let mut sim = Self {
+            commerce,
             catalog,
             game,
             map_header: None,
@@ -52,10 +351,12 @@ impl<'a> Simulation<'a> {
             nursery,
         };
         sim.tick(now_ms);
-        sim.game.schedule_production(catalog);
+        if sim.commerce.is_none() {
+            sim.game.schedule_production(catalog);
+        }
         sim.quests.active = sim.quests.pick_active();
         sim.quests.ensure_active_status(now_ms);
-        sim
+        Ok(sim)
     }
 
     pub fn game(&self) -> &Game {
@@ -80,7 +381,280 @@ impl<'a> Simulation<'a> {
         self.nursery.adopt(baby)
     }
 
+    pub fn balance(&self, slot: u8) -> Option<u64> {
+        match slot {
+            0 => Some(self.game.coins),
+            1 => Some(self.game.acorns),
+            3 => Some(self.commerce.as_ref()?.slot3),
+            5 => Some(self.commerce.as_ref()?.slot5),
+            _ => None,
+        }
+    }
+
+    /// Animal placement is a single confirmed purchase (member zero).
+    /// Other member quotes do not change the family or its stage.
+    pub fn quote(&self, name: &str, member: u8) -> Result<Cost, TradeError> {
+        let c = self.commerce.as_ref().ok_or(TradeError::MissingMarket)?;
+        let e = self
+            .catalog
+            .elements
+            .get(name)
+            .ok_or(TradeError::UnknownElement)?;
+        let item = c.market.get(name).ok_or(TradeError::Unavailable)?;
+        if !item.is_available(
+            self.game.now_ms / 1000,
+            self.game.level.min(u16::MAX.into()) as u16,
+        ) {
+            return Err(TradeError::Unavailable);
+        }
+        let (slot, mut amount) = shop::placement_cost(&item.base, c.sale_pct);
+        if self.balance(slot).is_none() {
+            return Err(TradeError::UnsupportedSlot(slot));
+        }
+        if amount > i64::from(u32::MAX) {
+            return Err(TradeError::InvalidPrice);
+        }
+        if e.type_ == 0 {
+            if member != 0
+                && c.discounts
+                    .get(usize::from(member - 1))
+                    .copied()
+                    .flatten()
+                    .is_none()
+            {
+                return Err(TradeError::InvalidPrice);
+            }
+            amount = shop::family_member_price(
+                amount,
+                member.into(),
+                &c.discounts.map(Option::unwrap_or_default),
+                c.vip.family,
+            );
+        } else if member != 0 {
+            return Err(TradeError::Ineligible);
+        }
+        Ok(Cost {
+            slot,
+            amount: amount.try_into().map_err(|_| TradeError::InvalidPrice)?,
+        })
+    }
+
+    pub fn stock(&self, name: &str) -> u32 {
+        self.commerce
+            .as_ref()
+            .and_then(|c| c.stock.get(name))
+            .copied()
+            .unwrap_or_default()
+    }
+
+    pub fn add_stock(&mut self, name: &str, units: u32) -> Result<(), TradeError> {
+        self.commerce
+            .as_mut()
+            .ok_or(TradeError::MissingMarket)?
+            .add(self.catalog, name, units)
+    }
+
+    pub fn place_from_stock(
+        &mut self,
+        name: &str,
+        placement: Placement,
+    ) -> Result<usize, PlaceError> {
+        self.trade_place(name, placement, true)
+    }
+
+    fn trade_place(
+        &mut self,
+        name: &str,
+        p: Placement,
+        from_stock: bool,
+    ) -> Result<usize, PlaceError> {
+        let site = Site::new(p.footprint, p.occupation);
+        if !site.valid(&self.grid) || self.grid.blocked(p.footprint, p.collision, Bounds::Strict) {
+            return Err(PlaceError::Blocked);
+        }
+        let c = self.commerce.as_ref().ok_or(TradeError::MissingMarket)?;
+        let e = self
+            .catalog
+            .elements
+            .get(name)
+            .ok_or(TradeError::UnknownElement)?;
+        let mut obj = crate::PlacedObject::new(name, p.position.0.into(), p.position.1.into());
+        obj.next_ready_ms = c
+            .deadline(self.catalog, name, self.game.now_ms)
+            .ok_or(TradeError::TimeOverflow)?;
+        if from_stock {
+            if !shop::is_inventory_eligible(e.type_) {
+                return Err(TradeError::Ineligible.into());
+            }
+            let stock = self.stock(name);
+            if stock == 0 {
+                return Err(TradeError::OutOfStock.into());
+            }
+            let remaining = stock.saturating_sub(shop::inventory_consume_amount(e.type_, 1));
+            self.commerce
+                .as_mut()
+                .unwrap()
+                .stock
+                .insert(name.into(), remaining);
+        } else {
+            let cost = self.quote(name, 0)?;
+            let c = self.commerce.as_mut().unwrap();
+            let balance = match cost.slot {
+                0 => &mut self.game.coins,
+                1 => &mut self.game.acorns,
+                3 => &mut c.slot3,
+                5 => &mut c.slot5,
+                slot => return Err(TradeError::UnsupportedSlot(slot).into()),
+            };
+            *balance = balance
+                .checked_sub(cost.amount)
+                .ok_or(TradeError::Insufficient {
+                    cost,
+                    have: *balance,
+                })?;
+            self.game.add_xp(e.ints[3].into());
+        }
+        let index = self.game.objects.len();
+        self.game.objects.push(obj);
+        self.commerce.as_mut().unwrap().sites.push(site);
+        self.placed(name, p);
+        Ok(index)
+    }
+
+    fn placed(&mut self, name: &str, placement: Placement) {
+        self.grid.occupy(placement.footprint, placement.occupation);
+        let completed = self.quests.on_placed(name, self.game.now_ms);
+        self.reward(completed);
+    }
+
+    /// Removal shifts all later object indices, as in Game::remove_object.
+    fn remove(&mut self, index: usize) {
+        let site = self.commerce.as_mut().unwrap().sites.remove(index);
+        self.grid.release(site.rect(), site.occupation);
+        self.game.objects.remove(index);
+    }
+
+    pub fn sell(&mut self, index: usize) -> Result<u64, TradeError> {
+        self.commerce.as_ref().ok_or(TradeError::MissingMarket)?;
+        let obj = self
+            .game
+            .objects
+            .get(index)
+            .ok_or(TradeError::NoSuchObject)?;
+        let e = self
+            .catalog
+            .elements
+            .get(&obj.name)
+            .ok_or(TradeError::UnknownElement)?;
+        let refund = shop::sell_refund_coins(e) as u64;
+        self.remove(index);
+        self.game.coins = self.game.coins.saturating_add(refund).min(WALLET_MAX);
+        Ok(refund)
+    }
+
+    /// Supply the actual family size for animals (the map state is opaque).
+    pub fn store(&mut self, index: usize, units: u32) -> Result<(), TradeError> {
+        let obj = self
+            .game
+            .objects
+            .get(index)
+            .ok_or(TradeError::NoSuchObject)?;
+        let e = self
+            .catalog
+            .elements
+            .get(&obj.name)
+            .ok_or(TradeError::UnknownElement)?;
+        if units == 0 || units > shop::inventory_consume_amount(e.type_, 1) {
+            return Err(TradeError::Ineligible);
+        }
+        self.commerce
+            .as_mut()
+            .ok_or(TradeError::MissingMarket)?
+            .add(self.catalog, &obj.name, units)?;
+        self.remove(index);
+        Ok(())
+    }
+
+    /// Recompute current auras in object order (research/33 §5, high).
+    pub fn deco_bonus_pct(&self, index: usize) -> Option<i32> {
+        let c = self.commerce.as_ref()?;
+        let target = c.sites.get(index)?;
+        let e = self.catalog.elements.get(&self.game.objects[index].name)?;
+        if !shop::receives_deco_bonus(e.type_, e.subtype) {
+            return Some(0);
+        }
+        let auras: Vec<_> = self
+            .game
+            .objects
+            .iter()
+            .zip(&c.sites)
+            .filter_map(|(o, s)| {
+                let d = self.catalog.elements.get(&o.name)?;
+                (d.type_ == 2 && d.ints[7] != 0).then(|| {
+                    DecorationAura::from_decoration(
+                        s.x,
+                        s.y,
+                        s.width as i32,
+                        s.height as i32,
+                        d.ints[7] as i32,
+                        shop::DECO_AURA_MARGIN_TILES,
+                    )
+                })
+            })
+            .collect();
+        Some(shop::compute_deco_bonus_pct(
+            target.x,
+            target.y,
+            target.width as i32,
+            target.height as i32,
+            &auras,
+            c.vip.deco,
+        ))
+    }
+
+    fn harvest(&mut self, index: usize, stage: Stage) -> Result<u64, CollectError> {
+        let c = self.commerce.as_ref().unwrap();
+        let obj = self
+            .game
+            .objects
+            .get(index)
+            .ok_or(CollectError::NoSuchObject)?;
+        let duration = c
+            .duration(self.catalog, &obj.name)
+            .ok_or(CollectError::NoProduction)?;
+        let now = self.game.now_ms;
+        if obj.next_ready_ms > now {
+            return Err(CollectError::NotReady {
+                ready_in_ms: obj.next_ready_ms - now,
+            });
+        }
+        let deadline = now
+            .checked_add(duration)
+            .ok_or(CollectError::TimeOverflow)?;
+        let e = &self.catalog.elements[&obj.name];
+        // FUN_00710a04 and FUN_0070d9e0, research/24 §3.4.
+        let base = i64::from(e.ints[4]);
+        let decorated = base + base * i64::from(self.deco_bonus_pct(index).unwrap()) / 100;
+        let coins = adjust(decorated, c.vip.coins);
+        let xp = i64::from(e.ints[5]);
+        let xp = match stage {
+            Stage::Base => xp,
+            Stage::Two => xp * 5 / 4,
+            Stage::Three => xp * 3 / 2,
+            Stage::Four { bonus } => (xp + i64::from(bonus)) * 2,
+        };
+        let enhanced = (i128::from(xp) + i128::from(xp) * i128::from(c.vip.enhanced) / 100)
+            .clamp(0, i64::MAX.into()) as i64;
+        self.game.add_xp(adjust(enhanced, c.vip.xp));
+        self.game.coins = self.game.coins.saturating_add(coins).min(WALLET_MAX);
+        self.game.objects[index].next_ready_ms = deadline;
+        Ok(coins)
+    }
+
     pub fn buy_and_place(&mut self, name: &str, placement: Placement) -> Result<usize, PlaceError> {
+        if self.commerce.is_some() {
+            return self.trade_place(name, placement, false);
+        }
         if self
             .grid
             .blocked(placement.footprint, placement.collision, Bounds::Strict)
@@ -92,15 +666,21 @@ impl<'a> Simulation<'a> {
             .game
             .buy_and_place(self.catalog, name, x.into(), y.into())
             .map_err(PlaceError::Buy)?;
-        self.grid.occupy(placement.footprint, placement.occupation);
-        let completed = self.quests.on_placed(name, self.game.now_ms);
-        self.reward(completed);
+        self.placed(name, placement);
         Ok(index)
     }
 
     /// Return production alone, excluding any quest reward.
     pub fn collect(&mut self, index: usize) -> Result<u64, CollectError> {
-        let amount = self.game.collect(self.catalog, index)?;
+        self.collect_at_stage(index, Stage::Base)
+    }
+
+    pub fn collect_at_stage(&mut self, index: usize, stage: Stage) -> Result<u64, CollectError> {
+        let amount = if self.commerce.is_some() {
+            self.harvest(index, stage)?
+        } else {
+            self.game.collect(self.catalog, index)?
+        };
         let completed =
             self.quests
                 .harvest(&self.game.objects[index].name, amount, self.game.now_ms);
@@ -108,18 +688,25 @@ impl<'a> Simulation<'a> {
         Ok(amount)
     }
 
-    // Base rewards only (research/23 §2). Game.acorns holds wallet index 1
-    // here, whose actual currency name remains uncertain.
+    // Quest rewards (research/23 §2) with E1 coin and XP adjustments (§3.2).
     fn reward(&mut self, completed: Option<String>) {
         let Some(def) = completed.as_deref().and_then(|name| self.quests.def(name)) else {
             return;
         };
-        self.game.coins = self.game.coins.saturating_add(def.reward_coins().into());
+        let (coins, xp, max) = self.commerce.as_ref().map_or((0, 0, u64::MAX), |c| {
+            (c.vip.quest_coins, c.vip.quest_xp, WALLET_MAX)
+        });
+        self.game.coins = self
+            .game
+            .coins
+            .saturating_add(adjust(def.reward_coins().into(), coins))
+            .min(max);
         self.game.acorns = self
             .game
             .acorns
-            .saturating_add(def.reward_currency().into());
-        self.game.add_xp(def.reward_xp().into());
+            .saturating_add(def.reward_currency().into())
+            .min(max);
+        self.game.add_xp(adjust(def.reward_xp().into(), xp));
         self.quests.ensure_active_status(self.game.now_ms);
     }
 
@@ -149,6 +736,7 @@ impl<'a> Simulation<'a> {
             statuses,
             nursery: self.nursery.to_plaintext(),
             grid: self.grid.clone(),
+            commerce: self.commerce.clone(),
             coins: self.game.coins,
             acorns: self.game.acorns,
             xp: self.game.xp,
@@ -168,6 +756,7 @@ pub struct Checkpoint {
     statuses: Vec<u8>,
     nursery: Vec<u8>,
     grid: Grid,
+    commerce: Option<Commerce>,
     coins: u64,
     acorns: u64,
     xp: u64,
@@ -196,7 +785,15 @@ impl Checkpoint {
         quests.collected = self.collected;
         quests.done_tasks = self.done_tasks;
         let nursery = Nursery::from_plaintext(&self.nursery).map_err(|_| "invalid nursery")?;
-        let mut sim = Simulation::start(catalog, game, quests, self.grid, nursery, now_ms);
+        let mut sim = Simulation::initialize(
+            catalog,
+            game,
+            quests,
+            self.grid,
+            nursery,
+            now_ms,
+            self.commerce,
+        )?;
         sim.map_header = Some(map.header);
         Ok(sim)
     }
