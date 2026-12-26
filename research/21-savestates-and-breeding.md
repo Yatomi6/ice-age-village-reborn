@@ -48,6 +48,8 @@ Des fichiers courts auxiliaires (`d`, `h`, `f`, `i`, `o`, `q`, `1`… voir
   de la définition d'entité, plus une valeur à `+0x110`.
   Le sexe / type de bébé est passé en paramètre (`param_5` ∈ {0,1,3}).
 
-Aucune sauvegarde `IceAgeBreeding` réelle n'est disponible dans `~/iav-save`
-pour valider les tailles exactes et les valeurs ; le format complet reste à
-confirmer dès qu'une capture de l'émulateur sera faite.
+Mise à jour du 26 décembre 2026 : format complet décodé avec le
+sérialiseur `FUN_0082ecdc`, le désérialiseur `FUN_0082edbc` et les captures
+`/tmp/cap1` + `/tmp/cap2` (`IceAgeBreeding`, 120 octets, identiques).
+Implémenté dans `crates/reborn-formats/src/breeding.rs` ; détail et limites
+dans `research/22-breeding.md`.
