@@ -480,3 +480,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `tools/audit_donnees.py`, 39 tests Python, `research/39-audit-donnees.md` :
   31/31 tables inventoriées, 8 tables sans parseur identifiées.
 - **E4 (8 tables restantes)** attribuée à Copilot dans `agent/tables-restantes`.
+- **L2 — Progression/niveaux/déblocages intégrée** (commit `b76b0c95`).
+  `crates/reborn-core/src/progression.rs` + tests (seuils, récompenses,
+  déblocages, refus).
+- **N3 (couverture audio sfx/banques)** attribuée à FreeBuff dans
+  `agent/audio-banques`.
