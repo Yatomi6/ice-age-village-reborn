@@ -37,7 +37,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | Q3 | Audit de conformité des données décodées | P1 | intégrée | cache local | `agent/audit-donnees` |
 | E4 | Décoder les 8 tables sans parseur | P1 | intégrée | Ghidra (copie)/cache | `agent/tables-restantes` |
 | E5 | Round-trip et validation des tables `21_0xx` | P1 | intégrée | Q3/E4 | `agent/tables-roundtrip` |
-| P3 | Build Android réel et vérification APK | P1 | attribuée | P2/I2 | `agent/build-android` |
+| P3 | Build Android réel et vérification APK | P1 | intégrée | P2/I2 | `agent/build-android` |
+| I3 | Traiter les échecs de conversion de l'import | P1 | attribuée | I2/P3 | `agent/import-echecs` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |
@@ -45,13 +46,15 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | L2 | Progression, niveaux et déblocages (`reborn-core`) | P1 | intégrée | E1/Q1/G2 | `agent/progression-core` |
 | N3 | Correspondance sfx/banques audio et couverture | P1 | intégrée | N1/cache | `agent/audio-banques` |
 | R4 | Export SVG déterministe des scènes `reborn-render` | P1 | intégrée | R2/D2/U1 | `agent/rendu-svg` |
-| V4 | Référentiel de conformité des écrans et checklist | P1 | attribuée | V3/H2 | `agent/checklist-ecrans` |
+| V4 | Référentiel de conformité des écrans et checklist | P1 | intégrée | V3/H2 | `agent/checklist-ecrans` |
+| V5 | Première passe de validation des écrans | P1 | attribuée | V4/R3/N4 | `agent/validation-ecrans` |
 | W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | intégrée | M1 | `agent/mini-jeux-core` |
 | Q2 | Intégration app : économie E1 et interface I1 | P1 | intégrée | E1/Q1/I1 | `agent/app-economie` |
 | D2 | Rendu app : polices, glyphes et écrans 1:1 | P1 | intégrée | F1/F2/I1/Q2 | `agent/app-rendu` |
 | U1 | Intégration app : façade de jeu, collections, mini-jeux | P1 | intégrée | G2/T1/W1/D2/Q2 | `agent/app-integration` |
 | R3 | Brancher `reborn-render` dans l'application | P1 | intégrée | R2/D2/U1 | `agent/app-render` |
-| N4 | Intégration audio dans le client | P1 | attribuée | N1/N2/N3/R3 | `agent/audio-app` |
+| N4 | Intégration audio dans le client | P1 | intégrée | N1/N2/N3/R3 | `agent/audio-app` |
+| L3 | Intégration progression et déblocages dans le client | P1 | attribuée | L2/R3/N4 | `agent/progression-app` |
 | P2 | Préparation portage Android (packaging) | P2 | intégrée | — | `agent/android-packaging` |
 
 Une seule tâche marquée « Ghidra exclusif » peut être attribuée à la fois.

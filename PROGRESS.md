@@ -503,3 +503,11 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   Le rendu du client passe par la crate (calques, glyphes, poses BSPRITE,
   HUD, transitions).
 - **N4 (audio dans le client)** attribuée à FreePi dans `agent/audio-app`.
+- **N4 — Audio dans le client intégré** (commit `7158ce83`) : `AudioEngine`
+  piloté par `reborn-core::audio` et les banques locales.
+- **V4 — Référentiel de conformité des écrans intégré** (commit `746b014e`) :
+  `docs/validation/` (11 écrans), `research/44-checklist-ecrans.md`.
+- **P3 — Build Android réel intégré** (commit `7687d8bf`) : build ARM64
+  reproductible, vérification APK, import réel testé.
+- **L3 (progression app)**, **V5 (validation écrans)**, **I3 (échecs import)**
+  attribuées à FreePi, FreeBuff et Copilot.
