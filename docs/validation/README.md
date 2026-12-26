@@ -64,6 +64,20 @@ libellés `[P]`/`[O]`/`[K]`/`ani_aardvark2` : retirés ; glyphes : 0 magenta ;
 village toujours absents. Captures locales hors Git dans
 `~/iav-validation/post-r8/final/`.
 
+Passe V11 du 26 décembre 2026 (base `787357f`, V10 et R9 intégrées) :
+validation des scènes R9 au clic réel (souris virtuelle uinput) et au
+clavier sur 1280×720 et 938×522. Rapport priorisé :
+[rapport-v11.md](rapport-v11.md) ; note :
+[research/52-validation-post-r9.md](../../research/52-validation-post-r9.md).
+45 captures finales locales hors Git (`~/iav-validation/post-r9/final/`),
+0 pixel magenta. Aide/`Menu` (`H`), Statut (`B`), VIP (`V`), Événements (`E`),
+liens et boutons d'action, focus `F6`/`Maj+F6`, flèches et sélection de
+lignes par clic validés. Écarts restants : écrans R9 de remplacement (pas
+1:1), clic sur sol vide qui tente un achat, identifiants bruts
+(`VIP_LEVEL_1`, `XMAS`, `ani_aardvark sprite…`), sons d'achat absents du
+manifeste, pas de confirmation d'achat distincte, boutons hors transition
+`Fade`, `Retour` toujours au village.
+
 ## 2. Méthode de capture et de comparaison (harnais H2)
 
 Protocole détaillé : [research/35-validation-1to1.md](../../research/35-validation-1to1.md)
