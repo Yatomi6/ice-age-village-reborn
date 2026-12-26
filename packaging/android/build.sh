@@ -21,6 +21,7 @@ verify() {
   grep -Fq "package: name='org.reborn.app'" <<<"$badging"
   grep -Fq "launchable-activity: name='org.reborn.app.Launcher'" <<<"$badging"
   python3 "$src/verify.py" "$1" "$llvm/llvm-nm"
+  bash "$src/device-test.sh" "$1"
 }
 case "${1:-}" in
   "") ;;
