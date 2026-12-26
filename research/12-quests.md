@@ -171,3 +171,18 @@ numériques. La cible est comparée au champ `+0x7c` de la tâche.
   dans le code n'a pas encore été isolé (le code de progression
   `FUN_006c6428` ne les touche pas ; il passe par une file d'événements
   consommée par l'interface).
+
+## Mise à jour Q1 (Ghidra, `research/23-quest-rewards.md`)
+
+- `reward_a` (`+0xf8`) = **pièces** (multiplicateur `Coin_Quest`),
+  `reward_c` (`+0x100`) = **XP** (`XP_Quest` + `XP_Game_Enhanced`),
+  `reward_b` (`+0xfc`) = 2ᵉ monnaie (index portefeuille 1). L'hypothèse
+  inverse ci-dessus est corrigée.
+- Bloc `IceAgeQuestStatuses` de 35 octets : `raw[0..4]` = quête activée
+  (`+0x50`), `raw[4..8]` = quête terminée (`+0x52`, progression bloquée si
+  non nul), `raw[12..24]` = progression des 3 tâches, `raw[24..27]` = drapeaux
+  de tâches faites (version 2.2.0), `raw[27..35]` = horodatage ms.
+- `QuestLog::pick_active` sélectionne désormais `raw[0..4] != 0` et
+  `raw[4..8] == 0`.
+- Limite restante : `reborn-app/src/main.rs` applique encore l'ancienne
+  correspondance `reward_a`/`reward_c` (fichier hors périmètre Q1).
