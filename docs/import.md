@@ -36,6 +36,27 @@ En cas d’erreur, vérifier l’espace disponible, les permissions et la prése
 - `amz/` contient les entrées des ZIP intégrés à [l’AMZ](../research/07-amz-data.md), avec les barres obliques remplacées par des tirets bas. Les collisions sont refusées. Le lecteur ne compare pas le résultat au catalogue texte interne. Aucune conversion audio en WAV ni récupération de DLC.
 - Le contrôle CRC du ZIP externe et les empreintes de reprise détectent des erreurs accidentelles. L’importeur ne vérifie pas la signature Android et ne limite pas la mémoire de décompression. Utiliser uniquement des fichiers de confiance.
 
+### Variante BSprite ETC1 à plan couleur seul
+
+Après l’essai du décodeur BSprite habituel, l’importeur reconnaît aussi les
+textures ETC1 contenant exactement un plan couleur, sans plan alpha séparé.
+Il vérifie que `image_size` vaut `width * height / 2`, que les dimensions sont
+multiples de quatre et que la taille du blob correspond exactement au plan.
+Selon la disposition observée, le début du plan est à `header_len` ou quatre
+octets avant ; tout autre blob incomplet reste signalé dans `index.json`.
+Cette variante est convertie avec un alpha opaque (255). L’absence de plan
+alpha est une inférence de confiance moyenne basée sur les longueurs et les
+en-têtes observés, sans comparaison visuelle indépendante.
+
+Sur l’APK P3 réimporté dans un cache temporaire, cette prise en charge a fait
+passer les textures de 149 à 275 et les échecs de conversion de 131 à 5. Les
+31 tables et 16 fichiers de langue sont restés inchangés. Les cinq entrées
+restantes sont trois en-têtes sans dimensions ni payload d’image et deux
+en-têtes ETC1 dont les dimensions et la taille de plan se contredisent ; elles
+restent volontairement signalées plutôt que converties avec des dimensions
+inventées. Aucune donnée ni aucun fichier extrait de l’APK n’est conservé dans
+le dépôt.
+
 L’ancien mode reste disponible pour un dossier de fichiers `.bin` déjà extraits, avec un cache distinct. Sans arguments, il lit `~/iav-extracted`. Si le troisième argument manque, il cherche aussi `~/apks/iav_assets/assets/iav_data.amz`. La reprise par groupe concerne le mode APK.
 
 ```bash

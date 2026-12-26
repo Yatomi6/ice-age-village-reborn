@@ -182,3 +182,63 @@ fn directory_mode_permissions_and_lock() {
     t.run(&["input", "cache"], true);
     assert_eq!(fs::read(cache.join("tables/21_010.bin")).unwrap(), b"plain");
 }
+
+fn etc1_color_only(width: u16, height: u16, pixels: &[u8], with_tail_meta: bool) -> Vec<u8> {
+    let mut data = vec![0xdf, 0x05];
+    data.extend_from_slice(&0u32.to_le_bytes());
+    data.push(1);
+    data.extend_from_slice(&width.to_le_bytes());
+    data.extend_from_slice(&height.to_le_bytes());
+    data.push(2);
+    data.extend_from_slice(&((width as u32 * height as u32) / 2).to_le_bytes());
+    if with_tail_meta {
+        data.extend_from_slice(&0u32.to_le_bytes());
+    }
+    data.extend_from_slice(pixels);
+    data
+}
+
+#[test]
+fn decodes_single_plane_etc1_and_rejects_truncated_pixels() {
+    let t = Temp::new();
+    let input = t.0.join("input");
+    fs::create_dir(&input).unwrap();
+    fs::write(
+        input.join("single.bin"),
+        etc1_color_only(4, 4, &[0; 8], true),
+    )
+    .unwrap();
+    fs::write(
+        input.join("overlap.bin"),
+        etc1_color_only(4, 4, &[0; 8], false),
+    )
+    .unwrap();
+    fs::write(
+        input.join("truncated.bin"),
+        etc1_color_only(4, 4, &[0; 3], true),
+    )
+    .unwrap();
+
+    t.run(&["input", "cache"], true);
+    let cache = t.0.join("cache");
+    let index: serde_json::Value =
+        serde_json::from_slice(&fs::read(cache.join("index.json")).unwrap()).unwrap();
+    assert_eq!(index["textures"].as_array().unwrap().len(), 2);
+    assert_eq!(index["failed"].as_array().unwrap().len(), 1);
+    assert!(index["failed"][0]
+        .as_str()
+        .unwrap()
+        .contains("ETC1 pixel payload incomplete"));
+
+    for name in ["single.png", "overlap.png"] {
+        let decoder = png::Decoder::new(fs::File::open(cache.join("textures").join(name)).unwrap());
+        let mut reader = decoder.read_info().unwrap();
+        let mut pixels = vec![0; reader.output_buffer_size()];
+        let frame = reader.next_frame(&mut pixels).unwrap();
+        assert!(pixels[..frame.buffer_size()]
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .all(|pixel| pixel[3] == 255));
+    }
+}
