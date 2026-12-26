@@ -145,6 +145,50 @@ ici.
    d'interface prévus, puis capturer l'original à la même résolution et avec la
    même sauvegarde pour rejouer H2 avec `threshold = 0`.
 
+## Annexe — extension V6 (scénarios reproductibles et CI)
+
+Extension du harnais H2 (`tools/playthrough_scenarios.py`, branche
+`agent/scenarios-comparaison`) à partir des constats V5. Aucun asset ni
+capture n'est versionné ; les images de référence et archives restent locales
+hors Git (ex. `~/iav-validation/`).
+
+- **Écrans** : champ optionnel `screen` par scénario (ex. "02 — HUD village"),
+  repris dans le rapport JSON et regroupé en sections dans le résumé Markdown.
+- **Seuils par profil** : objet `profiles` au manifeste (mêmes clés que
+  `defaults` : `threshold`, `max_diff_ratio`, `crop`) ; un scénario choisit
+  `"profile": "<nom>"`, sinon `--profile <nom>` s'applique. Ordre de
+  résolution : valeurs internes < `defaults` < profil < champs du scénario.
+- **Résumé Markdown** : `--markdown <fichier>` écrit un tableau par écran
+  (statut, pixels et ratio divergents, MAE, PSNR, seuils effectifs, recadrage,
+  erreur) exploitable en CI. Le JSON sur stdout et `--report` restent
+déterministes et inchangés (schéma 1).
+- **Non-régression** : `--baseline <rapport.json>` compare les statuts au
+  rapport précédent ; toute aggravation (`pass` → `fail`/`error`, `fail` →
+  `error`) est listée dans `baseline.regressions` et fait passer le code de
+  sortie à 1 (2 reste prioritaire si une erreur existe). Les scénarios ajoutés
+  ou retirés sont signalés sans échouer.
+- **Captures de référence locales** : `--archive <dossier>` copie le manifeste
+  et les captures `original`/`reborn` avec un index `archive.json` (SHA-256 par
+  fichier), refuse un dossier situé dans un dépôt Git et refuse d'écraser un
+  contenu différent. Relancer avec les mêmes entrées est idempotent.
+- **Tests** : `tools/test_infra_scenarios_comparaison.py`, sur PNG synthétiques
+  temporaires (profils, Markdown, baseline, archive, protections d'entrées).
+
+Exemple local :
+
+```bash
+bash tools/agent.sh env python3 tools/playthrough_scenarios.py \
+  ~/iav-validation/suite.json \
+  --report ~/iav-validation/rapport.json \
+  --markdown ~/iav-validation/rapport.md \
+  --baseline ~/iav-validation/rapport-v5.json \
+  --diff-dir ~/iav-validation/diffs
+```
+
+Limites : l'archive ne produit pas de capture (elle copie des fichiers locaux
+existants) ; le baseline ne compare que les statuts, pas les métriques ; aucun
+scénario original/Reborn n'est fourni dans le dépôt.
+
 ## Limites
 
 - Références originales limitées à deux captures HUD 938×522, avec un état de
