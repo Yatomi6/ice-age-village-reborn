@@ -287,6 +287,19 @@ fn hud_viewport(w: f32, h: f32) -> Option<(Viewport, [f32; 2])> {
     Some((view, unit.size))
 }
 
+fn hud_label_scale(width: f32, available: f32, preferred: f32) -> f32 {
+    preferred.min(available.max(0.0) / width.max(1.0))
+}
+
+// Les marges suivent la projection des boutons, y compris le badge de niveau.
+fn hud_footer(view: Viewport) -> Rect {
+    let goals = hud_rect(view, Hud::Goals.rect());
+    let badge = hud_rect(view, Hud::Badge.rect());
+    let stuff = hud_rect(view, Hud::Stuff.rect());
+    let left = goals.right().max(badge.right()) + 8.0;
+    Rect::new(left, stuff.y, (stuff.x - left - 8.0).max(0.0), stuff.h)
+}
+
 /// Resolved element sprite: render sheet id and animation index (`21_001`).
 #[derive(Clone, Copy)]
 struct SpriteRef {
@@ -1351,6 +1364,7 @@ fn quest_detail(
     def: &QuestDef,
     lang: &HashMap<String, String>,
     level: u32,
+    quest_title: &dyn Fn(&str) -> String,
     condition: &dyn Fn(&str) -> bool,
     task_done: &dyn Fn(&str) -> bool,
 ) -> QuestDetail {
@@ -1382,7 +1396,7 @@ fn quest_detail(
         def.reward_xp(),
         "XP"
     );
-    let conds = quest_condition_lines(def, level, condition);
+    let conds = quest_condition_lines(def, level, condition, quest_title);
     let unlocked = quest_unlocked(def, level, condition).is_ok();
     QuestDetail {
         title,
@@ -1489,11 +1503,16 @@ fn attempt_buy(
         }
         return false;
     }
-    let affordable = item_cost(sess.simulation(), name)
-        .and_then(|(slot, amount)| sess.simulation().balance(slot).map(|b| b >= amount))
-        .unwrap_or(false);
+    let Some((slot, amount)) = item_cost(sess.simulation(), name) else {
+        *notice = Some(("Indisponible".to_string(), now_time + 2.5));
+        if let Some(a) = audio.as_mut() {
+            a.play_label("sfx_shop_object_locked", 0.6);
+        }
+        return false;
+    };
+    let affordable = sess.simulation().balance(slot).is_some_and(|b| b >= amount);
     if !affordable {
-        let msg = format!("{}: solde insuffisant", name);
+        let msg = "Solde insuffisant".to_string();
         event!(3, "buy refused: {} (solde)", name);
         *notice = Some((msg, now_time + 2.5));
         if let Some(a) = audio.as_mut() {
@@ -1539,7 +1558,7 @@ fn attempt_buy(
         }
         Err(e) => {
             event!(3, "placement refused: {e:?}");
-            *notice = Some((format!("placement refuse: {e:?}"), now_time + 2.5));
+            *notice = Some(("Placement impossible".to_string(), now_time + 2.5));
             if let Some(a) = audio.as_mut() {
                 a.play_label("sfx_ui_denied", 0.6);
             }
@@ -1914,13 +1933,22 @@ fn unlock_tier_lines(
         .collect()
 }
 
+fn quest_title(ql: &QuestLog, lang: &HashMap<String, String>, name: &str) -> String {
+    ql.def(name)
+        .and_then(|def| lang.get(&def.loc_title))
+        .filter(|title| !title.is_empty())
+        .cloned()
+        .unwrap_or_else(|| label(lang, "MessageHUD_Quest", "Quête"))
+}
+
 /// Conditions `21_003` d'une quête sous forme de lignes cochées : niveau
 /// minimum (mode 2) et quêtes terminées (mode 1). Les modes 0/3 sont ignorés
-/// et tout autre mode est signalé comme non décodé, comme dans L2.
+/// et les conditions inconnues restent bloquantes.
 fn quest_condition_lines(
     def: &QuestDef,
     level: u32,
     completed: impl Fn(&str) -> bool,
+    title: impl Fn(&str) -> String,
 ) -> Vec<(String, bool)> {
     let mut out = Vec::new();
     for prereq in &def.prereqs {
@@ -1928,14 +1956,14 @@ fn quest_condition_lines(
             0 | 3 => {}
             1 => {
                 if let Some(quest) = prereq.required_quest() {
-                    out.push((format!("Quete {quest} terminee"), completed(quest)));
+                    out.push((format!("Terminer : {}", title(quest)), completed(quest)));
                 }
             }
             2 => {
                 let ok = prereq.min_level().map(|need| level >= need).unwrap_or(false);
                 out.push((format!("Niveau {} requis", prereq.value), ok));
             }
-            mode => out.push((format!("Condition non decodee (mode {mode})"), false)),
+            _ => out.push(("Condition non remplie".to_string(), false)),
         }
     }
     out
@@ -1986,6 +2014,18 @@ fn make_placement(cat: &Catalog, name: &str, x: i32, y: i32) -> Placement {
 /// Effective purchase cost from the E3 market (wallet slot, amount).
 fn item_cost(sim: &Simulation<'_>, name: &str) -> Option<(u8, u64)> {
     sim.quote(name, 0).ok().map(|c| (c.slot, c.amount))
+}
+
+// Le tarif 21_002 est indicatif si la simulation refuse le devis.
+// Il ne doit jamais servir à autoriser ou à facturer un achat.
+fn shop_price_label(quote: Option<u64>, listed: Option<u32>, locked: bool) -> String {
+    match (quote, locked) {
+        (Some(amount), false) => amount.to_string(),
+        _ => match quote.or(listed.map(u64::from)) {
+            Some(amount) => format!("{amount}  [verrou]"),
+            None => "[verrou]".to_string(),
+        },
+    }
 }
 
 /// Collection event inputs for a newly placed element: animals use
@@ -2106,7 +2146,10 @@ impl Ui<'_, '_> {
         let x = 24.0 + fx.offset[0];
         let y = 56.0 + fx.offset[1];
         let w = (self.w - 48.0).max(240.0);
-        let h = (self.h - y - 78.0).max(180.0);
+        let bottom = hud_viewport(self.w, self.h)
+            .map(|(view, _)| hud_rect(view, Hud::Badge.rect()).y)
+            .unwrap_or(self.h);
+        let h = (bottom - y - 8.0).max(180.0);
         let a = fx.alpha;
         draw_rectangle(x, y, w, h, with_alpha(Color::from_rgba(12, 26, 46, 232), a));
         draw_rectangle_lines(
@@ -2147,6 +2190,7 @@ fn draw_shop_panel(
     catalog: &Catalog,
     prog_tables: &ProgressionTables,
     shop: &[String],
+    shop_prices: &HashMap<String, u32>,
     categories: &[String],
     shop_cat: usize,
     shop_idx: usize,
@@ -2222,9 +2266,8 @@ fn draw_shop_panel(
             .unwrap_or_else(|| name.to_string());
         let sel = i == shop_idx;
         let lock = shop_unlock_refusal(prog_tables, name, level);
-        let price = item_cost(sess.simulation(), name)
-            .map(|(_, amount)| amount)
-            .unwrap_or(0);
+        let quote = item_cost(sess.simulation(), name).map(|(_, amount)| amount);
+        let price = shop_price_label(quote, shop_prices.get(name).copied(), lock.is_some());
         if sel {
             draw_rectangle(
                 list_x - 4.0,
@@ -2236,17 +2279,15 @@ fn draw_shop_panel(
         }
         let col = if sel {
             gold
-        } else if lock.is_some() {
+        } else if lock.is_some() || quote.is_none() {
             with_alpha(Color::from_rgba(150, 150, 150, 255), a)
         } else {
             with_alpha(Color::from_rgba(225, 235, 245, 255), a)
         };
-        let line = match &lock {
-            Some(_) => format!("{}  [verrou]", loc),
-            None => format!("{}  {}", loc, price),
-        };
-        let text = ui.fit(&line, list_w - 8.0, 0.6);
-        ui.text(&text, list_x, y, 0.6, col, Align::Left, fx);
+        let right = list_x + list_w - 8.0;
+        let name_w = right - list_x - ui.font.line_width(&price) * 0.6 - 8.0;
+        ui.text(&ui.fit(&loc, name_w, 0.6), list_x, y, 0.6, col, Align::Left, fx);
+        ui.text(&price, right, y, 0.6, col, Align::Right, fx);
         y += 17.0;
         let _ = row;
     }
@@ -2268,7 +2309,8 @@ fn draw_shop_panel(
             fx,
         );
         dy += 20.0;
-        if let Some((slot, amount)) = item_cost(sess.simulation(), name) {
+        let cost = item_cost(sess.simulation(), name);
+        if let Some((slot, amount)) = cost {
             let cur = if slot == 0 {
                 label(ui.lang, "MainHelp_Resources_Coins_Title", "COINS")
             } else {
@@ -2309,6 +2351,11 @@ fn draw_shop_panel(
                     Align::Left,
                     fx,
                 );
+                dy += 16.0;
+            }
+            None if cost.is_none() => {
+                let msg = label(ui.lang, "MessageCollectionItemLocked", "Indisponible");
+                ui.text(&ui.fit(&msg, detail_w, 0.6), detail_x, dy, 0.6, dim, Align::Left, fx);
                 dy += 16.0;
             }
             None => {
@@ -2420,6 +2467,7 @@ fn draw_quests_panel(
             def,
             ui.lang,
             level,
+            &|n| quest_title(ql, ui.lang, n),
             &|n| quest_completed(ql, n),
             &|t| ql.is_task_done(&def.name, t),
         );
@@ -3146,7 +3194,6 @@ async fn main() {
     let lbl_shop = label(&lang, "MessageHUD_Tools", "STUFF");
     let lbl_social = label(&lang, "MessageHUD_Tools_Social", "SOCIAL");
     let lbl_name = label(&lang, "MessageHUD_Name", "Player");
-    let lbl_coins = label(&lang, "MainHelp_Resources_Coins_Title", "COINS");
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
 
@@ -4105,9 +4152,9 @@ async fn main() {
                             place_cursor.1 += 1;
                         }
                     }
-                }
-                // ---- arcade overlay input (Kung Fu Scrat / Sid's Egg Rescue)
-                if arcade_open {
+                } else {
+                    // Seul le menu déjà ouvert au début de cette image reçoit les touches.
+                    // Sinon M serait aussi interprété comme une fermeture.
                     if arcade_last.is_some() {
                         if is_key_pressed(KeyCode::Space)
                             || is_key_pressed(KeyCode::Enter)
@@ -4594,75 +4641,52 @@ async fn main() {
                 // Quests overlay (top-left): active quest with its task texts.
                 let sv = screen_view(screen_width(), screen_height());
                 if let (Some(f), Some(ql), Some(view)) =
-                    (ui_font.as_ref(), Some(sess.simulation().quests()), sv)
+                    (ui_font.as_ref(), Some(sess.simulation().quests()),
+                        sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_none()))
                 {
                     if let Some(q) = ql.active_def() {
-                        let title = lang
-                            .get(&q.loc_title)
-                            .cloned()
-                            .unwrap_or_else(|| q.name.clone());
+                        let title = quest_title(ql, &lang, &q.name);
                         let level = sess.simulation().game().level;
                         // L3 : conditions de déblocage `21_003` de la quête.
-                        let conds = quest_condition_lines(q, level, |name| {
-                            quest_completed(ql, name)
-                        });
+                        let conds = quest_condition_lines(
+                            q,
+                            level,
+                            |name| quest_completed(ql, name),
+                            |name| quest_title(ql, &lang, name),
+                        );
                         let blocked = quest_unlocked(q, level, |name| quest_completed(ql, name))
                             .is_err();
-                        let height =
-                            26.0 + 17.0 * q.tasks.len() as f32 + 14.0 * conds.len() as f32;
+                        let rows = 2 + q.tasks.len() + conds.len();
+                        let bottom = hud_viewport(screen_width(), screen_height())
+                            .map(|(view, _)| hud_rect(view, Hud::Badge.rect()).y)
+                            .unwrap_or(screen_height());
+                        let step = ((bottom - 80.0) / rows as f32).clamp(1.0, 18.0);
+                        let height = 8.0 + step * rows as f32;
                         draw_rectangle(8.0, 64.0, 430.0, height, Color::from_rgba(0, 0, 0, 160));
-                        let mut y = 80.0;
-                        draw_label(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
-                            &lbl_quests,
-                            [14.0, y],
-                            0.78,
-                            Color::from_rgba(255, 214, 90, 255),
-                            Align::Left,
-                        );
-                        y += 15.0;
+                        let mut y = 68.0;
+                        let mut row = |text: &str, scale: f32, color| {
+                            y += step;
+                            let scale = hud_label_scale(f.line_width(text), 418.0, scale * step / 18.0);
+                            draw_label(&atlases, &[], view, f, text, [14.0, y], scale, color, Align::Left);
+                        };
+                        row(&lbl_quests, 0.78, Color::from_rgba(255, 214, 90, 255));
                         let title_col = if blocked {
                             Color::from_rgba(255, 180, 110, 255)
                         } else {
                             Color::from_rgba(255, 240, 200, 255)
                         };
-                        draw_label(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
-                            &title,
-                            [14.0, y],
-                            0.74,
-                            title_col,
-                            Align::Left,
-                        );
-                        y += 15.0;
+                        row(&title, 0.74, title_col);
                         for t in &q.tasks {
                             let done = ql.is_task_done(&q.name, t);
                             let key = format!("Quest_Task_{t}");
-                            let text = lang.get(&key).cloned().unwrap_or_else(|| t.clone());
+                            let text = label(&lang, &key, &lbl_quests);
                             let col = if done {
                                 Color::from_rgba(120, 255, 140, 255)
                             } else {
                                 Color::from_rgba(235, 235, 235, 255)
                             };
                             let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, text);
-                            draw_label(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                &line,
-                                [14.0, y],
-                                0.68,
-                                col,
-                                Align::Left,
-                            );
-                            y += 15.0;
+                            row(&line, 0.68, col);
                         }
                         for (text, ok) in &conds {
                             let line = format!("{} {}", if *ok { "[x]" } else { "[ ]" }, text);
@@ -4671,18 +4695,7 @@ async fn main() {
                             } else {
                                 Color::from_rgba(255, 180, 110, 255)
                             };
-                            draw_label(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                &line,
-                                [14.0, y],
-                                0.6,
-                                col,
-                                Align::Left,
-                            );
-                            y += 14.0;
+                            row(&line, 0.6, col);
                         }
                     }
                 }
@@ -4726,6 +4739,7 @@ async fn main() {
                                 cat,
                                 &prog_tables,
                                 &shop,
+                                &shop_prices,
                                 &shop_labels,
                                 shop_cat,
                                 shop_idx,
@@ -4773,15 +4787,19 @@ async fn main() {
                         Some(p) => xp_summary(&p),
                         None => format!("Niv {}  XP {}", g.level, g.xp),
                     };
-                    ui.text(
-                        &ui.fit(&prog_line, screen_width() * 0.5, 0.6),
-                        110.0,
-                        screen_height() - 10.0,
-                        0.6,
-                        Color::from_rgba(255, 214, 90, 230),
-                        Align::Left,
-                        Effect::VISIBLE,
-                    );
+                    if let Some((hv, _)) = hud_viewport(ui.w, ui.h) {
+                        let footer = hud_footer(hv);
+                        let scale = hud_label_scale(f.line_width(&prog_line), footer.w, 0.6);
+                        ui.text(
+                            &prog_line,
+                            footer.x,
+                            footer.bottom(),
+                            scale,
+                            Color::from_rgba(255, 214, 90, 230),
+                            Align::Left,
+                            Effect::VISIBLE,
+                        );
+                    }
                     if let Some((msg, until)) = &notice {
                         if (get_time() as f32) < *until {
                             let fit = ui.fit(msg, screen_width() * 0.6, 0.7);
@@ -4899,7 +4917,7 @@ async fn main() {
                         f,
                         &lbl_quests,
                         [gc[0], goals_ref.origin[1] + goals_ref.size[1] * 0.84],
-                        ts,
+                        hud_label_scale(f.line_width(&lbl_quests), goals_ref.size[0] - 12.0, ts),
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
@@ -4914,7 +4932,7 @@ async fn main() {
                         f,
                         &lbl_shop,
                         [sc[0], stuff_ref.origin[1] + stuff_ref.size[1] * 0.84],
-                        ts,
+                        hud_label_scale(f.line_width(&lbl_shop), stuff_ref.size[0] - 12.0, ts),
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
@@ -5276,6 +5294,15 @@ mod ui_tests {
     use super::*;
 
     #[test]
+    fn shop_price_distinguishes_unavailable_from_free() {
+        assert_eq!(shop_price_label(None, Some(42), false), "42  [verrou]");
+        assert_eq!(shop_price_label(None, None, false), "[verrou]");
+        assert_eq!(shop_price_label(Some(0), Some(42), false), "0");
+        assert_eq!(shop_price_label(Some(31), Some(42), true), "31  [verrou]");
+        assert_eq!(shop_price_label(Some(31), Some(42), false), "31");
+    }
+
+    #[test]
     fn shop_categories_follow_table_keys_and_name_prefixes() {
         let mut lang = HashMap::new();
         lang.insert("Mainstore_category_animals".to_string(), "Animaux".to_string());
@@ -5363,7 +5390,7 @@ mod ui_tests {
             "Placer une decoration".to_string(),
         );
         lang.insert("Quest_Reward".to_string(), "RECOMPENSES".to_string());
-        let detail = quest_detail(&def, &lang, 1, &|_| true, &|_| false);
+        let detail = quest_detail(&def, &lang, 1, &|_| "Quête".into(), &|_| true, &|_| false);
         assert_eq!(detail.title, "Ma quete");
         assert_eq!(detail.intro, "Bonjour");
         assert_eq!(
@@ -5402,6 +5429,21 @@ mod ui_tests {
         f.update(Transition::PANEL.duration_ms as f32 / 500.0);
         assert_eq!(f.progress(), 0.0);
         assert!(!f.visible());
+    }
+
+    #[test]
+    fn hud_footer_and_long_labels_fit_both_windows() {
+        for (w, h) in [(938.0, 522.0), (1280.0, 720.0)] {
+            let (view, _) = hud_viewport(w, h).unwrap();
+            let footer = hud_footer(view);
+            assert!(footer.w > 0.0 && footer.bottom() <= h);
+            for item in [Hud::Goals, Hud::Badge, Hud::Stuff] {
+                assert!(!footer.overlaps(&hud_rect(view, item.rect())));
+            }
+            let width = Hud::Goals.rect().size[0] - 12.0;
+            assert!(hud_label_scale(200.0, width, 0.45) * 200.0 <= width);
+            assert_eq!(hud_label_scale(40.0, width, 0.45), 0.45);
+        }
     }
 
     #[test]
@@ -5770,10 +5812,10 @@ mod ui_tests {
             extra_u16: vec![],
             tail: [0; 2],
         };
-        let lines = quest_condition_lines(&def, 4, |q| q == "Breeding1");
+        let lines = quest_condition_lines(&def, 4, |q| q == "Breeding1", |_| "La famille".into());
         assert_eq!(lines.len(), 2);
         assert_eq!(lines[0], ("Niveau 5 requis".to_string(), false));
-        assert_eq!(lines[1], ("Quete Breeding1 terminee".to_string(), true));
+        assert_eq!(lines[1], ("Terminer : La famille".to_string(), true));
         assert_eq!(
             quest_unlocked(&def, 4, |_| true),
             Err(UnlockRefusal::LevelTooLow {
