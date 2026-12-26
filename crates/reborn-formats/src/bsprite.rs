@@ -496,10 +496,25 @@ pub fn compose_frame(img: &BspriteImage, frame_idx: usize) -> Option<(i32, i32, 
             Some(fm) => fm,
             None => continue,
         };
-        if fm.module == 255 {
+        // Bitmap fonts store an advance marker followed by one image. The
+        // packed index wraps every 1024 images (research/25-glyph-mapping.md).
+        let packed = usize::from(fm.module) | (usize::from(fm.flags >> 6) << 8);
+        let index = if k == 1
+            && f.fmodule_count == 2
+            && frame_idx >= 2
+            && img.header.flags & BS_FM_INDEX_SHORT == 0
+            && img.header.modules.len() + 1 == img.header.frames.len()
+            && matches!(img.header.modules.first(), Some(Module::Marker { .. }))
+            && img.header.fmodules[usize::from(f.first_fmodule)].module == 0
+            && packed == (frame_idx - 1) % 1024
+        {
+            frame_idx - 1
+        } else if fm.module == 255 {
             continue;
-        }
-        if let Some(Module::Image { x, y, w, h }) = img.header.modules.get(fm.module as usize) {
+        } else {
+            usize::from(fm.module)
+        };
+        if let Some(Module::Image { x, y, w, h }) = img.header.modules.get(index) {
             for row in 0..*h as i32 {
                 for col in 0..*w as i32 {
                     let sx = *x as i32 + col;
@@ -535,4 +550,36 @@ pub fn anim_first_frame(img: &BspriteImage, anim_idx: usize) -> Option<(i32, i32
         }
     }
     None
+}
+
+#[cfg(test)]
+mod glyph_tests {
+    use super::*;
+
+    #[test]
+    fn glyph_images_survive_packed_index_wrap() {
+        let marker = Module::Marker { w: 0, h: 0 };
+        let advance = FModule { module: 0, x: 0, y: 0, flags: 0 };
+        let frame = Frame {
+            fmodule_count: 2, first_fmodule: 0, rect_count: 0,
+            bounds: Some(Rect { x: 0, y: 0, w: 1, h: 1 }), collision: None,
+        };
+        let mut img = BspriteImage {
+            width: 1, height: 1, header_len: 0, rgba: vec![1, 2, 3, 255],
+            header: BspriteHeader {
+                flags: BS_MODULE_IMAGES_TC_BMP, modules: vec![marker; 2050],
+                fmodules: vec![advance; 2], frames: vec![frame; 2051],
+                rects: vec![], aframes: vec![], anims: vec![], width: 1, height: 1,
+                image_size: 4, tail_meta: 0, pixel_format: None, header_len: 0,
+            },
+        };
+        for index in [255, 256, 1023, 1024, 2049] {
+            img.header.modules[index] = Module::Image { x: 0, y: 0, w: 1, h: 1 };
+            img.header.fmodules[1].module = index as u8;
+            img.header.fmodules[1].flags = ((index >> 8) as u8) << 6;
+            assert_eq!(compose_frame(&img, index + 1).unwrap().4, img.rgba);
+        }
+        // Unrelated frame with a different packed reference stays untouched.
+        assert_eq!(compose_frame(&img, 1025).unwrap().4, [0; 4]);
+    }
 }
