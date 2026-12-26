@@ -21,6 +21,8 @@ mod mutations;
 mod progress;
 mod transaction;
 mod textures;
+mod scene_ui;
+use reborn_render::scenes::Screen;
 
 use macroquad::audio::{
     load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
@@ -3482,7 +3484,7 @@ async fn main() {
     let mut completion: Option<String> = None;
     let mut show_debug_hud = false;
     // Écran titre : phase de chargement (`MainMiscLoading`) puis titre.
-    let mut title_loading = true;
+    let mut intro = scene_ui::intro(true);
     let mut title_clock = 0.0f32;
     // Progression L3 : dernier niveau vu (détection des montées de niveau) et
     // message contextuel (montée de niveau, achat refusé par un déblocage).
@@ -3566,15 +3568,15 @@ async fn main() {
                 screen_height(),
                 Color::from_rgba(8, 18, 34, 150),
             );
-            if title_loading {
+            if intro.screen == Screen::Loading {
                 title_clock += get_frame_time();
                 if title_clock >= 0.9 {
-                    title_loading = false;
+                    intro = scene_ui::intro(false);
                 }
             }
             if let (Some(f), Some(view)) = (&ui_font, screen_view(screen_width(), screen_height()))
             {
-                if title_loading {
+                if intro.screen == Screen::Loading {
                     let loading = label(&lang, "MainMiscLoading", "Loading...");
                     let tap = label(&lang, "MainMiscTapToCont", "Tap the screen to continue");
                     let scale = 1.0;
@@ -3616,6 +3618,10 @@ async fn main() {
                 } else {
                     skin.title(&atlases, ui_font.as_ref(), &lbl_title, &lbl_continue);
                 }
+            } else if intro.screen == Screen::Title {
+                skin.title(&atlases, None, &lbl_title, &lbl_continue);
+            } else {
+                draw_text("Loading...", 40., 80., 28., WHITE);
             }
             if !audio_title_started {
                 if let Some(a) = audio.as_mut() {
@@ -3624,9 +3630,9 @@ async fn main() {
                 }
                 audio_title_started = true;
             }
-            if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
-                if title_loading {
-                    title_loading = false;
+            if let Some(next) = scene_ui::advance(&mut intro) {
+                if next == Screen::Title {
+                    intro = scene_ui::intro(false);
                     if let Some(a) = audio.as_mut() {
                         a.play_label("sfx_ui_confirm", 0.6);
                     }
