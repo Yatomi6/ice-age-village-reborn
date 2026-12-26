@@ -414,3 +414,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   (`crates/reborn-formats/src/bsprite.rs`) + tests, docs mis à jour.
 - **J1 (simulation déterministe intégrée)** attribuée à Codex dans
   `agent/simulation-core`.
+- **K1 (collections, succès et événements datés)** attribuée à Antigravity
+  dans `agent/collections-evenements`.
