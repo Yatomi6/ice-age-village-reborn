@@ -28,7 +28,7 @@ use reborn_formats::collections::{
     parse_new_achievements, AchievementDef, CollectionDef, CollectionSaveEntry, CollectionsSave, encode_new_achievements,
 };
 use reborn_core::{Catalog, Game, QuestLog};
-use reborn_formats::font::BitmapFont;
+use reborn_formats::font::{magenta_key_to_alpha, BitmapFont};
 use reborn_formats::quests::QuestDef;
 use reborn_formats::save::{encode_quests, parse_player, parse_quests, PlayerProfile, QuestStatus, SaveFile};
 use reborn_formats::tables::{
@@ -277,7 +277,7 @@ fn load_world(cache: &Path) -> Option<World> {
     Some(world)
 }
 
-/// Pre-rendered glyph textures for one bitmap font (ASCII via `frame = cp - 30`).
+/// Pre-rendered glyph texture for one bitmap font glyph.
 struct GlyphTex {
     tex: Texture2D,
     w: f32,
@@ -288,6 +288,12 @@ struct GlyphTex {
 
 struct UiFont {
     glyphs: HashMap<char, GlyphTex>,
+    /// Advance for a space at scale 1.
+    space: f32,
+    /// Codepoints taken from the F1/F2 map (or the ASCII fallback).
+    mapped: usize,
+    /// True when the reverse map came from `<cache>/fonts/glyph-map.json`.
+    from_map: bool,
 }
 
 impl UiFont {
@@ -295,11 +301,11 @@ impl UiFont {
         let mut pen = 0.0f32;
         for ch in text.chars() {
             if ch == ' ' {
-                pen += 6.0 * scale;
+                pen += self.space * scale;
             } else if let Some(g) = self.glyphs.get(&ch) {
                 pen += (g.w + 2.0) * scale;
             } else {
-                pen += 6.0 * scale;
+                pen += self.space * scale;
             }
         }
         pen
@@ -309,7 +315,7 @@ impl UiFont {
         let mut pen = x;
         for ch in text.chars() {
             if ch == ' ' {
-                pen += 6.0 * scale;
+                pen += self.space * scale;
                 continue;
             }
             if let Some(g) = self.glyphs.get(&ch) {
@@ -325,11 +331,107 @@ impl UiFont {
                 );
                 pen += (g.w + 2.0) * scale;
             } else {
-                pen += 6.0 * scale;
+                pen += self.space * scale;
             }
         }
         pen - x
     }
+}
+
+/// Reverse the F1/F2 glyph map (`glyph-map.json`, schema 1, `research/25`):
+/// Unicode codepoint -> BSPRITE frame index for one atlas. Frames 0 and 1
+/// hold advance markers and are skipped; duplicate codepoints keep the lowest
+/// frame. Confidence high on the exported table.
+fn parse_glyph_map(json: &str, atlas: &str) -> Option<HashMap<char, usize>> {
+    let doc: serde_json::Value = serde_json::from_str(json).ok()?;
+    if doc.get("schema")?.as_u64()? != 1 {
+        return None;
+    }
+    let mapping = doc.get("atlases")?.get(atlas)?.get("mapping")?.as_array()?;
+    let mut out: HashMap<char, usize> = HashMap::new();
+    for (frame, cp) in mapping.iter().enumerate() {
+        if frame < 2 {
+            continue;
+        }
+        let Some(cp) = cp.as_u64().and_then(|v| u32::try_from(v).ok()) else { continue };
+        let Some(ch) = char::from_u32(cp) else { continue };
+        out.entry(ch).or_insert(frame);
+    }
+    if out.is_empty() {
+        None
+    } else {
+        Some(out)
+    }
+}
+
+/// Reference capture used by `research/30` §5 (confidence medium).
+const HUD_CAPTURE_W: f32 = 938.0;
+const HUD_CAPTURE_H: f32 = 522.0;
+
+/// Maps the pixel boxes measured on `iav_screen.png` (`research/30` §5) onto
+/// the current window.
+struct HudLayout {
+    sx: f32,
+    sy: f32,
+}
+
+impl HudLayout {
+    fn new(w: f32, h: f32) -> Self {
+        Self {
+            sx: w / HUD_CAPTURE_W,
+            sy: h / HUD_CAPTURE_H,
+        }
+    }
+
+    /// Rectangle from a capture box `(x0, y0, x1, y1)`.
+    fn rect(&self, x0: f32, y0: f32, x1: f32, y1: f32) -> Rect {
+        Rect::new(
+            x0 * self.sx,
+            y0 * self.sy,
+            (x1 - x0) * self.sx,
+            (y1 - y0) * self.sy,
+        )
+    }
+}
+
+/// Panel/overlay transition length. No timing was recovered from the binary
+/// (`research/30` §9.4): this value is a placeholder (confidence low).
+const UI_TRANSITION_SECS: f32 = 0.22;
+
+/// Fade transition toward an openness target in `0..=1`.
+#[derive(Default)]
+struct Fade {
+    t: f32,
+    target: f32,
+}
+
+impl Fade {
+    fn set(&mut self, open: bool) {
+        self.target = if open { 1.0 } else { 0.0 };
+    }
+
+    fn visible(&self) -> bool {
+        self.t > 0.001 || self.target > 0.001
+    }
+
+    fn update(&mut self, dt: f32) {
+        let step = dt / UI_TRANSITION_SECS;
+        if self.t < self.target {
+            self.t = (self.t + step).min(self.target);
+        } else {
+            self.t = (self.t - step).max(self.target);
+        }
+    }
+
+    /// Eased progress in `0..=1`.
+    fn progress(&self) -> f32 {
+        let t = self.t.clamp(0.0, 1.0);
+        1.0 - (1.0 - t) * (1.0 - t)
+    }
+}
+
+fn with_alpha(c: Color, a: f32) -> Color {
+    Color::new(c.r, c.g, c.b, c.a * a)
 }
 
 struct AudioBank {
@@ -410,57 +512,87 @@ fn grant_quest_reward(game: &mut Game, def: &QuestDef, audio: Option<&AudioBank>
     }
 }
 
-async fn load_ui_font(extracted: &Path) -> Option<UiFont> {
+async fn load_ui_font(extracted: &Path, cache: &Path) -> Option<UiFont> {
     let data = std::fs::read(find_blob(extracted, "1_000.bin")?).ok()?;
     let font = BitmapFont::load("1_000", &data)?;
-    let mut glyphs = HashMap::new();
-    for cp in 32u32..=126 {
-        let ch = char::from_u32(cp)?;
-        if let Some(g) = font.glyph(ch) {
-            // The font frames are 51x51 cells: crop to the ink bounding box so
-            // text layout uses the real glyph extents.
-            let (w, h) = (g.w as i32, g.h as i32);
-            let (mut x0, mut y0, mut x1, mut y1) = (w, h, -1i32, -1i32);
-            for y in 0..h {
-                for x in 0..w {
-                    if g.rgba[((y * w + x) * 4 + 3) as usize] > 8 {
-                        x0 = x0.min(x); y0 = y0.min(y);
-                        x1 = x1.max(x); y1 = y1.max(y);
-                    }
-                }
-            }
-            if ch == ' ' || x1 < x0 || y1 < y0 {
-                continue; // space handled by advance
-            }
-            let (cw, chh) = (x1 - x0 + 1, y1 - y0 + 1);
-            let mut cropped = vec![0u8; (cw * chh * 4) as usize];
-            for y in 0..chh {
-                for x in 0..cw {
-                    let s = (((y0 + y) * w + (x0 + x)) * 4) as usize;
-                    let d = ((y * cw + x) * 4) as usize;
-                    cropped[d..d + 4].copy_from_slice(&g.rgba[s..s + 4]);
-                }
-            }
-            let image = Image { bytes: cropped, width: cw as u16, height: chh as u16 };
-            let tex = Texture2D::from_image(&image);
-            tex.set_filter(FilterMode::Nearest);
-            glyphs.insert(
-                ch,
-                GlyphTex {
-                    tex,
-                    w: cw as f32,
-                    h: chh as f32,
-                    ox: g.off_x + x0,
-                    oy: g.off_y + y0,
-                },
-            );
+    // F1/F2 glyph mapping: `<cache>/fonts/glyph-map.json`, atlas `1_000`.
+    let map = std::fs::read_to_string(cache.join("fonts/glyph-map.json"))
+        .ok()
+        .and_then(|json| parse_glyph_map(&json, "1_000"));
+    let from_map = map.is_some();
+    let frames: Vec<(char, usize)> = match map {
+        Some(m) => {
+            let mut v: Vec<(char, usize)> = m.into_iter().collect();
+            v.sort_by_key(|&(_, frame)| frame);
+            v
         }
+        // Fallback (F1 ASCII rule): frame = codepoint - 30 for 32..=126.
+        None => (32u32..=126)
+            .filter_map(|cp| char::from_u32(cp).map(|c| (c, (cp - 30) as usize)))
+            .collect(),
+    };
+    let mapped = frames.len();
+    let mut glyphs: HashMap<char, GlyphTex> = HashMap::new();
+    for (ch, fi) in frames {
+        if ch == ' ' || glyphs.contains_key(&ch) {
+            continue;
+        }
+        let Some((bx, by, w, h, raw)) = compose_frame(&font.img, fi) else { continue };
+        let rgba = if font.img.header.pixel_format == Some(0x4444) {
+            magenta_key_to_alpha(raw)
+        } else {
+            raw
+        };
+        // The font frames are 51x51 cells: crop to the ink bounding box so
+        // text layout uses the real glyph extents.
+        let (w, h) = (w as i32, h as i32);
+        let (mut x0, mut y0, mut x1, mut y1) = (w, h, -1i32, -1i32);
+        for y in 0..h {
+            for x in 0..w {
+                if rgba[((y * w + x) * 4 + 3) as usize] > 8 {
+                    x0 = x0.min(x);
+                    y0 = y0.min(y);
+                    x1 = x1.max(x);
+                    y1 = y1.max(y);
+                }
+            }
+        }
+        if x1 < x0 || y1 < y0 {
+            continue;
+        }
+        let (cw, chh) = (x1 - x0 + 1, y1 - y0 + 1);
+        let mut cropped = vec![0u8; (cw * chh * 4) as usize];
+        for y in 0..chh {
+            for x in 0..cw {
+                let s = (((y0 + y) * w + (x0 + x)) * 4) as usize;
+                let d = ((y * cw + x) * 4) as usize;
+                cropped[d..d + 4].copy_from_slice(&rgba[s..s + 4]);
+            }
+        }
+        let image = Image {
+            bytes: cropped,
+            width: cw as u16,
+            height: chh as u16,
+        };
+        let tex = Texture2D::from_image(&image);
+        tex.set_filter(FilterMode::Nearest);
+        glyphs.insert(
+            ch,
+            GlyphTex {
+                tex,
+                w: cw as f32,
+                h: chh as f32,
+                ox: bx + x0,
+                oy: by + y0,
+            },
+        );
     }
-    // Diacritic-folded aliases so French text renders with the ASCII glyphs.
+    // Diacritic-folded aliases for codepoints absent from the atlas: French
+    // accented letters stay composite frames in `1_000` (`research/25`).
     for cp in 128u32..=0x24F {
         if let Some(ch) = char::from_u32(cp) {
             let folded = reborn_formats::font::fold_char(ch);
-            if folded != ch {
+            if folded != ch && !glyphs.contains_key(&ch) {
                 if let Some(g) = glyphs.get(&folded) {
                     glyphs.insert(
                         ch,
@@ -476,7 +608,20 @@ async fn load_ui_font(extracted: &Path) -> Option<UiFont> {
             }
         }
     }
-    Some(UiFont { glyphs })
+    let ui = UiFont {
+        glyphs,
+        space: 6.0,
+        mapped,
+        from_map,
+    };
+    event!(
+        3,
+        "ui font 1_000: {} glyphs ({} mapped, source {})",
+        ui.glyphs.len(),
+        ui.mapped,
+        if ui.from_map { "fonts/glyph-map.json" } else { "ASCII fallback" }
+    );
+    Some(ui)
 }
 
 #[macroquad::main(window_conf)]
@@ -637,6 +782,8 @@ async fn main() {
     event!(3, "achievements: {} defs, {} earned", achievements.len(), earned_achievements.len());
     let mut show_collections = false;
     let mut show_achievements = false;
+    let mut coll_fade = Fade::default();
+    let mut ach_fade = Fade::default();
 
     let mut game = match &base_save {
         Some(s) => Some(Game::from_save(s)),
@@ -669,7 +816,7 @@ async fn main() {
     let extracted_dir = std::env::var("REBORN_EXTRACTED")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-extracted"));
-    let ui_font = load_ui_font(&extracted_dir).await;
+    let ui_font = load_ui_font(&extracted_dir, &cache).await;
     if ui_font.is_none() {
         event!(2, "ui font not loaded (extracted dir: {})", extracted_dir.display());
     }
@@ -678,6 +825,8 @@ async fn main() {
         event!(3, "audio: loaded {} sounds", a.sounds.len());
     }
     let mut audio_started = false;
+    // Fade-in from the title screen to the village (placeholder duration).
+    let mut enter_fade = Fade { t: 1.0, target: 1.0 };
     // Resolve sprites for every object coming from the save, then build the
     // shop: all animals with a real price and an available sprite blob, plus
     // any decor already present in the village.
@@ -789,6 +938,7 @@ async fn main() {
             }
             if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
                 started = true;
+                enter_fade = Fade { t: 0.0, target: 1.0 };
                 event!(3, "leave main menu panels 0x{:x}/0x{:x}", MAIN_MENU_PANELS[0], MAIN_MENU_PANELS[1]);
                 if let Some(a) = &audio {
                     if let Some(s) = a.sounds.get("m_title") {
@@ -866,6 +1016,10 @@ async fn main() {
                 // Inject real time each frame; deterministic core does the rest.
                 g.tick(now_ms());
                 g.schedule_production(cat);
+                let dt = get_frame_time();
+                enter_fade.update(dt);
+                coll_fade.update(dt);
+                ach_fade.update(dt);
                 if !audio_started {
                     if let Some(a) = &audio {
                         a.play_loop("sfx_amb_tundra_close", 0.25);
@@ -914,9 +1068,17 @@ async fn main() {
                 }
                 if is_key_pressed(KeyCode::O) {
                     show_collections = !show_collections;
+                    coll_fade.set(show_collections);
+                    if let Some(a) = &audio {
+                        a.play(if show_collections { "sfx_ui_open" } else { "sfx_ui_close" }, 0.6);
+                    }
                 }
                 if is_key_pressed(KeyCode::K) {
                     show_achievements = !show_achievements;
+                    ach_fade.set(show_achievements);
+                    if let Some(a) = &audio {
+                        a.play(if show_achievements { "sfx_ui_open" } else { "sfx_ui_close" }, 0.6);
+                    }
                 }
                 if is_key_pressed(KeyCode::S) {
                     let save = g.to_save(base_save.as_ref());
@@ -1174,49 +1336,42 @@ async fn main() {
                 // Original-style top HUD: level badge + player name on the left,
                 // coin and acorn counters on the right (see iav_screen.png).
                 if let Some(f) = &ui_font {
-                    let top_h = 54.0;
+                    // I1 measured HUD boxes (research/30 §5, confidence medium):
+                    // top bar height 44 px on the 938x522 capture, scaled to the window.
+                    let hl = HudLayout::new(screen_width(), screen_height());
+                    let top_h = hl.rect(0.0, 0.0, 0.0, 44.0).h;
+                    let ts = 0.62 * hl.sy;
                     draw_rectangle(0.0, 0.0, screen_width(), top_h, Color::from_rgba(18, 32, 52, 210));
-                    draw_rectangle(0.0, top_h, screen_width(), 2.0, Color::from_rgba(255, 214, 90, 160));
-                    // level badge (gold ring + star)
-                    let bx = 36.0;
-                    let by = top_h * 0.5;
-                    draw_circle(bx, by, 21.0, Color::from_rgba(120, 84, 20, 255));
-                    draw_circle(bx, by, 18.0, Color::from_rgba(255, 196, 48, 255));
-                    draw_circle(bx, by, 14.0, Color::from_rgba(40, 74, 130, 255));
-                    let lv = g.level.to_string();
-                    let lw = f.measure(&lv, 0.72);
-                    f.draw(&lv, bx - lw * 0.5, by + 9.0, 0.72, Color::from_rgba(255, 245, 210, 255));
-                    // name plate
+                    draw_rectangle(0.0, top_h, screen_width(), 2.0 * hl.sy, Color::from_rgba(255, 214, 90, 160));
+                    // name plate (inside the top bar)
                     let who_raw = profile.as_ref().map(|p| p.name.clone()).unwrap_or_else(|| "Joueur".to_string());
                     let who = who_raw.to_uppercase();
-                    let name_w = f.measure(&who, 0.9);
-                    draw_rectangle(64.0, 12.0, name_w + 26.0, 30.0, Color::from_rgba(30, 70, 140, 235));
-                    draw_rectangle_lines(64.0, 12.0, name_w + 26.0, 30.0, 2.0, Color::from_rgba(140, 190, 255, 220));
-                    f.draw(&who, 77.0, 38.0, 0.9, Color::from_rgba(255, 255, 255, 255));
+                    let name_scale = 0.78 * hl.sy;
+                    let name_w = f.measure(&who, name_scale);
+                    let name_x = 88.0 * hl.sx;
+                    let name_y = 8.0 * hl.sy;
+                    let name_h = 28.0 * hl.sy;
+                    draw_rectangle(name_x, name_y, name_w + 22.0 * hl.sx, name_h, Color::from_rgba(30, 70, 140, 235));
+                    draw_rectangle_lines(name_x, name_y, name_w + 22.0 * hl.sx, name_h, 2.0, Color::from_rgba(140, 190, 255, 220));
+                    f.draw(&who, name_x + 11.0 * hl.sx, name_y + name_h * 0.78, name_scale, Color::from_rgba(255, 255, 255, 255));
                     // coins + acorns pills on the right
-                    let pill_w = 172.0;
-                    let ax2 = screen_width() - pill_w - 10.0;
-                    let ax1 = ax2 - pill_w - 10.0;
+                    let pill_w = 164.0 * hl.sx;
+                    let pill_h = 30.0 * hl.sy;
+                    let py = 8.0 * hl.sy;
+                    let ax2 = 900.0 * hl.sx - pill_w;
+                    let ax1 = ax2 - pill_w - 8.0 * hl.sx;
                     for (px, _label, amount, icon_col) in [
                         (ax1, lbl_coins.as_str(), g.coins, Color::from_rgba(255, 196, 48, 255)),
                         (ax2, lbl_acorns.as_str(), g.acorns, Color::from_rgba(170, 116, 60, 255)),
                     ] {
-                        draw_rectangle(px, 11.0, pill_w, 32.0, Color::from_rgba(20, 44, 86, 235));
-                        draw_rectangle_lines(px, 11.0, pill_w, 32.0, 2.0, Color::from_rgba(120, 170, 230, 220));
-                        draw_circle(px + 18.0, 27.0, 10.0, icon_col);
-                        draw_circle_lines(px + 18.0, 27.0, 10.0, 2.0, Color::from_rgba(70, 40, 10, 200));
+                        draw_rectangle(px, py, pill_w, pill_h, Color::from_rgba(20, 44, 86, 235));
+                        draw_rectangle_lines(px, py, pill_w, pill_h, 2.0, Color::from_rgba(120, 170, 230, 220));
+                        draw_circle(px + 16.0 * hl.sx, py + pill_h * 0.5, 9.0 * hl.sx, icon_col);
+                        draw_circle_lines(px + 16.0 * hl.sx, py + pill_h * 0.5, 9.0 * hl.sx, 2.0, Color::from_rgba(70, 40, 10, 200));
                         let amt = amount.to_string();
-                        let aw = f.measure(&amt, 0.9);
-                        f.draw(&amt, px + pill_w - aw - 10.0, 38.0, 0.9, Color::from_rgba(255, 250, 230, 255));
+                        let aw = f.measure(&amt, ts);
+                        f.draw(&amt, px + pill_w - aw - 9.0 * hl.sx, py + pill_h * 0.8, ts, Color::from_rgba(255, 250, 230, 255));
                     }
-                    // Bottom corner buttons, like the original GOALS / STUFF.
-                    let bi_y = screen_height() - 58.0 - 46.0;
-                    draw_rectangle(12.0, bi_y, 128.0, 38.0, Color::from_rgba(240, 132, 26, 235));
-                    draw_rectangle_lines(12.0, bi_y, 128.0, 38.0, 2.0, Color::from_rgba(255, 220, 160, 230));
-                    f.draw(&lbl_quests, 24.0, bi_y + 17.0, 0.7, Color::from_rgba(255, 250, 230, 255));
-                    draw_rectangle(screen_width() - 140.0, bi_y, 128.0, 38.0, Color::from_rgba(58, 132, 214, 235));
-                    draw_rectangle_lines(screen_width() - 140.0, bi_y, 128.0, 38.0, 2.0, Color::from_rgba(190, 225, 255, 230));
-                    f.draw(&lbl_shop, screen_width() - 128.0, bi_y + 17.0, 0.7, Color::from_rgba(255, 250, 230, 255));
                 }
                 // Quests overlay (top-left): active quest with its task texts.
                 if let (Some(ql), Some(f)) = (quest_log.as_ref(), ui_font.as_ref()) {
@@ -1297,12 +1452,14 @@ async fn main() {
                         }
                     }
                 }
-                if show_achievements {
+                if ach_fade.visible() {
                     if let Some(f) = &ui_font {
+                        let p = ach_fade.progress();
+                        let ox = (1.0 - p) * -40.0;
                         let h = 26.0 + 15.0 * achievements.len() as f32;
-                        draw_rectangle(8.0, 64.0, 600.0, h, Color::from_rgba(0, 0, 0, 185));
+                        draw_rectangle(8.0 + ox, 64.0, 600.0, h, with_alpha(Color::from_rgba(0, 0, 0, 185), p));
                         let mut y = 80.0;
-                        f.draw("SUCCES  [K]", 14.0, y, 0.8, Color::from_rgba(255, 214, 90, 255));
+                        f.draw("SUCCES  [K]", 14.0 + ox, y, 0.8, with_alpha(Color::from_rgba(255, 214, 90, 255), p));
                         y += 15.0;
                         for a in &achievements {
                             let title = lang.get(&a.loc_title).cloned().unwrap_or_else(|| a.name.clone());
@@ -1314,18 +1471,20 @@ async fn main() {
                             };
                             f.draw(
                                 &format!("{} {}", if done { "[x]" } else { "[ ]" }, title),
-                                14.0, y, 0.6, col,
+                                14.0 + ox, y, 0.6, with_alpha(col, p),
                             );
                             y += 15.0;
                         }
                     }
                 }
-                if show_collections {
+                if coll_fade.visible() {
                     if let Some(f) = &ui_font {
+                        let p = coll_fade.progress();
+                        let ox = (1.0 - p) * -40.0;
                         let h = 26.0 + 15.0 * collections.len() as f32;
-                        draw_rectangle(8.0, 64.0, 520.0, h, Color::from_rgba(0, 0, 0, 180));
+                        draw_rectangle(8.0 + ox, 64.0, 520.0, h, with_alpha(Color::from_rgba(0, 0, 0, 180), p));
                         let mut y = 80.0;
-                        f.draw(&format!("{}  [O]", lbl_collections), 14.0, y, 0.8, Color::from_rgba(255, 214, 90, 255));
+                        f.draw(&format!("{}  [O]", lbl_collections), 14.0 + ox, y, 0.8, with_alpha(Color::from_rgba(255, 214, 90, 255), p));
                         y += 15.0;
                         let have: std::collections::HashSet<&str> =
                             g.objects.iter().map(|o| o.name.as_str()).collect();
@@ -1348,7 +1507,7 @@ async fn main() {
                                     c.animals.len(),
                                     c.reward
                                 ),
-                                14.0, y, 0.62, col,
+                                14.0 + ox, y, 0.62, with_alpha(col, p),
                             );
                             y += 15.0;
                         }
@@ -1417,6 +1576,38 @@ async fn main() {
                         let col = if save_flash_ok { Color::from_rgba(120, 255, 140, 255) } else { Color::from_rgba(255, 120, 120, 255) };
                         f.draw(msg, 16.0, ty2 + 22.0, 0.7, col);
                     }
+                }
+                // I1 measured corner elements (research/30 §5, confidence medium):
+                // level badge, GOALS (bottom-left) and STUFF (bottom-right).
+                if let Some(f) = &ui_font {
+                    let hl = HudLayout::new(screen_width(), screen_height());
+                    let ts = 0.62 * hl.sy * 0.72;
+                    let goals = hl.rect(14.0, 442.0, 83.0, 511.0);
+                    draw_rectangle(goals.x, goals.y, goals.w, goals.h, Color::from_rgba(240, 132, 26, 235));
+                    draw_rectangle_lines(goals.x, goals.y, goals.w, goals.h, 2.0, Color::from_rgba(255, 220, 160, 230));
+                    let qw = f.measure(&lbl_quests, ts);
+                    f.draw(&lbl_quests, goals.x + (goals.w - qw) * 0.5, goals.y + goals.h * 0.62, ts, Color::from_rgba(255, 250, 230, 255));
+                    let stuff = hl.rect(854.0, 458.0, 923.0, 508.0);
+                    draw_rectangle(stuff.x, stuff.y, stuff.w, stuff.h, Color::from_rgba(58, 132, 214, 235));
+                    draw_rectangle_lines(stuff.x, stuff.y, stuff.w, stuff.h, 2.0, Color::from_rgba(190, 225, 255, 230));
+                    let sw = f.measure(&lbl_shop, ts);
+                    f.draw(&lbl_shop, stuff.x + (stuff.w - sw) * 0.5, stuff.y + stuff.h * 0.62, ts, Color::from_rgba(255, 250, 230, 255));
+                    let badge = hl.rect(65.0, 439.0, 96.0, 469.0);
+                    let bx = badge.x + badge.w * 0.5;
+                    let by = badge.y + badge.h * 0.5;
+                    let r = badge.w.min(badge.h) * 0.46;
+                    draw_circle(bx, by, r, Color::from_rgba(120, 84, 20, 255));
+                    draw_circle(bx, by, r * 0.86, Color::from_rgba(255, 196, 48, 255));
+                    draw_circle(bx, by, r * 0.66, Color::from_rgba(40, 74, 130, 255));
+                    let lv = g.level.to_string();
+                    let lw = f.measure(&lv, ts);
+                    f.draw(&lv, bx - lw * 0.5, by + r * 0.42, ts, Color::from_rgba(255, 245, 210, 255));
+                }
+                // Fade-in after leaving the title screen (research/30 §9.4:
+                // no timing in the binary, placeholder duration).
+                let ep = enter_fade.progress();
+                if ep < 1.0 {
+                    draw_rectangle(0.0, 0.0, screen_width(), screen_height(), Color::new(0.0, 0.0, 0.0, 0.65 * (1.0 - ep)));
                 }
                 if is_key_pressed(KeyCode::F) {
                     zoom = if (zoom - native_zoom).abs() < 0.01 { 1.0 } else { native_zoom };
@@ -1553,5 +1744,48 @@ fn window_conf() -> Conf {
         window_height: 720,
         window_resizable: true,
         ..Default::default()
+    }
+}
+
+#[cfg(test)]
+mod ui_tests {
+    use super::*;
+
+    #[test]
+    fn glyph_map_reverse_skips_markers_and_keeps_first_frame() {
+        let json = r#"{"schema":1,"atlases":{"1_000":{"mapping":[null,null,32,65,65,1040]}}}"#;
+        let map = parse_glyph_map(json, "1_000").unwrap();
+        assert_eq!(map.get(&' '), Some(&2));
+        assert_eq!(map.get(&'A'), Some(&3));
+        assert_eq!(map.get(&'А'), Some(&5));
+        assert_eq!(map.len(), 3);
+        assert!(parse_glyph_map(r#"{"schema":2,"atlases":{}}"#, "1_000").is_none());
+        assert!(parse_glyph_map(json, "3_000").is_none());
+    }
+
+    #[test]
+    fn fade_moves_toward_target_and_eases() {
+        let mut f = Fade::default();
+        assert!(!f.visible());
+        f.set(true);
+        assert!(f.visible());
+        f.update(UI_TRANSITION_SECS / 2.0);
+        assert!((f.progress() - 0.75).abs() < 1e-6);
+        f.update(UI_TRANSITION_SECS);
+        assert_eq!(f.progress(), 1.0);
+        f.set(false);
+        f.update(UI_TRANSITION_SECS * 2.0);
+        assert_eq!(f.progress(), 0.0);
+        assert!(!f.visible());
+    }
+
+    #[test]
+    fn hud_layout_scales_measured_boxes() {
+        let h = HudLayout::new(HUD_CAPTURE_W, HUD_CAPTURE_H);
+        let goals = h.rect(14.0, 442.0, 83.0, 511.0);
+        assert_eq!((goals.x, goals.y, goals.w, goals.h), (14.0, 442.0, 69.0, 69.0));
+        let d = HudLayout::new(HUD_CAPTURE_W * 2.0, HUD_CAPTURE_H * 2.0);
+        let stuff = d.rect(854.0, 458.0, 923.0, 508.0);
+        assert_eq!((stuff.x, stuff.y, stuff.w, stuff.h), (1708.0, 916.0, 138.0, 100.0));
     }
 }

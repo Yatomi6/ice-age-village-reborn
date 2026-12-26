@@ -340,3 +340,27 @@ Aucune preuve dans le binaire d'un usage de `roboto_medium_numbers.ttf`.
   ID ↔ écran (§9 point 2) n'est pas établie.
 - Aucune table de layout n'existe : les positions restent les constantes
   d'écran de `main.rs` (mesures de capture §5, confiance moyenne).
+
+## 11. Notes d'intégration app (tâche D2, 26 décembre 2026)
+
+- **Polices / glyphes** : voir `research/25-glyph-mapping.md` (notes D2).
+  `load_ui_font` inverse `fonts/glyph-map.json` pour `1_000` (161 points
+  mappés, dont le cyrillique) et conserve le repli ASCII + pliage des
+  diacritiques pour les composites non mappés.
+- **Repères d'écran (§5)** : `HudLayout` projette les boîtes mesurées sur la
+  capture 938×522 vers la fenêtre courante (`sx = w/938`, `sy = h/522`).
+  Utilisées pour la hauteur de la barre supérieure (44 px de référence),
+  le badge de niveau (`65,439–96,469`), GOALS (`14,442–83,511`) et STUFF
+  (`854,458–923,508`). Confiance moyenne (mesures de capture) ; la boîte
+  « barre supérieure 83,0–777,44 » est appliquée en pleine largeur avec la
+  même hauteur, car la capture ne donne pas les coins exacts hors pastilles.
+- **Transitions** : `Fade` (fondu + glissement de 40 px) sur les panneaux
+  collections (`O`) et succès (`K`), avec sons `sfx_ui_open` / `sfx_ui_close`
+  (§7, confiance moyenne sur le contexte) ; fondu au départ du menu titre
+  (IDs `0x0c`/`0x12`, §3.1). Durée `UI_TRANSITION_SECS = 0.22 s` : aucune
+  durée n'est lue dans le binaire (§9.4), valeur provisoire, confiance
+  basse.
+- **Limites** : pas de fondu/glissement sur la boutique et les quêtes ;
+  correspondance ID ↔ écran (§9.2) toujours non établie pour la pile retour
+  (`6`, `0x6d`, `7`, `0x2f`, `0x67`, `0x55`, `0x56`, `0x59`) ; libellés de
+  diagnostic toujours hors `.LANG`.

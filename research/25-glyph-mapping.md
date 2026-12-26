@@ -104,3 +104,19 @@ du module. Dans le 9, 亙 → 150 → 149, 排 → 1024 → 1023, 掘 → 1025 �
 et 虎 → 2049 → 2048. Dans le 7, ぁ → 107 → 106 et お → 116 → 115.
 Le test Rust synthétique vérifie les pixels composés aux indices 255, 256,
 1023, 1024 et 2049 et un contre-exemple non aligné.
+
+## Notes d'intégration app (tâche D2, 26 décembre 2026)
+
+- `crates/reborn-app/src/main.rs` charge `<cache>/fonts/glyph-map.json`
+  (schéma 1) et inverse `atlases.1_000.mapping` en table point de code →
+  frame. Les frames 0 et 1 (marqueurs d'avance) sont ignorées ; un point de
+  code dupliqué garde la frame la plus basse. Repli sur l'ancienne règle
+  ASCII (`frame = cp - 30`) si le fichier ou l'atlas manque. Confiance
+  élevée sur la table exportée.
+- Les cylindriques de `1_000` n'ont pas de glyphe accentué précomposé dans
+  le JSON (frames 97–203 non mappées, assemblages) : l'app garde le repli
+  `fold_char` (é → e, etc.) pour ces caractères. Les autres atlas
+  (`3_000`, `5.pak_000`, …) ne sont pas encore chargés : le client FR/EN
+  n'utilise que `1_000`.
+- Vérification locale : `ui font 1_000: 214 glyphs (161 mapped, source
+  fonts/glyph-map.json)` dans le journal (161 mappés + 53 alias pliés).
