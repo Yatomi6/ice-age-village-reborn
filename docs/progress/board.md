@@ -57,8 +57,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R9 | Intégrer les scènes et finaliser les écrans | P0 | intégrée (Codex) | R5/R6/R7/R8/V9 | `agent/integration-scenes` |
 | R10 | Finalisation visuelle 1:1 : menus, boutons, écrans | P0 | intégrée (remplacée par R10b/R11/V12) | R6/R7/R8/R9/V10 | `agent/visuels-1to1` |
 | C1 | Correctifs client rapides (PC-06/08/11/18) | P0 | attribuée (FreePi) | V12/R11 | `agent/correctifs-clic` |
-| C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | attribuée (Copilot) | V12/N3 | `agent/audio-achats` |
-| C3 | Accents et glyphes manquants (PC-17) | P2 | disponible | V12/F1/F2 | `agent/glyphes-accents` |
+| C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | intégrée (Copilot, dcced5c8) | V12/N3 | `agent/audio-achats` |
+| C3 | Accents et glyphes manquants (PC-17) | P2 | attribuée (Copilot) | V12/F1/F2 | `agent/glyphes-accents` |
 | C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | disponible (Ghidra exclusif) | V12/M1/W1 | `agent/decompilation-recompenses` |
 | C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/menu-pause` |
 | C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/vip-evenements` |

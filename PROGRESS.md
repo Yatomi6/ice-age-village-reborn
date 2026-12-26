@@ -627,3 +627,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Ordre retenu : R12 → C1 (seul agent sur `main.rs`) → C9 → C10/C11/C13/C5/C6/C7
   un à un → C12 (après C7) → V13 ; C2/C3/C4 hors `main.rs` selon les créneaux
   serveur (C4 : Ghidra exclusif).
+- **C2 — Sons d'achat et couverture audio UI intégrée** (branche
+  `agent/audio-achats`, commit `dcced5c8`). Les sons `sfx_shop_object_buy` et
+  `sfx_shop_object_locked` sont absents du pack audio APK, des splits AMZ et du
+  cache local (absence documentée) ; test Python ajouté pour suivre ce trou de
+  couverture. Intégration : 53 tests Python OK, `./dev check` OK.
