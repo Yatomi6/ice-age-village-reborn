@@ -4,6 +4,7 @@ members = [
     "crates/reborn-formats",
     "crates/reborn-import",
     "crates/reborn-core",
+    "crates/reborn-render",
     "crates/reborn-app",
 ]
 

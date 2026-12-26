@@ -1,0 +1,10 @@
+[package]
+name = "reborn-render"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+description = "Deterministic composition of decoded sprite and bitmap font data"
+
+[dependencies]
+reborn-core = { path = "../reborn-core" }
+reborn-formats = { path = "../reborn-formats" }
