@@ -77,3 +77,18 @@ Source : [research/30-interface-1to1.md](../../research/30-interface-1to1.md)
 - Sémantique exacte des champs de `IceAgeVillage` et du panneau social non
   confirmée par capture ; aucun backend multijoueur (`server/` vide).
 - Aucune capture de référence ; positions natives inconnues.
+
+## Exécution V8 (26 décembre 2026, base `5710733`)
+
+Captures locales : `~/iav-validation/restants/15-village.png`,
+`20-deblocages.png` ; journal
+`~/.local/state/reborn/agent/validation-restants/client.log`.
+
+- [ ] Statut du village (`MessageVillageStatus_*`) : aucun panneau, aucune
+      touche dans `main.rs` (P0) ; la page `VillageStatus` de
+      `reborn-render::scenes` n'est pas branchée.
+- [ ] Nom du village (`MessageVillageName_*`) : absent, aucune saisie possible
+      (P0).
+- [ ] Social (`MessageHUD_Tools_Social`) : absent du HUD ; `SOCIAL` n'apparaît
+      que dans les paliers `21_018` du panneau `L` (P0).
+- Détail et corrections : [rapport-v8.md](rapport-v8.md), §10 et §4.4.

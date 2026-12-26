@@ -88,3 +88,19 @@ Source : [research/30-interface-1to1.md](../../research/30-interface-1to1.md)
   (recherche/30 §7).
 - Certains champs numériques VIP/événements non décodés : ne pas figer
   d'attendu chiffré sans table ou test en jeu.
+
+## Exécution V8 (26 décembre 2026, base `5710733`)
+
+Captures locales : `~/iav-validation/restants/20-deblocages.png`,
+`24-deblocages-938x522.png` (panneau L, hors checklist VIP) ; journal
+`~/.local/state/reborn/agent/validation-restants/client.log`.
+
+- [ ] Écrans VIP, IAP, bonus quotidien, événements : absents (aucune clé
+      `VIP_*`, `MessageIAP_*`, `MessageDaily*`, `MainComm*` dans `main.rs`)
+      (P0).
+- [x] Tables chargées : `bonus VIP 21_023=51`, paliers `21_018=10` au journal.
+- [ ] Bonus VIP de montée de niveau uniquement (calcul L2/L3, sans écran).
+- [ ] Panneau `L` `DEBLOCAGES` : 10 paliers `21_018` affichés (dont Dino
+      World 25/35), descriptions débordant sur la boutique ; ce n'est pas
+      l'écran VIP.
+- Détail et corrections : [rapport-v8.md](rapport-v8.md), §09 et §4.3.

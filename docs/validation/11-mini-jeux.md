@@ -89,3 +89,25 @@ Source : [research/30-interface-1to1.md](../../research/30-interface-1to1.md)
   (recherche/30 §7).
 - Aucune capture de référence ; Dino World et loterie absents du client
   actuel.
+
+## Exécution V8 (26 décembre 2026, base `5710733`)
+
+Captures locales : `~/iav-validation/restants/18-minijeux-touche-M.png`,
+`19-minijeux-touche-1.png`, `25-minijeux-touche-M-938x522.png` ; journal
+`~/.local/state/reborn/agent/validation-restants/client.log`.
+
+- [ ] `M` : **toujours cassé** (P0). Ouverture (`main.rs` l. 2481-2482) puis
+      fermeture dans la même image (`l. 2658-2666`). `18-` identique à
+      `15-village.png` (0 px divergent à 1280×720) ; à 938×522, écart de
+      544 px (0,111 %) dû à l'animation, sans superposé.
+- [ ] `1`/`2`, `Espace`, `X`, `Bas`, `P`, `Entrée` : sans effet hors
+      superposé (`19-` identique au village). HUD, pause et résultats
+      inatteignables.
+- [ ] Dino World : absent de l'application (`DinoWorldProgress` existe dans
+      `reborn-core`, non branché) ; paliers 25/35 visibles seulement dans le
+      panneau `L`.
+- [ ] Loterie : absente (aucun panneau ; `Currency::LotteryTier*` et
+      `sfx_lottery_*` dans le noyau seulement).
+- [x] Barèmes : `RewardScale::default()` — aucun paiement inventé (limite
+      documentée).
+- Détail et corrections : [rapport-v8.md](rapport-v8.md), §11 et §4.1.

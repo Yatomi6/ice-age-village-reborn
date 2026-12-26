@@ -37,6 +37,13 @@ Chaque fichier suit la même structure : écrans attendus, éléments d'interfac
 clés `.LANG`, tables, sons, transitions, actions de test, scénario H2,
 critères de réussite, limites et provenance.
 
+Passe V8 du 26 décembre 2026 (base `5710733`, R6/R7 non intégrées) : exécution
+sur les écrans restants (07 succès, 08 menu/aide, 09 VIP/événements, 10 statut
+village, 11 mini-jeux). Rapport priorisé : [rapport-v8.md](rapport-v8.md) ;
+note : [research/48-validation-restants.md](../../research/48-validation-restants.md).
+Les sections « Exécution V8 » sont ajoutées aux checklists 07 à 11 ; captures
+locales hors Git dans `~/iav-validation/restants/`.
+
 ## 2. Méthode de capture et de comparaison (harnais H2)
 
 Protocole détaillé : [research/35-validation-1to1.md](../../research/35-validation-1to1.md)
