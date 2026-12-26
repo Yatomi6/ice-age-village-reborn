@@ -1500,7 +1500,7 @@ fn attempt_buy(
     audio: &mut Option<AudioEngine>,
     notice: &mut Option<(String, f32)>,
     selected: &mut Option<usize>,
-    completion: &mut Option<String>,
+    completion: &mut std::collections::VecDeque<Completion>,
     now_time: f32,
 ) -> bool {
     let level = sess.simulation().game().level;
@@ -1544,15 +1544,9 @@ fn attempt_buy(
                     r.coins,
                     r.acorns
                 );
-                *completion = Some(r.collection.clone());
+                completion.push_back(Completion::Collection(r.collection.clone()));
                 if let Some(a) = audio.as_mut() {
                     a.play_label("sfx_ui_collection_complete", 0.7);
-                }
-            }
-            for (sns, ach) in sess.take_sns_notifications() {
-                event!(3, "achievement earned: {} (sns {})", ach, sns);
-                if let Some(a) = audio.as_mut() {
-                    a.play_label("sfx_achievement", 0.7);
                 }
             }
             if let Some(a) = audio.as_mut() {
@@ -1822,11 +1816,12 @@ fn xp_summary(p: &Progression) -> String {
         Some(rest) => {
             let total = p.xp().saturating_add(rest);
             format!(
-                "Niv {}  XP {}/{} ({} restants)",
+                "Niv {}  XP {}/{} ({} restant{})",
                 p.level(),
                 p.xp(),
                 total,
-                rest
+                rest,
+                if rest == 1 { "" } else { "s" }
             )
         }
         None => format!("Niv {} MAX  XP {}", p.level(), p.xp()),
@@ -2491,7 +2486,7 @@ fn draw_quests_panel(
             detail_x,
             dy,
             0.85,
-            gold,
+            if detail.unlocked { gold } else { dim },
             Align::Left,
             fx,
         );
@@ -2868,8 +2863,12 @@ fn draw_collections_panel(
 /// Popup de collection complète (`MessageCollectionComplete_*`, checklist 06) :
 /// titre, description avec le nom de la collection, récompense, boutons OK et
 /// Partager (`_Button_OK`, `_Button_Share`).
-fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect) {
-    let Some(def) = sess.collections().def(name) else { return };
+enum Completion {
+    Collection(String),
+    Achievement(String),
+}
+
+fn draw_completion(ui: &Ui<'_, '_>, sess: &Session, item: &Completion, fx: Effect) {
     let a = fx.alpha;
     let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
     let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
@@ -2886,6 +2885,25 @@ fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect
         2.0,
         with_alpha(Color::from_rgba(255, 214, 90, 230), a),
     );
+    let ok = label(ui.lang, "MessageCollectionComplete_Button_OK", "OK");
+    let name = match item {
+        Completion::Collection(name) => name,
+        Completion::Achievement(name) => {
+            let title = label(ui.lang, "Achievement_Popup_Complete", "Succès");
+            let text = sess.achievements().def(name)
+                .and_then(|a| ui.lang.get(&a.loc_title)).map_or("", String::as_str);
+            for (line, baseline, scale, color) in [
+                (title.as_str(), 34., 1., gold),
+                (text, 78., 0.65, dim),
+                (ok.as_str(), h - 34., 0.7, gold),
+            ] {
+                ui.text(&ui.fit(line, w - 40., scale), x + w * 0.5, y + baseline,
+                    scale, color, Align::Center, fx);
+            }
+            return;
+        }
+    };
+    let Some(def) = sess.collections().def(name) else { return };
     let title = label(ui.lang, "MessageCollectionComplete_Title", "FELICITATIONS !");
     ui.text(
         &ui.fit(&title, w - 32.0, 1.0),
@@ -2896,8 +2914,6 @@ fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect
         Align::Center,
         fx,
     );
-    let name = label(ui.lang, &def.loc_desc, &def.name);
-    let _ = name;
     let loc_name = label(ui.lang, &def.loc_name, &def.name);
     let desc = label(
         ui.lang,
@@ -2925,7 +2941,6 @@ fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect
         Align::Center,
         fx,
     );
-    let ok = label(ui.lang, "MessageCollectionComplete_Button_OK", "OK");
     let share = label(ui.lang, "MessageCollectionComplete_Button_Share", "PARTAGER");
     ui.text(&ok, x + w * 0.3, y + h - 34.0, 0.7, gold, Align::Center, fx);
     ui.text(&share, x + w * 0.7, y + h - 34.0, 0.7, dim, Align::Center, fx);
@@ -2934,8 +2949,7 @@ fn draw_collection_popup(ui: &Ui<'_, '_>, sess: &Session, name: &str, fx: Effect
 /// Panneau Succès (`21_005`, `IceAgeNewAchievements`) : 37 entrées, titres
 /// localisés `Achievement_*`.
 fn draw_achievements_panel(ui: &Ui, sess: &Session, start: usize, fx: Effect, debug: bool) {
-    let title = label(ui.lang, "Achievement_Popup_Complete", "SUCCES");
-    let (px, py, pw, ph) = ui.panel(fx, &title);
+    let (px, py, pw, ph) = ui.panel(fx, "Succès");
     let a = fx.alpha;
     let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
     let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
@@ -3487,7 +3501,7 @@ async fn main() {
     let mut quest_sel = 0usize;
     let mut nursery_sel = 0usize;
     let mut coll_sel = 0usize;
-    let mut completion: Option<String> = None;
+    let mut completion = std::collections::VecDeque::new();
     let mut show_debug_hud = false;
     // Écran titre : phase de chargement (`MainMiscLoading`) puis titre.
     let mut intro = scene_ui::intro(true);
@@ -3784,7 +3798,20 @@ async fn main() {
                     // État d'écran 0 : membre des MAP_STATES (research/34 §4).
                     a.tick_village(now, 0, AudioWorld::Village, arcade_open, dinosaurs_present);
                 }
-                let popup = completion.is_some();
+                // Restored SNS notifications were drained at load. Only newly
+                // earned achievements become modals, after collection rewards.
+                if !arcade_open {
+                    for (sns, ach) in sess.take_sns_notifications() {
+                        event!(3, "achievement earned: {} (sns {})", ach, sns);
+                        if ui_font.is_some() {
+                            completion.push_back(Completion::Achievement(ach));
+                        }
+                        if let Some(a) = audio.as_mut() {
+                            a.play_label("sfx_achievement", 0.7);
+                        }
+                    }
+                }
+                let popup = !completion.is_empty();
                 let arcade_menu = arcade_open && arcade_last.is_none() && sess.run().is_none();
                 let world_input = !popup && panel_shown.is_none() && !arcade_open;
                 let action = if !popup && (!arcade_open || arcade_menu) {
@@ -3832,8 +3859,8 @@ async fn main() {
                         }
                     }
                     if pressed(KeyCode::Escape) {
-                        if completion.is_some() {
-                            completion = None;
+                        if !completion.is_empty() {
+                            completion.pop_front();
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_back", 0.6);
                             }
@@ -3851,17 +3878,17 @@ async fn main() {
                         }
                     }
                     // Popup de collection complète : OK (Entree) / Partager (T).
-                    if completion.is_some() {
+                    if popup && !pressed(KeyCode::Escape) {
                         if pressed(KeyCode::Enter)
                             || pressed(KeyCode::Space)
                             || is_mouse_button_pressed(MouseButton::Left)
                         {
-                            completion = None;
+                            completion.pop_front();
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_confirm", 0.6);
                             }
-                        } else if pressed(KeyCode::T) {
-                            if let Some(name) = completion.clone() {
+                        } else if pressed(KeyCode::T) && matches!(completion.front(), Some(Completion::Collection(_))) {
+                            if let Some(Completion::Collection(name)) = completion.front() {
                                 event!(3, "share collection {}", name);
                             }
                             if let Some(a) = audio.as_mut() {
@@ -4045,7 +4072,7 @@ async fn main() {
                                         .map(|c| c.name.clone());
                                     if let Some(name) = name {
                                         if sess.collections().is_complete(&name) {
-                                            completion = Some(name);
+                                            completion.push_back(Completion::Collection(name));
                                             if let Some(a) = audio.as_mut() {
                                                 a.play_label("sfx_ui_confirm", 0.6);
                                             }
@@ -4100,7 +4127,7 @@ async fn main() {
                             _ => {}
                         }
                     }
-                    if !arcade_open && !popup && panel.is_none() && completion.is_none() {
+                    if !arcade_open && !popup && panel.is_none() && completion.is_empty() {
                         if is_key_pressed(KeyCode::X) {
                             if let Some(si) = selected {
                                 match sess.sell(si) {
@@ -4460,7 +4487,7 @@ async fn main() {
                     && action.is_none()
                     && !arcade_open
                     && panel.is_none()
-                    && completion.is_none()
+                    && completion.is_empty()
                     && is_mouse_button_pressed(MouseButton::Left)
                 {
                     let mut hit: Option<(usize, f32)> = None;
@@ -4681,7 +4708,7 @@ async fn main() {
                 let sv = screen_view(screen_width(), screen_height());
                 if let (Some(f), Some(ql), Some(view)) =
                     (ui_font.as_ref(), Some(sess.simulation().quests()),
-                        sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_none()))
+                        sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_empty()))
                 {
                     if let Some(q) = ql.active_def() {
                         let title = quest_title(ql, &lang, &q.name);
@@ -4772,7 +4799,7 @@ async fn main() {
                     if let Some(p) = panel_shown {
                         let fx = panel_fade.effect();
                         let mut hits = Rows::new(
-                            panel == Some(p) && !popup && completion.is_none() && !arcade_open
+                            panel == Some(p) && !popup && completion.is_empty() && !arcade_open
                                 && action.is_none() && fx.alpha >= 1.0
                                 && is_mouse_button_pressed(MouseButton::Left),
                         );
@@ -4843,8 +4870,8 @@ async fn main() {
                             }
                         }
                     }
-                    if let Some(name) = &completion {
-                        draw_collection_popup(&ui, sess, name, Effect::VISIBLE);
+                    if let Some(item) = completion.front() {
+                        draw_completion(&ui, sess, item, Effect::VISIBLE);
                     }
                     // Bandeau bas compact : niveau/XP (L3) et messages
                     // contextuels, sans libellé de diagnostic en capture.
@@ -5158,7 +5185,7 @@ async fn main() {
                         }
                     }
                 }
-                if completion.is_none() && (!arcade_open || (arcade_last.is_none() && sess.run().is_none())) {
+                if completion.is_empty() && (!arcade_open || (arcade_last.is_none() && sess.run().is_none())) {
                     controls.draw(&skin, ui_font.as_ref(), &atlases, &lang);
                 }
                 // Fade-in after leaving the title screen, sampled from
