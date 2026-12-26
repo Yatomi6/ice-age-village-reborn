@@ -47,9 +47,10 @@ inventé.
 ## Vérifications
 
 - `bash tools/agent.sh env cargo test --locked -p reborn-app` — 48 tests OK.
-- `bash tools/agent.sh env cargo test --locked -p reborn-render` — après
-  ajustement des assertions de projection, la suite complète est couverte par
-  le test workspace ci-dessous.
+- Le premier test `bash tools/agent.sh env cargo test --locked -p reborn-render`
+  a révélé les anciennes attentes d'étirement. Après leur mise à jour,
+  `hud_fits_uniformly_and_rejects_letterbox_clicks` passe (1/1) et les 23 tests
+  renderer passent dans la suite workspace ci-dessous.
 - `bash tools/agent.sh env cargo test --workspace` — succès ; 1 test de
   captures originales ignoré faute de `REBORN_CAPTURE_DIR`.
 - `./dev build` — succès.
