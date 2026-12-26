@@ -577,3 +577,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **H5 — CI Android intégrée** (commit `761c8a6b`) : workflow Android.
 - **D7 (doc architecture)** attribuée à FreePi ; **H6 (release GitHub)**
   attribuée à Copilot.
+- **V10 — Validation post-R8 intégrée** (commit `c81ee979`).
+- **R9 — Scènes du client intégré** (commit `85839c6b`) : titre/HUD via R5,
+  navigation, menus.
+- **R10 (finalisation visuelle 1:1)** attribuée à Codex ; **V11 (validation
+  post-R9)** attribuée à FreeBuff.

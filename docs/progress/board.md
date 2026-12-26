@@ -43,7 +43,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | P4 | Intégration du client de jeu dans l'APK Android | P1 | intégrée | P2/P3/I2/I3 | `agent/android-client` |
 | V8 | Validation des écrans restants | P1 | intégrée | V4/V5/R3/N4/L3 | `agent/validation-restants` |
 | V9 | Validation après R7 (textures et P0) | P1 | intégrée | R7/V5/V8 | `agent/validation-post-r7` |
-| V10 | Validation des correctifs R8 | P1 | réservée (FreeBuff, après R8) | R8/V9 | `agent/validation-post-r8` |
+| V10 | Validation des correctifs R8 | P1 | intégrée | R8/V9 | `agent/validation-post-r8` |
+| V11 | Validation après R9 (scènes, menus, boutons) | P1 | attribuée (FreeBuff) | R9/V10 | `agent/validation-post-r9` |
 | R5 | Système de scènes et mise en page multi-écrans | P1 | intégrée | R2/R3/R4/V4 | `agent/scenes-render` |
 | S3 | Robustesse et compatibilité des sauvegardes originales | P1 | intégrée | S1/J1 | `agent/sauvegardes-robustesse` |
 | R7 | Chargement et rendu des textures originales dans le client | P0 | intégrée | R6/V5/I2 | `agent/textures-originales` |
@@ -51,7 +52,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | E6 | Finaliser le round-trip des tables restantes | P1 | intégrée (Copilot) | E5 | `agent/roundtrip-complet` |
 | R8 | Lot de petits correctifs bloquants du client | P0 | intégrée (Codex) | R6/R7/V5/V9 | `agent/correctifs-bloquants` |
 | E7 | Finalisation extraction, formats et données (100 %) | P0 | intégrée (Codex) | I3/E4/E5/E6/Q3/N3 | `agent/finalisation-donnees` |
-| R9 | Intégrer les scènes et finaliser les écrans | P0 | attribuée (Codex) | R5/R6/R7/R8/V9 | `agent/integration-scenes` |
+| R9 | Intégrer les scènes et finaliser les écrans | P0 | intégrée (Codex) | R5/R6/R7/R8/V9 | `agent/integration-scenes` |
+| R10 | Finalisation visuelle 1:1 : menus, boutons, écrans | P0 | attribuée (Codex) | R6/R7/R8/R9/V10 | `agent/visuels-1to1` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
 | P6 | Vérification Android : lancement, cache et rendu | P1 | intégrée (Copilot) | P5/P4 | `agent/android-verification` |
 | H5 | Build Android automatique en CI | P1 | intégrée (Copilot) | P5/P6 | `agent/ci-android` |
