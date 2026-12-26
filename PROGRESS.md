@@ -71,6 +71,10 @@ opérationnels ; verrou restant = mapping nom d'entité → atlas sprite._
   décodés (759 objets → 29 animations → 29 textures, 0 non résolu).
 - Rendu vérifié à l'écran : île enneigée, 4 plans d'eau (`ld_water`), forêt
   (`env_tree_*`), camp, objets de déco.
+- **Animations jouées** (toutes les `aframes` composées, durée par frame).
+- **Échelle native par défaut** (zoom 6.83× sur ce cache) → rendu identique en
+  proportion à la capture réelle `iav_screen.png` (sapins, arche de pierre,
+  glacier, route) ; `F` bascule vue d'ensemble ↔ échelle native.
 
 ## Mapping entité → sprite — RÉSOLU ✅
 Règle établie par Ghidra et validée (768/768 éléments) :

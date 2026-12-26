@@ -11,7 +11,7 @@
 //!   mouse wheel      zoom, left-drag pan, F reset
 
 use macroquad::prelude::*;
-use reborn_formats::bsprite::{anim_first_frame, decode_bsprite, parse_bsprite_header, BspriteHeader, Module};
+use reborn_formats::bsprite::{compose_frame, decode_bsprite, parse_bsprite_header, BspriteHeader, Module};
 use reborn_formats::tables::{parse_elements, sprite_archive};
 use reborn_formats::village::{parse_village, Village};
 use std::collections::{HashMap, HashSet};
@@ -126,13 +126,20 @@ fn draw_frame(
 }
 
 
-/// A composed frame (first visible frame of an animation) as a texture.
-struct WorldSprite {
+/// One composed frame of an animation.
+struct WorldFrame {
     texture: Texture2D,
     bx: i32,
     by: i32,
     w: f32,
     h: f32,
+}
+
+/// An animation: a list of composed frames with per-frame duration (ms).
+struct WorldSprite {
+    frames: Vec<WorldFrame>,
+    times: Vec<u32>,
+    total: u32,
 }
 
 struct WorldObj {
@@ -194,17 +201,25 @@ fn load_world(cache: &Path) -> Option<World> {
         let mut anims: Vec<usize> = anims.iter().copied().collect();
         anims.sort();
         for a in anims {
-            if let Some((bx, by, w, h, rgba)) = anim_first_frame(&img, a) {
-                let image = Image {
-                    bytes: rgba,
-                    width: w as u16,
-                    height: h as u16,
-                };
-                let texture = Texture2D::from_image(&image);
-                texture.set_filter(FilterMode::Linear);
-                sprites.push(WorldSprite { texture, bx, by, w: w as f32, h: h as f32 });
-                keys.insert((blob.clone(), a), sprites.len() - 1);
+            let Some(anim) = img.header.anims.get(a) else { continue };
+            let mut frames: Vec<WorldFrame> = Vec::new();
+            let mut times: Vec<u32> = Vec::new();
+            for k in 0..anim.aframe_count as usize {
+                let Some(af) = img.header.aframes.get(anim.first_aframe as usize + k) else { continue };
+                if let Some((bx, by, w, h, rgba)) = compose_frame(&img, af.frame as usize) {
+                    let image = Image { bytes: rgba, width: w as u16, height: h as u16 };
+                    let texture = Texture2D::from_image(&image);
+                    texture.set_filter(FilterMode::Linear);
+                    frames.push(WorldFrame { texture, bx, by, w: w as f32, h: h as f32 });
+                    times.push(af.time.max(1) as u32);
+                }
             }
+            if frames.is_empty() {
+                continue;
+            }
+            let total: u32 = times.iter().sum();
+            sprites.push(WorldSprite { frames, times, total });
+            keys.insert((blob.clone(), a), sprites.len() - 1);
         }
     }
 
@@ -262,7 +277,29 @@ async fn main() {
     let mut paused = false;
     let mut anim_clock = 0.0f32;
     let mut zoom = 1.0f32;
+    let mut native_zoom = 1.0f32;
     let mut offset = Vec2::ZERO;
+    if let Some(w) = &world {
+        // Compute the fit-to-screen scale for the isometric map and derive the
+        // zoom that renders sprites at native pixel size (in-game camera look).
+        let (tw, th) = (64.0f32, 32.0f32);
+        let (mut minx, mut miny, mut maxx, mut maxy) =
+            (f32::INFINITY, f32::INFINITY, f32::NEG_INFINITY, f32::NEG_INFINITY);
+        for o in &w.objects {
+            let px = (o.x - o.y) as f32 * (tw * 0.5);
+            let py = (o.x + o.y) as f32 * (th * 0.5);
+            minx = minx.min(px);
+            miny = miny.min(py);
+            maxx = maxx.max(px);
+            maxy = maxy.max(py);
+        }
+        let spanx = (maxx - minx).max(1.0);
+        let spany = (maxy - miny).max(1.0);
+        let fit = (screen_width() * 0.85 / spanx).min(screen_height() * 0.85 / spany);
+        native_zoom = 1.0 / fit;
+        zoom = native_zoom; // start at native pixel scale (game look); F toggles fit
+        offset = Vec2::ZERO;
+    }
 
     loop {
         // Keyboard navigation
@@ -362,6 +399,14 @@ async fn main() {
                     let ay = oy + (o.x + o.y) as f32 * (th * 0.5) * scale;
                     if let Some(si) = o.sprite {
                         let sp = &w.sprites[si];
+                        let mut t = if paused { 0 } else { (get_time() * 1000.0) as u32 % sp.total.max(1) };
+                        let mut fi = 0usize;
+                        for (i, d) in sp.times.iter().enumerate() {
+                            if t < *d { fi = i; break; }
+                            t -= *d;
+                            fi = (i + 1).min(sp.frames.len() - 1);
+                        }
+                        let sp = &sp.frames[fi];
                         draw_texture_ex(
                             &sp.texture,
                             ax + sp.bx as f32 * scale,
@@ -381,7 +426,7 @@ async fn main() {
                     w.objects.len(), w.sprites.len(), w.unresolved, zoom
                 );
                 if is_key_pressed(KeyCode::F) {
-                    zoom = 1.0;
+                    zoom = if (zoom - native_zoom).abs() < 0.01 { 1.0 } else { native_zoom };
                     offset = Vec2::ZERO;
                 }
             } else if let Some(v) = &village {
