@@ -101,3 +101,22 @@ Le désérialiseur remplace ces noms avant la recherche dans la table d'entités
 - Le comportement du déserialiseur quand l'espèce est inconnue (champs non
   mis à jour) est documenté mais non modélisé par le parseur, qui conserve
   les octets lus pour rester 1:1.
+
+## Intégration dans `reborn-core`
+
+`reborn-core::breeding::Nursery` conserve les trois `NurserySlot` du format,
+charge et sauvegarde les octets via `BreedingFile::parse` / `encode` (ou les
+variantes chiffrées), et applique le remap historique lors du chargement.
+L'adoption choisit le premier emplacement tel que `state == 1`, conformément
+à `FUN_00670858`, et copie l'espèce, l'identifiant du bébé, les parents,
+`timer_or_value` et `kind`.
+
+Le moteur passe l'emplacement adopté à `state = 0` pour qu'il ne soit plus
+sélectionnable comme libre. **Cette transition est une inférence, confiance
+moyenne** : `FUN_00670858` confirme le prédicat de sélection mais les notes de
+décompilation ne confirment pas la valeur écrite ensuite. À vérifier avec une
+capture contenant un bébé. Le moteur ne modifie pas `flag` et ne déduit pas
+d'éclosion à partir de `timer_or_value` ; le sens de ces champs demeure à
+**confiance moyenne**. L'horloge est injectée via `Nursery::tick(now_ms)`,
+mais aucune progression temporelle n'est simulée tant que les règles du
+compteur ne sont pas établies.
