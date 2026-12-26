@@ -1,0 +1,48 @@
+name: Signaler un bug
+description: Décrire un comportement inattendu du projet
+title: "[Bug] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Décrivez le problème sans joindre d'APK, d'asset original ni de sauvegarde.
+        Pour un problème de sécurité, ne publiez pas de détails exploitables dans une issue publique.
+  - type: textarea
+    id: summary
+    attributes:
+      label: Résumé
+      description: Que s'est-il passé ?
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Étapes pour reproduire
+      description: Donnez les commandes ou actions minimales.
+      placeholder: |
+        1. ...
+        2. ...
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Résultat attendu et résultat observé
+      description: Séparez ce que vous attendiez de ce qui s'est réellement produit.
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: Révision du projet
+      description: Branche, tag ou SHA Git, si connu.
+  - type: input
+    id: environment
+    attributes:
+      label: Environnement
+      description: Système d'exploitation, version de Rust ou cible concernée, selon le cas.
+  - type: textarea
+    id: logs
+    attributes:
+      label: Journaux utiles
+      description: Retirez les chemins privés, données personnelles et secrets avant de coller des journaux.
