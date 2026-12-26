@@ -287,6 +287,19 @@ fn hud_viewport(w: f32, h: f32) -> Option<(Viewport, [f32; 2])> {
     Some((view, unit.size))
 }
 
+fn hud_label_scale(width: f32, available: f32, preferred: f32) -> f32 {
+    preferred.min(available.max(0.0) / width.max(1.0))
+}
+
+// Les marges suivent la projection des boutons, y compris le badge de niveau.
+fn hud_footer(view: Viewport) -> Rect {
+    let goals = hud_rect(view, Hud::Goals.rect());
+    let badge = hud_rect(view, Hud::Badge.rect());
+    let stuff = hud_rect(view, Hud::Stuff.rect());
+    let left = goals.right().max(badge.right()) + 8.0;
+    Rect::new(left, stuff.y, (stuff.x - left - 8.0).max(0.0), stuff.h)
+}
+
 /// Resolved element sprite: render sheet id and animation index (`21_001`).
 #[derive(Clone, Copy)]
 struct SpriteRef {
@@ -2123,7 +2136,10 @@ impl Ui<'_, '_> {
         let x = 24.0 + fx.offset[0];
         let y = 56.0 + fx.offset[1];
         let w = (self.w - 48.0).max(240.0);
-        let h = (self.h - y - 78.0).max(180.0);
+        let bottom = hud_viewport(self.w, self.h)
+            .map(|(view, _)| hud_rect(view, Hud::Badge.rect()).y)
+            .unwrap_or(self.h);
+        let h = (bottom - y - 8.0).max(180.0);
         let a = fx.alpha;
         draw_rectangle(x, y, w, h, with_alpha(Color::from_rgba(12, 26, 46, 232), a));
         draw_rectangle_lines(
@@ -4615,7 +4631,8 @@ async fn main() {
                 // Quests overlay (top-left): active quest with its task texts.
                 let sv = screen_view(screen_width(), screen_height());
                 if let (Some(f), Some(ql), Some(view)) =
-                    (ui_font.as_ref(), Some(sess.simulation().quests()), sv)
+                    (ui_font.as_ref(), Some(sess.simulation().quests()),
+                        sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_none()))
                 {
                     if let Some(q) = ql.active_def() {
                         let title = lang
@@ -4629,39 +4646,26 @@ async fn main() {
                         });
                         let blocked = quest_unlocked(q, level, |name| quest_completed(ql, name))
                             .is_err();
-                        let height =
-                            26.0 + 17.0 * q.tasks.len() as f32 + 14.0 * conds.len() as f32;
+                        let rows = 2 + q.tasks.len() + conds.len();
+                        let bottom = hud_viewport(screen_width(), screen_height())
+                            .map(|(view, _)| hud_rect(view, Hud::Badge.rect()).y)
+                            .unwrap_or(screen_height());
+                        let step = ((bottom - 80.0) / rows as f32).clamp(1.0, 18.0);
+                        let height = 8.0 + step * rows as f32;
                         draw_rectangle(8.0, 64.0, 430.0, height, Color::from_rgba(0, 0, 0, 160));
-                        let mut y = 80.0;
-                        draw_label(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
-                            &lbl_quests,
-                            [14.0, y],
-                            0.78,
-                            Color::from_rgba(255, 214, 90, 255),
-                            Align::Left,
-                        );
-                        y += 15.0;
+                        let mut y = 68.0;
+                        let mut row = |text: &str, scale: f32, color| {
+                            y += step;
+                            let scale = hud_label_scale(f.line_width(text), 418.0, scale * step / 18.0);
+                            draw_label(&atlases, &[], view, f, text, [14.0, y], scale, color, Align::Left);
+                        };
+                        row(&lbl_quests, 0.78, Color::from_rgba(255, 214, 90, 255));
                         let title_col = if blocked {
                             Color::from_rgba(255, 180, 110, 255)
                         } else {
                             Color::from_rgba(255, 240, 200, 255)
                         };
-                        draw_label(
-                            &atlases,
-                            &[],
-                            view,
-                            f,
-                            &title,
-                            [14.0, y],
-                            0.74,
-                            title_col,
-                            Align::Left,
-                        );
-                        y += 15.0;
+                        row(&title, 0.74, title_col);
                         for t in &q.tasks {
                             let done = ql.is_task_done(&q.name, t);
                             let key = format!("Quest_Task_{t}");
@@ -4672,18 +4676,7 @@ async fn main() {
                                 Color::from_rgba(235, 235, 235, 255)
                             };
                             let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, text);
-                            draw_label(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                &line,
-                                [14.0, y],
-                                0.68,
-                                col,
-                                Align::Left,
-                            );
-                            y += 15.0;
+                            row(&line, 0.68, col);
                         }
                         for (text, ok) in &conds {
                             let line = format!("{} {}", if *ok { "[x]" } else { "[ ]" }, text);
@@ -4692,18 +4685,7 @@ async fn main() {
                             } else {
                                 Color::from_rgba(255, 180, 110, 255)
                             };
-                            draw_label(
-                                &atlases,
-                                &[],
-                                view,
-                                f,
-                                &line,
-                                [14.0, y],
-                                0.6,
-                                col,
-                                Align::Left,
-                            );
-                            y += 14.0;
+                            row(&line, 0.6, col);
                         }
                     }
                 }
@@ -4795,15 +4777,19 @@ async fn main() {
                         Some(p) => xp_summary(&p),
                         None => format!("Niv {}  XP {}", g.level, g.xp),
                     };
-                    ui.text(
-                        &ui.fit(&prog_line, screen_width() * 0.5, 0.6),
-                        110.0,
-                        screen_height() - 10.0,
-                        0.6,
-                        Color::from_rgba(255, 214, 90, 230),
-                        Align::Left,
-                        Effect::VISIBLE,
-                    );
+                    if let Some((hv, _)) = hud_viewport(ui.w, ui.h) {
+                        let footer = hud_footer(hv);
+                        let scale = hud_label_scale(f.line_width(&prog_line), footer.w, 0.6);
+                        ui.text(
+                            &prog_line,
+                            footer.x,
+                            footer.bottom(),
+                            scale,
+                            Color::from_rgba(255, 214, 90, 230),
+                            Align::Left,
+                            Effect::VISIBLE,
+                        );
+                    }
                     if let Some((msg, until)) = &notice {
                         if (get_time() as f32) < *until {
                             let fit = ui.fit(msg, screen_width() * 0.6, 0.7);
@@ -4921,7 +4907,7 @@ async fn main() {
                         f,
                         &lbl_quests,
                         [gc[0], goals_ref.origin[1] + goals_ref.size[1] * 0.84],
-                        ts,
+                        hud_label_scale(f.line_width(&lbl_quests), goals_ref.size[0] - 12.0, ts),
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
@@ -4936,7 +4922,7 @@ async fn main() {
                         f,
                         &lbl_shop,
                         [sc[0], stuff_ref.origin[1] + stuff_ref.size[1] * 0.84],
-                        ts,
+                        hud_label_scale(f.line_width(&lbl_shop), stuff_ref.size[0] - 12.0, ts),
                         Color::from_rgba(255, 250, 230, 255),
                         Align::Center,
                     );
@@ -5433,6 +5419,21 @@ mod ui_tests {
         f.update(Transition::PANEL.duration_ms as f32 / 500.0);
         assert_eq!(f.progress(), 0.0);
         assert!(!f.visible());
+    }
+
+    #[test]
+    fn hud_footer_and_long_labels_fit_both_windows() {
+        for (w, h) in [(938.0, 522.0), (1280.0, 720.0)] {
+            let (view, _) = hud_viewport(w, h).unwrap();
+            let footer = hud_footer(view);
+            assert!(footer.w > 0.0 && footer.bottom() <= h);
+            for item in [Hud::Goals, Hud::Badge, Hud::Stuff] {
+                assert!(!footer.overlaps(&hud_rect(view, item.rect())));
+            }
+            let width = Hud::Goals.rect().size[0] - 12.0;
+            assert!(hud_label_scale(200.0, width, 0.45) * 200.0 <= width);
+            assert_eq!(hud_label_scale(40.0, width, 0.45), 0.45);
+        }
     }
 
     #[test]
