@@ -101,3 +101,21 @@ bash tools/agent.sh env ./dev agent check
    et le popup de succès ; corriger la mise en page et les libellés.
 3. Obtenir une référence originale à résolution et sauvegarde égales et
    rejouer H2 strict avec `--baseline`.
+
+## Remise
+
+- **Base** : `e07c9e3d29450bdb4668ff1c28578f0a2d1374d2`.
+- **Périmètre** : documentation seule (8 fichiers autorisés, aucun `main.rs`
+  ni fichier interdit, aucune capture/sauvegarde/journal).
+- **Commits** : `170a1abae8190a382014916df790d36cafe09f85` (rapport V9, note
+  de recherche, checklists 01/02/03/11, README, présente note) puis ce
+  complément de remise.
+- **Tests réellement exécutés** : build `reborn-app`, passe H2
+  `suite-post-r7.json` (20 scénarios, 13 `pass`, 7 `fail`, code 1 attendu),
+  `bash tools/agent.sh env ./dev agent check` (code 0, 52 tests Python OK).
+- **Blocage de remise** : `./dev agent finish` et
+  `./dev agent conflicts --mine` signalent `agent/ecrans-client <>
+  agent/validation-post-r7` sur `crates/reborn-app/src/main.rs`. Ce chemin
+  n'est pas modifié par la branche V9 ; l'overlap vient de R7 déjà intégrée
+  sur la base et de la branche R6 concurrente. À coordonner par
+  l'intégrateur avant fusion.
