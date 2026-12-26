@@ -683,6 +683,11 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   uid 10148 mode 700 → pas d'injection de sauvegarde sans root/ADB ; profil
   « Yatomi » niveau 36 (Dino World et bateau pirate déjà débloqués).
 - **C10 attribuée à FreeBuff** (`agent/boutique-reborn`, base `ece431e`).
+- **Session Waydroid de jeu (propriétaire, 26 déc. 2026)** : les agents
+  peuvent s'en servir librement pour capturer et tester. L'APK est moddé
+  (XP × 100 ; dépenser une ressource la fait gagner), la session Android est
+  rootée avec GameGuardian au besoin. Seule règle maintenue : aucun contenu
+  propriétaire (captures, sons, textes, saves) dans le dépôt. R15 mise à jour.
 - **C9 lancée sur Copilot** (`agent/hud-reborn`, base `ec758c0`) ; **R13**
   (libellés `.LANG` UI Reborn, non bloquante) attribuée à FreePi et **R14**
   (spécification des écrans secondaires, non bloquante) à FreeBuff en

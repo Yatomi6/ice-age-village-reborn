@@ -23,14 +23,17 @@
   - tests synthétiques sans écran (`tools/test_infra_orig_capture.py`) :
     géométrie, construction des commandes, garde de bureau, refus si la
     fenêtre Waydroid est absente ;
-  - documentation `research/57-captures-originales.md` : procédure, limites,
-    règles de prudence (profil « Yatomi » niveau 36 : Dino World et bateau
-    pirate débloqués ; données de l'appli
-    `~/.local/share/waydroid/data/data/com.gameloft.android.ANMP.GloftIAHM`
-    en uid 10148 mode 700 → pas d'injection de sauvegarde sans root/ADB ;
-    **ne jamais réinitialiser la sauvegarde, ne pas acheter/dépenser** ;
-    navigation et captures seulement) et note
-    `docs/progress/captures-originales.md`.
+  - documentation `research/57-captures-originales.md` : procédure et limites.
+    Contexte de la session Waydroid (autorisé par le propriétaire, 26 déc. 2026) :
+    l'APK est **moddé** (XP × 100 ; **dépenser une ressource la fait gagner**
+    au lieu de la perdre), la session Android est **rootée** et GameGuardian y
+    est installé pour les besoins de sauvegarde/état ; les agents peuvent
+    naviguer, acheter, cliquer et capturer librement. Le seul interdit reste :
+    aucun contenu propriétaire dans le dépôt (captures, sons, textes, saves
+    restent dans `~/iav-validation/` ou `/tmp`). Données de l'appli côté hôte
+    en uid 10148 mode 700 → si besoin d'accès direct, passer par la session
+    Android rootée/GameGuardian et le documenter ;
+  - note `docs/progress/captures-originales.md`.
 - **Priorité** : P1 (utile à C8, C14, C15, C16 et aux validations)
 - **Dépendances** : aucune (n'utilise pas `main.rs`).
 - **Fichiers autorisés** : `tools/orig_capture.py` (nouveau),
@@ -43,6 +46,6 @@
   assets, sauvegardes, secrets, captures propriétaires dans le dépôt.
 - **Critère de fin** : `python3 tools/orig_capture.py info` et `shot` testés
   une fois sur la fenêtre réelle (sortie dans `/tmp` ou `~/iav-validation/orig/`),
-  `click`/`move` vérifiés par `hyprctl cursorpos` sans clic dans le jeu,
+  `click`/`move` vérifiés par `hyprctl cursorpos` (clic autorisé),
   tests synthétiques verts, `./dev agent check` vert, `./dev agent finish` et
   SHA complet.

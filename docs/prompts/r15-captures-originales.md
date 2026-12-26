@@ -20,10 +20,14 @@ Contexte vérifié par l'orchestrateur (26 déc. 2026) :
 - `/dev/uinput` est accessible à l'utilisateur, `python3 -c "import evdev"`
   fonctionne, `ffmpeg` et `grim` sont installés ; aides de la passe V11 dans
   `/tmp/v11_mouse.py` et `/tmp/v11_helpers.sh` si elles existent encore ;
-- les données de l'appli sont en uid 10148 (mode 700) : pas d'injection de
-  sauvegarde sans root/ADB. Le profil en cours (« Yatomi », niveau 36) a déjà
-  Dino World et le bateau pirate débloqués : la navigation suffit pour
-  capturer ces écrans.
+- l'APK dans Waydroid est **moddé** (XP × 100 ; dépenser une ressource la
+  fait gagner), la session Android est **rootée** avec GameGuardian si besoin
+  ; le propriétaire autorise les agents à naviguer, acheter, cliquer et
+  capturer librement dans cette session. Les données de l'appli côté hôte
+  sont en uid 10148 (mode 700) : pour y accéder, passer par la session Android
+  rootée/GameGuardian et le documenter.
+- le profil en cours (« Yatomi », niveau 36) a déjà Dino World et le bateau
+  pirate débloqués.
 
 Exécute uniquement R15 d'après la fiche : `tools/orig_capture.py` (info,
 shot, record, move, click, key, `--dry-run`), garde de bureau et de fenêtre,
@@ -31,13 +35,12 @@ retour au bureau d'origine, tests synthétiques
 `tools/test_infra_orig_capture.py`, doc `research/57-captures-originales.md`
 et note `docs/progress/captures-originales.md`.
 
-Règles de prudence : ne jamais réinitialiser ou écraser la sauvegarde du jeu,
-ne rien acheter ni dépenser, ne pas cliquer dans le jeu lors des tests
-(`click` seulement en `--dry-run` ou vérifié par `hyprctl cursorpos` sans
-clic, sauf demande explicite). Sorties uniquement dans `/tmp` ou
+Tu peux cliquer et acheter dans la session de jeu (mod : dépenser fait
+_gagner_). Le seul interdit : aucun contenu propriétaire dans le dépôt —
+captures, vidéos, sons, textes et saves restent dans `/tmp` ou
 `~/iav-validation/orig/` (hors dépôt). Ne touche jamais au code Rust, à
 `crates/`, `Cargo.*`, `AGENTS.md`, `PROGRESS.md`, `docs/progress/board.md`,
-`.github/`, `tools/check.sh`, aux assets, sauvegardes ou secrets.
+`.github/`, `tools/check.sh`, aux assets, sauvegardes ou secrets du dépôt.
 
 Tests : `bash tools/agent.sh env python3 -m unittest
 tools/test_infra_orig_capture.py`, un essai réel `info` + `shot` sur la
