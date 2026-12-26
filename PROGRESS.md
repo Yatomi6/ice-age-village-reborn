@@ -519,3 +519,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   niveau/XP au HUD, récompenses de niveau, déblocages et reprise.
 - **R6 (finalisation des écrans du client)** attribuée à FreePi dans
   `agent/ecrans-client`.
+- **V5 — Validation des écrans intégrée** (commit `de3ad54b`) : 18 captures
+  locales, rapport priorisé, régressions P0 identifiées (glyphes magenta,
+  menu mini-jeux).
+- **H3 — Validation CI intégrée** (commit `08a4e767`).
+- **V6 (scénarios de comparaison)** attribuée à FreeBuff ;
+  **P4 (client Android dans l'APK)** attribuée à Copilot.

@@ -39,7 +39,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | E5 | Round-trip et validation des tables `21_0xx` | P1 | intégrée | Q3/E4 | `agent/tables-roundtrip` |
 | P3 | Build Android réel et vérification APK | P1 | intégrée | P2/I2 | `agent/build-android` |
 | I3 | Traiter les échecs de conversion de l'import | P1 | intégrée | I2/P3 | `agent/import-echecs` |
-| H3 | Validation automatique en CI | P1 | attribuée | H2/V3/Q3/E5 | `agent/ci-validation` |
+| H3 | Validation automatique en CI | P1 | intégrée | H2/V3/Q3/E5 | `agent/ci-validation` |
+| P4 | Intégration du client de jeu dans l'APK Android | P1 | attribuée | P2/P3/I2/I3 | `agent/android-client` |
 | R5 | Système de scènes et mise en page multi-écrans | P1 | attribuée | R2/R3/R4/V4 | `agent/scenes-render` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
@@ -49,7 +50,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | N3 | Correspondance sfx/banques audio et couverture | P1 | intégrée | N1/cache | `agent/audio-banques` |
 | R4 | Export SVG déterministe des scènes `reborn-render` | P1 | intégrée | R2/D2/U1 | `agent/rendu-svg` |
 | V4 | Référentiel de conformité des écrans et checklist | P1 | intégrée | V3/H2 | `agent/checklist-ecrans` |
-| V5 | Première passe de validation des écrans | P1 | attribuée | V4/R3/N4 | `agent/validation-ecrans` |
+| V5 | Première passe de validation des écrans | P1 | intégrée | V4/R3/N4 | `agent/validation-ecrans` |
+| V6 | Scénarios de comparaison automatisés | P1 | attribuée | H1/H2/V3/V5/H3 | `agent/scenarios-comparaison` |
 | W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | intégrée | M1 | `agent/mini-jeux-core` |
 | Q2 | Intégration app : économie E1 et interface I1 | P1 | intégrée | E1/Q1/I1 | `agent/app-economie` |
 | D2 | Rendu app : polices, glyphes et écrans 1:1 | P1 | intégrée | F1/F2/I1/Q2 | `agent/app-rendu` |
