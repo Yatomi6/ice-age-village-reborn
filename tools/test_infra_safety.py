@@ -52,3 +52,15 @@ class Safety(unittest.TestCase):
             (path / "new file").touch()
         report = self.cmd("python3", SCRIPTS / "agents.py", "conflicts", status=1)
         self.assertIn("2 shared path(s)", report)
+
+    def test_integration_only_advances_main_after_checks(self):
+        for task, result in (("bad", 1), ("good", 0)):
+            branch = "agent/" + task
+            self.cmd("git", "switch", "-c", branch)
+            (self.root / "tools").mkdir(exist_ok=True)
+            (self.root / "tools/check.sh").write_text(f"exit {result}\n")
+            self.cmd("git", "add", "tools")
+            self.cmd("git", "commit", "-m", task)
+            self.cmd("git", "switch", "main")
+            self.cmd("bash", SCRIPTS / "integrate.sh", task, status=result)
+            self.assertEqual((self.root / "tools/check.sh").exists(), result == 0)

@@ -1,4 +1,5 @@
 """Local development reports. All generated outputs stay outside version control."""
+from ctypes.util import find_library
 import json
 import os
 import shutil
@@ -19,6 +20,7 @@ def output(*args):
 
 def doctor():
     required = {key: bool(shutil.which(key)) for key in ["git", "cargo", "rustc", "rustfmt", "cargo-clippy", "cc"]}
+    required.update({lib: bool(find_library(lib)) for lib in ("asound", "X11", "Xi", "GL")})
     optional = {"textures": any((CACHE / "textures").glob("*.png")),
                 "profile writable": os.access(SAVE.parent if SAVE.parent.exists() else SAVE.parent.parent, os.W_OK),
                 "display": bool(os.getenv("DISPLAY") or os.getenv("WAYLAND_DISPLAY"))}

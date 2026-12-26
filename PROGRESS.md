@@ -307,3 +307,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - 38 tests Rust et 4 Python. 100 000 mutations par cible sur le journal et les mods. Deux agents simulés dans un dépôt temporaire.
 
 - Guide Linux et multi-agents publié dans docs/infrastructure.md. Affichage des statistiques intermédiaires pendant les mesures.
+
+## Outillage autonome du 26 décembre 2026
+
+- [Commandes et reprise multi-agents](docs/developpement.md), consignes locales par crate, intégration testée dans un worktree éphémère, vérification des liens et de l’index.
+- Diagnostics, graphe des dépendances, changelog, historique des mesures et rapports de crash locaux. Contrôle strict des dépendances avec une alerte connue sur Macroquad 0.4.16.
+- Paquet Arch et AppImage produits, test graphique synthétique passé sur le client et l’AppImage. APK de diagnostic JNI ARM64 signé et vérifié, sans essai sur appareil. Le portage du client reste à faire.
