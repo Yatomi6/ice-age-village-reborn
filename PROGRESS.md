@@ -660,6 +660,12 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   tests `ui_tests` OK, `./dev agent check` OK.
 - **D10 — `ROADMAP.md` actualisé et intégré** (branche `agent/roadmap-actuel`,
   commit `7c160f65`).
+- **Fiches C14 (quêtes, dialogues guidés et popups UI Reborn), C15 (tutoriel
+  de première partie, Ghidra) et C16 (animations scénarisées de déblocage :
+  Buck/Dino World, bateau pirate) ajoutées** au board avec leurs prompts,
+  après constat que le tutoriel n'est pas implémenté et que les scènes
+  guidées de quêtes sont partielles (3 types de tâches sur 52, pas de
+  dialogue ni de popup de quête).
 - **C9 lancée sur Copilot** (`agent/hud-reborn`, base `ec758c0`) ; **R13**
   (libellés `.LANG` UI Reborn, non bloquante) attribuée à FreePi et **R14**
   (spécification des écrans secondaires, non bloquante) à FreeBuff en

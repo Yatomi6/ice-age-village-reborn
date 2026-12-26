@@ -73,6 +73,9 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C11 | Nurserie et élevage UI Reborn | P1 | bloquée (après C9) | C9/C1 | `agent/nurserie-reborn` |
 | C12 | Carte du monde, voisins et social UI Reborn | P2 | bloquée (après C9/C7) | C9/C7 | `agent/carte-social-reborn` |
 | C13 | Mini-jeux UI Reborn | P2 | bloquée (après C9) | C9 | `agent/minijeux-reborn` |
+| C14 | Quêtes, dialogues guidés et popups en UI Reborn | P0 | bloquée (après C9) | C9/C1/R14 | `agent/quetes-dialogues-reborn` |
+| C15 | Tutoriel de première partie (UI Reborn) | P1 | bloquée (après C14) | C14/C9, Ghidra exclusif | `agent/tutoriel-reborn` |
+| C16 | Animations scénarisées de déblocage (Buck/Dino World, bateau pirate) | P2 | bloquée (après C9/UI) | C9, Ghidra exclusif | `agent/animations-deblocage` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
 | P6 | Vérification Android : lancement, cache et rendu | P1 | intégrée (Copilot) | P5/P4 | `agent/android-verification` |
@@ -150,7 +153,8 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 1. En cours : **C9** (Copilot, `agent/hud-reborn`, seul écrivain sur
    `main.rs`), **R13** (FreePi, `agent/libelles-ui-reborn`, hors `main.rs`),
    **R14** (FreeBuff, `agent/spec-ui-ecrans`, docs seulement).
-2. Après C9 : C10, C11, C13, C5, C6, C7 **un à un** (même fichier `main.rs`) ;
+2. Après C9 : C10, C11, C13, C14 (quêtes/dialogues), C15 (tutoriel), C16
+   (animations de déblocage), C5, C6, C7 **un à un** (même fichier `main.rs`) ;
    C12 après C7 ; V13 en dernier. FreeBuff enchaîne C10 dès que C9 est
    intégrée ; FreePi reste sur des tâches sans dépendance (plus lent).
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
