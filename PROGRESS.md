@@ -531,3 +531,11 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **R7 — Chargement des textures originales dans le client** : tâche P0
   préparée et réservée à Codex, à lancer après R6 (évite les conflits
   `main.rs`).
+- **P4 — Client Android** intégré (commit `3640339e`) : build ARM64 de
+  `reborn-app` via `--client-build`, limites Android documentées.
+- **V6 — Scénarios de comparaison** intégré (commit `818992e1`) : profils,
+  résumés Markdown/JSON, tests.
+- **S3 — Robustesse des sauvegardes** intégré (commit `d016ae1d`).
+- **R7 (textures originales)** attribuée à Codex ; **H4 (CI comparaison)**
+  attribuée à Copilot ; **V8 (validation écrans restants)** attribuée à
+  FreeBuff.

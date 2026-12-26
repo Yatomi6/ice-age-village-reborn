@@ -40,10 +40,11 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | P3 | Build Android réel et vérification APK | P1 | intégrée | P2/I2 | `agent/build-android` |
 | I3 | Traiter les échecs de conversion de l'import | P1 | intégrée | I2/P3 | `agent/import-echecs` |
 | H3 | Validation automatique en CI | P1 | intégrée | H2/V3/Q3/E5 | `agent/ci-validation` |
-| P4 | Intégration du client de jeu dans l'APK Android | P1 | attribuée | P2/P3/I2/I3 | `agent/android-client` |
+| P4 | Intégration du client de jeu dans l'APK Android | P1 | intégrée | P2/P3/I2/I3 | `agent/android-client` |
+| V8 | Validation des écrans restants | P1 | attribuée | V4/V5/R3/N4/L3 | `agent/validation-restants` |
 | R5 | Système de scènes et mise en page multi-écrans | P1 | intégrée | R2/R3/R4/V4 | `agent/scenes-render` |
-| S3 | Robustesse et compatibilité des sauvegardes originales | P1 | attribuée | S1/J1 | `agent/sauvegardes-robustesse` |
-| R7 | Chargement et rendu des textures originales dans le client | P0 | réservée (Codex) | R6/V5/I2 | à créer après R6 |
+| S3 | Robustesse et compatibilité des sauvegardes originales | P1 | intégrée | S1/J1 | `agent/sauvegardes-robustesse` |
+| R7 | Chargement et rendu des textures originales dans le client | P0 | attribuée (Codex) | R6/V5/I2 | `agent/textures-originales` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |
@@ -53,7 +54,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R4 | Export SVG déterministe des scènes `reborn-render` | P1 | intégrée | R2/D2/U1 | `agent/rendu-svg` |
 | V4 | Référentiel de conformité des écrans et checklist | P1 | intégrée | V3/H2 | `agent/checklist-ecrans` |
 | V5 | Première passe de validation des écrans | P1 | intégrée | V4/R3/N4 | `agent/validation-ecrans` |
-| V6 | Scénarios de comparaison automatisés | P1 | attribuée | H1/H2/V3/V5/H3 | `agent/scenarios-comparaison` |
+| V6 | Scénarios de comparaison automatisés | P1 | intégrée | H1/H2/V3/V5/H3 | `agent/scenarios-comparaison` |
+| H4 | Scénarios V6 dans la CI et tendance | P1 | attribuée | H3/V6 | `agent/ci-comparaison` |
 | W1 | Mini-jeux et Dino World (`reborn-core`) | P1 | intégrée | M1 | `agent/mini-jeux-core` |
 | Q2 | Intégration app : économie E1 et interface I1 | P1 | intégrée | E1/Q1/I1 | `agent/app-economie` |
 | D2 | Rendu app : polices, glyphes et écrans 1:1 | P1 | intégrée | F1/F2/I1/Q2 | `agent/app-rendu` |
