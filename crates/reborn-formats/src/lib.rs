@@ -18,6 +18,7 @@ pub mod projects;
 pub mod quests;
 pub mod save;
 pub mod shop;
+pub mod table_roundtrip;
 pub mod tables;
 pub mod tables_extra;
 pub mod village;
