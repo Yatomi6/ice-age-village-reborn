@@ -50,7 +50,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [x] Économie exacte : pièces, glands, cœurs, XP, niveaux, déblocages, production hors ligne (E1/E3 dans `reborn-core::simulation`, Q2 dans l'app)
 - [ ] Boutique exacte, inventaire, décorations, bâtiments fun et collecte (B2 décodé `reborn-formats::shop` ; intégration app à faire)
 - [x] Animaux : adoption, familles mâle/femelle/bébé, nurserie, élevage, accélération (G1, A1, A2 ; `research/22-breeding.md`, `reborn-core::breeding`)
-- [ ] Quêtes chaînées complètes avec dialogues des personnages (1 472 quêtes) — récompenses/états Q1, dialogues en cours T2
+- [ ] Quêtes chaînées complètes avec dialogues des personnages (1 472 quêtes) — récompenses/états Q1, dialogues validés T2 ; intégration app à faire
 - [x] Collections, succès, bonus quotidiens, événements datés (K1 décodé, T1 `reborn-core::collections`)
 - [x] Mini-jeux originaux (Kung Fu Scrat, Sid's Egg Rescue) — décodés (M1) et modélisés (`reborn-core::minigames`, W1)
 - [x] Dino World et missions associées — décodé (M1) et modélisé (`reborn-core::minigames`, W1)
@@ -62,7 +62,7 @@ Voir [PROGRESS.md](PROGRESS.md) et
 - [ ] Résolution de l’original
 - [ ] Rendu avec les atlas et polices originaux, mêmes animations et timings
 - [ ] UI identique : écrans, positions, transitions, sons
-- [x] Audio original : `.mpc` décodés et règles de déclenchement/musiques documentées (N1) ; lecture en jeu à brancher
+- [x] Audio original : `.mpc` décodés et règles de déclenchement/musiques documentées (N1) ; modèle `reborn-core::audio` en cours (N2), lecture en jeu à brancher
 - [ ] Sauvegarde/chargement au format original
 
 ## Phase 4bis — Décompilation 1:1 (`libiceage.so`, priorité actuelle)

@@ -32,7 +32,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | I2 | Import automatique des assets (APK → cache) | P1 | attribuée | reborn-import | `agent/import-automatique` |
 | B2 | Boutique, inventaire, décorations, bâtiments fun | P1 | intégrée | Ghidra (copie) | `agent/boutique-inventaire` |
 | N1 | Audio en jeu : déclenchements, musiques, canaux | P1 | intégrée | Ghidra (copie) | `agent/audio-jeu` |
-| T2 | Dialogues et textes de quêtes (`.LANG`) | P1 | attribuée | cache local | `agent/dialogues-quetes` |
+| T2 | Dialogues et textes de quêtes (`.LANG`) | P1 | intégrée | cache local | `agent/dialogues-quetes` |
+| N2 | Modèle audio déterministe (`reborn-core::audio`) | P1 | attribuée | N1 | `agent/audio-core` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | attribuée | H2/D2/Q2 | `agent/validation-captures` |

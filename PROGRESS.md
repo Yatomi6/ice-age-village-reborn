@@ -457,3 +457,6 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   transitions (`research/37-reborn-render.md`).
 - **I2 (import automatique APK → cache)** attribuée à Codex dans
   `agent/import-automatique`.
+- **T2 — Dialogues de quêtes intégrée** (commit `f2d81cdd`).
+  `tools/quest_dialogues.py`, tests, `research/38-dialogues-quetes.md`.
+- **N2 (modèle audio déterministe)** attribuée à Copilot dans `agent/audio-core`.
