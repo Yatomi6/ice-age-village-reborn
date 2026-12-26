@@ -566,3 +566,10 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   mini-jeux, prix boutique, HUD, libellés.
 - **D5 — Guide du joueur et FAQ intégré** (commit `1d3d8898`).
 - **L4 (release Linux vérifiée)** attribuée à FreePi.
+- **E7 — Finalisation extraction/formats/données intégrée** (commit
+  `efbce3da`) : matrice de preuves, vues numériques vérifiées, limites
+  documentées.
+- **P6 — Vérification Android intégrée** (commit `1ba93cea`) :
+  `packaging/android/device-test.sh`, smoke test.
+- **R9 (intégration des scènes dans le client)** attribuée à Codex ;
+  **H5 (CI Android)** attribuée à Copilot.

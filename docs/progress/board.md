@@ -50,9 +50,11 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | P5 | APK Android complet : activité, cache privé, client jouable | P0 | intégrée (Codex) | P3/P4/I2/I3/R7 | `agent/android-app` |
 | E6 | Finaliser le round-trip des tables restantes | P1 | intégrée (Copilot) | E5 | `agent/roundtrip-complet` |
 | R8 | Lot de petits correctifs bloquants du client | P0 | intégrée (Codex) | R6/R7/V5/V9 | `agent/correctifs-bloquants` |
-| E7 | Finalisation extraction, formats et données (100 %) | P0 | réservée (Codex, après R8) | I3/E4/E5/E6/Q3/N3 | `agent/finalisation-donnees` |
+| E7 | Finalisation extraction, formats et données (100 %) | P0 | intégrée (Codex) | I3/E4/E5/E6/Q3/N3 | `agent/finalisation-donnees` |
+| R9 | Intégrer les scènes et finaliser les écrans | P0 | attribuée (Codex) | R5/R6/R7/R8/V9 | `agent/integration-scenes` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
-| P6 | Vérification Android : lancement, cache et rendu | P1 | attribuée (Copilot) | P5/P4 | `agent/android-verification` |
+| P6 | Vérification Android : lancement, cache et rendu | P1 | intégrée (Copilot) | P5/P4 | `agent/android-verification` |
+| H5 | Build Android automatique en CI | P1 | attribuée (Copilot) | P5/P6 | `agent/ci-android` |
 | T1 | Collections, succès et événements (`reborn-core`) | P1 | intégrée | K1 | `agent/collections-core` |
 | H2 | Scénarios de validation 1:1 et non-régression | P1 | intégrée | H1 | `agent/validation-1to1` |
 | V3 | Campagne de captures et comparaison 1:1 du client | P1 | intégrée | H2/D2/Q2 | `agent/validation-captures` |
