@@ -4,11 +4,11 @@ Plan unique du 26 décembre 2026, branche `agent/plan-corrections` (tâche V12).
 Il consolide et déduplique les écarts restants des passes V9
 ([rapport-v9.md](rapport-v9.md)), V10 ([rapport-v10.md](rapport-v10.md)) et
 V11 ([rapport-v11.md](rapport-v11.md)), avec leurs notes de recherche
-([45](../research/45-validation-ecrans.md),
-[50](../research/50-validation-post-r7.md),
-[52](../research/52-validation-post-r9.md)) et les checklists
-[01](../docs/validation/01-titre-chargement.md) à
-[11](../docs/validation/11-mini-jeux.md).
+([45](../../research/45-validation-ecrans.md),
+[50](../../research/50-validation-post-r7.md),
+[52](../../research/52-validation-post-r9.md)) et les checklists
+[01](01-titre-chargement.md) à
+[11](11-mini-jeux.md).
 Aucun code n'est modifié par cette passe. Les preuves nommées ci-dessous sont
 des captures, journaux et rapports **locaux hors dépôt** ; aucune capture,
 sauvegarde, table ni texte `.LANG` n'entre dans Git.
@@ -62,7 +62,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Tous : titre, village/HUD, boutique, quêtes, nurserie, collections, succès, déblocages, aide/statut/VIP/événements, mini-jeux |
 | Écart observé | Les panneaux R6/R9 sont des écrans de remplacement : cadre sombre translucide, boutons bleus `skin.plate`, rangée d'action en bas, aide/Statut/VIP/Événements textuels. Fond, caméra, HUD (VIP, avatar, social, bulles), sprites et cadrages diffèrent. Titre sans logo. H2 de référence à 938×522 : plein 96,950 % (MAE 63,280), haut 97,014 % (MAE 69,582), bas 97,219 % (MAE 92,125), XP 96,923 % (MAE 63,249) ; aucun scénario de référence ne passe. |
-| Preuve | [rapport-v9.md](rapport-v9.md) §Synthèse et §Écarts restants P0 §6 ; [research/50](../research/50-validation-post-r7.md) §3.1 ; [rapport-v11.md](rapport-v11.md) §Écarts restants P0 §1 ; captures locales `~/iav-validation/post-r7/captures/`, `~/iav-validation/post-r8/final/`, `~/iav-validation/post-r9/final/` ; `~/iav-validation/rapport-post-r7.json`. |
+| Preuve | [rapport-v9.md](rapport-v9.md) §Synthèse et §Écarts restants P0 §6 ; [research/50](../../research/50-validation-post-r7.md) §3.1 ; [rapport-v11.md](rapport-v11.md) §Écarts restants P0 §1 ; captures locales `~/iav-validation/post-r7/captures/`, `~/iav-validation/post-r8/final/`, `~/iav-validation/post-r9/final/` ; `~/iav-validation/rapport-post-r7.json`. |
 | Correction attendue | Reprendre R10 (visuels 1:1) : mesurer la géométrie et les assets natifs (fond titre, barre haute `83,0–777,44`, GOALS/STUFF, badges, panneaux, police), remplacer les formulations/layouts client par les dispositions d'origine, brancher VIP/avatar/social/bulles dans le HUD. Obtenir des références originales à résolution **et** sauvegarde égales (938×522 et/ou 1280×720), puis rejouer H2 strict (`threshold = 0`, `max_diff_ratio = 0`) et `--baseline` sur le manifeste V9. Ne pas relâcher les seuils sans justification archivée. |
 | Dépendance / effort | R10 (visuels 1:1), émulateur/Waydroid ou sauvegardes originales égalisées ; **L** (plusieurs passes, chaque écran à revalider). |
 
@@ -72,7 +72,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | `08-menu-aide` : menu pause, options/réglages, langue, aide, crédits, contact |
 | Écart observé | `H`/`Menu` ouvrent une aide R9 de remplacement (liste de liens + deux lignes de raccourcis), pas le menu original ni ses entrées. `Échap` ne met pas en pause (seul ferme un panneau ou désélectionne). Options, changement de langue, crédits (`21_021`), contact (`21_027`), catégories d'aide (`21_026`, `MainHelp_*`) absents ; pile de retour `FUN_0049e844` non implémentée ; `m_title` non joué au retour titre. |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P0 §2 et §Validation par écran ; [research/52](../research/52-validation-post-r9.md) §4-§5 ; [checklist 08](../docs/validation/08-menu-aide.md) §Exécution V8 ; captures locales `post-r9/final/03-aide-clic-menu-1280.png`, `04-aide-lien-boutique-1280.png`, `32-aide-clic-menu-938x522.png`. |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P0 §2 et §Validation par écran ; [research/52](../../research/52-validation-post-r9.md) §4-§5 ; [checklist 08](08-menu-aide.md) §Exécution V8 ; captures locales `post-r9/final/03-aide-clic-menu-1280.png`, `04-aide-lien-boutique-1280.png`, `32-aide-clic-menu-938x522.png`. |
 | Correction attendue | Implémenter les panneaux et entrées avec les clés `.LANG` (`MainResume`, `MainHelp`, `MainOptions`, `MainLanguage`, `MainAbout`, `MainSettings`, `MainSounds`, `MainNotifications`, `MainConnect`, `MainReset`, `MainQuit`, `MainHelp_*`, `MainCredits_Title`, `Contact_Contact_Menu_Title/Address/Email`), les tables `21_021` (crédits), `21_027` (contacts), `21_026` (aide), la pile de retour et les sons (`sfx_ui_open`/`close`/`back`/`select`/`confirm`/`denied`, `m_title`). Ordre de fermeture conforme à `FUN_0049e844` / `FUN_004bcc38`. Mettre à jour la checklist 08. |
 | Dépendance / effort | PC-01 (layout 1:1), PC-08 (formatage `.LANG`), tables `.LANG`/`21_026` (confiance basse sur champs numériques) ; **L**. |
 
@@ -82,7 +82,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | `09-vip-iap-evenements` : VIP, IAP, bonus quotidien/défi quotidien, événements communautaires |
 | Écart observé | `V` affiche les 10 premières lignes de `21_023` avec identifiants bruts (`VIP_LEVEL_1`, `coin_level_up_1`, `xp_quest_2`, `coin_quest_2`), sans niveau VIP joueur déduit ni paliers/progression. `E` affiche les thèmes bruts de `21_014` (`XMAS`, `HALLOWEEN`…) et « calendrier indisponible ». Aucune route IAP ni bonus quotidien (`MessageIAP_*`, `MessageDaily*`, `MainComm*`), aucune sauvegarde `IceAgeDailyBonus`. Seuls les bonus VIP de montée de niveau et les tables chargées (`21_023`=51, `21_018`=10) existent. |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P0 §3 et §Validation par écran (lignes VIP/Événements) ; [research/52](../research/52-validation-post-r9.md) §4-§5 ; [checklist 09](../docs/validation/09-vip-iap-evenements.md) ; captures locales `post-r9/final/11-vip-1280.png`, `12-evenements-1280.png`, `37-vip-938x522.png`, `38-evenements-938x522.png`, `44-`/`45-vip-*`. |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P0 §3 et §Validation par écran (lignes VIP/Événements) ; [research/52](../../research/52-validation-post-r9.md) §4-§5 ; [checklist 09](09-vip-iap-evenements.md) ; captures locales `post-r9/final/11-vip-1280.png`, `12-evenements-1280.png`, `37-vip-938x522.png`, `38-evenements-938x522.png`, `44-`/`45-vip-*`. |
 | Correction attendue | Mapper les tables et clés : `VIP_*` (52), `MessageIAP_*` (46), `MessageDaily*` (29), `MainComm*`/`MainLiveOps*` ; tables `21_022` (niveaux), `21_023` (récompenses), `21_024` (avantages), `21_025`, `21_019` (devises), `21_014`/`21_016`/`21_017` (événements) ; sauvegarde `IceAgeDailyBonus`. États IAP distincts (achat, annulé, terminé, échec connexion) sans paiement réel inventé ; bonus quotidien état réclamé/non réclamé persisté ; titres/descriptions d'événements localisés. Ne figer aucun champ numérique non décodé (le noter « à confirmer »). |
 | Dépendance / effort | PC-01, PC-07 (mapping libellés), décodage des champs numériques VIP/événements (confiance basse) ; **L**. |
 
@@ -92,7 +92,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | `10-statut-village` : statut, nom du village, social/amis/voisins |
 | Écart observé | `B` affiche un résumé niveau/XP, pièces/glands, objets/succès. Pas de titre `MessageVillageStatus_Title` (présent dans `22.pak_001.json`), pas de catégories Animal/Safety/FunBuilding/Size/Reputation/Decoration, pas de nom de village ni de saisie (`MessageVillageName_*`), pas de social (`MessageHUD_Tools_Social`), alors que les badges `AMIS`/`VIP` sont dessinés dans le HUD. La page `VillageStatus` de `reborn-render::scenes` n'est pas branchée. |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P0 §4 ; [research/52](../research/52-validation-post-r9.md) §4 ; [checklist 10](../docs/validation/10-statut-village.md) §Exécution V8 ; captures locales `post-r9/final/10-statut-1280.png`, `36-statut-938x522.png`. |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P0 §4 ; [research/52](../../research/52-validation-post-r9.md) §4 ; [checklist 10](10-statut-village.md) §Exécution V8 ; captures locales `post-r9/final/10-statut-1280.png`, `36-statut-938x522.png`. |
 | Correction attendue | Brancher un panneau de statut complet avec les catégories `.LANG` et les valeurs de l'état du village ; écran de nom avec champ/valider/annuler et persistance `IceAgeVillage` (selon sémantique confirmée, confiance moyenne aujourd'hui) ; panneau social avec liste/actions ou repli documenté (aucun backend, `server/` vide) sans inventer de fonctionnalité. Sons `sfx_ui_confirm`/`denied`/`open`/`close`. |
 | Dépendance / effort | PC-01, PC-08 (saisie/formatage), sémantique des champs `IceAgeVillage` à confirmer (recherche/22-30) ; **M–L**. |
 
@@ -114,7 +114,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Village/HUD, placement |
 | Écart observé | La branche `else if !shop.is_empty()` du clic monde (`main.rs` l. 4503-4525) tente d'acheter le premier élément de l'onglet de boutique courant et déplace l'aperçu de placement à chaque clic hors panneau. Journal observé : `buy refused: ani_aardvark (verrouille: niveau 17 requis (vous: 1))` plusieurs fois ; un clic a aussi collecté `fun_stonedrawingwall (+230 coins)`. Comportement découvert par les clics réels V11 (non vu en V10). |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §6 ; [research/52](../research/52-validation-post-r9.md) §5 (Clic village) et §2 (journal) ; journal local `~/iav-validation/post-r9/logs/client-1280.log`. |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §6 ; [research/52](../../research/52-validation-post-r9.md) §5 (Clic village) et §2 (journal) ; journal local `~/iav-validation/post-r9/logs/client-1280.log`. |
 | Correction attendue | Supprimer l'achat implicite dans la branche du clic monde ; réserver l'achat à la boutique ou à un mode placement explicite ; ne déplacer curseur/aperçu que sur action de placement ; ne collecter que sur action ciblée. Ajouter un test de clic sur sol vide (aucun `attempt_buy`, aucune collecte). |
 | Dépendance / effort | Aucune ; **S–M** (modification ciblée `main.rs` + test). |
 
@@ -124,7 +124,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | VIP (`V`), Événements (`E`), boutique `Info` |
 | Écart observé | `VIP_LEVEL_1`, `coin_level_up_1`, `xp_quest_2`, `coin_quest_2` absents de `22.pak_001.json` et affichés bruts ; thèmes `XMAS`, `HALLOWEEN` bruts et phrase client « calendrier indisponible » ; `Info` boutique affiche `ani_aardvark sprite 8 anim 2` (identifiant technique) en mode normal. |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §7 (puces VIP, Événements, Info) ; [research/52](../research/52-validation-post-r9.md) §4 (clés `.LANG`) et §5 ; captures locales `post-r9/final/07-`/`08-`/`09-boutique-*` (dont `Info`), `11-vip-1280.png`, `12-evenements-1280.png`. |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §7 (puces VIP, Événements, Info) ; [research/52](../../research/52-validation-post-r9.md) §4 (clés `.LANG`) et §5 ; captures locales `post-r9/final/07-`/`08-`/`09-boutique-*` (dont `Info`), `11-vip-1280.png`, `12-evenements-1280.png`. |
 | Correction attendue | Mapper `21_023` (`VIP_LEVEL_*`, `coin_level_up_*`, `xp/coin_quest_*`) et `21_014` vers les clés `.LANG` ou des libellés localisés documentés (provenance + confiance) ; afficher une description localisée dans `Info` (nom/description de `21_001`/`21_002`, pas `name/sprite/anim`). |
 | Dépendance / effort | PC-03 (screens VIP/Événements), identification des clés manquantes dans `.LANG`/tables ; **M**. |
 
@@ -144,7 +144,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Tous les panneaux R9 (boutique, quêtes, nurserie, collections, succès, déblocages, aide, statut, VIP, événements, mini-jeux), HUD pied de page |
 | Écart observé | Boutons de scène écrits en dur côté client (`Cat. -`, `Cat. +`, `Prec.`, `Suiv.`, `Acheter`, `Info`, `Retour`, `Deblocages`, `Succes`, `Evenements`, `Choisir`), pas issus des clés `.LANG` ; marqueurs `[verrou]`, `[ ]`/`[x]`, `[1]`/`[2]`, `>`, « verrouille », « Mode entrainement » restent en bracket ; « 1 restants » (accord) ; minijeux doublent texte `[1]`/`[2]` et boutons. |
-| Preuve | [rapport-v10.md](rapport-v10.md) §Écarts P1 §10 ; [rapport-v11.md](rapport-v11.md) §Écarts P1 §7 et §Écarts P2 §15 ; [research/52](../research/52-validation-post-r9.md) §5 (Screens R9) ; captures locales `post-r9/final/` (boutique, quêtes, nurserie, mini-jeux, aide). |
+| Preuve | [rapport-v10.md](rapport-v10.md) §Écarts P1 §10 ; [rapport-v11.md](rapport-v11.md) §Écarts P1 §7 et §Écarts P2 §15 ; [research/52](../../research/52-validation-post-r9.md) §5 (Screens R9) ; captures locales `post-r9/final/` (boutique, quêtes, nurserie, mini-jeux, aide). |
 | Correction attendue | Localiser les boutons via `.LANG` (`Main*`/`Quest_*`/`MessageBreedingMenu_*`/`Mainstore_*` confirmées) ; remplacer les marqueurs bracket par les glyphes/icônes d'origine lorsque l'asset est identifié, sinon libellé localisé documenté ; corriger le pluriel (« 1 restant ») ; retirer le doublon texte/boutons des mini-jeux. |
 | Dépendance / effort | PC-01 (assets/icônes et layout), clés `.LANG` des boutons à confirmer ; **M**. |
 
@@ -154,7 +154,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Boutique (achat et refus d'achat verrouillé) |
 | Écart observé | `sfx_shop_object_buy` et `sfx_shop_object_locked` ne figurent pas dans `~/iav-cache/audio/manifest.tsv` (aucune entrée `sfx_shop*`, 381 sons) ; les appels `play_label` (`main.rs` l. 1509-1516, 1558, 1570) sont silencieux. Les 21 autres labels UI R9 existent ; flux PipeWire actif. |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §8 ; [research/52](../research/52-validation-post-r9.md) §4 (Manifeste) ; [checklist 03](../docs/validation/03-boutique.md) §Tables et sons. |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §8 ; [research/52](../../research/52-validation-post-r9.md) §4 (Manifeste) ; [checklist 03](03-boutique.md) §Tables et sons. |
 | Correction attendue | Ajouter/extraire `sfx_shop_object_buy` et `sfx_shop_object_locked` dans le cache local **hors dépôt** depuis l'APK possédé, ou prévoir un repli explicite documenté ; ajouter un test de couverture des labels `play_label` contre le manifeste. |
 | Dépendance / effort | APK/cache local hors dépôt ; **S** (extraction + test) ou repli documenté. |
 
@@ -164,7 +164,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Boutique (`Acheter`/`Entrée`) |
 | Écart observé | La note d'intégration R9 annonce « L'achat exige une confirmation distincte ». Le code n'a ni écran ni état de confirmation : `Acheter`/`Entrée` appelle directement `attempt_buy` (`main.rs` l. 3933-3960). Observé sur `Castor` (verrou niveau 2) : le clic journalise immédiatement `buy refused: ani_beaver (verrouille: niveau 2 requis (vous: 1))`. Seule la sélection de ligne est distincte. |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Écart avec la note R9 et §Écarts P1 §9 ; [research/52](../research/52-validation-post-r9.md) §5 (Achat) ; journal local `~/iav-validation/post-r9/logs/client-1280.log`. |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Écart avec la note R9 et §Écarts P1 §9 ; [research/52](../../research/52-validation-post-r9.md) §5 (Achat) ; journal local `~/iav-validation/post-r9/logs/client-1280.log`. |
 | Correction attendue | Ajouter une étape de confirmation distincte (second `Entrée`/bouton `Confirmer`, clé `.LANG` à confirmer) en conservant la sélection sans achat, ou corriger la note R9 et documenter le comportement actuel ; dans les deux cas, trancher contre l'original (action à confirmer par capture vidéo si possible). |
 | Dépendance / effort | PC-06 (cohérence des actions d'achat), référence originale de l'écran de confirmation (à confirmer) ; **S–M**. |
 
@@ -174,7 +174,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Tous les panneaux (ouverture/fermeture), titre → village |
 | Écart observé | `panel_fade` n'anime que le panneau (`Ui::panel`/`draw_page`, `main.rs` l. 4837-4839) ; `controls.draw` (`main.rs` l. 5180) dessine les boutons sans `Effect` : apparition/disparition brutes pendant le fondu (captures `25-transition-ouverture-1280`, `26-transition-fermeture-1280`). `Transition::PANEL` reste provisoire (220 ms, 40 px, confiance basse), durée réelle non mesurée instrumentée. |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Synthèse (Transitions) et §Écarts P1 §10 ; [research/52](../research/52-validation-post-r9.md) §5 (Transition) ; [checklist 06](../docs/validation/06-collections.md) §Transitions. |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Synthèse (Transitions) et §Écarts P1 §10 ; [research/52](../../research/52-validation-post-r9.md) §5 (Transition) ; [checklist 06](06-collections.md) §Transitions. |
 | Correction attendue | Appliquer `Effect`/`Fade` aux boutons de scène (`Controls::draw` ou les dessiner dans `Ui` avec `fx`), mesurer la durée réelle à l'ouverture/fermeture et au passage titre→village (instrumentation hors dépôt ou capture vidéo), comparer à l'original Android et ajuster `Transition::PANEL` avec provenance/confiance. |
 | Dépendance / effort | PC-01 (layout), capture vidéo originale pour la durée réelle ; **M**. |
 
@@ -184,7 +184,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Aide, boutique et panneaux ouverts par aide/liens, village |
 | Écart observé | `Controls::sync` (`scene_ui.rs` l. 151-165) remplace le panneau et revient toujours au village : `Retour` depuis une Boutique ouverte par l'aide → village, pas aide (pas de pile d'historique). `focused` n'est pas remis à faux par `Échap` sans panneau sur le village (cadre or persistant). Premier `F6` ne cycle pas : il révèle le focus initial (`Retour` en bas de l'aide, avant les liens du haut ; en boutique le premier bouton `Cat. -`). |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §11 et §Synthese (Boutons et focus) ; [research/52](../research/52-validation-post-r9.md) §5 (Scènes/boutons) ; captures locales `post-r9/final/13-` à `16-aide-*`, `46-`/`47-village-focus-*`. |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §11 et §Synthese (Boutons et focus) ; [research/52](../../research/52-validation-post-r9.md) §5 (Scènes/boutons) ; captures locales `post-r9/final/13-` à `16-aide-*`, `46-`/`47-village-focus-*`. |
 | Correction attendue | Conserver l'écran précédent dans une pile d'historique si le retour doit revenir à l'aide (comportement original à confirmer par `FUN_0049e844`), sinon documenter le retour au village ; remettre `focused=false` sur fermeture/`Échap` ; ordonner le focus de l'aide selon l'ordre visuel (liens du haut avant `Retour`) ; clarifier le premier `F6` (cycle ou révélation documentée). |
 | Dépendance / effort | PC-02 (pile de retour), original à confirmer ; **M**. |
 
@@ -194,7 +194,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Tous les panneaux R9, pied de page HUD |
 | Écart observé | Rangée d'action en bas partage la zone du pied de page (`Niv 1 XP 0/1 (1 restants)` passe sous/à côté des boutons) ; boutons à largeur égale (le `Retour` de l'aide occupe 720 px) ; pas d'état survol/appui ni changement de curseur ; le texte `Acheter` de la fiche détail n'est pas cliquable (seul le bouton du bas agit) ; listes sans barre de défilement ni molette (quêtes, succès 37, déblocages) ; boutons `1`/`2`/`Retour` des mini-jeux doublonnent le texte. |
-| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §12 et §Validation par écran ; [research/52](../research/52-validation-post-r9.md) §2-§3 ; captures locales `post-r9/final/` (aide, boutique, succès, mini-jeux). |
+| Preuve | [rapport-v11.md](rapport-v11.md) §Écarts P1 §12 et §Validation par écran ; [research/52](../../research/52-validation-post-r9.md) §2-§3 ; captures locales `post-r9/final/` (aide, boutique, succès, mini-jeux). |
 | Correction attendue | Réserver le pied de page hors zone d'action ; adapter la largeur des boutons à leur libellé ; ajouter survol/appui/focus et changement de curseur ; rendre la fiche détail cohérente (texte `Acheter` cliquable ou clairement non interactif) ; ajouter défilement molette/barre pour les listes longues ; retirer le doublon texte/boutons des mini-jeux. |
 | Dépendance / effort | PC-01 (layout 1:1) et PC-09 (libellés) ; **M**. |
 
@@ -204,7 +204,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Succès (`K`), village |
 | Écart observé | `Achievement_Popup_Complete` n'est réutilisé que comme titre du panneau `K` ; `sfx_achievement` est joué sans popup ; non déclenchable sur profil vide (0/37 succès). |
-| Preuve | [rapport-v10.md](rapport-v10.md) §Écarts P1 §7 ; [rapport-v11.md](rapport-v11.md) §Écarts P1 (pas de popup, cf. V10) ; [checklist 07](../docs/validation/07-succes.md) §Exécution V8 ; [rapport-v9.md](rapport-v9.md) §P1 §9. |
+| Preuve | [rapport-v10.md](rapport-v10.md) §Écarts P1 §7 ; [rapport-v11.md](rapport-v11.md) §Écarts P1 (pas de popup, cf. V10) ; [checklist 07](07-succes.md) §Exécution V8 ; [rapport-v9.md](rapport-v9.md) §P1 §9. |
 | Correction attendue | Implémenter le popup (`Achievement_Popup_Complete`, titre, récompense, bouton de validation, `sfx_achievement` synchronisé), puis le vérifier sur un profil de test avec au moins un succès débloqué (sauvegarde hors dépôt). |
 | Dépendance / effort | Profil de test avec succès débloqué ; **M**. |
 
@@ -214,7 +214,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Boutique (achat réussi, vente/rangement), village (collecte ciblée), nurserie (élevage, éclosion, soin), quêtes (accepter, suivre, terminer), collections (popup de complétion) |
 | Écart observé | V10 : achats/ventes, collecte, élevage, acceptation de quête restent partiels ou non démontrés (profil vide, souris non injectée) ; popup de collection complet codé mais non déclenché. V11 a validé la sélection/clic mais reste sur profil vide niveau 1, sans achat réussi, sans succès ni collection complète, sans sauvegarde écrite. |
-| Preuve | [rapport-v10.md](rapport-v10.md) §Écarts P1 §8 et §Limites ; [rapport-v11.md](rapport-v11.md) §Limites (Profil vide niveau 1) ; [research/52](../research/52-validation-post-r9.md) §6 (Limites). |
+| Preuve | [rapport-v10.md](rapport-v10.md) §Écarts P1 §8 et §Limites ; [rapport-v11.md](rapport-v11.md) §Limites (Profil vide niveau 1) ; [research/52](../../research/52-validation-post-r9.md) §6 (Limites). |
 | Correction attendue | Préparer un profil isolé de test hors dépôt avec ressources, objet/animal, quête active et collection avancée ; dérouler et capturer chaque action avec vérification journal/sons/récompense/état sauvegardé ; ajouter les corrections découvertes. Ne pas écrire de sauvegarde dans le profil réel. |
 | Dépendance / effort | Sauvegarde de test ou scénario d'état non vide hors dépôt ; **M** (validation) + correctifs éventuels. |
 
@@ -226,7 +226,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | Tous (`SUCCES`, `Debloquer`, `verrouille`, `Mode entrainement`, `Resultat`, `Nourriture`, apostrophe droite `L'Age`) |
 | Écart observé | Accents repliés/supprimés : limite du jeu de glyphes `1_000` (161 frames mappées) ; glyphes accentués non mappés (`research/25`), accents repliés ailleurs. |
-| Preuve | [rapport-v9.md](rapport-v9.md) §P2 §11 ; [rapport-v10.md](rapport-v10.md) §P2 §11 ; [rapport-v11.md](rapport-v11.md) §P2 §13 ; [checklist 07](../docs/validation/07-succes.md) §Limites. |
+| Preuve | [rapport-v9.md](rapport-v9.md) §P2 §11 ; [rapport-v10.md](rapport-v10.md) §P2 §11 ; [rapport-v11.md](rapport-v11.md) §P2 §13 ; [checklist 07](07-succes.md) §Limites. |
 | Correction attendue | Étendre le mapping de glyphes (`research/25`, D2/F2) ou documenter l'impossibilité si le jeu de glyphes original ne contient pas l'accent ; traiter l'apostrophe droite (`L'Age`) conformément à l'original. |
 | Dépendance / effort | Atlas `1_000`/mapping glyphes (D2/F2) ; **M**. |
 
@@ -256,7 +256,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 |---|---|
 | Écrans | `11-mini-jeux` : Dino World, loterie/chasse au trésor |
 | Écart observé | Aucun écran ; noyaux partiels dans `reborn-core` (`DinoWorldProgress`, `Currency::LotteryTier*`), tables `21_020`/`21_018` (dino=25/35) ; barèmes `RewardScale::default()` non décodés, aucun paiement inventé (conforme W1). |
-| Preuve | [rapport-v10.md](rapport-v10.md) §Écarts P2 §13 ; [rapport-v11.md](rapport-v11.md) §Écarts P0 §5 et P2 §16 ; [checklist 11](../docs/validation/11-mini-jeux.md) §Exécution V8/V9 ; [research/45](../research/45-validation-ecrans.md) §4.4 (ligne `11-mini-jeux`). |
+| Preuve | [rapport-v10.md](rapport-v10.md) §Écarts P2 §13 ; [rapport-v11.md](rapport-v11.md) §Écarts P0 §5 et P2 §16 ; [checklist 11](11-mini-jeux.md) §Exécution V8/V9 ; [research/45](../../research/45-validation-ecrans.md) §4.4 (ligne `11-mini-jeux`). |
 | Correction attendue | Décoder les barèmes/tables (`RewardScale`, `21_020`, `21_018`) et documenter la provenance/confiance dans `research/` ; implémenter les écrans (clés `Minigame_*`, `Lottery_*`, sons `sfx_lottery_*`, `sfx_roulette_tick` à libellé à confirmer) ; ne jamais inventer de récompense tant que la valeur n'est pas décodée. |
 | Dépendance / effort | Décodage tables/barèmes (recherche) et références originales ; **L**. |
 
@@ -300,7 +300,7 @@ sont hors périmètre. Le plan ne propose aucun contenu propriétaire.
 
 | Point | Statut | Preuve |
 |---|---|---|
-| Glyphes magenta | Résolu R7, confirmé V9/V10/V11 : 0 pixel magenta sur 45 captures V11 | [rapport-v11.md](rapport-v11.md) §Synthèse ; [research/52](../research/52-validation-post-r9.md) §3.1 ; test `textures::tests::keyed_coverage_is_applied_once_only_to_4444` |
+| Glyphes magenta | Résolu R7, confirmé V9/V10/V11 : 0 pixel magenta sur 45 captures V11 | [rapport-v11.md](rapport-v11.md) §Synthèse ; [research/52](../../research/52-validation-post-r9.md) §3.1 ; test `textures::tests::keyed_coverage_is_applied_once_only_to_4444` |
 | Menu mini-jeux `M` (ouverture/fermeture) | Résolu R8 (`main.rs` l. 3779, 4155-4315) ; un 2e `M` referme | [rapport-v10.md](rapport-v10.md) §P0 menu mini-jeux |
 | Prix boutique `0` | Résolu R8 : `shop_price_label` distingue devis valide/refusé/absent, plus de `unwrap_or(0)` d'affichage | [rapport-v10.md](rapport-v10.md) §P0 prix boutique ; test `shop_price_distinguishes_unavailable_from_free` |
 | Recouvrements HUD / débordements | Corrigé R8 : panneaux sous le HUD, pied de page disjoint aux deux résolutions | [rapport-v10.md](rapport-v10.md) §Recouvrements HUD |
