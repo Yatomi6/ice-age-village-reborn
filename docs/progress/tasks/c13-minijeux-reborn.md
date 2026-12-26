@@ -12,7 +12,7 @@
     texte/boutons (`[1]`/`[2]` supprimés) ;
   - tests de layout et de logique de résultat.
 - **Priorité** : P2
-- **Dépendances** : C9 intégrée, A1/A2 (noyaux mini-jeux) intégrées.
+- **Dépendances** : C9, C10, C11 intégrées ; A1/A2 et W1/M1 (noyaux mini-jeux) intégrés ; C4 (barèmes, PC-20). Constat R16 (`research/59-captures-animations.md`) : les écrans de mini-jeux n'ont pas été atteints en jeu via adb, donc se fier aux captures et aux tables locales.
 - **Fichiers autorisés** : `crates/reborn-app/src/ui_minigames.rs` (nouveau),
   `crates/reborn-app/src/main.rs`, `crates/reborn-app/src/scene_ui.rs`,
   tests de `crates/reborn-app/`, `docs/progress/minijeux-reborn.md`.

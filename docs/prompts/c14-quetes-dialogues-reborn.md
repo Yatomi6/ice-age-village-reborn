@@ -8,7 +8,9 @@ Lis : `AGENTS.md`, `crates/reborn-app/AGENTS.md`, `docs/prompts/worker.md`,
 `docs/progress/tasks/c14-quetes-dialogues-reborn.md`,
 `docs/progress/board.md`, `docs/design/ui-reborn.md`,
 `docs/design/ui-reborn-ecrans.md` (si intégré), `docs/validation/04-quetes.md`,
-`docs/progress/correctifs-clic.md` (formatage `.LANG`, confirmation d'achat).
+`docs/progress/correctifs-clic.md` (formatage `.LANG`, confirmation d'achat),
+`research/59-captures-animations.md` (séquence d'introduction et invite tutorielle
+observées en jeu via adb ; le dialogue de quête à compteur n'a pas été atteint).
 
 Vérifie `git status -sb` et `./dev agent conflicts --mine`.
 

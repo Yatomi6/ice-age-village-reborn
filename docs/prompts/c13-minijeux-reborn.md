@@ -1,5 +1,5 @@
 Tu es l'agent de la tâche C13 « Mini-jeux en UI Reborn » (worktree agent/minijeux-reborn).
-Lis dans l'ordre : AGENTS.md, crates/reborn-app/AGENTS.md, docs/orchestration.md, docs/prompts/worker.md, docs/progress/tasks/c13-minijeux-reborn.md, docs/progress/board.md, `docs/design/ui-reborn.md`, et `crates/reborn-app/src/ui_reborn.rs` (C9, intégré).
+Lis dans l'ordre : AGENTS.md, crates/reborn-app/AGENTS.md, docs/orchestration.md, docs/prompts/worker.md, docs/progress/tasks/c13-minijeux-reborn.md, docs/progress/board.md, `docs/design/ui-reborn.md`, `crates/reborn-app/src/ui_reborn.rs` (C9, intégré), `crates/reborn-app/src/ui_shop.rs` (C10, intégré) et `crates/reborn-app/src/ui_nursery.rs` (C11, intégré), plus `research/28-mini-jeux-dino.md` et `docs/progress/decompilation-recompenses.md` (C4, barèmes PC-20).
 Vérifie `git status -sb`, `./dev agent conflicts --mine`, et que C9 est bien intégrée dans main (`git log main -5`).
 Captures de référence : `/home/yatomi/code/perso/ice-age-village-reborn/screenshots/` (hors worktree, lecture seule, ne rien copier dans le dépôt ; menu Kung Fu Scrat / `Slice Piranhas`, `Play for 1`, écran de résultat `+3`, plateau de jeu).
 Objectif :

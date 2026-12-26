@@ -737,3 +737,10 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   Fiche et prompt mis à jour : d'abord débloquer l'invite tutorielle bloquée
   (constat R16, `research/59-captures-animations.md`), puis produire les
   paires de références ; C8 reste non bloquante (PC-01).
+- **C11 — Nurserie et élevage en UI Reborn intégrée** (branche
+  `agent/nurserie-reborn`, commit `682d7b4`, intégrée en `5e2a5b1`). Nouveau
+  module `crates/reborn-app/src/ui_nursery.rs` (grille des nids, états vide /
+  en cours / verrouillé, panneau de famille) ; `main.rs` et `scene_ui.rs`
+  adaptés ; `./dev agent check` OK.
+- **C13 — Mini-jeux en UI Reborn attribuée à FreeBuff** (`agent/minijeux-reborn`,
+  base `main` après C11, seul écrivain sur `main.rs`).
