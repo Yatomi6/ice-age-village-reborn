@@ -528,3 +528,6 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **R5 — Système de scènes render intégré** (commit `22cad7ea`) :
   13 vues, navigation, interactions, SVG de contrôle.
 - **S3 (robustesse des sauvegardes)** attribuée à Codex.
+- **R7 — Chargement des textures originales dans le client** : tâche P0
+  préparée et réservée à Codex, à lancer après R6 (évite les conflits
+  `main.rs`).
