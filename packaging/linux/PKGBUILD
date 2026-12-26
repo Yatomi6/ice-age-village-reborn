@@ -1,0 +1,13 @@
+pkgname=reborn-app
+pkgver=0.2.0
+pkgrel=1
+pkgdesc='Reborn Linux client, local resources required'
+arch=('x86_64')
+license=('MIT')
+depends=('alsa-lib' 'libx11' 'libxi' 'libglvnd' 'gcc-libs')
+options=('!debug' '!strip')
+package() {
+    install -Dm755 "$startdir/reborn-app" "$pkgdir/usr/bin/reborn-app"
+    install -Dm644 "$startdir/reborn.desktop" "$pkgdir/usr/share/applications/reborn.desktop"
+    install -Dm644 "$startdir/reborn.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/reborn.svg"
+}

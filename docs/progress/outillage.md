@@ -1,1 +1,2 @@
 - Android ARM64, cargo check du cœur et sonde JNI via Gradle validés. Signature vérifiée, aucun appareil disponible.
+- AppImage et paquet Arch produits. Audit strict bloqué par RUSTSEC-2025-0035 sur Macroquad. Sources et licences acceptées.
