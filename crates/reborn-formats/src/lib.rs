@@ -4,17 +4,20 @@
 //! outside of this repository. No proprietary data is embedded in this crate.
 
 pub mod amz;
+pub mod animal_levels;
 pub mod aurora;
 pub mod bsprite;
 pub mod collections;
 pub mod etc1;
 pub mod lang;
 pub mod font;
+pub mod npcs;
 pub mod prices;
 pub mod quests;
 pub mod save;
 pub mod tables;
 pub mod village;
+pub mod vip;
 pub mod xor32;
 
 pub use bsprite::{decode_bsprite, parse_bsprite_header, BspriteHeader, BspriteImage};
