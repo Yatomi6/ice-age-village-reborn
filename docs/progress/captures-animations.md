@@ -28,4 +28,5 @@
   affiche aussi des avertissements non bloquants du workspace/Clippy hors
   périmètre, sans échec.
 - **Base** : `2bf43bdbb0e6cc89ccaf4756b77f41c907937d83`.
-- **SHA / suite** : à compléter après commit ciblé et `./dev agent finish`.
+- **Remise** : `./dev agent finish` réussi ; branche prête pour revue et
+  intégration locale par l’orchestrateur après revue du SHA.
