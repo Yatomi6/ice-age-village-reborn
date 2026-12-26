@@ -71,6 +71,7 @@ impl Monitor {
         Self {
             remaining,
             warmup: 30,
+            summary: "Measuring frame times...".into(),
             visible: env::var_os("REBORN_DEBUG").is_some(),
             ..Default::default()
         }
@@ -97,7 +98,11 @@ impl Monitor {
             self.warmup -= 1
         } else if dt.is_finite() && dt > 0. {
             self.frames.push(dt);
-            if self.frames.len() == self.remaining.unwrap_or(60) {
+            let n = self.frames.len();
+            if self.visible && self.remaining.is_some() && n.is_multiple_of(60) {
+                self.summary = summary(&mut self.frames[n - 60..]);
+            }
+            if n == self.remaining.unwrap_or(60) {
                 self.summary = summary(&mut self.frames);
                 self.frames.clear();
                 log(5, format_args!("{}", self.summary));

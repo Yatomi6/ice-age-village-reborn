@@ -58,3 +58,8 @@ python3 tools/lang_extract.py <dir> ...
 3. Dans ce worktree, préfixer les lancements par `bash tools/agent.sh env` pour isoler target, sauvegardes et logs. Le cache partagé reste en lecture seule. Pour les tests d’écriture, utiliser des dossiers temporaires privés, jamais le profil réel.
 4. Confier à un seul intégrateur les fichiers communs (Cargo.lock, Cargo.toml racine, main.rs, AGENTS.md, PROGRESS.md, CI). Les agents parallèles consignent chaque étape dans `docs/progress/<tache>.md` (résultat, commandes, limites). À chaque intégration, le coordinateur reporte l’étape dans PROGRESS.md. En solo, mettre directement à jour PROGRESS.md.
 5. Pour chaque lot, transmettre branche, SHA, chemins, tests et points à intégrer. L’intégrateur fusionne une branche à la fois sur une base propre, relit les conflits, puis relance `bash tools/check.sh`. Aucune suppression de worktree contenant des modifications, aucun push forcé.
+
+### Vérifications selon le chantier
+- [Guide Linux](docs/infrastructure.md) pour le lancement, les profils isolés, F3/F4/F5, les mesures et la récupération.
+- Les modules diagnostics.rs, mods.rs et transaction.rs restent séparés de la simulation. Les changements de schéma ont un test de compatibilité ou de rejet. Pour les deux lecteurs JSON techniques, lancer `REBORN_FUZZ_RUNS=100000 cargo test -p reborn-app fuzz_`.
+- Tester les outils de cache et de coordination avec `python3 -m unittest discover -s tools -p 'test_infra*.py'`. Garder les instantanés, profils, journaux et mesures locaux hors du dépôt.

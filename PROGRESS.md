@@ -59,8 +59,8 @@ comparée à l'original. Les affirmations trop optimistes sont corrigées ci-des
   niveau et glands. Voir [format local](research/15-local-progress.md).
 - Les tâches validées et les montants récoltés par quête sont mémorisés.
   Récoltes individuelles et collectives alimentent le même compteur.
-- Préparation de tous les fichiers avant remplacement, puis renommage atomique
-  par fichier. Une interruption entre deux renommages reste possible.
+- Journal transactionnel Linux et reprise au démarrage avant lecture. Une génération
+  précédente est conservée. Voir [le guide](docs/infrastructure.md).
 - Seuils de niveau facultatifs avec provenance dans le cache. Sans table
   validée, le niveau est conservé et les XP continuent de progresser.
 - 31 tests réussis, dont reprise hors ligne, progression et erreur d’écriture.
@@ -285,7 +285,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 
 ## Prochaines étapes
 1. Valider le solde initial et les seuils de niveau avec des données sourcées.
-2. Tester la reprise de partie sur plusieurs sessions et les interruptions entre écritures.
+2. Compléter les tests synthétiques par des essais de reprise sur plusieurs sessions.
 3. Compléter élevage, inventaire et conditions de déblocage.
 4. Vérifier les prérequis, compteurs et récompenses des quêtes, puis les interfaces.
 5. Validation, portage Android et, plus tard, fonctions en ligne.
@@ -305,3 +305,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Mods déclaratifs v1 et F5, 100 000 mutations synthétiques testées. Exemple lavande chargé sous Xvnc.
 
 - 38 tests Rust et 4 Python. 100 000 mutations par cible sur le journal et les mods. Deux agents simulés dans un dépôt temporaire.
+
+- Guide Linux et multi-agents publié dans docs/infrastructure.md. Affichage des statistiques intermédiaires pendant les mesures.
