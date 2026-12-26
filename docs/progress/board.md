@@ -11,9 +11,9 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | ID | Tâche | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
 | O1 | Orchestration (board, prompts, lanceur) | P0 | intégrée | — | `main` |
-| G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | disponible | Ghidra exclusif | — |
+| G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | attribuée | Ghidra exclusif | `agent/elevage` |
 | Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | disponible | Ghidra exclusif | — |
-| F1 | Mapping glyphe → codepoint Unicode | P1 | disponible | cache local | — |
+| F1 | Mapping glyphe → codepoint Unicode | P1 | attribuée | cache local | `agent/glyphes` |
 | H1 | Harnais de comparaison / playthrough | P1 | disponible | captures | — |
 | E1 | Économie / progression (prix, déblocages, VIP, accélérations) | P1 | bloquée par G1/Q1 | Ghidra exclusif | — |
 | V1 | Règles du village (grille, collisions, placement) | P1 | disponible | Ghidra exclusif | — |
