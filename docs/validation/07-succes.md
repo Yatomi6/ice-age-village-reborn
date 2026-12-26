@@ -76,3 +76,19 @@ Source : [research/30-interface-1to1.md](../../research/30-interface-1to1.md)
 - Glyphes accentués non mappés dans `1_000` (recherche/25, §11 de
   recherche/30) : documenter l'écart plutôt que le masquer.
 - Durée de transition provisoire.
+
+## Exécution V8 (26 décembre 2026, base `5710733`)
+
+Captures locales : `~/iav-validation/restants/17-succes.png` (1280×720),
+`23-succes-938x522.png` ; journal
+`~/.local/state/reborn/agent/validation-restants/client.log`.
+
+- [x] `K` ouvre le panneau : 37 entrées localisées (`0/37` au journal),
+      `sfx_ui_open`/`sfx_ui_close` câblés (code, non écoutés).
+- [ ] Popup de succès (`Achievement_Popup_Complete`) : absent de `main.rs` ;
+      `sfx_achievement` joué sans affichage (P1).
+- [ ] Mise en page : panneau 600×581 dès `y=64` (`main.rs` l. 3267-3275) ;
+      recouvre OBJECTIFS et passe sous la barre basse à 938×522 (entrées
+      coupées).
+- [ ] « SUCCES » sans accent, suffixe `[K]`, texte magenta (P0/P1/P2).
+- Détail et corrections : [rapport-v8.md](rapport-v8.md), §07 et P0/P1.

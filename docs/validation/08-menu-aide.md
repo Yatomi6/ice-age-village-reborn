@@ -108,3 +108,16 @@ Aide : `MainHelp_*` (82 clés). Crédits : `MainCredits_Title`. Contact :
 - Client actuel : menu titre seulement, pas de panneau pause complet ni
   options (recherche/36 §2).
 - Aucune table de layout d'écran ; positions inconnues.
+
+## Exécution V8 (26 décembre 2026, base `5710733`)
+
+Captures locales : `~/iav-validation/restants/16-menu-pause-echap.png`,
+`21-aide-touche-H.png` (1280×720).
+
+- [ ] Menu/pause : `Échap` en village ne produit aucun changement (capture
+      identique au village, 0 px divergent) ; aucun état ni panneau (P0).
+- [ ] Aide : `H` sans effet (capture identique au village) ; aucune clé
+      `MainHelp_*` ni table `21_026` utilisée dans `main.rs` (P0).
+- [ ] Options, langue, crédits (`21_021`), contact (`21_027`), pile de retour,
+      `m_title` : absents ou non testables (P0).
+- Détail et corrections : [rapport-v8.md](rapport-v8.md), §08 et §4.2.
