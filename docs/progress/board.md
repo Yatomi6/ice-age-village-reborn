@@ -109,8 +109,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C40](tasks/ui/C40.md) | Boutique et navigation du catalogue | P0 | attribuée (FreePi-2, worktree prêt) | C31, C32, C37 | `agent/ui-c40` |
 | [C41](tasks/ui/C41.md) | Confirmation et achat en monnaie virtuelle | P1 | en attente | C40 | `agent/ui-c41` |
 | [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | disponible | C37 | `agent/ui-c42` |
-| [C43](tasks/ui/C43.md) | Collections et progression | P0 | attribuée (FreePi-1, worktree prêt) | C33, C34, C37 | `agent/ui-c43` |
-| [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | en attente | C43 | `agent/ui-c44` |
+| [C43](tasks/ui/C43.md) | Collections et progression | P0 | intégrée (FreePi-1, 60746ee) | C33, C34, C37 | `agent/ui-c43` |
+| [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | attribuée (FreePi-1, worktree prêt) | C43 | `agent/ui-c44` |
 | [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | disponible | C25, C37 | `agent/ui-c45` |
 | [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | disponible | C37 | `agent/ui-c46` |
 | [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | en attente | C46 | `agent/ui-c47` |
@@ -271,6 +271,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - **Déblocage après C37** : C38 attribuée à FreeBuff (`agent/ui-c38`, base `5077a16`) ; C39, C40, C42, C43, C45, C46, C53, C56, C59, C61, C62, C70 passent disponibles (un écrivain par module).
 - C38 intégrée (FreeBuff, `3ee3198`, fusion `6980cef`) : `ui_hud.rs` (+479/−74, 16 tests) — hauteurs logiques décodées, plancher typographique 0,55 via C37, XP borné, tiroirs purs `toggle_*`/`close_drawers`, priorité d'actions alignée ; branchements `main.rs` à faire par l'orchestrateur. C72-01 intégrée (FreePi-1, `6731eda`, fusion `67fa256`) : `ui_levelup.rs` (1379 l., 14 tests rustc) + note ; non déclaré dans `main.rs`. C72-02 intégrée (FreePi-2, `45c34e3`, fusion `f833b25`) : `ui_online_store.rs` (1727 l., 17 tests rustc) + note ; non déclaré dans `main.rs`.
 - **Vague 3 attribuée** (base `f833b25`) : **C39** à FreeBuff (`agent/ui-c39`, `ui_menu.rs`+`menu.rs`), **C43** à FreePi-1 (`agent/ui-c43`, `ui_completion.rs`), **C40** à FreePi-2 (`agent/ui-c40`, `ui_shop.rs`). Fichiers disjoints. C48 disponible (après C38) ; lots d'intégration `main.rs` en attente (C36/C37/C38/C72-01/C72-02).
+- C43 intégrée (FreePi-1, `60746ee`, fusion `2440222`) : `ui_completion.rs` (+673/−34, 8 tests) — modèle `CollectionsState`, `collection_row/rows`, `RewardStatus`, libellés génériques localisés, popup robuste ; branchement `main.rs`/`ui_shop.rs` à faire par l'orchestrateur. **C44** attribuée à FreePi-1 (`agent/ui-c44`, base `2440222`) : même module `ui_completion.rs` (série), file de complétion et récompenses.
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
