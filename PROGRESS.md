@@ -1048,3 +1048,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `21_002`, clés `.LANG` par noms, sprites du cache, écarts, recommandation
   de module) dans `research/72-p13-preparation.md` et
   `docs/progress/preparation-p13.md`, en parallèle de C28 et C31.
+- **C32 en attente** : agy n'avait pas de tokens pour la lancer ; la fiche,
+  le prompt et le worktree `agent/preparation-p13` (propre, base `496277f`)
+  restent prêts. C32 redevient disponible pour tout autre agent CLI
+  (FreeBuff après C28, Copilot, Codex…) sans conflit avec C31.
