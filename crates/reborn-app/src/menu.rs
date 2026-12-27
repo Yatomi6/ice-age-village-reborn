@@ -79,23 +79,31 @@ impl Menu {
             self.topics.len(),
             title
         )];
-        for paragraph in body.lines() {
-            let mut line = String::new();
-            for word in paragraph.split_whitespace() {
-                let next = format!("{line} {word}");
-                // Same inner margins and type scale as draw_page.
-                if !line.is_empty() && ui.font.line_width(&next) * 0.62 > ui.w - 48. - 44. {
-                    lines.push(std::mem::take(&mut line));
-                }
-                if !line.is_empty() {
-                    line.push(' ');
-                }
-                line.push_str(word);
-            }
-            lines.push(line);
-        }
+        // Mêmes marges internes et échelle que draw_page ; C37 fournit le
+        // retour à la ligne partagé (`ui_reborn::wrap_label`).
+        lines.extend(wrap_guide_body(
+            body,
+            ui.w - GUIDE_PANEL_MARGIN - GUIDE_TEXT_MARGIN,
+            GUIDE_TEXT_SCALE,
+            &|text| ui.font.line_width(text),
+        ));
         lines
     }
+}
+
+/// Échelle et marges du texte de l'aide dans `scene_ui::draw_page`.
+pub(super) const GUIDE_TEXT_SCALE: f32 = 0.62;
+pub(super) const GUIDE_PANEL_MARGIN: f32 = 48.0;
+pub(super) const GUIDE_TEXT_MARGIN: f32 = 44.0;
+
+/// Retour à la ligne du corps d'une rubrique d'aide (C37 `wrap_label`).
+pub(super) fn wrap_guide_body(
+    body: &str,
+    max_px: f32,
+    scale: f32,
+    width_of: &dyn Fn(&str) -> f32,
+) -> Vec<String> {
+    ui_reborn::wrap_label(body, max_px, scale, width_of)
 }
 
 pub fn benefit(text: &str, value: i32) -> String {
@@ -110,5 +118,25 @@ mod tests {
         assert_eq!(super::benefit("%d %%", 17), "17 %");
         assert_eq!(super::benefit("%d %%", -10), "10 %");
         assert_eq!(super::benefit("fixed", 0), "fixed");
+    }
+
+    #[test]
+    fn guide_wrapping_uses_c37_rule_and_handles_empty_and_long_words() {
+        let width = |s: &str| s.chars().count() as f32 * 10.0;
+        assert!(super::wrap_guide_body("", 100.0, 0.62, &width).is_empty());
+        let lines = super::wrap_guide_body("alpha beta gamma", 62.0, 1.0, &width);
+        assert_eq!(
+            lines,
+            vec!["alpha".to_string(), "beta".to_string(), "gamma".to_string()]
+        );
+        for line in &lines {
+            assert!(width(line) <= 62.0);
+        }
+        let explicit = super::wrap_guide_body("court\nsuite", 200.0, 1.0, &width);
+        assert_eq!(explicit, vec!["court".to_string(), "suite".to_string()]);
+        // Un mot plus large que la ligne reste seul, sans être coupé ici.
+        let long = super::wrap_guide_body("supercalifragilistic", 30.0, 1.0, &width);
+        assert_eq!(long, vec!["supercalifragilistic".to_string()]);
+        assert_eq!(super::GUIDE_TEXT_SCALE, 0.62);
     }
 }
