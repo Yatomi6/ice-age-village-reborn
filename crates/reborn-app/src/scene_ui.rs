@@ -1058,3 +1058,616 @@ mod tests {
         assert_eq!(modal.hit(Panel::Shop, [60., 120.], [938, 522]), None);
     }
 }
+
+// Called by the village loop once the coordinator connects world input and drawing.
+#[allow(dead_code)]
+pub(super) mod world {
+    use super::*;
+    use reborn_core::{simulation::Cost, PlacedObject};
+
+    // The save exposes no stable instance id. Fail closed if a removal shifts
+    // another object into this slot. A new production deadline is not a new target.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) struct Target {
+        index: usize,
+        name: String,
+        tile: (i32, i32),
+    }
+
+    impl Target {
+        pub(crate) fn select(
+            objects: &[PlacedObject],
+            index: usize,
+            visible: bool,
+        ) -> Option<Self> {
+            let o = objects.get(index)?;
+            visible.then(|| Self {
+                index,
+                name: o.name.clone(),
+                tile: (o.x, o.y),
+            })
+        }
+
+        pub(crate) fn resolve(&self, objects: &[PlacedObject]) -> Option<usize> {
+            let o = objects.get(self.index)?;
+            (o.name == self.name && (o.x, o.y) == self.tile).then_some(self.index)
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Kind {
+        Animal,
+        Habitat,
+        Object,
+    }
+
+    fn kind(name: &str, ty: u16) -> Kind {
+        // Simulation::quote uses type 0. research/24 §3 identifies habitats by prefix.
+        if ty == 0 {
+            Kind::Animal
+        } else if name.starts_with("hab_") {
+            Kind::Habitat
+        } else {
+            Kind::Object
+        }
+    }
+
+    fn card_bounds(view: Viewport, anchor: [f32; 2]) -> Option<Bounds> {
+        let [x, y] = view.unproject(anchor)?;
+        let (w, h) = (268., 96.);
+        let top = if y >= h + 36. { y - h - 36. } else { y + 24. };
+        Some(Bounds {
+            x: (x - w / 2.).clamp(0., 938.0 - w),
+            y: top,
+            w,
+            h,
+        })
+    }
+
+    // Only a quote, never a purchase or an upgrade. Family completion, animal
+    // level and next-level benefits cannot be inferred from PlacedObject.state.
+    fn companion(kind: Kind, quote: impl FnOnce() -> Option<Cost>) -> Option<Cost> {
+        if kind != Kind::Animal {
+            return None;
+        }
+        quote().filter(|cost| matches!(cost.slot, 0 | 1))
+    }
+
+    /// Returns the occupied screen area for input exclusion. Keep selection
+    /// while panning out of frame, clear it separately on failed resolve().
+    pub(crate) fn draw_card(
+        ui: &Ui<'_, '_>,
+        sim: &Simulation<'_>,
+        cat: &Catalog,
+        target: &Target,
+        anchor: [f32; 2],
+        projects: &[ProjectGroup],
+        completed: Option<u32>,
+    ) -> Option<Rect> {
+        let objects = &sim.game().objects;
+        let name = &objects[target.resolve(objects)?].name;
+        let ty = cat.elements.get(name)?.type_;
+        let title = element_name(ui.lang, cat, name)
+            .or_else(|| ui_reborn::localized(ui.lang, "MessageQuestionMark"))?;
+        let b = card_bounds(ui.view, anchor)?;
+        ui_reborn::draw_panel(ui, b, Color::from_rgba(19, 58, 87, 244), WHITE);
+        let line = |s: &str, y: f32, color| {
+            ui.text(
+                &ui.fit(s, b.w - 24., 0.65),
+                b.x + b.w / 2.,
+                b.y + y,
+                0.65,
+                color,
+                Align::Center,
+                Effect::VISIBLE,
+            )
+        };
+        line(&title, 28., WHITE);
+        let role = kind(name, ty);
+        let category = match role {
+            Kind::Animal => Some("Mainstore_category_animals"),
+            Kind::Habitat => Some("Mainstore_category_habitat"),
+            Kind::Object => None,
+        };
+        if let Some(seconds) =
+            remaining(&objects[target.index], sim.game().now_ms).filter(|s| *s > 0)
+        {
+            let timer = format!(
+                "{:02}:{:02}:{:02}",
+                seconds / 3600,
+                seconds / 60 % 60,
+                seconds % 60
+            );
+            line(&timer, 54., SKYBLUE);
+        } else if let Some(label) = category.and_then(|key| ui_reborn::localized(ui.lang, key)) {
+            line(&label, 54., SKYBLUE);
+        }
+        if role == Kind::Object {
+            if let Some(text) = target
+                .project(objects, projects, completed)
+                .and_then(|info| project_caption(ui.lang, &info))
+            {
+                line(&text, 82., WHITE);
+            }
+        }
+        if let Some((cost, label)) = companion(role, || sim.quote(name, 1).ok())
+            .zip(ui_reborn::localized(ui.lang, "MessageContextButtonBuy"))
+        {
+            let icon = ui.pixel_rect(Rect::new(b.x + 12., b.y + 65., 20., 20.));
+            ui.skin.currency(
+                cost.slot == 1,
+                icon.x + icon.w / 2.,
+                icon.y + icon.h / 2.,
+                icon.w / 3.2,
+                GOLD,
+            );
+            let amount = counter(cost.amount);
+            let width = ui.font.line_width(&amount) * 0.6;
+            ui.text(
+                &ui.fit(&label, b.w - 62. - width, 0.6),
+                b.x + 40.,
+                b.y + 82.,
+                0.6,
+                WHITE,
+                Align::Left,
+                Effect::VISIBLE,
+            );
+            ui.text(
+                &amount,
+                b.x + b.w - 12.,
+                b.y + 82.,
+                0.6,
+                GOLD,
+                Align::Right,
+                Effect::VISIBLE,
+            );
+        }
+        Some(ui.pixel_rect(b.rect()))
+    }
+
+    use ui_reborn::PointerEvent;
+
+    // As in Game::ready_count, zero means unscheduled, not immediately ready.
+    fn remaining(o: &PlacedObject, now: u64) -> Option<u64> {
+        (o.next_ready_ms != 0).then(|| o.next_ready_ms.saturating_sub(now).div_ceil(1000))
+    }
+
+    #[derive(Clone, PartialEq, Debug)]
+    pub(crate) struct Bubble {
+        index: usize,
+        center: [f32; 2],
+        radius: f32,
+        deadline: u64,
+    }
+
+    // Same physical units as main's currency sprite. Resolve ties by draw order.
+    pub(crate) fn bubbles(
+        game: &Game,
+        scale: f32,
+        project: impl Fn(usize, &PlacedObject) -> Option<[f32; 2]>,
+    ) -> Vec<Bubble> {
+        let scale = scale.max(0.5);
+        let mut result: Vec<_> = game
+            .objects
+            .iter()
+            .enumerate()
+            .filter_map(|(index, o)| {
+                if remaining(o, game.now_ms) != Some(0) {
+                    return None;
+                }
+                let [x, y] = project(index, o)?;
+                Some(Bubble {
+                    index,
+                    center: [x, y - 26. * scale],
+                    radius: 9. * scale,
+                    deadline: o.next_ready_ms,
+                })
+            })
+            .collect();
+        result.sort_by_key(|b| {
+            let o = &game.objects[b.index];
+            (i64::from(o.x) + i64::from(o.y), o.x)
+        });
+        result
+    }
+
+    fn top(list: &[Bubble], point: [f32; 2]) -> Option<&Bubble> {
+        list.iter()
+            .rev()
+            .find(|b| (0..2).all(|i| (b.center[i] - point[i]).abs() <= 1.6 * b.radius))
+    }
+
+    pub(crate) fn draw_bubbles(
+        skin: &textures::Skin<'_>,
+        list: &[Bubble],
+        pointer: [f32; 2],
+    ) -> bool {
+        let hover = top(list, pointer);
+        for b in list {
+            let [x, y] = b.center;
+            skin.currency(false, x, y, b.radius, GOLD);
+            if Some(b) == hover {
+                draw_circle_lines(x, y, b.radius * 1.45, 1.5, WHITE);
+            }
+        }
+        hover.is_some()
+    }
+
+    #[derive(Default)]
+    pub(crate) struct BubbleInput {
+        pressed: Option<(u64, Target, Bubble)>,
+    }
+    impl BubbleInput {
+        // Rebuild list after any camera change or collection. Consume the press
+        // before returning an index, even on an invalid release.
+        pub(crate) fn read(
+            &mut self,
+            event: PointerEvent,
+            game: &Game,
+            list: &[Bubble],
+        ) -> ui_reborn::PointerOutcome {
+            use ui_reborn::PointerOutcome as Out;
+            if let Some((id, target, b)) = &self.pressed {
+                let (pointer, point, up) = match event {
+                    PointerEvent::Down { .. } => return Out::Ignored,
+                    PointerEvent::Move { pointer, point } => (pointer, Some(point), false),
+                    PointerEvent::Up { pointer, point } => (pointer, Some(point), true),
+                    PointerEvent::Cancel { pointer } => (pointer, None, false),
+                };
+                if *id != pointer {
+                    return Out::Ignored;
+                }
+                let index = b.index;
+                let valid = point.and_then(|pt| top(list, pt)) == Some(b)
+                    && target.resolve(&game.objects) == Some(index)
+                    && game.objects[index].next_ready_ms == b.deadline
+                    && remaining(&game.objects[index], game.now_ms) == Some(0);
+                if up || !valid {
+                    self.pressed = None;
+                }
+                if up && valid {
+                    return Out::Activate(index);
+                }
+                return if valid { Out::Consumed } else { Out::Cancelled };
+            }
+            if let PointerEvent::Down { pointer, point } = event {
+                if let Some(b) = top(list, point) {
+                    if let Some(target) = Target::select(&game.objects, b.index, true) {
+                        self.pressed = Some((pointer, target, b.clone()));
+                        return Out::Captured(b.index);
+                    }
+                    return Out::Cancelled;
+                }
+                return Out::World;
+            }
+            Out::Ignored
+        }
+    }
+
+    use reborn_core::vip::ProjectGroup;
+
+    /// A table is a list of possible levels, not the player's progress.
+    /// No contribution, completion or wallet can be inferred from its last row.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) struct ProjectInfo {
+        current: Option<u32>,
+        next_price: Option<u32>,
+    }
+
+    impl Target {
+        // research/24 §5: look up the exact next level, never the first
+        // market price. A duplicate row is ambiguous even at equal prices.
+        pub(crate) fn project(
+            &self,
+            objects: &[PlacedObject],
+            groups: &[ProjectGroup],
+            completed: Option<u32>,
+        ) -> Option<ProjectInfo> {
+            let entity = &objects[self.resolve(objects)?].name;
+            let group = groups
+                .iter()
+                .find(|g| g.entity == *entity && !g.levels.is_empty())?;
+            let unique = |level| {
+                let mut rows = group
+                    .levels
+                    .iter()
+                    .filter(|r| r.level == level && r.entity == *entity);
+                let row = rows.next()?;
+                rows.next().is_none().then_some(row)
+            };
+            let current = completed.filter(|&level| level == 0 || unique(level).is_some());
+            let next_price = current
+                .and_then(|n| n.checked_add(1))
+                .and_then(unique)
+                .map(|row| row.price);
+            Some(ProjectInfo {
+                current,
+                next_price,
+            })
+        }
+    }
+
+    fn project_caption(lang: &HashMap<String, String>, info: &ProjectInfo) -> Option<String> {
+        if let Some(level) = info.current {
+            if let Some(text) = lang
+                .get("MainPlayerProjectLevel")
+                .and_then(|raw| format_lang(raw, lang, &[counter(level)]))
+                .filter(|s| !s.trim().is_empty())
+            {
+                return Some(text);
+            }
+        }
+        ui_reborn::localized(lang, "MainHelp_Gameplay_PlayerProject_Title")
+    }
+
+    #[cfg(test)]
+    mod cases {
+        use super::*;
+
+        use ui_reborn::PointerOutcome as Out;
+        fn village() -> Game {
+            let mut game = Game::new(&reborn_formats::village::Village {
+                bounds: [0, 0, 10, 10],
+                plots: vec![],
+                objects: vec![],
+            });
+            game.tick(5000);
+            for x in [2, 1] {
+                let mut o = PlacedObject::new("producer", x, 0);
+                o.next_ready_ms = game.now_ms;
+                game.objects.push(o);
+            }
+            game
+        }
+        fn tap(down: bool, point: [f32; 2]) -> PointerEvent {
+            if down {
+                PointerEvent::Down { pointer: 7, point }
+            } else {
+                PointerEvent::Up { pointer: 7, point }
+            }
+        }
+
+        fn projects() -> Vec<ProjectGroup> {
+            let rows = [(2, 29), (1, 17)].map(|(level, price)| {
+                reborn_formats::projects::ProjectLevelDef {
+                    entity: "producer".into(),
+                    level,
+                    price,
+                    requirement: 0,
+                    order: 0,
+                }
+            });
+            reborn_core::vip::project_groups(&rows)
+        }
+
+        #[test]
+        fn project_requires_exact_entity_and_keeps_context() {
+            let mut g = village();
+            let target = Target::select(&g.objects, 0, true).unwrap();
+            let groups = projects();
+            assert!(target.project(&g.objects, &[], None).is_none());
+            let before = g.objects.clone();
+            assert_eq!(
+                target.project(&g.objects, &groups, None),
+                Some(ProjectInfo {
+                    current: None,
+                    next_price: None
+                })
+            );
+            assert_eq!(target.resolve(&g.objects), Some(0));
+            assert_eq!(g.objects, before);
+            g.objects[0].name.push('x');
+            assert!(target.project(&g.objects, &groups, Some(1)).is_none());
+            let other = Target::select(&g.objects, 0, true).unwrap();
+            assert!(other.project(&g.objects, &groups, None).is_none());
+        }
+
+        #[test]
+        fn completed_step_looks_up_only_next_cost() {
+            let g = village();
+            let target = Target::select(&g.objects, 0, true).unwrap();
+            let mut groups = projects();
+            let info = target.project(&g.objects, &groups, Some(1)).unwrap();
+            assert_eq!(info.next_price, Some(29));
+            let lang = HashMap::from([("MainPlayerProjectLevel".into(), "L %s".into())]);
+            assert_eq!(project_caption(&lang, &info).as_deref(), Some("L 1"));
+            assert!(project_caption(&HashMap::new(), &info).is_none());
+            for current in [None, Some(2), Some(u32::MAX)] {
+                assert_eq!(
+                    target
+                        .project(&g.objects, &groups, current)
+                        .unwrap()
+                        .next_price,
+                    None
+                );
+            }
+            let duplicate = groups[0].levels[1].clone();
+            groups[0].levels.push(duplicate);
+            assert_eq!(
+                target
+                    .project(&g.objects, &groups, Some(1))
+                    .unwrap()
+                    .next_price,
+                None
+            );
+        }
+
+        #[test]
+        #[ignore = "optional read-only cache audit, set REBORN_AUDIT_TABLES"]
+        fn project_table_links() {
+            let path = std::path::PathBuf::from(std::env::var_os("REBORN_AUDIT_TABLES").unwrap());
+            let read = |name: &str| std::fs::read(path.join(name)).unwrap();
+            let cat = Catalog::from_elements(&read("21_001.bin")).unwrap();
+            let market =
+                reborn_formats::shop::parse_market_prices(&read("21_002.bin"), false).unwrap();
+            let rows = reborn_formats::projects::parse_project_levels(&read("21_016.bin")).unwrap();
+            let groups = reborn_core::vip::project_groups(&rows);
+            assert!(!groups.is_empty());
+            let elements = groups
+                .iter()
+                .filter(|g| cat.elements.contains_key(&g.entity))
+                .count();
+            let listed = groups
+                .iter()
+                .filter(|g| market.iter().any(|m| m.base.name == g.entity))
+                .count();
+            let linked = groups
+                .iter()
+                .filter(|g| {
+                    cat.elements
+                        .get(&g.entity)
+                        .is_some_and(|e| kind(&g.entity, e.type_) == Kind::Object)
+                        && market.iter().any(|m| m.base.name == g.entity)
+                })
+                .count();
+            assert!(linked > 0);
+            eprintln!(
+                "groups {} elements {elements} market {listed} linked objects {linked}",
+                groups.len()
+            );
+        }
+
+        #[test]
+        fn overlap_hits_last_drawn_visible_bubble() {
+            let game = village();
+            for [w, h] in [[938., 522.], [1280., 720.], [3440., 1440.]] {
+                let list = bubbles(&game, 1., |_, _| Some([w / 2., h / 2.]));
+                assert_eq!(top(&list, [w / 2., h / 2. - 26.]).unwrap().index, 0);
+                let list = bubbles(&game, 1., |i, _| (i != 0).then_some([w / 2., h / 2.]));
+                assert_eq!(list.len(), 1);
+                assert_eq!(list[0].index, 1);
+            }
+        }
+        #[test]
+        fn camera_move_exit_and_cancel_consume_press() {
+            let g = village();
+            let list = bubbles(&g, 1., |_, _| Some([50., 76.]));
+            let moved = bubbles(&g, 1., |_, _| Some([52., 76.]));
+            let mut input = BubbleInput::default();
+            let pt = [50., 50.];
+            for event in [
+                tap(false, [0., 0.]),
+                PointerEvent::Cancel { pointer: 7 },
+                PointerEvent::Move {
+                    pointer: 7,
+                    point: [0., 0.],
+                },
+            ] {
+                input.read(tap(true, pt), &g, &list);
+                assert_eq!(input.read(event, &g, &list), Out::Cancelled);
+                assert_eq!(input.read(tap(false, pt), &g, &list), Out::Ignored);
+            }
+            input.read(tap(true, pt), &g, &list);
+            assert_eq!(input.read(tap(false, pt), &g, &moved), Out::Cancelled);
+        }
+
+        #[test]
+        fn zero_countdown_and_double_release_credit_once() {
+            use reborn_formats::tables::ElementDef;
+            let mut g = village();
+            let o = &mut g.objects[1];
+            o.next_ready_ms = 0;
+            assert_eq!(remaining(o, g.now_ms), None);
+            o.next_ready_ms = g.now_ms + 1;
+            assert_eq!(remaining(o, g.now_ms), Some(1));
+            assert_eq!(remaining(&g.objects[0], g.now_ms), Some(0));
+            let e = ElementDef {
+                name: "producer".into(),
+                type_: 0,
+                subtype: 0,
+                loc_key: String::new(),
+                sprite_id: 0,
+                anim: 0,
+                v12c: 0,
+                v12e: 0,
+                v130: 0,
+                v132: 0,
+                v134: 0,
+                v136: 0,
+                a0: String::new(),
+                ints: [0, 2000, 0, 0, 13, 0, 0, 0],
+                width: 1,
+                height: 1,
+                v144: 0,
+                v110: 0,
+                flags_a: [0; 4],
+                b64: 0,
+                list_a: vec![],
+                flag142: 0,
+                list_strings: vec![],
+                v108: 0,
+                v10c: 0,
+                b60: 0,
+                holiday: String::new(),
+                v138: 0,
+                flag143: 0,
+                v114: 0,
+                v118: 0,
+                extra: [0; 2],
+                v128: 0,
+            };
+            let cat = Catalog {
+                elements: HashMap::from([(e.name.clone(), e)]),
+                prices: HashMap::new(),
+            };
+            let list = bubbles(&g, 1., |_, _| Some([50., 76.]));
+            assert_eq!(list.len(), 1);
+            let before = g.coins;
+            let mut input = BubbleInput::default();
+            for down in [true, false, false, true, false] {
+                if let Out::Activate(i) = input.read(tap(down, [50., 50.]), &g, &list) {
+                    assert_eq!(g.collect(&cat, i), Ok(13));
+                }
+            }
+            assert_eq!(g.coins, before + 13);
+            assert_eq!(remaining(&g.objects[0], g.now_ms), Some(2));
+            assert!(bubbles(&g, 1., |_, _| Some([50., 76.])).is_empty());
+        }
+
+        #[test]
+        fn rapid_switch_hidden_and_removed() {
+            let mut objects = vec![PlacedObject::new("a", 0, 0), PlacedObject::new("b", 1, 2)];
+            let mut selected = Target::select(&objects, 1, true);
+            assert_eq!(selected.unwrap().resolve(&objects), Some(1));
+            selected = Target::select(&objects, 0, true);
+            assert!(Target::select(&objects, 1, false).is_none());
+            objects[0].next_ready_ms = 123;
+            assert_eq!(selected.as_ref().unwrap().resolve(&objects), Some(0));
+            objects.remove(0);
+            assert_eq!(selected.unwrap().resolve(&objects), None);
+            assert!(Target::select(&objects, 1, true).is_none());
+        }
+
+        #[test]
+        fn camera_reprojects_and_clips_card() {
+            for window in [[938, 522], [1280, 720], [3440, 1440]] {
+                let v = Viewport::hud(window).unwrap();
+                let at = |x, y| card_bounds(v, v.project(rect(x, y, 1., 1.)).origin);
+                assert!(at(300., 300.).unwrap().x < at(330., 300.).unwrap().x);
+                for (x, y) in [(1., 1.), (937., 521.)] {
+                    let b = at(x, y).unwrap();
+                    assert!(b.x >= 0. && b.y >= 0. && b.x + b.w <= 938. && b.y + b.h <= 522.);
+                }
+                assert!(at(-10., 100.).is_none());
+            }
+        }
+
+        #[test]
+        fn quote_refusal_never_becomes_an_upgrade_or_free_offer() {
+            let price = Cost {
+                slot: 1,
+                amount: 123,
+            };
+            assert_eq!(companion(kind("a", 0), || Some(price)), Some(price));
+            assert_eq!(companion(Kind::Animal, || None), None);
+            assert_eq!(
+                companion(Kind::Animal, || Some(Cost { slot: 5, ..price })),
+                None
+            );
+            assert_eq!(kind("hab_test", 1), Kind::Habitat);
+            for role in [kind("hab_test", 1), kind("other", 2)] {
+                assert!(companion(role, || panic!()).is_none());
+            }
+        }
+    }
+}
