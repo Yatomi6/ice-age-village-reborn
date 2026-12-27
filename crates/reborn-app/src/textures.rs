@@ -35,22 +35,46 @@ fn source(module: &Module, size: [f32; 2]) -> Option<Rect> {
 #[derive(Clone, Copy)]
 struct Sprite<'a>(&'a Texture2D, Rect);
 
+/// Boîte d'une image contenue dans `dst` sans déformation et centrée
+/// (alignement). `None` pour une source ou une destination nulle.
+fn contained_rect(dst: Rect, source: [f32; 2]) -> Option<Rect> {
+    if source[0] <= 0.0 || source[1] <= 0.0 {
+        return None;
+    }
+    let scale = (dst.w / source[0]).min(dst.h / source[1]);
+    if !scale.is_finite() || scale <= 0.0 {
+        return None;
+    }
+    let w = source[0] * scale;
+    let h = source[1] * scale;
+    Some(Rect::new(
+        dst.x + (dst.w - w) * 0.5,
+        dst.y + (dst.h - h) * 0.5,
+        w,
+        h,
+    ))
+}
+
+/// Multiplie une couleur de repli par la teinte d'état (canal par canal).
+/// Remplace l'ancien `tint.a * tint.r` qui lisait le rouge comme alpha.
+fn tint_color(base: Color, tint: Color) -> Color {
+    Color::new(
+        base.r * tint.r,
+        base.g * tint.g,
+        base.b * tint.b,
+        base.a * tint.a,
+    )
+}
+
 impl Sprite<'_> {
     fn draw(self, dst: Rect) {
         self.tinted(dst, WHITE);
     }
 
     fn contained(self, dst: Rect, tint: Color) {
-        let scale = (dst.w / self.1.w).min(dst.h / self.1.h);
-        if !scale.is_finite() || scale <= 0.0 {
-            return;
+        if let Some(fit) = contained_rect(dst, [self.1.w, self.1.h]) {
+            self.tinted(fit, tint);
         }
-        let w = self.1.w * scale;
-        let h = self.1.h * scale;
-        self.tinted(
-            Rect::new(dst.x + (dst.w - w) * 0.5, dst.y + (dst.h - h) * 0.5, w, h),
-            tint,
-        );
     }
 
     fn tinted(self, dst: Rect, tint: Color) {
@@ -305,13 +329,9 @@ impl<'a> Skin<'a> {
         if let Some(sprite) = self.ui.and_then(|a| module(a, 471)) {
             sprite.nine_slice(dst, tint);
         } else {
-            draw_rectangle(
-                dst.x,
-                dst.y,
-                dst.w,
-                dst.h,
-                super::with_alpha(Color::from_rgba(20, 44, 86, 235), tint.a * tint.r),
-            );
+            let base = Color::from_rgba(20, 44, 86, 235);
+            let fill = tint_color(base, tint);
+            draw_rectangle(dst.x, dst.y, dst.w, dst.h, fill);
         }
     }
 
@@ -369,7 +389,13 @@ impl<'a> Skin<'a> {
     /// `origin` est l'origine logique de la fiche (hauteur 640) ; `scale` vaut
     /// `H_écran / 640` (`74409c`). Les modules d'une frame sont placés à
     /// `origin + déplacement FModule` comme `reborn_render::compose`.
-    pub(super) fn hud_frame(&self, frame: usize, origin: [f32; 2], scale: f32, tint: Color) -> bool {
+    pub(super) fn hud_frame(
+        &self,
+        frame: usize,
+        origin: [f32; 2],
+        scale: f32,
+        tint: Color,
+    ) -> bool {
         let Some(atlas) = self.ui else { return false };
         let Some(header) = atlas.header.as_ref() else {
             return false;
@@ -390,38 +416,23 @@ impl<'a> Skin<'a> {
                     y,
                     w,
                     h,
-                    Color::new(
-                        c.r * tint.r,
-                        c.g * tint.g,
-                        c.b * tint.b,
-                        c.a * tint.a,
-                    ),
+                    Color::new(c.r * tint.r, c.g * tint.g, c.b * tint.b, c.a * tint.a),
                 );
                 continue;
             }
-            let flipped = part.flags & 4 != 0;
-            let (dest, rotation, pivot) = if flipped {
-                let center = vec2(x + w * 0.5, y + h * 0.5);
-                (
-                    Rect::new(center.x - h * 0.5, center.y - w * 0.5, h, w),
-                    std::f32::consts::FRAC_PI_2,
-                    Some(center),
-                )
-            } else {
-                (Rect::new(x, y, w, h), 0.0, None)
-            };
+            let t = part_transform(origin, part.offset, part.size, scale, part.flags);
             draw_texture_ex(
                 &atlas.texture,
-                dest.x,
-                dest.y,
+                t.origin[0],
+                t.origin[1],
                 tint,
                 DrawTextureParams {
                     source: Some(part.source),
-                    dest_size: Some(vec2(w, h)),
-                    rotation,
+                    dest_size: Some(vec2(t.size[0], t.size[1])),
+                    rotation: t.rotation,
                     flip_x: part.flags & 1 != 0,
                     flip_y: part.flags & 2 != 0,
-                    pivot,
+                    pivot: t.pivot.map(|p| vec2(p[0], p[1])),
                 },
             );
         }
@@ -501,6 +512,82 @@ fn frame_parts(header: &BspriteHeader, index: usize) -> Vec<FramePart> {
     parts
 }
 
+/// Placement écran d'un module de frame BSPRITE : origine, taille locale,
+/// rotation et pivot. Un module « miroir » (flag 4) tourne d'un quart de tour
+/// autour du centre de sa boîte : la boîte tournée garde le même centre.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct PartTransform {
+    origin: [f32; 2],
+    size: [f32; 2],
+    rotation: f32,
+    pivot: Option<[f32; 2]>,
+}
+
+fn part_transform(
+    frame_origin: [f32; 2],
+    offset: [f32; 2],
+    size: [f32; 2],
+    scale: f32,
+    flags: u8,
+) -> PartTransform {
+    let origin = [
+        (frame_origin[0] + offset[0]) * scale,
+        (frame_origin[1] + offset[1]) * scale,
+    ];
+    let size = [(size[0] * scale).max(0.), (size[1] * scale).max(0.)];
+    let rotation = if flags & 4 != 0 {
+        std::f32::consts::FRAC_PI_2
+    } else {
+        0.0
+    };
+    let pivot = (rotation != 0.0).then(|| [origin[0] + size[0] * 0.5, origin[1] + size[1] * 0.5]);
+    PartTransform {
+        origin,
+        size,
+        rotation,
+        pivot,
+    }
+}
+
+impl PartTransform {
+    /// Boîte englobante après rotation autour du pivot.
+    #[allow(dead_code)]
+    fn bounds(self) -> Rect {
+        let Some(pivot) = self.pivot else {
+            return Rect::new(self.origin[0], self.origin[1], self.size[0], self.size[1]);
+        };
+        let (sin, cos) = self.rotation.sin_cos();
+        let corners = [
+            [self.origin[0], self.origin[1]],
+            [self.origin[0] + self.size[0], self.origin[1]],
+            [self.origin[0] + self.size[0], self.origin[1] + self.size[1]],
+            [self.origin[0], self.origin[1] + self.size[1]],
+        ];
+        let rotated: Vec<[f32; 2]> = corners
+            .iter()
+            .map(|corner| {
+                let dx = corner[0] - pivot[0];
+                let dy = corner[1] - pivot[1];
+                [
+                    pivot[0] + cos * dx - sin * dy,
+                    pivot[1] + sin * dx + cos * dy,
+                ]
+            })
+            .collect();
+        let min_x = rotated.iter().map(|p| p[0]).fold(f32::INFINITY, f32::min);
+        let min_y = rotated.iter().map(|p| p[1]).fold(f32::INFINITY, f32::min);
+        let max_x = rotated
+            .iter()
+            .map(|p| p[0])
+            .fold(f32::NEG_INFINITY, f32::max);
+        let max_y = rotated
+            .iter()
+            .map(|p| p[1])
+            .fold(f32::NEG_INFINITY, f32::max);
+        Rect::new(min_x, min_y, max_x - min_x, max_y - min_y)
+    }
+}
+
 fn centered(x: f32, y: f32, w: f32, h: f32) -> Rect {
     Rect::new(x - w / 2., y - h / 2., w, h)
 }
@@ -569,13 +656,33 @@ mod tests {
         let header = BspriteHeader {
             flags: 0,
             modules: vec![
-                Module::Image { x: 1, y: 2, w: 3, h: 4 },
-                Module::Image { x: 5, y: 6, w: 7, h: 8 },
+                Module::Image {
+                    x: 1,
+                    y: 2,
+                    w: 3,
+                    h: 4,
+                },
+                Module::Image {
+                    x: 5,
+                    y: 6,
+                    w: 7,
+                    h: 8,
+                },
             ],
             fmodules: vec![
-                FModule { module: 0, x: -2, y: -3, flags: 0 },
+                FModule {
+                    module: 0,
+                    x: -2,
+                    y: -3,
+                    flags: 0,
+                },
                 // flags 0x41 : module emballé 0x100 → hors table, ignoré.
-                FModule { module: 1, x: 0, y: 0, flags: 0x41 },
+                FModule {
+                    module: 1,
+                    x: 0,
+                    y: 0,
+                    flags: 0x41,
+                },
             ],
             rects: vec![],
             frames: vec![Frame {
@@ -614,5 +721,103 @@ mod tests {
         assert_eq!(slices[4].dest, Rect::new(19., 21., 168., 48.));
         assert_eq!(slices[8].dest.right(), dest.right());
         assert_eq!(slices[8].dest.bottom(), dest.bottom());
+    }
+
+    // ---------------------------------------------------------------
+    // C37 — cas de recette : images contenues, pivots, transparence,
+    // taille minimale et densité des filtres.
+    // ---------------------------------------------------------------
+
+    #[test]
+    fn contained_images_keep_aspect_ratio_and_stay_centered() {
+        let dst = Rect::new(3., 5., 200., 80.);
+        let fit = contained_rect(dst, [40., 30.]).unwrap();
+        assert!((fit.h - 80.).abs() < 0.001);
+        assert!((fit.w / fit.h - 40. / 30.).abs() < 0.001);
+        assert!((fit.x + fit.w * 0.5 - dst.center().x).abs() < 0.001);
+        assert!((fit.y + fit.h * 0.5 - dst.center().y).abs() < 0.001);
+        assert!(fit.x >= dst.x && fit.right() <= dst.right());
+        // Source ou destination nulle : rien à dessiner.
+        assert!(contained_rect(dst, [0., 30.]).is_none());
+        assert!(contained_rect(dst, [40., 0.]).is_none());
+        assert!(contained_rect(Rect::new(0., 0., 0., 80.), [40., 30.]).is_none());
+    }
+
+    #[test]
+    fn mirrored_parts_rotate_around_a_centered_pivot() {
+        let plain = part_transform([0., 0.], [10., 20.], [40., 30.], 2., 0);
+        assert_eq!(plain.origin, [20., 40.]);
+        assert_eq!(plain.size, [80., 60.]);
+        assert_eq!(plain.rotation, 0.);
+        assert_eq!(plain.pivot, None);
+        assert_eq!(plain.bounds(), Rect::new(20., 40., 80., 60.));
+        // Flag 4 : quart de tour autour du centre de la boîte ; la boîte
+        // tournée garde le même centre (modules non carrés compris).
+        let turned = part_transform([5., 7.], [10., 20.], [40., 30.], 2., 4);
+        assert_eq!(turned.rotation, std::f32::consts::FRAC_PI_2);
+        let pivot = turned.pivot.unwrap();
+        assert_eq!(pivot, [30. + 80. * 0.5, 54. + 60. * 0.5]);
+        let bounds = turned.bounds();
+        assert!((bounds.w - 60.).abs() < 0.001);
+        assert!((bounds.h - 80.).abs() < 0.001);
+        assert!((bounds.center().x - pivot[0]).abs() < 0.001);
+        assert!((bounds.center().y - pivot[1]).abs() < 0.001);
+        // Les flags 1/2 (miroir horizontal/vertical) ne tournent pas.
+        for flags in [1, 2, 3] {
+            let part = part_transform([0., 0.], [0., 0.], [10., 10.], 1., flags);
+            assert_eq!((part.rotation, part.pivot), (0., None));
+        }
+        // Échelle nulle : aucune taille négative.
+        let zero = part_transform([0., 0.], [0., 0.], [10., 10.], 0., 4);
+        assert_eq!(zero.size, [0., 0.]);
+        assert_eq!(zero.bounds(), Rect::new(0., 0., 0., 0.));
+    }
+
+    #[test]
+    fn fallback_tint_multiplies_every_channel_not_the_red_into_alpha() {
+        let base = Color::from_rgba(20, 44, 86, 255);
+        // Teinte blanche : couleur inchangée.
+        let kept = tint_color(base, WHITE);
+        assert_eq!(
+            (kept.r, kept.g, kept.b, kept.a),
+            (base.r, base.g, base.b, base.a)
+        );
+        // Transparence de l'animation : alpha multiplié par l'alpha de teinte.
+        let half = tint_color(base, Color::new(1., 1., 1., 0.5));
+        assert!((half.a - 0.5).abs() < 0.001);
+        assert!((half.r - base.r).abs() < 0.001);
+        // Teinte d'état sombre : les trois canaux suivent, pas seulement le rouge.
+        let dim = tint_color(base, Color::new(0.5, 0.5, 0.5, 1.));
+        assert!((dim.r - base.r * 0.5).abs() < 0.001);
+        assert!((dim.g - base.g * 0.5).abs() < 0.001);
+        assert!((dim.b - base.b * 0.5).abs() < 0.001);
+        // Teinte nulle : invisible.
+        assert_eq!(tint_color(base, Color::new(0., 0., 0., 0.)).a, 0.);
+    }
+
+    #[test]
+    fn nine_slice_stays_valid_at_minimum_size() {
+        let source = Rect::new(10., 20., 40., 30.);
+        for (w, h) in [(1., 1.), (2., 3.), (8., 8.)] {
+            let dest = Rect::new(0., 0., w, h);
+            let slices = nine_slice_parts(source, dest, 6.);
+            let mut area = 0.;
+            for slice in slices {
+                assert!(slice.dest.w >= 0. && slice.dest.h >= 0.);
+                assert!(slice.source.w >= 0. && slice.source.h >= 0.);
+                assert!(slice.dest.x >= dest.x - 0.001);
+                assert!(slice.dest.right() <= dest.right() + 0.001);
+                area += slice.dest.w * slice.dest.h;
+            }
+            assert!((area - w * h).abs() < 0.001, "{w}×{h} : aire {area}");
+        }
+    }
+
+    #[test]
+    fn bitmap_font_atlas_density_keeps_nearest_after_pak_normalisation() {
+        // Même règle de densité pour les noms `N.pak_MMM` de la font.
+        assert_eq!(filter_mode("1.pak_000.png"), FilterMode::Nearest);
+        assert_eq!(filter_mode("1.pak_001.bin"), FilterMode::Nearest);
+        assert_eq!(filter_mode("24.pak_004.png"), FilterMode::Linear);
     }
 }
