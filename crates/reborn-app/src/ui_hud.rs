@@ -440,6 +440,7 @@ pub(super) fn draw_hud(
     state: &HudState,
     controls: &scene_ui::Controls,
 ) -> bool {
+    let mut clips = ui_reborn::ClipStack::new(layout.width, layout.height);
     let mouse: [f32; 2] = mouse_position().into();
     let window = [
         layout.width.round().max(1.) as u32,
@@ -506,16 +507,19 @@ pub(super) fn draw_hud(
                 // puis sprite 8 (fiche 8, frame 64) (59abd4, élevée) : le
                 // scissor part du bord gauche de l'écran jusqu'au bord du
                 // remplissage (x = 31, L = 200).
-                unsafe {
-                    let dpi = screen_dpi_scale();
-                    let w = (((fill.x + fill.w) * layout.scale) * dpi).ceil() as i32;
-                    let h = (window[1] as f32 * dpi).ceil() as i32;
-                    macroquad::window::get_internal_gl()
-                        .quad_gl
-                        .scissor(Some((0, 0, w, h)));
-                }
+                action_clip(Some(
+                    clips
+                        .push(ui_reborn::Clip::from_rect(Rect::new(
+                            0.,
+                            0.,
+                            (fill.x + fill.w) * layout.scale,
+                            layout.height,
+                        )))
+                        .rect(),
+                ));
                 skin.hud_frame(64, [21., 10.], layout.scale, with_alpha(WHITE, alpha));
-                action_clip(None);
+                let previous = clips.pop();
+                action_clip((clips.depth() > 0).then(|| previous.rect()));
                 if let Some(percent) = percent {
                     let (_, _, pen) = xp_geometry(&layout, level, fraction);
                     draw_hud_text(
@@ -867,7 +871,9 @@ pub(super) fn draw_hud(
     if state.tools_open {
         let clip_px = layout.px(layout.actions_clip);
         let clip_rect = Rect::new(clip_px.x, clip_px.y, clip_px.w, clip_px.h);
-        action_clip(Some(clip_rect));
+        action_clip(Some(
+            clips.push(ui_reborn::Clip::from_rect(clip_rect)).rect(),
+        ));
         // Fond du tiroir : ressource non décodée dans C27, skin actuel.
         skin.plate(clip_rect);
         // Frames : Shop 51/318, Breeding 50/317, Collection 49/316,
@@ -909,7 +915,8 @@ pub(super) fn draw_hud(
                 );
             }
         }
-        action_clip(None);
+        let previous = clips.pop();
+        action_clip((clips.depth() > 0).then(|| previous.rect()));
     }
 
     hovered_any
@@ -928,6 +935,7 @@ fn draw_localized(
     tint: Color,
 ) {
     if let Some(text) = localized(lang, key) {
+        let text = font.map_or(text.clone(), |f| super::renderable(&text, f, lang));
         draw_hud_text(
             atlases, view, font, &text, center, max_width, preferred, tint,
         );
