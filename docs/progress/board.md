@@ -101,7 +101,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C32 | Préparation de l'implémentation de P=13 Boutique (sans Ghidra) | P1 | intégrée (FreePi-2, f571414) | C21 + cache local | `agent/preparation-p13` |
 | C33 | Dossier Ghidra du panneau P=30 Collections | P0 | intégrée (FreePi, c5d88fa) | C21/C23 + Ghidra exclusif | `agent/dossier-p30` |
 | [C34](tasks/ui/C34.md) | Préparation de l'implémentation de P=30 Collections (sans Ghidra) | P1 | attribuée (worktree prêt, modèle à confirmer) | C21/C28/C33 + cache local | `agent/c34-collections` |
-| [C35](tasks/ui/C35.md) | Références et scénarios reproductibles | P0 | attribuée (worktree prêt, modèle à confirmer) | C21, C29, C30 | `agent/ui-c35` |
+| [C35](tasks/ui/C35.md) | Références et scénarios reproductibles | P0 | intégrée (FreePi, 4f6104a) | C21, C29, C30 | `agent/ui-c35` |
 | [C36](tasks/ui/C36.md) | Navigation, pile de fenêtres et saisie | P0 | attribuée (worktree prêt, modèle à confirmer) | C22 | `agent/ui-c36` |
 | [C37](tasks/ui/C37.md) | Composants, images et typographie | P0 | en attente | C36 | `agent/ui-c37` |
 | [C38](tasks/ui/C38.md) | HUD du village et raccourcis | P0 | en attente | C28, C29, C35, C37 | `agent/ui-c38` |
@@ -138,7 +138,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C69](tasks/ui/C69.md) | Cinéma et contenus optionnels | P1 | en attente | C59 | `agent/ui-c69` |
 | [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | en attente | C37 | `agent/ui-c70` |
 | [C71](tasks/ui/C71.md) | Mini-jeux, pause, résultats et records | P1 | en attente | C70 | `agent/ui-c71` |
-| [C72](tasks/ui/C72.md) | Panneaux de rôle incertain | P1 | en attente | C35 | `agent/ui-c72` |
+| [C72](tasks/ui/C72.md) | Panneaux de rôle incertain | P1 | attribuée (FreePi, worktree prêt) | C35 | `agent/ui-c72` |
 | [C73](tasks/ui/C73.md) | Rendus délégués et alias | P1 | en attente | C35 | `agent/ui-c73` |
 | [C74](tasks/ui/C74.md) | Identifiants sans dessin propre | P1 | en attente | C35 | `agent/ui-c74` |
 | [C75](tasks/ui/C75.md) | Transitions, superpositions et retours sensoriels | P1 | en attente | C38, C39, C59 | `agent/ui-c75` |
@@ -254,7 +254,8 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 - [File UI C34–C80](tasks/ui/README.md) et [consigne du coordinateur](tasks/ui/COORDINATION.md). Transmettre chaque fiche entière.
 - Première vague attribuée sur la base `f30df8c` : C34 (`agent/c34-collections`, rapports seulement), C35 (`agent/ui-c35`, rapports seulement), C36 (`agent/ui-c36`, `ui_reborn.rs`). Modèles à confirmer par le propriétaire. Worktrees créés ; aucun chemin partagé entre les trois.
-- Dès C35 intégrée : C72, C73, C74 (rapports seulement, parallélisables). Dès C36 intégrée : C37 (seul écrivain `ui_reborn.rs` + `textures.rs`).
+- C35 intégrée (FreePi, `4f6104a`, fusion `6557781`) : C72 attribuée à FreePi (`agent/ui-c72`) ; C73 et C74 sont disponibles sur sessions libres (rapports seulement, parallélisables). Dès C36 intégrée : C37 (seul écrivain `ui_reborn.rs` + `textures.rs`).
+- Écart C35 M8 ouvert : `docs/validation/README.md` §2.2 décrit `compare_captures.py --scenario` au lieu de `playthrough_scenarios.py` (doc/outillage, gravité moyenne). À traiter en fiche fille dédiée.
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
