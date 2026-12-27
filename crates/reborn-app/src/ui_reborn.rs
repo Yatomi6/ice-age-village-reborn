@@ -151,6 +151,49 @@ pub(super) const CARD: Color = Color::from_rgba(241, 241, 241, 255);
 pub(super) const INK: Color = Color::from_rgba(14, 72, 130, 255);
 pub(super) const TARGET: f32 = 44.;
 
+pub(super) fn corner(panel: Bounds) -> Bounds {
+    Bounds {
+        x: panel.x + panel.w - TARGET,
+        y: panel.y,
+        w: TARGET,
+        h: TARGET,
+    }
+}
+
+pub(super) fn balances(ui: &Ui<'_, '_>, sess: &Session, fx: Effect) {
+    let game = sess.simulation().game();
+    for (x, acorn, value) in [
+        (50., false, scene_ui::counter(game.coins)),
+        (69., true, scene_ui::counter(game.acorns)),
+    ] {
+        let b = Bounds::percent(ui.w, ui.h, [x, 0.3, 18., 7.5]);
+        draw_panel(
+            ui,
+            b,
+            with_alpha(ICE, fx.alpha),
+            with_alpha(WHITE, fx.alpha),
+        );
+        let r = ui.pixel_rect(b.rect());
+        ui.skin.currency(
+            acorn,
+            r.x + r.h * 0.52,
+            r.y + r.h * 0.5,
+            r.h * 0.37,
+            with_alpha(GOLD, fx.alpha),
+        );
+        let scale = hud_label_scale(ui.font.line_width(&value), b.w - b.h - 8., 0.68);
+        ui.text(
+            &value,
+            b.x + (b.w + b.h) * 0.5,
+            b.y + b.h * 0.71,
+            scale,
+            WHITE,
+            Align::Center,
+            fx,
+        );
+    }
+}
+
 fn rounded(r: Rect, radius: f32, fill: Color) {
     let d = radius.min(r.w * 0.5).min(r.h * 0.5);
     if d <= 0. {
