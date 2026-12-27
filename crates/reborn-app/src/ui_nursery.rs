@@ -144,6 +144,362 @@ pub(super) fn family_reward(catalog: Option<&Catalog>, species: &str) -> Option<
         .map(|production| production.coins)
 }
 
+/// Table secondaire P=30 `165ac5c` (research/73 §4.2, confiance élevée) :
+/// état d'action décodé 0…5 → clé `.LANG` du libellé de bouton.
+pub(super) fn p30_action_key(code: u32) -> Option<&'static str> {
+    match code {
+        0 => Some("MessageBreedingMenu_Button_Unlock"),
+        1 => Some("MessageBreedingMenu_Button_Breed"),
+        2 => Some("MessageBreedingMenu_Instant"),
+        3 | 5 => Some("MessageBreedingMenu_Button_Place"),
+        4 => Some("MessageBreedingMenu_Button_Heal"),
+        _ => None,
+    }
+}
+
+/// Action contextuelle d'un emplacement, indépendante de l'état visuel
+/// abrégé `NurserySlotState`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum SlotAction {
+    Unlock,
+    Breed,
+    Instant,
+    Place,
+    Heal,
+}
+
+impl SlotAction {
+    pub(super) fn code(self) -> u32 {
+        match self {
+            Self::Unlock => 0,
+            Self::Breed => 1,
+            Self::Instant => 2,
+            Self::Place => 3,
+            Self::Heal => 4,
+        }
+    }
+
+    /// Libellé localisé ; `None` si la clé `.LANG` manque.
+    pub(super) fn label(self, lang: &HashMap<String, String>) -> Option<String> {
+        ui_reborn::localized(lang, p30_action_key(self.code())?)
+    }
+}
+
+/// Motif d'indisponibilité d'une action de nurserie. Chaque motif sauf
+/// `InsufficientFunds` porte une clé `.LANG` existante ; le refus de solde
+/// reste un refus sonore (`sfx_ui_denied`, checklist 05).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Motifs documentés, branchés avec l'intégration C46.
+pub(super) enum NurseryRefusal {
+    Locked,
+    NoFreeSlot,
+    NoFamilies,
+    NoFamily,
+    NoRoom,
+    NeedAdult,
+    InsufficientFunds,
+}
+
+pub(super) fn refusal_key(refusal: NurseryRefusal) -> Option<&'static str> {
+    match refusal {
+        NurseryRefusal::Locked => Some("MessageBreedingMenu_Unlock1"),
+        NurseryRefusal::NoFreeSlot => Some("MessageBreedingMenu_Full"),
+        NurseryRefusal::NoFamilies => Some("MessageBreedingMenu_NoFamilies"),
+        NurseryRefusal::NoFamily => Some("MessageBreedingMenu_NoFamily"),
+        NurseryRefusal::NoRoom => Some("MessageBreedingMenu_NoRoom"),
+        NurseryRefusal::NeedAdult => Some("MessageBreedingMenu_NeedAdult"),
+        NurseryRefusal::InsufficientFunds => None,
+    }
+}
+
+pub(super) fn refusal_text(
+    lang: &HashMap<String, String>,
+    refusal: NurseryRefusal,
+) -> Option<String> {
+    ui_reborn::localized(lang, refusal_key(refusal)?)
+}
+
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) fn refusal_sound(_refusal: NurseryRefusal) -> &'static str {
+    "sfx_ui_denied"
+}
+
+/// Phase d'une échéance par rapport à l'horloge injectée (`now_ms`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum TimerPhase {
+    Before,
+    At,
+    After,
+}
+
+pub(super) fn timer_phase(now_ms: u64, deadline_ms: u64) -> TimerPhase {
+    match now_ms.cmp(&deadline_ms) {
+        std::cmp::Ordering::Less => TimerPhase::Before,
+        std::cmp::Ordering::Equal => TimerPhase::At,
+        std::cmp::Ordering::Greater => TimerPhase::After,
+    }
+}
+
+pub(super) fn remaining_ms(now_ms: u64, deadline_ms: u64) -> u64 {
+    deadline_ms.saturating_sub(now_ms)
+}
+
+/// Compte à rebours lisible (`HH:MM:SS`) déduit de l'horloge injectée.
+/// Arrondi à la seconde supérieure pour qu'il reste « 00:00:01 » juste avant
+/// l'échéance et « 00:00:00 » à l'échéance (convention d'affichage).
+pub(super) fn format_remaining_at(now_ms: u64, deadline_ms: u64) -> String {
+    let ms = remaining_ms(now_ms, deadline_ms);
+    let seconds = ms / 1000 + u64::from(ms % 1000 != 0);
+    format_countdown(seconds.min(u32::MAX as u64) as u32)
+}
+
+/// Variante de `timer_text` qui lit l'échéance et l'horloge injectée.
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) fn timer_text_at(
+    lang: &HashMap<String, String>,
+    state: NurserySlotState,
+    now_ms: u64,
+    deadline_ms: u64,
+) -> Option<String> {
+    let key = timer_key(state)?;
+    let formatted = format_remaining_at(now_ms, deadline_ms);
+    let text = format_lang(lang.get(key)?, lang, &[formatted])?;
+    Some(text.replace('\n', " "))
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) struct SlotActionStatus {
+    pub action: SlotAction,
+    pub enabled: bool,
+    pub refusal: Option<NurseryRefusal>,
+}
+
+impl SlotActionStatus {
+    fn ok(action: SlotAction) -> Self {
+        Self {
+            action,
+            enabled: true,
+            refusal: None,
+        }
+    }
+
+    fn refused(action: SlotAction, refusal: NurseryRefusal) -> Self {
+        Self {
+            action,
+            enabled: false,
+            refusal: Some(refusal),
+        }
+    }
+}
+
+/// Décide l'action contextuelle d'un emplacement à partir de l'état fourni
+/// par `reborn-core`, de l'horloge injectée et d'une échéance optionnelle.
+/// Aucune mutation de sauvegarde : le rendu ne simule pas l'éclosion.
+///
+/// Cycle affiché : `Locked` → débloquer ; `Free` → élever ; `Egg` → accélérer
+/// avant l'échéance, placer à/après (œuf éclos) ; `Sick` (bébé prêt) → placer
+/// avant l'échéance, soigner/récupérer à/après (bébé perdu). Confiance
+/// moyenne sur la correspondance d'état `IceAgeBreeding` ↔ action P=30.
+pub(super) fn slot_action_status(
+    slot: &NurserySlot,
+    now_ms: u64,
+    deadline_ms: Option<u64>,
+    family_count: usize,
+    cost: Option<u64>,
+    balance: Option<u64>,
+) -> SlotActionStatus {
+    let unaffordable = matches!((cost, balance), (Some(c), Some(b)) if b < c);
+    let expired = deadline_ms.is_some_and(|d| timer_phase(now_ms, d) != TimerPhase::Before);
+    match slot_state(slot) {
+        NurserySlotState::Locked => {
+            if unaffordable {
+                SlotActionStatus::refused(SlotAction::Unlock, NurseryRefusal::InsufficientFunds)
+            } else {
+                SlotActionStatus::ok(SlotAction::Unlock)
+            }
+        }
+        NurserySlotState::Free => {
+            if family_count == 0 {
+                SlotActionStatus::refused(SlotAction::Breed, NurseryRefusal::NoFamilies)
+            } else {
+                SlotActionStatus::ok(SlotAction::Breed)
+            }
+        }
+        NurserySlotState::Egg => {
+            if expired {
+                if family_count == 0 {
+                    SlotActionStatus::refused(SlotAction::Place, NurseryRefusal::NoFamily)
+                } else {
+                    SlotActionStatus::ok(SlotAction::Place)
+                }
+            } else if unaffordable {
+                SlotActionStatus::refused(SlotAction::Instant, NurseryRefusal::InsufficientFunds)
+            } else {
+                SlotActionStatus::ok(SlotAction::Instant)
+            }
+        }
+        NurserySlotState::Sick => {
+            if expired {
+                SlotActionStatus::ok(SlotAction::Heal)
+            } else if family_count == 0 {
+                SlotActionStatus::refused(SlotAction::Place, NurseryRefusal::NoFamily)
+            } else {
+                SlotActionStatus::ok(SlotAction::Place)
+            }
+        }
+    }
+}
+
+/// Refus de lancer une incubation : aucun nid libre (`MessageBreedingMenu_Full`)
+/// ou aucune famille disponible (`MessageBreedingMenu_NoFamilies`).
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) fn breed_refusal(slots: &[NurserySlot], family_count: usize) -> Option<NurseryRefusal> {
+    if !slots
+        .iter()
+        .any(|slot| slot_state(slot) == NurserySlotState::Free)
+    {
+        Some(NurseryRefusal::NoFreeSlot)
+    } else if family_count == 0 {
+        Some(NurseryRefusal::NoFamilies)
+    } else {
+        None
+    }
+}
+
+/// Candidat de famille (`choix de famille`) : espèce `21_001` productrice,
+/// libellé localisé et récompense de cycle. Ordre déterministe de
+/// `Catalog::producers`. Aucune règle de famille propre n'est inventée.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(super) struct FamilyChoice {
+    pub species: String,
+    pub label: String,
+    pub reward: Option<u64>,
+}
+
+pub(super) fn available_family_count(catalog: Option<&Catalog>) -> usize {
+    let Some(catalog) = catalog else {
+        return 0;
+    };
+    catalog
+        .elements
+        .values()
+        .filter(|e| e.type_ == 0 && catalog.production(&e.name).is_some())
+        .count()
+}
+
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) fn family_choices(
+    lang: &HashMap<String, String>,
+    catalog: Option<&Catalog>,
+) -> Vec<FamilyChoice> {
+    let Some(catalog) = catalog else {
+        return Vec::new();
+    };
+    catalog
+        .producers()
+        .into_iter()
+        .map(|species| {
+            let label = element_label(lang, Some(catalog), &species);
+            let reward = family_reward(Some(catalog), &species);
+            FamilyChoice {
+                species,
+                label,
+                reward,
+            }
+        })
+        .collect()
+}
+
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) fn family_selection(current: usize, total: usize) -> Option<usize> {
+    (total > 0).then(|| current.min(total - 1))
+}
+
+/// Événements audio de la nurserie (checklist 05, libellés de sons du cache).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) enum NurseryEvent {
+    EggHatched,
+    BreedingComplete,
+    Place,
+    Heal,
+    Abandon,
+    Sick,
+    FamilyComplete,
+    Denied,
+}
+
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) fn event_sound(event: NurseryEvent) -> &'static str {
+    match event {
+        NurseryEvent::EggHatched => "sfx_egg_hatched_success",
+        NurseryEvent::BreedingComplete => "sfx_ui_breeding_complete",
+        NurseryEvent::Place => "sfx_ui_animal_place",
+        NurseryEvent::Heal => "sfx_ui_animal_heal",
+        NurseryEvent::Abandon => "sfx_ui_animal_abandon",
+        NurseryEvent::Sick => "sfx_ui_animal_sick",
+        NurseryEvent::FamilyComplete => "sfx_ui_family_complete",
+        NurseryEvent::Denied => "sfx_ui_denied",
+    }
+}
+
+/// Popup P=4 « GotSick » (research/64 §3, confiance élevée).
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) fn sick_popup_text(lang: &HashMap<String, String>) -> Option<String> {
+    ui_reborn::localized(lang, "MessageBreedingMenu_GotSick2")
+}
+
+/// Confirmation d'abandon (`MessageBreedingMenu_Abandon`).
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) fn abandon_prompt_text(lang: &HashMap<String, String>) -> Option<String> {
+    ui_reborn::localized(lang, "MessageBreedingMenu_Abandon")
+}
+
+/// Cible de toucher/souris d'un panneau Nurserie. Les actions portent
+/// toujours l'indice du nid touché, jamais la sélection courante.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum NurseryHit {
+    Detail(usize),
+    Action(usize),
+    Close,
+    DetailAction(usize),
+    DetailClose,
+}
+
+#[allow(dead_code)] // Branchement main.rs à intégrer (C46).
+pub(super) fn nursery_hit(
+    layout: &NurseryLayout,
+    point: [f32; 2],
+    detail_open: bool,
+    selected: usize,
+) -> Option<NurseryHit> {
+    if detail_open {
+        let selected = selected.min(NEST_COUNT - 1);
+        if layout.detail_action.contains(point) {
+            Some(NurseryHit::DetailAction(selected))
+        } else if layout.detail_close.contains(point) {
+            Some(NurseryHit::DetailClose)
+        } else {
+            None
+        }
+    } else if layout.close.contains(point) {
+        Some(NurseryHit::Close)
+    } else {
+        // Même priorité que le dessin : boutons ajoutés après les cartes.
+        for (index, bounds) in layout.actions.iter().enumerate() {
+            if bounds.contains(point) {
+                return Some(NurseryHit::Action(index));
+            }
+        }
+        for (index, bounds) in layout.nests.iter().enumerate() {
+            if bounds.contains(point) {
+                return Some(NurseryHit::Detail(index));
+            }
+        }
+        None
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct NurseryLayout {
     pub panel: Bounds,
@@ -331,10 +687,10 @@ fn draw_focus(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
     );
 }
 
-fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, fx: Effect) {
+fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, enabled: bool, fx: Effect) {
     let a = fx.alpha;
     let state = hovered_state(ui, bounds);
-    ui_reborn::action(ui, bounds, true, true, state, a);
+    ui_reborn::action(ui, bounds, true, enabled, state, a);
     if let Some(label) = label {
         text_in(
             ui,
@@ -523,6 +879,7 @@ fn draw_detail(
     layout: NurseryLayout,
     slot: &NurserySlot,
     index: usize,
+    status: SlotActionStatus,
     fx: Effect,
 ) {
     let a = fx.alpha;
@@ -600,22 +957,38 @@ fn draw_detail(
             );
         }
     }
-    if state == NurserySlotState::Locked {
-        if let Some(condition) = ui_reborn::localized(ui.lang, "MessageBreedingMenu_Unlock1") {
-            text_in(
-                ui,
-                layout.detail_condition,
-                &condition,
-                0.48,
-                with_alpha(rgba(235, 245, 255, 255), a),
-                Align::Center,
-                fx,
-            );
-        }
+    let condition = if state == NurserySlotState::Locked {
+        ui_reborn::localized(ui.lang, "MessageBreedingMenu_Unlock1")
+    } else {
+        status
+            .refusal
+            .and_then(|refusal| refusal_text(ui.lang, refusal))
+    };
+    if let Some(condition) = condition {
+        text_in(
+            ui,
+            layout.detail_condition,
+            &condition,
+            0.48,
+            with_alpha(rgba(235, 245, 255, 255), a),
+            Align::Center,
+            fx,
+        );
     }
-    let action = ui_reborn::localized(ui.lang, action_key(state));
-    draw_button(ui, layout.detail_action, action.as_deref(), fx);
-    hits.add(layout.detail_action.rect(), Selection::NurseryAction(index));
+    let action = status
+        .action
+        .label(ui.lang)
+        .or_else(|| ui_reborn::localized(ui.lang, action_key(state)));
+    draw_button(
+        ui,
+        layout.detail_action,
+        action.as_deref(),
+        status.enabled,
+        fx,
+    );
+    if status.enabled {
+        hits.add(layout.detail_action.rect(), Selection::NurseryAction(index));
+    }
     hits.add(layout.detail_close.rect(), Selection::DetailClose);
     draw_close(ui, layout.detail_close, fx);
 }
@@ -642,6 +1015,8 @@ pub(super) fn draw_nursery(
     let yellow = with_alpha(rgba(255, 214, 90, 255), a);
     let modal = detail_open;
     let slots = sess.simulation().nursery().slots();
+    let now_ms = sess.simulation().nursery().now_ms();
+    let family_count = available_family_count(catalog);
     let selected = selected.min(NEST_COUNT - 1);
 
     ui_reborn::balances(ui, sess, fx);
@@ -676,6 +1051,7 @@ pub(super) fn draw_nursery(
             break;
         };
         let state = slot_state(slot);
+        let status = slot_action_status(slot, now_ms, None, family_count, None, None);
         let card = NestCardLayout::new(*card_bounds, layout.actions[index]);
         let is_selected = index == selected;
         let state_fx = if modal {
@@ -740,12 +1116,15 @@ pub(super) fn draw_nursery(
             }
         }
 
-        let action_label = ui_reborn::localized(ui.lang, action_key(state));
-        draw_button(ui, card.action, action_label.as_deref(), fx);
+        let action_label = status
+            .action
+            .label(ui.lang)
+            .or_else(|| ui_reborn::localized(ui.lang, action_key(state)));
+        draw_button(ui, card.action, action_label.as_deref(), status.enabled, fx);
         if keyboard_focus && is_selected {
             draw_focus(ui, card.action, fx);
         }
-        if !modal {
+        if !modal && status.enabled {
             hits.add(card.action.rect(), Selection::NurseryAction(index));
         }
     }
@@ -783,7 +1162,8 @@ pub(super) fn draw_nursery(
 
     if detail_open {
         if let Some(slot) = slots.get(selected) {
-            draw_detail(hits, ui, catalog, layout, slot, selected, fx);
+            let status = slot_action_status(slot, now_ms, None, family_count, None, None);
+            draw_detail(hits, ui, catalog, layout, slot, selected, status, fx);
         }
     }
 
@@ -886,7 +1266,7 @@ mod tests {
 
     #[test]
     fn nursery_layout_fits_reference_and_window_sizes() {
-        for (width, height) in [(938.0, 522.0), (1280.0, 720.0)] {
+        for (width, height) in [(938.0, 522.0), (1280.0, 720.0), (3440.0, 1440.0)] {
             let layout = NurseryLayout::new(width, height);
             for bounds in [
                 layout.panel,
@@ -1075,6 +1455,334 @@ mod tests {
             element_label(&language, Some(&catalog), "ani_up8wombat"),
             "Wombat"
         );
+    }
+
+    #[test]
+    fn p30_action_keys_follow_the_decoded_six_state_table() {
+        let expected = [
+            (0, Some("MessageBreedingMenu_Button_Unlock")),
+            (1, Some("MessageBreedingMenu_Button_Breed")),
+            (2, Some("MessageBreedingMenu_Instant")),
+            (3, Some("MessageBreedingMenu_Button_Place")),
+            (4, Some("MessageBreedingMenu_Button_Heal")),
+            (5, Some("MessageBreedingMenu_Button_Place")),
+            (6, None),
+            (u32::MAX, None),
+        ];
+        for (code, key) in expected {
+            assert_eq!(p30_action_key(code), key);
+        }
+        let lang = HashMap::from([
+            (
+                "MessageBreedingMenu_Button_Heal".to_string(),
+                "Find Baby".to_string(),
+            ),
+            (
+                "MessageBreedingMenu_Button_Place".to_string(),
+                "Get a Baby".to_string(),
+            ),
+        ]);
+        assert_eq!(SlotAction::Heal.label(&lang).as_deref(), Some("Find Baby"));
+        assert_eq!(
+            SlotAction::Place.label(&lang).as_deref(),
+            Some("Get a Baby")
+        );
+        assert_eq!(SlotAction::Unlock.label(&lang), None);
+        assert_eq!(SlotAction::Unlock.code(), 0);
+        assert_eq!(SlotAction::Heal.code(), 4);
+    }
+
+    #[test]
+    fn refusals_are_localized_with_existing_keys_and_denied_sound() {
+        let refusals = [
+            (NurseryRefusal::Locked, Some("MessageBreedingMenu_Unlock1")),
+            (NurseryRefusal::NoFreeSlot, Some("MessageBreedingMenu_Full")),
+            (
+                NurseryRefusal::NoFamilies,
+                Some("MessageBreedingMenu_NoFamilies"),
+            ),
+            (
+                NurseryRefusal::NoFamily,
+                Some("MessageBreedingMenu_NoFamily"),
+            ),
+            (NurseryRefusal::NoRoom, Some("MessageBreedingMenu_NoRoom")),
+            (
+                NurseryRefusal::NeedAdult,
+                Some("MessageBreedingMenu_NeedAdult"),
+            ),
+            (NurseryRefusal::InsufficientFunds, None),
+        ];
+        let lang = refusals
+            .iter()
+            .filter_map(|(_, key)| key.map(|key| (key.to_string(), format!("text:{key}"))))
+            .collect::<HashMap<_, _>>();
+        for (refusal, key) in refusals {
+            assert_eq!(refusal_key(refusal), key);
+            assert_eq!(
+                refusal_text(&lang, refusal),
+                key.map(|key| format!("text:{key}"))
+            );
+            assert_eq!(refusal_sound(refusal), "sfx_ui_denied");
+        }
+        assert_eq!(
+            refusal_text(&HashMap::new(), NurseryRefusal::NoFamilies),
+            None
+        );
+    }
+
+    #[test]
+    fn injected_clock_drives_deadline_before_at_and_after() {
+        let deadline = 10_000u64;
+        assert_eq!(timer_phase(9_999, deadline), TimerPhase::Before);
+        assert_eq!(timer_phase(10_000, deadline), TimerPhase::At);
+        assert_eq!(timer_phase(10_001, deadline), TimerPhase::After);
+        assert_eq!(remaining_ms(9_999, deadline), 1);
+        assert_eq!(remaining_ms(10_000, deadline), 0);
+        assert_eq!(remaining_ms(10_001, deadline), 0);
+        assert_eq!(format_remaining_at(9_999, deadline), "00:00:01");
+        assert_eq!(format_remaining_at(10_000, deadline), "00:00:00");
+        assert_eq!(format_remaining_at(10_001, deadline), "00:00:00");
+        assert_eq!(format_remaining_at(0, 3_600_000), "01:00:00");
+
+        let lang = HashMap::from([
+            (
+                "MessageBreedingMenu_UntilRdy".to_string(),
+                "%s until ready".to_string(),
+            ),
+            (
+                "MessageBreedingMenu_TimeTilSick".to_string(),
+                "%s before leaving".to_string(),
+            ),
+        ]);
+        assert_eq!(
+            timer_text_at(&lang, NurserySlotState::Egg, 9_999, deadline).as_deref(),
+            Some("00:00:01 until ready")
+        );
+        assert_eq!(
+            timer_text_at(&lang, NurserySlotState::Egg, 10_000, deadline).as_deref(),
+            Some("00:00:00 until ready")
+        );
+        assert_eq!(
+            timer_text_at(&lang, NurserySlotState::Sick, 10_001, deadline).as_deref(),
+            Some("00:00:00 before leaving")
+        );
+        assert_eq!(
+            timer_text_at(&lang, NurserySlotState::Free, 0, deadline),
+            None
+        );
+    }
+
+    #[test]
+    fn slot_actions_cover_incubation_acceleration_expiry_heal_and_refusals() {
+        let deadline = 10_000u64;
+        let free = slot(1, "", 0);
+        let locked = NurserySlot::empty();
+        let egg = slot(0, "ani_up8wombat", 43_198);
+        let ready = slot(2, "ani_up8wombat", 129_597);
+
+        // Libre, famille disponible, aucun refus.
+        let status = slot_action_status(&free, 0, None, 1, None, None);
+        assert_eq!(status.action, SlotAction::Breed);
+        assert!(status.enabled);
+        assert_eq!(status.refusal, None);
+        // Libre sans famille : refus localisé.
+        let status = slot_action_status(&free, 0, None, 0, None, None);
+        assert_eq!(status.action, SlotAction::Breed);
+        assert!(!status.enabled);
+        assert_eq!(status.refusal, Some(NurseryRefusal::NoFamilies));
+
+        // Verrouillé : déblocage, actif sans coût connu, refusé si solde < coût.
+        let status = slot_action_status(&locked, 0, None, 1, None, None);
+        assert_eq!(status.action, SlotAction::Unlock);
+        assert!(status.enabled);
+        let status = slot_action_status(&locked, 0, None, 1, Some(10), Some(9));
+        assert!(!status.enabled);
+        assert_eq!(status.refusal, Some(NurseryRefusal::InsufficientFunds));
+        assert!(slot_action_status(&locked, 0, None, 1, Some(10), Some(10)).enabled);
+
+        // Œuf : accélération avant l'échéance, placement à/après.
+        let before = slot_action_status(&egg, 9_999, Some(deadline), 1, None, None);
+        assert_eq!(before.action, SlotAction::Instant);
+        assert!(before.enabled);
+        let at = slot_action_status(&egg, 10_000, Some(deadline), 1, None, None);
+        assert_eq!(at.action, SlotAction::Place);
+        assert!(at.enabled);
+        let after = slot_action_status(&egg, 10_001, Some(deadline), 1, None, None);
+        assert_eq!(after.action, SlotAction::Place);
+        assert!(after.enabled);
+        let unaffordable = slot_action_status(&egg, 9_999, Some(deadline), 1, Some(5), Some(4));
+        assert_eq!(unaffordable.action, SlotAction::Instant);
+        assert!(!unaffordable.enabled);
+        assert_eq!(
+            unaffordable.refusal,
+            Some(NurseryRefusal::InsufficientFunds)
+        );
+        let no_family = slot_action_status(&egg, 10_000, Some(deadline), 0, None, None);
+        assert_eq!(no_family.action, SlotAction::Place);
+        assert!(!no_family.enabled);
+        assert_eq!(no_family.refusal, Some(NurseryRefusal::NoFamily));
+
+        // Bébé prêt : placement avant l'échéance, soin/récupération à/après.
+        let before = slot_action_status(&ready, 9_999, Some(deadline), 1, None, None);
+        assert_eq!(before.action, SlotAction::Place);
+        assert!(before.enabled);
+        let no_family = slot_action_status(&ready, 9_999, Some(deadline), 0, None, None);
+        assert_eq!(no_family.refusal, Some(NurseryRefusal::NoFamily));
+        for now in [10_000, 10_001] {
+            let status = slot_action_status(&ready, now, Some(deadline), 0, None, None);
+            assert_eq!(status.action, SlotAction::Heal);
+            assert!(status.enabled);
+            assert_eq!(status.refusal, None);
+        }
+
+        // Sans échéance injectée, l'état fourni par le cœur décide seul.
+        assert_eq!(
+            slot_action_status(&egg, 5, None, 1, None, None).action,
+            SlotAction::Instant
+        );
+        assert_eq!(
+            slot_action_status(&ready, 5, None, 1, None, None).action,
+            SlotAction::Place
+        );
+    }
+
+    #[test]
+    fn breed_refusal_covers_full_nest_and_missing_family() {
+        let free = [slot(1, "", 0), NurserySlot::empty(), NurserySlot::empty()];
+        assert_eq!(breed_refusal(&free, 1), None);
+        assert_eq!(breed_refusal(&free, 0), Some(NurseryRefusal::NoFamilies));
+        let full = [
+            slot(0, "ani_up8wombat", 5),
+            slot(0, "ani_up8panda", 6),
+            slot(2, "ani_up8llama", 7),
+        ];
+        assert_eq!(breed_refusal(&full, 3), Some(NurseryRefusal::NoFreeSlot));
+        assert_eq!(breed_refusal(&full, 0), Some(NurseryRefusal::NoFreeSlot));
+    }
+
+    #[test]
+    fn family_choices_come_from_the_production_catalog_without_hardcoding() {
+        let mut catalog = Catalog::from_elements(&animal_table("ani_up8wombat", 1450)).unwrap();
+        catalog.elements.get_mut("ani_up8wombat").unwrap().loc_key = "Animal_Wombat".into();
+        let lang = HashMap::from([("Animal_Wombat".to_string(), "Wombat".to_string())]);
+        assert_eq!(available_family_count(Some(&catalog)), 1);
+        let choices = family_choices(&lang, Some(&catalog));
+        assert_eq!(
+            choices,
+            vec![FamilyChoice {
+                species: "ani_up8wombat".into(),
+                label: "Wombat".into(),
+                reward: Some(1450),
+            }]
+        );
+        let empty_lang = HashMap::new();
+        let choices = family_choices(&empty_lang, Some(&catalog));
+        assert_eq!(choices[0].label, "?");
+        assert_eq!(family_choices(&lang, None), Vec::new());
+        let empty = Catalog {
+            elements: HashMap::new(),
+            prices: HashMap::new(),
+        };
+        assert_eq!(available_family_count(Some(&empty)), 0);
+        assert_eq!(family_choices(&lang, Some(&empty)), Vec::new());
+        let zero = Catalog::from_elements(&animal_table("ani_zero", 0)).unwrap();
+        assert_eq!(available_family_count(Some(&zero)), 0);
+        assert_eq!(available_family_count(None), 0);
+
+        assert_eq!(family_selection(0, 0), None);
+        assert_eq!(family_selection(0, 3), Some(0));
+        assert_eq!(family_selection(9, 3), Some(2));
+    }
+
+    #[test]
+    fn nursery_hits_target_the_touched_slot_and_follow_selection_changes() {
+        for (width, height) in [(938.0, 522.0), (1280.0, 720.0), (3440.0, 1440.0)] {
+            let layout = NurseryLayout::new(width, height);
+            // Une action vise le nid touché, même si un autre nid est sélectionné.
+            for index in 0..NEST_COUNT {
+                let action_center = layout.actions[index].center();
+                assert_eq!(
+                    nursery_hit(&layout, action_center, false, 0),
+                    Some(NurseryHit::Action(index))
+                );
+                let card_center = layout.nests[index].center();
+                assert_eq!(
+                    nursery_hit(&layout, card_center, false, 2),
+                    Some(NurseryHit::Detail(index))
+                );
+            }
+            assert_eq!(
+                nursery_hit(&layout, layout.close.center(), false, 0),
+                Some(NurseryHit::Close)
+            );
+            assert_eq!(nursery_hit(&layout, [0.0, 0.0], false, 0), None);
+
+            // Modale ouverte : l'action vise le nid sélectionné courant ;
+            // changer de sélection pendant l'affichage change la cible.
+            let detail_action = layout.detail_action.center();
+            assert_eq!(
+                nursery_hit(&layout, detail_action, true, 2),
+                Some(NurseryHit::DetailAction(2))
+            );
+            assert_eq!(
+                nursery_hit(&layout, detail_action, true, 0),
+                Some(NurseryHit::DetailAction(0))
+            );
+            assert_eq!(
+                nursery_hit(&layout, layout.detail_action.center(), true, 99),
+                Some(NurseryHit::DetailAction(NEST_COUNT - 1))
+            );
+            assert_eq!(
+                nursery_hit(&layout, layout.detail_close.center(), true, 1),
+                Some(NurseryHit::DetailClose)
+            );
+            // Les actions de carte sont masquées derrière la modale.
+            assert_eq!(
+                nursery_hit(&layout, layout.actions[1].center(), true, 1),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn sick_popup_abandon_and_nursery_sounds_use_cache_keys() {
+        let lang = HashMap::from([
+            (
+                "MessageBreedingMenu_GotSick2".to_string(),
+                "Your baby got sick".to_string(),
+            ),
+            (
+                "MessageBreedingMenu_Abandon".to_string(),
+                "Abandon this baby?".to_string(),
+            ),
+        ]);
+        assert_eq!(
+            sick_popup_text(&lang).as_deref(),
+            Some("Your baby got sick")
+        );
+        assert_eq!(
+            abandon_prompt_text(&lang).as_deref(),
+            Some("Abandon this baby?")
+        );
+        assert_eq!(sick_popup_text(&HashMap::new()), None);
+        assert_eq!(abandon_prompt_text(&HashMap::new()), None);
+        assert_eq!(
+            event_sound(NurseryEvent::EggHatched),
+            "sfx_egg_hatched_success"
+        );
+        assert_eq!(
+            event_sound(NurseryEvent::BreedingComplete),
+            "sfx_ui_breeding_complete"
+        );
+        assert_eq!(event_sound(NurseryEvent::Place), "sfx_ui_animal_place");
+        assert_eq!(event_sound(NurseryEvent::Heal), "sfx_ui_animal_heal");
+        assert_eq!(event_sound(NurseryEvent::Abandon), "sfx_ui_animal_abandon");
+        assert_eq!(event_sound(NurseryEvent::Sick), "sfx_ui_animal_sick");
+        assert_eq!(
+            event_sound(NurseryEvent::FamilyComplete),
+            "sfx_ui_family_complete"
+        );
+        assert_eq!(event_sound(NurseryEvent::Denied), "sfx_ui_denied");
     }
 
     #[test]
