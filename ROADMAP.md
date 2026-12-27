@@ -50,24 +50,17 @@ lots C5..C17.
 
 ### Feuille de route UI 1:1
 
-1. **C21 (FreePi, Ghidra exclusif)** : cartographier les 116 panneaux UI —
-   identifiant, branche d'entrée, écran probable, clés `.LANG`, callbacks,
-   inconnues. Livrable `research/64-ui-panneaux.md`.
-2. **C22 (FreeBuff)** : socle UI et références locales — inventaire des écrans
-   et modules, module HUD dédié, conventions de modules par panneau, captures
-   locales de référence. Aucun changement visuel.
-3. **Panneaux un par un** : dossier Ghidra complet du panneau choisi, puis
-   implémentation Rust, tests et essai visuel par le propriétaire. Ordre
-   indicatif : fin du HUD, menu pause/options, boutique, élevage/nurserie,
-   collections et quêtes, VIP/IAP/événements, social et carte du monde,
-   mini-jeux et tutoriel. L'ordre exact sera fixé par C21.
+1. **Socle intégré** — cartographie C21 et conventions C22.
+2. **Client Linux** — HUD et menu intégrés. La validation visuelle complète reste ouverte.
+3. **Suivi des panneaux** — dossiers Boutique et Collections intégrés.
+   Consulter le [tableau de bord](docs/progress/board.md) pour les affectations.
 4. **Ensuite seulement** : étendre la même méthode aux logiques de jeu
    (économie, quêtes, élevage, sauvegarde) et à Android.
 
 ## Phase 0 — Socle Rust ✅
 - [x] Workspace `reborn-formats`, `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app` ; build, tests et Clippy verts en CI Linux.
 - [x] Dépôt public : garde-fous `.gitignore` + `tools/infra/guard.py`, aucun contenu propriétaire versionné.
-- [x] Outillage : `./dev` (check, package, Android, agent), CI Linux / Android / Release / comparaison.
+- [x] Outillage : `./dev` (check, package, Android, agent), CI Linux (comparaison incluse), Android et Release.
 - [x] Ancien prototype TypeScript supprimé.
 
 ## Phase 1 — Formats ✅
@@ -92,7 +85,7 @@ lots C5..C17.
 ## Phase 4 — Client Linux (`reborn-render`, `reborn-app`) 🟡
 - [x] Écran titre, village isométrique avec textures originales, panneaux (boutique, quêtes, nurserie, collections, succès, mini-jeux, déblocages), scènes R9 et audio (R7, R8, R9, R10b, R11, N4, L3).
 - [x] Sauvegarde/reprise au format original ; packaging Linux (AppImage, archive, PKGBUILD) et workflow Release.
-- [ ] **UI 1:1 décodée (priorité)** : le HUD C20 est partiellement aligné sur C19 ; C21 cartographie les panneaux ; C22 prépare le socle ; puis chaque panneau est décodé avec Ghidra et réimplémenté.
+- [ ] **UI 1:1 décodée (priorité)** : voir la feuille de route UI ci-dessus et le tableau de bord.
 - [ ] Les écrans UI Reborn existants (C5..C17) restent une base de travail temporaire, à remplacer panneau par panneau par les versions décodées.
 - [ ] Correctifs client et références originales : à reprendre dans le flux UI 1:1.
 

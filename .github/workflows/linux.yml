@@ -70,17 +70,6 @@ jobs:
             target/release/reborn-app
             dist/*.AppImage
           if-no-files-found: error
-  android-diagnostic:
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    timeout-minutes: 25
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - run: ./dev setup android && ./dev android
-      - uses: actions/upload-artifact@v4
-        with:
-          name: diagnostic-arm64
-          path: dist/reborn-diagnostic-arm64.apk
-          if-no-files-found: error
+  android:
+    if: github.event_name == 'workflow_dispatch'
+    uses: ./.github/workflows/android.yml
