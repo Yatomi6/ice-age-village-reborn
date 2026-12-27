@@ -26,6 +26,12 @@ public class HudFlow extends GhidraScript {
                 }
             }
         }
+        // Callback pointers passed to 6563b4 by the panel-0 initializer (5e0850).
+        // They are outside the FDE and can be missed by call-reference analysis.
+        for (long callback : new long[]{0x514f14, 0x5f148c, 0x4e501c, 0x4e5028,
+                                        0x4e5034, 0x4e5040, 0x4e504c, 0x4e5058}) {
+            entries.add(toAddr(callback));
+        }
         for (var a : entries) {
             monitor.checkCancelled();
             if (getFunctionContaining(a) != null) continue;
