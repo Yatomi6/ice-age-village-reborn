@@ -10,13 +10,13 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 
 | ID | Tâche | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
-| [R01](tasks/ui/R01.md) | Barre haute et avatar | P0 | disponible | — | — |
-| [R02](tasks/ui/R02.md) | Commandes et tiroirs du village | P0 | en attente | R01 | — |
-| [R03](tasks/ui/R03.md) | Nom, progression et fondu | P0 | en attente | R02 | — |
-| [R04](tasks/ui/R04.md) | Dialogue initial et couches modales | P0 | en attente | R03, C54, C55, C59, C75 | — |
-| [R05](tasks/ui/R05.md) | Parcours depuis le HUD | P0 | en attente | R02, IC1 | — |
-| [R06](tasks/ui/R06.md) | Écrans secondaires et recette | P1 | en attente | R04, R05 | — |
-| [RG1](tasks/ui/RG1.md) | Ghidra · questions résiduelles HUD | P1 | en attente | constat non résolu | — |
+| [R01](tasks/ui/R01.md) | Barre haute et avatar | P0 | disponible (suite, [reste à vérifier](ui-correctifs.md)) | — | `agent/ui-correctifs` (38a5763) |
+| [R02](tasks/ui/R02.md) | Commandes et tiroirs du village | P0 | en attente ([reste à vérifier](ui-correctifs.md)) | R01 | `agent/ui-correctifs` (38a5763) |
+| [R03](tasks/ui/R03.md) | Nom, progression et fondu | P0 | en attente ([reste à vérifier](ui-correctifs.md)) | R02 | `agent/ui-correctifs` (38a5763) |
+| [R04](tasks/ui/R04.md) | Dialogue initial et couches modales | P0 | en attente ([reste à vérifier](ui-correctifs.md)) | R03, C54, C55, C59, C75 | `agent/ui-correctifs` (38a5763) |
+| [R05](tasks/ui/R05.md) | Parcours depuis le HUD | P0 | en attente ([reste à vérifier](ui-correctifs.md)) | R02, IC1 | `agent/ui-correctifs` (38a5763) |
+| [R06](tasks/ui/R06.md) | Écrans secondaires et recette | P1 | en attente ([reste à vérifier](ui-correctifs.md)) | R04, R05 | `agent/ui-correctifs` (38a5763) |
+| [RG1](tasks/ui/RG1.md) | Ghidra · questions résiduelles HUD | P1 | en attente ([reste à vérifier](ui-correctifs.md)) | constat non résolu | `agent/ui-correctifs` (38a5763) |
 | O1 | Orchestration (board, prompts, lanceur) | P0 | intégrée | — | `main` |
 | IC1 | Câblage client : intégrer les modules UI livrés dans main.rs | P0 | intégrée (Codex-2, 60e4ba0) | C36–C45, C48–C52, C57–C64 | `agent/ui-integration-1` |
 | G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | intégrée | Ghidra exclusif | `agent/elevage` |
@@ -269,7 +269,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-**28 décembre — commencer par [R01](tasks/ui/R01.md)** puis R02 et R03. R05 peut suivre R02 en lecture du client. R04 attend les propriétaires actuels. RG1 ne bloque que les points sans preuve. Voir [le diagnostic](ui-revue.md). Les intégrations C et IC1 restent acquises. La validation visuelle est ouverte.
+**28 décembre — [premier lot de corrections](ui-correctifs.md)**. [Recette Linux](../validation/revue-parcours.md). Ne pas relancer les sept fiches en bloc. Priorité au portrait et aux objectifs R01/R02, puis à la vérification du fondu R03. Coordonner les suites R04 avec C54/C55/C59/C75. Les essais restants de R05 et R06 requièrent notamment un profil de test avec du stock. RG1 reste ouvert sur les questions sans preuve.
 
 ## Journal des attributions antérieures
 
