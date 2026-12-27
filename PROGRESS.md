@@ -1176,3 +1176,9 @@ coordination ne signale plus de chemin partagé.
 - **Vague 4 attribuée** (base `7048d8d`) : **C54** à FreePi-1 (`agent/ui-c54`, `ui_quests.rs`), **C47** à FreeBuff (`agent/ui-c47`, `ui_nursery.rs`), **C70** à FreePi-2 (`agent/ui-c70`, `ui_minigames.rs`). C55, C49, C65, C76 passent disponibles (C49/C65 sur scene_ui.rs à lancer après IC1). IC1 (Codex-2) reste en cours sur `main.rs`.
 - **IC1 — Câblage client intégrée** (Codex-2, `60e4ba0`, fusion `9333906`) : `main.rs` (+1988/−), `scene_ui.rs`, `ui_hud.rs`, note `ui-integration-1.md`. Appelants vérifiés pour C36–C45, C48–C52, C57–C64 ; `mod ui_levelup`/`ui_online_store` déclarés (tests compilés). 238 tests app + 438 workspace OK, `./dev agent check` vert, essai Xvfb 1280×720 mode 2 avec captures hors dépôt. Binaires debug/release reconstruits (93 avertissements `dead_code`), `./dev smoke` OK. Suites : câblage complémentaire C42/C46/C53 (intégrés après la base IC1) à prévoir (vente/placement, détails nurserie, `QuestSelection`) ; parité visuelle non certifiée.
 - **Lot Codex-3 `agent/ui-lot-monde` attribué** (base `9333906`) : C49, C51, C56, C65 sur `scene_ui.rs` ; C59 puis C75 sur `ui_reborn.rs` ; C55 sur `ui_tutorial.rs` (7 fiches en séquence).
+
+### 28 décembre 2026 — File UI par fonctions (108 fiches) : première vague SRC
+
+- La [file UI](../../dev/null) est réorganisée en 108 fiches par fonction, ressource et test de rendu (`docs/progress/tasks/ui-*.md`, tableau `docs/progress/board.md`, `research/75-audit-dossiers-ui.md`). Travail sans Ghidra et sans comparaison de captures ; les anciens lots C/R restent historiques.
+- Base commune `e5972fe` (main propre, `./dev agent conflicts` : 0 chemin partagé).
+- Première vague d'enquêtes attribuée : **SRC01** à FreePi-1 (`agent/ui-src01`), **SRC06** à FreePi-2 (`agent/ui-src06`), **SRC03** à FreeBuff (`agent/ui-src03`). Remises limitées à `docs/progress/ui-src01.md`, `ui-src06.md`, `ui-src03.md` ; code en lecture seule.
