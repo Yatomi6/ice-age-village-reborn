@@ -1,6 +1,9 @@
 # C21 — Cartographie Ghidra des panneaux UI (transmission)
 
-Branche `agent/cartographie-ui`, base `ad7cdd1669e03e79e18347db1d10de01a2c0723a`.
+Branche `agent/cartographie-ui`. Base annoncée
+`ad7cdd1669e03e79e18347db1d10de01a2c0723a`, base réelle du worktree
+`fac10be4822456f78bec8f6a40fef970e03c713f` (les deux commits de prompts
+C21/C22 s'intercalent).
 Périmètre : [carte des panneaux](../../research/64-ui-panneaux.md) et trois
 scripts de lecture (`tools/ghidra/UiPanelMap.java`, `UiPanelFind.java`,
 `UiSlice.java`). Aucun changement Rust, aucun asset, aucune capture. Toutes
@@ -77,3 +80,29 @@ Logs : `01-info-hudflow`, `02-panelmap`, `03-panelmap`, `04-open`,
 3. Retrouver les appelants de `497640` pour nommer les 21 panneaux sans
    bras de dessin.
 4. Confronter la carte aux captures locales (C22) pour valider P=13 et P=30.
+
+## Coordination : `./dev agent finish` bloqué
+
+`./dev agent conflicts --mine` et `./dev agent finish` signalent un
+chevauchement avec `agent/menu-pause` sur `crates/reborn-app/src/main.rs`,
+et `finish` s'arrête sur « Coordinate overlapping files before handoff ».
+
+Ce chevauchement est un **artefact de comparaison**, pas un conflit réel :
+`tools/infra/agents.py` prend `git merge-base HEAD <autre branche>` comme
+base commune, or `agent/menu-pause` est ancrée sur
+`d29b0b097aa84c508cb8f26526f26417960fedd5`, antérieure à la base de cette
+tâche. Tout le diff de `main` entre ces deux commits (dont
+`crates/reborn-app/src/main.rs`) est donc attribué à C21.
+
+Périmètre réellement modifié par C21 :
+`git diff --name-only fac10be..HEAD` →
+`research/64-ui-panneaux.md`, `docs/progress/cartographie-ui.md`,
+`tools/ghidra/UiPanelMap.java`, `tools/ghidra/UiPanelFind.java`,
+`tools/ghidra/UiSlice.java`. Aucun fichier de `crates/**`, aucun
+`main.rs`. Même situation que C19 ; à traiter par l'orchestrateur
+(relecture des cinq chemins, ou rebasage des branches plus anciennes).
+
+SHA de la branche : `79f7cc1808f58137019219f7038412a09ca4ecbc`.
+`bash tools/agent.sh env ./dev agent check` réussi avant remise
+(142 tests Python, `cargo build/test/clippy` sans échec, avertissements
+Clippy préexistants).
