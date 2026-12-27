@@ -107,8 +107,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C38](tasks/ui/C38.md) | HUD du village et raccourcis | P0 | intégrée (FreeBuff, 3ee3198) | C28, C29, C35, C37 | `agent/ui-c38` |
 | [C39](tasks/ui/C39.md) | Pause et reprise | P0 | intégrée (FreeBuff, bb2d43a) | C30, C37 | `agent/ui-c39` |
 | [C40](tasks/ui/C40.md) | Boutique et navigation du catalogue | P0 | intégrée (FreePi-2, dbb54ad) | C31, C32, C37 | `agent/ui-c40` |
-| [C41](tasks/ui/C41.md) | Confirmation et achat en monnaie virtuelle | P1 | attribuée (FreePi-2, worktree prêt) | C40 | `agent/ui-c41` |
-| [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | disponible | C37 | `agent/ui-c42` |
+| [C41](tasks/ui/C41.md) | Confirmation et achat en monnaie virtuelle | P1 | intégrée (FreePi-2, d20fe03) | C40 | `agent/ui-c41` |
+| [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | attribuée (FreePi-2, worktree prêt) | C37 | `agent/ui-c42` |
 | [C43](tasks/ui/C43.md) | Collections et progression | P0 | intégrée (FreePi-1, 60746ee) | C33, C34, C37 | `agent/ui-c43` |
 | [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | intégrée (FreePi-1, 4a696f9) | C43 | `agent/ui-c44` |
 | [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | disponible | C25, C37 | `agent/ui-c45` |
@@ -117,7 +117,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | attribuée (Codex, lot C48+C50+C52) | C38 | `agent/ui-c48-c50-c52` |
 | [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | en attente | C42, C48 | `agent/ui-c49` |
 | [C50](tasks/ui/C50.md) | Collecte et indicateurs du monde | P1 | attribuée (Codex, suite du lot C48+C50+C52) | C48 | `agent/ui-c48-c50-c52` |
-| [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | en attente | C38, C41 | `agent/ui-c51` |
+| [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | disponible (module scene_ui.rs occupé par le lot Codex) | C38, C41 | `agent/ui-c51` |
 | [C52](tasks/ui/C52.md) | Arbre central, projets et bâtiments spéciaux | P1 | attribuée (Codex, suite du lot C48+C50+C52) | C48 | `agent/ui-c48-c50-c52` |
 | [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | attribuée (FreePi-1, worktree prêt) | C37 | `agent/ui-c53` |
 | [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | en attente | C53 | `agent/ui-c54` |
@@ -276,6 +276,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - C39 intégrée (FreeBuff, `bb2d43a`, fusion `9ce7ae5`) : `ui_menu.rs`/`menu.rs` (+452/−67, 6 tests). `MenuOutcome` (Close/Back/OpenSubpage/Unavailable/ExitClient) sépare fermeture, retour et sortie ; `transition_locked`/`input_ready` bloquent les activations pendant le fondu ; `focus_lost` ; entrée village bloquée tant qu'un panneau est ouvert ; retour à la ligne de l'aide via `wrap_label` C37. Limites : branchements `main.rs` à faire (`ExitRequest`, `focus_lost`, verrou de transition), capture 1:1 non vérifiée, durée de fondu 220 ms de confiance basse. C57 et C58 passent disponibles (même module `ui_menu.rs`, série). **C46** attribuée à FreeBuff (`agent/ui-c46`, base `9ce7ae5`) : nurserie/incubation.
 - **Lot Codex C48+C50+C52 attribué** (`agent/ui-c48-c50-c52`, base `8e0cd6a`) : trois fiches sur `scene_ui.rs` en séquence (C48 fiches entités/habitats/améliorations → C50 collecte/indicateurs → C52 projets/bâtiments), changement visuel direct. Fichiers disjoints de C41/C44/C46.
 - C44 intégrée (FreePi-1, `4a696f9`, fusion `0691818`) : `ui_completion.rs` (+392/−1, 15 tests). Modèle pur `CompletionQueue` : file de fenêtres, ordre du cœur, récompenses cumulées avec plafond, acquittement, anti-rejeu (`resumed`), notification distincte de l'attribution, `share_target` non consommante ; P=23/37/70 traités. Limites : branchement `main.rs` à faire, persistance « déjà vue » absente du cœur, aucune validation visuelle 1:1. **C53** attribuée à FreePi-1 (`agent/ui-c53`, base `0691818`) : journal des quêtes et guidage.
+- C41 intégrée (FreePi-2, `d20fe03`, fusion `74437f9`) : `ui_shop.rs` (+799/−15, 21 tests). Résumé d'achat `PurchaseSummary` (coût/solde/devise/capacité/motif), `PurchaseState` en deux temps avec revalidation prix/devise, annulation, double appui unique, échec d'écriture sans débit, capacité via `Grid::first_free` ; P=43/112 écartés (hors périmètre). Limites : `main.rs` utilise encore `PurchaseConfirm` local (branchement décrit), rendu non visualisé, libellé de capacité de confiance moyenne. **C42** attribuée à FreePi-2 (`agent/ui-c42`, base `74437f9`) ; **C51** devient disponible (scene_ui.rs occupé par le lot Codex).
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
