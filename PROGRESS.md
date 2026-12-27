@@ -1078,3 +1078,10 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   maintenant ; fiche, prompt et worktree `agent/preparation-p30` restent
   prêts. On attend la remise de C28 (FreeBuff) et C33 (FreePi 1) avant de
   répartir la suite.
+- **C33 intégrée** (FreePi, `c5d88fa`, fusion `2afd964` après correction
+  intégrateur du lien interne `71-panneau-p13.md`, commit `bc05b64`) :
+  dossier Ghidra complet du panneau **P=30 Collections** dans
+  `research/73-panneau-p30.md` (558 lignes) + note
+  `docs/progress/dossier-p30.md`, nouveaux scripts
+  `tools/ghidra/UiArmDecomp.java` et `UiArmFlow.java` ; `./dev agent check`
+  vert.
