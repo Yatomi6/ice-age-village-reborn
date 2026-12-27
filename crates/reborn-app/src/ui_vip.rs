@@ -172,6 +172,7 @@ pub(super) struct VipScreen {
     pub iap_pack: Option<usize>,
     pub iap_state: IapState,
     provider: OfflineProvider,
+    pub calendar: Option<reborn_core::collections::EventCalendar>,
     pub daily: DailyBonusState,
     pub daily_claimed_once: bool,
 }
@@ -187,6 +188,7 @@ impl VipScreen {
             iap_pack: None,
             iap_state: IapState::Idle,
             provider: OfflineProvider::default(),
+            calendar: None,
             daily: load_daily_state(save_path),
             daily_claimed_once: false,
         }
@@ -265,7 +267,6 @@ fn save_claim(
 }
 
 // Seules des échéances fournies par le modèle peuvent alimenter le décompte.
-#[allow(dead_code)]
 pub(super) fn remaining_ms(end: Option<u64>, now: u64) -> Option<u64> {
     end.map(|e| e.saturating_sub(now))
 }
@@ -388,14 +389,37 @@ pub(super) fn event_rows(
     lang: &HashMap<String, String>,
     catalog: Option<&Catalog>,
 ) -> Vec<EventDisplay> {
+    timed_rows(data, lang, catalog, None)
+}
+
+fn timed_rows(
+    data: &VipData,
+    lang: &HashMap<String, String>,
+    catalog: Option<&Catalog>,
+    clock: Option<(&reborn_core::collections::EventCalendar, u64)>,
+) -> Vec<EventDisplay> {
     let mut rows = Vec::new();
     for theme in &data.events {
         let Some(title_key) = event_title_key(&theme.name) else {
             continue;
         };
-        let Some(title) = loc(lang, title_key) else {
+        let Some(mut title) = loc(lang, title_key) else {
             continue;
         };
+        // Catalogue stable pour la molette, décompte uniquement pendant la fenêtre active.
+        if let Some((calendar, now)) = clock {
+            if let Some(window) = calendar.window(&theme.name).filter(|w| w.contains(now)) {
+                let seconds = remaining_ms(Some(window.end_ms), now)
+                    .unwrap_or_default()
+                    .div_ceil(1000);
+                title = format!(
+                    "{:02}:{:02}:{:02}  {title}",
+                    seconds / 3600,
+                    seconds / 60 % 60,
+                    seconds % 60
+                );
+            }
+        }
         let description = event_description_key(&theme.name).and_then(|key| loc(lang, key));
         let items = event_items(&data.event_items, &theme.name)
             .map(|event| event.items.len())
@@ -1543,6 +1567,7 @@ fn draw_events_tab(
     catalog: Option<&Catalog>,
     layout: &VipLayout,
     keyboard_focus: bool,
+    now_ms: u64,
     fx: Effect,
 ) {
     let a = fx.alpha;
@@ -1551,7 +1576,12 @@ fn draw_events_tab(
     if let Some(title) = loc(ui.lang, "OpenGraph_OpenGraph_LiveOpsEvent") {
         text_in(ui, list.header, &title, 0.7, white, Align::Center, fx);
     }
-    let rows = event_rows(data, ui.lang, catalog);
+    let rows = timed_rows(
+        data,
+        ui.lang,
+        catalog,
+        screen.calendar.as_ref().map(|calendar| (calendar, now_ms)),
+    );
     let total = rows.len();
     if total == 0 {
         if let Some(empty) = loc(ui.lang, "MainCommunityEventComeBackSoon") {
@@ -1703,9 +1733,17 @@ pub(super) fn draw(
         }
         VipTab::Iap => draw_iap_tab(ui, hits, screen, &layout, keyboard_focus, fx),
         VipTab::Daily => draw_daily_tab(ui, hits, screen, &layout, keyboard_focus, fx, now_ms),
-        VipTab::Events => {
-            draw_events_tab(ui, hits, data, screen, catalog, &layout, keyboard_focus, fx)
-        }
+        VipTab::Events => draw_events_tab(
+            ui,
+            hits,
+            data,
+            screen,
+            catalog,
+            &layout,
+            keyboard_focus,
+            now_ms,
+            fx,
+        ),
     }
 
     if debug {
@@ -1858,33 +1896,37 @@ mod tests {
     }
     #[test]
     fn layout_respects_hitbox_and_stays_inside_panel() {
-        let layout = VipLayout::new(938.0, 522.0);
-        assert!(layout.close.w >= MIN_HITBOX && layout.close.h >= MIN_HITBOX);
-        for tab in layout.tabs {
-            assert!(tab.h >= MIN_HITBOX);
-            assert!(tab.x >= layout.panel.x && tab.x + tab.w <= layout.panel.x + layout.panel.w);
+        for (w, h) in [(938., 522.), (1280., 720.), (1920., 800.)] {
+            let layout = VipLayout::new(w, h);
+            assert!(layout.close.w >= MIN_HITBOX && layout.close.h >= MIN_HITBOX);
+            for tab in layout.tabs {
+                assert!(tab.h >= MIN_HITBOX);
+                assert!(
+                    tab.x >= layout.panel.x && tab.x + tab.w <= layout.panel.x + layout.panel.w
+                );
+            }
+            for pair in layout.tabs.windows(2) {
+                assert!(pair[0].x + pair[0].w <= pair[1].x);
+            }
+            assert!(layout.body.y > layout.tabs[0].y + layout.tabs[0].h);
+            let rows = ListLayout::from_body(layout.body).rows;
+            let first = list_row_bounds(rows, 0, 44.0);
+            let second = list_row_bounds(rows, 1, 44.0);
+            assert!(first.h >= MIN_HITBOX);
+            assert!(first.y + first.h <= second.y);
+            let iap = IapLayout::from_body(layout.body);
+            for card in iap.cards {
+                assert!(card.h >= MIN_HITBOX);
+                assert!(card.y + card.h <= layout.body.y + layout.body.h + 0.01);
+            }
+            for state in iap.modal_states {
+                assert!(state.h >= MIN_HITBOX);
+                assert!(state.y + state.h <= iap.modal.y + iap.modal.h + 0.01);
+            }
+            let daily = DailyLayout::from_body(layout.body);
+            assert!(daily.action.h >= MIN_HITBOX);
+            assert!(daily.action.y + daily.action.h <= layout.body.y + layout.body.h);
         }
-        for pair in layout.tabs.windows(2) {
-            assert!(pair[0].x + pair[0].w <= pair[1].x);
-        }
-        assert!(layout.body.y > layout.tabs[0].y + layout.tabs[0].h);
-        let rows = ListLayout::from_body(layout.body).rows;
-        let first = list_row_bounds(rows, 0, 44.0);
-        let second = list_row_bounds(rows, 1, 44.0);
-        assert!(first.h >= MIN_HITBOX);
-        assert!(first.y + first.h <= second.y);
-        let iap = IapLayout::from_body(layout.body);
-        for card in iap.cards {
-            assert!(card.h >= MIN_HITBOX);
-            assert!(card.y + card.h <= layout.body.y + layout.body.h + 0.01);
-        }
-        for state in iap.modal_states {
-            assert!(state.h >= MIN_HITBOX);
-            assert!(state.y + state.h <= iap.modal.y + iap.modal.h + 0.01);
-        }
-        let daily = DailyLayout::from_body(layout.body);
-        assert!(daily.action.h >= MIN_HITBOX);
-        assert!(daily.action.y + daily.action.h <= layout.body.y + layout.body.h);
     }
 
     #[test]
@@ -1982,6 +2024,26 @@ mod tests {
                 items: 0,
             }
         );
+        use reborn_core::collections::{DateWindow, EventCalendar};
+        let bytes = reborn_formats::table_roundtrip::encode_events(&data.events).unwrap();
+        let mut calendar = EventCalendar::from_table(&bytes).unwrap();
+        for (theme, end_ms) in [("XMAS", 2000), ("EASTER", 3000)] {
+            assert!(calendar.set_window(
+                theme,
+                DateWindow {
+                    start_ms: 1000,
+                    end_ms
+                }
+            ));
+        }
+        let at = |now| timed_rows(&data, &language, None, Some((&calendar, now)));
+        assert_eq!(at(999), rows);
+        let both = at(1000);
+        assert!(matches!(&both[0],EventDisplay::Theme{title,..} if title.starts_with("00:00:01")));
+        assert!(matches!(&both[1],EventDisplay::Theme{title,..} if title.starts_with("00:00:02")));
+        assert_eq!(at(2000)[0], rows[0]);
+        assert_ne!(at(2000)[1], rows[1]);
+        assert_eq!(at(3000), rows);
         let empty = event_rows(&data, &HashMap::new(), None);
         assert!(empty.is_empty());
     }
