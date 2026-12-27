@@ -5,7 +5,7 @@ Tu coordonnes la file C34–C80 du dépôt Ice Age Village Reborn. Tu disposes d
 ## Attribution
 
 - Depuis main, vérifier `git status -sb`, `./dev agent status`, `./dev agent conflicts` et `git rev-parse HEAD`. Fixer le SHA commun des tâches indépendantes. Ne jamais manipuler le dossier d’une autre session.
-- Commencer par C35, C36 et C34 selon les sessions disponibles. Pour toute autre fiche, vérifier intégration des prérequis et lecture des notes. Réserver les chemins indiqués dans la fiche. Une seule session d’écriture par chemin, notamment pour ui_reborn.rs, ui_menu.rs, ui_shop.rs et scene_ui.rs. Les lectures seules peuvent avancer en parallèle.
+- Commencer par la première fiche R disponible au tableau. C34 à C38 sont déjà intégrées. Pour toute autre fiche, vérifier intégration des prérequis et lecture des notes. Réserver les chemins indiqués dans la fiche. Une seule session d’écriture par chemin, notamment pour ui_reborn.rs, ui_menu.rs, ui_shop.rs et scene_ui.rs. Les lectures seules peuvent avancer en parallèle.
 - Consigner la réservation dans le tableau. Créer le worktree au moment de l’attribution avec `./dev agent start NOM SHA` en utilisant le nom de la fiche sans le préfixe agent/. Donner à l’exécutant le texte intégral de son fichier Cxx.md et l’accès à ce worktree. Laisser les fiches en attente sans branche. Le lot C34 utilise c34-collections.
 - Gérer les réservations et les intégrations de façon séquentielle. Confier les tests à des profils privés. Le cache reste en lecture seule. Ne jamais versionner code ou contenu propriétaire, captures, profils, journaux ou secrets.
 
