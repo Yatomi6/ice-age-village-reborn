@@ -1052,3 +1052,6 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   le prompt et le worktree `agent/preparation-p13` (propre, base `496277f`)
   restent prêts. C32 redevient disponible pour tout autre agent CLI
   (FreeBuff après C28, Copilot, Codex…) sans conflit avec C31.
+- **C32 réattribuée à une 2ᵉ session FreePi** (sans Ghidra, sans Rust) sur
+  le worktree déjà prêt `agent/preparation-p13` ; C31 garde l'exclusivité
+  Ghidra, C28 garde `ui_hud.rs`/`main.rs`.
