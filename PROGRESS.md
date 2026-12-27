@@ -1074,3 +1074,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   existants, tables du cache, clés `.LANG` par noms, écarts, recommandation)
   dans `research/74-p30-preparation.md` et `docs/progress/preparation-p30.md`,
   en parallèle de C28 (FreeBuff) et C33 (FreePi, Ghidra).
+- **C34 non lancée** (décision propriétaire) : FreePi-2 ne la reçoit pas
+  maintenant ; fiche, prompt et worktree `agent/preparation-p30` restent
+  prêts. On attend la remise de C28 (FreeBuff) et C33 (FreePi 1) avant de
+  répartir la suite.
