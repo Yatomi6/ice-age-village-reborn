@@ -25,6 +25,8 @@ EXPECTED_SCREENS = [
     "pause_options",
     "vip_iap",
     "statut_dialogue",
+    "titre_chargement",
+    "navigation",
 ]
 
 
@@ -230,6 +232,31 @@ class CatalogTests(unittest.TestCase):
             for key in screen["keys"]:
                 self.assertNotIn(key, seen, f"{key} déjà dans {seen.get(key)}")
                 seen[key] = screen["id"]
+
+    def test_code_used_keys_are_listed(self):
+        # Clés relevées par l'audit R17/R18 dans crates/reborn-app/src/*.rs
+        # et absentes de l'inventaire R13, rattachées ici par fonction Rust.
+        seen = {key for screen in ul.SCREENS for key in screen["keys"]}
+        expected = {
+            "Achievement_Popup_Complete",
+            "MainButtonPrevious",
+            "MainContinue",
+            "MainHelp_Button_Back",
+            "MainHelp_Resources_Coins_Title",
+            "MainHelp_Resources_Cash_Title",
+            "MainHelp_Resources_Reputation_Title",
+            "MainMiscLoading",
+            "MainMiscTapToCont",
+            "MainSounds",
+            "MessageCollectionItemLocked",
+            "MessageCollection_Title",
+            "MessageCoppa_Confirm",
+            "MessageOpenNest",
+            "MessageQuestionMark",
+            "Quest_Reward",
+            "SNS_Game_Title",
+        }
+        self.assertEqual(expected - seen, set())
 
 
 class MainTests(unittest.TestCase):

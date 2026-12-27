@@ -82,10 +82,9 @@ SCREENS: list[dict] = [
             MainConfirmPayToSkip MainLostBaby_FindNow
             MessageContextButtonMove MessageContextButtonPutAway MessageContextButtonBuy
             MessageContextButtonCollection MessageContextButtonChangeHabitat
-            MessageContextButtonBabyReady MessageContextButtonBabyBreedInProg
             MessageContextButtonBabyRecover MessageContextButtonMinigameKungFuScrat
             MessageContextButtonPlayMovie MessageContextButtonComplete
-            MessageContextButtonTimer
+            MessageContextButtonTimer Achievement_Popup_Complete
             """
         ),
         "families": ["MessageHUD_", "MessageContextButton"],
@@ -107,6 +106,8 @@ SCREENS: list[dict] = [
             MarketBusiness_Desc_Line2 MarketHoliday_NotEnoughTokens
             MarketHoliday_TimeLeft MessageSocialCurrency_NeedMore MainMiscBuy
             MessageLandExpansionConfirm MainLand_Expansion_Confirmation
+            MainHelp_Resources_Coins_Title MainHelp_Resources_Cash_Title
+            MainHelp_Resources_Reputation_Title MessageCoppa_Confirm
             """
         ),
         "families": ["Mainstore_category_", "Market"],
@@ -139,7 +140,8 @@ SCREENS: list[dict] = [
             MarketCollectionReward MarketCollectionReward_Reward
             MessageCollectionComplete_Title MessageCollectionComplete_Desc
             MessageCollectionComplete_Reward MessageCollectionComplete_Button_OK
-            MessageCollectionComplete_Button_Share
+            MessageCollectionComplete_Button_Share MessageCollectionItemLocked
+            MessageCollection_Title
             """
         ),
         "families": ["Collection_Collect_", "MessageCollectionComplete_"],
@@ -168,7 +170,8 @@ SCREENS: list[dict] = [
             MessageBreedingMenu_EggHatching_Success2
             MarketHatch_BeforeLost MarketHatch_MoreFamily MarketHatch_OneMoreBaby
             MarketHatch_OpenNestFill MarketHatch_RetrieveBoth
-            MarketHatch_RetrieveDino MarketHatch_RetrieveIce
+            MarketHatch_RetrieveDino MarketHatch_RetrieveIce MessageOpenNest
+            MessageContextButtonBabyReady MessageContextButtonBabyBreedInProg
             """
         ),
         "families": ["MessageBreedingMenu_", "MarketHatch_"],
@@ -237,7 +240,7 @@ SCREENS: list[dict] = [
             MainRestore MainDownload MainGLCloud_Title MainGLCloud_Help
             MainNoInternetConnection Android_Exit_Confirm MainOnLabel MainOffLabel
             MainOKLabel MainNo MainContinue_Playing_Button MainWait_Button MainRetry
-            MainSkip MainDiscard MainLater MainCredits_Title
+            MainSkip MainDiscard MainLater MainCredits_Title MainSounds
             """
         ),
         "families": ["MainGLCloud_", "MainHelp_Category_"],
@@ -299,10 +302,34 @@ SCREENS: list[dict] = [
             Quest_AcceptBTN Quest_GoToBTN Quest_SkipBTN MessageCharacter_Buck
             MessageCharacter_Crash MessageCharacter_Diego MessageCharacter_Ellie
             MessageCharacter_Granny MessageCharacter_Louis MessageCharacter_Manny
-            MessageCharacter_Peaches MessageCharacter_Sid
+            MessageCharacter_Peaches MessageCharacter_Sid Quest_Reward
             """
         ),
         "families": ["MessageVillageStatus_", "MessageFamilyComplete_", "Dialog_"],
+    },
+    {
+        "id": "titre_chargement",
+        "title": "Écran titre / chargement",
+        "captures": "aucune capture dédiée (écran titre non capturé)",
+        "notes": "Phase de chargement puis écran titre (SNS_Game_Title, MainContinue).",
+        "keys": _keys(
+            """
+            MainMiscLoading MainMiscTapToCont SNS_Game_Title MainContinue
+            """
+        ),
+        "families": ["SNS_", "MainMisc"],
+    },
+    {
+        "id": "navigation",
+        "title": "Navigation et libellés génériques",
+        "captures": "toutes captures (boutons de navigation des panneaux)",
+        "notes": "Commandes prev/back partagées par plusieurs écrans et repli générique.",
+        "keys": _keys(
+            """
+            MainButtonPrevious MainHelp_Button_Back MessageQuestionMark
+            """
+        ),
+        "families": ["MainButton", "MessageQuestion"],
     },
 ]
 
