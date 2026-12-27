@@ -167,6 +167,7 @@ pub(super) struct VipScreen {
     pub tab: VipTab,
     pub selected: usize,
     pub scroll: usize,
+    detail: Option<usize>,
     pub iap_acorns: bool,
     pub iap_pack: Option<usize>,
     pub iap_state: IapState,
@@ -180,6 +181,7 @@ impl VipScreen {
             tab: VipTab::Vip,
             selected: 0,
             scroll: 0,
+            detail: None,
             iap_acorns: false,
             iap_pack: None,
             iap_state: IapState::Idle,
@@ -348,6 +350,9 @@ pub(super) fn vip_view(
             true,
         )
     };
+    if tier_name_key(&data.levels, level).is_none() {
+        return (progress, level.into(), preview, Vec::new());
+    }
     let level_u32 = level as u32;
     let rows = if preview {
         benefits_for_level(&data.benefits, &data.info, &data.labels, level_u32)
@@ -623,6 +628,31 @@ pub(super) fn list_row_bounds(rows: Bounds, slot: usize, row_height: f32) -> Bou
 // Interaction
 // =====================================================================
 
+fn highest(progress: &VipProgress) -> bool {
+    progress.level.is_some_and(|level| level > 0)
+        && progress.next_level.is_none()
+        && progress
+            .level_key
+            .as_deref()
+            .is_some_and(|k| k.starts_with("VIP_Level_"))
+}
+impl VipScreen {
+    pub(super) fn benefit_action(&mut self, selection: Selection) -> bool {
+        match selection {
+            Selection::Row(i) => {
+                self.selected = i;
+                self.detail = Some(0);
+            }
+            Selection::Info(start) if self.detail.is_some() => self.detail = Some(start),
+            Selection::Close | Selection::DetailClose if self.detail.is_some() => {
+                self.detail = None
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
 /// Molette sur les listes (avantages VIP, événements). Sans effet hors liste.
 pub(super) fn on_wheel(
     screen: &mut VipScreen,
@@ -637,6 +667,9 @@ pub(super) fn on_wheel(
         return;
     }
     let tab = effective_tab(panel, screen.tab);
+    if tab == VipTab::Vip && screen.detail.is_some() {
+        return;
+    }
     let delta: isize = if wheel > 0.0 { -1 } else { 1 };
     let count = match tab {
         VipTab::Vip => {
@@ -674,12 +707,16 @@ pub(super) fn on_click(
 ) {
     let _ = (data, catalog);
     let tab = effective_tab(panel, screen.tab);
+    if tab == VipTab::Vip && screen.benefit_action(selection) {
+        return;
+    }
     match selection {
         Selection::Close => {
             close_panel(panel_state, panel_fade, &mut None, "sfx_ui_back");
         }
         Selection::Category(index) => {
             if let Some(next) = VipTab::ALL.get(index).copied() {
+                screen.detail = None;
                 screen.tab = next;
                 screen.selected = 0;
                 screen.scroll = 0;
@@ -1037,12 +1074,12 @@ fn draw_vip_tab(
         }
     }
     if !has_progress {
-        if let Some(line) = loc(ui.lang, "VIP_HighestLevel").filter(|_| progress.level.is_some()) {
+        if let Some(line) = loc(ui.lang, "VIP_HighestLevel").filter(|_| highest(&progress)) {
             let hint = relative(list.header, 0.04, 0.50, 0.92, 0.30);
             text_in(ui, hint, &line, 0.36, white, Align::Center, fx);
         }
     }
-    if preview {
+    if preview && !has_progress && next_tier.is_some() {
         if let Some(hint) = loc_args(
             ui.lang,
             "VIP_ReachVIPToUnlock",
@@ -1064,6 +1101,32 @@ fn draw_vip_tab(
     }
 
     // Liste d'avantages (défilement molette, sélection clavier/souris).
+    if let Some(offset) = screen.detail {
+        if let Some(text) = texts.get(screen.selected) {
+            let lines =
+                ui_reborn::wrap_label(text, list.rows.w - 16., 0.42, &|s| ui.font.line_width(s));
+            let start = if offset < lines.len() { offset } else { 0 };
+            let h = list.rows.h / VISIBLE_ROWS as f32;
+            for (slot, line) in lines.iter().skip(start).take(VISIBLE_ROWS).enumerate() {
+                let row = Bounds {
+                    y: list.rows.y + slot as f32 * h,
+                    h,
+                    ..list.rows
+                };
+                text_in(ui, row, line, 0.42, white, Align::Left, fx);
+            }
+            let end = start + VISIBLE_ROWS;
+            hits.add(
+                list.rows.rect(),
+                if end < lines.len() {
+                    Selection::Info(end)
+                } else {
+                    Selection::DetailClose
+                },
+            );
+            return;
+        }
+    }
     let total = texts.len();
     let max_start = total.saturating_sub(VISIBLE_ROWS);
     let start = screen.scroll.min(max_start);
@@ -1696,6 +1759,45 @@ mod tests {
         }
     }
 
+    #[test]
+    fn tier_boundaries() {
+        let mut data = sample_data();
+        let mut language = lang(&["VIP_Benefit_DailyRewardBonus"]);
+        let key = "VIP_Benefit_DailyRewardBonus";
+        language.insert(key.into(), "word ".repeat(200));
+        let threshold = data.levels[1].threshold;
+        let (locked, _, preview, _) = vip_view(&data, &language, threshold - 1);
+        assert!(preview && !highest(&locked));
+        let (active, level, preview, rows) = vip_view(&data, &language, threshold);
+        assert!(!preview && !highest(&active));
+        assert_eq!(level, 1);
+        assert_eq!(active.current_threshold, Some(threshold));
+        assert!(
+            ui_reborn::wrap_label(&rows[0], 100., 0.42, &|s| s.len() as f32 * 10.).len()
+                > VISIBLE_ROWS
+        );
+        let max = data.levels[2].threshold;
+        assert!(highest(&vip_view(&data, &language, max).0));
+        data.levels[2].name.clear();
+        let (unknown, _, _, rows) = vip_view(&data, &language, max);
+        assert!(rows.is_empty() && !highest(&unknown));
+        let (empty, _, _, rows) = vip_view(&VipData::default(), &language, max);
+        assert!(rows.is_empty() && !highest(&empty));
+    }
+    #[test]
+    fn detail_return() {
+        let mut screen = VipScreen::load(&std::env::temp_dir().join("nonexistent-vip-test/map"));
+        screen.scroll = 2;
+        assert!(!screen.benefit_action(Selection::Info(3)));
+        assert!(screen.benefit_action(Selection::Row(3)));
+        assert!(screen.benefit_action(Selection::Info(6)));
+        assert!(screen.benefit_action(Selection::Close));
+        assert_eq!(
+            (screen.selected, screen.scroll, screen.detail),
+            (3, 2, None)
+        );
+        assert!(!screen.benefit_action(Selection::Close));
+    }
     #[test]
     fn layout_respects_hitbox_and_stays_inside_panel() {
         let layout = VipLayout::new(938.0, 522.0);
