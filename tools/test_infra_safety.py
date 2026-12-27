@@ -53,6 +53,29 @@ class Safety(unittest.TestCase):
         report = self.cmd("python3", SCRIPTS / "agents.py", "conflicts", status=1)
         self.assertIn("2 shared path(s)", report)
 
+    def test_active_tasks_exclude_inherited_changes_but_keep_local_edits(self):
+        old = self.root.parent / "old"
+        done = self.root.parent / "done"
+        for path in (old, done):
+            self.cmd("git", "worktree", "add", "-b", "agent/" + path.name, path)
+            (path / "file").write_text(path.name)
+            self.cmd("git", "-C", path, "commit", "-am", path.name)
+        self.cmd("git", "merge", "--ff-only", "agent/done")
+        new = self.root.parent / "new"
+        self.cmd("git", "worktree", "add", "-b", "agent/new", new)
+        (new / "unrelated").touch()
+        check = ("python3", SCRIPTS / "agents.py", "conflicts")
+        report = self.cmd(*check, status=1)
+        self.assertIn("main <>", report)
+        self.assertIn("1 shared path(s)", report)
+        self.assertIn("3 shared path(s)", self.cmd(*check, "--all", status=1))
+        (done / "unrelated").touch()
+        self.assertIn("agent/done <> agent/new  'unrelated'", self.cmd(*check, status=1))
+        (new / "file").write_text("staged")
+        self.cmd("git", "-C", new, "add", "file")
+        (new / "file").write_text("done")
+        self.assertIn("agent/new <> agent/old  'file'", self.cmd(*check, status=1))
+
     def test_integration_only_advances_main_after_checks(self):
         for task, result in (("bad", 1), ("good", 0)):
             branch = "agent/" + task

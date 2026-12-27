@@ -28,5 +28,5 @@ case "${1:-}" in
     (( $# )) || exit 2
     exec "$@"
     ;;
-  *) echo 'Usage: bash tools/agent.sh list | status | conflicts [--mine] | check | finish | integrate <task> [sha] | start <task> [base] | env <command> ...' >&2; exit 2 ;;
+  *) echo 'Usage: bash tools/agent.sh list | status | conflicts [--mine] [--all] | check | finish | integrate <task> [sha] | start <task> [base] | env <command> ...' >&2; exit 2 ;;
 esac

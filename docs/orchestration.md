@@ -85,7 +85,8 @@ Commandes de coordination :
 ```bash
 bash tools/session.sh board          # tableau + état des worktrees + conflits
 bash tools/agent.sh list             # worktrees et branches
-bash tools/agent.sh conflicts --mine # chevauchements de la branche active
+./dev agent conflicts --all         # historique de toutes les paires
+./dev agent conflicts --mine         # chevauchements de la branche active
 bash tools/agent.sh finish           # dans le worktree agent/<tache>
 ./dev agent integrate <tache> <SHA>  # depuis main propre
 ```
@@ -111,5 +112,18 @@ bash tools/agent.sh finish           # dans le worktree agent/<tache>
 | Conflit d'accès Ghidra | une seule tâche Ghidra active à la fois |
 | Limite de débit / 502 modèle | 1 seule session productive + sous-agents lecture ; reprendre avec `--continue` si 502 |
 | Compaction qui perd une décision | décisions écrites dans le board/PROGRESS |
-| Worktree obsolète | `./dev agent integrate` refuse un SHA périmé ; refaire `start` sur base à jour |
+| Worktree obsolète | `./dev agent integrate` refuse un SHA périmé ; revoir le nouveau SHA avant intégration |
 | Assets/secrets dans Git | `./dev check` et `tools/infra/guard.py` avant commit |
+
+## Clôture des worktrees
+
+Après intégration, vérifier que le SHA est ancêtre de main, que la session
+est fermée et que le dossier est libre. Examiner `git status --ignored`
+dans le worktree et conserver les données locales utiles hors dépôt.
+Depuis main, retirer uniquement le worktree terminé avec
+`git worktree remove <chemin>`, sans forcer. La branche reste disponible.
+Choisir un nom inédit pour une nouvelle tâche.
+
+Le diagnostic `./dev doctor` porte sur les prérequis. Exécuter séparément
+`./dev agent conflicts` pour les chevauchements actifs. Le
+[guide de reprise](developpement.md) détaille les options et les limites.

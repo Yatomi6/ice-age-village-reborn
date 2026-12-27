@@ -37,7 +37,8 @@ def doctor():
     if not all(required.values()):
         return 1
     sp.run(["cargo", "metadata", "--locked", "--format-version", "1", "--no-deps"], stdout=sp.DEVNULL, check=True)
-    return sp.call(["bash", "tools/agent.sh", "conflicts"])
+    print("Check worktree overlaps separately with ./dev agent conflicts")
+    return 0
 
 
 def docs():

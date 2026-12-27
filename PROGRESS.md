@@ -1098,3 +1098,4 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Retrait contrôlé de 109 worktrees propres intégrés à main. Branches conservées, données locales archivées hors dépôt. Onze worktrees occupés et deux non fusionnés préservés.
 - CI Linux manuelle reliée au workflow Android. APK ARM64 validé statiquement, sans appareil connecté. Guides et tableau de bord synchronisés. C34 disponible sur une nouvelle branche à créer lors de son attribution.
 - [Note de transmission](docs/progress/maintenance-workflow.md) et limites de l’audit des dépendances.
+- Orchestration — comparaison des tâches actives avec cache en mémoire. L’option `--all` conserve le rapport historique. `./dev doctor` contrôle les prérequis séparément. Suite locale réussie avec 317 tests Rust, 2 ignorés et 143 tests Python.
