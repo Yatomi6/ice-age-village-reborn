@@ -233,6 +233,39 @@ fn load_daily_state(save_path: &Path) -> DailyBonusState {
     .normalized()
 }
 
+// Prévisualiser sur une copie via le cœur, y compris après un jour manqué.
+fn proposed_claim(state: &DailyBonusState, now: u64) -> Option<(DailyBonusState, u32)> {
+    if state
+        .last_claim_day
+        .is_some_and(|last| last >= reborn_core::vip::day_index(now))
+    {
+        return None;
+    }
+    let mut next = state.clone();
+    match next.claim(now) {
+        ClaimOutcome::Claimed { day } => Some((next, day)),
+        _ => None,
+    }
+}
+fn save_claim(
+    state: &mut DailyBonusState,
+    now: u64,
+    persist: impl FnOnce(&DailyBonusState) -> Result<(), String>,
+) -> Result<Option<u32>, String> {
+    let Some((next, day)) = proposed_claim(state, now) else {
+        return Ok(None);
+    };
+    persist(&next)?;
+    *state = next;
+    Ok(Some(day))
+}
+
+// Seules des échéances fournies par le modèle peuvent alimenter le décompte.
+#[allow(dead_code)]
+pub(super) fn remaining_ms(end: Option<u64>, now: u64) -> Option<u64> {
+    end.map(|e| e.saturating_sub(now))
+}
+
 fn persist_daily_state(
     state: &DailyBonusState,
     save_path: &Path,
@@ -688,20 +721,17 @@ pub(super) fn on_click(
             screen.iap_pack = None;
             screen.iap_state = IapState::Idle;
         }
-        Selection::Confirm if tab == VipTab::Daily && !screen.daily.claimed_today(now_ms) => {
-            if let ClaimOutcome::Claimed { day } = screen.daily.claim(now_ms) {
-                match persist_daily_state(&screen.daily, save_path, save_tx) {
-                    Ok(()) => {
-                        screen.daily_claimed_once = true;
-                        event!(3, "daily bonus claimed day {day} (sidecar saved)");
-                    }
-                    Err(e) => {
-                        // Échec d'écriture : on annule l'état en mémoire
-                        // pour rester cohérent avec le disque.
-                        screen.daily.last_claim_day = None;
-                        screen.daily.last_reward_day = None;
-                        event!(1, "daily bonus save error: {e}");
-                    }
+        Selection::Confirm if tab == VipTab::Daily => {
+            match save_claim(&mut screen.daily, now_ms, |next| {
+                persist_daily_state(next, save_path, save_tx)
+            }) {
+                Ok(Some(day)) => {
+                    screen.daily_claimed_once = true;
+                    event!(3, "daily bonus claimed day {day} (sidecar saved)");
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    event!(1, "daily bonus save error: {e}");
                 }
             }
         }
@@ -1299,7 +1329,11 @@ fn draw_daily_tab(
     if let Some(hint) = loc(ui.lang, "DailyBonus_Hint") {
         text_in(ui, daily.hint, &hint, 0.38, white, Align::Center, fx);
     }
-    let day = screen.daily.display_day(now_ms);
+    let proposal = proposed_claim(&screen.daily, now_ms);
+    let day = proposal
+        .as_ref()
+        .map(|p| p.1)
+        .unwrap_or_else(|| screen.daily.display_day(now_ms));
     if let Some(day_label) = loc(ui.lang, &daily_day_key(day)) {
         text_in(
             ui,
@@ -1331,7 +1365,7 @@ fn draw_daily_tab(
             h: (state_bounds.h * 0.7).max(MIN_HITBOX * 0.5),
         };
         draw_check(ui, check, fx);
-    } else {
+    } else if proposal.is_some() {
         let label = loc(ui.lang, "MainCollectButton");
         draw_button(ui, daily.action, label.as_deref(), true, keyboard_focus, fx);
         hits.add(daily.action.rect(), Selection::Confirm);
@@ -1855,5 +1889,33 @@ mod tests {
         );
         drop(session);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn midnight_and_rollback() {
+    use reborn_core::vip::MS_PER_DAY as D;
+    let mut s = DailyBonusState::default();
+    assert_eq!(save_claim(&mut s, D - 1, |_| Ok(())).unwrap(), Some(1));
+    let old = s.clone();
+    assert!(save_claim(&mut s, D, |_| Err("test".into())).is_err());
+    assert_eq!(s, old);
+    assert_eq!(save_claim(&mut s, D, |_| Ok(())).unwrap(), Some(2));
+    let old = s.clone();
+    for now in [D, D - 1, D + 1] {
+        assert_eq!(save_claim(&mut s, now, |_| panic!()).unwrap(), None);
+        assert_eq!(s, old);
+    }
+    assert_eq!(s.missed_days(3 * D), 1);
+    assert_eq!(proposed_claim(&s, 3 * D).unwrap().1, 1);
+    assert_eq!(save_claim(&mut s, 3 * D, |_| Ok(())).unwrap(), Some(1));
+}
+#[test]
+fn concurrent_deadlines() {
+    assert!(event_rows(&VipData::default(), &HashMap::new(), None).is_empty());
+    assert_eq!(remaining_ms(None, 10), None);
+    for (now, a, b) in [(9, 1, 3), (10, 0, 2), (11, 0, 1), (13, 0, 0)] {
+        assert_eq!(remaining_ms(Some(10), now), Some(a));
+        assert_eq!(remaining_ms(Some(12), now), Some(b));
     }
 }
