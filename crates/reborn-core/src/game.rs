@@ -158,6 +158,7 @@ impl<'a> Session<'a> {
         }
         tables.quests.done_tasks.clear();
         tables.quests.collected.clear();
+        tables.quests.progress.clear();
         let mut simulation = initial.commerce.start(
             tables.catalog,
             game,
@@ -278,6 +279,14 @@ impl<'a> Session<'a> {
         for r in &rewards {
             self.simulation.credit(r.coins.into(), r.acorns.into());
         }
+        // Kind 21: completed collections count (absolute value).
+        let completed = self
+            .collections
+            .defs()
+            .iter()
+            .filter(|d| self.collections.is_complete(&d.name))
+            .count() as u32;
+        self.simulation.advance_absolute(21, completed);
         self.collections.take_rewards();
         self.collections.take_notifications();
         rewards
@@ -311,6 +320,8 @@ impl<'a> Session<'a> {
         run.start(self.simulation.game().now_ms)
             .map_err(StartError::Run)?;
         self.arcade.run = Some(run);
+        // Kind 26: play a mini-game (default increment).
+        self.simulation.advance_increment(26, 1);
         Ok(())
     }
 
@@ -341,6 +352,7 @@ impl<'a> Session<'a> {
     /// acorns in the result have already been applied.
     pub fn finish_run(&mut self, scale: &RewardScale) -> Result<RunResult, RunError> {
         let run = self.arcade.run.as_mut().ok_or(RunError::InvalidState)?;
+        let game = run.game;
         let progress = match run.game {
             MiniGame::KungFuScrat => &mut self.arcade.kung_fu,
             MiniGame::SidEggRescue => &mut self.arcade.sid,
@@ -352,6 +364,13 @@ impl<'a> Session<'a> {
         };
         let result = run.finish(progress, self.simulation.game().now_ms, payout)?;
         self.arcade.run = None;
+        if game == MiniGame::KungFuScrat {
+            // Kind 39: Kung-Fu Scrat high score (absolute value).
+            if let Some(score) = self.arcade.kung_fu.high_score {
+                self.simulation
+                    .advance_absolute(39, score.min(u32::MAX as u64) as u32);
+            }
+        }
         if let Some(bundle) = &result.payout {
             for reward in &bundle.amounts {
                 match reward.currency {
