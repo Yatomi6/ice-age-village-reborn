@@ -102,6 +102,10 @@ fn command(label: &str, id: &str) -> Node {
 
 // R5 supplies measured HUD locations. The menu and action strip use client
 // conventions in the free space beside the top bar and above the XP line.
+fn page_close() -> RenderRect {
+    rect(882., 36., ui_reborn::TARGET, ui_reborn::TARGET)
+}
+
 fn layout(screen: Screen) -> Scene {
     use Screen::*;
     let previous = || command("Prec.", "prev");
@@ -179,7 +183,10 @@ fn layout(screen: Screen) -> Scene {
         ],
     };
     buttons.push(Node::button("Retour", Action::Back));
-    let mut nodes = vec![Node::Row(buttons).at(rect(110., 442., 720., 36.))];
+    let mut nodes = vec![Node::Row(buttons).at(rect(110., 442., 720., 44.))];
+    if !matches!(screen, Shop | Collections | Nursery | Quests | MiniGames) {
+        nodes.push(Node::button("", Action::Back).at(page_close()));
+    }
     if screen == Help {
         nodes.push(
             Node::Column(vec![
@@ -283,7 +290,7 @@ impl Controls {
                 a.play_label("sfx_ui_select", 0.6);
             }
         }
-        if self.focused && is_key_pressed(KeyCode::Enter) {
+        if self.focused && (is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space)) {
             return scene.activate().cloned();
         }
         if is_mouse_button_pressed(MouseButton::Left)
@@ -292,6 +299,13 @@ impl Controls {
                 .any(is_key_pressed)
         {
             self.focused = false;
+        }
+        // Les panneaux spécialisés dessinent et testent leurs propres lignes.
+        if matches!(
+            scene.screen,
+            Screen::Nursery | Screen::Shop | Screen::Collections | Screen::Quests
+        ) {
+            return None;
         }
         pointer(scene)
     }
@@ -322,6 +336,18 @@ impl Controls {
             };
             let label = caption(lang, scene.screen, action, label);
             let r = hud_rect(view, e.rect);
+            if *enabled && r.contains(mouse_position().into()) {
+                macroquad::miniquad::window::set_mouse_cursor(
+                    macroquad::miniquad::CursorIcon::Pointer,
+                );
+            }
+            if e.rect == page_close() {
+                ui_reborn::close_disc(r, alpha);
+                if self.focused && scene.focus() == Some(i) {
+                    ui_reborn::focus(r);
+                }
+                continue;
+            }
             if font.is_none()
                 || scene.screen != Screen::Village
                 || action == &Action::Open(Screen::Help)
@@ -497,7 +523,7 @@ pub fn draw_page(
         }
         _ => return,
     };
-    let (x, y, w, h) = ui.panel(fx, title);
+    let (x, y, w, h) = ui.panel(fx, title, page == Panel::Vip);
     let count = lines.len() as f32;
     let scene = Scene::new(
         page.screen(),
@@ -529,8 +555,7 @@ fn localized_event_names(events: &[String], lang: &HashMap<String, String>) -> V
         .collect()
 }
 
-// Data-dependent rows use exactly the rectangles painted by R6. Only compile
-// their hit scene on a click. Selecting a row never confirms a purchase.
+// Survol et clic suivent les mêmes rectangles. Sélectionner une ligne ne valide aucun achat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Selection {
     Category(usize),
@@ -587,24 +612,22 @@ impl Rows {
         }
     }
 
-    pub fn hit(&self, panel: Panel, point: [f32; 2], window: [u32; 2]) -> Option<Selection> {
+    pub fn clicked(&self, panel: Panel, point: [f32; 2], window: [u32; 2]) -> Option<Selection> {
+        let selection = self.hit(panel, point, window)?;
+        macroquad::miniquad::window::set_mouse_cursor(macroquad::miniquad::CursorIcon::Pointer);
+        is_mouse_button_pressed(MouseButton::Left).then_some(selection)
+    }
+
+    pub fn hit(&self, _panel: Panel, point: [f32; 2], window: [u32; 2]) -> Option<Selection> {
         if self.entries.is_empty() {
             return None;
         }
         let point = Viewport::hud(window)?.unproject(point)?;
-        let nodes = self
-            .entries
+        // Dernier élément dessiné au premier plan (bouton sur fiche).
+        self.entries
             .iter()
-            .enumerate()
-            .map(|(i, (r, _))| {
-                Node::button("", Action::Command(i.to_string())).at(rect(r.x, r.y, r.w, r.h))
-            })
-            .collect();
-        let mut scene = Scene::new(panel.screen(), Node::Panel(nodes));
-        let Action::Command(id) = scene.click(point, Scene::REFERENCE)? else {
-            return None;
-        };
-        Some(self.entries.get(id.parse::<usize>().ok()?)?.1)
+            .rev()
+            .find_map(|(rect, selection)| rect.contains(point.into()).then_some(*selection))
     }
 }
 
@@ -749,6 +772,41 @@ mod tests {
                     assert_eq!(scene.focus(), Some(index));
                 }
             }
+        }
+    }
+
+    #[test]
+    fn secondary_close_matches_escape() {
+        for panel in [
+            Panel::Vip,
+            Panel::Help,
+            Panel::Guide,
+            Panel::Options,
+            Panel::Status,
+            Panel::Events,
+            Panel::Achievements,
+            Panel::Unlocks,
+        ] {
+            for w in [[938, 522], [1280, 720]] {
+                let view = Viewport::hud(w).unwrap();
+                let p = view.unproject(view.project(page_close()).center()).unwrap();
+                assert_eq!(
+                    layout(panel.screen()).click(p, Scene::REFERENCE),
+                    Some(&Action::Back)
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn actions_win_over_the_card_beneath_them() {
+        let mut rows = Rows::new(true);
+        rows.add(Rect::new(100., 100., 180., 200.), Selection::Row(1));
+        rows.add(Rect::new(108., 250., 164., 44.), Selection::Buy(1));
+        for w in [[938, 522], [1280, 720]] {
+            let view = Viewport::hud(w).unwrap();
+            let point = view.project(rect(108., 250., 164., 44.)).center();
+            assert_eq!(rows.hit(Panel::Shop, point, w), Some(Selection::Buy(1)));
         }
     }
 

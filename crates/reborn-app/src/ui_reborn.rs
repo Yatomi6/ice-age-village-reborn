@@ -18,6 +18,11 @@ impl Bounds {
         }
     }
 
+    // Le moteur projette déjà les textes. Le stylo reste dans le canevas HUD.
+    fn pen(self, baseline: f32) -> [f32; 2] {
+        [self.x + self.w * 0.5, self.y + self.h * baseline]
+    }
+
     pub fn rect(self) -> Rect {
         Rect::new(self.x, self.y, self.w, self.h)
     }
@@ -80,31 +85,31 @@ impl HudLayout {
             top_bar: area([3.0, 0.0, 88.0, 10.2]),
             level: area([3.8, 0.4, 4.2, 7.0]),
             player_name: area([8.4, 0.9, 20.8, 6.3]),
-            vip: area([29.8, 0.8, 13.2, 6.5]),
+            vip: area([29.8, 0.8, 13.2, 8.5]),
             avatar: area([43.6, 0.0, 9.1, 10.8]),
             coins: area([53.2, 1.1, 16.2, 6.8]),
-            coins_plus: area([67.0, 1.2, 3.5, 6.5]),
+            coins_plus: area([66.0, 0.8, 4.7, 8.5]),
             acorns: area([70.8, 1.1, 16.1, 6.8]),
-            acorns_plus: area([84.5, 1.2, 3.5, 6.5]),
-            menu: area([93.0, 0.8, 5.8, 8.2]),
+            acorns_plus: area([84.0, 0.8, 4.7, 8.5]),
+            menu: area([93.0, 0.8, 5.8, 8.5]),
             goals: area([1.6, 84.0, 10.2, 13.2]),
             goals_badge: area([8.6, 82.1, 4.4, 6.2]),
             stuff: area([88.2, 84.0, 10.2, 13.2]),
             actions: [
-                area([92.6, 12.0, 6.0, 7.2]),
-                area([92.6, 20.1, 6.0, 7.2]),
-                area([92.6, 28.2, 6.0, 7.2]),
-                area([92.6, 36.3, 6.0, 7.2]),
-                area([92.6, 44.4, 6.0, 7.2]),
+                area([92.6, 11.0, 6.0, 8.5]),
+                area([92.6, 20.0, 6.0, 8.5]),
+                area([92.6, 29.0, 6.0, 8.5]),
+                area([92.6, 38.0, 6.0, 8.5]),
+                area([92.6, 47.0, 6.0, 8.5]),
             ],
-            zoom_out: area([87.8, 73.0, 4.2, 7.3]),
-            zoom_in: area([92.5, 73.0, 4.2, 7.3]),
-            fullscreen: area([94.9, 64.8, 4.2, 7.3]),
+            zoom_out: area([87.0, 73.0, 4.8, 8.5]),
+            zoom_in: area([92.5, 73.0, 4.8, 8.5]),
+            fullscreen: area([94.7, 63.8, 4.8, 8.5]),
             footer: area([14.0, 96.2, 72.0, 1.8]),
         }
     }
 
-    pub fn controls(self) -> [Bounds; 20] {
+    pub fn controls(self) -> [Bounds; 15] {
         [
             self.vip,
             self.coins_plus,
@@ -121,11 +126,6 @@ impl HudLayout {
             self.zoom_in,
             self.fullscreen,
             self.avatar,
-            self.actions[0],
-            self.actions[1],
-            self.actions[2],
-            self.actions[3],
-            self.actions[4],
         ]
     }
 }
@@ -141,29 +141,162 @@ fn color(r: u8, g: u8, b: u8, a: u8) -> Color {
     Color::from_rgba(r, g, b, a)
 }
 
+// Aplats mesurés sur les PNG R12. Les rayons et reflets sont des approximations.
+pub(super) const ICE: Color = Color::from_rgba(41, 172, 255, 255);
+pub(super) const SHOP: Color = Color::from_rgba(255, 141, 27, 255);
+pub(super) const GREEN: Color = Color::from_rgba(87, 184, 0, 255);
+pub(super) const VIP: Color = Color::from_rgba(119, 31, 119, 255);
+pub(super) const GOLD: Color = Color::from_rgba(221, 172, 0, 255);
+pub(super) const CARD: Color = Color::from_rgba(241, 241, 241, 255);
+pub(super) const INK: Color = Color::from_rgba(14, 72, 130, 255);
+pub(super) const TARGET: f32 = 44.;
+
+pub(super) fn corner(panel: Bounds) -> Bounds {
+    Bounds {
+        x: panel.x + panel.w - TARGET,
+        y: panel.y,
+        w: TARGET,
+        h: TARGET,
+    }
+}
+
+pub(super) fn balances(ui: &Ui<'_, '_>, sess: &Session, fx: Effect) {
+    let game = sess.simulation().game();
+    for (x, acorn, value) in [
+        (50., false, scene_ui::counter(game.coins)),
+        (69., true, scene_ui::counter(game.acorns)),
+    ] {
+        let b = Bounds::percent(ui.w, ui.h, [x, 0.3, 18., 7.5]);
+        draw_panel(
+            ui,
+            b,
+            with_alpha(ICE, fx.alpha),
+            with_alpha(WHITE, fx.alpha),
+        );
+        let r = ui.pixel_rect(b.rect());
+        ui.skin.currency(
+            acorn,
+            r.x + r.h * 0.52,
+            r.y + r.h * 0.5,
+            r.h * 0.37,
+            with_alpha(GOLD, fx.alpha),
+        );
+        let scale = hud_label_scale(ui.font.line_width(&value), b.w - b.h - 8., 0.68);
+        ui.text(
+            &value,
+            b.x + (b.w + b.h) * 0.5,
+            b.y + b.h * 0.71,
+            scale,
+            WHITE,
+            Align::Center,
+            fx,
+        );
+    }
+}
+
+fn rounded(r: Rect, radius: f32, fill: Color) {
+    let d = radius.min(r.w * 0.5).min(r.h * 0.5);
+    if d <= 0. {
+        return;
+    }
+    draw_rectangle(r.x + d, r.y, r.w - 2. * d, r.h, fill);
+    for x in [r.x, r.x + r.w - 2. * d] {
+        draw_rectangle(x, r.y + d, d * 2., r.h - 2. * d, fill);
+        for y in [r.y + d, r.y + r.h - d] {
+            draw_circle(x + d, y, d, fill);
+        }
+    }
+}
+
+pub(super) fn surface(r: Rect, fill: Color, edge: Color) {
+    let radius = (r.h * 0.12).clamp(3., 16.);
+    let stroke = (r.h * 0.025).clamp(1.5, 4.);
+    rounded(
+        Rect { y: r.y + 2., ..r },
+        radius,
+        with_alpha(INK, fill.a * 0.48),
+    );
+    rounded(r, radius, edge);
+    rounded(
+        Rect::new(
+            r.x + stroke,
+            r.y + stroke,
+            r.w - 2. * stroke,
+            r.h - 2. * stroke,
+        ),
+        radius - stroke,
+        fill,
+    );
+}
+
+pub(super) fn draw_panel(ui: &Ui<'_, '_>, bounds: Bounds, fill: Color, edge: Color) {
+    surface(ui.pixel_rect(bounds.rect()), fill, edge);
+}
+
+fn action_color(primary: bool, enabled: bool, state: ButtonState) -> Color {
+    match (enabled, primary, state.pressed, state.hovered) {
+        (false, ..) => color(91, 115, 128, 255),
+        (_, true, true, _) => color(54, 134, 0, 255),
+        (_, true, _, true) => color(103, 202, 30, 255),
+        (_, true, ..) => GREEN,
+        (_, false, true, _) => color(170, 92, 10, 255),
+        (_, false, _, true) => SHOP,
+        _ => color(224, 125, 18, 255),
+    }
+}
+
+pub(super) fn action(
+    ui: &Ui<'_, '_>,
+    bounds: Bounds,
+    primary: bool,
+    enabled: bool,
+    state: ButtonState,
+    a: f32,
+) {
+    let r = ui.pixel_rect(bounds.rect());
+    surface(
+        r,
+        with_alpha(action_color(primary, enabled, state), a),
+        with_alpha(WHITE, a),
+    );
+    if enabled && !state.pressed {
+        draw_rectangle(
+            r.x + 4.,
+            r.y + 3.,
+            r.w - 8.,
+            r.h * 0.22,
+            with_alpha(WHITE, a * 0.18),
+        );
+    }
+}
+
+pub(super) fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
+    close_disc(ui.pixel_rect(bounds.rect()), fx.alpha);
+}
+
+pub(super) fn close_disc(r: Rect, alpha: f32) {
+    let hovered = r.contains(mouse_position().into());
+    let radius = r.w.min(r.h) * 0.48;
+    let (x, y) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+    let white = with_alpha(WHITE, alpha);
+    let red = if hovered && is_mouse_button_down(MouseButton::Left) {
+        color(176, 0, 0, 255)
+    } else if hovered {
+        color(255, 71, 35, 255)
+    } else {
+        RED
+    };
+    draw_circle(x, y + 2., radius, with_alpha(INK, alpha * 0.6));
+    draw_circle(x, y, radius, white);
+    draw_circle(x, y, radius * 0.78, with_alpha(red, alpha));
+    let d = radius * 0.34;
+    for dx in [-d, d] {
+        draw_line(x - dx, y - d, x + dx, y + d, radius * 0.23, white);
+    }
+}
+
 pub(super) fn panel(bounds: Rect) {
-    draw_rectangle(
-        bounds.x + 2.0,
-        bounds.y + 3.0,
-        bounds.w,
-        bounds.h,
-        color(14, 18, 18, 150),
-    );
-    draw_rectangle(
-        bounds.x,
-        bounds.y,
-        bounds.w,
-        bounds.h,
-        color(41, 172, 255, 245),
-    );
-    draw_rectangle_lines(
-        bounds.x,
-        bounds.y,
-        bounds.w,
-        bounds.h,
-        1.5,
-        color(245, 247, 254, 240),
-    );
+    surface(bounds, ICE, WHITE);
 }
 
 pub(super) fn button(bounds: Rect, primary: bool, state: ButtonState) {
@@ -392,13 +525,31 @@ pub(super) fn draw_hud(
     button(player_name, false, ButtonState::default());
     let level_badge = screen_rect(view, layout.level);
     skin.badge(level_badge);
-    button(screen_rect(view, layout.vip), true, state(layout.vip));
-    button(
-        screen_rect(view, layout.avatar),
-        false,
-        state(layout.avatar),
+    let vip = screen_rect(view, layout.vip);
+    let status = state(layout.vip);
+    surface(
+        vip,
+        if status.pressed {
+            VIP
+        } else if status.hovered {
+            SHOP
+        } else {
+            GOLD
+        },
+        WHITE,
     );
+    if status.focused {
+        focus(vip);
+    }
+
     let avatar = screen_rect(view, layout.avatar);
+    let center = avatar.center();
+    let radius = avatar.h * 0.49;
+    draw_circle(center.x, center.y, radius, WHITE);
+    draw_circle(center.x, center.y, radius * 0.88, INK);
+    if state(layout.avatar).focused {
+        focus(avatar);
+    }
     draw_circle(
         avatar.x + avatar.w * 0.5,
         avatar.y + avatar.h * 0.45,
@@ -408,7 +559,7 @@ pub(super) fn draw_hud(
     draw_circle(
         avatar.x + avatar.w * 0.5,
         avatar.y + avatar.h * 0.76,
-        avatar.w * 0.26,
+        avatar.h * 0.20,
         color(85, 143, 181, 255),
     );
 
@@ -439,15 +590,14 @@ pub(super) fn draw_hud(
         );
         if let Some(font) = font {
             let amount = scene_ui::counter(amount);
-            let text_scale =
-                super::hud_label_scale(font.line_width(&amount), rect.w - 34.0 * scale, 0.66);
+            let text_scale = super::hud_label_scale(font.line_width(&amount), bounds.w - 62., 0.66);
             super::draw_label(
                 atlases,
                 &[],
                 view,
                 font,
                 &amount,
-                [rect.x + rect.w * 0.53, rect.y + rect.h * 0.68],
+                bounds.pen(0.68),
                 text_scale,
                 WHITE,
                 Align::Center,
@@ -485,7 +635,7 @@ pub(super) fn draw_hud(
             skin.button(bounds == layout.goals, rect);
         }
         let active = state(bounds);
-        if bounds == layout.goals {
+        if bounds == layout.goals || bounds == layout.stuff {
             if active.hovered {
                 draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(255, 255, 255, 42));
             }
@@ -517,8 +667,8 @@ pub(super) fn draw_hud(
                 font,
                 lang,
                 key,
-                [rect.x + rect.w * 0.5, rect.y + rect.h * 0.82],
-                rect.w - 6.0,
+                bounds.pen(0.82),
+                bounds.w - 6.0,
                 0.55,
                 WHITE,
             );
@@ -548,13 +698,13 @@ pub(super) fn draw_hud(
         action_icon(rect, index, action_tint[index]);
         if active.hovered || active.focused {
             if let (Some(font), Some(label)) = (font, localized(lang, key)) {
-                let tooltip = Rect::new(
-                    (rect.x - rect.w * 1.9).max(2.0),
-                    rect.y + rect.h * 0.2,
-                    rect.w * 1.8,
-                    rect.h * 0.62,
-                );
-                toast(tooltip, color(14, 72, 130, 240));
+                let tooltip = Bounds {
+                    x: (bounds.x - bounds.w * 2.7).max(2.),
+                    y: bounds.y + bounds.h * 0.2,
+                    w: bounds.w * 2.6,
+                    h: bounds.h * 0.62,
+                };
+                toast(screen_rect(view, tooltip), color(14, 72, 130, 240));
                 let scale = super::hud_label_scale(font.line_width(&label), tooltip.w - 6.0, 0.48);
                 super::draw_label(
                     atlases,
@@ -562,7 +712,7 @@ pub(super) fn draw_hud(
                     view,
                     font,
                     &label,
-                    [tooltip.x + tooltip.w * 0.5, tooltip.y + tooltip.h * 0.72],
+                    tooltip.pen(0.72),
                     scale,
                     WHITE,
                     Align::Center,
@@ -589,8 +739,8 @@ pub(super) fn draw_hud(
             view,
             font,
             player_name,
-            screen_rect(view, layout.player_name).center().into(),
-            screen_rect(view, layout.player_name).w - 10.0,
+            layout.player_name.pen(0.72),
+            layout.player_name.w - 10.0,
             0.7,
             WHITE,
         );
@@ -601,35 +751,32 @@ pub(super) fn draw_hud(
             font,
             lang,
             "MessageHUD_Name",
-            screen_rect(view, layout.player_name).center().into(),
-            screen_rect(view, layout.player_name).w - 10.0,
+            layout.player_name.pen(0.72),
+            layout.player_name.w - 10.0,
             0.7,
             WHITE,
         );
     }
-    let level_rect = screen_rect(view, layout.level);
+
     draw_text_localized(
         atlases,
         view,
         font,
         &level,
-        level_rect.center().into(),
-        level_rect.w - 4.0,
+        layout.level.pen(0.72),
+        layout.level.w - 4.0,
         0.8,
         WHITE,
     );
-    let vip_rect = screen_rect(view, layout.vip);
+
     draw_localized(
         atlases,
         view,
         font,
         lang,
         "VIP_Title_VIP",
-        [
-            vip_rect.x + vip_rect.w * 0.5,
-            vip_rect.y + vip_rect.h * 0.72,
-        ],
-        vip_rect.w - 8.0,
+        layout.vip.pen(0.72),
+        layout.vip.w - 8.0,
         0.66,
         WHITE,
     );
@@ -653,8 +800,8 @@ pub(super) fn draw_hud(
             view,
             font,
             &goals_count.to_string(),
-            [badge.x + badge.w * 0.5, badge.y + badge.h * 0.72],
-            badge.w - 2.0,
+            layout.goals_badge.pen(0.72),
+            layout.goals_badge.w - 2.0,
             0.72,
             WHITE,
         );
@@ -759,6 +906,57 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hud_text_projects_once_into_its_plate() {
+        let hud = HudLayout::new(938., 522.);
+        for window in [[938, 522], [1280, 720]] {
+            let view = Viewport::hud(window).unwrap();
+            for plate in [
+                hud.coins,
+                hud.acorns,
+                hud.vip,
+                hud.player_name,
+                hud.goals_badge,
+                hud.goals,
+                hud.stuff,
+            ] {
+                let pen = view
+                    .project(RenderRect {
+                        origin: plate.pen(0.72),
+                        size: [0., 0.],
+                    })
+                    .origin;
+                let r = screen_rect(view, plate);
+                assert!((pen[0] - r.center().x).abs() < 0.01);
+                assert!(r.contains(pen.into()));
+            }
+        }
+    }
+
+    #[test]
+    fn measured_palette_and_button_states() {
+        let normal = ButtonState::default();
+        assert_eq!(action_color(true, true, normal), GREEN);
+        for primary in [true, false] {
+            let hover = ButtonState {
+                hovered: true,
+                ..normal
+            };
+            let pressed = ButtonState {
+                pressed: true,
+                ..hover
+            };
+            assert_ne!(
+                action_color(primary, true, hover),
+                action_color(primary, true, pressed)
+            );
+            assert_eq!(
+                action_color(primary, false, normal),
+                action_color(primary, false, pressed)
+            );
+        }
+    }
+
+    #[test]
     fn hud_layout_stays_in_bounds_at_reference_and_window_sizes() {
         for (width, height) in [(938.0, 522.0), (1280.0, 720.0)] {
             let layout = HudLayout::new(width, height);
@@ -808,6 +1006,7 @@ mod tests {
             .chain(layout.actions);
             let controls: Vec<_> = controls.collect();
             for (index, left) in controls.iter().enumerate() {
+                assert!(left.w >= TARGET && left.h >= TARGET);
                 for right in controls.iter().skip(index + 1) {
                     assert!(!left.overlaps(*right), "{left:?} overlaps {right:?}");
                 }

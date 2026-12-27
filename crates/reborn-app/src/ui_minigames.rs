@@ -21,7 +21,7 @@
 //!   `MessageQuestionMark`). Aucun texte de bouton n'est codé en dur et
 //!   aucun doublon `[1]`/`[2]` n'est affiché.
 
-use super::ui_reborn::{self, Bounds, ButtonState};
+use super::ui_reborn::{self, draw_close, draw_panel, Bounds, ButtonState};
 use super::*;
 use reborn_core::minigames::{
     Currency, MiniGame, MiniGameRun, RewardBundle, RunResult, RunStats, UnlockRules,
@@ -371,7 +371,7 @@ impl MenuLayout {
         let gap = panel.w * 0.03;
         let cells = grid_bounds(card_area, 2, 1, gap);
         let cards: [Bounds; 2] = std::array::from_fn(|i| cells[i]);
-        let back = relative(panel, 0.34, 0.86, 0.32, 0.10);
+        let back = relative(panel, 0.34, 0.85, 0.32, 0.12);
         let close = area([86.9, 13.0, 6.4, 10.3]);
         Self {
             panel,
@@ -407,8 +407,8 @@ impl MenuCardLayout {
             ],
             record: relative(card, 0.05, 0.56, 0.9, 0.08),
             cost: relative(card, 0.05, 0.64, 0.9, 0.08),
-            play: relative(card, 0.08, 0.73, 0.84, 0.11),
-            practice: relative(card, 0.08, 0.86, 0.84, 0.11),
+            play: relative(card, 0.51, 0.75, 0.47, 0.22),
+            practice: relative(card, 0.02, 0.75, 0.47, 0.22),
         }
     }
 }
@@ -474,9 +474,9 @@ impl PauseLayout {
             modal,
             title: relative(modal, 0.08, 0.07, 0.78, 0.13),
             text: relative(modal, 0.08, 0.23, 0.84, 0.30),
-            resume: relative(modal, 0.08, 0.64, 0.39, 0.18),
-            quit: relative(modal, 0.53, 0.64, 0.39, 0.18),
-            close: relative(modal, 0.88, 0.03, 0.10, 0.13),
+            resume: relative(modal, 0.08, 0.64, 0.39, 0.2),
+            quit: relative(modal, 0.53, 0.64, 0.39, 0.2),
+            close: ui_reborn::corner(modal),
         }
     }
 }
@@ -512,9 +512,9 @@ impl ResultLayout {
             values,
             reward_label: relative(modal, 0.10, 0.49, 0.80, 0.08),
             reward_value: relative(modal, 0.10, 0.57, 0.80, 0.11),
-            replay: relative(modal, 0.10, 0.75, 0.36, 0.17),
-            back: relative(modal, 0.54, 0.75, 0.36, 0.17),
-            close: relative(modal, 0.88, 0.03, 0.10, 0.12),
+            replay: relative(modal, 0.10, 0.75, 0.36, 0.19),
+            back: relative(modal, 0.54, 0.75, 0.36, 0.19),
+            close: ui_reborn::corner(modal),
         }
     }
 }
@@ -565,11 +565,6 @@ fn text_in(
     );
 }
 
-fn draw_panel(ui: &Ui<'_, '_>, bounds: Bounds, fill: Color, border: Color) {
-    ui.rectangle(bounds.rect(), fill);
-    ui.outline(bounds.rect(), 2.0, border);
-}
-
 fn draw_focus(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
     let pixel = ui.pixel_rect(bounds.rect());
     draw_rectangle_lines(
@@ -580,21 +575,6 @@ fn draw_focus(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
         2.5,
         with_alpha(rgba(255, 214, 90, 255), fx.alpha),
     );
-}
-
-fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
-    let a = fx.alpha;
-    let pixel = ui.pixel_rect(bounds.rect());
-    let cx = pixel.x + pixel.w * 0.5;
-    let cy = pixel.y + pixel.h * 0.5;
-    let radius = pixel.w.min(pixel.h) * 0.46;
-    draw_circle(cx, cy, radius, with_alpha(WHITE, a));
-    draw_circle(cx, cy, radius * 0.78, with_alpha(rgba(210, 40, 40, 255), a));
-    draw_circle_lines(cx, cy, radius * 0.78, 2.0, with_alpha(WHITE, a));
-    let d = radius * 0.3;
-    let white = with_alpha(WHITE, a);
-    draw_line(cx - d, cy - d, cx + d, cy + d, 3.0, white);
-    draw_line(cx + d, cy - d, cx - d, cy + d, 3.0, white);
 }
 
 fn draw_lock(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
@@ -632,35 +612,21 @@ fn draw_button(
     } else {
         ButtonState::default()
     };
-    let base = if !enabled {
-        rgba(150, 170, 90, 235)
-    } else if primary {
-        if state.pressed {
-            rgba(54, 134, 0, 255)
-        } else if state.hovered {
-            rgba(103, 202, 30, 255)
-        } else {
-            rgba(87, 184, 0, 250)
-        }
-    } else if state.pressed {
-        rgba(170, 92, 10, 255)
-    } else if state.hovered {
-        rgba(240, 142, 34, 255)
-    } else {
-        rgba(224, 125, 18, 250)
-    };
-    ui.rectangle(bounds.rect(), with_alpha(base, a));
-    ui.outline(bounds.rect(), 1.5, with_alpha(WHITE, a * 0.9));
+    ui_reborn::action(ui, bounds, primary, enabled, state, a);
     if let Some(label) = label {
-        text_in(
-            ui,
-            bounds,
-            label,
-            0.6,
-            with_alpha(WHITE, a),
-            Align::Center,
-            fx,
-        );
+        let lines: Vec<_> = label.lines().filter(|l| !l.trim().is_empty()).collect();
+        let height = 1. / lines.len().max(1) as f32;
+        for (i, line) in lines.iter().enumerate() {
+            text_in(
+                ui,
+                relative(bounds, 0., height * i as f32, 1., height),
+                line,
+                if lines.len() > 1 { 0.44 } else { 0.56 },
+                with_alpha(WHITE, a),
+                Align::Center,
+                fx,
+            );
+        }
     }
     if focused {
         draw_focus(ui, bounds, fx);
@@ -679,11 +645,11 @@ fn draw_icon(ui: &Ui<'_, '_>, bounds: Bounds, icon: HudIcon, fx: Effect) {
             draw_circle_lines(cx, cy, r, 1.5, with_alpha(WHITE, a));
         }
         HudIcon::Combo => {
-            draw_poly(cx, cy, 5, r, -18.0, with_alpha(rgba(255, 141, 27, 255), a));
+            draw_poly(cx, cy, 5, r, -18.0, with_alpha(ui_reborn::SHOP, a));
             draw_poly_lines(cx, cy, 5, r, -18.0, 1.2, with_alpha(WHITE, a));
         }
         HudIcon::Hit => {
-            draw_circle(cx, cy, r, with_alpha(rgba(87, 184, 0, 255), a));
+            draw_circle(cx, cy, r, with_alpha(ui_reborn::GREEN, a));
             draw_line(
                 cx - r * 0.5,
                 cy - r * 0.5,
@@ -746,20 +712,13 @@ fn draw_art(ui: &Ui<'_, '_>, bounds: Bounds, game: MiniGame, fx: Effect) {
     match game {
         MiniGame::KungFuScrat => {
             // Piranha stylisée et trait de coupe (illustration de carte).
-            draw_ellipse(
-                cx,
-                cy,
-                r * 0.9,
-                r * 0.5,
-                0.0,
-                with_alpha(rgba(41, 172, 255, 255), a),
-            );
+            draw_ellipse(cx, cy, r * 0.9, r * 0.5, 0.0, with_alpha(ui_reborn::ICE, a));
             draw_ellipse_lines(cx, cy, r * 0.9, r * 0.5, 0.0, 1.5, with_alpha(WHITE, a));
             draw_triangle(
                 vec2(cx + r * 0.7, cy),
                 vec2(cx + r * 1.25, cy - r * 0.45),
                 vec2(cx + r * 1.25, cy + r * 0.45),
-                with_alpha(rgba(41, 172, 255, 255), a),
+                with_alpha(ui_reborn::ICE, a),
             );
             draw_circle(cx - r * 0.35, cy - r * 0.1, r * 0.1, with_alpha(WHITE, a));
             draw_line(
@@ -778,7 +737,7 @@ fn draw_art(ui: &Ui<'_, '_>, bounds: Bounds, game: MiniGame, fx: Effect) {
                 pixel.y + pixel.h * 0.76,
                 pixel.w * 0.76,
                 pixel.h * 0.1,
-                with_alpha(rgba(41, 172, 255, 255), a),
+                with_alpha(ui_reborn::ICE, a),
             );
             draw_ellipse(
                 cx,
@@ -886,12 +845,12 @@ pub(super) fn draw_menu(
 
     ui.rectangle(
         Rect::new(0.0, 0.0, ui.w, ui.h),
-        with_alpha(rgba(6, 12, 24, 232), a),
+        with_alpha(rgba(6, 12, 24, 125), a),
     );
     draw_panel(
         ui,
         layout.panel,
-        with_alpha(rgba(41, 172, 255, 245), a),
+        with_alpha(ui_reborn::ICE, a),
         with_alpha(rgba(245, 247, 254, 240), a),
     );
     draw_panel(
@@ -910,7 +869,7 @@ pub(super) fn draw_menu(
 
         hits.add(card.card.rect(), Selection::MinigameCard(index));
         let fill = if unlocked {
-            rgba(241, 241, 241, 250)
+            ui_reborn::CARD
         } else {
             rgba(35, 150, 200, 250)
         };
@@ -933,7 +892,12 @@ pub(super) fn draw_menu(
 
         let text_color = if unlocked { dark } else { white };
         if let Some(title) = ui_reborn::localized(ui.lang, title_key(game)) {
-            text_in(ui, card.name, &title, 0.82, text_color, Align::Center, fx);
+            let heading = Bounds {
+                y: layout.header.y,
+                h: layout.header.h,
+                ..card.name
+            };
+            text_in(ui, heading, &title, 0.82, white, Align::Center, fx);
         }
         draw_art(ui, card.art, game, fx);
 
@@ -1095,7 +1059,7 @@ pub(super) fn draw_play(
     draw_panel(
         ui,
         layout.hud,
-        with_alpha(rgba(41, 172, 255, 245), a),
+        with_alpha(ui_reborn::ICE, a),
         with_alpha(rgba(245, 247, 254, 240), a),
     );
     if let Some(title) = ui_reborn::localized(ui.lang, title_key(run.game)) {
@@ -1126,7 +1090,7 @@ pub(super) fn draw_play(
     } else if pause_state.hovered {
         rgba(103, 202, 30, 255)
     } else {
-        rgba(87, 184, 0, 245)
+        ui_reborn::GREEN
     };
     ui.rectangle(layout.pause.rect(), with_alpha(pause_fill, a));
     ui.outline(layout.pause.rect(), 1.5, with_alpha(WHITE, a * 0.9));
@@ -1160,7 +1124,7 @@ pub(super) fn draw_play(
             w: layout.progress.w * fraction.clamp(0.0, 1.0),
             h: layout.progress.h,
         };
-        ui.rectangle(filled.rect(), with_alpha(rgba(41, 172, 255, 255), a));
+        ui.rectangle(filled.rect(), with_alpha(ui_reborn::ICE, a));
     }
 
     // Rappel des touches : puces techniques (aucun texte de jeu codé en dur).
@@ -1222,7 +1186,7 @@ pub(super) fn draw_pause(
     draw_panel(
         ui,
         layout.modal,
-        with_alpha(rgba(41, 172, 255, 245), a),
+        with_alpha(ui_reborn::ICE, a),
         with_alpha(WHITE, a),
     );
     if let Some(title) = ui_reborn::localized(ui.lang, pause_title_key()) {
@@ -1283,7 +1247,7 @@ pub(super) fn draw_result(
     draw_panel(
         ui,
         layout.modal,
-        with_alpha(rgba(41, 172, 255, 245), a),
+        with_alpha(ui_reborn::ICE, a),
         with_alpha(WHITE, a),
     );
     if let Some(title) = ui_reborn::localized(ui.lang, result_title_key()) {
@@ -1455,6 +1419,7 @@ mod tests {
                 assert!(!card.record.overlaps(card.cost));
                 assert!(!card.cost.overlaps(card.play));
                 assert!(!card.play.overlaps(card.practice));
+                assert!(card.play.h >= ui_reborn::TARGET && card.practice.h >= ui_reborn::TARGET);
             }
             inside(menu.back, menu.panel);
 

@@ -19,7 +19,7 @@
 //! compteur « Families Completed » affiche `-` (comportement existant) et
 //! « Families Available » compte les nids libres de la sauvegarde.
 
-use super::ui_reborn::{self, Bounds, ButtonState};
+use super::ui_reborn::{self, draw_close, draw_panel, Bounds, ButtonState};
 use super::*;
 
 /// Nombre d'emplacements de nurserie (`IceAgeBreeding`, `SLOT_COUNT = 3`).
@@ -178,25 +178,25 @@ fn relative(parent: Bounds, x: f32, y: f32, w: f32, h: f32) -> Bounds {
 impl NurseryLayout {
     pub(super) fn new(width: f32, height: f32) -> Self {
         let area = |values| Bounds::percent(width, height, values);
-        let panel = area([27.8, 3.4, 64.0, 79.6]);
-        let header = area([27.8, 3.4, 64.0, 9.3]);
+        let panel = area([27.8, 9.4, 64.0, 73.6]);
+        let header = area([27.8, 9.4, 64.0, 10.8]);
         let title = relative(header, 0.06, 0.10, 0.88, 0.80);
-        let hint = area([29.5, 13.8, 61.0, 3.8]);
-        let desc = area([29.5, 17.9, 61.0, 3.4]);
-        // Grille de 3 nids : x 29,0–90,9 %, gouttière 1,5 %, y 34,9–74,8 %.
+        let hint = area([29.5, 20.5, 61.0, 6.4]);
+        let desc = area([29.5, 27.1, 61.0, 5.2]);
+        // Grille de 3 nids : x 29,0–90,9 %, gouttière 1,5 %, y 34,9–73,0 %.
         let grid_x = 29.0;
         let grid_w = 61.9;
         let gap = 1.5;
         let cell_w = (grid_w - gap * (NEST_COUNT as f32 - 1.0)) / NEST_COUNT as f32;
         let nests =
-            std::array::from_fn(|i| area([grid_x + i as f32 * (cell_w + gap), 34.9, cell_w, 39.9]));
+            std::array::from_fn(|i| area([grid_x + i as f32 * (cell_w + gap), 34.9, cell_w, 38.1]));
         let actions =
-            std::array::from_fn(|i| area([grid_x + i as f32 * (cell_w + gap), 75.3, cell_w, 6.9]));
+            std::array::from_fn(|i| area([grid_x + i as f32 * (cell_w + gap), 73.4, cell_w, 9.0]));
         let footer = [
             area([28.5, 86.3, 30.6, 10.7]),
             area([60.6, 86.3, 30.8, 10.7]),
         ];
-        let close = area([89.5, 3.4, 6.3, 10.2]);
+        let close = area([87.5, 2.4, 6.3, 10.2]);
         // Modale de famille : décision de design R14 (30–70 % x, 20–75 % y).
         let detail = area([29.8, 19.5, 40.4, 56.0]);
         let detail_name = relative(detail, 0.06, 0.05, 0.78, 0.12);
@@ -205,8 +205,8 @@ impl NurseryLayout {
         let detail_reward_label = relative(detail, 0.06, 0.46, 0.40, 0.10);
         let detail_reward_value = relative(detail, 0.48, 0.46, 0.44, 0.10);
         let detail_condition = relative(detail, 0.06, 0.60, 0.88, 0.12);
-        let detail_action = relative(detail, 0.14, 0.80, 0.72, 0.13);
-        let detail_close = relative(detail, 0.88, 0.02, 0.09, 0.11);
+        let detail_action = relative(detail, 0.14, 0.79, 0.72, 0.17);
+        let detail_close = ui_reborn::corner(detail);
         Self {
             panel,
             header,
@@ -319,11 +319,6 @@ fn text_in(
     );
 }
 
-fn draw_panel(ui: &Ui<'_, '_>, bounds: Bounds, fill: Color, border: Color) {
-    ui.rectangle(bounds.rect(), fill);
-    ui.outline(bounds.rect(), 2.0, border);
-}
-
 fn draw_focus(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
     let pixel = ui.pixel_rect(bounds.rect());
     draw_rectangle_lines(
@@ -339,15 +334,7 @@ fn draw_focus(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
 fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, fx: Effect) {
     let a = fx.alpha;
     let state = hovered_state(ui, bounds);
-    let base = if state.pressed {
-        rgba(54, 134, 0, 255)
-    } else if state.hovered {
-        rgba(103, 202, 30, 255)
-    } else {
-        rgba(87, 184, 0, 250)
-    };
-    ui.rectangle(bounds.rect(), with_alpha(base, a));
-    ui.outline(bounds.rect(), 1.5, with_alpha(WHITE, a * 0.9));
+    ui_reborn::action(ui, bounds, true, true, state, a);
     if let Some(label) = label {
         text_in(
             ui,
@@ -359,21 +346,6 @@ fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, fx: Effect)
             fx,
         );
     }
-}
-
-fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
-    let a = fx.alpha;
-    let pixel = ui.pixel_rect(bounds.rect());
-    let cx = pixel.x + pixel.w * 0.5;
-    let cy = pixel.y + pixel.h * 0.5;
-    let radius = pixel.w.min(pixel.h) * 0.46;
-    draw_circle(cx, cy, radius, with_alpha(WHITE, a));
-    draw_circle(cx, cy, radius * 0.78, with_alpha(rgba(210, 40, 40, 255), a));
-    draw_circle_lines(cx, cy, radius * 0.78, 2.0, with_alpha(WHITE, a));
-    let d = radius * 0.3;
-    let white = with_alpha(WHITE, a);
-    draw_line(cx - d, cy - d, cx + d, cy + d, 3.0, white);
-    draw_line(cx + d, cy - d, cx - d, cy + d, 3.0, white);
 }
 
 fn draw_lock(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
@@ -404,6 +376,24 @@ fn draw_nest(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
     let rim = with_alpha(rgba(150, 100, 40, 255), fx.alpha);
     let inner = with_alpha(rgba(214, 165, 82, 255), fx.alpha);
     draw_ellipse(cx, cy, rx, ry, 0.0, rim);
+    // Brins du bord, stables entre deux images même sans atlas de nid.
+    for i in 0..36 {
+        let t = i as f32 * std::f32::consts::TAU / 36.;
+        let u = t + 0.52;
+        let straw = if i % 2 == 0 {
+            inner
+        } else {
+            with_alpha(rgba(107, 62, 18, 255), fx.alpha)
+        };
+        draw_line(
+            cx + rx * t.cos(),
+            cy + ry * t.sin(),
+            cx + rx * 0.88 * u.cos(),
+            cy + ry * 0.82 * u.sin(),
+            2.,
+            straw,
+        );
+    }
     draw_ellipse(cx, cy - ry * 0.12, rx * 0.78, ry * 0.7, 0.0, inner);
     draw_ellipse_lines(
         cx,
@@ -502,7 +492,7 @@ fn draw_currency(ui: &Ui<'_, '_>, bounds: Bounds, acorn: bool, amount: &str, fx:
 fn nest_fill(state: NurserySlotState) -> Color {
     match state {
         NurserySlotState::Locked => rgba(35, 150, 200, 250),
-        _ => rgba(241, 241, 241, 250),
+        _ => ui_reborn::CARD,
     }
 }
 
@@ -547,7 +537,7 @@ fn draw_detail(
     draw_panel(
         ui,
         layout.detail,
-        with_alpha(rgba(41, 172, 255, 250), a),
+        with_alpha(ui_reborn::ICE, a),
         with_alpha(WHITE, a),
     );
 
@@ -654,11 +644,12 @@ pub(super) fn draw_nursery(
     let slots = sess.simulation().nursery().slots();
     let selected = selected.min(NEST_COUNT - 1);
 
+    ui_reborn::balances(ui, sess, fx);
     // Panneau bleu clair + en-tête bleu moyen (gabarit #10).
     draw_panel(
         ui,
         layout.panel,
-        with_alpha(rgba(41, 172, 255, 245), a),
+        with_alpha(ui_reborn::ICE, a),
         with_alpha(rgba(245, 247, 254, 240), a),
     );
     draw_panel(
@@ -774,7 +765,7 @@ pub(super) fn draw_nursery(
         draw_panel(
             ui,
             *bounds,
-            with_alpha(rgba(241, 241, 241, 250), a),
+            with_alpha(ui_reborn::CARD, a),
             with_alpha(rgba(14, 18, 18, 90), a),
         );
         if let Some(label) = ui_reborn::localized(ui.lang, key) {
@@ -917,6 +908,8 @@ mod tests {
                 let action = layout.actions[index];
                 inside(card, layout.panel);
                 inside(action, layout.panel);
+                assert!(action.h >= ui_reborn::TARGET);
+                assert!(!layout.header.overlaps(layout.hint));
                 assert!(!card.overlaps(action));
                 assert!(action.y >= card.y + card.h - 0.01);
                 for other in index + 1..NEST_COUNT {

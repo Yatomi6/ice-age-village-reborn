@@ -7,7 +7,7 @@ pub(super) fn prepare(image: &mut Image, format: Option<u16>) {
     }
 }
 
-use super::{Align, Atlas, RenderFont, blob_name, draw_label, screen_view};
+use super::{blob_name, draw_label, screen_view, Align, Atlas, RenderFont};
 use reborn_formats::bsprite::Module;
 
 pub(super) fn filter_mode(name: &str) -> FilterMode {
@@ -229,13 +229,18 @@ impl<'a> Skin<'a> {
         }
     }
 
-    fn title_background(&self) -> bool {
+    pub(super) fn loading_background(&self) {
         let (w, h) = (screen_width(), screen_height());
         if let Some(bg) = self.forest {
             let scale = (w / bg.1.w).max(h / bg.1.h);
             bg.draw(centered(w * 0.5, h * 0.5, bg.1.w * scale, bg.1.h * scale));
             draw_rectangle(0., 0., w, h, Color::new(0., 0.07, 0.16, 0.38));
         }
+    }
+
+    fn title_background(&self) -> bool {
+        self.loading_background();
+        let (w, h) = (screen_width(), screen_height());
         if let Some(logo) = self.logo {
             let scale = (w * 0.8 / logo.1.w).min(h * 0.42 / logo.1.h);
             logo.draw(centered(
