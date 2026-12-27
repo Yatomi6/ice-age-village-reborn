@@ -16,12 +16,24 @@
 //! 202) gardent le skin client actuel à leur emplacement et sont signalées.
 
 use super::ui_reborn::{
-    button, color, focus, localized, Bounds, ButtonState, GOLD, GREEN,
+    button, color, fit_label, focus, localized, Bounds, ButtonState, GOLD, GREEN, MIN_LABEL_SCALE,
 };
 use super::*;
 
-/// Hauteur logique fixe (`743f98`, `74409c`, élevée).
+/// Hauteur logique de référence (`743f98`, `74409c`, élevée).
 pub(super) const LOGICAL_HEIGHT: f32 = 640.0; // 743f98/74409c, élevée
+
+/// Hauteur logique par résolution (`743f98`, élevée pour les cas cités dans
+/// `research/68 §1`) : 768 pour 1024×768 et 2048×1536, 720 pour 1024×720 et
+/// 1280×960, 640 ailleurs. La règle générale hors de ces résolutions n'est
+/// pas décodée (confiance M).
+pub(super) fn logical_height_for(width: f32, height: f32) -> f32 {
+    match (width.round() as u32, height.round() as u32) {
+        (1024, 768) | (2048, 1536) => 768.,
+        (1024, 720) | (1280, 960) => 720.,
+        _ => LOGICAL_HEIGHT,
+    }
+}
 /// Largeur logique de référence des ancrages (`4c135c`, élevée).
 pub(super) const REFERENCE_LOGICAL_WIDTH: f32 = 960.0; // 4c135c, élevée
 /// Bornes de fondu (`1658794` = 255.0, `1658798` = 500.0, élevée).
@@ -48,6 +60,29 @@ impl Default for HudState {
             tools_open: false,
             a00: FADE_INIT,
         }
+    }
+}
+
+#[allow(dead_code)] // appelés par l'intégration main.rs (tiroirs, changement de monde)
+impl HudState {
+    /// Bascule le tiroir gauche (`UI+a28`) une seule fois et renvoie son état.
+    pub(super) fn toggle_goals(&mut self) -> bool {
+        self.goals_open = !self.goals_open;
+        self.goals_open
+    }
+
+    /// Bascule le tiroir droit (`UI+a27`) une seule fois et renvoie son état.
+    pub(super) fn toggle_tools(&mut self) -> bool {
+        self.tools_open = !self.tools_open;
+        self.tools_open
+    }
+
+    /// Ferme les deux tiroirs sans toucher au fondu `UI+a00`. À appeler par le
+    /// client lors d'un changement de monde (C51) : une destination hors du
+    /// village ne doit pas rouvrir les tiroirs restés ouverts.
+    pub(super) fn close_drawers(&mut self) {
+        self.goals_open = false;
+        self.tools_open = false;
     }
 }
 
@@ -80,9 +115,11 @@ pub(super) fn xp_alpha(a00: f32) -> f32 {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct HudLayout {
-    /// Échelle écran `s = H_écran / 640` (`74409c`, élevée).
+    /// Hauteur logique retenue pour cette fenêtre (`743f98`, élevée).
+    pub logical_height: f32,
+    /// Échelle écran `s = H_écran / hauteur_logique` (`74409c`, élevée).
     pub scale: f32,
-    /// Largeur logique `tronc(W × 640 / H)` (`74409c`, élevée).
+    /// Largeur logique `tronc(W × hauteur_logique / H)` (`74409c`, élevée).
     pub logical_width: f32,
     /// Décalage d'ancrage à droite : largeur_logique − 960 (4c135c, M).
     pub delta: f32,
@@ -160,9 +197,10 @@ impl HudLayout {
     pub fn new(width: f32, height: f32) -> Self {
         let height = height.max(1.0);
         let width = width.max(1.0);
-        let scale = height / LOGICAL_HEIGHT; // 74409c, élevée
-        // 74409c : tronc(w_phys × hauteur_logique / h_phys), élevée.
-        let logical_width = (width * LOGICAL_HEIGHT / height).trunc();
+        let logical_height = logical_height_for(width, height);
+        let scale = height / logical_height; // 74409c, élevée
+                                             // 74409c : tronc(w_phys × hauteur_logique / h_phys), élevée.
+        let logical_width = (width * logical_height / height).trunc();
         // 4c135c : Δ = largeur_logique − 960 (ancrage droite, mesuré, M).
         let delta = logical_width - REFERENCE_LOGICAL_WIDTH;
         let box_at = |x: f32, y: f32, w: f32, h: f32| Bounds { x, y, w, h };
@@ -192,31 +230,32 @@ impl HudLayout {
         // Héritage client (pourcentages C9/C20), hors fiches P=0.
         let area = |values| Bounds::percent(938., 522., values);
         Self {
+            logical_height,
             scale,
             logical_width,
             delta,
             width,
             height,
-            top_bar: box_at(7., 0., 869., 57.),           // fiche 0, élevée
-            top_bar_left: box_at(9., 0., 232., 57.),      // fiche 7, élevée
-            top_bar_right: box_at(464., 0., 428., 57.),   // fiche 5, élevée
-            center_band: box_at(467., 28., 254., 57.),    // fiche 94, élevée
-            xp_bar: box_at(23., 10., 208., 33.),          // fiche 8, élevée
-            xp_zone: box_at(31., 9., 200., 36.),          // fiche 9, élevée
-            player_name: box_at(59., 13., 170., 28.),     // fiche 10, élevée
-            level_badge: box_at(7., 2., 50., 48.),        // fiche 12, élevée
-            level: box_at(17., 17., 30., 23.),            // fiche 16, élevée
-            vip: box_at(272., 11., 132., 32.),            // fiche 67, M
-            vip_label: box_at(272., 12., 132., 32.),      // fiche 69, élevée
-            avatar: box_at(416., -18., 102., 102.),       // fiche 95, M
-            coins: box_at(558., 18., 122., 20.),          // fiche 59, élevée
-            coins_plus: box_at(680., 11., 33., 34.),      // fiche 6, élevée
-            acorns: box_at(745., 18., 110., 20.),         // fiche 60, élevée
-            acorns_plus: box_at(854., 11., 33., 34.),     // fiche 11, élevée
-            menu: box_at(900., 6., 58., 53.),             // fiche 74, élevée
-            goals: box_at(10., 536., 100., 100.),         // fiche 52, élevée
-            goals_label: box_at(16., 606., 88., 19.),     // fiche 58, élevée
-            goals_badge: box_at(71., 530., 53., 53.),     // fiche 55, élevée
+            top_bar: box_at(7., 0., 869., 57.), // fiche 0, élevée
+            top_bar_left: box_at(9., 0., 232., 57.), // fiche 7, élevée
+            top_bar_right: box_at(464., 0., 428., 57.), // fiche 5, élevée
+            center_band: box_at(467., 28., 254., 57.), // fiche 94, élevée
+            xp_bar: box_at(23., 10., 208., 33.), // fiche 8, élevée
+            xp_zone: box_at(31., 9., 200., 36.), // fiche 9, élevée
+            player_name: box_at(59., 13., 170., 28.), // fiche 10, élevée
+            level_badge: box_at(7., 2., 50., 48.), // fiche 12, élevée
+            level: box_at(17., 17., 30., 23.),  // fiche 16, élevée
+            vip: box_at(272., 11., 132., 32.),  // fiche 67, M
+            vip_label: box_at(272., 12., 132., 32.), // fiche 69, élevée
+            avatar: box_at(416., -18., 102., 102.), // fiche 95, M
+            coins: box_at(558., 18., 122., 20.), // fiche 59, élevée
+            coins_plus: box_at(680., 11., 33., 34.), // fiche 6, élevée
+            acorns: box_at(745., 18., 110., 20.), // fiche 60, élevée
+            acorns_plus: box_at(854., 11., 33., 34.), // fiche 11, élevée
+            menu: box_at(900., 6., 58., 53.),   // fiche 74, élevée
+            goals: box_at(10., 536., 100., 100.), // fiche 52, élevée
+            goals_label: box_at(16., 606., 88., 19.), // fiche 58, élevée
+            goals_badge: box_at(71., 530., 53., 53.), // fiche 55, élevée
             goals_badge_text: box_at(78., 542., 41., 37.), // fiche 56, élevée
             stuff: box_at(850. + delta, 532., 100., 100.),
             stuff_label: box_at(859. + delta, 599., 80., 24.),
@@ -224,10 +263,10 @@ impl HudLayout {
             actions,
             action_labels,
             drawer_entries,
-            zoom_out: area([87.0, 73.0, 4.8, 8.5]),  // hérité C9, hors P=0
-            zoom_in: area([92.5, 73.0, 4.8, 8.5]),   // hérité C9, hors P=0
+            zoom_out: area([87.0, 73.0, 4.8, 8.5]), // hérité C9, hors P=0
+            zoom_in: area([92.5, 73.0, 4.8, 8.5]),  // hérité C9, hors P=0
             fullscreen: area([94.7, 63.8, 4.8, 8.5]), // hérité C9, hors P=0
-            footer: area([14.0, 96.2, 72.0, 1.8]),   // hérité C20, hors P=0
+            footer: area([14.0, 96.2, 72.0, 1.8]),  // hérité C20, hors P=0
         }
     }
 
@@ -249,7 +288,7 @@ impl HudLayout {
         let x0 = (visual.x - 2. - widen_x).max(0.);
         let y0 = (visual.y - 2.).max(0.);
         let x1 = (visual.x + visual.w + 2. + widen_x).min(self.logical_width);
-        let y1 = (visual.y + visual.h + 2.).min(LOGICAL_HEIGHT);
+        let y1 = (visual.y + visual.h + 2.).min(self.logical_height);
         Bounds {
             x: x0,
             y: y0,
@@ -265,18 +304,23 @@ impl HudLayout {
     /// Hitboxes logiques des contrôles visibles, dans l'ordre de priorité du
     /// dessin (dernier = dessus).
     pub fn controls(&self, state: &HudState) -> Vec<Bounds> {
+        // Ordre de dessin (68 §9) : barre haute, avatar, bas GOALS/STUFF,
+        // puis colonne d'actions. Priorité décodée des actions (5e05ac,
+        // visite en ordre inverse des boutons) : 83 < 85 < 87 < 91 < 99,
+        // soit les indices 2, 1, 0, 4, 3 (le dernier est au-dessus).
         let mut out = vec![
             self.hit(self.vip, 0.),
             self.hit(self.coins_plus, 0.),
             self.hit(self.acorns_plus, 0.),
             self.hit(self.menu, 0.),
+            self.hit(self.avatar, 0.),
             self.hit(self.goals, 10.),
             self.hit(self.stuff, 10.),
-            self.hit(self.avatar, 0.),
         ];
         if state.tools_open {
-            for hit in self.action_hits() {
-                out.push(hit);
+            let hits = self.action_hits();
+            for index in [2usize, 1, 0, 4, 3] {
+                out.push(hits[index]);
             }
         }
         out
@@ -304,7 +348,6 @@ impl HudLayout {
             size: [w, h],
         }
     }
-
 }
 
 /// Échelle et décalage de `Viewport::hud` (938×522 centré, uniforme).
@@ -312,10 +355,7 @@ pub(super) fn letterbox(window: [u32; 2]) -> (f32, [f32; 2]) {
     let w = window[0].max(1) as f32;
     let h = window[1].max(1) as f32;
     let scale = (w / 938.).min(h / 522.);
-    (
-        scale,
-        [(w - 938. * scale) * 0.5, (h - 522. * scale) * 0.5],
-    )
+    (scale, [(w - 938. * scale) * 0.5, (h - 522. * scale) * 0.5])
 }
 
 /// Tiroirs GOALS (gauche) et STUFF (droit) : clés prouvées (élevée) et
@@ -364,7 +404,12 @@ fn hud_name(name: Option<&str>, lang: &HashMap<String, String>) -> Option<String
 // 5c48e4–5c4978 (élevée). Zone utile fiche 9 (31,9) 200×36 ; texte
 // `x + tronc(L/2) + 5, Y + 2` ; niveau 1 et niveau 2 à 0 % omis.
 fn xp_geometry(layout: &HudLayout, level: u32, fraction: f32) -> (Bounds, Option<u32>, [f32; 2]) {
-    let ratio = fraction.clamp(0., 1.);
+    // Une valeur non finie (NaN) est ramenée à 0 ; ±∞ sont bornés.
+    let ratio = if fraction.is_nan() {
+        0.
+    } else {
+        fraction.clamp(0., 1.)
+    };
     let zone = layout.xp_zone;
     let fill = Bounds {
         x: zone.x,
@@ -396,14 +441,15 @@ pub(super) fn draw_hud(
     controls: &scene_ui::Controls,
 ) -> bool {
     let mouse: [f32; 2] = mouse_position().into();
-    let window = [layout.width.round().max(1.) as u32, layout.height.round().max(1.) as u32];
+    let window = [
+        layout.width.round().max(1.) as u32,
+        layout.height.round().max(1.) as u32,
+    ];
     // Vue logique (hauteur 640) → pixels physiques : Viewport::new(640,640)
     // donne l'échelle uniforme H/640 sur les deux axes (`74409c`, élevée).
-    let logical_view = Viewport::new(
-        [LOGICAL_HEIGHT as u32, LOGICAL_HEIGHT as u32],
-        [window[1], window[1]],
-    )
-    .filter(|_| layout.scale > 0.);
+    let logical_height = layout.logical_height.round().max(1.) as u32;
+    let logical_view = Viewport::new([logical_height, logical_height], [window[1], window[1]])
+        .filter(|_| layout.scale > 0.);
 
     let state_of = |logical_hit: Bounds| -> ButtonState {
         let px = layout.px(logical_hit);
@@ -430,8 +476,8 @@ pub(super) fn draw_hud(
     skin.hud_frame(3, [683., 0.], layout.scale, WHITE); // fiche 5
     skin.hud_frame(269, [7., 0.], layout.scale, WHITE); // fiche 7
     skin.hud_frame(464, [466., 32.], layout.scale, WHITE); // fiche 93
-    // Fiche 94 (sprite 903) non rapprochée du cache : skin actuel (bar)
-    // conservé sur la boîte décodée (467,28 254×57).
+                                                           // Fiche 94 (sprite 903) non rapprochée du cache : skin actuel (bar)
+                                                           // conservé sur la boîte décodée (467,28 254×57).
     let band = layout.px(layout.center_band);
     skin.bar(Rect::new(band.x, band.y, band.w, band.h));
 
@@ -620,7 +666,7 @@ pub(super) fn draw_hud(
                 x: x0,
                 y: y0,
                 w: (box_.x + box_.w).min(layout.logical_width) - x0,
-                h: (box_.y + box_.h).min(LOGICAL_HEIGHT) - y0,
+                h: (box_.y + box_.h).min(layout.logical_height) - y0,
             };
             if visible.w <= 0. || visible.h <= 0. {
                 continue;
@@ -650,12 +696,12 @@ pub(super) fn draw_hud(
     let goals_hit = layout.hit(layout.goals, 10.);
     let goals_state = state_of(goals_hit);
     hovered_any |= goals_state.hovered;
-    let goals_frame = if goals_state.hovered || goals_state.pressed || goals_state.focused || state.goals_open
-    {
-        21
-    } else {
-        20
-    };
+    let goals_frame =
+        if goals_state.hovered || goals_state.pressed || goals_state.focused || state.goals_open {
+            21
+        } else {
+            20
+        };
     skin.hud_frame(goals_frame, [60., 587.], layout.scale, WHITE);
     if let Some(view) = logical_view {
         let (width, scale) = drawer_style(true, layout.goals_label.w, None);
@@ -694,13 +740,18 @@ pub(super) fn draw_hud(
     let stuff_hit = layout.hit(layout.stuff, 10.);
     let stuff_state = state_of(stuff_hit);
     hovered_any |= stuff_state.hovered;
-    let stuff_frame = if stuff_state.hovered || stuff_state.pressed || stuff_state.focused || state.tools_open
-    {
-        5
-    } else {
-        6
-    };
-    skin.hud_frame(stuff_frame, [899. + layout.delta, 583.], layout.scale, WHITE);
+    let stuff_frame =
+        if stuff_state.hovered || stuff_state.pressed || stuff_state.focused || state.tools_open {
+            5
+        } else {
+            6
+        };
+    skin.hud_frame(
+        stuff_frame,
+        [899. + layout.delta, 583.],
+        layout.scale,
+        WHITE,
+    );
     if let Some(view) = logical_view {
         let (width, scale) = drawer_style(false, layout.stuff_label.w, None);
         draw_localized(
@@ -784,7 +835,12 @@ pub(super) fn draw_hud(
         color(14, 72, 130, 210),
     );
     if let Some(fraction) = xp_fraction {
-        let ratio = fraction.clamp(0., 1.);
+        // Une valeur non finie (NaN) est ramenée à 0 ; ±∞ sont bornés.
+        let ratio = if fraction.is_nan() {
+            0.
+        } else {
+            fraction.clamp(0., 1.)
+        };
         let fill_w = (layout.footer.w * ratio).trunc();
         let fill = screen_rect(Bounds {
             w: fill_w,
@@ -807,7 +863,6 @@ pub(super) fn draw_hud(
         }
     }
 
-
     // 10. Tiroir droit / colonne d'actions (fiche 57 clip 102×458 + 5 actions).
     if state.tools_open {
         let clip_px = layout.px(layout.actions_clip);
@@ -817,13 +872,7 @@ pub(super) fn draw_hud(
         skin.plate(clip_rect);
         // Frames : Shop 51/318, Breeding 50/317, Collection 49/316,
         // Social 48/315, Menu 47/314 (research/68 §8, élevée).
-        const FRAMES: [(usize, usize); 5] = [
-            (51, 318),
-            (50, 317),
-            (49, 316),
-            (48, 315),
-            (47, 314),
-        ];
+        const FRAMES: [(usize, usize); 5] = [(51, 318), (50, 317), (49, 316), (48, 315), (47, 314)];
         // Origines des fiches 87/85/83/99/91 : (899, y).
         const ORIGINS_Y: [f32; 5] = [138., 227., 315., 403., 488.];
         let action_hits = layout.action_hits();
@@ -885,6 +934,18 @@ fn draw_localized(
     }
 }
 
+/// Échelle et texte affichés d'un libellé HUD : réutilise le plancher et la
+/// troncature C37 (`fit_label`, `MIN_LABEL_SCALE`). Un compteur long ne
+/// rétrécit donc pas sans fin : il reste lisible puis se termine par `...`.
+fn hud_text_layout(
+    text: &str,
+    max_width: f32,
+    preferred: f32,
+    width_of: &dyn Fn(&str) -> f32,
+) -> (f32, String) {
+    fit_label(text, max_width, preferred, MIN_LABEL_SCALE, width_of)
+}
+
 #[allow(clippy::too_many_arguments)]
 fn draw_hud_text(
     atlases: &[Atlas],
@@ -899,9 +960,22 @@ fn draw_hud_text(
     let Some(font) = font else {
         return;
     };
-    let scale = super::hud_label_scale(font.line_width(text), max_width, preferred);
+    let (scale, shown) = hud_text_layout(text, max_width, preferred, &|s| font.line_width(s));
+    if shown.is_empty() {
+        return;
+    }
     for (pen, ink) in hud_text_passes(center, tint) {
-        super::draw_label(atlases, &[], view, font, text, pen, scale, ink, Align::Center);
+        super::draw_label(
+            atlases,
+            &[],
+            view,
+            font,
+            &shown,
+            pen,
+            scale,
+            ink,
+            Align::Center,
+        );
     }
 }
 
@@ -1066,11 +1140,23 @@ mod tests {
             ..HudState::default()
         });
         assert_eq!(open.len(), closed.len() + 5);
+        // Le tiroir gauche GOALS n'ajoute aucun contrôle cliquable décodé
+        // (fiches 40…50 sans handler attribué dans C27).
+        let goals = l.controls(&HudState {
+            goals_open: true,
+            ..HudState::default()
+        });
+        assert_eq!(goals, closed);
     }
 
     #[test]
     fn hud_boxes_fit_both_reference_windows() {
-        for (w, h) in [(938.0, 522.0), (1280.0, 720.0)] {
+        for (w, h) in [
+            (938.0, 522.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+            (3440.0, 1440.0),
+        ] {
             let l = HudLayout::new(w, h);
             let logical = [
                 l.top_bar,
@@ -1145,5 +1231,250 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn hud_long_counters_and_labels_stop_at_minimum_scale_then_truncate() {
+        let width_of = |text: &str| text.chars().count() as f32 * 10.;
+        // Compteur nul : échelle préférée, aucun texte perdu.
+        let (scale, shown) = hud_text_layout("0", 98., 0.66, &width_of);
+        assert_eq!((scale, shown.as_str()), (0.66, "0"));
+        // Compteur long : plancher C37 puis troncature, jamais de dépassement.
+        let long = scene_ui::counter(u64::MAX);
+        let (scale, shown) = hud_text_layout(&long, 98., 0.66, &width_of);
+        assert_eq!(scale, MIN_LABEL_SCALE);
+        assert!(shown.ends_with("..."));
+        assert!(width_of(&shown) * scale <= 98.);
+        // Boîte nulle ou trop étroite : rien à dessiner, pas de panique.
+        let (scale, shown) = hud_text_layout("0", 0., 0.66, &width_of);
+        assert_eq!(scale, MIN_LABEL_SCALE);
+        assert!(shown.is_empty());
+    }
+
+    #[test]
+    fn hud_counters_cover_zero_long_and_simultaneous_gain() {
+        assert_eq!(scene_ui::counter(0u64), "0");
+        assert_eq!(scene_ui::counter(999u64), "999");
+        assert_eq!(scene_ui::counter(1_000u64), "1,000");
+        assert_eq!(scene_ui::counter(u64::MAX), "18,446,744,073,709,551,615");
+        // Gain simultané : pièces, glands et jauge relus au même instant.
+        let (coins, acorns) = (12_345u64, 9_876_543u64);
+        assert_eq!(scene_ui::counter(coins), "12,345");
+        assert_eq!(scene_ui::counter(acorns), "9,876,543");
+        let l = HudLayout::new(938., 522.);
+        let (fill, percent, _) = xp_geometry(&l, 5, 1.0);
+        assert_eq!((fill.w, percent), (200., Some(100)));
+        let (fill, percent, _) = xp_geometry(&l, 5, 0.);
+        assert_eq!((fill.w, percent), (0., Some(0)));
+        // Niveau 2 : 0 % masqué, valeur non nulle affichée.
+        assert_eq!(xp_geometry(&l, 2, 0.0).1, None);
+        assert_eq!(xp_geometry(&l, 2, 0.5).1, Some(50));
+        // Bornes : NaN → 0, ±∞ bornés à [0,1].
+        assert_eq!(xp_geometry(&l, 3, f32::NAN).0.w, 0.);
+        assert_eq!(xp_geometry(&l, 3, f32::INFINITY).0.w, 200.);
+        assert_eq!(xp_geometry(&l, 3, -3.0).0.w, 0.);
+        assert_eq!(xp_geometry(&l, 3, 3.0).0.w, 200.);
+    }
+
+    #[test]
+    fn hud_logical_height_uses_decoded_resolution_exceptions() {
+        for (w, h, logical_height, logical_width, scale) in [
+            (938., 522., 640., 1150., 522. / 640.),
+            (1280., 720., 640., 1137., 720. / 640.),
+            (1024., 768., 768., 1024., 1.),
+            (2048., 1536., 768., 1024., 2.),
+            (1024., 720., 720., 1024., 1.),
+            (1280., 960., 720., 960., 960. / 720.),
+            (3440., 1440., 640., 1528., 2.25),
+        ] {
+            let l = HudLayout::new(w, h);
+            assert_eq!(l.logical_height, logical_height, "{w}x{h}");
+            assert_eq!(l.logical_width, logical_width, "{w}x{h}");
+            assert!((l.scale - scale).abs() < 1e-6, "{w}x{h}");
+            assert_eq!(l.delta, logical_width - REFERENCE_LOGICAL_WIDTH, "{w}x{h}");
+        }
+        // 1024×768 : échelle 1, la boîte logique reste en pixels physiques.
+        let l = HudLayout::new(1024., 768.);
+        assert_eq!(l.px(l.top_bar), l.top_bar);
+        // Le bornage des hitboxes suit la hauteur logique retenue.
+        let hit = l.hit(
+            Bounds {
+                x: 900.,
+                y: 750.,
+                w: 100.,
+                h: 100.,
+            },
+            0.,
+        );
+        assert_eq!(hit.y + hit.h, 768.);
+    }
+
+    #[test]
+    fn hud_reaches_every_destination_once_and_maps_back_by_shortcut() {
+        use reborn_render::scenes::{Action, Screen};
+        for window in [[938u32, 522u32], [1280, 720]] {
+            let l = HudLayout::new(window[0] as f32, window[1] as f32);
+            let closed = HudState::default();
+            let open = HudState {
+                tools_open: true,
+                ..closed
+            };
+            let center = |bounds: Bounds| {
+                let px = l.px(bounds);
+                [px.x + px.w * 0.5, px.y + px.h * 0.5]
+            };
+            let cases = [
+                (l.hit(l.vip, 0.), Action::Open(Screen::Vip)),
+                (l.hit(l.coins_plus, 0.), Action::Open(Screen::Shop)),
+                (l.hit(l.acorns_plus, 0.), Action::Open(Screen::Shop)),
+                (l.hit(l.menu, 0.), Action::Open(Screen::Help)),
+                (l.hit(l.goals, 10.), Action::Command("hud_goals".into())),
+                (l.hit(l.stuff, 10.), Action::Command("hud_tools".into())),
+                (l.hit(l.avatar, 0.), Action::Open(Screen::VillageStatus)),
+            ];
+            for (bounds, expected) in cases {
+                assert_eq!(
+                    scene_ui::village_hit(&l, &closed, center(bounds), window),
+                    Some(expected.clone()),
+                    "{window:?} {bounds:?}"
+                );
+            }
+            let mut screens = Vec::new();
+            for (index, (_, screen)) in scene_ui::HUD_ACTIONS.iter().enumerate() {
+                let expected = Action::Open(*screen);
+                assert_eq!(
+                    scene_ui::village_hit(&l, &open, center(l.action_hits()[index]), window),
+                    Some(expected.clone())
+                );
+                // Tiroir fermé : aucune action de la colonne ne répond (un
+                // clic au même endroit peut encore toucher l'héritage client
+                // zoom/plein écran, mais jamais la destination du tiroir).
+                assert_ne!(
+                    scene_ui::village_hit(&l, &closed, center(l.action_hits()[index]), window),
+                    Some(expected.clone())
+                );
+                // Chaque destination est distincte et a sa touche.
+                assert!(!screens.contains(screen));
+                screens.push(*screen);
+                let key = scene_ui::key(&expected).expect("raccourci HUD");
+                assert!(scene_ui::panel_target(|candidate| candidate == key).is_some());
+            }
+            // L'ordre de contrôles suit la priorité décodée des actions.
+            let controls = l.controls(&open);
+            let hits = l.action_hits();
+            assert_eq!(
+                controls[controls.len() - 5..],
+                [hits[2], hits[1], hits[0], hits[4], hits[3]]
+            );
+            // GOALS/STUFF : touches distinctes ; double bascule = état initial.
+            let goals = Action::Command("hud_goals".into());
+            let tools = Action::Command("hud_tools".into());
+            assert_ne!(scene_ui::key(&goals), scene_ui::key(&tools));
+            let mut state = open;
+            assert!(state.toggle_goals());
+            assert!(!state.toggle_goals());
+            assert!(state.tools_open);
+            assert!(!state.toggle_tools());
+            assert!(state.toggle_tools());
+            // Retour : Échap est lié une seule fois à Back, sans doublon avec
+            // une destination du HUD.
+            let back = scene_ui::key(&Action::Back);
+            assert_eq!(back, Some(macroquad::input::KeyCode::Escape));
+            assert!(screens
+                .iter()
+                .all(|screen| scene_ui::key(&Action::Open(*screen)) != back));
+        }
+    }
+
+    #[test]
+    fn hud_edge_touches_are_inclusive_and_clamped_to_logical_area() {
+        use reborn_render::scenes::{Action, Screen};
+        let eps = 0.01;
+        for window in [[938u32, 522u32], [1280, 720]] {
+            let l = HudLayout::new(window[0] as f32, window[1] as f32);
+            let state = HudState::default();
+            let cases = [
+                (l.hit(l.vip, 0.), Action::Open(Screen::Vip)),
+                (l.hit(l.coins_plus, 0.), Action::Open(Screen::Shop)),
+                (l.hit(l.acorns_plus, 0.), Action::Open(Screen::Shop)),
+                (l.hit(l.menu, 0.), Action::Open(Screen::Help)),
+                (l.hit(l.goals, 10.), Action::Command("hud_goals".into())),
+                (l.hit(l.stuff, 10.), Action::Command("hud_tools".into())),
+                (l.hit(l.avatar, 0.), Action::Open(Screen::VillageStatus)),
+            ];
+            for (logical, action) in cases {
+                let p = l.px(logical);
+                let corners = [
+                    [p.x, p.y],
+                    [p.x + p.w, p.y],
+                    [p.x, p.y + p.h],
+                    [p.x + p.w, p.y + p.h],
+                ];
+                for point in corners {
+                    assert_eq!(
+                        scene_ui::village_hit(&l, &state, point, window).as_ref(),
+                        Some(&action),
+                        "{window:?} {logical:?} {point:?}"
+                    );
+                }
+                // Un epsilon hors cible ne déclenche aucun contrôle (bords
+                // non bornés à la zone logique uniquement).
+                if logical.x > 0. {
+                    assert_eq!(
+                        scene_ui::village_hit(&l, &state, [p.x - eps, p.y + eps], window),
+                        None,
+                        "gauche {logical:?}"
+                    );
+                }
+                if logical.y > 0. {
+                    assert_eq!(
+                        scene_ui::village_hit(&l, &state, [p.x + eps, p.y - eps], window),
+                        None,
+                        "haut {logical:?}"
+                    );
+                }
+                if logical.x + logical.w < l.logical_width {
+                    assert_eq!(
+                        scene_ui::village_hit(&l, &state, [p.x + p.w + eps, p.y + eps], window),
+                        None,
+                        "droite {logical:?}"
+                    );
+                }
+                if logical.y + logical.h < l.logical_height {
+                    assert_eq!(
+                        scene_ui::village_hit(&l, &state, [p.x + eps, p.y + p.h + eps], window),
+                        None,
+                        "bas {logical:?}"
+                    );
+                }
+            }
+            // Hors fenêtre : rien.
+            let w = window[0] as f32;
+            let h = window[1] as f32;
+            assert_eq!(scene_ui::village_hit(&l, &state, [-1., -1.], window), None);
+            assert_eq!(
+                scene_ui::village_hit(&l, &state, [w + 1., h + 1.], window),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn hud_world_switch_closes_both_drawers_and_keeps_fade() {
+        let mut state = HudState {
+            goals_open: true,
+            tools_open: true,
+            a00: -250.,
+        };
+        state.close_drawers();
+        assert!(!state.goals_open && !state.tools_open);
+        assert_eq!(state.a00, -250.);
+        let l = HudLayout::new(938., 522.);
+        let closed = l.controls(&state).len();
+        let reopened = HudState {
+            tools_open: true,
+            ..state
+        };
+        assert_eq!(l.controls(&reopened).len(), closed + 5);
     }
 }
