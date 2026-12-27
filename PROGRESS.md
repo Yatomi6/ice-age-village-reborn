@@ -902,3 +902,29 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - Décision de concurrence : Codex C17 est l'écrivain principal de `main.rs` et
   des modules UI ; Copilot C15 se limite à un câblage minimal additif dans
   `main.rs`. Les intégrations seront relues par l'orchestrateur.
+
+## Orchestration — 27 décembre 2026 (bascule 1:1 UI d'abord, C21/C22)
+
+- **Nouvelle direction (propriétaire)** : passer à une vraie copie 1:1 en
+  décodant les fonctions avec Ghidra et en les réimplémentant en Rust. La
+  direction UI Reborn n'est plus la source de vérité ; elle reste une base
+  temporaire. Priorité : HUD et interface.
+- **Méthode** : FreePi est l'opérateur Ghidra UI, tâches bornées sans Rust.
+  FreeBuff implémente l'UI et intègre. Les dossiers Ghidra bruts restent hors
+  dépôt (`~/iav-reverse/`) ; seuls nos scripts, nos synthèses `research/` et
+  le code Rust entrent dans Git. Cibler d'abord les fonctions UI (panneaux,
+  dessin, textes/clips, boutons, callbacks, hitboxes, transitions), pas les
+  58 000 fonctions. Le propriétaire fait les tests 1:1 lui-même.
+- **C21 — Cartographie Ghidra des panneaux UI** attribuée à **FreePi**
+  (`agent/cartographie-ui`, prompt `docs/prompts/c21-cartographie-ui.md`, fiche
+  `docs/progress/tasks/c21-cartographie-ui.md`) : carte des 116 panneaux,
+  branches, rôles, clés `.LANG`, callbacks et inconnues ; `research/64-ui-panneaux.md`.
+  Ghidra exclusif, aucune modification Rust.
+- **C22 — Socle UI 1:1 et références locales** attribuée à **FreeBuff**
+  (`agent/socle-ui`, prompt `docs/prompts/c22-socle-ui.md`, fiche
+  `docs/progress/tasks/c22-socle-ui.md`) : inventaire des écrans/modules,
+  extraction du HUD C20 vers `ui_hud.rs`, conventions de modules par panneau,
+  captures locales hors dépôt ; aucun changement visuel, pas de Ghidra.
+- **ROADMAP.md** mise à jour : stratégie 1:1 par fonctions décodées, ordre des
+  panneaux, validation manuelle par le propriétaire. C20 reste intégrée
+  (`c7a99eb`, fusion `5a6abc9`, suivi `500f862`).

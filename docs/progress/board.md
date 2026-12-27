@@ -87,6 +87,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C18 | HUD du village exact d'après captures adb du jeu original | P0 | arrêtée (Codex ; adb absent, note 5d3e3f2) | C17/R20 + adb/Waydroid | `agent/hud-original-adb` |
 | C19 | Décodage Ghidra des fonctions du HUD original | P0 | intégrée (Codex, fefc81d) | C17 + Ghidra exclusif | `agent/decodage-hud` |
 | C20 | Intégrer le HUD décodé C19 dans le client (changements visibles) | P0 | intégrée (Codex, c7a99eb) | C19/C17 | `agent/integration-hud` |
+| C21 | Cartographie Ghidra des panneaux UI (départ UI 1:1) | P0 | attribuée (FreePi) | C19/C20 + Ghidra exclusif | `agent/cartographie-ui` |
+| C22 | Socle UI 1:1, module HUD dédié et références locales | P0 | attribuée (FreeBuff) | C20 | `agent/socle-ui` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -126,6 +128,15 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Décisions d'orchestration
 
+- 2026-12-27 : **bascule vers le 1:1 par fonctions décodées, UI d'abord**
+  (propriétaire). La direction UI Reborn est remplacée comme source de vérité.
+  FreePi devient **opérateur Ghidra UI** (C21 : carte des 116 panneaux, sans
+  Rust) ; FreeBuff prépare le **socle UI** (C22 : modules par panneau, HUD
+  dédié, captures locales) puis implémente les panneaux décodés et intègre.
+  Chaque panneau suit : dossier Ghidra local hors dépôt → fiche `research/` →
+  module Rust dédié → tests → essai visuel par le propriétaire. Cibler d'abord
+  les fonctions UI ; ne pas décompiler les 58 000 fonctions. Si FreePi est
+  trop lent sur Ghidra, inverser les rôles pour un lot.
 - 2026-12-26 : **direction UI Reborn** (propriétaire) — le HUD, les menus et
   l'interface sont **reconstruits par nous** à partir des 28 captures du jeu
   original (`screenshots/`, hors Git) : meilleure efficacité et QoL joueur.
@@ -161,8 +172,9 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Problèmes / blocages
 
-- Projet Ghidra dans `/tmp/ghidra_proj` (volatile) : le sauvegarder hors `/tmp`
-  ou documenter sa recréation avant de compter sur lui.
+- Projets Ghidra : `/tmp/ghidra_proj` est volatile ; utiliser les copies
+  sauvegardées dans `~/tmp/ghidra_proj_*` (référence `e7`, ~744 Mo) et toujours
+  travailler sur une copie privée neuve. Ne jamais modifier les originaux.
 - Waydroid est `STOPPED` et `adb devices` est vide (27 déc. 2026) : à démarrer
   avant C18 ; si adb reste indisponible, C18 doit documenter le blocage sans
   inventer de captures ni de mesures.
@@ -172,6 +184,11 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
+0. **Priorité 27 déc. 2026 — UI 1:1** : lancer **C21** (FreePi, Ghidra
+   exclusif : `research/64-ui-panneaux.md`, cartographie des 116 panneaux) et
+   **C22** (FreeBuff : `ui_hud.rs`, `research/65-ui-socle.md`, captures
+   locales) en parallèle. Ensuite, un panneau à la fois : dossier Ghidra
+   complet, implémentation Rust, tests et essai visuel par le propriétaire.
 1. Vague en cours (27 déc. 2026) : **C17** (Codex, refonte UI depuis les
    captures), **C15** (Copilot, tutoriel + Ghidra exclusif), **Q4** (FreeBuff,
    suivi des tâches de quête dans le moteur), **R20** (FreePi, matrice de
