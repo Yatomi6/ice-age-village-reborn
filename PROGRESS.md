@@ -984,6 +984,14 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   et logiques 938×522/1280×720, écarts avec le HUD actuel (`ui_hud.rs`),
   rapprochement C19, dans `research/69-hud-mesures-captures.md` et
   `docs/progress/mesures-hud-captures.md`.
+- **C23 intégrée** (FreePi, `cd8f706`, fusion `506a5c7`) : dossier Ghidra
+  complet du panneau P=12 Menu/pause dans `research/66-panneau-ui.md`
+  (formules de position, tables d'entrées, 11 libellés + 26 debug, 14
+  boutons liés et cibles P=15/16/17/25/34/41, fondu, hitboxes), scripts
+  `tools/ghidra/Asm.java`, `tools/ghidra/UiTable.java`, note
+  `docs/progress/dossier-panneau-ui.md`. Limite : validation statique, les
+  rectangles absolus vivent dans les données de panneau du cache local.
+  Aucun fichier Rust touché ; `check.sh` vert.
 - **Priorité HUD (propriétaire)** : le HUD actuel n'est pas conforme au jeu
   original. **C27 — HUD du village 1:1 : dossier Ghidra complet (P=0)** est
   attribuée à **FreePi** (`agent/hud-1to1`, Ghidra exclusif, prompt
@@ -998,3 +1006,5 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `docs/prompts/c28-integration-hud-1to1.md`) : implémenter `research/68-hud-1to1.md`
   dans `ui_hud.rs`/`scene_ui.rs`/`main.rs` minimal, tests et captures hors
   dépôt. En attendant C27, FreeBuff exécute C29 (mesures HUD sur captures).
+  Après C27 : C28 (FreeBuff, HUD 1:1), puis C24 (FreeBuff, P=12, module
+  `ui_menu.rs` recommandé par C26).
