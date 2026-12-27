@@ -87,6 +87,21 @@ Livré : `research/72-p13-preparation.md` (8 sections, 435 lignes) :
   hypothèse (M) : c'est l'un des 9 points à vérifier à l'écran listés §6.
 - Aucun code modifié (crates/, tools/ghidra/, tests) : la note est
   documentaire ; `cargo` n'a pas été lancé (aucun changement à vérifier).
+- **`./dev agent finish` bloqué par un chevauchement d'ancienne branche** :
+  la vue de coordination signale `agent/menu-pause <> agent/preparation-p13`
+  sur `crates/reborn-app/src/main.rs` (« 1 shared path(s) ; Coordinate
+  overlapping files before handoff »). Conformément au prompt C32, le lot
+  est tout de même remis : **worktree propre** (`git status -sb` vide) et
+  **`./dev agent check` vert** (exit 0). Le chevauchement est **que
+  déclaratif** : la branche `agent/menu-pause` (WIP C5 du 27 déc., base
+  ancienne) avait modifié `main.rs` ; cette tâche C32 **n'a modifié**
+  **aucun fichier Rust** — les 2 commits ne touchent que
+  `research/72-p13-preparation.md` et `docs/progress/preparation-p13.md`.
+  Aucune action de l'intégrateur n'est requise pour `main.rs` au titre de
+  C32 ; le vrai conflit `main.rs` en cours est celui de C28, à traiter par
+  l'orchestrateur au passage de C28.
+- Le blocage de `finish` est noté ici ; la remise reste bloquée uniquement
+  par ce contrôle conservateur de chevauchement, pas par un contenu.
 
 ## Prochaine vérification
 
