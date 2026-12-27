@@ -250,28 +250,7 @@ pub(super) fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
 }
 
 pub(super) fn panel(bounds: Rect) {
-    draw_rectangle(
-        bounds.x + 2.0,
-        bounds.y + 3.0,
-        bounds.w,
-        bounds.h,
-        color(14, 18, 18, 150),
-    );
-    draw_rectangle(
-        bounds.x,
-        bounds.y,
-        bounds.w,
-        bounds.h,
-        color(41, 172, 255, 245),
-    );
-    draw_rectangle_lines(
-        bounds.x,
-        bounds.y,
-        bounds.w,
-        bounds.h,
-        1.5,
-        color(245, 247, 254, 240),
-    );
+    surface(bounds, ICE, WHITE);
 }
 
 pub(super) fn button(bounds: Rect, primary: bool, state: ButtonState) {
@@ -500,13 +479,31 @@ pub(super) fn draw_hud(
     button(player_name, false, ButtonState::default());
     let level_badge = screen_rect(view, layout.level);
     skin.badge(level_badge);
-    button(screen_rect(view, layout.vip), true, state(layout.vip));
-    button(
-        screen_rect(view, layout.avatar),
-        false,
-        state(layout.avatar),
+    let vip = screen_rect(view, layout.vip);
+    let status = state(layout.vip);
+    surface(
+        vip,
+        if status.pressed {
+            VIP
+        } else if status.hovered {
+            SHOP
+        } else {
+            GOLD
+        },
+        WHITE,
     );
+    if status.focused {
+        focus(vip);
+    }
+
     let avatar = screen_rect(view, layout.avatar);
+    let center = avatar.center();
+    let radius = avatar.h * 0.49;
+    draw_circle(center.x, center.y, radius, WHITE);
+    draw_circle(center.x, center.y, radius * 0.88, INK);
+    if state(layout.avatar).focused {
+        focus(avatar);
+    }
     draw_circle(
         avatar.x + avatar.w * 0.5,
         avatar.y + avatar.h * 0.45,
@@ -516,7 +513,7 @@ pub(super) fn draw_hud(
     draw_circle(
         avatar.x + avatar.w * 0.5,
         avatar.y + avatar.h * 0.76,
-        avatar.w * 0.26,
+        avatar.h * 0.20,
         color(85, 143, 181, 255),
     );
 
@@ -593,7 +590,7 @@ pub(super) fn draw_hud(
             skin.button(bounds == layout.goals, rect);
         }
         let active = state(bounds);
-        if bounds == layout.goals {
+        if bounds == layout.goals || bounds == layout.stuff {
             if active.hovered {
                 draw_rectangle(rect.x, rect.y, rect.w, rect.h, color(255, 255, 255, 42));
             }

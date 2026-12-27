@@ -3568,13 +3568,16 @@ async fn main() {
             next_frame().await;
             continue;
         }
-        // Keyboard navigation
-        if is_key_pressed(KeyCode::Tab) {
+        // Les touches du panneau et la molette ne doivent pas déplacer
+        // la caméra ni ouvrir la visionneuse derrière une modale.
+        let viewer_input = panel_shown.is_none() && !arcade_open
+            && completion.is_empty() && quest_flow.is_none();
+        if viewer_input && is_key_pressed(KeyCode::Tab) {
             mode = (mode + 1) % 3;
             zoom = 1.0;
             offset = Vec2::ZERO;
         }
-        if is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D) {
+        if viewer_input && (is_key_pressed(KeyCode::Right) || is_key_pressed(KeyCode::D)) {
             index = (index + 1) % atlases.len();
             anim_idx = 0;
             frame_idx = 0;
@@ -3582,7 +3585,7 @@ async fn main() {
             zoom = 1.0;
             offset = Vec2::ZERO;
         }
-        if is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A) {
+        if viewer_input && (is_key_pressed(KeyCode::Left) || is_key_pressed(KeyCode::A)) {
             index = (index + atlases.len() - 1) % atlases.len();
             anim_idx = 0;
             frame_idx = 0;
@@ -3604,12 +3607,12 @@ async fn main() {
             anim_clock = 0.0;
             frame_idx = 0;
         }
-        if is_key_pressed(KeyCode::Space) {
+        if viewer_input && is_key_pressed(KeyCode::Space) {
             paused = !paused;
         }
         // Zoom / pan
         let (_, wheel) = mouse_wheel();
-        if wheel != 0.0 {
+        if viewer_input && wheel != 0.0 {
             let old = zoom;
             zoom = (zoom * if wheel > 0.0 { 1.1 } else { 1.0 / 1.1 }).clamp(0.1, 16.0);
             let (mx, my) = mouse_position();
@@ -4794,7 +4797,7 @@ async fn main() {
                         let total = state.xp().saturating_add(next).max(1);
                         Some(state.xp() as f32 / total as f32)
                     });
-                    let hud_hovered = ui_reborn::draw_hud(
+                    let hud_hovered = panel_shown.is_none() && !arcade_open && ui_reborn::draw_hud(
                         hud_layout,
                         view,
                         &skin,
@@ -4810,7 +4813,7 @@ async fn main() {
                         &controls,
                     );
                     macroquad::miniquad::window::set_mouse_cursor(
-                        if hud_hovered || collectible_hovered {
+                        if hud_hovered || (world_input && collectible_hovered) {
                             macroquad::miniquad::CursorIcon::Pointer
                         } else {
                             macroquad::miniquad::CursorIcon::Default
@@ -4923,8 +4926,8 @@ async fn main() {
                                 && completion.is_empty()
                                 && !arcade_open
                                 && action.is_none()
-                                && fx.alpha >= 1.0
-                                && is_mouse_button_pressed(MouseButton::Left),
+                                && !quest_modal
+                                && fx.alpha >= 1.0,
                         );
                         match p {
                             Panel::Shop => ui_shop::draw_shop(
@@ -4997,7 +5000,7 @@ async fn main() {
                                 fx,
                             ),
                         }
-                        if let Some(selection) = hits.hit(
+                        if let Some(selection) = hits.clicked(
                             p,
                             mouse_position().into(),
                             [screen_width() as u32, screen_height() as u32],
@@ -5204,9 +5207,7 @@ async fn main() {
                     // des panneaux, sous le HUD persistant).
                     if let Some(flow) = quest_flow.clone() {
                         let mut qhits = Rows::new(
-                            action.is_none()
-                                && completion.is_empty()
-                                && is_mouse_button_pressed(MouseButton::Left),
+                            action.is_none() && completion.is_empty(),
                         );
                         ui_quests::draw_flow(
                             &mut qhits,
@@ -5216,7 +5217,7 @@ async fn main() {
                             Effect::VISIBLE,
                             show_debug_hud,
                         );
-                        if let Some(selection) = qhits.hit(
+                        if let Some(selection) = qhits.clicked(
                             Panel::Quests,
                             mouse_position().into(),
                             [screen_width() as u32, screen_height() as u32],
@@ -5306,9 +5307,7 @@ async fn main() {
                         };
                         let fx = Effect::VISIBLE;
                         let mut hits = Rows::new(
-                            action.is_none()
-                                && completion.is_empty()
-                                && is_mouse_button_pressed(MouseButton::Left),
+                            action.is_none() && completion.is_empty(),
                         );
                         {
                             if let Some(res) = arcade_last.as_ref() {
@@ -5353,7 +5352,7 @@ async fn main() {
                                 );
                             }
                         }
-                        if let Some(selection) = hits.hit(
+                        if let Some(selection) = hits.clicked(
                             Panel::Help,
                             mouse_position().into(),
                             [screen_width() as u32, screen_height() as u32],
@@ -5469,7 +5468,7 @@ async fn main() {
                     } else {
                         1.
                     };
-                    if !matches!(panel, Some(Panel::Shop | Panel::Collections | Panel::Quests)) {
+                    if !matches!(panel_shown, Some(Panel::Shop | Panel::Collections | Panel::Quests | Panel::Nursery)) && quest_flow.is_none() {
                         controls.draw(&skin, ui_font.as_ref(), &atlases, &lang, alpha);
                     }
                 }
