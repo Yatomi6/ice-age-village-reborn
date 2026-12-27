@@ -11,6 +11,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | ID | Tâche | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
 | O1 | Orchestration (board, prompts, lanceur) | P0 | intégrée | — | `main` |
+| IC1 | Câblage client : intégrer les modules UI livrés dans main.rs | P0 | attribuée (Codex, worktree prêt) | C36–C44, C48–C52 | `agent/ui-integration-1` |
 | G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | intégrée | Ghidra exclusif | `agent/elevage` |
 | Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | intégrée | Ghidra exclusif | `agent/quetes-recompenses` |
 | F1 | Mapping glyphe → codepoint Unicode | P1 | intégrée | cache local | `agent/glyphes` |
@@ -281,7 +282,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - C41 intégrée (FreePi-2, `d20fe03`, fusion `74437f9`) : `ui_shop.rs` (+799/−15, 21 tests). Résumé d'achat `PurchaseSummary` (coût/solde/devise/capacité/motif), `PurchaseState` en deux temps avec revalidation prix/devise, annulation, double appui unique, échec d'écriture sans débit, capacité via `Grid::first_free` ; P=43/112 écartés (hors périmètre). Limites : `main.rs` utilise encore `PurchaseConfirm` local (branchement décrit), rendu non visualisé, libellé de capacité de confiance moyenne. **C42** attribuée à FreePi-2 (`agent/ui-c42`, base `74437f9`) ; **C51** devient disponible (scene_ui.rs occupé par le lot Codex).
 - Lot Codex C48+C50+C52 intégré (`cfb08c4`, fusion `ad403b4`) : `scene_ui.rs` (+613, 3 notes). Modèle cible/fiche contextuelle et discrétisation de l'inventaire, bulles de collecte triées et geste annulé au mouvement de caméra, projets liés aux tables ; défauts à brancher dans `main.rs` (boucle village, bulles, fiche). 171 tests app rapportés ; aucun rendu comparé. **Nouveau lot Codex `agent/ui-lot-menus-vip` attribué** : C45+C57+C58+C61+C62+C63+C64 (7 fiches, modules `ui_menu.rs`/`menu.rs`, `ui_vip.rs`, `ui_achievements.rs`, `ui_unlocks.rs`), en séquence sur une branche.
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
-- **Intégration `agent/ui-integration-1` en cours** (orchestrateur, base `f0fccd6`) : câbler dans `main.rs`/`ui_hud.rs` les acquis C36/C37/C38/C39/C41/C43/C44/C48/C50/C52 et déclarer C72-01/C72-02, puis vérifier à l'écran (cache réel, captures) et reconstruire debug + release.
+- **IC1 `agent/ui-integration-1` attribuée à Codex** (base `ae6c8df`, fiche `docs/progress/tasks/ui/suites/IC1-cablage-client.md`) : câbler dans `main.rs`/`ui_hud.rs` les acquis C36/C37/C38/C39/C41/C43/C44/C48/C50/C52 et déclarer C72-01/C72-02, tests de bout en bout, rebuild debug + release, essai réel si possible. Fichiers des lots en cours interdits.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
 ## Historique des vagues précédentes
