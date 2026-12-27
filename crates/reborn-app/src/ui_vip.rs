@@ -171,6 +171,7 @@ pub(super) struct VipScreen {
     pub iap_acorns: bool,
     pub iap_pack: Option<usize>,
     pub iap_state: IapState,
+    provider: OfflineProvider,
     pub daily: DailyBonusState,
     pub daily_claimed_once: bool,
 }
@@ -185,6 +186,7 @@ impl VipScreen {
             iap_acorns: false,
             iap_pack: None,
             iap_state: IapState::Idle,
+            provider: OfflineProvider::default(),
             daily: load_daily_state(save_path),
             daily_claimed_once: false,
         }
@@ -421,6 +423,71 @@ pub(super) fn event_rows(
     rows
 }
 
+// Adaptateur local sans portefeuille. Une demande a un seul résultat terminal.
+#[derive(Default)]
+struct OfflineProvider {
+    serial: u64,
+    pending: Option<u64>,
+    restoring: bool,
+}
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Request {
+    Offer {
+        acorns: bool,
+        index: usize,
+        price: Option<u64>,
+    },
+    Restore,
+}
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum Reply {
+    Confirmed,
+    Restored,
+    Denied,
+    Cancelled,
+    Unavailable,
+}
+#[allow(dead_code)]
+impl OfflineProvider {
+    fn start(&mut self, request: Request) -> Result<u64, IapState> {
+        if self.pending.is_some() {
+            return Err(IapState::Buying);
+        }
+        if let Request::Offer {
+            acorns,
+            index,
+            price,
+        } = request
+        {
+            if price.is_none() || iap_pack_keys(acorns).get(index).is_none() {
+                return Err(IapState::ConnectionFailed);
+            }
+        }
+        self.serial = self
+            .serial
+            .checked_add(1)
+            .ok_or(IapState::ConnectionFailed)?;
+        self.pending = Some(self.serial);
+        self.restoring = matches!(request, Request::Restore);
+        Ok(self.serial)
+    }
+    fn finish(&mut self, id: u64, reply: Reply) -> Option<IapState> {
+        if self.pending != Some(id) {
+            return None;
+        }
+        let state = match reply {
+            Reply::Confirmed if !self.restoring => IapState::Complete,
+            Reply::Restored if self.restoring => IapState::Complete,
+            Reply::Cancelled | Reply::Denied => IapState::Cancelled,
+            Reply::Unavailable => IapState::ConnectionFailed,
+            _ => return None,
+        };
+        self.pending = None;
+        Some(state)
+    }
+}
 fn iap_pack_keys(acorns: bool) -> &'static [&'static str; 6] {
     if acorns {
         &IAP_ACORN_PACK_KEYS
@@ -712,6 +779,8 @@ pub(super) fn on_click(
     }
     match selection {
         Selection::Close => {
+            screen.iap_pack = None;
+            screen.iap_state = IapState::Idle;
             close_panel(panel_state, panel_fade, &mut None, "sfx_ui_back");
         }
         Selection::Category(index) => {
@@ -746,12 +815,15 @@ pub(super) fn on_click(
         Selection::Info(index) if tab == VipTab::Iap => {
             if iap_pack_label(lang, screen.iap_acorns, index).is_some() {
                 screen.iap_pack = Some(index);
-                screen.iap_state.begin();
-            }
-        }
-        Selection::Buy(index) if tab == VipTab::Iap => {
-            if let Some(state) = IapState::from_index(index) {
-                screen.iap_state.select(state);
+                // Aucun prix vérifié dans le catalogue local.
+                screen.iap_state = match screen.provider.start(Request::Offer {
+                    acorns: screen.iap_acorns,
+                    index,
+                    price: None,
+                }) {
+                    Ok(_) => IapState::Buying,
+                    Err(state) => state,
+                };
             }
         }
         Selection::DetailClose if tab == VipTab::Iap => {
@@ -1240,9 +1312,20 @@ fn draw_iap_tab(
         "MessageIAP_Main_WhichCoin"
     };
     if let Some(text) = loc(ui.lang, header_label) {
-        text_in(ui, iap.header, &text, 0.44, white, Align::Left, fx);
+        text_in(
+            ui,
+            relative(iap.header, 0., 0., 0.6, 1.),
+            &text,
+            0.44,
+            white,
+            Align::Left,
+            fx,
+        );
     }
-    if let Some(real) = loc(ui.lang, "IOS_IAPL_RealMoney") {
+    if let Some(real) = IapState::ConnectionFailed
+        .message_key()
+        .and_then(|k| loc(ui.lang, k))
+    {
         let right = Bounds {
             x: iap.header.x + iap.header.w * 0.62,
             y: iap.header.y,
@@ -1326,41 +1409,16 @@ fn draw_iap_tab(
             Align::Center,
             fx,
         );
-        for (index, state) in IapState::STATES.iter().enumerate() {
-            let bounds = iap.modal_states[index];
-            let selected = screen.iap_state == *state;
-            let label = state.message_key().and_then(|key| loc(ui.lang, key));
-            let state_hover = hovered_state(ui, bounds);
-            let base = if selected {
-                if state_hover.hovered {
-                    rgba(103, 202, 30, 255)
-                } else {
-                    rgba(70, 160, 0, 250)
-                }
-            } else if state_hover.pressed {
-                rgba(50, 70, 40, 250)
-            } else if state_hover.hovered {
-                rgba(60, 90, 60, 250)
-            } else {
-                rgba(40, 60, 40, 240)
-            };
-            ui.rectangle(bounds.rect(), with_alpha(base, a));
-            ui.outline(
-                bounds.rect(),
-                1.5,
-                if selected {
-                    with_alpha(gold(), a)
-                } else {
-                    with_alpha(WHITE, a * 0.6)
-                },
+        if let Some(message) = screen.iap_state.message_key().and_then(|k| loc(ui.lang, k)) {
+            text_in(
+                ui,
+                iap.modal_states[1],
+                &message,
+                0.38,
+                white,
+                Align::Center,
+                fx,
             );
-            if let Some(label) = label {
-                text_in(ui, bounds, &label, 0.38, white, Align::Center, fx);
-            }
-            if keyboard_focus && selected {
-                draw_focus(ui, bounds, fx);
-            }
-            hits.add(bounds.rect(), Selection::Buy(index));
         }
         hits.add(iap.modal_close.rect(), Selection::DetailClose);
         draw_close(ui, iap.modal_close, fx);
@@ -2019,5 +2077,37 @@ fn concurrent_deadlines() {
     for (now, a, b) in [(9, 1, 3), (10, 0, 2), (11, 0, 1), (13, 0, 0)] {
         assert_eq!(remaining_ms(Some(10), now), Some(a));
         assert_eq!(remaining_ms(Some(12), now), Some(b));
+    }
+}
+
+#[test]
+fn offline_catalog() {
+    let mut p = OfflineProvider::default();
+    for acorns in [true, false] {
+        let offer = |price| Request::Offer {
+            acorns,
+            index: 0,
+            price,
+        };
+        assert_eq!(p.start(offer(None)), Err(IapState::ConnectionFailed));
+        assert_eq!(p.pending, None);
+        let id = p.start(offer(Some(5))).unwrap();
+        assert_eq!(p.start(Request::Restore), Err(IapState::Buying));
+        assert_eq!(p.finish(id + 1, Reply::Confirmed), None);
+        assert_eq!(p.finish(id, Reply::Cancelled), Some(IapState::Cancelled));
+        let restore = p.start(Request::Restore).unwrap();
+        assert_eq!(p.finish(id, Reply::Confirmed), None);
+        assert_eq!(p.finish(restore, Reply::Confirmed), None);
+        assert_eq!(p.finish(restore, Reply::Restored), Some(IapState::Complete));
+        assert_eq!(p.finish(restore, Reply::Restored), None);
+        for (reply, state) in [
+            (Reply::Denied, IapState::Cancelled),
+            (Reply::Unavailable, IapState::ConnectionFailed),
+            (Reply::Confirmed, IapState::Complete),
+        ] {
+            let id = p.start(offer(Some(5))).unwrap();
+            assert_eq!(p.finish(id, reply), Some(state));
+            assert_eq!(p.finish(id, reply), None);
+        }
     }
 }
