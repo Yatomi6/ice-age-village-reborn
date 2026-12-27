@@ -103,32 +103,32 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C34](tasks/ui/C34.md) | Préparation de l'implémentation de P=30 Collections (sans Ghidra) | P1 | intégrée (FreeBuff, 70846e2) | C21/C28/C33 + cache local | `agent/c34-collections` |
 | [C35](tasks/ui/C35.md) | Références et scénarios reproductibles | P0 | intégrée (FreePi, 4f6104a) | C21, C29, C30 | `agent/ui-c35` |
 | [C36](tasks/ui/C36.md) | Navigation, pile de fenêtres et saisie | P0 | intégrée (FreePi-2, 91569ad) | C22 | `agent/ui-c36` |
-| [C37](tasks/ui/C37.md) | Composants, images et typographie | P0 | attribuée (FreeBuff, worktree prêt) | C36 | `agent/ui-c37` |
-| [C38](tasks/ui/C38.md) | HUD du village et raccourcis | P0 | en attente | C28, C29, C35, C37 | `agent/ui-c38` |
-| [C39](tasks/ui/C39.md) | Pause et reprise | P0 | en attente | C30, C37 | `agent/ui-c39` |
-| [C40](tasks/ui/C40.md) | Boutique et navigation du catalogue | P0 | en attente | C31, C32, C37 | `agent/ui-c40` |
+| [C37](tasks/ui/C37.md) | Composants, images et typographie | P0 | intégrée (FreeBuff, f41e221) | C36 | `agent/ui-c37` |
+| [C38](tasks/ui/C38.md) | HUD du village et raccourcis | P0 | attribuée (FreeBuff, worktree prêt) | C28, C29, C35, C37 | `agent/ui-c38` |
+| [C39](tasks/ui/C39.md) | Pause et reprise | P0 | disponible | C30, C37 | `agent/ui-c39` |
+| [C40](tasks/ui/C40.md) | Boutique et navigation du catalogue | P0 | disponible | C31, C32, C37 | `agent/ui-c40` |
 | [C41](tasks/ui/C41.md) | Confirmation et achat en monnaie virtuelle | P1 | en attente | C40 | `agent/ui-c41` |
-| [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | en attente | C37 | `agent/ui-c42` |
-| [C43](tasks/ui/C43.md) | Collections et progression | P0 | en attente | C33, C34, C37 | `agent/ui-c43` |
+| [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | disponible | C37 | `agent/ui-c42` |
+| [C43](tasks/ui/C43.md) | Collections et progression | P0 | disponible | C33, C34, C37 | `agent/ui-c43` |
 | [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | en attente | C43 | `agent/ui-c44` |
-| [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | en attente | C25, C37 | `agent/ui-c45` |
-| [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | en attente | C37 | `agent/ui-c46` |
+| [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | disponible | C25, C37 | `agent/ui-c45` |
+| [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | disponible | C37 | `agent/ui-c46` |
 | [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | en attente | C46 | `agent/ui-c47` |
 | [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | en attente | C38 | `agent/ui-c48` |
 | [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | en attente | C42, C48 | `agent/ui-c49` |
 | [C50](tasks/ui/C50.md) | Collecte et indicateurs du monde | P1 | en attente | C48 | `agent/ui-c50` |
 | [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | en attente | C38, C41 | `agent/ui-c51` |
 | [C52](tasks/ui/C52.md) | Arbre central, projets et bâtiments spéciaux | P1 | en attente | C48 | `agent/ui-c52` |
-| [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | en attente | C37 | `agent/ui-c53` |
+| [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | disponible | C37 | `agent/ui-c53` |
 | [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | en attente | C53 | `agent/ui-c54` |
 | [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | en attente | C38, C40, C46, C53 | `agent/ui-c55` |
-| [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | en attente | C37 | `agent/ui-c56` |
+| [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | disponible | C37 | `agent/ui-c56` |
 | [C57](tasks/ui/C57.md) | Paramètres et langues | P1 | en attente | C39 | `agent/ui-c57` |
 | [C58](tasks/ui/C58.md) | Aide, crédits, support et notices | P1 | en attente | C39 | `agent/ui-c58` |
-| [C59](tasks/ui/C59.md) | Alertes et confirmations génériques | P1 | en attente | C37 | `agent/ui-c59` |
+| [C59](tasks/ui/C59.md) | Alertes et confirmations génériques | P1 | disponible | C37 | `agent/ui-c59` |
 | [C60](tasks/ui/C60.md) | Variantes de fenêtres partagées | P1 | en attente | C35, C59 | `agent/ui-c60` |
-| [C61](tasks/ui/C61.md) | Bonus quotidien, calendrier et événements | P1 | en attente | C37 | `agent/ui-c61` |
-| [C62](tasks/ui/C62.md) | Statut VIP | P1 | en attente | C37 | `agent/ui-c62` |
+| [C61](tasks/ui/C61.md) | Bonus quotidien, calendrier et événements | P1 | disponible | C37 | `agent/ui-c61` |
+| [C62](tasks/ui/C62.md) | Statut VIP | P1 | disponible | C37 | `agent/ui-c62` |
 | [C63](tasks/ui/C63.md) | Catalogue d’offres et achats externes | P1 | en attente | C62 | `agent/ui-c63` |
 | [C64](tasks/ui/C64.md) | Identité et statut du village | P1 | en attente | C38 | `agent/ui-c64` |
 | [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | en attente | C38, C64 | `agent/ui-c65` |
@@ -136,7 +136,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C67](tasks/ui/C67.md) | Conflits de sauvegarde et restauration | P1 | en attente | C56, C59 | `agent/ui-c67` |
 | [C68](tasks/ui/C68.md) | Consentement et restrictions | P1 | en attente | C56, C59 | `agent/ui-c68` |
 | [C69](tasks/ui/C69.md) | Cinéma et contenus optionnels | P1 | en attente | C59 | `agent/ui-c69` |
-| [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | en attente | C37 | `agent/ui-c70` |
+| [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | disponible | C37 | `agent/ui-c70` |
 | [C71](tasks/ui/C71.md) | Mini-jeux, pause, résultats et records | P1 | en attente | C70 | `agent/ui-c71` |
 | [C72](tasks/ui/C72.md) | Panneaux de rôle incertain | P1 | intégrée (FreePi-1, 7c19198) | C35 | `agent/ui-c72` |
 | [C72-01](tasks/ui/suites/C72-01.md) | Panneau de montée de niveau et déblocages (P=11) | P1 | attribuée (FreePi-1, worktree prêt) | C72 | `agent/ui-c72-01` |
@@ -267,6 +267,8 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - C74 intégrée (FreePi-2, `054cc64`, fusion `defa7e1`) : `docs/progress/ui-c74.md` + fiche fille `suites/C74-01.md`. Découverte : « sans bras de dessin » ≠ écran vide (rendu possible par les bras génériques de fiches) ; P=31, 50, 54 réellement ouverts ; C74-01 en attente (vérification dynamique, Waydroid/adb requis). **C72-02** attribuée à FreePi-2 (`agent/ui-c72-02`, base `defa7e1`) : module `crates/reborn-app/src/ui_online_store.rs` + note, sans `main.rs`. Correction documentaire `research/64-ui-panneaux.md` à reprendre en lot dédié.
 - Écart C35 M8 ouvert : `docs/validation/README.md` §2.2 décrit `compare_captures.py --scenario` au lieu de `playthrough_scenarios.py` (doc/outillage, gravité moyenne). À traiter en fiche fille dédiée.
 - Correction documentaire C72 : `research/64-ui-panneaux.md` table P=29 (`165a80c` → `1659f0c`) et compteurs de bras P=3/5/8/11/35/36/80/104 ; à reprendre dans un lot de correction dédié.
+- **C37 intégrée** (FreeBuff, `f41e221`, fusion `5077a16`) : typographie (`label_scale`, `fit_label`, `wrap_label`, `replace_missing_glyphs`), `Clip`/`ClipStack`, image contenue centrée, pivots de modules miroirs et teinte de repli corrigés dans `ui_reborn.rs`/`textures.rs` (+10 tests, 139 tests app OK). Non branché dans `main.rs`/`ui_hud.rs` (lot d'intégration orchestrateur) ; rendu réel non visualisé.
+- **Déblocage après C37** : C38 attribuée à FreeBuff (`agent/ui-c38`, base `5077a16`) ; C39, C40, C42, C43, C45, C46, C53, C56, C59, C61, C62, C70 passent disponibles (un écrivain par module).
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
