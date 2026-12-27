@@ -977,13 +977,14 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `research/67-p12-preparation.md` et `docs/progress/preparation-p12.md`.
   Aucun code Rust modifié ; `./dev agent check` vert (tests app verts, 142
   tests Python).
-- **C29 attribuée à FreeBuff** (`agent/mesures-hud-captures`, sans Ghidra,
-  prompt `docs/prompts/c29-mesures-hud-captures.md`) en attendant C27 :
-  mesures pixel exactes du HUD original sur les 28 captures locales
-  (`screenshots/`, #1/#3/#5/#21/#26, hors dépôt), coordonnées normalisées
-  et logiques 938×522/1280×720, écarts avec le HUD actuel (`ui_hud.rs`),
-  rapprochement C19, dans `research/69-hud-mesures-captures.md` et
-  `docs/progress/mesures-hud-captures.md`.
+- **C29 intégrée** (FreeBuff, `33ed4d5`, fusion `cd3ba18`) : mesures pixel
+  exactes du HUD original sur les captures locales (#1/#3/#5/#21/#26) dans
+  `research/69-hud-mesures-captures.md` et
+  `docs/progress/mesures-hud-captures.md` : boîtes, coordonnées normalisées
+  et logiques, écarts avec `HudLayout`/`ui_hud.rs`. Aucun code Rust touché.
+- **C24 attribuée à FreeBuff** (`agent/panneau-ui-1`, sans Ghidra, prompt
+  `docs/prompts/c24-panneau-ui-1.md`) : implémenter le panneau P=12
+  Menu/pause (`ui_menu.rs`) depuis le dossier C23 (`research/66-panneau-ui.md`).
 - **C23 intégrée** (FreePi, `cd8f706`, fusion `506a5c7`) : dossier Ghidra
   complet du panneau P=12 Menu/pause dans `research/66-panneau-ui.md`
   (formules de position, tables d'entrées, 11 libellés + 26 debug, 14
