@@ -60,7 +60,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | intégrée (Copilot, dcced5c8) | V12/N3 | `agent/audio-achats` |
 | C3 | Accents et glyphes manquants (PC-17) | P2 | intégrée (Copilot, 598f3993) | V12/F1/F2 | `agent/glyphes-accents` |
 | C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | intégrée (FreeBuff, 5b77375) | V12/M1/W1 | `agent/decompilation-recompenses` |
-| C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | interrompue (WIP 214b83a, non fusionné) | C1/C9/R12 | `agent/menu-pause` |
+| C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | abandonnée (branche supprimée sans fusion) | C1/C9/R12 | `agent/menu-pause` |
 | C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | intégrée (FreeBuff, 41e39db) | C1/C9/R12 | `agent/vip-evenements` |
 | C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
 | C8 | Références originales appariées (PC-01) | P2 | intégrée (Copilot, f8d1536) | — | `agent/references-originales` |
@@ -207,7 +207,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 ## Prochaines actions
 
 - C28 et C33 sont intégrées. C34 est disponible, sans session active.
-- C5 et C18 restent hors de main. Conserver leurs branches pour revue.
+- C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
 ## Historique des vagues précédentes
 
