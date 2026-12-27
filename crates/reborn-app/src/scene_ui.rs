@@ -1058,3 +1058,201 @@ mod tests {
         assert_eq!(modal.hit(Panel::Shop, [60., 120.], [938, 522]), None);
     }
 }
+
+// Called by the village loop once the coordinator connects world input and drawing.
+#[allow(dead_code)]
+pub(super) mod world {
+    use super::*;
+    use reborn_core::{simulation::Cost, PlacedObject};
+
+    // The save exposes no stable instance id. Fail closed if a removal shifts
+    // another object into this slot. A new production deadline is not a new target.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) struct Target {
+        index: usize,
+        name: String,
+        tile: (i32, i32),
+    }
+
+    impl Target {
+        pub(crate) fn select(
+            objects: &[PlacedObject],
+            index: usize,
+            visible: bool,
+        ) -> Option<Self> {
+            let o = objects.get(index)?;
+            visible.then(|| Self {
+                index,
+                name: o.name.clone(),
+                tile: (o.x, o.y),
+            })
+        }
+
+        pub(crate) fn resolve(&self, objects: &[PlacedObject]) -> Option<usize> {
+            let o = objects.get(self.index)?;
+            (o.name == self.name && (o.x, o.y) == self.tile).then_some(self.index)
+        }
+    }
+
+    #[derive(Debug, PartialEq, Eq)]
+    enum Kind {
+        Animal,
+        Habitat,
+        Object,
+    }
+
+    fn kind(name: &str, ty: u16) -> Kind {
+        // Simulation::quote uses type 0. research/24 §3 identifies habitats by prefix.
+        if ty == 0 {
+            Kind::Animal
+        } else if name.starts_with("hab_") {
+            Kind::Habitat
+        } else {
+            Kind::Object
+        }
+    }
+
+    fn card_bounds(view: Viewport, anchor: [f32; 2]) -> Option<Bounds> {
+        let [x, y] = view.unproject(anchor)?;
+        let (w, h) = (268., 96.);
+        let top = if y >= h + 36. { y - h - 36. } else { y + 24. };
+        Some(Bounds {
+            x: (x - w / 2.).clamp(0., 938.0 - w),
+            y: top,
+            w,
+            h,
+        })
+    }
+
+    // Only a quote, never a purchase or an upgrade. Family completion, animal
+    // level and next-level benefits cannot be inferred from PlacedObject.state.
+    fn companion(kind: Kind, quote: impl FnOnce() -> Option<Cost>) -> Option<Cost> {
+        if kind != Kind::Animal {
+            return None;
+        }
+        quote().filter(|cost| matches!(cost.slot, 0 | 1))
+    }
+
+    /// Returns the occupied screen area for input exclusion. Keep selection
+    /// while panning out of frame, clear it separately on failed resolve().
+    pub(crate) fn draw_card(
+        ui: &Ui<'_, '_>,
+        sim: &Simulation<'_>,
+        cat: &Catalog,
+        target: &Target,
+        anchor: [f32; 2],
+    ) -> Option<Rect> {
+        let objects = &sim.game().objects;
+        let name = &objects[target.resolve(objects)?].name;
+        let ty = cat.elements.get(name)?.type_;
+        let title = element_name(ui.lang, cat, name)
+            .or_else(|| ui_reborn::localized(ui.lang, "MessageQuestionMark"))?;
+        let b = card_bounds(ui.view, anchor)?;
+        ui_reborn::draw_panel(ui, b, Color::from_rgba(19, 58, 87, 244), WHITE);
+        let line = |s: &str, y: f32, color| {
+            ui.text(
+                &ui.fit(s, b.w - 24., 0.65),
+                b.x + b.w / 2.,
+                b.y + y,
+                0.65,
+                color,
+                Align::Center,
+                Effect::VISIBLE,
+            )
+        };
+        line(&title, 28., WHITE);
+        let role = kind(name, ty);
+        let category = match role {
+            Kind::Animal => Some("Mainstore_category_animals"),
+            Kind::Habitat => Some("Mainstore_category_habitat"),
+            Kind::Object => None,
+        };
+        if let Some(label) = category.and_then(|key| ui_reborn::localized(ui.lang, key)) {
+            line(&label, 54., SKYBLUE);
+        }
+        if let Some((cost, label)) = companion(role, || sim.quote(name, 1).ok())
+            .zip(ui_reborn::localized(ui.lang, "MessageContextButtonBuy"))
+        {
+            let icon = ui.pixel_rect(Rect::new(b.x + 12., b.y + 65., 20., 20.));
+            ui.skin.currency(
+                cost.slot == 1,
+                icon.x + icon.w / 2.,
+                icon.y + icon.h / 2.,
+                icon.w / 3.2,
+                GOLD,
+            );
+            let amount = counter(cost.amount);
+            let width = ui.font.line_width(&amount) * 0.6;
+            ui.text(
+                &ui.fit(&label, b.w - 62. - width, 0.6),
+                b.x + 40.,
+                b.y + 82.,
+                0.6,
+                WHITE,
+                Align::Left,
+                Effect::VISIBLE,
+            );
+            ui.text(
+                &amount,
+                b.x + b.w - 12.,
+                b.y + 82.,
+                0.6,
+                GOLD,
+                Align::Right,
+                Effect::VISIBLE,
+            );
+        }
+        Some(ui.pixel_rect(b.rect()))
+    }
+
+    #[cfg(test)]
+    mod cases {
+        use super::*;
+
+        #[test]
+        fn rapid_switch_hidden_and_removed() {
+            let mut objects = vec![PlacedObject::new("a", 0, 0), PlacedObject::new("b", 1, 2)];
+            let mut selected = Target::select(&objects, 1, true);
+            assert_eq!(selected.unwrap().resolve(&objects), Some(1));
+            selected = Target::select(&objects, 0, true);
+            assert!(Target::select(&objects, 1, false).is_none());
+            objects[0].next_ready_ms = 123;
+            assert_eq!(selected.as_ref().unwrap().resolve(&objects), Some(0));
+            objects.remove(0);
+            assert_eq!(selected.unwrap().resolve(&objects), None);
+            assert!(Target::select(&objects, 1, true).is_none());
+        }
+
+        #[test]
+        fn camera_reprojects_and_clips_card() {
+            for window in [[938, 522], [1280, 720], [3440, 1440]] {
+                let v = Viewport::hud(window).unwrap();
+                let at = |x, y| card_bounds(v, v.project(rect(x, y, 1., 1.)).origin);
+                assert!(at(300., 300.).unwrap().x < at(330., 300.).unwrap().x);
+                for (x, y) in [(1., 1.), (937., 521.)] {
+                    let b = at(x, y).unwrap();
+                    assert!(b.x >= 0. && b.y >= 0. && b.x + b.w <= 938. && b.y + b.h <= 522.);
+                }
+                assert!(at(-10., 100.).is_none());
+            }
+        }
+
+        #[test]
+        fn quote_refusal_never_becomes_an_upgrade_or_free_offer() {
+            let price = Cost {
+                slot: 1,
+                amount: 123,
+            };
+            assert_eq!(companion(kind("a", 0), || Some(price)), Some(price));
+            assert_eq!(companion(Kind::Animal, || None), None);
+            assert_eq!(
+                companion(Kind::Animal, || Some(Cost { slot: 5, ..price })),
+                None
+            );
+            assert_eq!(kind("hab_test", 1), Kind::Habitat);
+            for role in [kind("hab_test", 1), kind("other", 2)] {
+                assert!(companion(role, || panic!()).is_none());
+            }
+        }
+    }
+}
