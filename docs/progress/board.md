@@ -105,14 +105,14 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C36](tasks/ui/C36.md) | Navigation, pile de fenêtres et saisie | P0 | intégrée (FreePi-2, 91569ad) | C22 | `agent/ui-c36` |
 | [C37](tasks/ui/C37.md) | Composants, images et typographie | P0 | intégrée (FreeBuff, f41e221) | C36 | `agent/ui-c37` |
 | [C38](tasks/ui/C38.md) | HUD du village et raccourcis | P0 | intégrée (FreeBuff, 3ee3198) | C28, C29, C35, C37 | `agent/ui-c38` |
-| [C39](tasks/ui/C39.md) | Pause et reprise | P0 | attribuée (FreeBuff, worktree prêt) | C30, C37 | `agent/ui-c39` |
+| [C39](tasks/ui/C39.md) | Pause et reprise | P0 | intégrée (FreeBuff, bb2d43a) | C30, C37 | `agent/ui-c39` |
 | [C40](tasks/ui/C40.md) | Boutique et navigation du catalogue | P0 | intégrée (FreePi-2, dbb54ad) | C31, C32, C37 | `agent/ui-c40` |
 | [C41](tasks/ui/C41.md) | Confirmation et achat en monnaie virtuelle | P1 | attribuée (FreePi-2, worktree prêt) | C40 | `agent/ui-c41` |
 | [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | disponible | C37 | `agent/ui-c42` |
 | [C43](tasks/ui/C43.md) | Collections et progression | P0 | intégrée (FreePi-1, 60746ee) | C33, C34, C37 | `agent/ui-c43` |
 | [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | attribuée (FreePi-1, worktree prêt) | C43 | `agent/ui-c44` |
 | [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | disponible | C25, C37 | `agent/ui-c45` |
-| [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | disponible | C37 | `agent/ui-c46` |
+| [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | attribuée (FreeBuff, worktree prêt) | C37 | `agent/ui-c46` |
 | [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | en attente | C46 | `agent/ui-c47` |
 | [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | disponible | C38 | `agent/ui-c48` |
 | [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | en attente | C42, C48 | `agent/ui-c49` |
@@ -123,8 +123,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | en attente | C53 | `agent/ui-c54` |
 | [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | en attente | C38, C40, C46, C53 | `agent/ui-c55` |
 | [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | disponible | C37 | `agent/ui-c56` |
-| [C57](tasks/ui/C57.md) | Paramètres et langues | P1 | en attente | C39 | `agent/ui-c57` |
-| [C58](tasks/ui/C58.md) | Aide, crédits, support et notices | P1 | en attente | C39 | `agent/ui-c58` |
+| [C57](tasks/ui/C57.md) | Paramètres et langues | P1 | disponible | C39 | `agent/ui-c57` |
+| [C58](tasks/ui/C58.md) | Aide, crédits, support et notices | P1 | disponible | C39 | `agent/ui-c58` |
 | [C59](tasks/ui/C59.md) | Alertes et confirmations génériques | P1 | disponible | C37 | `agent/ui-c59` |
 | [C60](tasks/ui/C60.md) | Variantes de fenêtres partagées | P1 | en attente | C35, C59 | `agent/ui-c60` |
 | [C61](tasks/ui/C61.md) | Bonus quotidien, calendrier et événements | P1 | disponible | C37 | `agent/ui-c61` |
@@ -273,6 +273,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - **Vague 3 attribuée** (base `f833b25`) : **C39** à FreeBuff (`agent/ui-c39`, `ui_menu.rs`+`menu.rs`), **C43** à FreePi-1 (`agent/ui-c43`, `ui_completion.rs`), **C40** à FreePi-2 (`agent/ui-c40`, `ui_shop.rs`). Fichiers disjoints. C48 disponible (après C38) ; lots d'intégration `main.rs` en attente (C36/C37/C38/C72-01/C72-02).
 - C43 intégrée (FreePi-1, `60746ee`, fusion `2440222`) : `ui_completion.rs` (+673/−34, 8 tests) — modèle `CollectionsState`, `collection_row/rows`, `RewardStatus`, libellés génériques localisés, popup robuste ; branchement `main.rs`/`ui_shop.rs` à faire par l'orchestrateur. **C44** attribuée à FreePi-1 (`agent/ui-c44`, base `2440222`) : même module `ui_completion.rs` (série), file de complétion et récompenses.
 - C40 intégrée (FreePi-2, `dbb54ad`, fusion `fde2cb8`) : `ui_shop.rs` (+474/−69, 12 tests). Motifs d'indisponibilité localisés, bouton désactivé corrigé, pagination bornée sans page vide, chevrons d'onglets sans zone de touche si tout tient, libellé de liste vide boutique/inventaire, catégorie ≠ palier de prix. Écarts ouverts documentés : **structure P=13 1:1 non conforme** (2 onglets + grille 2×6 horizontale décodés par C31 vs 9 onglets 3×2 actuels), onglets 2/5 vides faute de table produit→onglet, molette pendant modale, 2 devises au lieu de 3, ligne debug F2. **C41** attribuée à FreePi-2 (`agent/ui-c41`, base `fde2cb8`) : même module `ui_shop.rs` (série), confirmation/achat en monnaie virtuelle.
+- C39 intégrée (FreeBuff, `bb2d43a`, fusion `9ce7ae5`) : `ui_menu.rs`/`menu.rs` (+452/−67, 6 tests). `MenuOutcome` (Close/Back/OpenSubpage/Unavailable/ExitClient) sépare fermeture, retour et sortie ; `transition_locked`/`input_ready` bloquent les activations pendant le fondu ; `focus_lost` ; entrée village bloquée tant qu'un panneau est ouvert ; retour à la ligne de l'aide via `wrap_label` C37. Limites : branchements `main.rs` à faire (`ExitRequest`, `focus_lost`, verrou de transition), capture 1:1 non vérifiée, durée de fondu 220 ms de confiance basse. C57 et C58 passent disponibles (même module `ui_menu.rs`, série). **C46** attribuée à FreeBuff (`agent/ui-c46`, base `9ce7ae5`) : nurserie/incubation.
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
