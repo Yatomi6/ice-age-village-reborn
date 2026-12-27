@@ -28,6 +28,7 @@ mod ui_nursery;
 mod ui_quests;
 mod ui_reborn;
 mod ui_shop;
+mod ui_tutorial;
 use reborn_render::scenes::Screen;
 use scene_ui::{Rows, Selection};
 
@@ -3064,6 +3065,7 @@ async fn main() {
         .load(&cache, true)
         .or_else(|| menu.load(&cache, false))
         .unwrap_or_default();
+    let mut tutorial = ui_tutorial::TutorialState::start_village(&lang);
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
 
@@ -5650,6 +5652,10 @@ async fn main() {
             }
         }
         extensions.draw();
+        if started && mode == 2 {
+            tutorial.handle_input();
+            tutorial.draw(&lang);
+        }
         let diag_game = game_session.as_ref().map(|s| s.simulation().game());
         if monitor.frame(diag_game, selected, zoom, offset) {
             break;
