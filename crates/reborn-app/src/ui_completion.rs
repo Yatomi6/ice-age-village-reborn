@@ -11,10 +11,21 @@
 //! lire les états fournis par `reborn-core` ; elles sont testables sans rendu.
 //! Le câblage `main.rs`/`ui_shop.rs` est décrit dans `docs/progress/ui-c43.md`
 //! (« à intégrer ») tant que l'intégrateur ne l'a pas reporté.
+//!
+//! C44 ajoute la file des fenêtres de complétion (`CompletionQueue`) : elle
+//! sépare la notification (file d'affichage `FUN_00830428`) de l'attribution
+//! (crédit unique `FUN_004cbb10`, opéré par `Session::collection_event`),
+//! cumule les montants retournés par le cœur et retient les acquittements
+//! pour qu'une récompense déjà prise ne revienne jamais, y compris après une
+//! interruption / reprise (`CompletionQueue::resumed`). Le câblage `main.rs`
+//! est décrit dans `docs/progress/ui-c44.md` (« à intégrer »).
 
 use super::*;
-use reborn_core::collections::{CollectionLog, World as CollWorld};
+use reborn_core::collections::{
+    credit_capped, CollectionLog, CollectionReward, World as CollWorld,
+};
 use reborn_formats::collections::{CollectionDef, SLOT_COMPLETE_STATE};
+use std::collections::VecDeque;
 
 /// Popup de collection complète (`MessageCollectionComplete_*`, checklist 06) :
 /// titre, description avec le nom de la collection, récompense, boutons OK et
@@ -309,6 +320,164 @@ pub(crate) fn collection_completion_texts(
         reward,
         ok,
         share,
+    }
+}
+
+// =====================================================================
+// C44 — File des fenêtres de complétion et réception des récompenses.
+//
+// Le cœur sépare la notification (`FUN_00830428`, file des noms) et
+// l'attribution (`FUN_004cbb10` : crédit des comptes et du bonus, une seule
+// fois par collection). `Session::collection_event` crédite, vide ses
+// propres files et retourne la liste des récompenses : c'est cette liste qui
+// alimente la file d'affichage ci-après. Aucune simulation ici : le solde est
+// tenu par le cœur, `balance_after` applique seulement la règle de plafond
+// du cœur (`credit_capped`, `Simulation::credit`) aux montants retournés.
+// =====================================================================
+
+/// File des fenêtres de complétion : une seule fenêtre est affichée à la fois
+/// (`front`), les suivantes attendent leur tour dans l'ordre du cœur.
+///
+/// - **Notification** : `notify` (succès) et `on_reward`/`on_rewards`
+///   (collection) n'ajoutent qu'une fenêtre ; ils ne créditent rien.
+/// - **Attribution** : `credited` est le registre cumulé des montants déjà
+///   retournés par le cœur dans cette session ; `granted` retient les
+///   collections déjà prises (jamais re-créditées ni re-proposées).
+/// - **Acquittement** : `acknowledge` (OK / Entrée / clic) et `back`
+///   (retour / Échap) retirent exactement une fenêtre.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+#[allow(dead_code)] // à intégrer dans main.rs (remplace `VecDeque<Completion>`)
+pub(crate) struct CompletionQueue {
+    pending: VecDeque<Completion>,
+    acknowledged: Vec<Completion>,
+    granted: Vec<String>,
+    credited: Vec<CollectionReward>,
+}
+
+#[allow(dead_code)]
+impl CompletionQueue {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// Reprise après interruption : les collections déjà complètes dans le
+    /// cœur ont déjà été créditées (le crédit est fait à la complétion) et
+    /// la file de notification du cœur est vidée par `collection_event` :
+    /// elles sont donc acquittées et ne rejouent ni fenêtre ni crédit.
+    pub(crate) fn resumed(log: &CollectionLog) -> Self {
+        let mut queue = Self::new();
+        for def in log.defs() {
+            if log.is_complete(&def.name) {
+                queue
+                    .acknowledged
+                    .push(Completion::Collection(def.name.clone()));
+                queue.granted.push(def.name.clone());
+            }
+        }
+        queue
+    }
+
+    pub(crate) fn is_empty(&self) -> bool {
+        self.pending.is_empty()
+    }
+
+    pub(crate) fn len(&self) -> usize {
+        self.pending.len()
+    }
+
+    /// Fenêtre affichée au premier plan (`draw_completion`).
+    pub(crate) fn front(&self) -> Option<&Completion> {
+        self.pending.front()
+    }
+
+    /// Fenêtres en attente, dans l'ordre d'affichage.
+    pub(crate) fn pending(&self) -> impl Iterator<Item = &Completion> {
+        self.pending.iter()
+    }
+
+    /// Met une notification en file, une seule fois. Retourne `true` si une
+    /// fenêtre a été ajoutée (son `sfx_ui_collection_complete`).
+    pub(crate) fn notify(&mut self, completion: Completion) -> bool {
+        if self.acknowledged.contains(&completion) || self.pending.contains(&completion) {
+            return false;
+        }
+        self.pending.push_back(completion);
+        true
+    }
+
+    /// Attribution d'une récompense : le cœur a déjà crédité
+    /// (`Session::collection_event`). Enregistre le montant cumulé et met la
+    /// notification en file. Rejouer une récompense déjà prise ne change ni
+    /// le registre ni la file.
+    pub(crate) fn on_reward(&mut self, reward: CollectionReward) -> bool {
+        if self.granted.contains(&reward.collection) {
+            return false;
+        }
+        self.granted.push(reward.collection.clone());
+        let queued = self.notify(Completion::Collection(reward.collection.clone()));
+        self.credited.push(reward);
+        queued
+    }
+
+    /// Plusieurs complétions dans la même image : ordre du cœur conservé,
+    /// montants cumulés. Retourne le nombre de fenêtres ajoutées.
+    pub(crate) fn on_rewards(&mut self, rewards: &[CollectionReward]) -> usize {
+        rewards
+            .iter()
+            .filter(|reward| self.on_reward((*reward).clone()))
+            .count()
+    }
+
+    /// OK / Entrée / clic : retire la fenêtre de tête et l'acquitte.
+    pub(crate) fn acknowledge(&mut self) -> Option<Completion> {
+        let done = self.pending.pop_front()?;
+        if !self.acknowledged.contains(&done) {
+            self.acknowledged.push(done.clone());
+        }
+        Some(done)
+    }
+
+    /// Retour arrière (`Échap`, bouton retour) : consomme une fenêtre s'il y
+    /// en a une ; `false` laisse l'appelant fermer le panneau.
+    pub(crate) fn back(&mut self) -> bool {
+        self.acknowledge().is_some()
+    }
+
+    /// Cible de partage (`T`) : seule une fenêtre de collection est
+    /// partageable ; le partage n'acquitte pas la fenêtre.
+    pub(crate) fn share_target(&self) -> Option<&str> {
+        match self.pending.front() {
+            Some(Completion::Collection(name)) => Some(name.as_str()),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn is_acknowledged(&self, completion: &Completion) -> bool {
+        self.acknowledged.contains(completion)
+    }
+
+    /// Récompenses attribuées dans cette session, dans l'ordre du cœur.
+    pub(crate) fn credited(&self) -> &[CollectionReward] {
+        &self.credited
+    }
+
+    /// Montants cumulés attribués dans la session : `(coins, acorns)`.
+    pub(crate) fn totals(&self) -> (u64, u64) {
+        let coins = self.credited.iter().map(|r| u64::from(r.coins)).sum();
+        let acorns = self.credited.iter().map(|r| u64::from(r.acorns)).sum();
+        (coins, acorns)
+    }
+
+    /// Solde après attribution des récompenses de la session, avec la règle
+    /// de plafond du cœur (`credit_capped`, comme `Simulation::credit`).
+    pub(crate) fn balance_after(&self, coins_before: u64, acorns_before: u64) -> (u64, u64) {
+        let mut coins = coins_before;
+        let mut acorns = acorns_before;
+        for reward in &self.credited {
+            coins = credit_capped(coins, u64::from(reward.coins));
+            acorns = credit_capped(acorns, u64::from(reward.acorns));
+        }
+        (coins, acorns)
     }
 }
 
@@ -750,5 +919,226 @@ mod tests {
         state.clamp_collections(0);
         assert_eq!(state.collection_selection(), 0);
         assert!(!state.move_collection(0, 1));
+    }
+
+    // -----------------------------------------------------------------
+    // C44 — file de complétion, récompenses cumulées, acquittements.
+    // -----------------------------------------------------------------
+
+    /// Table synthétique : deux collections partagent `ani_shared` (une seule
+    /// image peut donc en compléter deux) et une troisième reste libre.
+    fn reward_table() -> Vec<u8> {
+        collection_table(&[
+            TableRow {
+                name: "collect_alo",
+                loc_name: "Collection_Alo_Name",
+                animals: ["ani_shared", "", "", ""],
+                tier: 5,
+                reward: 5_000,
+            },
+            TableRow {
+                name: "collect_alto",
+                loc_name: "Collection_Alto_Name",
+                animals: ["ani_shared", "", "", ""],
+                tier: 10,
+                reward: 20_000,
+            },
+            TableRow {
+                name: "collect_neuf",
+                loc_name: "Collection_Neuf_Name",
+                animals: ["ani_neuf", "", "", ""],
+                tier: 1,
+                reward: 5_000,
+            },
+        ])
+    }
+
+    fn collection(name: &str) -> Completion {
+        Completion::Collection(name.to_string())
+    }
+
+    #[test]
+    fn two_completions_in_one_frame_queue_two_windows_and_credit_both() {
+        let mut log = CollectionLog::from_table(&reward_table()).expect("log synthetique");
+        // Un seul événement complète les deux collections qui partagent l'animal.
+        let rewards = log.on_event("ani_shared", 0, 4, CollWorld::Ice);
+        assert_eq!(rewards.len(), 2);
+        assert_eq!(
+            rewards
+                .iter()
+                .map(|r| (r.collection.as_str(), r.coins, r.acorns))
+                .collect::<Vec<_>>(),
+            vec![("collect_alo", 5_000, 5), ("collect_alto", 20_000, 10)]
+        );
+
+        let mut queue = CompletionQueue::new();
+        assert!(queue.is_empty());
+        // Les deux fenêtres entrent en file dans l'ordre du cœur.
+        assert_eq!(queue.on_rewards(&rewards), 2);
+        assert_eq!(queue.len(), 2);
+        assert_eq!(queue.front(), Some(&collection("collect_alo")));
+        assert_eq!(
+            queue.pending().cloned().collect::<Vec<_>>(),
+            vec![collection("collect_alo"), collection("collect_alto")]
+        );
+
+        // Attribution cumulée : montants du cœur additionnés, solde avant/après
+        // calculé avec la règle de plafond du cœur (`credit_capped`).
+        assert_eq!(queue.totals(), (25_000, 15));
+        assert_eq!(queue.credited().len(), 2);
+        assert_eq!(queue.balance_after(1_000, 40), (26_000, 55));
+
+        // La file d'affichage ne crédite rien de plus : vider les fenêtres
+        // laisse le solde et le registre d'attribution intacts.
+        let (coins, acorns) = queue.balance_after(1_000, 40);
+        while queue.acknowledge().is_some() {}
+        assert!(queue.is_empty());
+        assert_eq!(queue.totals(), (25_000, 15));
+        assert_eq!(queue.balance_after(1_000, 40), (coins, acorns));
+    }
+
+    #[test]
+    fn back_acknowledges_one_window_and_keeps_the_queue_order() {
+        let mut log = CollectionLog::from_table(&reward_table()).expect("log synthetique");
+        let rewards = log.on_event("ani_shared", 0, 4, CollWorld::Ice);
+        let mut queue = CompletionQueue::new();
+        queue.on_rewards(&rewards);
+
+        // Retour arrière : une seule fenêtre consommée, la seconde reste.
+        assert!(queue.back());
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.front(), Some(&collection("collect_alto")));
+        assert!(queue.is_acknowledged(&collection("collect_alo")));
+        assert!(!queue.is_acknowledged(&collection("collect_alto")));
+        // Le retour n'attribue ni ne retire aucune récompense.
+        assert_eq!(queue.totals(), (25_000, 15));
+        assert_eq!(queue.balance_after(1_000, 40), (26_000, 55));
+
+        assert!(queue.back());
+        assert!(queue.is_empty());
+        // Plus rien à consommer : l'appelant reprend la main (fermeture panneau).
+        assert!(!queue.back());
+        assert!(queue.acknowledge().is_none());
+    }
+
+    #[test]
+    fn acknowledged_reward_never_returns() {
+        let mut log = CollectionLog::from_table(&reward_table()).expect("log synthetique");
+        let rewards = log.on_event("ani_shared", 0, 4, CollWorld::Ice);
+        let mut queue = CompletionQueue::new();
+        queue.on_rewards(&rewards);
+
+        // OK acquitte la fenêtre de tête puis la suivante.
+        assert_eq!(queue.acknowledge(), Some(collection("collect_alo")));
+        assert_eq!(queue.acknowledge(), Some(collection("collect_alto")));
+        assert!(queue.is_empty());
+        let (coins, acorns) = queue.balance_after(1_000, 40);
+
+        // Rejeu de la même liste de récompenses (double activation, retour
+        // d'écran) : aucune fenêtre, aucun crédit supplémentaire.
+        assert_eq!(queue.on_rewards(&rewards), 0);
+        assert!(queue.is_empty());
+        assert!(!queue.notify(collection("collect_alo")));
+        assert_eq!(queue.balance_after(1_000, 40), (coins, acorns));
+        assert_eq!(queue.totals(), (25_000, 15));
+
+        // Refus côté cœur aussi : une collection complète n'est jamais reprise.
+        assert!(log.on_event("ani_shared", 0, 4, CollWorld::Ice).is_empty());
+        assert_eq!(log.rewards().len(), 2, "le cœur n'a pas crédité deux fois");
+    }
+
+    #[test]
+    fn resumed_queue_never_replays_granted_rewards() {
+        let table = reward_table();
+        let mut log = CollectionLog::from_plaintext(&table, &save_with(&[], [0, 0]))
+            .expect("log synthetique");
+        let rewards = log.on_event("ani_shared", 0, 4, CollWorld::Ice);
+        assert_eq!(rewards.len(), 2);
+
+        // Interruption / reprise : l'état complet et le solde sont dans la
+        // sauvegarde, la file de notification en mémoire est perdue.
+        let mut resumed = CompletionQueue::resumed(&log);
+        assert!(resumed.is_empty());
+        assert!(resumed.is_acknowledged(&collection("collect_alo")));
+        assert!(resumed.is_acknowledged(&collection("collect_alto")));
+        assert!(!resumed.is_acknowledged(&collection("collect_neuf")));
+
+        // Rejouer les récompenses d'avant la reprise ne recrée ni fenêtre ni crédit.
+        assert_eq!(resumed.on_rewards(&rewards), 0);
+        assert!(resumed.is_empty());
+        assert_eq!(resumed.totals(), (0, 0));
+        assert_eq!(resumed.balance_after(26_000, 55), (26_000, 55));
+
+        // Une collection complétée après la reprise est, elle, encore notifiée.
+        let new_rewards = log.on_event("ani_neuf", 0, 4, CollWorld::Ice);
+        assert_eq!(new_rewards.len(), 1);
+        assert_eq!(resumed.on_rewards(&new_rewards), 1);
+        assert_eq!(resumed.front(), Some(&collection("collect_neuf")));
+        assert_eq!(resumed.totals(), (5_000, 1));
+        assert_eq!(resumed.balance_after(26_000, 55), (31_000, 56));
+    }
+
+    #[test]
+    fn notification_is_distinct_from_attribution() {
+        let mut queue = CompletionQueue::resumed(
+            &CollectionLog::from_table(&reward_table()).expect("log synthetique"),
+        );
+        // Une notification de succès n'attribue aucune récompense et n'est pas partageable.
+        let achievement = Completion::Achievement("ach_test".to_string());
+        assert!(queue.notify(achievement.clone()));
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.share_target(), None);
+        assert_eq!(queue.totals(), (0, 0));
+        assert_eq!(queue.balance_after(1_000, 40), (1_000, 40));
+        // Une seule notification par succès : pas de doublon en file.
+        assert!(!queue.notify(achievement.clone()));
+        assert_eq!(queue.len(), 1);
+        assert!(queue.back());
+        assert!(!queue.notify(achievement.clone()));
+        assert!(queue.is_acknowledged(&achievement));
+
+        // Drapeau monde : le cœur ne produit ni crédit ni notification.
+        let mut blocked = CollectionLog::from_plaintext(&reward_table(), &save_with(&[], [1, 0]))
+            .expect("log synthetique");
+        let rewards = blocked.on_event("ani_shared", 0, 4, CollWorld::Ice);
+        assert!(rewards.is_empty());
+        assert_eq!(queue.on_rewards(&rewards), 0);
+        assert!(queue.is_empty());
+        assert_eq!(queue.totals(), (0, 0));
+    }
+
+    #[test]
+    fn share_target_only_for_collection_front_and_one_ack_per_press() {
+        let mut log = CollectionLog::from_table(&reward_table()).expect("log synthetique");
+        let rewards = log.on_event("ani_shared", 0, 4, CollWorld::Ice);
+        let mut queue = CompletionQueue::new();
+        assert_eq!(queue.share_target(), None, "aucune fenêtre ouverte");
+        queue.on_rewards(&rewards);
+
+        // Partage (`T`) : cible la collection de tête sans consommer la fenêtre.
+        assert_eq!(queue.share_target(), Some("collect_alo"));
+        assert_eq!(queue.len(), 2);
+        assert!(!queue.is_acknowledged(&collection("collect_alo")));
+
+        // Double activation : chaque appui consomme exactement une fenêtre,
+        // la seconde reste en file jusqu'à l'appui suivant.
+        assert_eq!(queue.acknowledge(), Some(collection("collect_alo")));
+        assert_eq!(queue.len(), 1);
+        assert_eq!(queue.share_target(), Some("collect_alto"));
+        assert_eq!(queue.acknowledge(), Some(collection("collect_alto")));
+        assert_eq!(queue.acknowledge(), None);
+    }
+
+    #[test]
+    fn cumulative_balance_respects_the_core_currency_cap() {
+        let mut log = CollectionLog::from_table(&reward_table()).expect("log synthetique");
+        let rewards = log.on_event("ani_shared", 0, 4, CollWorld::Ice);
+        let mut queue = CompletionQueue::new();
+        queue.on_rewards(&rewards);
+        let cap = reborn_core::collections::CURRENCY_CAP;
+        // Même plafond que `Simulation::credit` : 25 000 pièces et 15 glands
+        // ne dépassent jamais `CURRENCY_CAP`.
+        assert_eq!(queue.balance_after(cap - 10, cap - 4), (cap, cap));
+        assert_eq!(queue.balance_after(0, 0), (25_000, 15));
     }
 }
