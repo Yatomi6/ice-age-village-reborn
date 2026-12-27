@@ -149,16 +149,85 @@ pub(super) fn title_for(
     loc_text(lang, &ql.def(name)?.loc_title)
 }
 
+/// Quête démarrée : active courante du cœur ou statut `raw[0..4] != 0`
+/// (plusieurs quêtes peuvent être démarrées dans `IceAgeQuestStatuses`).
+fn quest_started(ql: &QuestLog, name: &str) -> bool {
+    ql.active.as_deref() == Some(name) || ql.is_started(name)
+}
+
+/// Objectif explicitement terminé par le cœur et connu de la table `21_004`.
+/// Un objectif inconnu (absent de la table) n'est jamais validé par défaut.
+pub(super) fn task_done(ql: &QuestLog, quest: &str, task: &str) -> bool {
+    ql.tasks.contains_key(task) && ql.is_task_done(quest, task)
+}
+
 /// État affiché d'une quête : terminée, active, disponible ou verrouillée.
 pub(super) fn quest_status(ql: &QuestLog, def: &QuestDef, level: u32) -> IconState {
     if quest_completed(ql, &def.name) {
         IconState::Done
-    } else if ql.active.as_deref() == Some(def.name.as_str()) {
+    } else if quest_started(ql, &def.name) {
         IconState::Active
     } else if quest_unlocked(def, level, |name| quest_completed(ql, name)).is_ok() {
         IconState::Available
     } else {
         IconState::Locked
+    }
+}
+
+/// Index de la quête active dans la liste, sinon 0 (liste vide incluse).
+#[allow(dead_code)] // branché dans main.rs au lot d'intégration
+pub(super) fn active_index(ql: &QuestLog) -> usize {
+    ql.active
+        .as_deref()
+        .and_then(|name| ql.defs.iter().position(|d| d.name == name))
+        .unwrap_or(0)
+}
+
+/// Sélection mémorisée du panneau GOALS : un départ vers le village
+/// (`leave_for_village`) puis une réouverture (`open`) restaure la ligne
+/// choisie ; sinon la quête active est sélectionnée (0 si liste vide).
+#[allow(dead_code)] // branché dans main.rs au lot d'intégration
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct QuestSelection {
+    selected: usize,
+    return_to: Option<usize>,
+}
+
+#[allow(dead_code)] // branché dans main.rs au lot d'intégration
+impl QuestSelection {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(super) fn selected(&self) -> usize {
+        self.selected
+    }
+
+    /// À l'ouverture du panneau : restaure la sélection mémorisée si elle
+    /// existe encore, sinon la quête active. Liste vide : 0.
+    pub(super) fn open(&mut self, ql: &QuestLog) {
+        let count = ql.defs.len();
+        if count == 0 {
+            self.selected = 0;
+            self.return_to = None;
+            return;
+        }
+        match self.return_to.take() {
+            Some(index) if index < count => self.selected = index,
+            _ => self.selected = active_index(ql).min(count - 1),
+        }
+    }
+
+    /// Sélectionne une ligne existante (ignore un index hors liste).
+    pub(super) fn select(&mut self, ql: &QuestLog, index: usize) {
+        if index < ql.defs.len() {
+            self.selected = index;
+        }
+    }
+
+    /// Mémorise la ligne courante avant un départ vers le village.
+    pub(super) fn leave_for_village(&mut self) {
+        self.return_to = Some(self.selected);
     }
 }
 
@@ -168,8 +237,9 @@ pub(super) fn primary_action(ql: &QuestLog, def: &QuestDef, level: u32) -> Quest
     if quest_completed(ql, &def.name) {
         return QuestAction::Disabled;
     }
-    // Une quête déjà active reste guidable (aucun blocage rétroactif).
-    if ql.active.as_deref() == Some(def.name.as_str()) {
+    // Une quête déjà démarrée reste guidable (aucun blocage rétroactif),
+    // y compris quand plusieurs statuts sont actifs simultanément.
+    if quest_started(ql, &def.name) {
         return QuestAction::Guide;
     }
     if quest_unlocked(def, level, |name| quest_completed(ql, name)).is_err() {
@@ -191,7 +261,7 @@ pub(super) fn task_views(
         .iter()
         .filter_map(|task| {
             let text = loc_text(lang, &format!("Quest_Task_{task}"))?;
-            let done = ql.is_task_done(&def.name, task);
+            let done = task_done(ql, &def.name, task);
             let counter = ql.tasks.get(task).and_then(|td| {
                 if td.kind_enum() == TaskKind::CollectCoinsTotal && td.e > 0 {
                     let collected = ql
@@ -361,7 +431,7 @@ pub(super) fn go_target(
 ) -> Option<usize> {
     let mut entities: Vec<&str> = Vec::new();
     for task in &def.tasks {
-        if ql.is_task_done(&def.name, task) {
+        if task_done(ql, &def.name, task) {
             continue;
         }
         if let Some(td) = ql.tasks.get(task) {
@@ -1375,7 +1445,7 @@ mod tests {
 
     #[test]
     fn goals_layout_fits_reference_and_window_sizes() {
-        for (width, height) in [(938.0, 522.0), (1280.0, 720.0)] {
+        for (width, height) in [(938.0, 522.0), (1280.0, 720.0), (2560.0, 1080.0)] {
             let layout = GoalsLayout::new(width, height);
             for bounds in [
                 layout.panel,
@@ -1422,7 +1492,7 @@ mod tests {
 
     #[test]
     fn flow_layouts_fit_reference_and_window_sizes() {
-        for (width, height) in [(938.0, 522.0), (1280.0, 720.0)] {
+        for (width, height) in [(938.0, 522.0), (1280.0, 720.0), (2560.0, 1080.0)] {
             let intro = IntroLayout::new(width, height);
             for bounds in [
                 intro.panel,
@@ -1693,5 +1763,253 @@ mod tests {
         );
         assert_eq!(flow_click(&objective, Selection::QuestSkip), None);
         let _ = lang;
+    }
+
+    fn quest_record(data: &mut Vec<u8>, name: &str, tasks: &[&str]) {
+        put_str(data, name);
+        data.extend_from_slice(&39u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes()); // prereqs
+        data.extend_from_slice(&(tasks.len() as u16).to_le_bytes());
+        for task in tasks {
+            put_str(data, task);
+        }
+        data.extend_from_slice(&1000u32.to_le_bytes());
+        data.extend_from_slice(&7u32.to_le_bytes());
+        data.extend_from_slice(&70u32.to_le_bytes());
+        put_str(data, "deco_sign");
+        put_str(data, &format!("Quest_Intro_{name}"));
+        data.extend_from_slice(&0u32.to_le_bytes());
+        put_str(data, &format!("Quest_Title_{name}"));
+        put_str(data, &format!("Quest_Hint_{name}"));
+        put_str(data, &format!("Quest_End_{name}"));
+        data.extend_from_slice(&23306u32.to_le_bytes());
+        put_str(data, "0_Always");
+        for _ in 0..4 {
+            data.extend_from_slice(&0u32.to_le_bytes());
+        }
+        data.extend_from_slice(&0u16.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&0u32.to_le_bytes());
+    }
+
+    fn multi_quest_table(quests: &[(&str, &[&str])]) -> Vec<u8> {
+        let mut d = Vec::new();
+        d.extend_from_slice(&(quests.len() as u32).to_le_bytes());
+        for (name, tasks) in quests {
+            quest_record(&mut d, name, tasks);
+        }
+        d
+    }
+
+    #[test]
+    fn empty_quest_list_is_safe_and_selection_stays_zero() {
+        let ql = QuestLog::from_data(&0u32.to_le_bytes(), &0u32.to_le_bytes())
+            .unwrap()
+            .with_statuses(vec![]);
+        assert!(ql.defs.is_empty());
+        assert_eq!(active_index(&ql), 0);
+        let mut sel = QuestSelection::new();
+        sel.open(&ql);
+        assert_eq!(sel.selected(), 0);
+        sel.select(&ql, 3);
+        assert_eq!(sel.selected(), 0);
+        sel.leave_for_village();
+        sel.open(&ql);
+        assert_eq!(sel.selected(), 0);
+    }
+
+    #[test]
+    fn several_started_quests_are_all_active_and_guidable() {
+        let mut lang = sample_lang();
+        lang.insert("Quest_Title_Test2".into(), "Titre deux".into());
+        lang.insert("Quest_Task_Test2_Task1".into(), "Tache trois".into());
+        let ql = QuestLog::from_data(
+            &multi_quest_table(&[("Test1", &["Test1_Task1"]), ("Test2", &["Test2_Task1"])]),
+            &task_table(&[("Test1_Task1", 2, 0), ("Test2_Task1", 2, 0)]),
+        )
+        .unwrap()
+        .with_statuses(vec![
+            reborn_formats::save::QuestStatus::new("Test1", 1, 0, 0),
+            reborn_formats::save::QuestStatus::new("Test2", 1, 0, 0),
+        ]);
+        assert_eq!(ql.active.as_deref(), Some("Test1"));
+        for name in ["Test1", "Test2"] {
+            let def = ql.def(name).unwrap();
+            assert_eq!(quest_status(&ql, def, 1), IconState::Active, "{name}");
+            assert_eq!(primary_action(&ql, def, 1), QuestAction::Guide, "{name}");
+        }
+        let test2 = ql.def("Test2").unwrap();
+        let views = task_views(&ql, test2, &lang);
+        assert_eq!(views.len(), 1);
+        assert_eq!(views[0].text, "Tache trois");
+        assert!(!views[0].done);
+        let mut sel = QuestSelection::new();
+        sel.open(&ql);
+        assert_eq!(sel.selected(), 0);
+        sel.select(&ql, 1);
+        sel.open(&ql);
+        // Sans retour village, la réouverture revient sur la quête active.
+        assert_eq!(sel.selected(), 0);
+        sel.select(&ql, 1);
+        assert_eq!(sel.selected(), 1);
+    }
+
+    #[test]
+    fn completed_objective_shows_done_and_disables_action() {
+        let lang = sample_lang();
+        let mut ql = QuestLog::from_data(
+            &quest_table(&["Test1_Task1", "Test1_Task2"]),
+            &task_table(&[("Test1_Task1", 2, 0), ("Test1_Task2", 2, 0)]),
+        )
+        .unwrap()
+        .with_statuses(vec![]);
+        let def = ql.def("Test1").unwrap().clone();
+        assert_eq!(ql.on_placed("deco_sign", 123), Some("Test1".to_string()));
+        let views = task_views(&ql, &def, &lang);
+        assert_eq!(views.len(), 2);
+        assert!(views.iter().all(|v| v.done));
+        let (step, total, _) = current_task(&ql, &def, &lang).unwrap();
+        assert_eq!((step, total), (2, 2));
+        // Une quête terminée (raw[4..8] != 0) est Done et sans action.
+        assert_eq!(quest_status(&ql, &def, 99), IconState::Done);
+        assert_eq!(primary_action(&ql, &def, 99), QuestAction::Disabled);
+        // Objectif seul terminé : le suivi passe à la tâche suivante.
+        let mut partial = QuestLog::from_data(
+            &quest_table(&["Test1_Task1", "Test1_Task2"]),
+            &task_table(&[("Test1_Task1", 2, 0), ("Test1_Task2", 2, 0)]),
+        )
+        .unwrap()
+        .with_statuses(vec![]);
+        partial
+            .done_tasks
+            .insert("Test1".into(), vec!["Test1_Task1".into()]);
+        let partial_def = partial.def("Test1").unwrap().clone();
+        let views = task_views(&partial, &partial_def, &lang);
+        assert!(views[0].done && !views[1].done);
+        let (step, total, task) = current_task(&partial, &partial_def, &lang).unwrap();
+        assert_eq!((step, total), (2, 2));
+        assert_eq!(task.text, "Tache deux");
+        assert_eq!(
+            primary_action(&partial, &partial_def, 1),
+            QuestAction::Guide
+        );
+    }
+
+    #[test]
+    fn unknown_objective_is_never_validated_by_default() {
+        let mut lang = sample_lang();
+        lang.insert("Quest_Task_Ghost_Task".into(), "Objectif inconnu".into());
+        let mut ql = QuestLog::from_data(
+            &quest_table(&["Ghost_Task"]),
+            &task_table(&[("Test1_Task1", 2, 0)]),
+        )
+        .unwrap()
+        .with_statuses(vec![reborn_formats::save::QuestStatus::new(
+            "Autre", 1, 0, 0,
+        )]);
+        ql.done_tasks
+            .insert("Test1".into(), vec!["Ghost_Task".into()]);
+        let mut def = ql.def("Test1").unwrap().clone();
+        // Objectif absent de `21_004` : jamais marqué terminé, même si une
+        // entrée résiduelle existe dans done_tasks.
+        assert!(!task_done(&ql, "Test1", "Ghost_Task"));
+        let views = task_views(&ql, &def, &lang);
+        assert_eq!(views.len(), 1);
+        assert!(!views[0].done);
+        assert!(views[0].counter.is_none());
+        // Type de tâche inconnu : aucun événement du cœur ne le valide.
+        assert_eq!(ql.on_increment_event(999, 50, 0), None);
+        assert!(!task_done(&ql, "Test1", "Ghost_Task"));
+        // Prérequis de mode inconnu : quête verrouillée, aucune action.
+        def.prereqs = vec![reborn_formats::quests::Prereq {
+            mode: 4,
+            value: "?".into(),
+            extra: 0,
+            quest: String::new(),
+        }];
+        assert_eq!(quest_status(&ql, &def, 99), IconState::Locked);
+        assert_eq!(primary_action(&ql, &def, 99), QuestAction::Disabled);
+    }
+
+    #[test]
+    fn unreachable_target_is_left_untouched_and_flow_closes() {
+        let ql = QuestLog::from_data(
+            &quest_table(&["Test1_Task1"]),
+            &task_table(&[("Test1_Task1", 2, 0)]),
+        )
+        .unwrap()
+        .with_statuses(vec![]);
+        let def = ql.def("Test1").unwrap();
+        assert_eq!(go_target(&ql, def, &[]), None);
+        let other = [reborn_core::PlacedObject::new("arbre", 1, 1)];
+        assert_eq!(go_target(&ql, def, &other), None);
+        let mut done = QuestLog::from_data(
+            &quest_table(&["Test1_Task1"]),
+            &task_table(&[("Test1_Task1", 2, 0)]),
+        )
+        .unwrap()
+        .with_statuses(vec![]);
+        done.done_tasks
+            .insert("Test1".into(), vec!["Test1_Task1".into()]);
+        let mut done_def = done.def("Test1").unwrap().clone();
+        done_def.entity = "absent".into();
+        let target = [reborn_core::PlacedObject::new("deco_sign", 2, 3)];
+        assert_eq!(go_target(&done, &done_def, &target), None);
+        let reachable = [reborn_core::PlacedObject::new("deco_sign", 2, 3)];
+        assert_eq!(go_target(&ql, def, &reachable), Some(0));
+        // Confirmation de destination sans cible : le flux se termine sans
+        // toucher à la sélection.
+        let dest = QuestFlow::Destination {
+            quest: "Test1".into(),
+            dest: Destination::IceWorld,
+        };
+        assert_eq!(next_flow(&dest, FlowInput::Confirm), None);
+    }
+
+    #[test]
+    fn returning_from_village_restores_the_selected_quest() {
+        let ql = QuestLog::from_data(
+            &multi_quest_table(&[
+                ("Test1", &["Test1_Task1"]),
+                ("Test2", &["Test2_Task1"]),
+                ("Test3", &["Test3_Task1"]),
+            ]),
+            &task_table(&[
+                ("Test1_Task1", 2, 0),
+                ("Test2_Task1", 2, 0),
+                ("Test3_Task1", 2, 0),
+            ]),
+        )
+        .unwrap()
+        .with_statuses(vec![reborn_formats::save::QuestStatus::new(
+            "Test1", 1, 0, 0,
+        )]);
+        let mut sel = QuestSelection::new();
+        sel.open(&ql);
+        assert_eq!(sel.selected(), 0);
+        sel.select(&ql, 2);
+        sel.leave_for_village();
+        sel.open(&ql);
+        assert_eq!(sel.selected(), 2);
+        // Index mémorisé hors liste après changement de table : repli actif.
+        sel.select(&ql, 2);
+        sel.leave_for_village();
+        let shorter = QuestLog::from_data(
+            &multi_quest_table(&[("Test1", &["Test1_Task1"])]),
+            &task_table(&[("Test1_Task1", 2, 0)]),
+        )
+        .unwrap()
+        .with_statuses(vec![reborn_formats::save::QuestStatus::new(
+            "Test1", 1, 0, 0,
+        )]);
+        sel.open(&shorter);
+        assert_eq!(sel.selected(), 0);
+        // La sélection restaurée reste dans la liste existante.
+        sel.select(&shorter, 0);
+        sel.leave_for_village();
+        sel.select(&shorter, 0);
+        sel.open(&shorter);
+        assert_eq!(sel.selected(), 0);
     }
 }
