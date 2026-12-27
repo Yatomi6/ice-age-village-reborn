@@ -6,14 +6,14 @@ Sources et diagnostic · P0 · [Tableau](../board.md) · [Coordination](ui/COORD
 
 ## Mission
 
-Distinguer ce que prouvent les dossiers P13 et P30 des choix locaux sur onglets, images, polices et listes.
+Séparer le catalogue des articles, l’inventaire et la galerie de collections dans le client. P13 documente des éléments d’inventaire. Réserver P30 à la nurserie et garder la correspondance des routes ouverte.
 
 Enquête et recette uniquement. Le code est en lecture seule. Décrire les défauts reproductibles et les transmettre à leur propriétaire. Pour tout branchement dans main.rs, donner à l’intégrateur la fonction, la signature, le site d’appel et le test attendu.
 
 ## Sources et périmètre
 
 - Lecture seule —  `crates/reborn-app/src/ui_shop.rs`,  `crates/reborn-formats/src/tables.rs`,  `crates/reborn-formats/src/shop.rs`.
-- Point de départ documentaire — [64-ui-panneaux](../../../research/64-ui-panneaux.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [33-boutique-inventaire](../../../research/33-boutique-inventaire.md) · [71-panneau-p13](../../../research/71-panneau-p13.md) · [74-p30-preparation](../../../research/74-p30-preparation.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-src06.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin

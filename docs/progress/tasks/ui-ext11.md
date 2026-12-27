@@ -1,6 +1,6 @@
 # EXT11 — Mini-jeux, pause et résultats
 
-Autres écrans et variantes · P1 · [Tableau](../board.md) · [Coordination](ui/COORDINATION.md)
+Autres écrans et variantes · P2 · [Tableau](../board.md) · [Coordination](ui/COORDINATION.md)
 
 **Prérequis** — [GEO05](ui-geo05.md), [C70](ui/C70.md). Le coordinateur donne le SHA de départ et réserve `agent/ui-ext11`. Vérifier le [guide](../../developpement.md), AGENTS.md et les consignes de la crate. Ne reprendre aucune autre attribution.
 
@@ -13,7 +13,7 @@ Corriger le défaut établi dans le périmètre et ajouter un test de régressio
 ## Sources et périmètre
 
 - Écriture autorisée après réservation —  `crates/reborn-app/src/ui_minigames.rs`.
-- Point de départ documentaire — [64-ui-panneaux](../../../research/64-ui-panneaux.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [28-mini-jeux-dino](../../../research/28-mini-jeux-dino.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-ext11.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin

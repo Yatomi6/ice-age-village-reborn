@@ -1,6 +1,6 @@
 # EXT09 — Événements et bonus journaliers
 
-Autres écrans et variantes · P1 · [Tableau](../board.md) · [Coordination](ui/COORDINATION.md)
+Autres écrans et variantes · P2 · [Tableau](../board.md) · [Coordination](ui/COORDINATION.md)
 
 **Prérequis** — [SRC05](ui-src05.md), [ART07](ui-art07.md). Le coordinateur donne le SHA de départ et réserve `agent/ui-ext09`. Vérifier le [guide](../../developpement.md), AGENTS.md et les consignes de la crate. Ne reprendre aucune autre attribution.
 
@@ -13,7 +13,7 @@ Corriger le défaut établi dans le périmètre et ajouter un test de régressio
 ## Sources et périmètre
 
 - Écriture autorisée après réservation —  `crates/reborn-app/src/ui_vip.rs`.
-- Point de départ documentaire — [64-ui-panneaux](../../../research/64-ui-panneaux.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [31-collections-evenements](../../../research/31-collections-evenements.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-ext09.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin

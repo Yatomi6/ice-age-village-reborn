@@ -13,7 +13,7 @@ Corriger le défaut établi dans le périmètre et ajouter un test de régressio
 ## Sources et périmètre
 
 - Écriture autorisée après réservation —  `crates/reborn-app/src/ui_shop.rs`.
-- Point de départ documentaire — [19-vip-animal-tiers-npcs](../../../research/19-vip-animal-tiers-npcs.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [19-vip-animal-tiers-npcs](../../../research/19-vip-animal-tiers-npcs.md) · [33-boutique-inventaire](../../../research/33-boutique-inventaire.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-fau05.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin

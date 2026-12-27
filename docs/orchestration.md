@@ -73,7 +73,7 @@ Conséquences :
 Pour toute intervention UI, suivre [la distribution active](progress/tasks/ui/COORDINATION.md)
 et [l’index des domaines](progress/tasks/ui/README.md). Utiliser les fonctions,
 les ressources locales et les tests de rendu sans comparaison de captures.
-Le tableau conserve les attributions antérieures à respecter.
+Lire le [bilan Ghidra](../research/75-audit-dossiers-ui.md). Les fiches UI suivantes se traitent sans Ghidra. Les consignes générales de verrou restent applicables aux autres domaines. Le tableau conserve les attributions antérieures à respecter.
 
 1. Orchestrateur : choisir une tâche « Disponible » du board, vérifier les
    dépendances, annoncer le périmètre.

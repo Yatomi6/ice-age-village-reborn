@@ -8,7 +8,7 @@ Tu es l'agent de la tâche indiquée. Travaille uniquement dans son périmètre.
 3. Exécute la tâche : modifications data-driven, provenance et niveau de
    confiance de chaque valeur (fonction, table, métadonnée ou test).
    Pour toute fiche UI, même historique, suivre [la règle UI](../progress/tasks/ui/COORDINATION.md).
-   Ne pas employer de captures pour mesurer ou comparer les interfaces.
+   Lire le [bilan des sources UI](../../research/75-audit-dossiers-ui.md). Ne pas rouvrir Ghidra ni comparer de captures pour les fiches UI.
 4. Préfixe les lancements par `bash tools/agent.sh env` (profil isolé). Tests
    ciblés d'abord, puis `./dev agent check` avant la remise.
    Tu peux déléguer les lectures, recherches et analyses indépendantes à des

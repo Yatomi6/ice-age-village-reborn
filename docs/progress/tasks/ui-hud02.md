@@ -6,6 +6,8 @@ HUD et raccourcis · P0 · [Tableau](../board.md) · [Coordination](ui/COORDINAT
 
 ## Mission
 
+Lire les [réserves SRC04](../ui-src04.md) avant de modifier les états de présentation.
+
 Établir ce que profile_icon peut afficher à partir du profil et de la ressource disponibles.
 
 Corriger le défaut établi dans le périmètre et ajouter un test de régression. Si le comportement est correct, ajouter ou citer un test qui le démontre. Pour tout branchement dans main.rs, donner à l’intégrateur la fonction, la signature, le site d’appel et le test attendu. Vérifier les dimensions utiles à 938×522, 1168×730, 1280×720 et 1024×768 dès que la géométrie est concernée. Inclure une langue longue.
@@ -13,7 +15,7 @@ Corriger le défaut établi dans le périmètre et ajouter un test de régressio
 ## Sources et périmètre
 
 - Écriture autorisée après réservation —  `crates/reborn-app/src/textures.rs`.
-- Point de départ documentaire — [68-hud-1to1](../../../research/68-hud-1to1.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [68-hud-1to1](../../../research/68-hud-1to1.md) · [63-hud-code](../../../research/63-hud-code.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-hud02.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin

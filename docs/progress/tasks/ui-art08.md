@@ -13,7 +13,7 @@ Corriger le défaut établi dans le périmètre et ajouter un test de régressio
 ## Sources et périmètre
 
 - Écriture autorisée après réservation —  `crates/reborn-app/src/textures.rs`.
-- Point de départ documentaire — [05-bsprite-v5](../../../research/05-bsprite-v5.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [05-bsprite-v5](../../../research/05-bsprite-v5.md) · [25-glyph-mapping](../../../research/25-glyph-mapping.md) · [32-rendu-animations](../../../research/32-rendu-animations.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-art08.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin

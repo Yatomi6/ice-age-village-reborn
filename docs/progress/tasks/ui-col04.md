@@ -6,6 +6,8 @@ Collections · P1 · [Tableau](../board.md) · [Coordination](ui/COORDINATION.md
 
 ## Mission
 
+La galerie a sa propre source de données. Le dossier P30 décrit la nurserie et ne valide pas cette vue.
+
 Relier barre, fraction, icônes de récompense et état déjà reçu aux données de collection.
 
 Corriger le défaut établi dans le périmètre et ajouter un test de régression. Si le comportement est correct, ajouter ou citer un test qui le démontre. Pour tout branchement dans main.rs, donner à l’intégrateur la fonction, la signature, le site d’appel et le test attendu. Vérifier les dimensions utiles à 938×522, 1168×730, 1280×720 et 1024×768 dès que la géométrie est concernée. Inclure une langue longue.
@@ -13,7 +15,7 @@ Corriger le défaut établi dans le périmètre et ajouter un test de régressio
 ## Sources et périmètre
 
 - Écriture autorisée après réservation —  `crates/reborn-app/src/ui_shop.rs`.
-- Point de départ documentaire — [73-panneau-p30](../../../research/73-panneau-p30.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [14-collections](../../../research/14-collections.md) · [31-collections-evenements](../../../research/31-collections-evenements.md) · [74-p30-preparation](../../../research/74-p30-preparation.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-col04.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin
