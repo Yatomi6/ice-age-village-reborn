@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="images/readme-banner-3c4e67.jpg" alt="Ice Age Village: Reborn — bannière" width="100%">
+  <img src="images/etat-projet.svg" alt="Ice Age Village: Reborn — où en est le projet au 27 décembre 2026" width="100%">
 </p>
 
 <p align="center">
@@ -17,7 +17,7 @@ L'objectif : une application **Linux** puis un **APK Android**, alimentés par l
 <p align="center">
   <a href="#-démarrage-rapide"><b>Démarrage rapide</b></a> ·
   <a href="#-ce-qui-fonctionne-aujourdhui"><b>État du projet</b></a> ·
-  <a href="#-état-visuel-actuel"><b>État visuel</b></a> ·
+  <a href="#-où-en-est-le-11-ui"><b>Où en est le 1:1 UI</b></a> ·
   <a href="#-contribuer"><b>Contribuer</b></a> ·
   <a href="ROADMAP.md"><b>Roadmap</b></a> ·
   <a href="docs/ARCHITECTURE.md"><b>Architecture</b></a>
@@ -34,7 +34,7 @@ L'objectif : une application **Linux** puis un **APK Android**, alimentés par l
 | 🖥️ **Cibles** | 1) Application Linux · 2) APK Android |
 | 🎨 **Assets** | Originaux, chargés depuis un cache local hors dépôt |
 | 💾 **Sauvegardes** | Format original `iav_save.bin` lu et écrit à l'identique |
-| 🔍 **Méthode** | Rétro-ingénierie documentée et sourcée (`research/`) |
+| 🔍 **Méthode** | Rétro-ingénierie Ghidra documentée et sourcée (`research/`), réimplémentation panneau par panneau |
 | 🤖 **Développement** | Pensé pour les contributions humaines **et** assistées par agents IA |
 | 🌐 **En ligne** | Reporté (amis, visites, classements) |
 
@@ -44,37 +44,38 @@ L'objectif : une application **Linux** puis un **APK Android**, alimentés par l
 - **Formats décodés** : AuroraX, BSPRITE/ETC1, `.LANG`, XTEA (« XOR32 »), AMZ, cartes de village, sauvegardes `IceAge*`, audio `.mpc`, tables `21_0xx`.
 - **Tables de jeu** : 31/31 tables couvertes par des parseurs ; 27 tables ré-encodées à l'identique (round-trip octet pour octet).
 - **Moteur de jeu déterministe (`reborn-core`)** : village, économie, boutique/inventaire, quêtes et dialogues, élevage et familles, collections, succès, événements, mini-jeux, progression/niveaux, audio (temps injecté).
-- **Rendu et client (`reborn-render`, `reborn-app`)** : calques, glyphes Unicode, poses BSPRITE, HUD, transitions, export SVG déterministe ; le client affiche l'écran titre, le village isométrique avec textures originales et les panneaux (boutique, quêtes, nurserie, collections, succès, mini-jeux, déblocages), avec scènes R9 (liens, boutons, focus clavier) et sauvegarde/reprise au format original.
+- **Rendu et client (`reborn-render`, `reborn-app`)** : calques, glyphes Unicode, poses BSPRITE, HUD, transitions, export SVG déterministe ; le client affiche l'écran titre, le village isométrique avec textures originales et les panneaux (boutique, quêtes, nurserie, collections, succès, mini-jeux, déblocages), avec scènes R9 et sauvegarde/reprise au format original.
+- **HUD 1:1 décodé** : les fonctions du HUD original (`P=0`) ont été décodées avec Ghidra (C19 : `research/63-hud-code.md`) puis intégrées au client (C20) : ombre des textes, nom tronqué à 7 unités, barre XP découpée avec pourcentage, clés `GOALS`/`STUFF`, cinq actions avec zones cliquables décodées.
+- **Carte des 116 panneaux UI** (C21 : `research/64-ui-panneaux.md`) : dispatcher, ouvreur `FUN_00497640`, fermeur `FUN_004bcc38`, rôles, clés `.LANG`, callbacks et priorité de décodage.
+- **Socle UI 1:1** (C22 : `research/65-ui-socle.md`) : module HUD dédié `ui_hud.rs` et conventions « un panneau = un module ».
 - **Import automatique** : la CLI `reborn-import` et l'importeur Android transforment un APK possédé en cache local prêt à jouer.
-- **Android** : APK ARM64 `org.reborn.app` (API 26+, `arm64-v8a`, cible 33) construit et vérifié statiquement (alignement ZIP, signature, DEX, exports JNI) ; lanceur avec sélection locale d'un APK possédé et import Rust dans le stockage privé. CI `Android APK`. Le test sur appareil matériel reste à faire (aucun appareil en ligne lors de la dernière tentative).
-- **Distribution** : packaging Linux (AppImage, archive `.tar.gz`, `PKGBUILD`) et Android ; le workflow `Release` (tag `v*`) construit et vérifie les paquets puis joint `SHA256SUMS` à la GitHub Release. Aucun tag n'est encore publié ; `workflow_dispatch` construit sans publier.
-- **Validation** : référentiel de 11 écrans dans [`docs/validation/`](docs/validation/README.md), harnais de comparaison de captures (`tools/compare_captures.py`) et scénarios (`tools/playthrough_scenarios.py`) ; passes successives V5 → V11, captures conservées localement hors dépôt.
+- **Android** : APK ARM64 `org.reborn.app` (API 26+, `arm64-v8a`, cible 33) construit et vérifié statiquement ; CI `Android APK`. Le test sur appareil matériel reste à faire.
+- **Distribution** : packaging Linux (AppImage, archive `.tar.gz`, `PKGBUILD`) et Android ; workflow `Release` (tag `v*`). Aucun tag n'est encore publié.
+- **Validation** : référentiel de 11 écrans dans [`docs/validation/`](docs/validation/README.md), harnais de comparaison de captures (`tools/compare_captures.py`) et scénarios (`tools/playthrough_scenarios.py`) ; captures conservées localement hors dépôt.
 - **CI** : workflows GitHub Actions Linux, `Android APK`, `Release` et comparaison.
 
 Voir [PROGRESS.md](PROGRESS.md) pour le détail et [ROADMAP.md](ROADMAP.md) pour la suite.
 
-## 🖼️ État visuel actuel
+## 🎯 Où en est le 1:1 UI
 
-Cette section décrit ce qui est **constaté** à l'écran (passe V11 et notes R9/R10b) et ce qui reste en cours. « Fonctionne » ne signifie pas encore « 1:1 vérifié ».
+La stratégie du 27 décembre 2026 remplace la refonte « UI Reborn » comme source de vérité : l'interface est **réimplémentée 1:1 à partir des fonctions décodées avec Ghidra**, panneau par panneau. La base UI Reborn actuelle reste une base temporaire, remplacée écran par écran.
 
-**Conforme ou vérifié**
+| Étape | État |
+|---|---|
+| HUD `P=0` : décodage Ghidra (C19) puis intégration (C20) | ✅ Terminé |
+| Carte des 116 panneaux UI (C21, `research/64-ui-panneaux.md`) | ✅ Intégrée |
+| Socle UI 1:1 : inventaire, conventions, module `ui_hud.rs` (C22, `research/65-ui-socle.md`) | ✅ Intégrée |
+| Dossier Ghidra du premier panneau non-HUD : **P=12 Menu/pause** (C23, `research/66-panneau-ui.md`) | 🚧 En cours (FreePi) |
+| Implémentation Rust de P=12 (C24) | ⏳ Prête, après C23 |
+| Modules dédiés Succès / Déblocages / complétion (C25, sans Ghidra) | 🚧 En cours (FreeBuff) |
 
-- Rendu à partir des assets originaux : textures, atlas BSPRITE, sprites et glyphes Unicode ; **0 pixel magenta** sur les 45 captures finales de la passe V11 (1280×720 et 938×522).
-- Écran titre localisé, village isométrique avec HUD, et panneaux Boutique, Quêtes, Nurserie, Collections, Succès, Mini-jeux, Déblocages accessibles au **clic réel** et au **clavier**.
-- Scènes R9 : boutons dessinés avec la peau UI (`skin.plate`), focus visible (cadre doré) déplaçable avec `F6`/`Maj+F6` et activable avec `Entrée`, liens d'aide fonctionnels.
-- Transition de panneau (fondu/glissement) visible à l'ouverture et à la fermeture ; audio actif (flux PipeWire, libellés UI présents dans le manifeste local).
-- R10b : libellé du bouton « STUFF » corrigé (`MessageHUD_Tools_Menu`), page Événements sans texte fabriqué.
+Ordre des panneaux fixé par la carte C21 : **P=12 Menu/pause**, puis **P=13 Boutique**, **P=30 Collections**, **P=19 Élevage/Nurserie**.
 
-**En cours / non conforme 1:1**
+**Ce qui reste approximatif dans le client actuel** : les écrans autres que le HUD sont encore la base UI Reborn (mise en page de remplacement, pas la mise en page native) ; menu/pause, options, aide, crédits et contact d'origine manquent ; VIP, IAP, bonus quotidien et événements sont partiels ; statut/nom du village, social et carte du monde absents ; comparaison pixel 1:1 avec l'original non établie.
 
-- **Mise en page d'origine absente** : les écrans R9 sont des écrans de remplacement structurés, pas la mise en page ni tous les champs de l'original ; le bloc UI d'origine n'étant pas décompilé, positions et tailles natives ne sont pas mesurées.
-- Menu/pause, options, langue, aide, crédits et contact originaux absents (une aide de remplacement liste des liens).
-- VIP, IAP, bonus quotidien et événements partiels ; des identifiants bruts subsistent (`VIP_LEVEL_1`, `XMAS`, `ani_aardvark sprite…`). Statut et nom du village, social absents. Mini-jeux non lançables sur un profil de niveau 1 (verrous 3/30).
-- Interactions à corriger : un clic sur le sol vide tente un achat, l'achat n'a pas de confirmation distincte, les boutons de scène ne participent pas au fondu, `Retour` revient toujours au village et le focus persiste après `Échap`.
-- Accents limités par le jeu de glyphes ; séparateur de milliers absent ; deux sons d'achat absents du cache local.
-- **Comparaison pixel 1:1 non établie** : le harnais H2 est prêt, mais aucune référence originale appariée à résolution égale n'a encore été comparée.
+**Captures** : les captures du jeu (original et client) contiennent des assets propriétaires et restent **hors du dépôt public**, dans `~/iav-reverse/`, `~/tmp/c20/`, `~/tmp/c22/`, etc. L'image ci-dessus est un état du projet généré par nos soins (SVG dans `images/etat-projet.svg`), sans asset du jeu ni image générée par IA.
 
-Détail priorisé : [rapport V11](docs/validation/rapport-v11.md). Une refonte 1:1 de l'interface (atlas UI original) est engagée ; un plan de correction est en cours de rédaction.
+Détail priorisé : [rapport V11](docs/validation/rapport-v11.md) (archive) et [ROADMAP.md](ROADMAP.md) (stratégie courante).
 
 ## 🧱 Architecture
 
@@ -121,6 +122,8 @@ cargo run -p reborn-import -- ~/iav-extracted ~/iav-cache
 
 # Lancer le client avec le cache
 ./dev run ~/iav-cache
+# ou le binaire release, depuis n'importe quel dossier
+./target/release/reborn-app ~/iav-cache
 ```
 
 Le cache local reste **hors du dépôt** (p. ex. `~/iav-cache/`, gitignoré). Détails : [docs/import.md](docs/import.md).
@@ -189,7 +192,8 @@ lance ./dev agent check, commite par responsabilité puis ./dev agent finish.
 - ❌ **Aucun secret** ni fichier de configuration personnel.
 - ✅ **Aucun écrasement** du travail d'un autre agent ; ne jamais réécrire l'historique.
 - ✅ **Fichiers partagés protégés** : `AGENTS.md`, `PROGRESS.md`, `Cargo.toml`/`Cargo.lock` racine, `.github/`, `tools/check.sh`, `crates/*/AGENTS.md`.
-- ✅ **Une seule session productive à la fois** ; les sous-agents restent en lecture seule.
+- ✅ **Ghidra exclusif** : un seul agent ouvre Ghidra à la fois, toujours sur une copie privée ; les sous-agents restent en lecture seule.
+- ✅ **UI 1:1** : « un panneau = un module » et constantes sourcées avec adresse Ghidra et confiance (voir `research/65-ui-socle.md`).
 - ✅ **Avant livraison** : `./dev check` doit passer.
 
 Guide complet : [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -200,8 +204,8 @@ Guide complet : [CONTRIBUTING.md](CONTRIBUTING.md).
 |---|---|
 | Extraction, formats et tables | ✅ Terminé |
 | Moteur de jeu `reborn-core` | ✅ Large couverture (simulation, quêtes, élevage, audio, progression) |
-| Rendu `reborn-render` + intégration app | 🟡 Écrans et scènes R9 branchés, mise en page 1:1 non vérifiée |
-| Écrans 1:1 et validation comparative | 🚧 Refonte UI 1:1 engagée, harnais prêt, comparaison pixel à faire |
+| Rendu `reborn-render` + intégration app | 🟡 Écrans et scènes R9 branchés, base UI Reborn temporaire |
+| UI 1:1 par fonctions décodées (Ghidra) | 🚧 HUD décodé et intégré (C19/C20), carte des 116 panneaux (C21), socle (C22) ; dossier P=12 en cours (C23) |
 | Build Linux final | 🟡 AppImage, archive et PKGBUILD prêts, workflow Release en place |
 | Android | 🟡 APK ARM64 construit et vérifié statiquement, test appareil réel en attente |
 | Multijoueur en ligne | ⏸️ Reporté |

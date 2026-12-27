@@ -1,0 +1,85 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 630" role="img" aria-label="Ice Age Village Reborn : où en est le projet au 27 décembre 2026">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#081726"/><stop offset="1" stop-color="#143654"/>
+    </linearGradient>
+    <style>
+      .t { font-family: ui-sans-serif, system-ui, sans-serif; fill: #eaf5ff; }
+      .title { font-size: 34px; font-weight: 800; }
+      .sub { font-size: 15px; fill: #a9cbe3; }
+      .h { font-size: 17px; font-weight: 700; fill: #ffffff; }
+      .b { font-size: 14px; font-weight: 600; }
+      .d { font-size: 12.5px; fill: #b9d6e8; }
+      .small { font-size: 11.5px; fill: #8fb6d1; }
+      .done { fill: #6ee7a8; }
+      .act { fill: #ffd166; }
+      .queue { fill: #9fc4dd; }
+      .box { rx: 12; }
+    </style>
+  </defs>
+  <rect width="1200" height="630" fill="url(#bg)"/>
+
+  <text x="48" y="64" class="t title">Ice Age Village: Reborn</text>
+  <text x="48" y="92" class="t sub">Réimplémentation 1:1 en Rust — état du projet au 27 décembre 2026</text>
+
+  <!-- Fait -->
+  <rect x="48" y="124" width="360" height="352" class="box" fill="#102b42" stroke="#3f7aa3" stroke-width="1.5"/>
+  <text x="68" y="154" class="t h">Fait</text>
+  <text x="68" y="182" class="t b done">✓</text><text x="88" y="182" class="t d">Extraction complète et vérifiée</text>
+  <text x="88" y="200" class="t small">71 archives · 741 blobs · 149 textures · 31 tables</text>
+  <text x="88" y="216" class="t small">16 langues · 381 WAV · 146 entrées .amz</text>
+  <text x="68" y="246" class="t b done">✓</text><text x="88" y="246" class="t d">Formats Gameloft décodés</text>
+  <text x="88" y="264" class="t small">AuroraX, BSPRITE, LANG, XOR32, AMZ, MPC, tables</text>
+  <text x="68" y="294" class="t b done">✓</text><text x="88" y="294" class="t d">Moteur déterministe reborn-core</text>
+  <text x="88" y="312" class="t small">village, économie, quêtes, élevage, collections</text>
+  <text x="68" y="342" class="t b done">✓</text><text x="88" y="342" class="t d">Client Linux + rendu des assets originaux</text>
+  <text x="88" y="360" class="t small">écran titre, village isométrique, panneaux, sauvegarde</text>
+  <text x="68" y="390" class="t b done">✓</text><text x="88" y="390" class="t d">HUD du village décodé (Ghidra) et intégré</text>
+  <text x="88" y="408" class="t small">C19/C20 : ombre, nom tronqué, XP, 5 actions</text>
+  <text x="68" y="438" class="t b done">✓</text><text x="88" y="438" class="t d">APK Android, packaging Linux, CI et release</text>
+  <text x="88" y="456" class="t small">tests : 100 app Rust · 142 Python infra · workspace vert</text>
+
+  <!-- En cours -->
+  <rect x="432" y="124" width="720" height="352" class="box" fill="#0f2a40" stroke="#3f7aa3" stroke-width="1.5"/>
+  <text x="452" y="154" class="t h">Chantier en cours — UI 1:1 par fonctions décodées (Ghidra)</text>
+  <text x="452" y="178" class="t small">Source de vérité : le code original décodé, panneau par panneau. La base UI Reborn reste temporaire.</text>
+
+  <!-- Pipeline -->
+  <rect x="452" y="196" width="150" height="70" class="box" fill="#123a2f" stroke="#2f8f6a" stroke-width="1.5"/>
+  <text x="464" y="220" class="t b done">C21 ✓</text>
+  <text x="464" y="240" class="t d">Carte des 116</text>
+  <text x="464" y="255" class="t d">panneaux UI</text>
+
+  <rect x="620" y="196" width="150" height="70" class="box" fill="#123a2f" stroke="#2f8f6a" stroke-width="1.5"/>
+  <text x="632" y="220" class="t b done">C22 ✓</text>
+  <text x="632" y="240" class="t d">Socle UI :</text>
+  <text x="632" y="255" class="t d">module HUD dédié</text>
+
+  <rect x="788" y="196" width="160" height="70" class="box" fill="#3a2f12" stroke="#b28a2f" stroke-width="1.5"/>
+  <text x="800" y="220" class="t b act">C23 ●</text>
+  <text x="800" y="240" class="t d">Dossier Ghidra</text>
+  <text x="800" y="255" class="t d">P=12 Menu/pause</text>
+
+  <rect x="966" y="196" width="168" height="70" class="box" fill="#16324a" stroke="#3f6f9a" stroke-width="1.5"/>
+  <text x="978" y="220" class="t b queue">C24 ○</text>
+  <text x="978" y="240" class="t d">Implémenter P=12</text>
+  <text x="978" y="255" class="t d">en Rust (FreeBuff)</text>
+
+  <!-- Priorité des panneaux -->
+  <text x="452" y="306" class="t b">Ordre des panneaux (carte C21)</text>
+  <text x="452" y="330" class="t d">1. P=12 Menu/pause — hub aide, réglages, À propos, confidentialité, conditions, support</text>
+  <text x="452" y="352" class="t d">2. P=13 Boutique (ouvert par le bouton Shop)</text>
+  <text x="452" y="374" class="t d">3. P=30 Collections (bouton Collection)</text>
+  <text x="452" y="396" class="t d">4. P=19 Élevage / Nurserie (bouton Breeding)</text>
+
+  <!-- Fait / en attente -->
+  <text x="452" y="432" class="t b">Déjà validé dans le pipeline</text>
+  <text x="452" y="454" class="t small">Ouvreur de panneau : FUN_00497640 · fermeur : FUN_004bcc38 · callbacks HUD : 13 Shop, 30 Collection, 19 Breeding, 12 Menu</text>
+  <text x="452" y="470" class="t small">Chaque panneau : dossier Ghidra local → fiche research/ → module Rust dédié → tests → essai visuel du propriétaire</text>
+
+  <!-- Pied -->
+  <rect x="48" y="500" width="1104" height="86" class="box" fill="#0b2033" stroke="#2d5878" stroke-width="1.5" stroke-dasharray="6 5"/>
+  <text x="68" y="528" class="t b">Dépôt public · aucun asset propriétaire</text>
+  <text x="68" y="550" class="t d">Textures, sons, polices, textes .LANG, tables et sauvegardes sont chargés à l'exécution depuis le cache local de l'APK possédé.</text>
+  <text x="68" y="570" class="t d">Les captures du jeu restent hors Git. C25 (FreeBuff) : modules Succès, Déblocages et complétion en cours. Suivi : ROADMAP.md · PROGRESS.md</text>
+</svg>
