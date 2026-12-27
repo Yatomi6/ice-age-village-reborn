@@ -766,3 +766,7 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **C14 — Quêtes, dialogues guidés et popups en UI Reborn attribuée à
   FreeBuff** (`agent/quetes-dialogues-reborn`, base `main` après C13, seul
   écrivain sur `main.rs`).
+- **R19 — première session bloquée par adb** (Copilot, commit `83d810d` non
+  intégré) : session Waydroid RUNNING mais conteneur FROZEN, `adb shell`
+  expiré (124) puis appareil `offline`. Aucune capture. Prompt R19 mis à jour
+  (reprise dans le même worktree après redémarrage Waydroid par l'utilisateur).
