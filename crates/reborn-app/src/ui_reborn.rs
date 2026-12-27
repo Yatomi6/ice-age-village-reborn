@@ -221,6 +221,7 @@ pub(super) fn close_disc(r: Rect, alpha: f32) {
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn panel(bounds: Rect) {
     surface(bounds, ICE, WHITE);
 }
@@ -251,6 +252,7 @@ pub(super) fn button(bounds: Rect, primary: bool, state: ButtonState) {
     }
 }
 
+#[allow(dead_code)]
 pub(super) fn tab(bounds: Rect, active: bool, state: ButtonState) {
     button(bounds, active, state);
 }
@@ -276,6 +278,7 @@ pub(super) fn grid(bounds: Rect, columns: usize, rows: usize, gap: f32) -> Vec<R
         .collect()
 }
 
+#[allow(dead_code)]
 pub(super) fn toast(bounds: Rect, fill: Color) {
     draw_rectangle(bounds.x, bounds.y, bounds.w, bounds.h, fill);
     draw_rectangle_lines(

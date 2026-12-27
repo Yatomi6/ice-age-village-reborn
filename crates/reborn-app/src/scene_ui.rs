@@ -1,5 +1,6 @@
 //! Client bindings for R5. Keep the R7 title prompt at 58% of the viewport.
-use super::ui_hud::HudLayout;
+use super::ui_hud::{HudLayout, HudState};
+use super::ui_reborn::Bounds;
 use super::*;
 use reborn_render::scenes::{Action, Kind, Navigation, Node, Scene, Screen};
 
@@ -117,6 +118,106 @@ pub(super) const HUD_ACTIONS: [(&str, Screen); 5] = [
     ("MessageHUD_Tools_Menu", Screen::Help),
 ];
 
+/// Contrôles du HUD village, boîtes logiques (hauteur 640) et action
+/// décodée, dans l'ordre de dessin (dernier = dessus).
+/// Callbacks : fiches 83/85/87/91 → panneaux 0x1e/0x13/0x0d/0x0c (C21 §4,
+/// élevée) ; 52 et 79 basculent UI+a28/a27 (tiroirs, M) ; 6/11 → mode 0/1
+/// boutique (attribution par devise M, client : Shop pour les deux) ; 74 et 95
+/// conservent les cibles client (Menu P=12 élevée pour 91 ; avatar M).
+fn village_controls(hud: &HudLayout, state: &HudState) -> Vec<(Bounds, Action)> {
+    let mut out = vec![
+        (hud.hit(hud.vip, 0.), Action::Open(Screen::Vip)),
+        (hud.hit(hud.coins_plus, 0.), Action::Open(Screen::Shop)),
+        (hud.hit(hud.acorns_plus, 0.), Action::Open(Screen::Shop)),
+        (hud.hit(hud.menu, 0.), Action::Open(Screen::Help)),
+        (hud.hit(hud.goals, 10.), Action::Command("hud_goals".into())),
+        (hud.hit(hud.stuff, 10.), Action::Command("hud_tools".into())),
+    ];
+    if state.tools_open {
+        // Priorité décodée (5e05ac, visite en ordre inverse des boutons) :
+        // fiches 83 < 85 < 87 < 91 < 99, les plus élevées au-dessus.
+        for index in [2usize, 1, 0, 4, 3] {
+            out.push((
+                hud.hit(hud.actions[index], 10.),
+                Action::Open(HUD_ACTIONS[index].1),
+            ));
+        }
+    }
+    out.push((hud.hit(hud.avatar, 0.), Action::Open(Screen::VillageStatus)));
+    out
+}
+
+/// Clic physique sur le HUD village : bornes incluses (`6642c0`), priorité
+/// au dernier contrôle dessiné, puis héritage zoom/plein écran (938×522).
+pub(super) fn village_hit(
+    hud: &HudLayout,
+    state: &HudState,
+    point_px: [f32; 2],
+    window: [u32; 2],
+) -> Option<Action> {
+    let view = Viewport::hud(window)?;
+    // Décodé P=0 prioritaire sur l'héritage client hors P=0.
+    if let Some(action) = village_controls(hud, state)
+        .into_iter()
+        .rev()
+        .find_map(|(hit, action)| {
+            let px = hud.px(hit);
+            let inside = point_px[0] >= px.x
+                && point_px[0] <= px.x + px.w
+                && point_px[1] >= px.y
+                && point_px[1] <= px.y + px.h;
+            inside.then_some(action)
+        })
+    {
+        return Some(action);
+    }
+    // Héritage client hors P=0 (mêmes boîtes que la scène 938×522).
+    for (rect, action) in [
+        (hud.fullscreen.render_rect(), Action::Command("fullscreen".into())),
+        (hud.zoom_in.render_rect(), Action::Command("zoom_in".into())),
+        (hud.zoom_out.render_rect(), Action::Command("zoom_out".into())),
+    ] {
+        let r = view.project(rect);
+        if point_px[0] >= r.origin[0]
+            && point_px[0] <= r.origin[0] + r.size[0]
+            && point_px[1] >= r.origin[1]
+            && point_px[1] <= r.origin[1] + r.size[1]
+        {
+            return Some(action);
+        }
+    }
+    None
+}
+
+/// Scène village pour une fenêtre et un état de tiroirs donnés. Les boîtes
+/// de scène sont l'inverse de `Viewport::hud` des hitboxes physiques.
+fn village_layout(window: [u32; 2], state: &HudState) -> Scene {
+    let hud = HudLayout::new(window[0].max(1) as f32, window[1].max(1) as f32);
+    let mut nodes = Vec::new();
+    // Héritage client sous les contrôles décodés (ne doit pas bloquer la
+    // colonne d'actions, qui le recouvre dans le coin bas-droit).
+    nodes.push(
+        Node::button("", Action::Command("zoom_out".into())).at(hud.zoom_out.render_rect()),
+    );
+    nodes.push(Node::button("", Action::Command("zoom_in".into())).at(hud.zoom_in.render_rect()));
+    nodes.push(
+        Node::button("", Action::Command("fullscreen".into()))
+            .at(hud.fullscreen.render_rect()),
+    );
+    for (hit, action) in village_controls(&hud, state) {
+        nodes.push(Node::button("", action).at(hud.scene_rect(hit, window)));
+    }
+    Scene::new(Screen::Village, Node::Panel(nodes))
+}
+
+#[cfg(test)]
+fn layout_at(screen: Screen, window: [u32; 2], state: &HudState) -> Scene {
+    if screen == Screen::Village {
+        return village_layout(window, state);
+    }
+    layout(screen)
+}
+
 fn layout(screen: Screen) -> Scene {
     use Screen::*;
     let previous = || command("Prec.", "prev");
@@ -124,40 +225,7 @@ fn layout(screen: Screen) -> Scene {
     let confirm = |s: &str| command(s, "confirm");
     let mut buttons = match screen {
         Loading | Title => return intro(screen == Loading),
-        Village => {
-            let hud = HudLayout::new(938.0, 522.0);
-            let mut nodes = Vec::new();
-            for (bounds, target) in [
-                (hud.vip, Screen::Vip),
-                (hud.coins_plus, Screen::Shop),
-                (hud.acorns_plus, Screen::Shop),
-                (hud.menu, Screen::Help),
-                (hud.goals, Screen::Quests),
-                (hud.stuff, Screen::Shop),
-            ]
-            .into_iter()
-            .chain(
-                hud.action_hits
-                    .into_iter()
-                    .zip(HUD_ACTIONS.map(|(_, screen)| screen)),
-            ) {
-                nodes.push(Node::button("", Action::Open(target)).at(bounds.render_rect()));
-            }
-            nodes.push(
-                Node::button("", Action::Open(Screen::VillageStatus)).at(hud.avatar.render_rect()),
-            );
-            nodes.push(
-                Node::button("", Action::Command("zoom_out".into())).at(hud.zoom_out.render_rect()),
-            );
-            nodes.push(
-                Node::button("", Action::Command("zoom_in".into())).at(hud.zoom_in.render_rect()),
-            );
-            nodes.push(
-                Node::button("", Action::Command("fullscreen".into()))
-                    .at(hud.fullscreen.render_rect()),
-            );
-            return Scene::new(screen, Node::Panel(nodes));
-        }
+        Village => return village_layout([938, 522], &HudState::default()),
         Shop => vec![
             command("Cat. -", "left"),
             command("Cat. +", "right"),
@@ -245,6 +313,8 @@ impl Panel {
 pub struct Controls {
     nav: Navigation,
     focused: bool,
+    hud_window: [u32; 2],
+    hud_state: HudState,
 }
 
 impl Controls {
@@ -252,6 +322,21 @@ impl Controls {
         Self {
             nav: Navigation::new(layout(Screen::Village)),
             focused: false,
+            hud_window: [938, 522],
+            hud_state: HudState::default(),
+        }
+    }
+
+    /// Reconstruit la scène village quand la fenêtre ou les tiroirs changent.
+    pub fn sync_hud(&mut self, window: [u32; 2], state: HudState) {
+        if self.hud_window == window && self.hud_state == state {
+            return;
+        }
+        self.hud_window = window;
+        self.hud_state = state;
+        if self.nav.current().screen == Screen::Village {
+            *self.nav.current_mut() = village_layout(window, &state);
+            self.focused = false;
         }
     }
 
@@ -322,6 +407,24 @@ impl Controls {
             Screen::Nursery | Screen::Shop | Screen::Collections | Screen::Quests
         ) {
             return None;
+        }
+        if scene.screen == Screen::Village {
+            if !is_mouse_button_pressed(MouseButton::Left) {
+                return None;
+            }
+            let window = [
+                screen_width().round().max(1.) as u32,
+                screen_height().round().max(1.) as u32,
+            ];
+            let hud = HudLayout::new(screen_width(), screen_height());
+            let action = village_hit(
+                &hud,
+                &self.hud_state,
+                mouse_position().into(),
+                window,
+            )?;
+            self.focused = false;
+            return Some(action);
         }
         pointer(scene)
     }
@@ -461,6 +564,9 @@ pub fn key(action: &Action) -> Option<KeyCode> {
             "zoom_out" => Minus,
             "zoom_in" => Equal,
             "fullscreen" => F11,
+            // C28 : commandes des tiroirs (touches client, non décodées).
+            "hud_goals" => F9,
+            "hud_tools" => F10,
             _ => return None,
         },
     })
@@ -743,11 +849,16 @@ mod tests {
 
     #[test]
     fn hud_action_keys_click_margins_and_keyboard_agree() {
+        let state = HudState {
+            tools_open: true,
+            ..HudState::default()
+        };
         let hud = HudLayout::new(938., 522.);
-        let mut scene = layout(Screen::Village);
+        let mut scene = layout_at(Screen::Village, [938, 522], &state);
         for b in [hud.coins_plus, hud.acorns_plus] {
+            let hit = hud.px(hud.hit(b, 0.));
             assert_eq!(
-                scene.click(b.center(), Scene::REFERENCE),
+                scene.click(hit.center(), Scene::REFERENCE),
                 Some(&Action::Open(Screen::Shop))
             );
         }
@@ -756,16 +867,17 @@ mod tests {
             ("Breeding", Screen::Nursery),
             ("Collection", Screen::Collections),
             ("Social", Screen::Achievements),
-                            ("Menu", Screen::Help),
+            ("Menu", Screen::Help),
         ]
         .into_iter()
         .enumerate()
         {
             assert_eq!(HUD_ACTIONS[i].0, format!("MessageHUD_Tools_{suffix}"));
-            let b = hud.actions[i];
+            let hit = hud.px(hud.hit(hud.actions[i], 10.));
             let expected = Action::Open(target);
+            // Marge décodée ±2 + 10 en X : le point dans la marge gauche clique.
             assert_eq!(
-                scene.click([b.x - 11., b.center()[1]], Scene::REFERENCE),
+                scene.click([hit.x + 2., hit.center()[1]], Scene::REFERENCE),
                 Some(&expected)
             );
             scene.cycle(true);
@@ -773,7 +885,7 @@ mod tests {
             assert_eq!(scene.activate(), Some(&expected));
             assert_eq!(
                 scene.elements()[scene.focus().unwrap()].rect,
-                hud.action_hits[i].render_rect()
+                hud.scene_rect(hud.hit(hud.actions[i], 10.), [938, 522])
             );
         }
     }
@@ -782,30 +894,78 @@ mod tests {
     fn hud_priority_and_back_preserve_focus() {
         for window in [[938, 522], [1280, 720]] {
             let mut controls = Controls::new();
-            let view = Viewport::hud(window).unwrap();
-            for (hud, target) in [
-                (Hud::TopBar, Screen::VillageStatus),
-                (Hud::Vip, Screen::Vip),
-                (Hud::Goals, Screen::Quests),
-                (Hud::Stuff, Screen::Shop),
+            let state = HudState::default();
+            controls.sync_hud(window, state);
+            let hud = HudLayout::new(window[0] as f32, window[1] as f32);
+            let px = |b: Bounds| hud.px(b).center();
+            for (hit, target) in [
+                (hud.hit(hud.vip, 0.), Action::Open(Screen::Vip)),
+                (hud.hit(hud.goals, 10.), Action::Command("hud_goals".into())),
+                (hud.hit(hud.stuff, 10.), Action::Command("hud_tools".into())),
+                (hud.hit(hud.avatar, 0.), Action::Open(Screen::VillageStatus)),
             ] {
-                let p = view.project(hud.rect()).center();
-                let reference_point = view.unproject(p).unwrap();
-                assert_eq!(
-                    controls
-                        .nav
-                        .current_mut()
-                        .click(reference_point, Scene::REFERENCE),
-                    Some(&Action::Open(target))
-                );
+                assert_eq!(village_hit(&hud, &state, px(hit), window), Some(target));
             }
-            assert_eq!(controls.nav.current_mut().click([300., 250.], window), None);
+            assert_eq!(village_hit(&hud, &state, [0., 0.], window), None);
+            // Focus sur VIP (fiche 67) puis pile de panneaux : au retour,
+            // la scène village restaurée doit garder ce focus.
+            let vip_rect = controls
+                .nav
+                .current()
+                .elements()
+                .iter()
+                .find(|e| e.action() == Some(&Action::Open(Screen::Vip)))
+                .unwrap()
+                .rect;
+            assert_eq!(
+                controls
+                    .nav
+                    .current_mut()
+                    .click(vip_rect.center(), Scene::REFERENCE),
+                Some(&Action::Open(Screen::Vip))
+            );
             controls.sync(Some(Panel::Shop), false);
             controls.sync(Some(Panel::Help), false);
             controls.sync(None, false);
+            assert_eq!(controls.nav.current().screen, Screen::Village);
             assert_eq!(
                 controls.nav.current().activate(),
-                Some(&Action::Open(Screen::Shop))
+                Some(&Action::Open(Screen::Vip))
+            );
+        }
+    }
+
+    #[test]
+    fn hud_actions_hidden_when_drawer_closed_and_priority_decoded() {
+        for window in [[938, 522], [1280, 720]] {
+            let hud = HudLayout::new(window[0] as f32, window[1] as f32);
+            let closed = HudState::default();
+            let open = HudState {
+                tools_open: true,
+                ..closed
+            };
+            let center = |i: usize| hud.px(hud.actions[i]).center();
+            // Tiroir fermé : la colonne est masquée et ne répond pas.
+            assert_eq!(village_hit(&hud, &closed, center(0), window), None);
+            assert_eq!(
+                village_hit(&hud, &open, center(0), window),
+                Some(Action::Open(Screen::Shop))
+            );
+            // Recouvrement des marges verticales : la fiche 85 (Breeding)
+            // est au-dessus de la fiche 83 (Collection).
+            let overlap = [center(1)[0], hud.px(hud.actions[1]).y + hud.actions[1].h * hud.scale - 0.5];
+            assert_eq!(
+                village_hit(&hud, &open, [center(1)[0], overlap[1]], window),
+                Some(Action::Open(Screen::Nursery))
+            );
+            // STUFF et GOALS basculent les tiroirs.
+            assert_eq!(
+                village_hit(&hud, &closed, hud.px(hud.hit(hud.stuff, 10.)).center(), window),
+                Some(Action::Command("hud_tools".into()))
+            );
+            assert_eq!(
+                village_hit(&hud, &closed, hud.px(hud.hit(hud.goals, 10.)).center(), window),
+                Some(Action::Command("hud_goals".into()))
             );
         }
     }
@@ -816,6 +976,16 @@ mod tests {
             let mut scene = layout(screen);
             for (index, e) in scene.elements().to_vec().iter().enumerate() {
                 if e.action().is_none() {
+                    continue;
+                }
+                if screen == Screen::Village {
+                    assert_eq!(
+                        scene.click(e.rect.center(), Scene::REFERENCE),
+                        e.action()
+                    );
+                    scene.cycle(false);
+                    scene.cycle(true);
+                    assert_eq!(scene.focus(), Some(index));
                     continue;
                 }
                 for window in [[938, 522], [1280, 720]] {
