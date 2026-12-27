@@ -1068,3 +1068,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `docs/progress/preparation-p13.md` (existant `ui_shop.rs`, tables `21_002`,
   noms de clés `.LANG`, sprites du cache, écarts, plan par lots) ; aucun
   fichier Rust touché, `./dev agent check` vert.
+- **C34 attribuée à FreePi-2** (`agent/preparation-p30`, sans Ghidra, sans
+  Rust, prompt `docs/prompts/c34-preparation-p30.md`) : préparation de
+  l'implémentation de **P=30 Collections** (inventaire des écrans collections
+  existants, tables du cache, clés `.LANG` par noms, écarts, recommandation)
+  dans `research/74-p30-preparation.md` et `docs/progress/preparation-p30.md`,
+  en parallèle de C28 (FreeBuff) et C33 (FreePi, Ghidra).
