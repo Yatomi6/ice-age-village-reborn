@@ -1,5 +1,5 @@
 //! Client bindings for R5. Keep the R7 title prompt at 58% of the viewport.
-use super::ui_reborn::HudLayout;
+use super::ui_hud::HudLayout;
 use super::*;
 use reborn_render::scenes::{Action, Kind, Navigation, Node, Scene, Screen};
 
