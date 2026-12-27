@@ -37,11 +37,21 @@ détaillée C19 et format des fiches), `docs/progress/decodage-hud.md`
 ## Objectif
 
 Produire un **dossier Ghidra complet** pour **un seul panneau UI**, celui qui
-ouvre la file 1:1. Choisis le **premier panneau non-HUD** de la liste de
-priorité de `research/64-ui-panneaux.md` (probablement le menu pause/options
-ou la boutique). Le HUD `P=0` est déjà couvert par C19/C20 : ne le reprends
-pas sauf si C21 signale un manque bloquant. Indique l'identifiant `P`, le
-rôle retenu et la raison de ce choix au début de ta synthèse.
+ouvre la file 1:1. La carte C21 (`research/64-ui-panneaux.md`) recommande
+**P=12 « Menu/pause »** comme premier panneau non-HUD (ouvert par le bouton
+Menu du HUD ; clés `MainHelp`, `MainSettings`, `MainAbout`,
+`MainPrivacyPolicy`, `MainTermsOfUse`, `MainCustomerSupport` ; hub des écrans
+de réglage). C'est la cible retenue. Le HUD `P=0` est déjà couvert par
+C19/C20 : ne le reprends pas. Si un fait de C21 contredit ce choix, prends le
+premier panneau non-HUD de la liste de priorité C21 et justifie-le au début
+de ta synthèse.
+
+Attention pour P=12 : la table de sous-branches est grande (compteur
+approximatif dans C21) et certaines chaînes sont partagées avec d'autres
+panneaux (P=19, etc.). Borne le dossier : vérifie les bornes de la table,
+distingue les chaînes propres à P=12 de celles des queues partagées, et note
+ce qui reste hors périmètre. Indique l'identifiant `P`, le rôle retenu et la
+raison de ce choix au début de ta synthèse.
 
 1. **Copie Ghidra privée** : ne modifie jamais les projets d'origine dans
    `/home/yatomi/tmp/ghidra_proj_*`. Copie `~/tmp/ghidra_proj_e7` vers une

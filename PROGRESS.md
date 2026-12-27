@@ -952,3 +952,16 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `ui_unlocks.rs`, `ui_completion.rs`, sans changement visuel et sans Ghidra.
   File inchangée : C21 → C23 (FreePi) ; C23 → C24 (FreeBuff). Premier SHA
   rendu → intégration, suivi, tâche suivante.
+- **C21 intégrée** (FreePi, `b8748be`, fusion `6024b9c`) : carte Ghidra des
+  116 panneaux UI (`research/64-ui-panneaux.md`), scripts
+  `tools/ghidra/UiPanelMap.java`, `UiPanelFind.java`, `UiSlice.java`, note
+  `docs/progress/cartographie-ui.md`. Ouvrier `497640`, fermeur `4bcc38`,
+  callbacks HUD confirmés : 13 Shop, 30 Collection, 19 Breeding, 12 Menu.
+  Priorité retenue pour la suite : P=12 Menu/pause, puis P=13 Boutique,
+  P=30 Collections, P=19 Élevage.
+- **C23 attribuée à FreePi** (`agent/dossier-panneau-ui`, Ghidra exclusif,
+  prompt `docs/prompts/c23-dossier-panneau-ui.md`) : dossier complet de
+  **P=12 Menu/pause** dans `research/66-panneau-ui.md`, note
+  `docs/progress/dossier-panneau-ui.md`, sorties brutes hors dépôt
+  (`/home/yatomi/tmp/c23/`). C24 (FreeBuff) suivra dès intégration de C23 ;
+  C25 (FreeBuff, modules inline) reste en cours en parallèle.

@@ -87,9 +87,9 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C18 | HUD du village exact d'après captures adb du jeu original | P0 | arrêtée (Codex ; adb absent, note 5d3e3f2) | C17/R20 + adb/Waydroid | `agent/hud-original-adb` |
 | C19 | Décodage Ghidra des fonctions du HUD original | P0 | intégrée (Codex, fefc81d) | C17 + Ghidra exclusif | `agent/decodage-hud` |
 | C20 | Intégrer le HUD décodé C19 dans le client (changements visibles) | P0 | intégrée (Codex, c7a99eb) | C19/C17 | `agent/integration-hud` |
-| C21 | Cartographie Ghidra des panneaux UI (départ UI 1:1) | P0 | en cours (FreePi) | C19/C20 + Ghidra exclusif | `agent/cartographie-ui` |
+| C21 | Cartographie Ghidra des panneaux UI (départ UI 1:1) | P0 | intégrée (FreePi, b8748be) | C19/C20 + Ghidra exclusif | `agent/cartographie-ui` |
 | C22 | Socle UI 1:1, module HUD dédié et références locales | P0 | intégrée (FreeBuff, 09bd040) | C20 | `agent/socle-ui` |
-| C23 | Dossier Ghidra complet du premier panneau UI (hors HUD) | P0 | prête, après C21 | C21 + Ghidra exclusif | `agent/dossier-panneau-ui` |
+| C23 | Dossier Ghidra complet du premier panneau UI : P=12 Menu/pause | P0 | attribuée (FreePi) | C21 + Ghidra exclusif | `agent/dossier-panneau-ui` |
 | C24 | Implémenter le premier panneau UI décodé | P0 | prête, après C23 | C23/C22 | `agent/panneau-ui-1` |
 | C25 | Modules dédiés pour les panneaux inline (Succès, Déblocages, complétion) | P1 | attribuée (FreeBuff) | C22 | `agent/panneaux-inline-ui` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
@@ -199,19 +199,21 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 0. **Priorité 27 déc. 2026 — UI 1:1** : **C22 est intégrée** (FreeBuff,
    `09bd040`, fusion `bf70180`) : `ui_hud.rs`, `research/65-ui-socle.md`,
-   `docs/progress/socle-ui.md`, 100 tests app verts. **C21** (FreePi, Ghidra
-   exclusif : `research/64-ui-panneaux.md`) est en cours. **C25** est
-   attribuée à **FreeBuff** (`agent/panneaux-inline-ui`, prompt
-   `docs/prompts/c25-modules-panneaux-inline.md`) en attendant C23 : extraire
-   `draw_achievements_panel`, `draw_unlocks_panel` et `draw_completion` dans
-   `ui_achievements.rs`, `ui_unlocks.rs`, `ui_completion.rs` sans changement
-   visuel, sans Ghidra. Dès que C21 est intégrée : lancer **C23** (FreePi,
-   `bash tools/session.sh dossier-panneau-ui`, dossier complet du premier
-   panneau non-HUD dans `research/66-panneau-ui.md`, prompt
-   `docs/prompts/c23-dossier-panneau-ui.md`) ; dès que C23 est intégrée :
-   lancer **C24** (FreeBuff, implémentation Rust de ce panneau, prompt
-   `docs/prompts/c24-panneau-ui-1.md`). Intégrer chaque SHA, mettre à jour le
-   suivi, relancer aussitôt la file. Un seul Ghidra à la fois.
+   `docs/progress/socle-ui.md`, 100 tests app verts. **C21 est intégrée**
+   (FreePi, `b8748be`, fusion `6024b9c`) : carte des 116 panneaux
+   `research/64-ui-panneaux.md`, scripts `tools/ghidra/UiPanel*.java` et
+   `UiSlice.java` ; priorité C21 : P=12 Menu/pause, puis P=13 Boutique,
+   P=30 Collections, P=19 Élevage. **C23** est attribuée à **FreePi**
+   (`agent/dossier-panneau-ui`, Ghidra exclusif, prompt
+   `docs/prompts/c23-dossier-panneau-ui.md`) : dossier complet de **P=12
+   Menu/pause** dans `research/66-panneau-ui.md`. **C25** est attribuée à
+   **FreeBuff** (`agent/panneaux-inline-ui`, prompt
+   `docs/prompts/c25-modules-panneaux-inline.md`) : extraire Succès,
+   Déblocages et complétion dans des modules dédiés, sans changement visuel,
+   sans Ghidra. Dès que C23 est intégrée : lancer **C24** (FreeBuff,
+   implémentation Rust de P=12, prompt `docs/prompts/c24-panneau-ui-1.md`).
+   Intégrer chaque SHA, mettre à jour le suivi, relancer aussitôt la file.
+   Un seul Ghidra à la fois.
 1. Vague en cours (27 déc. 2026) : **C17** (Codex, refonte UI depuis les
    captures), **C15** (Copilot, tutoriel + Ghidra exclusif), **Q4** (FreeBuff,
    suivi des tâches de quête dans le moteur), **R20** (FreePi, matrice de

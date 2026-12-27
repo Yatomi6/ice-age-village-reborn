@@ -4,8 +4,9 @@
   **FreePi** le 27 décembre 2026. Prompt :
   `docs/prompts/c23-dossier-panneau-ui.md`.
 - **Objectif** : après la carte C21, produire le dossier Ghidra complet du
-  **premier panneau non-HUD** de la liste de priorité C21 (probablement menu
-  pause/options ou boutique), pour permettre son implémentation 1:1 :
+  **premier panneau non-HUD** de la liste de priorité C21, **P=12 Menu/pause**
+  (recommandation C21 ; repli justifié sur le premier non-HUD si C21 est
+  contredit), pour permettre son implémentation 1:1 :
   - copie Ghidra privée neuve depuis `~/tmp/ghidra_proj_e7` ; aucune
     modification des projets d'origine ;
   - découpage ciblé de la branche d'entrée et des callbacks du panneau ;
