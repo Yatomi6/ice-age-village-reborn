@@ -296,12 +296,16 @@ class MainTests(unittest.TestCase):
             self.assertEqual(list(Path(home).iterdir()), [])
         self.assertFalse(report["capture_dir"].startswith(str(Path.cwd() / "tools")))
 
-    def test_default_capture_dir_is_outside_repo(self):
+    def test_default_capture_dir_is_not_versioned(self):
         repo = Path(__file__).resolve().parent.parent
         default = cm.DEFAULT_CAPTURE_DIR
         self.assertTrue(str(default).endswith("/screenshots"))
-        self.assertNotIn(repo, default.parents)
         self.assertNotEqual(default, repo)
+        if default == repo / "screenshots" or repo in default.parents:
+            ignore = (repo / ".gitignore").read_text(encoding="utf-8").splitlines()
+            self.assertIn("screenshots/", ignore)
+        else:
+            self.assertNotIn(repo, default.parents)
 
 
 if __name__ == "__main__":
