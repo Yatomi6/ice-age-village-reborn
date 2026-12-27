@@ -2,8 +2,8 @@
 
 Fiche d'intégration ouverte par le coordinateur après le constat du 27 décembre
 2026 : `main.rs` n'a pas été modifié depuis C28 (`16fba3c`, 13:07) alors que
-C36, C37, C38, C39, C40, C41, C43, C44, C48, C50, C52, C72-01 et C72-02 sont
-intégrés. Le code livré existe et passe ses tests de module, mais reste du code
+C36, C37, C38, C39, C40, C41, C43, C44, C45, C48, C50, C52, C57, C58, C61,
+C62, C63, C64, C72-01 et C72-02 sont intégrés. Le code livré existe et passe ses tests de module, mais reste du code
 mort non appelé dans le client. Cette fiche a pour seul but de le câbler.
 
 ## Contexte autonome
@@ -116,7 +116,50 @@ pour que leurs effets soient réellement actifs dans le client :
    - Remplacer `world_click`/`nearest_object_hit` par le nouveau chemin sans
      régression ; les panneaux/modales continuent de bloquer l'entrée village.
 
-9. **C72-01/C72-02 — Modules niveau et boutique en ligne**
+9. **C57/C58/C64 — Menu, paramètres, aide et identité**
+   (`ui_menu.rs`, `menu.rs`, `main.rs`)
+   - C57 : au démarrage, `Preferences::restore(&Path) -> io::Result<Preferences>`
+     (conserver les réglages moteur si absent, signaler l'erreur) ; mapper
+     `master`, `muted`, `music_gain`, `sfx_gain`, appeler
+     `Preferences::stage(map, &mut Batch) -> io::Result<()>` puis
+     `commit(session)` avant publication ; sélection de langue via
+     `Menu::load_checked(cache, french, prédicat de couverture de police)` —
+     `None` conserve les textes, `Some` reconstruit titres et fenêtres.
+   - C58 : conserver `reading::Reader` ; `open(Page)` après
+     `Page::content(cache, lang, topic) -> Option<String>` (`None` désactive) ;
+     après `wrap_guide_body`, appeler `visible(lignes, capacité, delta) -> tranche` ;
+     `back() -> bool` avant fermeture ; `request_link(disponible) -> bool` ;
+     `confirm() -> Option<Page>` à consommer localement, aucun fournisseur réel.
+     Tester Guide → crédits → retour et les deux contacts avec annulation.
+   - C64 : depuis `Panel::Status`, alimenter `identity::Editor::edit(&str)`,
+     `review(Option<usize>) -> Result<&str, Error>` avec limite en octets validée
+     par le modèle, `confirm() -> Option<String>` à transmettre au cœur,
+     `cancel()` au retour ; `actions(Bounds, basChamp, hautClavier) -> Option<Bounds>`
+     pour le clavier virtuel, fermer le clavier si `None`. Aucun écrivain de nom
+     identifié : ne pas inventer de persistance hors cœur.
+
+10. **C61/C62/C63 — VIP, quotidien et offres externes** (`ui_vip.rs`, `main.rs`)
+   - C61 : affecter `vip_screen.calendar` (`Option<EventCalendar>`) après
+     `set_window(theme, DateWindow) -> bool` ; ignorer les thèmes refusés ;
+     `draw_events_tab` reçoit déjà `now_ms` ; sans fenêtre active, masquer le
+     décompte et conserver le catalogue.
+   - C62 : si la fermeture clavier est directe dans `main.rs`, appeler
+     `VipScreen::benefit_action(Selection::Close) -> bool` avant de fermer et
+     ne fermer que si `false` (rejoue V → ligne → Échap).
+   - C63 : brancher le parcours simulé de `ui_vip.rs` sans aucune facturation
+     réelle ni accès portefeuille ; le mode hors ligne doit être visible par
+     le bandeau/la fiche (`IapState`). Aucun prix inventé.
+
+11. **C45 — Succès et déblocages** (`ui_achievements.rs`, `ui_unlocks.rs`, `main.rs`)
+   - Remplacer le dessin direct par
+     `draw_achievements_page(ui, sess, start, fx, debug, Option<bool>)` et
+     `draw_unlocks_page(ui, tables, level, fx, start, Option<bool>)` :
+     `None` affiche tout, indices bornés, remise à zéro au changement de panneau ;
+     défiler/filtrer K puis L et revenir.
+   - Ne pas ouvrir de panneau arbitraire pour un palier accessible tant que la
+     correspondance n'est pas validée (documenter la limite).
+
+12. **C72-01/C72-02 — Modules niveau et boutique en ligne**
    - Déclarer `mod ui_levelup;` et `mod ui_online_store;` dans `main.rs` pour
      que leurs 14 + 17 tests soient compilés et exécutés par
      `cargo test -p reborn-app`.
@@ -132,11 +175,15 @@ pour que leurs effets soient réellement actifs dans le client :
   `crates/reborn-app/src/ui_hud.rs`, `crates/reborn-app/src/scene_ui.rs`,
   `crates/reborn-app/src/ui_completion.rs`, `crates/reborn-app/src/ui_reborn.rs`,
   `crates/reborn-app/src/textures.rs`, `crates/reborn-app/src/ui_levelup.rs`,
-  `crates/reborn-app/src/ui_online_store.rs`, tests associés, et
-  `docs/progress/ui-integration-1.md`.
+  `crates/reborn-app/src/ui_online_store.rs`,
+  `crates/reborn-app/src/ui_menu.rs`, `crates/reborn-app/src/menu.rs`,
+  `crates/reborn-app/src/ui_vip.rs`,
+  `crates/reborn-app/src/ui_achievements.rs`,
+  `crates/reborn-app/src/ui_unlocks.rs`, tests associés, et
+  `docs/progress/ui-integration-1.md` (les lots C45/C57/C58/C61/C62/C63/C64
+  sont désormais intégrés sur la base).
 - **Interdits** (branches en cours, ne pas modifier) : `ui_shop.rs`,
-  `ui_menu.rs`, `menu.rs`, `ui_nursery.rs`, `ui_quests.rs`, `ui_vip.rs`,
-  `ui_achievements.rs`, `ui_unlocks.rs`, `ui_minigames.rs`, `ui_tutorial.rs`,
+  `ui_nursery.rs`, `ui_quests.rs`, `ui_minigames.rs`, `ui_tutorial.rs`,
   `crates/reborn-core/**`, `crates/reborn-formats/**`, `crates/reborn-render/**`,
   `Cargo.toml`, `Cargo.lock`, `AGENTS.md`, `PROGRESS.md`, `ROADMAP.md`,
   `docs/progress/board.md`, CI, `docs/progress/tasks/ui/**`, `research/**`.
@@ -169,5 +216,4 @@ pour que leurs effets soient réellement actifs dans le client :
 `docs/progress/ui-integration-1.md` : base, liste API → appelant dans
 `main.rs`, décisions, tableau des cas (attendu/observé/verdict/test), commandes
 réellement lancées, échecs, limites, points restants à brancher après
-intégration des lots en cours (`ui_menu/ui_vip/ui_achievements/ui_unlocks`,
-`ui_shop`, `ui_nursery`, `ui_quests`).
+intégration des lots encore en cours (`ui_shop`, `ui_nursery`, `ui_quests`).

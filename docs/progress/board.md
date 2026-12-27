@@ -11,7 +11,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | ID | Tâche | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
 | O1 | Orchestration (board, prompts, lanceur) | P0 | intégrée | — | `main` |
-| IC1 | Câblage client : intégrer les modules UI livrés dans main.rs | P0 | attribuée (Codex, worktree prêt) | C36–C44, C48–C52 | `agent/ui-integration-1` |
+| IC1 | Câblage client : intégrer les modules UI livrés dans main.rs | P0 | attribuée (Codex-2, worktree prêt) | C36–C45, C48–C52, C57–C64 | `agent/ui-integration-1` |
 | G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | intégrée | Ghidra exclusif | `agent/elevage` |
 | Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | intégrée | Ghidra exclusif | `agent/quetes-recompenses` |
 | F1 | Mapping glyphe → codepoint Unicode | P1 | intégrée | cache local | `agent/glyphes` |
@@ -112,7 +112,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | attribuée (FreePi-2, worktree prêt) | C37 | `agent/ui-c42` |
 | [C43](tasks/ui/C43.md) | Collections et progression | P0 | intégrée (FreePi-1, 60746ee) | C33, C34, C37 | `agent/ui-c43` |
 | [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | intégrée (FreePi-1, 4a696f9) | C43 | `agent/ui-c44` |
-| [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | attribuée (Codex, lot ui-lot-menus-vip) | C25, C37 | `agent/ui-lot-menus-vip` |
+| [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | intégrée (Codex, 273dd8f) | C25, C37 | `agent/ui-lot-menus-vip` |
 | [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | attribuée (FreeBuff, worktree prêt) | C37 | `agent/ui-c46` |
 | [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | en attente | C46 | `agent/ui-c47` |
 | [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | intégrée (Codex, cfb08c4) | C38 | `agent/ui-c48-c50-c52` |
@@ -124,14 +124,14 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | en attente | C53 | `agent/ui-c54` |
 | [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | en attente | C38, C40, C46, C53 | `agent/ui-c55` |
 | [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | disponible | C37 | `agent/ui-c56` |
-| [C57](tasks/ui/C57.md) | Paramètres et langues | P1 | attribuée (Codex, lot ui-lot-menus-vip) | C39 | `agent/ui-lot-menus-vip` |
-| [C58](tasks/ui/C58.md) | Aide, crédits, support et notices | P1 | attribuée (Codex, lot ui-lot-menus-vip) | C39 | `agent/ui-lot-menus-vip` |
+| [C57](tasks/ui/C57.md) | Paramètres et langues | P1 | intégrée (Codex, 273dd8f) | C39 | `agent/ui-lot-menus-vip` |
+| [C58](tasks/ui/C58.md) | Aide, crédits, support et notices | P1 | intégrée (Codex, 273dd8f) | C39 | `agent/ui-lot-menus-vip` |
 | [C59](tasks/ui/C59.md) | Alertes et confirmations génériques | P1 | disponible | C37 | `agent/ui-c59` |
 | [C60](tasks/ui/C60.md) | Variantes de fenêtres partagées | P1 | en attente | C35, C59 | `agent/ui-c60` |
-| [C61](tasks/ui/C61.md) | Bonus quotidien, calendrier et événements | P1 | attribuée (Codex, lot ui-lot-menus-vip) | C37 | `agent/ui-lot-menus-vip` |
-| [C62](tasks/ui/C62.md) | Statut VIP | P1 | attribuée (Codex, lot ui-lot-menus-vip) | C37 | `agent/ui-lot-menus-vip` |
-| [C63](tasks/ui/C63.md) | Catalogue d’offres et achats externes | P1 | attribuée (Codex, lot ui-lot-menus-vip) | C62 | `agent/ui-lot-menus-vip` |
-| [C64](tasks/ui/C64.md) | Identité et statut du village | P1 | attribuée (Codex, lot ui-lot-menus-vip) | C38 | `agent/ui-lot-menus-vip` |
+| [C61](tasks/ui/C61.md) | Bonus quotidien, calendrier et événements | P1 | intégrée (Codex, 273dd8f) | C37 | `agent/ui-lot-menus-vip` |
+| [C62](tasks/ui/C62.md) | Statut VIP | P1 | intégrée (Codex, 273dd8f) | C37 | `agent/ui-lot-menus-vip` |
+| [C63](tasks/ui/C63.md) | Catalogue d’offres et achats externes | P1 | intégrée (Codex, 273dd8f) | C62 | `agent/ui-lot-menus-vip` |
+| [C64](tasks/ui/C64.md) | Identité et statut du village | P1 | intégrée (Codex, 273dd8f) | C38 | `agent/ui-lot-menus-vip` |
 | [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | en attente | C38, C64 | `agent/ui-c65` |
 | [C66](tasks/ui/C66.md) | Messagerie et connexion sociale | P1 | en attente | C65 | `agent/ui-c66` |
 | [C67](tasks/ui/C67.md) | Conflits de sauvegarde et restauration | P1 | en attente | C56, C59 | `agent/ui-c67` |
@@ -282,7 +282,8 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - C41 intégrée (FreePi-2, `d20fe03`, fusion `74437f9`) : `ui_shop.rs` (+799/−15, 21 tests). Résumé d'achat `PurchaseSummary` (coût/solde/devise/capacité/motif), `PurchaseState` en deux temps avec revalidation prix/devise, annulation, double appui unique, échec d'écriture sans débit, capacité via `Grid::first_free` ; P=43/112 écartés (hors périmètre). Limites : `main.rs` utilise encore `PurchaseConfirm` local (branchement décrit), rendu non visualisé, libellé de capacité de confiance moyenne. **C42** attribuée à FreePi-2 (`agent/ui-c42`, base `74437f9`) ; **C51** devient disponible (scene_ui.rs occupé par le lot Codex).
 - Lot Codex C48+C50+C52 intégré (`cfb08c4`, fusion `ad403b4`) : `scene_ui.rs` (+613, 3 notes). Modèle cible/fiche contextuelle et discrétisation de l'inventaire, bulles de collecte triées et geste annulé au mouvement de caméra, projets liés aux tables ; défauts à brancher dans `main.rs` (boucle village, bulles, fiche). 171 tests app rapportés ; aucun rendu comparé. **Nouveau lot Codex `agent/ui-lot-menus-vip` attribué** : C45+C57+C58+C61+C62+C63+C64 (7 fiches, modules `ui_menu.rs`/`menu.rs`, `ui_vip.rs`, `ui_achievements.rs`, `ui_unlocks.rs`), en séquence sur une branche.
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
-- **IC1 `agent/ui-integration-1` attribuée à Codex** (base `ae6c8df`, fiche `docs/progress/tasks/ui/suites/IC1-cablage-client.md`) : câbler dans `main.rs`/`ui_hud.rs` les acquis C36/C37/C38/C39/C41/C43/C44/C48/C50/C52 et déclarer C72-01/C72-02, tests de bout en bout, rebuild debug + release, essai réel si possible. Fichiers des lots en cours interdits.
+- **IC1 `agent/ui-integration-1` attribuée à Codex-2** (base `6777b0c`, fiche `docs/progress/tasks/ui/suites/IC1-cablage-client.md` mise à jour) : câbler dans `main.rs`/`ui_hud.rs`/modules UI intégrés les acquis C36–C45, C48–C52, C57–C64 et déclarer C72-01/C72-02, tests de bout en bout, rebuild debug + release, essai réel si possible. Fichiers des lots encore en cours (`ui_shop.rs`, `ui_nursery.rs`, `ui_quests.rs`) interdits.
+- Lot Codex-1 C45+C57+C58+C61+C62+C63+C64 intégré (`273dd8f`, fusion `6777b0c`) : preferences/langue, reader pages, éditeur de nom, calendrier/événements, VIP/TVA, IAP simulé hors ligne, succès/déblocages. 200 tests app rapportés, 1 ignoré ; API et branchements détaillés dans les 7 notes.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
 ## Historique des vagues précédentes
