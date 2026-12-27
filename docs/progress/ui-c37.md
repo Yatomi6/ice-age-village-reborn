@@ -129,6 +129,14 @@ large suit l'échelle uniforme en hauteur (`min(w/938, h/522)`), pas `w/938`.
    (aucun clic dans le letterbox). Tant que ces parcours ne passent pas sur le
    client, l'intégration reste **à intégrer**.
 
+## Remise
+
+Deux commits par responsabilité : `dfa6476` (textures : pivots, teinte,
+images, tests) puis `601a373` (ui_reborn : typographie, clips, zones +
+note). `./dev guard` et `./dev agent check` verts (143 tests Python et suite
+Rust OK, Clippy sur la base). Zéro chemin partagé signalé par
+`./dev agent finish`. Aucune fusion, aucun push.
+
 ## Prochaine vérification
 
 1. Intégrer les branchements 1-2, relancer `./dev build`/`./dev smoke` avec un
