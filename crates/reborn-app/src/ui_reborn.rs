@@ -996,6 +996,79 @@ mod tests {
     use super::*;
 
     #[test]
+    fn hud_shadow_precedes_text_in_logical_space() {
+        assert_eq!(
+            hud_text_passes([20., 12.], WHITE),
+            [([21., 13.], color(0, 0, 0, 85)), ([20., 12.], WHITE)]
+        );
+        assert_eq!(
+            hud_text_passes([0., 0.], color(255, 255, 255, 128))[0].1,
+            color(0, 0, 0, 42)
+        );
+    }
+
+    #[test]
+    fn hud_name_counts_unicode_scalars_and_uses_localized_fallback() {
+        let lang = HashMap::from([("MessageHUD_Name".into(), "12345678".into())]);
+        for (name, expected) in [
+            (Some("é🙂"), "é🙂"),
+            (Some("123456é"), "123456é"),
+            (Some("é🙂34567x"), "é🙂34567..."),
+            (Some(""), "1234567..."),
+            (None, "1234567..."),
+        ] {
+            assert_eq!(hud_name(name, &lang).as_deref(), Some(expected));
+        }
+        assert_eq!(hud_name(None, &HashMap::new()), None);
+    }
+
+    #[test]
+    fn hud_xp_truncates_before_projection_and_hides_early_percentages() {
+        let bar = Bounds {
+            x: 10.,
+            y: 30.,
+            w: 105.,
+            h: 9.,
+        };
+        let (fill, percent, pen) = xp_bar(bar, 2, 0.379);
+        assert_eq!(fill.w, 39.);
+        assert_eq!(percent, Some(37));
+        assert_eq!(pen, [67., 36.]);
+        assert_eq!(xp_bar(bar, 1, 0.5).1, None);
+        assert_eq!(xp_bar(bar, 2, 0.009).1, None);
+        assert_eq!(xp_bar(bar, 3, 0.).1, Some(0));
+    }
+
+    #[test]
+    fn hud_drawer_language_keys_and_width_limits() {
+        assert_eq!(
+            (GOALS_KEY, STUFF_KEY),
+            ("MessageHUD_Quest", "MessageHUD_Tools")
+        );
+        assert_eq!(drawer_style(true, 90., None), (90., 0.7));
+        assert_eq!(drawer_style(true, 90., Some(12)), (88., 0.7));
+        assert_eq!(drawer_style(false, 90., None), (90., 1.));
+        assert_eq!(drawer_style(false, 90., Some(6)), (90., 0.9));
+    }
+
+    #[test]
+    fn hud_action_hits_fit_and_never_overlap() {
+        for (w, h) in [(938., 522.), (1280., 720.)] {
+            let hud = HudLayout::new(w, h);
+            for (hit, visual) in hud.action_hits.into_iter().zip(hud.actions) {
+                assert!(hit.x >= 0. && hit.y >= 0. && hit.x + hit.w <= w && hit.y + hit.h <= h);
+                assert_eq!(hit.x, visual.x - 12.);
+                assert!(hit.contains(visual.center()));
+                for other in hud.controls() {
+                    if other != hit {
+                        assert!(!hit.overlaps(other), "{hit:?} vs {other:?}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn hud_text_projects_once_into_its_plate() {
         let hud = HudLayout::new(938., 522.);
         for window in [[938, 522], [1280, 720]] {

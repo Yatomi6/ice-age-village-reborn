@@ -735,6 +735,43 @@ mod tests {
     }
 
     #[test]
+    fn hud_action_keys_click_margins_and_keyboard_agree() {
+        let hud = HudLayout::new(938., 522.);
+        let mut scene = layout(Screen::Village);
+        for b in [hud.coins_plus, hud.acorns_plus] {
+            assert_eq!(
+                scene.click(b.center(), Scene::REFERENCE),
+                Some(&Action::Open(Screen::Shop))
+            );
+        }
+        for (i, (suffix, target)) in [
+            ("Shop", Screen::Shop),
+            ("Breeding", Screen::Nursery),
+            ("Collection", Screen::Collections),
+            ("Social", Screen::Achievements),
+            ("Menu", Screen::Options),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            assert_eq!(HUD_ACTIONS[i].0, format!("MessageHUD_Tools_{suffix}"));
+            let b = hud.actions[i];
+            let expected = Action::Open(target);
+            assert_eq!(
+                scene.click([b.x - 11., b.center()[1]], Scene::REFERENCE),
+                Some(&expected)
+            );
+            scene.cycle(true);
+            scene.cycle(false);
+            assert_eq!(scene.activate(), Some(&expected));
+            assert_eq!(
+                scene.elements()[scene.focus().unwrap()].rect,
+                hud.action_hits[i].render_rect()
+            );
+        }
+    }
+
+    #[test]
     fn hud_priority_and_back_preserve_focus() {
         for window in [[938, 522], [1280, 720]] {
             let mut controls = Controls::new();
