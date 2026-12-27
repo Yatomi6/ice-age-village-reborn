@@ -1099,3 +1099,10 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - CI Linux manuelle reliée au workflow Android. APK ARM64 validé statiquement, sans appareil connecté. Guides et tableau de bord synchronisés. C34 disponible sur une nouvelle branche à créer lors de son attribution.
 - [Note de transmission](docs/progress/maintenance-workflow.md) et limites de l’audit des dépendances.
 - Orchestration — comparaison des tâches actives avec cache en mémoire. L’option `--all` conserve le rapport historique. `./dev doctor` contrôle les prérequis séparément. Suite locale réussie avec 317 tests Rust, 2 ignorés et 143 tests Python.
+
+### 27 décembre 2026 — Clôture de C5
+
+Retrait du worktree et de la branche locale `agent/menu-pause` à la demande
+du propriétaire. Les deux commits de travail ne sont pas intégrés.
+Le contrôle `./dev agent conflicts` passe de un à zéro chemin partagé.
+Le code de main et la branche C18 sont inchangés.
