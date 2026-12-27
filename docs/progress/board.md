@@ -86,7 +86,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C17 | Refonte visuelle complète de l'UI Reborn d'après les 28 captures | P0 | intégrée (Codex, b367088) | C9..C14 | `agent/refonte-ui-captures` |
 | C18 | HUD du village exact d'après captures adb du jeu original | P0 | arrêtée (Codex ; adb absent, note 5d3e3f2) | C17/R20 + adb/Waydroid | `agent/hud-original-adb` |
 | C19 | Décodage Ghidra des fonctions du HUD original | P0 | intégrée (Codex, fefc81d) | C17 + Ghidra exclusif | `agent/decodage-hud` |
-| C20 | Intégrer le HUD décodé C19 dans le client (changements visibles) | P0 | attribuée (Codex) | C19/C17 | `agent/integration-hud` |
+| C20 | Intégrer le HUD décodé C19 dans le client (changements visibles) | P0 | intégrée (Codex, c7a99eb) | C19/C17 | `agent/integration-hud` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -196,11 +196,12 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
    l'absence d'adb (note conservée dans `agent/hud-original-adb`, `5d3e3f2`).
    **C19** est intégrée (Codex, `fefc81d`, fusion `25a1293`) : spécification
    `research/63-hud-code.md`, 16 tranches UI décompilées et 8 callbacks
-   indirects recréés ; aucun code client modifié. **C20** est attribuée à
-   **Codex** (`agent/integration-hud`, prompt `docs/prompts/c20-integration-hud.md`) :
-   intégrer le HUD décodé C19 dans le client pour des changements visibles
-   (style de texte, nom, XP, GOALS/STUFF, cinq actions et hitboxes), sans
-   toucher aux éléments non confirmés. **C6** est intégrée
+   indirects recréés ; aucun code client modifié. **C20** est intégrée
+   (Codex, `c7a99eb`, fusion `5a6abc9`) : ombre des textes, nom tronqué à
+   7 unités, XP découpé avec pourcentage, GOALS/STUFF localisés, cinq actions
+   avec les clés C19 et zones cliquables élargies ; Social reste mappé sur
+   Succès (C12). Vérifié sur Xvnc avec captures locales ; suite locale verte
+   (100 tests app, 142 tests Python). **C6** est intégrée
    (`41e39db`, fusion `634ec4a` + correction test R20 `82c044b`), suite locale
    verte (94 tests app, 142 tests Python). **R21** est arrêtée par FreePi
    (contexte épuisé, aucun fichier produit) ; reprise possible en lot plus

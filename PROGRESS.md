@@ -881,6 +881,14 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   GOALS/STUFF, cinq actions avec clés `.LANG` C19 et zones cliquables élargies.
   Les positions non confirmées (zoom, plein écran, avatar, soldes, pied XP)
   restent inchangées.
+- **C20 intégrée** (Codex, `c7a99eb`, fusion `5a6abc9`) : HUD du village
+  aligné sur C19 (`ui_reborn.rs`, `scene_ui.rs`) : ombre noire (+1,+1) à 1/3,
+  nom tronqué à 7 unités + `...`, barre XP découpée et pourcentage masqué aux
+  niveaux 1 et 2 à 0 %, GOALS/STUFF localisés, cinq actions avec les clés
+  `MessageHUD_Tools_*` décodées et zones cliquables élargies (±2 px, +10 px
+  en X). Social non implémenté (C12) : le bouton ouvre Succès ; Menu ouvre
+  Options. Vérifié par Codex sur Xvnc avec captures locales
+  (`/home/yatomi/tmp/c20/`), 100 tests app et 142 tests Python verts.
 - **R21 arrêtée** : FreePi a épuisé sa fenêtre de contexte avant de produire
   un fichier (`agent/mesure-hud` reste propre sur la base `79fddb9`).
 - **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
