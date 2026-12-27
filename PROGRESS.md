@@ -1106,3 +1106,13 @@ Retrait du worktree et de la branche locale `agent/menu-pause` à la demande
 du propriétaire. Les deux commits de travail ne sont pas intégrés.
 Le contrôle `./dev agent conflicts` passe de un à zéro chemin partagé.
 Le code de main et la branche C18 sont inchangés.
+
+### 27 décembre 2026 — Clôture des worktrees secondaires
+
+Après contrôle de leur état Git, les douze worktrees secondaires ont été
+retirés. Les répertoires utilisés par des processus et les données locales
+utiles ont été déplacés hors dépôt. Les branches ont été conservées.
+Seule `agent/hud-original-adb` reste non fusionnée. Son commit `5d3e3f2`
+documente le blocage de la validation 1:1 du HUD faute de cible ADB.
+Il ne contient ni changement du client ni capture. Le contrôle de
+coordination ne signale plus de chemin partagé.
