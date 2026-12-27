@@ -56,7 +56,7 @@ Conséquences :
 - Tests ciblés pendant le développement (`cargo test --locked -p <crate>`),
   suite complète `./dev agent check` seulement avant remise.
 - **Un seul agent à la fois ouvre le projet Ghidra** (verrou de projet). Les
-  autres tâches travaillent sur les tables, les captures, les notes et le code.
+  autres tâches travaillent sur les tables, les métadonnées, les notes et le code.
 - Les sous-agents partagent le dossier du parent : les réserver aux lectures,
   analyses et revues, jamais aux écritures concurrentes.
 
@@ -69,6 +69,11 @@ Conséquences :
 | Sous-agent lecture | session parente | non | exploration, comparaison, revue |
 
 ## 4. Cycle de travail
+
+Pour toute intervention UI, suivre [la distribution active](progress/tasks/ui/COORDINATION.md)
+et [l’index des domaines](progress/tasks/ui/README.md). Utiliser les fonctions,
+les ressources locales et les tests de rendu sans comparaison de captures.
+Le tableau conserve les attributions antérieures à respecter.
 
 1. Orchestrateur : choisir une tâche « Disponible » du board, vérifier les
    dépendances, annoncer le périmètre.

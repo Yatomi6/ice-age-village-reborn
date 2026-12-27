@@ -6,7 +6,9 @@ Tu es l'agent de la tâche indiquée. Travaille uniquement dans son périmètre.
    `docs/progress/board.md` et ta fiche `docs/progress/tasks/<tache>.md`.
 2. Vérifie `git status -sb` et `./dev agent conflicts --mine`.
 3. Exécute la tâche : modifications data-driven, provenance et niveau de
-   confiance de chaque valeur (fichier/table/adresse Ghidra/capture).
+   confiance de chaque valeur (fonction, table, métadonnée ou test).
+   Pour toute fiche UI, même historique, suivre [la règle UI](../progress/tasks/ui/COORDINATION.md).
+   Ne pas employer de captures pour mesurer ou comparer les interfaces.
 4. Préfixe les lancements par `bash tools/agent.sh env` (profil isolé). Tests
    ciblés d'abord, puis `./dev agent check` avant la remise.
    Tu peux déléguer les lectures, recherches et analyses indépendantes à des
@@ -21,5 +23,5 @@ Tu es l'agent de la tâche indiquée. Travaille uniquement dans son périmètre.
 7. Lance `./dev agent finish` et communique le SHA complet, les chemins touchés
    et les tests exécutés. N'intègre pas toi-même dans `main`.
 
-Si une dépendance manque (Ghidra occupé, capture absente), arrête-toi, note le
-blocage dans ta fiche et laisse la branche propre.
+Si une dépendance manque, poursuivre les contrôles indépendants et documenter
+la question restante et son destinataire dans la note de remise.

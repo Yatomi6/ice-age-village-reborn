@@ -2,6 +2,10 @@
 
 _Mise à jour du 28 décembre 2026._
 
+### Distribution de la revue complète de l’interface
+
+[108 fiches réparties en 15 domaines](docs/progress/tasks/ui/README.md), dont huit enquêtes immédiatement disponibles. [Consignes de distribution](docs/progress/tasks/ui/COORDINATION.md). Les fonctions appelées, les données locales et les tests instrumentés guident la revue. Les comparaisons de captures sont retirées des consignes actives. Les dix réservations existantes sont conservées. Voir [la remise](docs/progress/ui-file.md).
+
 ### Corrections du HUD et des panneaux
 
 [Code et limites](docs/progress/ui-correctifs.md) et [recette Linux](docs/validation/revue-parcours.md). Alignement et saisie du HUD, fondu de progression, tutoriel, textes des panneaux et icônes de prix revus. Cinq tailles testées. La validation visuelle reste partielle.
