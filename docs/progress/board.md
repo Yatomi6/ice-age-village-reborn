@@ -72,7 +72,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R16 | Captures de référence des animations et dialogues (Waydroid) | P2 | intégrée (Copilot, 0834a53) | R15 | `agent/captures-animations` |
 | R17 | Audit des chaînes d'interface et de la couverture `.LANG` du client | P2 | intégrée (FreePi, 09fa49c) | — | `agent/audit-libelles-client` |
 | R18 | Inventaire des libellés UI complété (suite R17) | P2 | attribuée (FreePi) | R17/R13 | `agent/libelles-ui-complets` |
-| R19 | Captures originales appariées par adb (suite C8/R16) | P2 | attribuée (Copilot, via adb) | C8/R16/R15 | `agent/captures-adb-suite` |
+| R19 | Captures originales appariées par adb (suite C8/R16) | P2 | attribuée (Copilot ; 1re session bloquée adb, reprise) | C8/R16/R15 | `agent/captures-adb-suite` |
 | C9 | Socle UI Reborn + HUD du village | P0 | intégrée (Copilot, b99eb538) | C1/R12 | `agent/hud-reborn` |
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | intégrée (FreeBuff, 9df665e) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | intégrée (FreeBuff, 682d7b4) | C9/C1 | `agent/nurserie-reborn` |
