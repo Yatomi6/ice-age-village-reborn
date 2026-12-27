@@ -167,9 +167,12 @@ pub(super) struct VipScreen {
     pub tab: VipTab,
     pub selected: usize,
     pub scroll: usize,
+    detail: Option<usize>,
     pub iap_acorns: bool,
     pub iap_pack: Option<usize>,
     pub iap_state: IapState,
+    provider: OfflineProvider,
+    pub calendar: Option<reborn_core::collections::EventCalendar>,
     pub daily: DailyBonusState,
     pub daily_claimed_once: bool,
 }
@@ -180,9 +183,12 @@ impl VipScreen {
             tab: VipTab::Vip,
             selected: 0,
             scroll: 0,
+            detail: None,
             iap_acorns: false,
             iap_pack: None,
             iap_state: IapState::Idle,
+            provider: OfflineProvider::default(),
+            calendar: None,
             daily: load_daily_state(save_path),
             daily_claimed_once: false,
         }
@@ -231,6 +237,38 @@ fn load_daily_state(save_path: &Path) -> DailyBonusState {
         last_reward_day: day_u32("last_reward_day"),
     }
     .normalized()
+}
+
+// Prévisualiser sur une copie via le cœur, y compris après un jour manqué.
+fn proposed_claim(state: &DailyBonusState, now: u64) -> Option<(DailyBonusState, u32)> {
+    if state
+        .last_claim_day
+        .is_some_and(|last| last >= reborn_core::vip::day_index(now))
+    {
+        return None;
+    }
+    let mut next = state.clone();
+    match next.claim(now) {
+        ClaimOutcome::Claimed { day } => Some((next, day)),
+        _ => None,
+    }
+}
+fn save_claim(
+    state: &mut DailyBonusState,
+    now: u64,
+    persist: impl FnOnce(&DailyBonusState) -> Result<(), String>,
+) -> Result<Option<u32>, String> {
+    let Some((next, day)) = proposed_claim(state, now) else {
+        return Ok(None);
+    };
+    persist(&next)?;
+    *state = next;
+    Ok(Some(day))
+}
+
+// Seules des échéances fournies par le modèle peuvent alimenter le décompte.
+pub(super) fn remaining_ms(end: Option<u64>, now: u64) -> Option<u64> {
+    end.map(|e| e.saturating_sub(now))
 }
 
 fn persist_daily_state(
@@ -315,6 +353,9 @@ pub(super) fn vip_view(
             true,
         )
     };
+    if tier_name_key(&data.levels, level).is_none() {
+        return (progress, level.into(), preview, Vec::new());
+    }
     let level_u32 = level as u32;
     let rows = if preview {
         benefits_for_level(&data.benefits, &data.info, &data.labels, level_u32)
@@ -348,14 +389,37 @@ pub(super) fn event_rows(
     lang: &HashMap<String, String>,
     catalog: Option<&Catalog>,
 ) -> Vec<EventDisplay> {
+    timed_rows(data, lang, catalog, None)
+}
+
+fn timed_rows(
+    data: &VipData,
+    lang: &HashMap<String, String>,
+    catalog: Option<&Catalog>,
+    clock: Option<(&reborn_core::collections::EventCalendar, u64)>,
+) -> Vec<EventDisplay> {
     let mut rows = Vec::new();
     for theme in &data.events {
         let Some(title_key) = event_title_key(&theme.name) else {
             continue;
         };
-        let Some(title) = loc(lang, title_key) else {
+        let Some(mut title) = loc(lang, title_key) else {
             continue;
         };
+        // Catalogue stable pour la molette, décompte uniquement pendant la fenêtre active.
+        if let Some((calendar, now)) = clock {
+            if let Some(window) = calendar.window(&theme.name).filter(|w| w.contains(now)) {
+                let seconds = remaining_ms(Some(window.end_ms), now)
+                    .unwrap_or_default()
+                    .div_ceil(1000);
+                title = format!(
+                    "{:02}:{:02}:{:02}  {title}",
+                    seconds / 3600,
+                    seconds / 60 % 60,
+                    seconds % 60
+                );
+            }
+        }
         let description = event_description_key(&theme.name).and_then(|key| loc(lang, key));
         let items = event_items(&data.event_items, &theme.name)
             .map(|event| event.items.len())
@@ -383,6 +447,71 @@ pub(super) fn event_rows(
     rows
 }
 
+// Adaptateur local sans portefeuille. Une demande a un seul résultat terminal.
+#[derive(Default)]
+struct OfflineProvider {
+    serial: u64,
+    pending: Option<u64>,
+    restoring: bool,
+}
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Request {
+    Offer {
+        acorns: bool,
+        index: usize,
+        price: Option<u64>,
+    },
+    Restore,
+}
+#[allow(dead_code)]
+#[derive(Clone, Copy)]
+enum Reply {
+    Confirmed,
+    Restored,
+    Denied,
+    Cancelled,
+    Unavailable,
+}
+#[allow(dead_code)]
+impl OfflineProvider {
+    fn start(&mut self, request: Request) -> Result<u64, IapState> {
+        if self.pending.is_some() {
+            return Err(IapState::Buying);
+        }
+        if let Request::Offer {
+            acorns,
+            index,
+            price,
+        } = request
+        {
+            if price.is_none() || iap_pack_keys(acorns).get(index).is_none() {
+                return Err(IapState::ConnectionFailed);
+            }
+        }
+        self.serial = self
+            .serial
+            .checked_add(1)
+            .ok_or(IapState::ConnectionFailed)?;
+        self.pending = Some(self.serial);
+        self.restoring = matches!(request, Request::Restore);
+        Ok(self.serial)
+    }
+    fn finish(&mut self, id: u64, reply: Reply) -> Option<IapState> {
+        if self.pending != Some(id) {
+            return None;
+        }
+        let state = match reply {
+            Reply::Confirmed if !self.restoring => IapState::Complete,
+            Reply::Restored if self.restoring => IapState::Complete,
+            Reply::Cancelled | Reply::Denied => IapState::Cancelled,
+            Reply::Unavailable => IapState::ConnectionFailed,
+            _ => return None,
+        };
+        self.pending = None;
+        Some(state)
+    }
+}
 fn iap_pack_keys(acorns: bool) -> &'static [&'static str; 6] {
     if acorns {
         &IAP_ACORN_PACK_KEYS
@@ -590,6 +719,31 @@ pub(super) fn list_row_bounds(rows: Bounds, slot: usize, row_height: f32) -> Bou
 // Interaction
 // =====================================================================
 
+fn highest(progress: &VipProgress) -> bool {
+    progress.level.is_some_and(|level| level > 0)
+        && progress.next_level.is_none()
+        && progress
+            .level_key
+            .as_deref()
+            .is_some_and(|k| k.starts_with("VIP_Level_"))
+}
+impl VipScreen {
+    pub(super) fn benefit_action(&mut self, selection: Selection) -> bool {
+        match selection {
+            Selection::Row(i) => {
+                self.selected = i;
+                self.detail = Some(0);
+            }
+            Selection::Info(start) if self.detail.is_some() => self.detail = Some(start),
+            Selection::Close | Selection::DetailClose if self.detail.is_some() => {
+                self.detail = None
+            }
+            _ => return false,
+        }
+        true
+    }
+}
+
 /// Molette sur les listes (avantages VIP, événements). Sans effet hors liste.
 pub(super) fn on_wheel(
     screen: &mut VipScreen,
@@ -604,6 +758,9 @@ pub(super) fn on_wheel(
         return;
     }
     let tab = effective_tab(panel, screen.tab);
+    if tab == VipTab::Vip && screen.detail.is_some() {
+        return;
+    }
     let delta: isize = if wheel > 0.0 { -1 } else { 1 };
     let count = match tab {
         VipTab::Vip => {
@@ -641,12 +798,18 @@ pub(super) fn on_click(
 ) {
     let _ = (data, catalog);
     let tab = effective_tab(panel, screen.tab);
+    if tab == VipTab::Vip && screen.benefit_action(selection) {
+        return;
+    }
     match selection {
         Selection::Close => {
+            screen.iap_pack = None;
+            screen.iap_state = IapState::Idle;
             close_panel(panel_state, panel_fade, &mut None, "sfx_ui_back");
         }
         Selection::Category(index) => {
             if let Some(next) = VipTab::ALL.get(index).copied() {
+                screen.detail = None;
                 screen.tab = next;
                 screen.selected = 0;
                 screen.scroll = 0;
@@ -676,32 +839,32 @@ pub(super) fn on_click(
         Selection::Info(index) if tab == VipTab::Iap => {
             if iap_pack_label(lang, screen.iap_acorns, index).is_some() {
                 screen.iap_pack = Some(index);
-                screen.iap_state.begin();
-            }
-        }
-        Selection::Buy(index) if tab == VipTab::Iap => {
-            if let Some(state) = IapState::from_index(index) {
-                screen.iap_state.select(state);
+                // Aucun prix vérifié dans le catalogue local.
+                screen.iap_state = match screen.provider.start(Request::Offer {
+                    acorns: screen.iap_acorns,
+                    index,
+                    price: None,
+                }) {
+                    Ok(_) => IapState::Buying,
+                    Err(state) => state,
+                };
             }
         }
         Selection::DetailClose if tab == VipTab::Iap => {
             screen.iap_pack = None;
             screen.iap_state = IapState::Idle;
         }
-        Selection::Confirm if tab == VipTab::Daily && !screen.daily.claimed_today(now_ms) => {
-            if let ClaimOutcome::Claimed { day } = screen.daily.claim(now_ms) {
-                match persist_daily_state(&screen.daily, save_path, save_tx) {
-                    Ok(()) => {
-                        screen.daily_claimed_once = true;
-                        event!(3, "daily bonus claimed day {day} (sidecar saved)");
-                    }
-                    Err(e) => {
-                        // Échec d'écriture : on annule l'état en mémoire
-                        // pour rester cohérent avec le disque.
-                        screen.daily.last_claim_day = None;
-                        screen.daily.last_reward_day = None;
-                        event!(1, "daily bonus save error: {e}");
-                    }
+        Selection::Confirm if tab == VipTab::Daily => {
+            match save_claim(&mut screen.daily, now_ms, |next| {
+                persist_daily_state(next, save_path, save_tx)
+            }) {
+                Ok(Some(day)) => {
+                    screen.daily_claimed_once = true;
+                    event!(3, "daily bonus claimed day {day} (sidecar saved)");
+                }
+                Ok(None) => {}
+                Err(e) => {
+                    event!(1, "daily bonus save error: {e}");
                 }
             }
         }
@@ -1007,12 +1170,12 @@ fn draw_vip_tab(
         }
     }
     if !has_progress {
-        if let Some(line) = loc(ui.lang, "VIP_HighestLevel").filter(|_| progress.level.is_some()) {
+        if let Some(line) = loc(ui.lang, "VIP_HighestLevel").filter(|_| highest(&progress)) {
             let hint = relative(list.header, 0.04, 0.50, 0.92, 0.30);
             text_in(ui, hint, &line, 0.36, white, Align::Center, fx);
         }
     }
-    if preview {
+    if preview && !has_progress && next_tier.is_some() {
         if let Some(hint) = loc_args(
             ui.lang,
             "VIP_ReachVIPToUnlock",
@@ -1034,6 +1197,32 @@ fn draw_vip_tab(
     }
 
     // Liste d'avantages (défilement molette, sélection clavier/souris).
+    if let Some(offset) = screen.detail {
+        if let Some(text) = texts.get(screen.selected) {
+            let lines =
+                ui_reborn::wrap_label(text, list.rows.w - 16., 0.42, &|s| ui.font.line_width(s));
+            let start = if offset < lines.len() { offset } else { 0 };
+            let h = list.rows.h / VISIBLE_ROWS as f32;
+            for (slot, line) in lines.iter().skip(start).take(VISIBLE_ROWS).enumerate() {
+                let row = Bounds {
+                    y: list.rows.y + slot as f32 * h,
+                    h,
+                    ..list.rows
+                };
+                text_in(ui, row, line, 0.42, white, Align::Left, fx);
+            }
+            let end = start + VISIBLE_ROWS;
+            hits.add(
+                list.rows.rect(),
+                if end < lines.len() {
+                    Selection::Info(end)
+                } else {
+                    Selection::DetailClose
+                },
+            );
+            return;
+        }
+    }
     let total = texts.len();
     let max_start = total.saturating_sub(VISIBLE_ROWS);
     let start = screen.scroll.min(max_start);
@@ -1147,9 +1336,20 @@ fn draw_iap_tab(
         "MessageIAP_Main_WhichCoin"
     };
     if let Some(text) = loc(ui.lang, header_label) {
-        text_in(ui, iap.header, &text, 0.44, white, Align::Left, fx);
+        text_in(
+            ui,
+            relative(iap.header, 0., 0., 0.6, 1.),
+            &text,
+            0.44,
+            white,
+            Align::Left,
+            fx,
+        );
     }
-    if let Some(real) = loc(ui.lang, "IOS_IAPL_RealMoney") {
+    if let Some(real) = IapState::ConnectionFailed
+        .message_key()
+        .and_then(|k| loc(ui.lang, k))
+    {
         let right = Bounds {
             x: iap.header.x + iap.header.w * 0.62,
             y: iap.header.y,
@@ -1233,41 +1433,16 @@ fn draw_iap_tab(
             Align::Center,
             fx,
         );
-        for (index, state) in IapState::STATES.iter().enumerate() {
-            let bounds = iap.modal_states[index];
-            let selected = screen.iap_state == *state;
-            let label = state.message_key().and_then(|key| loc(ui.lang, key));
-            let state_hover = hovered_state(ui, bounds);
-            let base = if selected {
-                if state_hover.hovered {
-                    rgba(103, 202, 30, 255)
-                } else {
-                    rgba(70, 160, 0, 250)
-                }
-            } else if state_hover.pressed {
-                rgba(50, 70, 40, 250)
-            } else if state_hover.hovered {
-                rgba(60, 90, 60, 250)
-            } else {
-                rgba(40, 60, 40, 240)
-            };
-            ui.rectangle(bounds.rect(), with_alpha(base, a));
-            ui.outline(
-                bounds.rect(),
-                1.5,
-                if selected {
-                    with_alpha(gold(), a)
-                } else {
-                    with_alpha(WHITE, a * 0.6)
-                },
+        if let Some(message) = screen.iap_state.message_key().and_then(|k| loc(ui.lang, k)) {
+            text_in(
+                ui,
+                iap.modal_states[1],
+                &message,
+                0.38,
+                white,
+                Align::Center,
+                fx,
             );
-            if let Some(label) = label {
-                text_in(ui, bounds, &label, 0.38, white, Align::Center, fx);
-            }
-            if keyboard_focus && selected {
-                draw_focus(ui, bounds, fx);
-            }
-            hits.add(bounds.rect(), Selection::Buy(index));
         }
         hits.add(iap.modal_close.rect(), Selection::DetailClose);
         draw_close(ui, iap.modal_close, fx);
@@ -1299,7 +1474,11 @@ fn draw_daily_tab(
     if let Some(hint) = loc(ui.lang, "DailyBonus_Hint") {
         text_in(ui, daily.hint, &hint, 0.38, white, Align::Center, fx);
     }
-    let day = screen.daily.display_day(now_ms);
+    let proposal = proposed_claim(&screen.daily, now_ms);
+    let day = proposal
+        .as_ref()
+        .map(|p| p.1)
+        .unwrap_or_else(|| screen.daily.display_day(now_ms));
     if let Some(day_label) = loc(ui.lang, &daily_day_key(day)) {
         text_in(
             ui,
@@ -1331,7 +1510,7 @@ fn draw_daily_tab(
             h: (state_bounds.h * 0.7).max(MIN_HITBOX * 0.5),
         };
         draw_check(ui, check, fx);
-    } else {
+    } else if proposal.is_some() {
         let label = loc(ui.lang, "MainCollectButton");
         draw_button(ui, daily.action, label.as_deref(), true, keyboard_focus, fx);
         hits.add(daily.action.rect(), Selection::Confirm);
@@ -1388,6 +1567,7 @@ fn draw_events_tab(
     catalog: Option<&Catalog>,
     layout: &VipLayout,
     keyboard_focus: bool,
+    now_ms: u64,
     fx: Effect,
 ) {
     let a = fx.alpha;
@@ -1396,7 +1576,12 @@ fn draw_events_tab(
     if let Some(title) = loc(ui.lang, "OpenGraph_OpenGraph_LiveOpsEvent") {
         text_in(ui, list.header, &title, 0.7, white, Align::Center, fx);
     }
-    let rows = event_rows(data, ui.lang, catalog);
+    let rows = timed_rows(
+        data,
+        ui.lang,
+        catalog,
+        screen.calendar.as_ref().map(|calendar| (calendar, now_ms)),
+    );
     let total = rows.len();
     if total == 0 {
         if let Some(empty) = loc(ui.lang, "MainCommunityEventComeBackSoon") {
@@ -1548,9 +1733,17 @@ pub(super) fn draw(
         }
         VipTab::Iap => draw_iap_tab(ui, hits, screen, &layout, keyboard_focus, fx),
         VipTab::Daily => draw_daily_tab(ui, hits, screen, &layout, keyboard_focus, fx, now_ms),
-        VipTab::Events => {
-            draw_events_tab(ui, hits, data, screen, catalog, &layout, keyboard_focus, fx)
-        }
+        VipTab::Events => draw_events_tab(
+            ui,
+            hits,
+            data,
+            screen,
+            catalog,
+            &layout,
+            keyboard_focus,
+            now_ms,
+            fx,
+        ),
     }
 
     if debug {
@@ -1663,34 +1856,77 @@ mod tests {
     }
 
     #[test]
+    fn tier_boundaries() {
+        let mut data = sample_data();
+        let mut language = lang(&["VIP_Benefit_DailyRewardBonus"]);
+        let key = "VIP_Benefit_DailyRewardBonus";
+        language.insert(key.into(), "word ".repeat(200));
+        let threshold = data.levels[1].threshold;
+        let (locked, _, preview, _) = vip_view(&data, &language, threshold - 1);
+        assert!(preview && !highest(&locked));
+        let (active, level, preview, rows) = vip_view(&data, &language, threshold);
+        assert!(!preview && !highest(&active));
+        assert_eq!(level, 1);
+        assert_eq!(active.current_threshold, Some(threshold));
+        assert!(
+            ui_reborn::wrap_label(&rows[0], 100., 0.42, &|s| s.len() as f32 * 10.).len()
+                > VISIBLE_ROWS
+        );
+        let max = data.levels[2].threshold;
+        assert!(highest(&vip_view(&data, &language, max).0));
+        data.levels[2].name.clear();
+        let (unknown, _, _, rows) = vip_view(&data, &language, max);
+        assert!(rows.is_empty() && !highest(&unknown));
+        let (empty, _, _, rows) = vip_view(&VipData::default(), &language, max);
+        assert!(rows.is_empty() && !highest(&empty));
+    }
+    #[test]
+    fn detail_return() {
+        let mut screen = VipScreen::load(&std::env::temp_dir().join("nonexistent-vip-test/map"));
+        screen.scroll = 2;
+        assert!(!screen.benefit_action(Selection::Info(3)));
+        assert!(screen.benefit_action(Selection::Row(3)));
+        assert!(screen.benefit_action(Selection::Info(6)));
+        assert!(screen.benefit_action(Selection::Close));
+        assert_eq!(
+            (screen.selected, screen.scroll, screen.detail),
+            (3, 2, None)
+        );
+        assert!(!screen.benefit_action(Selection::Close));
+    }
+    #[test]
     fn layout_respects_hitbox_and_stays_inside_panel() {
-        let layout = VipLayout::new(938.0, 522.0);
-        assert!(layout.close.w >= MIN_HITBOX && layout.close.h >= MIN_HITBOX);
-        for tab in layout.tabs {
-            assert!(tab.h >= MIN_HITBOX);
-            assert!(tab.x >= layout.panel.x && tab.x + tab.w <= layout.panel.x + layout.panel.w);
+        for (w, h) in [(938., 522.), (1280., 720.), (1920., 800.)] {
+            let layout = VipLayout::new(w, h);
+            assert!(layout.close.w >= MIN_HITBOX && layout.close.h >= MIN_HITBOX);
+            for tab in layout.tabs {
+                assert!(tab.h >= MIN_HITBOX);
+                assert!(
+                    tab.x >= layout.panel.x && tab.x + tab.w <= layout.panel.x + layout.panel.w
+                );
+            }
+            for pair in layout.tabs.windows(2) {
+                assert!(pair[0].x + pair[0].w <= pair[1].x);
+            }
+            assert!(layout.body.y > layout.tabs[0].y + layout.tabs[0].h);
+            let rows = ListLayout::from_body(layout.body).rows;
+            let first = list_row_bounds(rows, 0, 44.0);
+            let second = list_row_bounds(rows, 1, 44.0);
+            assert!(first.h >= MIN_HITBOX);
+            assert!(first.y + first.h <= second.y);
+            let iap = IapLayout::from_body(layout.body);
+            for card in iap.cards {
+                assert!(card.h >= MIN_HITBOX);
+                assert!(card.y + card.h <= layout.body.y + layout.body.h + 0.01);
+            }
+            for state in iap.modal_states {
+                assert!(state.h >= MIN_HITBOX);
+                assert!(state.y + state.h <= iap.modal.y + iap.modal.h + 0.01);
+            }
+            let daily = DailyLayout::from_body(layout.body);
+            assert!(daily.action.h >= MIN_HITBOX);
+            assert!(daily.action.y + daily.action.h <= layout.body.y + layout.body.h);
         }
-        for pair in layout.tabs.windows(2) {
-            assert!(pair[0].x + pair[0].w <= pair[1].x);
-        }
-        assert!(layout.body.y > layout.tabs[0].y + layout.tabs[0].h);
-        let rows = ListLayout::from_body(layout.body).rows;
-        let first = list_row_bounds(rows, 0, 44.0);
-        let second = list_row_bounds(rows, 1, 44.0);
-        assert!(first.h >= MIN_HITBOX);
-        assert!(first.y + first.h <= second.y);
-        let iap = IapLayout::from_body(layout.body);
-        for card in iap.cards {
-            assert!(card.h >= MIN_HITBOX);
-            assert!(card.y + card.h <= layout.body.y + layout.body.h + 0.01);
-        }
-        for state in iap.modal_states {
-            assert!(state.h >= MIN_HITBOX);
-            assert!(state.y + state.h <= iap.modal.y + iap.modal.h + 0.01);
-        }
-        let daily = DailyLayout::from_body(layout.body);
-        assert!(daily.action.h >= MIN_HITBOX);
-        assert!(daily.action.y + daily.action.h <= layout.body.y + layout.body.h);
     }
 
     #[test]
@@ -1788,6 +2024,26 @@ mod tests {
                 items: 0,
             }
         );
+        use reborn_core::collections::{DateWindow, EventCalendar};
+        let bytes = reborn_formats::table_roundtrip::encode_events(&data.events).unwrap();
+        let mut calendar = EventCalendar::from_table(&bytes).unwrap();
+        for (theme, end_ms) in [("XMAS", 2000), ("EASTER", 3000)] {
+            assert!(calendar.set_window(
+                theme,
+                DateWindow {
+                    start_ms: 1000,
+                    end_ms
+                }
+            ));
+        }
+        let at = |now| timed_rows(&data, &language, None, Some((&calendar, now)));
+        assert_eq!(at(999), rows);
+        let both = at(1000);
+        assert!(matches!(&both[0],EventDisplay::Theme{title,..} if title.starts_with("00:00:01")));
+        assert!(matches!(&both[1],EventDisplay::Theme{title,..} if title.starts_with("00:00:02")));
+        assert_eq!(at(2000)[0], rows[0]);
+        assert_ne!(at(2000)[1], rows[1]);
+        assert_eq!(at(3000), rows);
         let empty = event_rows(&data, &HashMap::new(), None);
         assert!(empty.is_empty());
     }
@@ -1855,5 +2111,65 @@ mod tests {
         );
         drop(session);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+}
+
+#[test]
+fn midnight_and_rollback() {
+    use reborn_core::vip::MS_PER_DAY as D;
+    let mut s = DailyBonusState::default();
+    assert_eq!(save_claim(&mut s, D - 1, |_| Ok(())).unwrap(), Some(1));
+    let old = s.clone();
+    assert!(save_claim(&mut s, D, |_| Err("test".into())).is_err());
+    assert_eq!(s, old);
+    assert_eq!(save_claim(&mut s, D, |_| Ok(())).unwrap(), Some(2));
+    let old = s.clone();
+    for now in [D, D - 1, D + 1] {
+        assert_eq!(save_claim(&mut s, now, |_| panic!()).unwrap(), None);
+        assert_eq!(s, old);
+    }
+    assert_eq!(s.missed_days(3 * D), 1);
+    assert_eq!(proposed_claim(&s, 3 * D).unwrap().1, 1);
+    assert_eq!(save_claim(&mut s, 3 * D, |_| Ok(())).unwrap(), Some(1));
+}
+#[test]
+fn concurrent_deadlines() {
+    assert!(event_rows(&VipData::default(), &HashMap::new(), None).is_empty());
+    assert_eq!(remaining_ms(None, 10), None);
+    for (now, a, b) in [(9, 1, 3), (10, 0, 2), (11, 0, 1), (13, 0, 0)] {
+        assert_eq!(remaining_ms(Some(10), now), Some(a));
+        assert_eq!(remaining_ms(Some(12), now), Some(b));
+    }
+}
+
+#[test]
+fn offline_catalog() {
+    let mut p = OfflineProvider::default();
+    for acorns in [true, false] {
+        let offer = |price| Request::Offer {
+            acorns,
+            index: 0,
+            price,
+        };
+        assert_eq!(p.start(offer(None)), Err(IapState::ConnectionFailed));
+        assert_eq!(p.pending, None);
+        let id = p.start(offer(Some(5))).unwrap();
+        assert_eq!(p.start(Request::Restore), Err(IapState::Buying));
+        assert_eq!(p.finish(id + 1, Reply::Confirmed), None);
+        assert_eq!(p.finish(id, Reply::Cancelled), Some(IapState::Cancelled));
+        let restore = p.start(Request::Restore).unwrap();
+        assert_eq!(p.finish(id, Reply::Confirmed), None);
+        assert_eq!(p.finish(restore, Reply::Confirmed), None);
+        assert_eq!(p.finish(restore, Reply::Restored), Some(IapState::Complete));
+        assert_eq!(p.finish(restore, Reply::Restored), None);
+        for (reply, state) in [
+            (Reply::Denied, IapState::Cancelled),
+            (Reply::Unavailable, IapState::ConnectionFailed),
+            (Reply::Confirmed, IapState::Complete),
+        ] {
+            let id = p.start(offer(Some(5))).unwrap();
+            assert_eq!(p.finish(id, reply), Some(state));
+            assert_eq!(p.finish(id, reply), None);
+        }
     }
 }

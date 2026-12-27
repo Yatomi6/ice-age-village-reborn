@@ -39,6 +39,15 @@ impl Menu {
     }
 
     pub fn load(&mut self, cache: &Path, french: bool) -> Option<HashMap<String, String>> {
+        self.load_checked(cache, french, |_| true)
+    }
+
+    pub fn load_checked(
+        &mut self,
+        cache: &Path,
+        french: bool,
+        supports: impl FnOnce(&HashMap<String, String>) -> bool,
+    ) -> Option<HashMap<String, String>> {
         let (file, name) = if french {
             ("22.pak_001.bin", "Français")
         } else {
@@ -50,7 +59,7 @@ impl Menu {
             .iter()
             .map(|e| (e.id.clone(), e.text.clone()))
             .collect();
-        if !lang.contains_key("MainContinue") {
+        if lang.get("MainContinue").is_none_or(|t| t.trim().is_empty()) || !supports(&lang) {
             return None;
         }
         // Keep the table's order, independent of HashMap iteration.
@@ -64,7 +73,7 @@ impl Menu {
                 Some((lang.get(&format!("{prefix}_Title"))?.clone(), e.text))
             })
             .collect();
-        self.topic = 0;
+        self.topic = self.topic.min(self.topics.len().saturating_sub(1));
         self.language = name;
         Some(lang)
     }
@@ -138,5 +147,125 @@ mod tests {
         let long = super::wrap_guide_body("supercalifragilistic", 30.0, 1.0, &width);
         assert_eq!(long, vec!["supercalifragilistic".to_string()]);
         assert_eq!(super::GUIDE_TEXT_SCALE, 0.62);
+    }
+}
+
+// Host owns the audio engine and the save session. Keep preferences independent
+// of device availability so a silent launch cannot overwrite the user's mix.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct Preferences {
+    pub french: bool,
+    pub muted: bool,
+    pub master: f32,
+    pub music: f32,
+    pub effects: f32,
+}
+
+#[allow(dead_code)]
+impl Preferences {
+    fn validate(self) -> std::io::Result<Self> {
+        if [self.master, self.music, self.effects]
+            .iter()
+            .all(|v| (0.0..=1.0).contains(v))
+        {
+            Ok(self)
+        } else {
+            Err(std::io::ErrorKind::InvalidData.into())
+        }
+    }
+    pub fn toggle(&mut self, device_available: bool) -> bool {
+        if device_available {
+            self.muted = !self.muted;
+        }
+        device_available
+    }
+    pub fn restore(map: &Path) -> std::io::Result<Self> {
+        let bytes = std::fs::read(map.with_file_name("options-v1.reborn.json"))?;
+        serde_json::from_slice::<Self>(&bytes)?.validate()
+    }
+    pub fn stage(self, map: &Path, batch: &mut transaction::Batch) -> std::io::Result<()> {
+        batch.stage(
+            &map.with_file_name("options-v1.reborn.json"),
+            &serde_json::to_vec(&self.validate()?)?,
+        )
+    }
+}
+
+#[cfg(test)]
+mod settings_tests {
+    use super::*;
+    #[test]
+    fn options_restart() {
+        let dir = std::env::temp_dir().join(format!("options-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        let map = dir.join("map");
+        let session = transaction::Session::open(&map).unwrap();
+        let mut p = Preferences {
+            french: true,
+            muted: false,
+            master: 0.5,
+            music: 0.3,
+            effects: 0.7,
+        };
+        assert!(!p.toggle(false));
+        assert!(!p.muted);
+        assert!(p.toggle(true));
+        assert!(p.muted);
+        assert!(p.toggle(true));
+        assert!(!p.muted);
+        let mut batch = transaction::Batch::default();
+        p.stage(&map, &mut batch).unwrap();
+        batch.commit(&session).unwrap();
+        let mut interrupted = transaction::Batch::default();
+        Preferences { music: 0., ..p }
+            .stage(&map, &mut interrupted)
+            .unwrap();
+        drop(interrupted);
+        drop(session);
+        let session = transaction::Session::open(&map).unwrap();
+        assert_eq!(Preferences::restore(&map).unwrap(), p);
+        assert!(Preferences {
+            effects: f32::NAN,
+            ..p
+        }
+        .validate()
+        .is_err());
+        drop(session);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+    #[test]
+    fn missing_font_preserves_selection() {
+        let dir = std::env::temp_dir().join(format!("lang-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(dir.join("lang")).unwrap();
+        let mut menu = Menu::new(&dir);
+        let mut bytes = Vec::new();
+        for (key, value) in [
+            ("MainContinue", "x"),
+            ("MainHelp_A_Title", "a"),
+            ("MainHelp_A_Content", "b"),
+            ("MainHelp_B_Title", "c"),
+            ("MainHelp_B_Content", "d"),
+        ] {
+            for field in [key, value] {
+                bytes.extend((field.len() as u16).to_be_bytes());
+                bytes.extend(field.as_bytes());
+            }
+            bytes.extend([0; 4]);
+        }
+        for file in ["22.pak_000.bin", "22.pak_001.bin"] {
+            std::fs::write(dir.join("lang").join(file), &bytes).unwrap();
+        }
+        menu.load(&dir, true).unwrap();
+        menu.topic = 1;
+        let before = menu.language;
+        assert!(menu.load_checked(&dir, false, |_| false).is_none());
+        assert_eq!(menu.language, before);
+        assert_eq!(menu.topic, 1);
+        menu.load_checked(&dir, false, |_| true).unwrap();
+        assert_ne!(menu.language, before);
+        assert_eq!(menu.topic, 1);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }
