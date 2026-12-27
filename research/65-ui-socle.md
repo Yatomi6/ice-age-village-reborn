@@ -36,12 +36,9 @@ Règle simple pour chaque nouveau panneau décodé (gabarit : `ui_hud.rs`).
    (938×522, 1280×720), les bornes/hitboxes, l'absence de texte brut ou de
    marqueur `[...]`, et les transitions de logique (sans affichage).
 6. **Câblage `main.rs` réservé à l'intégrateur** : l'agent d'un panneau
-   expose des fonctions `pub(crate)` et des tests dans son module. Toute
+   expose des fonctions `pub(super)` et des tests dans son module. Toute
    modification de `main.rs` (module, appel, entrée, état) est minimale et
-   revue par l'intégrateur. Quand `main.rs` est en cours d'édition par un
-   autre agent, le module peut être déclaré puis réexporté depuis un module
-   déjà appelé par `main.rs` (cas de `ui_hud` ci-dessous). Le temps et l'état
-   passent en paramètres.
+   revue par l'intégrateur. Le temps et l'état passent en paramètres.
 7. **Aucun changement de rendu implicite** : une extraction ou un refactor
    conserve exactement les dessins et les hitboxes existants ; un changement
    visible est une tâche décodée dédiée, validée sur captures locales hors
@@ -101,12 +98,9 @@ confirmées.
   `draw_localized`, `GOALS_KEY`/`STUFF_KEY`, et les 7 tests HUD.
 - Resté dans `ui_reborn.rs` : `Bounds` (`pen` rendu `pub(super)`), kit commun,
   `color` rendu `pub(super)`, `localized`, tests du kit.
-- Déclaration : `#[path = "ui_hud.rs"] mod ui_hud;` + réexport
-  `pub(crate) use ui_hud::{draw_hud, HudLayout};` dans `ui_reborn.rs`. Les
-  appels existants `ui_reborn::{HudLayout, draw_hud}` de `main.rs` et
-  `scene_ui.rs` restent inchangés : aucun autre fichier modifié, ce qui
-  évite le chevauchement concurrent avec `agent/menu-pause` sur `main.rs`.
-  Hitboxes et dessins inchangés.
+- Ajustements : `mod ui_hud;` et appels `ui_hud::{HudLayout, draw_hud}` dans
+  `main.rs`, import `ui_hud::HudLayout` dans `scene_ui.rs`. Aucun autre écran
+  modifié. Hitboxes et dessins inchangés.
 
 ## 4. Limites
 

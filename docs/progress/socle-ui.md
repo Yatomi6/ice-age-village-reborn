@@ -18,11 +18,9 @@ ouverte, aucun changement du rendu visible.
   `draw_localized`, `GOALS_KEY`/`STUFF_KEY` et 7 tests HUD, sans changement de
   code de dessin. `ui_reborn.rs` garde le kit commun (`Bounds` avec `pen`
   `pub(super)`, `color` `pub(super)`, panneaux, boutons, styles, `localized`)
-  et ses 3 tests. Déclaration dans `ui_reborn.rs` :
-  `#[path = "ui_hud.rs"] mod ui_hud;` + `pub(crate) use ui_hud::{draw_hud,
-  HudLayout};` ; tous les appels existants de `main.rs` et `scene_ui.rs`
-  restent identiques. `main.rs` et `scene_ui.rs` ne sont donc pas modifiés,
-  ce qui supprime le chevauchement avec `agent/menu-pause`.
+  et ses 3 tests. Ajustements limités : `mod ui_hud;` et appels
+  `ui_hud::{HudLayout, draw_hud}` dans `main.rs`, import `ui_hud::HudLayout`
+  dans `scene_ui.rs`.
 - **Captures locales** (hors dépôt) : `/home/yatomi/tmp/c22/`.
 
 ## Commandes et vérification
@@ -30,10 +28,9 @@ ouverte, aucun changement du rendu visible.
 Commandes exécutées dans le worktree avec `bash tools/agent.sh env`.
 
 - `git status -sb` : branche `agent/socle-ui` propre avant travaux.
-  `./dev agent conflicts --mine` signalait `main.rs` avec `agent/menu-pause`
-  (préexistant). Le câblage a été déplacé dans `ui_reborn.rs` par réexport
-  pour ne plus modifier `main.rs` ; `./dev agent conflicts --mine` ne
-  signale plus aucun chevauchement.
+  `./dev agent conflicts --mine` signale `main.rs` avec `agent/menu-pause`
+  depuis l'ancêtre `d29b0b0` (préexistant, comme déjà noté par C20 ; le
+  signalement persiste même sans modifier `main.rs`).
 - `cargo test -p reborn-app --locked` : **100 réussis, 0 échec** (dont les 7
   tests HUD déplacés dans `ui_hud.rs`).
 - `cargo build --release -p reborn-app --locked` : réussis (avertissements
@@ -78,8 +75,10 @@ build de la base (le rendu n'a pas été changé volontairement).
   corrigé, puis le contrôle relancé.
 - Les autres avertissements sont préexistants (manifeste, `ui_tutorial`,
   exemples `reborn-formats`).
-- `./dev agent conflicts --mine` : 0 chemin partagé ; `./dev agent finish` :
-  voir le SHA final transmis.
+- `./dev agent conflicts --mine` : chevauchement historique `main.rs` avec
+  `agent/menu-pause` (préexistant, hors diff C22). `./dev agent finish`
+  refuse la remise pour ce motif ; branche propre, prête à revue manuelle
+  par le coordinateur (fusion locale avec `agent/menu-pause` à coordonner).
 
 ## Prochaine action
 
