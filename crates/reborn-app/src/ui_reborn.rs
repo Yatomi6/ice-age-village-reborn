@@ -72,6 +72,7 @@ pub(super) struct HudLayout {
     pub goals_badge: Bounds,
     pub stuff: Bounds,
     pub actions: [Bounds; 5],
+    pub action_hits: [Bounds; 5],
     pub zoom_out: Bounds,
     pub zoom_in: Bounds,
     pub fullscreen: Bounds,
@@ -81,6 +82,38 @@ pub(super) struct HudLayout {
 impl HudLayout {
     pub fn new(width: f32, height: f32) -> Self {
         let area = |values| Bounds::percent(width, height, values);
+        let actions = [
+            area([92.6, 11.0, 6.0, 8.5]),
+            area([92.6, 20.0, 6.0, 8.5]),
+            area([92.6, 29.0, 6.0, 8.5]),
+            area([92.6, 38.0, 6.0, 8.5]),
+            area([92.6, 47.0, 6.0, 8.5]),
+        ];
+        // research/63-hud-code.md, 6642c0/663d7c, 55e1c8 (élevée).
+        // Branche statique +10 en X non vérifiée à l’exécution. Partager
+        // le petit intervalle entre voisins au milieu si les marges se croisent.
+        let action_hits = std::array::from_fn(|i| {
+            let b = actions[i];
+            let dx = 2. + 10.;
+            let x = (b.x - dx).max(0.);
+            let mut y = b.y - 2.;
+            // Scene::click exclut le bord supérieur numérique de chaque
+            // intervalle. Inclure le dernier point avant de borner aux voisins.
+            let mut bottom = (b.y + b.h + 2.).next_up();
+            if i > 0 {
+                let prev = actions[i - 1];
+                y = y.max((prev.y + prev.h + b.y) / 2.);
+            }
+            if let Some(next) = actions.get(i + 1) {
+                bottom = bottom.min((b.y + b.h + next.y) / 2.);
+            }
+            Bounds {
+                x,
+                y,
+                w: (b.x + b.w + dx).next_up().min(width) - x,
+                h: bottom - y,
+            }
+        });
         Self {
             top_bar: area([3.0, 0.0, 88.0, 10.2]),
             level: area([3.8, 0.4, 4.2, 7.0]),
@@ -95,13 +128,8 @@ impl HudLayout {
             goals: area([1.6, 84.0, 10.2, 13.2]),
             goals_badge: area([8.6, 82.1, 4.4, 6.2]),
             stuff: area([88.2, 84.0, 10.2, 13.2]),
-            actions: [
-                area([92.6, 11.0, 6.0, 8.5]),
-                area([92.6, 20.0, 6.0, 8.5]),
-                area([92.6, 29.0, 6.0, 8.5]),
-                area([92.6, 38.0, 6.0, 8.5]),
-                area([92.6, 47.0, 6.0, 8.5]),
-            ],
+            actions,
+            action_hits,
             zoom_out: area([87.0, 73.0, 4.8, 8.5]),
             zoom_in: area([92.5, 73.0, 4.8, 8.5]),
             fullscreen: area([94.7, 63.8, 4.8, 8.5]),
@@ -117,11 +145,11 @@ impl HudLayout {
             self.menu,
             self.goals,
             self.stuff,
-            self.actions[0],
-            self.actions[1],
-            self.actions[2],
-            self.actions[3],
-            self.actions[4],
+            self.action_hits[0],
+            self.action_hits[1],
+            self.action_hits[2],
+            self.action_hits[3],
+            self.action_hits[4],
             self.zoom_out,
             self.zoom_in,
             self.fullscreen,
@@ -402,21 +430,40 @@ fn draw_localized(
     preferred: f32,
     tint: Color,
 ) {
-    let (Some(font), Some(text)) = (font, localized(lang, key)) else {
-        return;
-    };
-    let scale = super::hud_label_scale(font.line_width(&text), max_width, preferred);
-    super::draw_label(
-        atlases,
-        &[],
-        view,
-        font,
-        &text,
-        center,
-        scale,
-        tint,
-        Align::Center,
-    );
+    if let Some(text) = localized(lang, key) {
+        draw_hud_text(
+            atlases, view, font, &text, center, max_width, preferred, tint,
+        );
+    }
+}
+
+// research/63-hud-code.md, 59b140–59b260 et 599cb0–599e08 (élevée).
+// 0,7 est la consigne client C20 pour GOALS. C reste inconnu en jeu.
+const GOALS_KEY: &str = "MessageHUD_Quest";
+const STUFF_KEY: &str = "MessageHUD_Tools";
+fn drawer_style(goals: bool, width: f32, mode: Option<u32>) -> (f32, f32) {
+    if goals {
+        (if mode == Some(12) { width - 2. } else { width }, 0.7)
+    } else {
+        (width, if mode == Some(6) { 0.9 } else { 1. })
+    }
+}
+
+// research/63-hud-code.md, 599174–5991bc, 5a4c6c (élevée).
+// La boîte visuelle tient lieu de fiche 57. Macroquad inverse déjà Y.
+fn action_clip(rect: Option<Rect>) {
+    let clip = rect.map(|r| {
+        let dpi = screen_dpi_scale();
+        (
+            (r.x * dpi).floor() as i32,
+            (r.y * dpi).floor() as i32,
+            (r.w * dpi).ceil() as i32,
+            (r.h * dpi).ceil() as i32,
+        )
+    });
+    // SAFETY: appel synchrone sur le thread de rendu, sans conserver
+    // de référence au contexte entre deux commandes Macroquad.
+    unsafe { macroquad::window::get_internal_gl().quad_gl.scissor(clip) }
 }
 
 fn action_icon(bounds: Rect, index: usize, tint: Color) {
@@ -488,6 +535,38 @@ fn action_icon(bounds: Rect, index: usize, tint: Color) {
             );
         }
     }
+}
+
+// research/63-hud-code.md, 5a9cb0/646818/4663ec (élevée).
+// Une unité de quatre octets correspond ici à un scalaire Unicode.
+fn hud_name(name: Option<&str>, lang: &HashMap<String, String>) -> Option<String> {
+    let value = name
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| localized(lang, "MessageHUD_Name"))?;
+    let mut chars = value.chars();
+    let mut short: String = chars.by_ref().take(7).collect();
+    if chars.next().is_some() {
+        short.push_str("...");
+    }
+    Some(short)
+}
+
+// research/63-hud-code.md, 59abd4–59ac0c, 5c3d6c–5c3dc8 et
+// 5c48e4–5c4978 (élevée). Position absolue des fiches 9/8 à confirmer.
+fn xp_bar(bar: Bounds, level: u32, fraction: f32) -> (Bounds, Option<u32>, [f32; 2]) {
+    let ratio = fraction.clamp(0., 1.);
+    let fill = Bounds {
+        w: (bar.w * ratio).trunc(),
+        ..bar
+    };
+    let percent = (100. * ratio).trunc() as u32;
+    let visible = level != 1 && (level != 2 || percent != 0);
+    let pen = [
+        bar.x + (bar.w / 2.).trunc() + 5.,
+        bar.y + (bar.h / 2.).trunc() + 2.,
+    ];
+    (fill, visible.then_some(percent), pen)
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -588,21 +667,16 @@ pub(super) fn draw_hud(
             7.0 * scale,
             icon,
         );
-        if let Some(font) = font {
-            let amount = scene_ui::counter(amount);
-            let text_scale = super::hud_label_scale(font.line_width(&amount), bounds.w - 62., 0.66);
-            super::draw_label(
-                atlases,
-                &[],
-                view,
-                font,
-                &amount,
-                bounds.pen(0.68),
-                text_scale,
-                WHITE,
-                Align::Center,
-            );
-        }
+        draw_hud_text(
+            atlases,
+            view,
+            font,
+            &scene_ui::counter(amount),
+            bounds.pen(0.68),
+            bounds.w - 62.,
+            0.66,
+            WHITE,
+        );
     }
     for bounds in [layout.coins_plus, layout.acorns_plus] {
         let rect = screen_rect(view, bounds);
@@ -627,8 +701,8 @@ pub(super) fn draw_hud(
 
     for (bounds, key, index) in [
         (layout.menu, "MessageHUD_Tools_Menu", 4),
-        (layout.goals, "MessageHUD_Quest", 0),
-        (layout.stuff, "MessageHUD_Tools", 2),
+        (layout.goals, GOALS_KEY, 0),
+        (layout.stuff, STUFF_KEY, 2),
     ] {
         let rect = screen_rect(view, bounds);
         if bounds == layout.goals || bounds == layout.stuff {
@@ -661,6 +735,7 @@ pub(super) fn draw_hud(
                 );
             }
         } else {
+            let (width, scale) = drawer_style(bounds == layout.goals, bounds.w, None);
             draw_localized(
                 atlases,
                 view,
@@ -668,20 +743,13 @@ pub(super) fn draw_hud(
                 lang,
                 key,
                 bounds.pen(0.82),
-                bounds.w - 6.0,
-                0.55,
+                width,
+                scale,
                 WHITE,
             );
         }
     }
 
-    let actions = [
-        "MessageHUD_Tools_Shop",
-        "MessageBreedingMenu_Title",
-        "MessageCollection_Title",
-        "Achievement_Popup_Complete",
-        "MainOptions",
-    ];
     let action_tint = [
         color(255, 141, 27, 255),
         color(41, 172, 255, 255),
@@ -690,12 +758,31 @@ pub(super) fn draw_hud(
         color(35, 150, 200, 255),
     ];
     let mut hovered = false;
-    for (index, (bounds, key)) in layout.actions.into_iter().zip(actions).enumerate() {
+    for (index, (bounds, (key, _))) in layout
+        .actions
+        .into_iter()
+        .zip(scene_ui::HUD_ACTIONS)
+        .enumerate()
+    {
         let rect = screen_rect(view, bounds);
-        let active = state(bounds);
+        let active = state(layout.action_hits[index]);
         hovered |= active.hovered;
-        tab(rect, false, active);
+        action_clip(Some(rect));
+        tab(
+            rect,
+            false,
+            ButtonState {
+                focused: false,
+                ..active
+            },
+        );
         action_icon(rect, index, action_tint[index]);
+        action_clip(None);
+        if active.focused {
+            focus(rect);
+        }
+        // Infobulle externe, police client en remplacement de 0x51e
+        // (research/63-hud-code.md, 619cb0, standard, élevée).
         if active.hovered || active.focused {
             if let (Some(font), Some(label)) = (font, localized(lang, key)) {
                 let tooltip = Bounds {
@@ -705,17 +792,20 @@ pub(super) fn draw_hud(
                     h: bounds.h * 0.62,
                 };
                 toast(screen_rect(view, tooltip), color(14, 72, 130, 240));
-                let scale = super::hud_label_scale(font.line_width(&label), tooltip.w - 6.0, 0.48);
-                super::draw_label(
+                // Atlas client 1_000, décalage du stylo au centre visible
+                // mesuré sur la capture C20 à 1280×720 (≈12 unités, M).
+                let width = tooltip.w - 6.;
+                let scale = super::hud_label_scale(font.line_width(&label), width, 1.);
+                let [x, y] = tooltip.center();
+                draw_hud_text(
                     atlases,
-                    &[],
                     view,
-                    font,
+                    Some(font),
                     &label,
-                    tooltip.pen(0.72),
+                    [x, y + 12. * scale],
+                    width,
                     scale,
                     WHITE,
-                    Align::Center,
                 );
             }
         }
@@ -732,37 +822,24 @@ pub(super) fn draw_hud(
     hovered |= state(layout.coins_plus).hovered;
     hovered |= state(layout.acorns_plus).hovered;
 
-    let level = level.to_string();
-    if let Some(player_name) = name {
-        draw_text_localized(
+    if let Some(player_name) = hud_name(name, lang) {
+        draw_hud_text(
             atlases,
             view,
             font,
-            player_name,
+            &player_name,
             layout.player_name.pen(0.72),
-            layout.player_name.w - 10.0,
-            0.7,
-            WHITE,
-        );
-    } else {
-        draw_localized(
-            atlases,
-            view,
-            font,
-            lang,
-            "MessageHUD_Name",
-            layout.player_name.pen(0.72),
-            layout.player_name.w - 10.0,
+            layout.player_name.w - 10.,
             0.7,
             WHITE,
         );
     }
 
-    draw_text_localized(
+    draw_hud_text(
         atlases,
         view,
         font,
-        &level,
+        &level.to_string(),
         layout.level.pen(0.72),
         layout.level.w - 4.0,
         0.8,
@@ -795,7 +872,7 @@ pub(super) fn draw_hud(
             1.5,
             WHITE,
         );
-        draw_text_localized(
+        draw_hud_text(
             atlases,
             view,
             font,
@@ -816,13 +893,21 @@ pub(super) fn draw_hud(
         color(14, 72, 130, 210),
     );
     if let Some(fraction) = xp_fraction {
-        draw_rectangle(
-            footer.x,
-            footer.y,
-            footer.w * fraction.clamp(0.0, 1.0),
-            footer.h,
-            color(87, 184, 0, 255),
-        );
+        let (fill, percent, pen) = xp_bar(layout.footer, level, fraction);
+        let fill = screen_rect(view, fill);
+        draw_rectangle(fill.x, fill.y, fill.w, fill.h, GREEN);
+        if let Some(percent) = percent {
+            draw_hud_text(
+                atlases,
+                view,
+                font,
+                &format!("{percent}%"),
+                pen,
+                layout.footer.w,
+                1.,
+                WHITE,
+            );
+        }
     }
 
     let zoom_controls = [
@@ -874,7 +959,7 @@ pub(super) fn draw_hud(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_text_localized(
+fn draw_hud_text(
     atlases: &[Atlas],
     view: Viewport,
     font: Option<&RenderFont>,
@@ -888,22 +973,107 @@ fn draw_text_localized(
         return;
     };
     let scale = super::hud_label_scale(font.line_width(text), max_width, preferred);
-    super::draw_label(
-        atlases,
-        &[],
-        view,
-        font,
-        text,
-        center,
-        scale,
-        tint,
-        Align::Center,
-    );
+    for (pen, ink) in hud_text_passes(center, tint) {
+        super::draw_label(
+            atlases,
+            &[],
+            view,
+            font,
+            text,
+            pen,
+            scale,
+            ink,
+            Align::Center,
+        );
+    }
+}
+
+// research/63-hud-code.md, 542f48/5e0300/5e0050 (élevée).
+// Décalage logique avant projection, alignement 3 interprété comme centré (M).
+fn hud_text_passes([x, y]: [f32; 2], tint: Color) -> [([f32; 2], Color); 2] {
+    let alpha = (255. * tint.a).round() as u8;
+    [
+        ([x + 1., y + 1.], color(0, 0, 0, alpha / 3)),
+        ([x, y], tint),
+    ]
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hud_shadow_precedes_text_in_logical_space() {
+        assert_eq!(
+            hud_text_passes([20., 12.], WHITE),
+            [([21., 13.], color(0, 0, 0, 85)), ([20., 12.], WHITE)]
+        );
+        assert_eq!(
+            hud_text_passes([0., 0.], color(255, 255, 255, 128))[0].1,
+            color(0, 0, 0, 42)
+        );
+    }
+
+    #[test]
+    fn hud_name_counts_unicode_scalars_and_uses_localized_fallback() {
+        let lang = HashMap::from([("MessageHUD_Name".into(), "12345678".into())]);
+        for (name, expected) in [
+            (Some("é🙂"), "é🙂"),
+            (Some("123456é"), "123456é"),
+            (Some("é🙂34567x"), "é🙂34567..."),
+            (Some(""), "1234567..."),
+            (None, "1234567..."),
+        ] {
+            assert_eq!(hud_name(name, &lang).as_deref(), Some(expected));
+        }
+        assert_eq!(hud_name(None, &HashMap::new()), None);
+    }
+
+    #[test]
+    fn hud_xp_truncates_before_projection_and_hides_early_percentages() {
+        let bar = Bounds {
+            x: 10.,
+            y: 30.,
+            w: 105.,
+            h: 9.,
+        };
+        let (fill, percent, pen) = xp_bar(bar, 2, 0.379);
+        assert_eq!(fill.w, 39.);
+        assert_eq!(percent, Some(37));
+        assert_eq!(pen, [67., 36.]);
+        assert_eq!(xp_bar(bar, 1, 0.5).1, None);
+        assert_eq!(xp_bar(bar, 2, 0.009).1, None);
+        assert_eq!(xp_bar(bar, 3, 0.).1, Some(0));
+    }
+
+    #[test]
+    fn hud_drawer_language_keys_and_width_limits() {
+        assert_eq!(
+            (GOALS_KEY, STUFF_KEY),
+            ("MessageHUD_Quest", "MessageHUD_Tools")
+        );
+        assert_eq!(drawer_style(true, 90., None), (90., 0.7));
+        assert_eq!(drawer_style(true, 90., Some(12)), (88., 0.7));
+        assert_eq!(drawer_style(false, 90., None), (90., 1.));
+        assert_eq!(drawer_style(false, 90., Some(6)), (90., 0.9));
+    }
+
+    #[test]
+    fn hud_action_hits_fit_and_never_overlap() {
+        for (w, h) in [(938., 522.), (1280., 720.)] {
+            let hud = HudLayout::new(w, h);
+            for (hit, visual) in hud.action_hits.into_iter().zip(hud.actions) {
+                assert!(hit.x >= 0. && hit.y >= 0. && hit.x + hit.w <= w && hit.y + hit.h <= h);
+                assert_eq!(hit.x, visual.x - 12.);
+                assert!(hit.contains(visual.center()));
+                for other in hud.controls() {
+                    if other != hit {
+                        assert!(!hit.overlaps(other), "{hit:?} vs {other:?}");
+                    }
+                }
+            }
+        }
+    }
 
     #[test]
     fn hud_text_projects_once_into_its_plate() {
