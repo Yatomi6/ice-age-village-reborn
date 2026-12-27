@@ -928,3 +928,13 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **ROADMAP.md** mise à jour : stratégie 1:1 par fonctions décodées, ordre des
   panneaux, validation manuelle par le propriétaire. C20 reste intégrée
   (`c7a99eb`, fusion `5a6abc9`, suivi `500f862`).
+- **File d'attente préparée** : **C23** (FreePi, Ghidra exclusif) produira
+  le dossier complet du premier panneau non-HUD de la carte C21
+  (`research/66-panneau-ui.md`), puis **C24** (FreeBuff) l'implémentera en
+  Rust dans un module dédié. Prompts et fiches déjà sur `main` :
+  `docs/prompts/c23-dossier-panneau-ui.md`,
+  `docs/prompts/c24-panneau-ui-1.md` (et fiches associées). Dès qu'un agent
+  rend un SHA : intégrer, mettre à jour le suivi, lancer la tâche suivante ;
+  l'autre agent continue sans temps mort. FreePi peut enchaîner les dossiers
+  Ghidra pendant que FreeBuff implémente ; FreeBuff ne lance jamais Ghidra
+  pendant C21/C23.

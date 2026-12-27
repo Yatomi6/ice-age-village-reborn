@@ -87,8 +87,10 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C18 | HUD du village exact d'après captures adb du jeu original | P0 | arrêtée (Codex ; adb absent, note 5d3e3f2) | C17/R20 + adb/Waydroid | `agent/hud-original-adb` |
 | C19 | Décodage Ghidra des fonctions du HUD original | P0 | intégrée (Codex, fefc81d) | C17 + Ghidra exclusif | `agent/decodage-hud` |
 | C20 | Intégrer le HUD décodé C19 dans le client (changements visibles) | P0 | intégrée (Codex, c7a99eb) | C19/C17 | `agent/integration-hud` |
-| C21 | Cartographie Ghidra des panneaux UI (départ UI 1:1) | P0 | attribuée (FreePi) | C19/C20 + Ghidra exclusif | `agent/cartographie-ui` |
-| C22 | Socle UI 1:1, module HUD dédié et références locales | P0 | attribuée (FreeBuff) | C20 | `agent/socle-ui` |
+| C21 | Cartographie Ghidra des panneaux UI (départ UI 1:1) | P0 | en cours (FreePi) | C19/C20 + Ghidra exclusif | `agent/cartographie-ui` |
+| C22 | Socle UI 1:1, module HUD dédié et références locales | P0 | en cours (FreeBuff) | C20 | `agent/socle-ui` |
+| C23 | Dossier Ghidra complet du premier panneau UI (hors HUD) | P0 | prête, après C21 | C21 + Ghidra exclusif | `agent/dossier-panneau-ui` |
+| C24 | Implémenter le premier panneau UI décodé | P0 | prête, après C23 | C23/C22 | `agent/panneau-ui-1` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -137,6 +139,16 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
   module Rust dédié → tests → essai visuel par le propriétaire. Cibler d'abord
   les fonctions UI ; ne pas décompiler les 58 000 fonctions. Si FreePi est
   trop lent sur Ghidra, inverser les rôles pour un lot.
+- 2026-12-27 : **file d'attente UI 1:1 pour éviter tout temps mort**.
+  FreePi : C21 (carte) → C23 (dossier complet d'un panneau) → dossiers
+  suivants. FreeBuff : C22 (socle) → C24 (implémentation du panneau C23) →
+  implémentations suivantes. Dès qu'un agent rend son SHA, l'intégrateur
+  fusionne, met à jour le suivi et lance immédiatement la tâche suivante de
+  la file ; l'autre agent continue. Si FreeBuff finit C22 avant C23, il prend
+  une tâche sans Ghidra (captures, revue d'écarts, module préparatoire) sans
+  ouvrir le projet Ghidra. Si FreePi finit C23 avant C22, il enchaîne sur le
+  dossier du panneau suivant ; FreeBuff implémente C24 dès que C22 est
+  intégrée. Un seul agent ouvre Ghidra à la fois.
 - 2026-12-26 : **direction UI Reborn** (propriétaire) — le HUD, les menus et
   l'interface sont **reconstruits par nous** à partir des 28 captures du jeu
   original (`screenshots/`, hors Git) : meilleure efficacité et QoL joueur.
@@ -184,11 +196,14 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-0. **Priorité 27 déc. 2026 — UI 1:1** : lancer **C21** (FreePi, Ghidra
-   exclusif : `research/64-ui-panneaux.md`, cartographie des 116 panneaux) et
-   **C22** (FreeBuff : `ui_hud.rs`, `research/65-ui-socle.md`, captures
-   locales) en parallèle. Ensuite, un panneau à la fois : dossier Ghidra
-   complet, implémentation Rust, tests et essai visuel par le propriétaire.
+0. **Priorité 27 déc. 2026 — UI 1:1** : **C21** (FreePi, Ghidra exclusif :
+   `research/64-ui-panneaux.md`) et **C22** (FreeBuff : `ui_hud.rs`,
+   `research/65-ui-socle.md`, captures locales) sont en cours. File prête :
+   **C23** (FreePi, dossier complet du premier panneau non-HUD :
+   `research/66-panneau-ui.md`, prompt `docs/prompts/c23-dossier-panneau-ui.md`)
+   puis **C24** (FreeBuff, implémentation Rust de ce panneau, prompt
+   `docs/prompts/c24-panneau-ui-1.md`). Intégrer C21 → lancer C23 ;
+   intégrer C22 ; intégrer C23 → lancer C24. Un seul Ghidra à la fois.
 1. Vague en cours (27 déc. 2026) : **C17** (Codex, refonte UI depuis les
    captures), **C15** (Copilot, tutoriel + Ghidra exclusif), **Q4** (FreeBuff,
    suivi des tâches de quête dans le moteur), **R20** (FreePi, matrice de
