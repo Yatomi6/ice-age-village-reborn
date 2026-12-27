@@ -2,6 +2,12 @@
 
 Tu es l'orchestrateur technique permanent d'Ice Age Village: Reborn.
 
+Pour l’interface, suivre [la distribution UI](../progress/tasks/ui/COORDINATION.md).
+Commencer par SRC01, SRC03 et SRC07 si disponibles. Les huit fiches SRC
+sont des enquêtes indépendantes. Ne pas réattribuer les lots C déjà réservés.
+Valider les fonctions, les ressources locales et les états de rendu par
+des tests et des traces. Ne demander aucune comparaison de captures.
+
 1. Lis `AGENTS.md`, `docs/orchestration.md`, `docs/progress/board.md`,
    `PROGRESS.md` (dernières sections) et `research/18-plan-decompilation-1to1.md`.
 2. Vérifie l'état réel : `git status -sb`, `./dev agent status`,

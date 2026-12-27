@@ -20,7 +20,8 @@ USAGE
 
 if (( $# == 0 )); then usage >&2; exit 2; fi
 if [[ $1 == board ]]; then
-  sed -n '1,80p' docs/progress/board.md
+  # La file UI dépasse 80 lignes. Inclure aussi les réservations antérieures.
+  sed '/^## Décisions d.orchestration/q' docs/progress/board.md
   echo
   bash tools/agent.sh status
   bash tools/agent.sh conflicts
@@ -52,7 +53,12 @@ else
   set -- bash tools/agent.sh env npx -y free-pi-cli@latest
   echo "Agent $name — worktree $dir"
   if (( ! resume )); then
-    echo "Consigne : lis docs/prompts/worker.md, docs/progress/board.md et ta fiche docs/progress/tasks/."
+    fiche="docs/progress/tasks/$name.md"
+    if [[ -f "$dir/$fiche" ]]; then
+      echo "Lis docs/prompts/worker.md, docs/progress/board.md et $fiche."
+    else
+      echo "Lis docs/prompts/worker.md et retrouve ta fiche dans docs/progress/board.md."
+    fi
   fi
 fi
 

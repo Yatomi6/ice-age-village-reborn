@@ -6,17 +6,208 @@ Mis à jour par l'orchestrateur seul. Les agents ne modifient que les fiches
 Légende état : `disponible`, `attribuée`, `bloquée`, `terminée`, `intégrée`.
 Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 
-## Tâches
+## File active du 28 décembre — 108 fiches UI
+
+[Mode de distribution](tasks/ui/COORDINATION.md) · [Index par domaine](tasks/ui/README.md) · [Derniers essais](ui-correctifs.md)
+
+Commencer par **SRC01**, puis SRC03 et SRC07 pour les animaux. SRC02, SRC04, SRC05, SRC06 et SRC08 sont aussi prêts. Les colonnes de cette file font foi. Un agent reçoit une fiche et une seule réservation. La dernière colonne indique la session effective, jamais une préattribution. Le nom de la branche est le nom du fichier sans extension précédé de `agent/`.
+
+Les tests portent sur les données, les commandes de rendu et les interactions. Aucune comparaison de captures. Tout écran, y compris ceux déjà intégrés, reste à contrôler. Les anciens lots en cours gardent leur réservation. Les identifiants C en dépendance renvoient à leur remise.
+
+### SRC — Sources et diagnostic
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [SRC01](tasks/ui-src01.md) | Carte des routes et des appelants | P0 | disponible | — | — |
+| [SRC02](tasks/ui-src02.md) | Inventaire des éléments de remplacement | P0 | disponible | — | — |
+| [SRC03](tasks/ui-src03.md) | Chaîne des ressources animales | P0 | disponible | — | — |
+| [SRC04](tasks/ui-src04.md) | Questions résiduelles Ghidra du HUD | P0 | disponible | — | — |
+| [SRC05](tasks/ui-src05.md) | Couverture des panneaux et variantes | P0 | disponible | — | — |
+| [SRC06](tasks/ui-src06.md) | Ressources de boutique et collections | P0 | disponible | — | — |
+| [SRC07](tasks/ui-src07.md) | Catalogue des séquences du monde | P0 | disponible | — | — |
+| [SRC08](tasks/ui-src08.md) | Sources des amis et des visites | P0 | disponible | — | — |
+
+### GEO — Alignements et composants communs
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [GEO01](tasks/ui-geo01.md) | Repères de coordonnées | P0 | en attente | SRC01 | — |
+| [GEO02](tasks/ui-geo02.md) | Ancrages et dimensions utiles | P0 | en attente | GEO01 | — |
+| [GEO03](tasks/ui-geo03.md) | Découpe des listes et panneaux imbriqués | P0 | en attente | GEO02 | — |
+| [GEO04](tasks/ui-geo04.md) | Correspondance entre dessin et clic | P0 | en attente | GEO02, SRC01 | — |
+| [GEO05](tasks/ui-geo05.md) | Ordre des fenêtres et retour | P1 | en attente | GEO03, C59 | — |
+| [GEO06](tasks/ui-geo06.md) | Grilles et dernières lignes | P1 | en attente | GEO03 | — |
+| [GEO07](tasks/ui-geo07.md) | Échelle et transitions des panneaux | P1 | en attente | GEO04, GEO05, C75 | — |
+| [GEO08](tasks/ui-geo08.md) | États et dimensions des boutons | P1 | en attente | GEO02, SRC02 | — |
+
+### ART — Atlas, polices et textes
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [ART01](tasks/ui-art01.md) | Validation des index de modules | P0 | en attente | SRC03 | — |
+| [ART02](tasks/ui-art02.md) | Transparence et bords d’atlas | P0 | en attente | SRC02 | — |
+| [ART03](tasks/ui-art03.md) | Pivots, rotations et symétries | P0 | en attente | ART01 | — |
+| [ART04](tasks/ui-art04.md) | Cadres et fonds extensibles | P1 | en attente | ART02 | — |
+| [ART05](tasks/ui-art05.md) | Mesure des glyphes | P0 | en attente | SRC02 | — |
+| [ART06](tasks/ui-art06.md) | Longueur des paragraphes et interlignes | P1 | en attente | ART05, GEO02 | — |
+| [ART07](tasks/ui-art07.md) | Traductions et paramètres dynamiques | P1 | en attente | ART05 | — |
+| [ART08](tasks/ui-art08.md) | Images absentes et diagnostic | P0 | en attente | ART01, ART02 | — |
+
+### HUD — HUD et raccourcis
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [HUD01](tasks/ui-hud01.md) | Barre supérieure et marges | P0 | en attente | GEO02, SRC04 | — |
+| [HUD02](tasks/ui-hud02.md) | Portrait et médaillon | P0 | en attente | SRC04, ART08 | — |
+| [HUD03](tasks/ui-hud03.md) | Badge sous le portrait | P1 | en attente | HUD01, HUD02 | — |
+| [HUD04](tasks/ui-hud04.md) | Plaque et emblème VIP | P0 | en attente | SRC04, ART04 | — |
+| [HUD05](tasks/ui-hud05.md) | Nom, étoile et niveau | P0 | en attente | HUD01, ART07 | — |
+| [HUD06](tasks/ui-hud06.md) | Monnaies et boutons associés | P0 | en attente | HUD01, ART05 | — |
+| [HUD07](tasks/ui-hud07.md) | Jauge XP et temporisation | P1 | en attente | HUD05, SRC04 | — |
+| [HUD08](tasks/ui-hud08.md) | Objectifs et volet gauche | P0 | en attente | HUD01, QST01 | — |
+| [HUD09](tasks/ui-hud09.md) | Volet droit et raccourcis | P0 | en attente | HUD01, GEO04, SOC01 | — |
+| [HUD10](tasks/ui-hud10.md) | États du HUD et fenêtres | P1 | en attente | HUD08, HUD09, GEO07 | — |
+
+### FAU — Animaux de la boutique
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [FAU01](tasks/ui-fau01.md) | Correspondance espèce, fiche et variante | P0 | en attente | SRC03 | — |
+| [FAU02](tasks/ui-fau02.md) | Ressource de la carte animale | P0 | en attente | FAU01, ART03 | — |
+| [FAU03](tasks/ui-fau03.md) | Cadrage et échelle des animaux en vente | P0 | en attente | FAU02, GEO06 | — |
+| [FAU04](tasks/ui-fau04.md) | Pose de boutique et animation éventuelle | P0 | en attente | FAU03, SRC07 | — |
+| [FAU05](tasks/ui-fau05.md) | Animaux verrouillés et famille complète | P1 | en attente | FAU02 | — |
+| [FAU06](tasks/ui-fau06.md) | Passage de la vente au village | P1 | en attente | FAU04, FAU05, VIL01 | — |
+
+### BOUT — Interface de boutique
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [BOUT01](tasks/ui-bout01.md) | Structure de la boutique | P0 | en attente | SRC06, GEO02 | — |
+| [BOUT02](tasks/ui-bout02.md) | Catégories et sous-catégories | P0 | en attente | BOUT01 | — |
+| [BOUT03](tasks/ui-bout03.md) | Grille du catalogue et pagination | P0 | en attente | BOUT02, GEO06 | — |
+| [BOUT04](tasks/ui-bout04.md) | Prix, remises et icônes | P1 | en attente | BOUT01, ART05 | — |
+| [BOUT05](tasks/ui-bout05.md) | Aperçus des décorations et bâtiments | P0 | en attente | BOUT03, ART08 | — |
+| [BOUT06](tasks/ui-bout06.md) | Fenêtre de détail | P1 | en attente | BOUT03, ART06 | — |
+| [BOUT07](tasks/ui-bout07.md) | Confirmation, refus et annulation | P1 | en attente | BOUT04, BOUT06 | — |
+| [BOUT08](tasks/ui-bout08.md) | Placement après achat | P1 | en attente | BOUT07, C49 | — |
+
+### VIL — Animaux et composition du village
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [VIL01](tasks/ui-vil01.md) | Chargement des habitants | P0 | en attente | SRC03, ART01 | — |
+| [VIL02](tasks/ui-vil02.md) | Habitat et occupants | P0 | en attente | VIL01, C49 | — |
+| [VIL03](tasks/ui-vil03.md) | Bébé, adulte, couple et famille | P0 | en attente | VIL01, FAU01 | — |
+| [VIL04](tasks/ui-vil04.md) | Position des pattes et pivot au sol | P0 | en attente | ART03, VIL01 | — |
+| [VIL05](tasks/ui-vil05.md) | Profondeur, occlusion et priorités | P1 | en attente | VIL04 | — |
+| [VIL06](tasks/ui-vil06.md) | Indicateurs de collecte | P1 | en attente | VIL02, GEO04 | — |
+| [VIL07](tasks/ui-vil07.md) | Terrain et raccords de tuiles | P1 | en attente | ART02 | — |
+| [VIL08](tasks/ui-vil08.md) | Caméra initiale et changement de monde | P1 | en attente | VIL01, C51 | — |
+| [VIL09](tasks/ui-vil09.md) | Fiche contextuelle des animaux | P1 | en attente | VIL02, ART06 | — |
+
+### ANI — Animations du village
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [ANI01](tasks/ui-ani01.md) | Horloge et durée des poses | P0 | en attente | SRC07 | — |
+| [ANI02](tasks/ui-ani02.md) | Vies indépendantes des entités | P0 | en attente | ANI01, VIL01 | — |
+| [ANI03](tasks/ui-ani03.md) | Repos et changements d’action | P0 | en attente | ANI02 | — |
+| [ANI04](tasks/ui-ani04.md) | Déplacement, orientation et trajectoire | P1 | en attente | ANI03, VIL04 | — |
+| [ANI05](tasks/ui-ani05.md) | Éclosion et évolution familiale | P1 | en attente | ANI03, VIL03, C47 | — |
+| [ANI06](tasks/ui-ani06.md) | Collecte et retour des compteurs | P1 | en attente | VIL06, ANI01 | — |
+| [ANI07](tasks/ui-ani07.md) | Animations du décor et des bâtiments | P1 | en attente | ANI01, VIL07 | — |
+| [ANI08](tasks/ui-ani08.md) | Pause, reprise et coût du rendu | P1 | en attente | ANI02, GEO07 | — |
+
+### NUR — Nurserie
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [NUR01](tasks/ui-nur01.md) | Panneau et emplacements | P0 | en attente | GEO02, ART06 | — |
+| [NUR02](tasks/ui-nur02.md) | Nids, œufs et verrous | P1 | en attente | NUR01, ART08 | — |
+| [NUR03](tasks/ui-nur03.md) | Familles et choix des parents | P1 | en attente | NUR01, FAU01 | — |
+| [NUR04](tasks/ui-nur04.md) | Décompte et accélération | P1 | en attente | NUR02 | — |
+| [NUR05](tasks/ui-nur05.md) | États spéciaux et confirmations | P1 | en attente | NUR04, C47 | — |
+| [NUR06](tasks/ui-nur06.md) | Retour vers la famille au village | P1 | en attente | NUR05, ANI05 | — |
+
+### COL — Collections
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [COL01](tasks/ui-col01.md) | Panneau et sélecteur commun | P0 | en attente | SRC06, GEO02 | — |
+| [COL02](tasks/ui-col02.md) | Liste des collections | P1 | en attente | COL01, GEO06 | — |
+| [COL03](tasks/ui-col03.md) | Vignettes des membres | P1 | en attente | COL02, FAU02 | — |
+| [COL04](tasks/ui-col04.md) | Progression et remise | P1 | en attente | COL02, BOUT04 | — |
+
+### INV — Inventaire
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [INV01](tasks/ui-inv01.md) | Stock, quantités et état vide | P0 | en attente | COL01 | — |
+| [INV02](tasks/ui-inv02.md) | Cartes et défilement du stock | P1 | en attente | INV01, GEO06 | — |
+| [INV03](tasks/ui-inv03.md) | Placement, rangement et retour | P1 | en attente | INV02, C49 | — |
+| [INV04](tasks/ui-inv04.md) | Vente et confirmation de quantité | P1 | en attente | INV02 | — |
+
+### SOC — Amis et visites
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [SOC01](tasks/ui-soc01.md) | Destination du bouton Amis | P0 | en attente | SRC08, SRC01 | — |
+| [SOC02](tasks/ui-soc02.md) | Liste des amis | P1 | en attente | SOC01, C65 | — |
+| [SOC03](tasks/ui-soc03.md) | Carte et sélection de voisin | P1 | en attente | SOC02 | — |
+| [SOC04](tasks/ui-soc04.md) | Village visité et retour chez soi | P1 | en attente | SOC03, VIL08 | — |
+| [SOC05](tasks/ui-soc05.md) | Invitations, cadeaux et messagerie | P1 | en attente | SOC02 | — |
+
+### QST — Quêtes et tutoriel
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [QST01](tasks/ui-qst01.md) | Source des objectifs et du badge | P0 | en attente | SRC01 | — |
+| [QST02](tasks/ui-qst02.md) | Journal des quêtes | P1 | en attente | QST01, GEO06, C54 | — |
+| [QST03](tasks/ui-qst03.md) | Détail des objectifs et récompenses | P1 | en attente | QST02, ART06 | — |
+| [QST04](tasks/ui-qst04.md) | Personnages et dialogues | P1 | en attente | QST02, ART08 | — |
+| [QST05](tasks/ui-qst05.md) | Guidage vers une action | P1 | en attente | QST03, BOUT02 | — |
+| [QST06](tasks/ui-qst06.md) | Remise et popup de récompense | P1 | en attente | QST03 | — |
+| [QST07](tasks/ui-qst07.md) | Tutoriel de première session | P1 | en attente | ART06, C55 | — |
+
+### EXT — Autres écrans et variantes
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [EXT01](tasks/ui-ext01.md) | Titre et chargement | P1 | en attente | SRC05, C56 | — |
+| [EXT02](tasks/ui-ext02.md) | Pause, aide et crédits | P1 | en attente | ART07, GEO08 | — |
+| [EXT03](tasks/ui-ext03.md) | Réglages et langues | P1 | en attente | ART07 | — |
+| [EXT04](tasks/ui-ext04.md) | Profil, avatar et statut | P1 | en attente | HUD02, ART06 | — |
+| [EXT05](tasks/ui-ext05.md) | Succès et filtres | P1 | en attente | GEO06, ART06 | — |
+| [EXT06](tasks/ui-ext06.md) | Montée de niveau | P1 | en attente | SRC05, GEO08 | — |
+| [EXT07](tasks/ui-ext07.md) | Déblocages | P1 | en attente | EXT06, ART06 | — |
+| [EXT08](tasks/ui-ext08.md) | VIP et avantages | P1 | en attente | HUD04, ART06 | — |
+| [EXT09](tasks/ui-ext09.md) | Événements et bonus journaliers | P1 | en attente | SRC05, ART07 | — |
+| [EXT10](tasks/ui-ext10.md) | Offres et fenêtres de paiement simulées | P1 | en attente | BOUT04 | — |
+| [EXT11](tasks/ui-ext11.md) | Mini-jeux, pause et résultats | P1 | en attente | GEO05, C70 | — |
+| [EXT12](tasks/ui-ext12.md) | Fenêtres système et services indisponibles | P1 | en attente | SRC05, C59 | — |
+
+### VAL — Intégration et vérification
+
+| ID | Travail | Priorité | État | Dépend de | Session |
+|---|---|---|---|---|---|
+| [VAL01](tasks/ui-val01.md) | Parcours Linux de la boutique au village | P1 | en attente | FAU06, BOUT08, INV03 | — |
+| [VAL02](tasks/ui-val02.md) | Parcours Linux du village à la famille | P1 | en attente | NUR06, ANI08, VIL09 | — |
+| [VAL03](tasks/ui-val03.md) | Navigation et dimensions sur Linux | P1 | en attente | HUD10, QST05, SOC04 | — |
+| [VAL04](tasks/ui-val04.md) | Entrées Android et zones sûres | P1 | en attente | VAL03 | — |
+| [VAL05](tasks/ui-val05.md) | Bilan des preuves par domaine | P1 | en attente | 107 fiches précédentes | — |
+
+## Historique et réservations des lots antérieurs
 
 | ID | Tâche | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
-| [R01](tasks/ui/R01.md) | Barre haute et avatar | P0 | disponible (suite, [reste à vérifier](ui-correctifs.md)) | — | `agent/ui-correctifs` (38a5763) |
-| [R02](tasks/ui/R02.md) | Commandes et tiroirs du village | P0 | en attente ([reste à vérifier](ui-correctifs.md)) | R01 | `agent/ui-correctifs` (38a5763) |
-| [R03](tasks/ui/R03.md) | Nom, progression et fondu | P0 | en attente ([reste à vérifier](ui-correctifs.md)) | R02 | `agent/ui-correctifs` (38a5763) |
-| [R04](tasks/ui/R04.md) | Dialogue initial et couches modales | P0 | en attente ([reste à vérifier](ui-correctifs.md)) | R03, C54, C55, C59, C75 | `agent/ui-correctifs` (38a5763) |
-| [R05](tasks/ui/R05.md) | Parcours depuis le HUD | P0 | en attente ([reste à vérifier](ui-correctifs.md)) | R02, IC1 | `agent/ui-correctifs` (38a5763) |
-| [R06](tasks/ui/R06.md) | Écrans secondaires et recette | P1 | en attente ([reste à vérifier](ui-correctifs.md)) | R04, R05 | `agent/ui-correctifs` (38a5763) |
-| [RG1](tasks/ui/RG1.md) | Ghidra · questions résiduelles HUD | P1 | en attente ([reste à vérifier](ui-correctifs.md)) | constat non résolu | `agent/ui-correctifs` (38a5763) |
+| [R01](tasks/ui/R01.md) | Barre haute et avatar | P0 | historique, repris dans la file active | — | `agent/ui-correctifs` (38a5763) |
+| [R02](tasks/ui/R02.md) | Commandes et tiroirs du village | P0 | historique, repris dans la file active | R01 | `agent/ui-correctifs` (38a5763) |
+| [R03](tasks/ui/R03.md) | Nom, progression et fondu | P0 | historique, repris dans la file active | R02 | `agent/ui-correctifs` (38a5763) |
+| [R04](tasks/ui/R04.md) | Dialogue initial et couches modales | P0 | historique, repris dans la file active | R03, C54, C55, C59, C75 | `agent/ui-correctifs` (38a5763) |
+| [R05](tasks/ui/R05.md) | Parcours depuis le HUD | P0 | historique, repris dans la file active | R02, IC1 | `agent/ui-correctifs` (38a5763) |
+| [R06](tasks/ui/R06.md) | Écrans secondaires et recette | P1 | historique, repris dans la file active | R04, R05 | `agent/ui-correctifs` (38a5763) |
+| [RG1](tasks/ui/RG1.md) | Ghidra · questions résiduelles HUD | P1 | historique, repris dans la file active | constat non résolu | `agent/ui-correctifs` (38a5763) |
 | O1 | Orchestration (board, prompts, lanceur) | P0 | intégrée | — | `main` |
 | IC1 | Câblage client : intégrer les modules UI livrés dans main.rs | P0 | intégrée (Codex-2, 60e4ba0) | C36–C45, C48–C52, C57–C64 | `agent/ui-integration-1` |
 | G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | intégrée | Ghidra exclusif | `agent/elevage` |
@@ -269,7 +460,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-**28 décembre — [premier lot de corrections](ui-correctifs.md)**. [Recette Linux](../validation/revue-parcours.md). Ne pas relancer les sept fiches en bloc. Priorité au portrait et aux objectifs R01/R02, puis à la vérification du fondu R03. Coordonner les suites R04 avec C54/C55/C59/C75. Les essais restants de R05 et R06 requièrent notamment un profil de test avec du stock. RG1 reste ouvert sur les questions sans preuve.
+La [file active](tasks/ui/README.md) remplace la reprise R01–RG1. Distribuer SRC01 en premier. Garder les tâches C déjà attribuées et coordonner les écritures avant d’ouvrir un nouveau worktree.
 
 ## Journal des attributions antérieures
 

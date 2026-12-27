@@ -1,10 +1,30 @@
-# Interface du client Rust · file de travail C34–C80
+# File UI active du 28 décembre
 
-Transmettre **un fichier Cxx.md entier par modèle** avec accès au dépôt local. Chaque fichier indique le résultat, les cas de recette, les sources, les chemins réservés, la branche et la remise. Les modèles n’ont besoin d’aucun historique de discussion. Le [coordinateur](COORDINATION.md) est le seul à attribuer et intégrer. Les fiches décrivent du travail à faire.
+[Tableau et affectations](../../board.md) · [Protocole](COORDINATION.md)
 
-## Reprise du 28 décembre
+Les 108 fiches sont distribuables individuellement. Les noms de fichiers correspondent directement à la commande de session. Les références C et R restent utiles pour retrouver le code et son historique. La file active prend le relais pour les corrections UI.
 
-Suivre [le tableau](../../board.md) et les fiches R01–R06 et RG1 en tête de file. [Diagnostic et critères de recette](../../ui-revue.md). Conserver les attributions en cours.
+| Domaine | Fiches | Entrées |
+|---|---:|---|
+| Sources et diagnostic | 8 | [SRC01](../ui-src01.md) · [SRC02](../ui-src02.md) · [SRC03](../ui-src03.md) · [SRC04](../ui-src04.md) · [SRC05](../ui-src05.md) · [SRC06](../ui-src06.md) · [SRC07](../ui-src07.md) · [SRC08](../ui-src08.md) |
+| Alignements et composants communs | 8 | [GEO01](../ui-geo01.md) · [GEO02](../ui-geo02.md) · [GEO03](../ui-geo03.md) · [GEO04](../ui-geo04.md) · [GEO05](../ui-geo05.md) · [GEO06](../ui-geo06.md) · [GEO07](../ui-geo07.md) · [GEO08](../ui-geo08.md) |
+| Atlas, polices et textes | 8 | [ART01](../ui-art01.md) · [ART02](../ui-art02.md) · [ART03](../ui-art03.md) · [ART04](../ui-art04.md) · [ART05](../ui-art05.md) · [ART06](../ui-art06.md) · [ART07](../ui-art07.md) · [ART08](../ui-art08.md) |
+| HUD et raccourcis | 10 | [HUD01](../ui-hud01.md) · [HUD02](../ui-hud02.md) · [HUD03](../ui-hud03.md) · [HUD04](../ui-hud04.md) · [HUD05](../ui-hud05.md) · [HUD06](../ui-hud06.md) · [HUD07](../ui-hud07.md) · [HUD08](../ui-hud08.md) · [HUD09](../ui-hud09.md) · [HUD10](../ui-hud10.md) |
+| Animaux de la boutique | 6 | [FAU01](../ui-fau01.md) · [FAU02](../ui-fau02.md) · [FAU03](../ui-fau03.md) · [FAU04](../ui-fau04.md) · [FAU05](../ui-fau05.md) · [FAU06](../ui-fau06.md) |
+| Interface de boutique | 8 | [BOUT01](../ui-bout01.md) · [BOUT02](../ui-bout02.md) · [BOUT03](../ui-bout03.md) · [BOUT04](../ui-bout04.md) · [BOUT05](../ui-bout05.md) · [BOUT06](../ui-bout06.md) · [BOUT07](../ui-bout07.md) · [BOUT08](../ui-bout08.md) |
+| Animaux et composition du village | 9 | [VIL01](../ui-vil01.md) · [VIL02](../ui-vil02.md) · [VIL03](../ui-vil03.md) · [VIL04](../ui-vil04.md) · [VIL05](../ui-vil05.md) · [VIL06](../ui-vil06.md) · [VIL07](../ui-vil07.md) · [VIL08](../ui-vil08.md) · [VIL09](../ui-vil09.md) |
+| Animations du village | 8 | [ANI01](../ui-ani01.md) · [ANI02](../ui-ani02.md) · [ANI03](../ui-ani03.md) · [ANI04](../ui-ani04.md) · [ANI05](../ui-ani05.md) · [ANI06](../ui-ani06.md) · [ANI07](../ui-ani07.md) · [ANI08](../ui-ani08.md) |
+| Nurserie | 6 | [NUR01](../ui-nur01.md) · [NUR02](../ui-nur02.md) · [NUR03](../ui-nur03.md) · [NUR04](../ui-nur04.md) · [NUR05](../ui-nur05.md) · [NUR06](../ui-nur06.md) |
+| Collections | 4 | [COL01](../ui-col01.md) · [COL02](../ui-col02.md) · [COL03](../ui-col03.md) · [COL04](../ui-col04.md) |
+| Inventaire | 4 | [INV01](../ui-inv01.md) · [INV02](../ui-inv02.md) · [INV03](../ui-inv03.md) · [INV04](../ui-inv04.md) |
+| Amis et visites | 5 | [SOC01](../ui-soc01.md) · [SOC02](../ui-soc02.md) · [SOC03](../ui-soc03.md) · [SOC04](../ui-soc04.md) · [SOC05](../ui-soc05.md) |
+| Quêtes et tutoriel | 7 | [QST01](../ui-qst01.md) · [QST02](../ui-qst02.md) · [QST03](../ui-qst03.md) · [QST04](../ui-qst04.md) · [QST05](../ui-qst05.md) · [QST06](../ui-qst06.md) · [QST07](../ui-qst07.md) |
+| Autres écrans et variantes | 12 | [EXT01](../ui-ext01.md) · [EXT02](../ui-ext02.md) · [EXT03](../ui-ext03.md) · [EXT04](../ui-ext04.md) · [EXT05](../ui-ext05.md) · [EXT06](../ui-ext06.md) · [EXT07](../ui-ext07.md) · [EXT08](../ui-ext08.md) · [EXT09](../ui-ext09.md) · [EXT10](../ui-ext10.md) · [EXT11](../ui-ext11.md) · [EXT12](../ui-ext12.md) |
+| Intégration et vérification | 5 | [VAL01](../ui-val01.md) · [VAL02](../ui-val02.md) · [VAL03](../ui-val03.md) · [VAL04](../ui-val04.md) · [VAL05](../ui-val05.md) |
+
+## Historique C34–C80
+
+Les ordres et méthodes suivants sont archivés.
 
 ## Ordre initial C34–C80 (historique)
 
