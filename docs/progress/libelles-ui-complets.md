@@ -115,7 +115,8 @@ bash tools/agent.sh env python3 -m unittest discover -s tools -p 'test_infra*.py
   `12 écran(s), 320 clé(s), 320 OK, 0 problème(s)`, code retour 0.
 - `python3 tools/audit_ui_lang.py --lang-dir ~/iav-cache/lang` :
   12 fichiers, 64 clés distinctes, `used_not_listed = 0`, `listed_not_used = 256`.
-- `./dev agent check` : voir statut ci-dessous (lancé avant remise).
+- `./dev agent check` : code retour 0 (guard, build, Clippy, 118 tests OK ;
+  seuls warnings clippy préexistants hors périmètre R18).
 
 ## Limites
 
