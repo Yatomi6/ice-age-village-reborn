@@ -866,6 +866,14 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `quest_flow`) et en excluant `Vip`/`Events` du dessin `controls`. Correction
   du test R20 `screenshots/` ignoré dans le dépôt (`82c044b`). Suite locale
   verte : 94 tests app, 142 tests Python ; rendu C6 non vérifié à l'écran.
+- **C19 intégrée** (Codex, `fefc81d`, fusion `25a1293`) : décodage Ghidra
+  statique du HUD du village. 16 tranches du bloc UI fusionné décompilées et
+  8 callbacks indirects recréés (`tools/ghidra/HudFlow.java`), spécification
+  `research/63-hud-code.md`, note `docs/progress/decodage-hud.md`. Panneau 0
+  documenté (indices de textes 9, 10, 16, 56, 58, 82, 84, 86, 90, 98, 100,
+  boutons d'action, transitions, marges, callbacks, modèle d'entrée) ; aucun
+  code client modifié. Limites : rects absolus, zoom/plein écran, infobulle,
+  focus et XP de pied de barre restent à confirmer par exécution/captures.
 - **R21 arrêtée** : FreePi a épuisé sa fenêtre de contexte avant de produire
   un fichier (`agent/mesure-hud` reste propre sur la base `79fddb9`).
 - **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
