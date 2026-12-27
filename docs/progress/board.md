@@ -89,10 +89,12 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C20 | Intégrer le HUD décodé C19 dans le client (changements visibles) | P0 | intégrée (Codex, c7a99eb) | C19/C17 | `agent/integration-hud` |
 | C21 | Cartographie Ghidra des panneaux UI (départ UI 1:1) | P0 | intégrée (FreePi, b8748be) | C19/C20 + Ghidra exclusif | `agent/cartographie-ui` |
 | C22 | Socle UI 1:1, module HUD dédié et références locales | P0 | intégrée (FreeBuff, 09bd040) | C20 | `agent/socle-ui` |
-| C23 | Dossier Ghidra complet du premier panneau UI : P=12 Menu/pause | P0 | attribuée (FreePi) | C21 + Ghidra exclusif | `agent/dossier-panneau-ui` |
+| C23 | Dossier Ghidra complet du premier panneau UI : P=12 Menu/pause | P0 | suspendue (priorité C27 HUD) | C21 + Ghidra exclusif | `agent/dossier-panneau-ui` |
 | C24 | Implémenter le premier panneau UI décodé | P0 | prête, après C23 | C23/C22 | `agent/panneau-ui-1` |
 | C25 | Modules dédiés pour les panneaux inline (Succès, Déblocages, complétion) | P1 | intégrée (FreeBuff, 8990f57) | C22 | `agent/panneaux-inline-ui` |
 | C26 | Préparation de l'implémentation de P=12 Menu/pause (sans Ghidra) | P1 | attribuée (FreeBuff) | C21/C22/C25 | `agent/preparation-p12` |
+| C27 | HUD du village 1:1 : dossier Ghidra complet (P=0) | P0 | attribuée (FreePi) | C19/C20/C21 + Ghidra exclusif | `agent/hud-1to1` |
+| C28 | Intégrer le HUD du village 1:1 décodé (P=0) | P0 | prête, après C27 | C27/C22/C25 | `agent/integration-hud-1to1` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -198,27 +200,24 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-0. **Priorité 27 déc. 2026 — UI 1:1** : **C22 est intégrée** (FreeBuff,
-   `09bd040`, fusion `bf70180`) : `ui_hud.rs`, `research/65-ui-socle.md`,
-   `docs/progress/socle-ui.md`, 100 tests app verts. **C21 est intégrée**
-   (FreePi, `b8748be`, fusion `6024b9c`) : carte des 116 panneaux
-   `research/64-ui-panneaux.md`, scripts `tools/ghidra/UiPanel*.java` et
-   `UiSlice.java` ; priorité C21 : P=12 Menu/pause, puis P=13 Boutique,
-   P=30 Collections, P=19 Élevage. **C23** est attribuée à **FreePi**
-   (`agent/dossier-panneau-ui`, Ghidra exclusif, prompt
-   `docs/prompts/c23-dossier-panneau-ui.md`) : dossier complet de **P=12
-   Menu/pause** dans `research/66-panneau-ui.md`. **C25 est intégrée**
-   (FreeBuff, `8990f57`, fusion `8127403`) : `ui_achievements.rs`,
-   `ui_unlocks.rs`, `ui_completion.rs` dédiés, 104 tests app verts, aucun
-   changement visuel. **C26** est attribuée à **FreeBuff**
-   (`agent/preparation-p12`, sans Ghidra, prompt
-   `docs/prompts/c26-preparation-p12.md`) en attendant C23 : inventaire de
-   l'existant menu/pause/options/aide, clés `.LANG` présentes dans le cache
-   (noms seulement), lecture du WIP C5 `agent/menu-pause` et recommandation
-   de module pour C24, dans `research/67-p12-preparation.md`. Dès que C23
-   est intégrée : lancer **C24** (FreeBuff, implémentation Rust de P=12,
-   prompt `docs/prompts/c24-panneau-ui-1.md`). Intégrer chaque SHA, mettre à
-   jour le suivi, relancer aussitôt la file. Un seul Ghidra à la fois.
+0. **Priorité 27 déc. 2026 — HUD 1:1 d'abord, puis UI 1:1** : le
+   propriétaire a constaté que le HUD actuel n'est **pas du tout conforme**
+   au jeu original (mise en page en pourcentages non validée, ressources
+   non appariées, éléments manquants). **C27** est attribuée à **FreePi**
+   (`agent/hud-1to1`, Ghidra exclusif, prompt
+   `docs/prompts/c27-hud-1to1.md`) : dossier Ghidra complet du HUD `P=0`
+   dans `research/68-hud-1to1.md` (fiches chargées après `5e0850`, boîtes
+   absolues, sprites/frames du cache, barre haute, XP, tiroirs GOALS/STUFF,
+   colonne d'actions, états, hitboxes, écarts vs `ui_hud.rs`). **C23 est
+   suspendue** au profit de C27 ; ses scripts non suivis restent dans son
+   worktree, à reprendre après C28. **C28** est prête pour **FreeBuff**
+   (`agent/integration-hud-1to1`, sans Ghidra, prompt
+   `docs/prompts/c28-integration-hud-1to1.md`) : intégrer le HUD décodé dès
+   C27 intégrée, avec tests et captures locales. **C26** (FreeBuff,
+   `agent/preparation-p12`, sans Ghidra) reste en cours en parallèle.
+   Ensuite reprendre C23 puis C24 (P=12 Menu/pause). Intégrer chaque SHA,
+   mettre à jour le suivi, relancer aussitôt la file. Un seul Ghidra à la
+   fois.
 1. Vague en cours (27 déc. 2026) : **C17** (Codex, refonte UI depuis les
    captures), **C15** (Copilot, tutoriel + Ghidra exclusif), **Q4** (FreeBuff,
    suivi des tâches de quête dans le moteur), **R20** (FreePi, matrice de

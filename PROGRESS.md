@@ -976,3 +976,17 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   (noms seulement), lecture en lecture seule du WIP C5 `agent/menu-pause`,
   recommandation de module pour C24, dans `research/67-p12-preparation.md`
   et `docs/progress/preparation-p12.md`.
+- **Priorité HUD (propriétaire)** : le HUD actuel n'est pas conforme au jeu
+  original. **C27 — HUD du village 1:1 : dossier Ghidra complet (P=0)** est
+  attribuée à **FreePi** (`agent/hud-1to1`, Ghidra exclusif, prompt
+  `docs/prompts/c27-hud-1to1.md`, fiche `docs/progress/tasks/c27-hud-1to1.md`) :
+  compléter C19 (`research/63-hud-code.md`) par `research/68-hud-1to1.md`
+  (fiches chargées après `5e0850`, boîtes absolues 938×522/1280×720,
+  sprites/frames du cache, barre haute, XP, tiroirs, colonne d'actions,
+  états/hitboxes/callbacks, liste des écarts par rapport à `ui_hud.rs`).
+  **C23 est suspendue** (scripts non suivis conservés dans son worktree).
+- **C28 — Intégrer le HUD du village 1:1 décodé** est prête pour **FreeBuff**
+  (`agent/integration-hud-1to1`, sans Ghidra, prompt
+  `docs/prompts/c28-integration-hud-1to1.md`) : implémenter `research/68-hud-1to1.md`
+  dans `ui_hud.rs`/`scene_ui.rs`/`main.rs` minimal, tests et captures hors
+  dépôt. C26 (FreeBuff, préparation P=12) reste en cours en parallèle.
