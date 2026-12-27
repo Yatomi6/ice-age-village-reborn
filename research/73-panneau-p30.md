@@ -85,7 +85,7 @@ Aucune autre ouverture de `0x1e` n'a été relue (seul le HUD via `493fcc`).
 
 `55e500(UI, P, …)` parcourt les fiches par **indice croissant** et aiguille
 sur `fiche[0]` (i16) — boucle relue et commune à tous les panneaux
-([66 §2](66-panneau-ui.md), [71 §2](71-panneau-ui.md)) :
+([66 §2](66-panneau-ui.md), [71 §2](71-panneau-p13.md)) :
 
 | Type | Condition de dessin | Appel | Rôle ici |
 |---|---|---|---|
