@@ -821,6 +821,16 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   additif dans `main.rs`, `reborn-core`/`reborn-formats` autorisés ;
   `ui_reborn.rs`/`scene_ui.rs`/modules UI C17 et `ui_pause.rs` interdits ;
   checklist `docs/validation/09-vip-iap-evenements.md`.
+- **C17 intégrée** (Codex, `b367088`, fusion `99696e0`) : refonte visuelle de
+  l'UI Reborn depuis les 28 captures. Kit `ui_reborn.rs` (palette, panneaux,
+  cibles 44 px, croix), `scene_ui.rs`, HUD, boutique, nurserie, quêtes,
+  mini-jeux, pages secondaires et écran de chargement. Rapport
+  `docs/validation/rapport-c17.md` (28 références, écarts et limites) et note
+  `docs/progress/refonte-ui-captures.md`. Tests app 88 OK, suite agent 118
+  tests Python OK. Limites : vues/états inaccessibles sur profil niveau 1
+  (nids occupés, stock, collections complètes, jeux déverrouillés), carte
+  jouable absente (#28), popup bâtiment de jeu absente (#26), certains
+  portraits/icônes schématiques, titre C15 déborde à 938×522.
 - **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
   à **FreeBuff** (`agent/suivi-taches-quetes`, fiche et prompt). Uniquement
   `reborn-core` (`quests.rs`, `simulation.rs`, `game.rs`), kinds sourcés de

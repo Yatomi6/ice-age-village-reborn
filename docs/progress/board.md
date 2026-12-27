@@ -82,7 +82,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C14 | Quêtes, dialogues guidés et popups en UI Reborn | P0 | intégrée (FreeBuff, 18f2ae5) | C9/C1/R14 | `agent/quetes-dialogues-reborn` |
 | C15 | Tutoriel de première partie (UI Reborn) | P1 | intégrée (Copilot, be22dca) | C14/C9, Ghidra exclusif | `agent/tutoriel-reborn` |
 | C16 | Animations scénarisées de déblocage (Buck/Dino World, bateau pirate) | P2 | bloquée (après C9/UI) | C9, Ghidra exclusif | `agent/animations-deblocage` |
-| C17 | Refonte visuelle complète de l'UI Reborn d'après les 28 captures | P0 | attribuée (Codex) | C9..C14 | `agent/refonte-ui-captures` |
+| C17 | Refonte visuelle complète de l'UI Reborn d'après les 28 captures | P0 | intégrée (Codex, b367088) | C9..C14 | `agent/refonte-ui-captures` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -170,14 +170,16 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
    suivi des tâches de quête dans le moteur), **R20** (FreePi, matrice de
    contrôle des captures). Intégrer ensuite C17, C15, Q4 et R20, puis reprendre
    la file UI : C16, C5, C6, C7 **un à un** ; C12 après C7 ; V13 en dernier.
-   C15 est intégrée (`be22dca`, fusion `c89a1f6`) et Q4 est intégrée
-   (`0b1d7b6`, fusion `af2cfcc`). **C5** (menu pause, options, langue, aide,
-   crédits) est attribuée à **Copilot** (`agent/menu-pause`) en module
-   autonome `ui_pause.rs` + câblage minimal additif dans `main.rs`, en
-   concurrence avec C17. **C6** (VIP, IAP, bonus quotidien, événements) est
+   C15 est intégrée (`be22dca`, fusion `c89a1f6`), Q4 est intégrée
+   (`0b1d7b6`, fusion `af2cfcc`) et **C17** est intégrée (`b367088`, fusion
+   `99696e0`). **C5** (menu pause, options, langue, aide, crédits) est
+   attribuée à **Copilot** (`agent/menu-pause`) en module autonome
+   `ui_pause.rs` + câblage minimal additif dans `main.rs` ; Copilot s'est
+   arrêté sans crédit, le WIP est conservé (`d7df2a5`) et repris par
+   l'orchestrateur. **C6** (VIP, IAP, bonus quotidien, événements) est
    attribuée à **FreeBuff** (`agent/vip-evenements`) en module autonome
    `ui_vip.rs` + câblage minimal additif dans `main.rs` + `reborn-core`/
-   `reborn-formats`, en concurrence avec C17 et C5.
+   `reborn-formats`, en concurrence avec C5.
    R19 est clôturée en l'état : `adb shell` a encore expiré pendant la
    reprise ; reprise possible des captures si adb redevient fiable.
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
