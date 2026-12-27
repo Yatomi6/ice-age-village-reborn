@@ -91,7 +91,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C22 | Socle UI 1:1, module HUD dédié et références locales | P0 | intégrée (FreeBuff, 09bd040) | C20 | `agent/socle-ui` |
 | C23 | Dossier Ghidra complet du premier panneau UI : P=12 Menu/pause | P0 | attribuée (FreePi) | C21 + Ghidra exclusif | `agent/dossier-panneau-ui` |
 | C24 | Implémenter le premier panneau UI décodé | P0 | prête, après C23 | C23/C22 | `agent/panneau-ui-1` |
-| C25 | Modules dédiés pour les panneaux inline (Succès, Déblocages, complétion) | P1 | attribuée (FreeBuff) | C22 | `agent/panneaux-inline-ui` |
+| C25 | Modules dédiés pour les panneaux inline (Succès, Déblocages, complétion) | P1 | intégrée (FreeBuff, 8990f57) | C22 | `agent/panneaux-inline-ui` |
+| C26 | Préparation de l'implémentation de P=12 Menu/pause (sans Ghidra) | P1 | attribuée (FreeBuff) | C21/C22/C25 | `agent/preparation-p12` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -206,14 +207,18 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
    P=30 Collections, P=19 Élevage. **C23** est attribuée à **FreePi**
    (`agent/dossier-panneau-ui`, Ghidra exclusif, prompt
    `docs/prompts/c23-dossier-panneau-ui.md`) : dossier complet de **P=12
-   Menu/pause** dans `research/66-panneau-ui.md`. **C25** est attribuée à
-   **FreeBuff** (`agent/panneaux-inline-ui`, prompt
-   `docs/prompts/c25-modules-panneaux-inline.md`) : extraire Succès,
-   Déblocages et complétion dans des modules dédiés, sans changement visuel,
-   sans Ghidra. Dès que C23 est intégrée : lancer **C24** (FreeBuff,
-   implémentation Rust de P=12, prompt `docs/prompts/c24-panneau-ui-1.md`).
-   Intégrer chaque SHA, mettre à jour le suivi, relancer aussitôt la file.
-   Un seul Ghidra à la fois.
+   Menu/pause** dans `research/66-panneau-ui.md`. **C25 est intégrée**
+   (FreeBuff, `8990f57`, fusion `8127403`) : `ui_achievements.rs`,
+   `ui_unlocks.rs`, `ui_completion.rs` dédiés, 104 tests app verts, aucun
+   changement visuel. **C26** est attribuée à **FreeBuff**
+   (`agent/preparation-p12`, sans Ghidra, prompt
+   `docs/prompts/c26-preparation-p12.md`) en attendant C23 : inventaire de
+   l'existant menu/pause/options/aide, clés `.LANG` présentes dans le cache
+   (noms seulement), lecture du WIP C5 `agent/menu-pause` et recommandation
+   de module pour C24, dans `research/67-p12-preparation.md`. Dès que C23
+   est intégrée : lancer **C24** (FreeBuff, implémentation Rust de P=12,
+   prompt `docs/prompts/c24-panneau-ui-1.md`). Intégrer chaque SHA, mettre à
+   jour le suivi, relancer aussitôt la file. Un seul Ghidra à la fois.
 1. Vague en cours (27 déc. 2026) : **C17** (Codex, refonte UI depuis les
    captures), **C15** (Copilot, tutoriel + Ghidra exclusif), **Q4** (FreeBuff,
    suivi des tâches de quête dans le moteur), **R20** (FreePi, matrice de

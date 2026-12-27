@@ -965,3 +965,14 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `docs/progress/dossier-panneau-ui.md`, sorties brutes hors dépôt
   (`/home/yatomi/tmp/c23/`). C24 (FreeBuff) suivra dès intégration de C23 ;
   C25 (FreeBuff, modules inline) reste en cours en parallèle.
+- **C25 intégrée** (FreeBuff, `8990f57`, fusion `8127403`) : panneaux inline
+  extraits dans `ui_achievements.rs`, `ui_unlocks.rs`, `ui_completion.rs`
+  (104 tests app verts, aucun changement visuel), note
+  `docs/progress/panneaux-inline-ui.md`, captures locales
+  `/home/yatomi/tmp/c25/`.
+- **C26 attribuée à FreeBuff** (`agent/preparation-p12`, sans Ghidra, prompt
+  `docs/prompts/c26-preparation-p12.md`) en attendant C23 : inventaire de
+  l'existant menu/pause/options/aide, clés `.LANG` présentes dans le cache
+  (noms seulement), lecture en lecture seule du WIP C5 `agent/menu-pause`,
+  recommandation de module pour C24, dans `research/67-p12-preparation.md`
+  et `docs/progress/preparation-p12.md`.
