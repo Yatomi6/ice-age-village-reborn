@@ -1179,6 +1179,6 @@ coordination ne signale plus de chemin partagé.
 
 ### 28 décembre 2026 — File UI par fonctions (108 fiches) : première vague SRC
 
-- La [file UI](../../dev/null) est réorganisée en 108 fiches par fonction, ressource et test de rendu (`docs/progress/tasks/ui-*.md`, tableau `docs/progress/board.md`, `research/75-audit-dossiers-ui.md`). Travail sans Ghidra et sans comparaison de captures ; les anciens lots C/R restent historiques.
+- La [file UI](docs/progress/tasks/ui/README.md) est réorganisée en 108 fiches par fonction, ressource et test de rendu (`docs/progress/tasks/ui-*.md`, tableau `docs/progress/board.md`, `research/75-audit-dossiers-ui.md`). Travail sans Ghidra et sans comparaison de captures ; les anciens lots C/R restent historiques.
 - Base commune `e5972fe` (main propre, `./dev agent conflicts` : 0 chemin partagé).
 - Première vague d'enquêtes attribuée : **SRC01** à FreePi-1 (`agent/ui-src01`), **SRC06** à FreePi-2 (`agent/ui-src06`), **SRC03** à FreeBuff (`agent/ui-src03`). Remises limitées à `docs/progress/ui-src01.md`, `ui-src06.md`, `ui-src03.md` ; code en lecture seule.
