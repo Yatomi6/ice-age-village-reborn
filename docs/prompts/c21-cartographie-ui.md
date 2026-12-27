@@ -7,18 +7,16 @@ cette tâche. N'intègre pas dans `main`.
 
 ## Mise en place
 
-Depuis le dépôt principal propre :
+Le worktree et la branche `agent/cartographie-ui` existent déjà sur la base
+`ad7cdd1669e03e79e18347db1d10de01a2c0723a`. Depuis le worktree :
 
 ```bash
-cd /home/yatomi/code/perso/ice-age-village-reborn
-bash tools/agent.sh start cartographie-ui $(git rev-parse main)
 cd /home/yatomi/code/perso/ice-age-village-reborn-agents/cartographie-ui
 bash tools/agent.sh env git status -sb
 ```
 
-Le worktree peut précéder le commit qui contient ce prompt : lis le prompt et
-la fiche depuis le dépôt principal (`/home/yatomi/code/perso/ice-age-village-reborn/`).
-Travaille uniquement dans ton worktree. Préfixe tes commandes par
+Ne relance pas `tools/agent.sh start` : le worktree existe déjà. Travaille
+uniquement dans ce worktree. Préfixe tes commandes par
 `bash tools/agent.sh env`. Vérifie `./dev agent conflicts --mine`.
 
 ## À lire d'abord
