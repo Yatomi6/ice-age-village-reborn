@@ -1063,3 +1063,8 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `docs/prompts/c33-dossier-p30.md`) : dossier Ghidra du panneau **P=30
   Collections** dans `research/73-panneau-p30.md` (priorité 4 de C21 §5,
   sous-table `165eb84` à résoudre), note `docs/progress/dossier-p30.md`.
+- **C32 intégrée** (FreePi-2, `f571414`, fusion `3ca2054`) : préparation
+  documentaire de **P=13 Boutique** dans `research/72-p13-preparation.md` et
+  `docs/progress/preparation-p13.md` (existant `ui_shop.rs`, tables `21_002`,
+  noms de clés `.LANG`, sprites du cache, écarts, plan par lots) ; aucun
+  fichier Rust touché, `./dev agent check` vert.

@@ -98,7 +98,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C29 | Mesures exactes du HUD original sur les captures de référence (sans Ghidra) | P0 | intégrée (FreeBuff, 33ed4d5) | C26 | `agent/mesures-hud-captures` |
 | C30 | Contrôle et finition du panneau P=12 (C24) | P0 | intégrée (FreeBuff, 949e295) | C24 | `agent/p12-controle` |
 | C31 | Dossier Ghidra du panneau P=13 Boutique | P0 | intégrée (FreePi, 5b444b8) | C21/C23 + Ghidra exclusif | `agent/dossier-p13` |
-| C32 | Préparation de l'implémentation de P=13 Boutique (sans Ghidra) | P1 | attribuée (FreePi-2, à lancer) | C21 + cache local | `agent/preparation-p13` |
+| C32 | Préparation de l'implémentation de P=13 Boutique (sans Ghidra) | P1 | intégrée (FreePi-2, f571414) | C21 + cache local | `agent/preparation-p13` |
 | C33 | Dossier Ghidra du panneau P=30 Collections | P0 | attribuée (FreePi, à lancer) | C21/C23 + Ghidra exclusif | `agent/dossier-p30` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
