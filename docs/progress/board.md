@@ -73,7 +73,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R17 | Audit des chaînes d'interface et de la couverture `.LANG` du client | P2 | intégrée (FreePi, 09fa49c) | — | `agent/audit-libelles-client` |
 | R18 | Inventaire des libellés UI complété (suite R17) | P2 | intégrée (FreePi, 02df2d9) | R17/R13 | `agent/libelles-ui-complets` |
 | R19 | Captures originales appariées par adb (suite C8/R16) | P2 | intégrée (Copilot, f0c3824 ; adb shell bloqué, aucune capture) | C8/R16/R15 | `agent/captures-adb-suite` |
-| R20 | Matrice de contrôle visuel captures ↔ écrans UI Reborn | P2 | attribuée (FreePi) | R12/R14/R18 | `agent/controle-captures-ui` |
+| R20 | Matrice de contrôle visuel captures ↔ écrans UI Reborn | P2 | intégrée (FreePi, bb6c19a) | R12/R14/R18 | `agent/controle-captures-ui` |
+| R21 | Outil de mesure du HUD à partir des captures originales | P2 | attribuée (FreePi) | R20/C17 | `agent/mesure-hud` |
 | C9 | Socle UI Reborn + HUD du village | P0 | intégrée (Copilot, b99eb538) | C1/R12 | `agent/hud-reborn` |
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | intégrée (FreeBuff, 9df665e) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | intégrée (FreeBuff, 682d7b4) | C9/C1 | `agent/nurserie-reborn` |
@@ -83,6 +84,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C15 | Tutoriel de première partie (UI Reborn) | P1 | intégrée (Copilot, be22dca) | C14/C9, Ghidra exclusif | `agent/tutoriel-reborn` |
 | C16 | Animations scénarisées de déblocage (Buck/Dino World, bateau pirate) | P2 | bloquée (après C9/UI) | C9, Ghidra exclusif | `agent/animations-deblocage` |
 | C17 | Refonte visuelle complète de l'UI Reborn d'après les 28 captures | P0 | intégrée (Codex, b367088) | C9..C14 | `agent/refonte-ui-captures` |
+| C18 | HUD du village exact d'après captures adb du jeu original | P0 | attribuée (Codex) | C17/R20 + adb/Waydroid | `agent/hud-original-adb` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -159,6 +161,9 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 - Projet Ghidra dans `/tmp/ghidra_proj` (volatile) : le sauvegarder hors `/tmp`
   ou documenter sa recréation avant de compter sur lui.
+- Waydroid est `STOPPED` et `adb devices` est vide (27 déc. 2026) : à démarrer
+  avant C18 ; si adb reste indisponible, C18 doit documenter le blocage sans
+  inventer de captures ni de mesures.
 - G1 : aucune capture avec un emplacement de nurserie occupé ; le sens de
   `flag` et `timer_or_value` reste à confirmer (confiance moyenne).
 - Q1 : nom exact de la 2ᵉ monnaie (`reward_b`) non fourni par le code.
@@ -179,7 +184,13 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
    l'orchestrateur. **C6** (VIP, IAP, bonus quotidien, événements) est
    attribuée à **FreeBuff** (`agent/vip-evenements`) en module autonome
    `ui_vip.rs` + câblage minimal additif dans `main.rs` + `reborn-core`/
-   `reborn-formats`, en concurrence avec C5.
+   `reborn-formats`, en concurrence avec C5. **R20** est intégrée (`bb6c19a`,
+   fusion `d805a21`). **C18** est attribuée à **Codex** (`agent/hud-original-adb`) :
+   captures adb du vrai jeu original + HUD exact dans `ui_reborn.rs`/`main.rs`/
+   `scene_ui.rs`/`textures.rs`, Waydroid/adb à démarrer avant lancement
+   (actuellement `STOPPED`). **R21** est attribuée à **FreePi**
+   (`agent/mesure-hud`) : outil de mesure du HUD captures (docs/tools seulement),
+   en support de C18.
    R19 est clôturée en l'état : `adb shell` a encore expiré pendant la
    reprise ; reprise possible des captures si adb redevient fiable.
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile

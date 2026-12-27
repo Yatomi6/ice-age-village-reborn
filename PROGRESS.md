@@ -831,6 +831,23 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   (nids occupés, stock, collections complètes, jeux déverrouillés), carte
   jouable absente (#28), popup bâtiment de jeu absente (#26), certains
   portraits/icônes schématiques, titre C15 déborde à 938×522.
+- **R20 intégrée** (FreePi, `bb6c19a`, fusion `d805a21`) : matrice de contrôle
+  visuel captures ↔ écrans UI Reborn. Outil `tools/ui_capture_matrix.py`,
+  tests `tools/test_infra_capture_matrix.py` (24 tests), document
+  `docs/design/ui-reborn-controle-captures.md` (matrice des 28 captures,
+  checklists C17/V13, limites) et note de tâche. Aucun Rust modifié ; suite
+  agent 142 tests Python OK.
+- **C18 — HUD du village exact d'après captures adb du jeu original** attribuée
+  à **Codex** (`agent/hud-original-adb`). Captures adb fraîches du vrai jeu
+  (Waydroid/appareil), mesures documentées dans `research/62-hud-original-adb.md`,
+  correction du HUD dans `ui_reborn.rs`, `main.rs`, `scene_ui.rs`, `textures.rs`,
+  rapport `docs/validation/rapport-c18.md`, note de tâche. Waydroid était
+  `STOPPED` et `adb devices` vide à la préparation : à démarrer avant lancement,
+  sinon documenter le blocage sans inventer.
+- **R21 — Outil de mesure du HUD à partir des captures originales** attribuée
+  à **FreePi** (`agent/mesure-hud`). Docs/tools uniquement :
+  `tools/ui_hud_measure.py`, tests synthétiques, mesures #1/#5/#21 dans
+  `docs/design/ui-reborn-hud-mesures.md`, en support de C18.
 - **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
   à **FreeBuff** (`agent/suivi-taches-quetes`, fiche et prompt). Uniquement
   `reborn-core` (`quests.rs`, `simulation.rs`, `game.rs`), kinds sourcés de
