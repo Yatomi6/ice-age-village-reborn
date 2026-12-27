@@ -1018,3 +1018,27 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   dépôt. En attendant C27, FreeBuff exécute C29 (mesures HUD sur captures).
   Après C27 : C28 (FreeBuff, HUD 1:1), puis C24 (FreeBuff, P=12, module
   `ui_menu.rs` recommandé par C26).
+- **C30 intégrée** (FreeBuff, `949e295`, fusion `fbc0046`) : contrôle à
+  l'écran du panneau P=12 Menu/pause (captures locales hors dépôt
+  `/home/yatomi/tmp/c30/` en 938×522 et 1280×720), comparaison fiche par
+  fiche avec `research/66-panneau-ui.md`, aucun défaut supplémentaire,
+  test ciblé `localized_labels_never_expose_raw_keys_or_markers` ajouté
+  dans `ui_menu.rs`, notes `docs/progress/p12-controle.md` et
+  `research/70-p12-controle.md`. Limites : disposition de repli conservée
+  (rectangles absolus `UI+1190[12]` non décodés), sprites/polices d'origine
+  non appariés.
+- **C27 intégrée** (FreePi, `b32a8b5`, fusion `738c28b`) : dossier Ghidra
+  complet du HUD `P=0` dans `research/68-hud-1to1.md` + note
+  `docs/progress/hud-1to1.md` : fiches P=0 extraites du cache local (bloc
+  LZMA, 137 fiches, format 13 champs), repère logique hauteur 640, sprite
+  `24_004`, ordre des 5 actions (Shop, Breeding, Collection, Social, Menu),
+  écarts détaillés client ↔ original (§11). Aucun fichier Rust touché ;
+  `./dev agent check` vert.
+- **C28 attribuée à FreeBuff** (`agent/integration-hud-1to1`, sans Ghidra,
+  prompt `docs/prompts/c28-integration-hud-1to1.md`) : intégrer le HUD 1:1
+  décodé (C27) dans `ui_hud.rs`, `scene_ui.rs`, `main.rs` minimal, tests et
+  captures hors dépôt.
+- **C31 attribuée à FreePi** (`agent/dossier-p13`, Ghidra exclusif, prompt
+  `docs/prompts/c31-dossier-p13.md`) : dossier Ghidra complet du panneau
+  **P=13 Boutique** dans `research/71-panneau-p13.md` (panneau suivant de la
+  file C21 §5), en parallèle de C28.
