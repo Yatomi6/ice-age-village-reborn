@@ -402,21 +402,11 @@ fn draw_localized(
     preferred: f32,
     tint: Color,
 ) {
-    let (Some(font), Some(text)) = (font, localized(lang, key)) else {
-        return;
-    };
-    let scale = super::hud_label_scale(font.line_width(&text), max_width, preferred);
-    super::draw_label(
-        atlases,
-        &[],
-        view,
-        font,
-        &text,
-        center,
-        scale,
-        tint,
-        Align::Center,
-    );
+    if let Some(text) = localized(lang, key) {
+        draw_hud_text(
+            atlases, view, font, &text, center, max_width, preferred, tint,
+        );
+    }
 }
 
 fn action_icon(bounds: Rect, index: usize, tint: Color) {
@@ -588,21 +578,16 @@ pub(super) fn draw_hud(
             7.0 * scale,
             icon,
         );
-        if let Some(font) = font {
-            let amount = scene_ui::counter(amount);
-            let text_scale = super::hud_label_scale(font.line_width(&amount), bounds.w - 62., 0.66);
-            super::draw_label(
-                atlases,
-                &[],
-                view,
-                font,
-                &amount,
-                bounds.pen(0.68),
-                text_scale,
-                WHITE,
-                Align::Center,
-            );
-        }
+        draw_hud_text(
+            atlases,
+            view,
+            font,
+            &scene_ui::counter(amount),
+            bounds.pen(0.68),
+            bounds.w - 62.,
+            0.66,
+            WHITE,
+        );
     }
     for bounds in [layout.coins_plus, layout.acorns_plus] {
         let rect = screen_rect(view, bounds);
@@ -705,17 +690,15 @@ pub(super) fn draw_hud(
                     h: bounds.h * 0.62,
                 };
                 toast(screen_rect(view, tooltip), color(14, 72, 130, 240));
-                let scale = super::hud_label_scale(font.line_width(&label), tooltip.w - 6.0, 0.48);
-                super::draw_label(
+                draw_hud_text(
                     atlases,
-                    &[],
                     view,
-                    font,
+                    Some(font),
                     &label,
                     tooltip.pen(0.72),
-                    scale,
+                    tooltip.w - 6.,
+                    0.48,
                     WHITE,
-                    Align::Center,
                 );
             }
         }
@@ -734,7 +717,7 @@ pub(super) fn draw_hud(
 
     let level = level.to_string();
     if let Some(player_name) = name {
-        draw_text_localized(
+        draw_hud_text(
             atlases,
             view,
             font,
@@ -758,7 +741,7 @@ pub(super) fn draw_hud(
         );
     }
 
-    draw_text_localized(
+    draw_hud_text(
         atlases,
         view,
         font,
@@ -795,7 +778,7 @@ pub(super) fn draw_hud(
             1.5,
             WHITE,
         );
-        draw_text_localized(
+        draw_hud_text(
             atlases,
             view,
             font,
@@ -874,7 +857,7 @@ pub(super) fn draw_hud(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn draw_text_localized(
+fn draw_hud_text(
     atlases: &[Atlas],
     view: Viewport,
     font: Option<&RenderFont>,
@@ -888,17 +871,29 @@ fn draw_text_localized(
         return;
     };
     let scale = super::hud_label_scale(font.line_width(text), max_width, preferred);
-    super::draw_label(
-        atlases,
-        &[],
-        view,
-        font,
-        text,
-        center,
-        scale,
-        tint,
-        Align::Center,
-    );
+    for (pen, ink) in hud_text_passes(center, tint) {
+        super::draw_label(
+            atlases,
+            &[],
+            view,
+            font,
+            text,
+            pen,
+            scale,
+            ink,
+            Align::Center,
+        );
+    }
+}
+
+// research/63-hud-code.md, 542f48/5e0300/5e0050 (élevée).
+// Décalage logique avant projection, alignement 3 interprété comme centré (M).
+fn hud_text_passes([x, y]: [f32; 2], tint: Color) -> [([f32; 2], Color); 2] {
+    let alpha = (255. * tint.a).round() as u8;
+    [
+        ([x + 1., y + 1.], color(0, 0, 0, alpha / 3)),
+        ([x, y], tint),
+    ]
 }
 
 #[cfg(test)]
