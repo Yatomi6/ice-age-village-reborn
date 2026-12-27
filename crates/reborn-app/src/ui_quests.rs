@@ -22,7 +22,7 @@
 //! - destination : tâches Dino World (kinds 34/35/45, `research/23` §4) →
 //!   `DinoWorld`, sinon `IceWorld` (capture #24, confiance moyenne).
 
-use super::ui_reborn::{self, Bounds, ButtonState};
+use super::ui_reborn::{self, draw_close, draw_panel, Bounds, ButtonState};
 use super::*;
 use reborn_formats::quests::{QuestDef, TaskKind};
 
@@ -60,19 +60,15 @@ fn close_in(panel: Bounds) -> Bounds {
 }
 
 fn green_panel() -> Color {
-    rgba(87, 184, 0, 248)
+    ui_reborn::GREEN
 }
 
 fn green_dark() -> Color {
     rgba(46, 140, 0, 250)
 }
 
-fn orange_button() -> Color {
-    rgba(224, 125, 18, 250)
-}
-
 fn white_card() -> Color {
-    rgba(241, 241, 241, 250)
+    ui_reborn::CARD
 }
 
 fn dark_text() -> Color {
@@ -686,11 +682,6 @@ fn text_in(
     );
 }
 
-fn draw_panel(ui: &Ui<'_, '_>, bounds: Bounds, fill: Color, border: Color) {
-    ui.rectangle(bounds.rect(), fill);
-    ui.outline(bounds.rect(), 2.0, border);
-}
-
 fn draw_focus(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
     let pixel = ui.pixel_rect(bounds.rect());
     draw_rectangle_lines(
@@ -706,23 +697,7 @@ fn draw_focus(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
 fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, primary: bool, fx: Effect) {
     let a = fx.alpha;
     let state = hovered_state(ui, bounds);
-    let base = if primary {
-        if state.pressed {
-            rgba(54, 134, 0, 255)
-        } else if state.hovered {
-            rgba(103, 202, 30, 255)
-        } else {
-            rgba(87, 184, 0, 250)
-        }
-    } else if state.pressed {
-        rgba(170, 92, 10, 255)
-    } else if state.hovered {
-        rgba(240, 148, 40, 255)
-    } else {
-        orange_button()
-    };
-    ui.rectangle(bounds.rect(), with_alpha(base, a));
-    ui.outline(bounds.rect(), 1.5, with_alpha(WHITE, a * 0.9));
+    ui_reborn::action(ui, bounds, primary, true, state, a);
     if let Some(label) = label {
         text_in(
             ui,
@@ -734,21 +709,6 @@ fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, primary: bo
             fx,
         );
     }
-}
-
-fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
-    let a = fx.alpha;
-    let pixel = ui.pixel_rect(bounds.rect());
-    let cx = pixel.x + pixel.w * 0.5;
-    let cy = pixel.y + pixel.h * 0.5;
-    let radius = pixel.w.min(pixel.h) * 0.46;
-    draw_circle(cx, cy, radius, with_alpha(WHITE, a));
-    draw_circle(cx, cy, radius * 0.78, with_alpha(rgba(210, 40, 40, 255), a));
-    draw_circle_lines(cx, cy, radius * 0.78, 2.0, with_alpha(WHITE, a));
-    let d = radius * 0.3;
-    let white = with_alpha(WHITE, a);
-    draw_line(cx - d, cy - d, cx + d, cy + d, 3.0, white);
-    draw_line(cx + d, cy - d, cx - d, cy + d, 3.0, white);
 }
 
 fn draw_status_icon(ui: &Ui<'_, '_>, bounds: Bounds, state: IconState, fx: Effect) {

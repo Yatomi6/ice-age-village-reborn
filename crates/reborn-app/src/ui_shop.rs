@@ -10,7 +10,7 @@
 //! R13 `docs/design/ui-reborn-libelles.md`). Aucune valeur de gameplay n'est
 //! codée en dur.
 
-use super::ui_reborn::{self, Bounds, ButtonState};
+use super::ui_reborn::{self, draw_close, draw_panel, Bounds, ButtonState};
 use super::*;
 
 /// Nombre d'objets visibles par page de la grille boutique (3 colonnes × 2).
@@ -488,31 +488,10 @@ fn text_in(
     );
 }
 
-fn draw_panel(ui: &Ui<'_, '_>, bounds: Bounds, fill: Color, border: Color) {
-    ui.rectangle(bounds.rect(), fill);
-    ui.outline(bounds.rect(), 2.0, border);
-}
-
 fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, primary: bool, fx: Effect) {
     let a = fx.alpha;
     let state = hovered_state(ui, bounds);
-    let base = if primary {
-        if state.pressed {
-            rgba(54, 134, 0, 255)
-        } else if state.hovered {
-            rgba(103, 202, 30, 255)
-        } else {
-            rgba(87, 184, 0, 250)
-        }
-    } else if state.pressed {
-        rgba(170, 92, 10, 255)
-    } else if state.hovered {
-        rgba(240, 142, 34, 255)
-    } else {
-        rgba(224, 125, 18, 250)
-    };
-    ui.rectangle(bounds.rect(), with_alpha(base, a));
-    ui.outline(bounds.rect(), 1.5, with_alpha(WHITE, a * 0.9));
+    ui_reborn::action(ui, bounds, primary, true, state, a);
     if let Some(label) = label {
         text_in(
             ui,
@@ -526,24 +505,9 @@ fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, primary: bo
     }
 }
 
-fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
-    let a = fx.alpha;
-    let pixel = ui.pixel_rect(bounds.rect());
-    let cx = pixel.x + pixel.w * 0.5;
-    let cy = pixel.y + pixel.h * 0.5;
-    let radius = pixel.w.min(pixel.h) * 0.46;
-    draw_circle(cx, cy, radius, with_alpha(WHITE, a));
-    draw_circle(cx, cy, radius * 0.78, with_alpha(rgba(210, 40, 40, 255), a));
-    draw_circle_lines(cx, cy, radius * 0.78, 2.0, with_alpha(WHITE, a));
-    let d = radius * 0.3;
-    let white = with_alpha(WHITE, a);
-    draw_line(cx - d, cy - d, cx + d, cy + d, 3.0, white);
-    draw_line(cx + d, cy - d, cx - d, cy + d, 3.0, white);
-}
-
 fn draw_check(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
     let pixel = ui.pixel_rect(bounds.rect());
-    let green = with_alpha(rgba(87, 184, 0, 255), fx.alpha);
+    let green = with_alpha(ui_reborn::GREEN, fx.alpha);
     let x0 = pixel.x + pixel.w * 0.12;
     let x1 = pixel.x + pixel.w * 0.4;
     let x2 = pixel.x + pixel.w * 0.88;
@@ -579,7 +543,7 @@ fn draw_info(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
     let cx = pixel.x + pixel.w * 0.5;
     let cy = pixel.y + pixel.h * 0.5;
     let radius = pixel.w.min(pixel.h) * 0.42;
-    let green = with_alpha(rgba(87, 184, 0, 255), fx.alpha);
+    let green = with_alpha(ui_reborn::GREEN, fx.alpha);
     let white = with_alpha(WHITE, fx.alpha);
     draw_circle(cx, cy, radius, green);
     draw_circle_lines(cx, cy, radius, 1.5, white);
@@ -696,7 +660,7 @@ pub(super) fn draw_shop(
     draw_panel(
         ui,
         layout.tabs,
-        with_alpha(rgba(41, 172, 255, 240), a),
+        with_alpha(ui_reborn::ICE, a),
         with_alpha(WHITE, a * 0.8),
     );
     if !modal {
@@ -715,7 +679,7 @@ pub(super) fn draw_shop(
         }
         let active = category == shop_cat;
         let fill = if active {
-            rgba(255, 141, 27, 250)
+            ui_reborn::SHOP
         } else {
             rgba(35, 150, 200, 245)
         };
@@ -755,7 +719,7 @@ pub(super) fn draw_shop(
     draw_panel(
         ui,
         layout.panel,
-        with_alpha(rgba(255, 141, 27, 250), a),
+        with_alpha(ui_reborn::SHOP, a),
         with_alpha(rgba(14, 18, 18, 160), a),
     );
 
@@ -779,7 +743,7 @@ pub(super) fn draw_shop(
         if !modal {
             hits.add(card.card.rect(), Selection::Row(index));
         }
-        ui.rectangle(card.card.rect(), with_alpha(rgba(241, 241, 241, 248), a));
+        ui.rectangle(card.card.rect(), with_alpha(ui_reborn::CARD, a));
         ui.outline(
             card.card.rect(),
             if selected { 2.5 } else { 1.5 },
@@ -803,7 +767,7 @@ pub(super) fn draw_shop(
         let price_fill = if locked {
             rgba(150, 170, 90, 250)
         } else {
-            rgba(87, 184, 0, 250)
+            ui_reborn::GREEN
         };
         ui.rectangle(card.price.rect(), with_alpha(price_fill, a));
         ui.outline(card.price.rect(), 1.5, with_alpha(WHITE, a * 0.85));
@@ -867,7 +831,7 @@ pub(super) fn draw_shop(
                 ui,
                 layout.detail,
                 with_alpha(rgba(241, 241, 241, 252), a),
-                with_alpha(rgba(255, 141, 27, 255), a),
+                with_alpha(ui_reborn::SHOP, a),
             );
             let loc = element_label(ui.lang, Some(catalog), name);
             text_in(ui, layout.detail_name, &loc, 0.85, dark, Align::Center, fx);
@@ -914,7 +878,7 @@ pub(super) fn draw_shop(
         draw_panel(
             ui,
             layout.confirm,
-            with_alpha(rgba(87, 184, 0, 250), a),
+            with_alpha(ui_reborn::GREEN, a),
             with_alpha(WHITE, a),
         );
         let item_name = items
@@ -980,7 +944,7 @@ fn draw_store_tabs(
     draw_panel(
         ui,
         frame.outer,
-        with_alpha(rgba(241, 241, 241, 248), a),
+        with_alpha(ui_reborn::CARD, a),
         with_alpha(rgba(14, 18, 18, 100), a),
     );
     for (bounds, tab, key) in [
@@ -1043,7 +1007,7 @@ pub(super) fn draw_collections(
             draw_panel(
                 ui,
                 layout.panel,
-                with_alpha(rgba(255, 141, 27, 250), a),
+                with_alpha(ui_reborn::SHOP, a),
                 with_alpha(rgba(14, 18, 18, 120), a),
             );
             let items = inventory_items(sess.simulation(), catalog);
@@ -1064,7 +1028,7 @@ pub(super) fn draw_collections(
                 let card = InventoryCardLayout::from_cell(*cell);
                 let selected = index == inv_sel;
                 hits.add(card.card.rect(), Selection::Row(index));
-                ui.rectangle(card.card.rect(), with_alpha(rgba(241, 241, 241, 250), a));
+                ui.rectangle(card.card.rect(), with_alpha(ui_reborn::CARD, a));
                 ui.outline(
                     card.card.rect(),
                     if selected { 2.5 } else { 1.5 },
@@ -1105,13 +1069,13 @@ pub(super) fn draw_collections(
             draw_panel(
                 ui,
                 layout.panel,
-                with_alpha(rgba(255, 141, 27, 250), a),
+                with_alpha(ui_reborn::SHOP, a),
                 with_alpha(rgba(14, 18, 18, 120), a),
             );
             draw_panel(
                 ui,
                 layout.reward_bar,
-                with_alpha(rgba(241, 241, 241, 248), a),
+                with_alpha(ui_reborn::CARD, a),
                 with_alpha(rgba(14, 18, 18, 100), a),
             );
             let defs = sess.collections().defs();
@@ -1189,12 +1153,12 @@ pub(super) fn draw_collections(
                     w: layout.progress_bar.w * fraction.clamp(0.0, 1.0),
                     h: layout.progress_bar.h,
                 };
-                ui.rectangle(fill.rect(), with_alpha(rgba(87, 184, 0, 250), a));
+                ui.rectangle(fill.rect(), with_alpha(ui_reborn::GREEN, a));
                 let complete_state = reborn_formats::collections::SLOT_COMPLETE_STATE;
                 for (slot, animal) in def.animals.iter().enumerate().take(4) {
                     let cell = layout.animal_cards[slot];
                     let card = CollectionCardLayout::from_cell(cell);
-                    ui.rectangle(card.card.rect(), with_alpha(rgba(241, 241, 241, 250), a));
+                    ui.rectangle(card.card.rect(), with_alpha(ui_reborn::CARD, a));
                     ui.outline(card.card.rect(), 1.5, with_alpha(rgba(14, 18, 18, 80), a));
                     let loc = element_label(ui.lang, Some(catalog), animal);
                     text_in(ui, card.name, &loc, 0.55, dark, Align::Center, fx);

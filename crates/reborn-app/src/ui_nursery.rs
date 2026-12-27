@@ -19,7 +19,7 @@
 //! compteur « Families Completed » affiche `-` (comportement existant) et
 //! « Families Available » compte les nids libres de la sauvegarde.
 
-use super::ui_reborn::{self, Bounds, ButtonState};
+use super::ui_reborn::{self, draw_close, draw_panel, Bounds, ButtonState};
 use super::*;
 
 /// Nombre d'emplacements de nurserie (`IceAgeBreeding`, `SLOT_COUNT = 3`).
@@ -319,11 +319,6 @@ fn text_in(
     );
 }
 
-fn draw_panel(ui: &Ui<'_, '_>, bounds: Bounds, fill: Color, border: Color) {
-    ui.rectangle(bounds.rect(), fill);
-    ui.outline(bounds.rect(), 2.0, border);
-}
-
 fn draw_focus(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
     let pixel = ui.pixel_rect(bounds.rect());
     draw_rectangle_lines(
@@ -339,15 +334,7 @@ fn draw_focus(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
 fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, fx: Effect) {
     let a = fx.alpha;
     let state = hovered_state(ui, bounds);
-    let base = if state.pressed {
-        rgba(54, 134, 0, 255)
-    } else if state.hovered {
-        rgba(103, 202, 30, 255)
-    } else {
-        rgba(87, 184, 0, 250)
-    };
-    ui.rectangle(bounds.rect(), with_alpha(base, a));
-    ui.outline(bounds.rect(), 1.5, with_alpha(WHITE, a * 0.9));
+    ui_reborn::action(ui, bounds, true, true, state, a);
     if let Some(label) = label {
         text_in(
             ui,
@@ -359,21 +346,6 @@ fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, fx: Effect)
             fx,
         );
     }
-}
-
-fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
-    let a = fx.alpha;
-    let pixel = ui.pixel_rect(bounds.rect());
-    let cx = pixel.x + pixel.w * 0.5;
-    let cy = pixel.y + pixel.h * 0.5;
-    let radius = pixel.w.min(pixel.h) * 0.46;
-    draw_circle(cx, cy, radius, with_alpha(WHITE, a));
-    draw_circle(cx, cy, radius * 0.78, with_alpha(rgba(210, 40, 40, 255), a));
-    draw_circle_lines(cx, cy, radius * 0.78, 2.0, with_alpha(WHITE, a));
-    let d = radius * 0.3;
-    let white = with_alpha(WHITE, a);
-    draw_line(cx - d, cy - d, cx + d, cy + d, 3.0, white);
-    draw_line(cx + d, cy - d, cx - d, cy + d, 3.0, white);
 }
 
 fn draw_lock(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
@@ -502,7 +474,7 @@ fn draw_currency(ui: &Ui<'_, '_>, bounds: Bounds, acorn: bool, amount: &str, fx:
 fn nest_fill(state: NurserySlotState) -> Color {
     match state {
         NurserySlotState::Locked => rgba(35, 150, 200, 250),
-        _ => rgba(241, 241, 241, 250),
+        _ => ui_reborn::CARD,
     }
 }
 
@@ -547,7 +519,7 @@ fn draw_detail(
     draw_panel(
         ui,
         layout.detail,
-        with_alpha(rgba(41, 172, 255, 250), a),
+        with_alpha(ui_reborn::ICE, a),
         with_alpha(WHITE, a),
     );
 
@@ -658,7 +630,7 @@ pub(super) fn draw_nursery(
     draw_panel(
         ui,
         layout.panel,
-        with_alpha(rgba(41, 172, 255, 245), a),
+        with_alpha(ui_reborn::ICE, a),
         with_alpha(rgba(245, 247, 254, 240), a),
     );
     draw_panel(
@@ -774,7 +746,7 @@ pub(super) fn draw_nursery(
         draw_panel(
             ui,
             *bounds,
-            with_alpha(rgba(241, 241, 241, 250), a),
+            with_alpha(ui_reborn::CARD, a),
             with_alpha(rgba(14, 18, 18, 90), a),
         );
         if let Some(label) = ui_reborn::localized(ui.lang, key) {

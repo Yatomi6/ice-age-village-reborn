@@ -141,6 +141,114 @@ fn color(r: u8, g: u8, b: u8, a: u8) -> Color {
     Color::from_rgba(r, g, b, a)
 }
 
+// Aplats mesurés sur les PNG R12. Les rayons et reflets sont des approximations.
+pub(super) const ICE: Color = Color::from_rgba(41, 172, 255, 255);
+pub(super) const SHOP: Color = Color::from_rgba(255, 141, 27, 255);
+pub(super) const GREEN: Color = Color::from_rgba(87, 184, 0, 255);
+pub(super) const VIP: Color = Color::from_rgba(119, 31, 119, 255);
+pub(super) const GOLD: Color = Color::from_rgba(221, 172, 0, 255);
+pub(super) const CARD: Color = Color::from_rgba(241, 241, 241, 255);
+pub(super) const INK: Color = Color::from_rgba(14, 72, 130, 255);
+pub(super) const TARGET: f32 = 44.;
+
+fn rounded(r: Rect, radius: f32, fill: Color) {
+    let d = radius.min(r.w * 0.5).min(r.h * 0.5);
+    if d <= 0. {
+        return;
+    }
+    draw_rectangle(r.x + d, r.y, r.w - 2. * d, r.h, fill);
+    for x in [r.x, r.x + r.w - 2. * d] {
+        draw_rectangle(x, r.y + d, d * 2., r.h - 2. * d, fill);
+        for y in [r.y + d, r.y + r.h - d] {
+            draw_circle(x + d, y, d, fill);
+        }
+    }
+}
+
+pub(super) fn surface(r: Rect, fill: Color, edge: Color) {
+    let radius = (r.h * 0.12).clamp(3., 16.);
+    let stroke = (r.h * 0.025).clamp(1.5, 4.);
+    rounded(
+        Rect { y: r.y + 2., ..r },
+        radius,
+        with_alpha(INK, fill.a * 0.48),
+    );
+    rounded(r, radius, edge);
+    rounded(
+        Rect::new(
+            r.x + stroke,
+            r.y + stroke,
+            r.w - 2. * stroke,
+            r.h - 2. * stroke,
+        ),
+        radius - stroke,
+        fill,
+    );
+}
+
+pub(super) fn draw_panel(ui: &Ui<'_, '_>, bounds: Bounds, fill: Color, edge: Color) {
+    surface(ui.pixel_rect(bounds.rect()), fill, edge);
+}
+
+fn action_color(primary: bool, enabled: bool, state: ButtonState) -> Color {
+    match (enabled, primary, state.pressed, state.hovered) {
+        (false, ..) => color(91, 115, 128, 255),
+        (_, true, true, _) => color(54, 134, 0, 255),
+        (_, true, _, true) => color(103, 202, 30, 255),
+        (_, true, ..) => GREEN,
+        (_, false, true, _) => color(170, 92, 10, 255),
+        (_, false, _, true) => SHOP,
+        _ => color(224, 125, 18, 255),
+    }
+}
+
+pub(super) fn action(
+    ui: &Ui<'_, '_>,
+    bounds: Bounds,
+    primary: bool,
+    enabled: bool,
+    state: ButtonState,
+    a: f32,
+) {
+    let r = ui.pixel_rect(bounds.rect());
+    surface(
+        r,
+        with_alpha(action_color(primary, enabled, state), a),
+        with_alpha(WHITE, a),
+    );
+    if enabled && !state.pressed {
+        draw_rectangle(
+            r.x + 4.,
+            r.y + 3.,
+            r.w - 8.,
+            r.h * 0.22,
+            with_alpha(WHITE, a * 0.18),
+        );
+    }
+}
+
+pub(super) fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
+    let r = ui.pixel_rect(bounds.rect());
+    let hovered = r.contains(mouse_position().into());
+    let radius = r.w.min(r.h) * 0.48;
+    let (x, y) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
+    let white = with_alpha(WHITE, fx.alpha);
+    let red = if hovered && is_mouse_button_down(MouseButton::Left) {
+        color(176, 0, 0, 255)
+    } else if hovered {
+        color(255, 71, 35, 255)
+    } else {
+        RED
+    };
+    draw_circle(x, y + 2., radius, with_alpha(INK, fx.alpha * 0.6));
+    draw_circle(x, y, radius, white);
+    draw_circle(x, y, radius * 0.78, with_alpha(red, fx.alpha));
+    let d = radius * 0.34;
+    for dx in [-d, d] {
+        draw_line(x - dx, y - d, x + dx, y + d, radius * 0.23, white);
+    }
+}
+
 pub(super) fn panel(bounds: Rect) {
     draw_rectangle(
         bounds.x + 2.0,
@@ -757,6 +865,30 @@ fn draw_text_localized(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn measured_palette_and_button_states() {
+        let normal = ButtonState::default();
+        assert_eq!(action_color(true, true, normal), GREEN);
+        for primary in [true, false] {
+            let hover = ButtonState {
+                hovered: true,
+                ..normal
+            };
+            let pressed = ButtonState {
+                pressed: true,
+                ..hover
+            };
+            assert_ne!(
+                action_color(primary, true, hover),
+                action_color(primary, true, pressed)
+            );
+            assert_eq!(
+                action_color(primary, false, normal),
+                action_color(primary, false, pressed)
+            );
+        }
+    }
 
     #[test]
     fn hud_layout_stays_in_bounds_at_reference_and_window_sizes() {
