@@ -3488,6 +3488,7 @@ async fn main() {
             if let (Some(f), Some(view)) = (&ui_font, screen_view(screen_width(), screen_height()))
             {
                 if intro.screen == Screen::Loading {
+                    skin.loading_background();
                     let loading = label(&lang, "MainMiscLoading", "Loading...");
                     let tap = label(&lang, "MainMiscTapToCont", "Tap the screen to continue");
                     let scale = 1.0;
