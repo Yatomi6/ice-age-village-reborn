@@ -125,26 +125,19 @@ pub(super) const HUD_ACTIONS: [(&str, Screen); 5] = [
 /// boutique (attribution par devise M, client : Shop pour les deux) ; 74 et 95
 /// conservent les cibles client (Menu P=12 élevée pour 91 ; avatar M).
 fn village_controls(hud: &HudLayout, state: &HudState) -> Vec<(Bounds, Action)> {
-    let mut out = vec![
-        (hud.hit(hud.vip, 0.), Action::Open(Screen::Vip)),
-        (hud.hit(hud.coins_plus, 0.), Action::Open(Screen::Shop)),
-        (hud.hit(hud.acorns_plus, 0.), Action::Open(Screen::Shop)),
-        (hud.hit(hud.menu, 0.), Action::Open(Screen::Help)),
-        (hud.hit(hud.goals, 10.), Action::Command("hud_goals".into())),
-        (hud.hit(hud.stuff, 10.), Action::Command("hud_tools".into())),
+    let mut actions = vec![
+        Action::Open(Screen::Vip),
+        Action::Open(Screen::Shop),
+        Action::Open(Screen::Shop),
+        Action::Open(Screen::Help),
+        Action::Open(Screen::VillageStatus),
+        Action::Command("hud_goals".into()),
+        Action::Command("hud_tools".into()),
     ];
     if state.tools_open {
-        // Priorité décodée (5e05ac, visite en ordre inverse des boutons) :
-        // fiches 83 < 85 < 87 < 91 < 99, les plus élevées au-dessus.
-        for index in [2usize, 1, 0, 4, 3] {
-            out.push((
-                hud.hit(hud.actions[index], 10.),
-                Action::Open(HUD_ACTIONS[index].1),
-            ));
-        }
+        actions.extend([2usize, 1, 0, 4, 3].map(|i| Action::Open(HUD_ACTIONS[i].1)));
     }
-    out.push((hud.hit(hud.avatar, 0.), Action::Open(Screen::VillageStatus)));
-    out
+    hud.controls(state).into_iter().zip(actions).collect()
 }
 
 /// Clic physique sur le HUD village : bornes incluses (`6642c0`), priorité
@@ -157,33 +150,35 @@ pub(super) fn village_hit(
 ) -> Option<Action> {
     let view = Viewport::hud(window)?;
     // Décodé P=0 prioritaire sur l'héritage client hors P=0.
-    if let Some(action) = village_controls(hud, state)
-        .into_iter()
-        .rev()
-        .find_map(|(hit, action)| {
-            let px = hud.px(hit);
-            let inside = point_px[0] >= px.x
-                && point_px[0] <= px.x + px.w
-                && point_px[1] >= px.y
-                && point_px[1] <= px.y + px.h;
-            inside.then_some(action)
-        })
+    if let Some(action) =
+        village_controls(hud, state)
+            .into_iter()
+            .rev()
+            .find_map(|(hit, action)| {
+                let px = hud.px(hit);
+                let inside = point_px[0] >= px.x
+                    && point_px[0] <= px.x + px.w
+                    && point_px[1] >= px.y
+                    && point_px[1] <= px.y + px.h;
+                inside.then_some(action)
+            })
     {
         return Some(action);
     }
     // Héritage client hors P=0 (mêmes boîtes que la scène 938×522).
-    for (rect, action) in [
-        (hud.fullscreen.render_rect(), Action::Command("fullscreen".into())),
-        (hud.zoom_in.render_rect(), Action::Command("zoom_in".into())),
-        (hud.zoom_out.render_rect(), Action::Command("zoom_out".into())),
-    ] {
-        let r = view.project(rect);
+    for (bounds, command) in hud
+        .legacy_controls()
+        .into_iter()
+        .zip(["zoom_out", "zoom_in", "fullscreen"])
+        .rev()
+    {
+        let r = view.project(bounds.render_rect());
         if point_px[0] >= r.origin[0]
             && point_px[0] <= r.origin[0] + r.size[0]
             && point_px[1] >= r.origin[1]
             && point_px[1] <= r.origin[1] + r.size[1]
         {
-            return Some(action);
+            return Some(Action::Command(command.into()));
         }
     }
     None
@@ -196,13 +191,10 @@ fn village_layout(window: [u32; 2], state: &HudState) -> Scene {
     let mut nodes = Vec::new();
     // Héritage client sous les contrôles décodés (ne doit pas bloquer la
     // colonne d'actions, qui le recouvre dans le coin bas-droit).
-    nodes.push(
-        Node::button("", Action::Command("zoom_out".into())).at(hud.zoom_out.render_rect()),
-    );
+    nodes.push(Node::button("", Action::Command("zoom_out".into())).at(hud.zoom_out.render_rect()));
     nodes.push(Node::button("", Action::Command("zoom_in".into())).at(hud.zoom_in.render_rect()));
     nodes.push(
-        Node::button("", Action::Command("fullscreen".into()))
-            .at(hud.fullscreen.render_rect()),
+        Node::button("", Action::Command("fullscreen".into())).at(hud.fullscreen.render_rect()),
     );
     for (hit, action) in village_controls(&hud, state) {
         nodes.push(Node::button("", action).at(hud.scene_rect(hit, window)));
@@ -375,7 +367,11 @@ impl Controls {
                 .is_some_and(|element| element.rect == rect)
     }
 
-    pub fn read(&mut self, audio: &mut Option<AudioEngine>) -> Option<Action> {
+    pub fn read(
+        &mut self,
+        audio: &mut Option<AudioEngine>,
+        click: Option<[f32; 2]>,
+    ) -> Option<Action> {
         let scene = self.nav.current_mut();
         // C24 : le panneau P=12 (ui_menu) gère ses propres hitboxes/clavier.
         if scene.screen == Screen::Help {
@@ -404,29 +400,33 @@ impl Controls {
         // Les panneaux spécialisés dessinent et testent leurs propres lignes.
         if matches!(
             scene.screen,
-            Screen::Nursery | Screen::Shop | Screen::Collections | Screen::Quests
+            Screen::Nursery
+                | Screen::Shop
+                | Screen::Collections
+                | Screen::Quests
+                | Screen::Vip
+                | Screen::Events
         ) {
             return None;
         }
         if scene.screen == Screen::Village {
-            if !is_mouse_button_pressed(MouseButton::Left) {
-                return None;
-            }
+            let origin = click?;
             let window = [
                 screen_width().round().max(1.) as u32,
                 screen_height().round().max(1.) as u32,
             ];
             let hud = HudLayout::new(screen_width(), screen_height());
-            let action = village_hit(
-                &hud,
-                &self.hud_state,
-                mouse_position().into(),
-                window,
-            )?;
+            let action = village_hit(&hud, &self.hud_state, mouse_position().into(), window)?;
+            if village_hit(&hud, &self.hud_state, origin, window) != Some(action.clone()) {
+                return None;
+            }
             self.focused = false;
             return Some(action);
         }
-        pointer(scene)
+        let map = ui_reborn::ScreenMap::new(self.hud_window)?;
+        let first = scene.click(map.scene(click?)?, Scene::REFERENCE)?.clone();
+        let last = scene.click(map.scene(mouse_position().into())?, Scene::REFERENCE)?;
+        (*last == first).then_some(first)
     }
 
     pub fn draw(
@@ -736,17 +736,33 @@ impl Rows {
         }
     }
 
-    pub fn clicked(&self, panel: Panel, point: [f32; 2], window: [u32; 2]) -> Option<Selection> {
+    pub fn clicked(
+        &self,
+        captured: &mut Option<Selection>,
+        event: PointerEvent,
+        click: Option<[f32; 2]>,
+        panel: Panel,
+        point: [f32; 2],
+        window: [u32; 2],
+    ) -> Option<Selection> {
+        if !self.enabled {
+            return None;
+        }
         let selection = self.hit(panel, point, window)?;
+        if matches!(event, PointerEvent::Down { .. }) {
+            *captured = Some(selection);
+        }
+
         macroquad::miniquad::window::set_mouse_cursor(macroquad::miniquad::CursorIcon::Pointer);
-        is_mouse_button_pressed(MouseButton::Left).then_some(selection)
+        (self.hit(panel, click?, window)? == selection && captured.take() == Some(selection))
+            .then_some(selection)
     }
 
     pub fn hit(&self, _panel: Panel, point: [f32; 2], window: [u32; 2]) -> Option<Selection> {
         if self.entries.is_empty() {
             return None;
         }
-        let point = Viewport::hud(window)?.unproject(point)?;
+        let point = ui_reborn::ScreenMap::new(window)?.scene(point)?;
         // Dernier élément dessiné au premier plan (bouton sur fiche).
         self.entries
             .iter()
@@ -953,18 +969,31 @@ mod tests {
             );
             // Recouvrement des marges verticales : la fiche 85 (Breeding)
             // est au-dessus de la fiche 83 (Collection).
-            let overlap = [center(1)[0], hud.px(hud.actions[1]).y + hud.actions[1].h * hud.scale - 0.5];
+            let overlap = [
+                center(1)[0],
+                hud.px(hud.actions[1]).y + hud.actions[1].h * hud.scale - 0.5,
+            ];
             assert_eq!(
                 village_hit(&hud, &open, [center(1)[0], overlap[1]], window),
                 Some(Action::Open(Screen::Nursery))
             );
             // STUFF et GOALS basculent les tiroirs.
             assert_eq!(
-                village_hit(&hud, &closed, hud.px(hud.hit(hud.stuff, 10.)).center(), window),
+                village_hit(
+                    &hud,
+                    &closed,
+                    hud.px(hud.hit(hud.stuff, 10.)).center(),
+                    window
+                ),
                 Some(Action::Command("hud_tools".into()))
             );
             assert_eq!(
-                village_hit(&hud, &closed, hud.px(hud.hit(hud.goals, 10.)).center(), window),
+                village_hit(
+                    &hud,
+                    &closed,
+                    hud.px(hud.hit(hud.goals, 10.)).center(),
+                    window
+                ),
                 Some(Action::Command("hud_goals".into()))
             );
         }
@@ -979,10 +1008,7 @@ mod tests {
                     continue;
                 }
                 if screen == Screen::Village {
-                    assert_eq!(
-                        scene.click(e.rect.center(), Scene::REFERENCE),
-                        e.action()
-                    );
+                    assert_eq!(scene.click(e.rect.center(), Scene::REFERENCE), e.action());
                     scene.cycle(false);
                     scene.cycle(true);
                     assert_eq!(scene.focus(), Some(index));
