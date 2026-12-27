@@ -134,9 +134,19 @@ fn rounded(r: Rect, radius: f32, fill: Color) {
     }
 }
 
+/// Rayon et contour d'un cadre, bornés à la taille disponible : un cadre
+/// plus petit que les marges garde un corps non négatif (taille minimale).
+/// Mesures des fiches V3/V5 (`research/63`), plafonds inchangés.
+pub(super) fn surface_metrics(w: f32, h: f32) -> (f32, f32) {
+    let w = w.max(0.);
+    let h = h.max(0.);
+    let radius = (h * 0.12).clamp(3., 16.).min(w * 0.5).min(h * 0.5);
+    let stroke = (h * 0.025).clamp(1.5, 4.).min(w * 0.25).min(h * 0.25);
+    (radius, stroke)
+}
+
 pub(super) fn surface(r: Rect, fill: Color, edge: Color) {
-    let radius = (r.h * 0.12).clamp(3., 16.);
-    let stroke = (r.h * 0.025).clamp(1.5, 4.);
+    let (radius, stroke) = surface_metrics(r.w, r.h);
     rounded(
         Rect { y: r.y + 2., ..r },
         radius,
@@ -759,6 +769,201 @@ impl ScreenMap {
     }
 }
 
+// =====================================================================
+// C37 — composants, images et typographie.
+//
+// Provenance : mesures des fiches V3/V5 (`research/63`, `research/64`),
+// `Viewport::hud` (référence 938×522) et conventions déjà utilisées par
+// `main.rs` (`hud_label_scale`, `fit_text`). Aucune valeur de jeu :
+// géométrie, texte et entrées client uniquement.
+// =====================================================================
+
+/// Taille de police minimale d'un libellé de contrôle. Aucune constante lue
+/// dans l'original : convention client provisoire, confiance basse.
+#[allow(dead_code)]
+pub(super) const MIN_LABEL_SCALE: f32 = 0.55;
+
+/// Échelle d'un libellé : réduit `preferred` pour tenir dans `available`,
+/// sans descendre sous `minimum` (taille minimale lisible). Un libellé encore
+/// trop large à cette taille est tronqué par `fit_label`.
+#[allow(dead_code)]
+pub(super) fn label_scale(width: f32, available: f32, preferred: f32, minimum: f32) -> f32 {
+    let minimum = minimum.clamp(0., preferred.max(0.));
+    preferred
+        .min(available.max(0.) / width.max(1.))
+        .max(minimum)
+}
+
+/// Échelle et texte affichés d'un libellé dans la largeur disponible.
+/// Réutilise `fit_text` de `main.rs` (même troncature `...`, aucun doublon).
+#[allow(dead_code)]
+pub(super) fn fit_label(
+    text: &str,
+    available_px: f32,
+    preferred: f32,
+    minimum: f32,
+    width_of: &dyn Fn(&str) -> f32,
+) -> (f32, String) {
+    let scale = label_scale(width_of(text), available_px, preferred, minimum);
+    (scale, super::fit_text(text, available_px, scale, width_of))
+}
+
+/// Retour à la ligne aux espaces pour tenir dans `max_px` à `scale`.
+/// Les sauts de ligne explicites sont conservés ; un mot plus large que la
+/// ligne reste seul sur sa ligne (l'appelant le tronque par `fit_label`).
+#[allow(dead_code)]
+pub(super) fn wrap_label(
+    text: &str,
+    max_px: f32,
+    scale: f32,
+    width_of: &dyn Fn(&str) -> f32,
+) -> Vec<String> {
+    if text.is_empty() {
+        return Vec::new();
+    }
+    let fits = |line: &str| width_of(line) * scale <= max_px;
+    let mut lines = Vec::new();
+    for paragraph in text.split('\n') {
+        let mut line = String::new();
+        for word in paragraph.split_whitespace() {
+            let candidate = if line.is_empty() {
+                word.to_string()
+            } else {
+                format!("{line} {word}")
+            };
+            if line.is_empty() || fits(&candidate) {
+                line = candidate;
+            } else {
+                lines.push(std::mem::take(&mut line));
+                line = word.to_string();
+            }
+        }
+        lines.push(line);
+    }
+    lines
+}
+
+/// Remplace les caractères sans glyphe par `fallback` (repli localisé fourni
+/// par l'appelant, jamais une chaîne en dur ici). Les sauts de ligne et les
+/// tabulations sont conservés.
+#[allow(dead_code)]
+pub(super) fn replace_missing_glyphs(
+    text: &str,
+    has_glyph: impl Fn(char) -> bool,
+    fallback: char,
+) -> String {
+    text.chars()
+        .map(|c| {
+            if c == '\n' || c == '\t' || has_glyph(c) {
+                c
+            } else {
+                fallback
+            }
+        })
+        .collect()
+}
+
+/// Rectangle de découpe en pixels physiques (letterbox compris), jamais
+/// négatif. `push` intersecte, `pop` restaure le clip précédent.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Clip {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+#[allow(dead_code)]
+impl Clip {
+    pub(super) fn full(width: f32, height: f32) -> Self {
+        Self {
+            x: 0.,
+            y: 0.,
+            w: width.max(0.),
+            h: height.max(0.),
+        }
+    }
+
+    pub(super) fn from_rect(rect: Rect) -> Self {
+        Self {
+            x: rect.x,
+            y: rect.y,
+            w: rect.w.max(0.),
+            h: rect.h.max(0.),
+        }
+    }
+
+    pub(super) fn empty(self) -> bool {
+        self.w <= 0. || self.h <= 0.
+    }
+
+    pub(super) fn intersect(self, other: Self) -> Self {
+        let right = (self.x + self.w).min(other.x + other.w);
+        let bottom = (self.y + self.h).min(other.y + other.h);
+        let x = self.x.max(other.x);
+        let y = self.y.max(other.y);
+        Self {
+            x,
+            y,
+            w: (right - x).max(0.),
+            h: (bottom - y).max(0.),
+        }
+    }
+
+    pub(super) fn rect(self) -> Rect {
+        Rect::new(self.x, self.y, self.w, self.h)
+    }
+}
+
+/// Pile de clips imbriqués : chaque `push` intersecte le clip courant, chaque
+/// `pop` restaure exactement le clip précédent. Deux clips imbriqués puis
+/// deux `pop` rendent le clip initial. Modèle pur : l'application au scissor
+/// GL reste dans le module de dessin appelant.
+#[allow(dead_code)]
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ClipStack {
+    base: Clip,
+    stack: Vec<Clip>,
+}
+
+#[allow(dead_code)]
+impl ClipStack {
+    pub(super) fn new(width: f32, height: f32) -> Self {
+        Self {
+            base: Clip::full(width, height),
+            stack: Vec::new(),
+        }
+    }
+
+    pub(super) fn base(&self) -> Clip {
+        self.base
+    }
+
+    pub(super) fn current(&self) -> Clip {
+        self.stack.last().copied().unwrap_or(self.base)
+    }
+
+    pub(super) fn push(&mut self, clip: Clip) -> Clip {
+        let next = self.current().intersect(clip);
+        self.stack.push(next);
+        next
+    }
+
+    pub(super) fn pop(&mut self) -> Clip {
+        self.stack.pop();
+        self.current()
+    }
+
+    pub(super) fn clear(&mut self) {
+        self.stack.clear();
+    }
+
+    pub(super) fn depth(&self) -> usize {
+        self.stack.len()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1361,5 +1566,235 @@ mod tests {
         let hd = ScreenMap::new([1280, 720]).unwrap();
         assert_eq!(hd.scene([640., 0.]), None);
         assert!(!hd.hits(rect, [640., 0.]));
+    }
+
+    // ---------------------------------------------------------------
+    // C37 — cas de recette : typographie, découpe imbriquée, zones de
+    // touche après redimensionnement, taille minimale des cadres.
+    // ---------------------------------------------------------------
+
+    /// Largeur synthétique : 10 px par caractère, accents compris.
+    fn width_of(text: &str) -> f32 {
+        text.chars().count() as f32 * 10.
+    }
+
+    #[test]
+    fn labels_shrink_to_the_minimum_then_truncate() {
+        // Texte nominal : échelle préférée conservée.
+        assert_eq!(label_scale(100., 200., 1., MIN_LABEL_SCALE), 1.);
+        assert_eq!(label_scale(100., 100., 1., MIN_LABEL_SCALE), 1.);
+        // Chaîne longue : réduction jusqu'au plancher, jamais en dessous.
+        assert_eq!(label_scale(100., 50., 1., MIN_LABEL_SCALE), MIN_LABEL_SCALE);
+        assert_eq!(label_scale(100., 0., 1., MIN_LABEL_SCALE), MIN_LABEL_SCALE);
+        assert_eq!(label_scale(100., 10., 0.9, 0.), 0.1);
+        // Taille minimale atteinte : l'échelle reste au plancher et le texte
+        // est tronqué, il ne rétrécit plus.
+        let (scale, text) = fit_label("abcdefghij", 20., 1., MIN_LABEL_SCALE, &width_of);
+        assert_eq!(scale, MIN_LABEL_SCALE);
+        assert_eq!(text, "...");
+        assert!(width_of(&text) * scale <= 20.);
+        // Libellé qui tient : inchangé.
+        let (scale, text) = fit_label("abc", 100., 1., MIN_LABEL_SCALE, &width_of);
+        assert_eq!((scale, text.as_str()), (1., "abc"));
+        // Rien ne tient même à l'échelle minimale : chaîne vide, jamais de
+        // débordement ni de panique.
+        let (scale, text) = fit_label("abc", 1., 1., MIN_LABEL_SCALE, &width_of);
+        assert_eq!(scale, MIN_LABEL_SCALE);
+        assert!(text.is_empty());
+    }
+
+    #[test]
+    fn accented_text_and_large_numbers_wrap_without_loss() {
+        // Accents : comptés et mesurés comme un caractère, jamais coupés en
+        // deux octets.
+        let lines = wrap_label("Éléphant enneigé", 90., 1., &width_of);
+        assert_eq!(lines, ["Éléphant", "enneigé"]);
+        assert_eq!(lines.join(" "), "Éléphant enneigé");
+        // Chaîne longue : retour à la ligne à chaque mot qui dépasse.
+        let long = "un deux trois quatre cinq six sept";
+        let lines = wrap_label(long, 70., 1., &width_of);
+        assert!(lines.iter().all(|line| width_of(line) <= 70.));
+        assert_eq!(lines.join(" "), long);
+        // Nombre large : plusieurs groupes restent des lignes distinctes.
+        let lines = wrap_label("1234567890 9876543210", 80., 1., &width_of);
+        assert_eq!(lines, ["1234567890", "9876543210"]);
+        let (scale, text) = fit_label("123456789", 40., 1., MIN_LABEL_SCALE, &width_of);
+        assert!(width_of(&text) * scale <= 40.);
+        assert!(text.ends_with("..."));
+        // Un mot plus large que la ligne reste seul (pas de découpe au
+        // milieu d'un mot).
+        assert_eq!(
+            wrap_label("anticonstitutionnellement", 50., 1., &width_of),
+            ["anticonstitutionnellement"]
+        );
+        // Saut explicite et texte vide.
+        assert_eq!(wrap_label("a\nb", 100., 1., &width_of), ["a", "b"]);
+        assert!(wrap_label("", 100., 1., &width_of).is_empty());
+    }
+
+    #[test]
+    fn missing_glyph_keeps_the_pen_and_takes_the_fallback() {
+        use reborn_formats::bsprite::{BspriteHeader, Frame};
+        let frame = || Frame {
+            first_fmodule: 0,
+            fmodule_count: 0,
+            rect_count: 0,
+            bounds: None,
+            collision: None,
+        };
+        let header = BspriteHeader {
+            flags: 0,
+            modules: vec![],
+            fmodules: vec![],
+            rects: vec![],
+            frames: (0..6).map(|_| frame()).collect(),
+            aframes: vec![],
+            anims: vec![],
+            width: 1,
+            height: 1,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        // Cadres 0-1 : marqueurs d'avance ; 2 = espace, 3 = « e »,
+        // 4 = « 1 », 5 = « E ».
+        let mapping = [None, None, Some(32), Some(101), Some(49), Some(69)];
+        let advances = [0., 0., 6., 10., 8., 12.];
+        let font = RenderFont::new(
+            RenderAtlas {
+                id: 0,
+                header: &header,
+            },
+            Some(&mapping),
+            &advances,
+            6.,
+            24.,
+        );
+        // Texte accentué : replié sur la lettre de base (C3/F1), casse
+        // conservée : « é » → « e », « É » → « E ».
+        assert_eq!(font.glyph('é'), Some(3));
+        assert_eq!(font.glyph('É'), Some(5));
+        assert_eq!(font.line_width("é"), font.line_width("e"));
+        assert_eq!(font.line_width("É"), font.line_width("E"));
+        // Nombre large : chaque chiffre mappé avance.
+        assert_eq!(font.line_width("111"), 24.);
+        // Glyphe absent : rien à dessiner, avance de repli constante ; un
+        // libellé affiché peut le remplacer par le repli localisé.
+        assert_eq!(font.glyph('€'), None);
+        assert_eq!(font.line_width("€€"), 12.);
+        assert_eq!(
+            replace_missing_glyphs("1€", |c| font.glyph(c).is_some() || c == ' ', '?'),
+            "1?"
+        );
+        assert_eq!(replace_missing_glyphs("a\nb", |_| true, '?'), "a\nb");
+    }
+
+    #[test]
+    fn nested_clips_restore_the_initial_clip() {
+        let mut clips = ClipStack::new(1280., 720.);
+        let initial = clips.current();
+        assert_eq!(initial, Clip::full(1280., 720.));
+        assert!(clips.base() == initial);
+        let first = clips.push(Clip::from_rect(Rect::new(100., 50., 400., 300.)));
+        assert_eq!(
+            first,
+            Clip {
+                x: 100.,
+                y: 50.,
+                w: 400.,
+                h: 300.
+            }
+        );
+        let second = clips.push(Clip::from_rect(Rect::new(200., 100., 800., 600.)));
+        assert_eq!(
+            second,
+            Clip {
+                x: 200.,
+                y: 100.,
+                w: 300.,
+                h: 250.
+            }
+        );
+        assert_eq!(clips.depth(), 2);
+        // Deux clips imbriqués, deux pop : le clip initial est restauré.
+        assert_eq!(clips.pop(), first);
+        assert_eq!(clips.pop(), initial);
+        assert_eq!(clips.depth(), 0);
+        assert_eq!(clips.current(), initial);
+        // pop sur pile vide : le clip initial reste.
+        assert_eq!(clips.pop(), initial);
+        // Clip hors zone : vide, puis restauration exacte.
+        assert!(clips
+            .push(Clip::from_rect(Rect::new(2000., 900., 10., 10.)))
+            .empty());
+        assert_eq!(clips.pop(), initial);
+        // Un clip déjà vide ne rétrécit plus le suivant.
+        clips.push(Clip {
+            x: 0.,
+            y: 0.,
+            w: 0.,
+            h: 0.,
+        });
+        assert!(clips
+            .push(Clip::from_rect(Rect::new(10., 10., 20., 20.)))
+            .empty());
+        clips.clear();
+        assert_eq!((clips.depth(), clips.current()), (0, initial));
+        // Le clip se convertit sans perte en rectangle de dessin.
+        assert_eq!(first.rect(), Rect::new(100., 50., 400., 300.));
+    }
+
+    #[test]
+    fn touch_zones_follow_window_resize() {
+        // Contrôle exprimé en pourcentage du canevas de scène 938×522.
+        let zone = Bounds::percent(938., 522., [50., 0.3, 18., 7.5]);
+        let rect = zone.render_rect();
+        let mut widths = Vec::new();
+        for window in [[938, 522], [1280, 720], [3440, 1440]] {
+            let map = ScreenMap::new(window).unwrap();
+            let physical = map.screen(rect);
+            widths.push((window, physical.w));
+            // Centre et coins intérieurs touchent la cible.
+            for point in [
+                [physical.x + physical.w * 0.5, physical.y + physical.h * 0.5],
+                [physical.x + 1., physical.y + 1.],
+                [physical.right() - 1., physical.bottom() - 1.],
+            ] {
+                assert!(map.hits(rect, point), "{window:?} {point:?} hors cible");
+            }
+            // Juste à l'extérieur : aucun clic.
+            assert!(!map.hits(rect, [physical.right() + 1., physical.y + physical.h * 0.5]));
+        }
+        // La zone suit l'échelle uniforme de la fenêtre (Viewport::hud),
+        // pas la taille en pixels.
+        let reference = widths[0].1;
+        for (window, width) in widths.iter().skip(1) {
+            let scale = (window[0] as f32 / 938.).min(window[1] as f32 / 522.);
+            assert!(
+                (width - reference * scale).abs() < 0.01,
+                "{window:?} : {width} != {reference}×{scale}"
+            );
+        }
+        // Taille minimale : une zone de 0,5 % reste atteignable au centre.
+        let tiny = Bounds::percent(938., 522., [10., 10., 0.5, 0.5]);
+        let tiny_rect = tiny.render_rect();
+        let map = ScreenMap::new([1280, 720]).unwrap();
+        let p = map.screen(tiny_rect);
+        assert!(map.hits(tiny_rect, [p.x + p.w * 0.5, p.y + p.h * 0.5]));
+    }
+
+    #[test]
+    fn frame_metrics_keep_a_visible_body_at_minimum_size() {
+        for (w, h) in [(1., 1.), (2., 6.), (8., 8.), (24., 24.), (200., 300.)] {
+            let (radius, stroke) = surface_metrics(w, h);
+            assert!(stroke >= 0. && stroke * 2. <= w && stroke * 2. <= h);
+            assert!(radius >= 0. && radius <= w * 0.5 && radius <= h * 0.5);
+            assert!(w - 2. * stroke >= 0. && h - 2. * stroke >= 0.);
+        }
+        // Grand cadre : rayon et contour restent plafonnés comme avant.
+        assert_eq!(surface_metrics(400., 300.), (16., 4.));
+        // Taille nulle : aucune dimension négative.
+        assert_eq!(surface_metrics(0., 0.), (0., 0.));
     }
 }
