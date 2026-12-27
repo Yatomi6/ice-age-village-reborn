@@ -1185,3 +1185,164 @@ mod tests {
         }
     }
 }
+
+#[allow(dead_code)] // Pages à brancher dans la boucle hôte.
+pub(super) mod reading {
+    use super::*;
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Page {
+        Guide,
+        Credits,
+        Contact,
+        ContactAlternate,
+        Policy,
+        Notice,
+        Disclaimer,
+    }
+    impl Page {
+        pub fn content(
+            self,
+            cache: &Path,
+            lang: &HashMap<String, String>,
+            topic: Option<&str>,
+        ) -> Option<String> {
+            use reborn_formats::tables_extra::{parse_countries, parse_credits};
+            let table = |file: &str| std::fs::read(cache.join("tables").join(file)).ok();
+            let body = match self {
+                Self::Guide => topic?.to_owned(),
+                Self::Credits => parse_credits(&table("21_021.bin")?)?
+                    .into_iter()
+                    .map(|r| r.text)
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                Self::Contact | Self::ContactAlternate => parse_countries(&table("21_027.bin")?)?
+                    .into_iter()
+                    .map(|r| format!("{}\n{}", r.name, r.description))
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+                Self::Policy => lang.get("Android_IAPL_GameloftPolicy_Pub")?.clone(),
+                Self::Notice => lang.get("notice.content.notice")?.clone(),
+                Self::Disclaimer => lang.get("MessageDisclaimer_Text3")?.clone(),
+            };
+            (!body.trim().is_empty()).then_some(body)
+        }
+    }
+    #[derive(Default)]
+    pub struct Reader {
+        stack: Vec<(Page, usize)>,
+        pending: bool,
+    }
+    impl Reader {
+        pub fn open(&mut self, page: Page) {
+            if !self.pending && self.current() != Some(page) {
+                self.stack.push((page, 0));
+            }
+        }
+        pub fn current(&self) -> Option<Page> {
+            self.stack.last().map(|p| p.0)
+        }
+        pub fn visible<'a>(
+            &mut self,
+            lines: &'a [String],
+            rows: usize,
+            delta: isize,
+        ) -> &'a [String] {
+            let Some((_, offset)) = self.stack.last_mut() else {
+                return &[];
+            };
+            if !self.pending && rows > 0 {
+                *offset = offset.saturating_add_signed(delta);
+            }
+            *offset = (*offset).min(lines.len().saturating_sub(rows));
+            &lines[*offset..][..rows.min(lines.len() - *offset)]
+        }
+        // Aucun navigateur. La confirmation ne retourne qu'une intention à l'hôte.
+        pub fn request_link(&mut self, available: bool) -> bool {
+            if self.pending || !available || self.current().is_none() {
+                return false;
+            }
+            self.pending = true;
+            true
+        }
+        pub fn confirm(&mut self) -> Option<Page> {
+            if std::mem::take(&mut self.pending) {
+                self.current()
+            } else {
+                None
+            }
+        }
+        pub fn back(&mut self) -> bool {
+            std::mem::take(&mut self.pending) || self.stack.pop().is_some()
+        }
+    }
+    #[test]
+    fn reading_history() {
+        let mut r = Reader::default();
+        let lines = menu::wrap_guide_body(&"abc ".repeat(200), 4., 1., &|s| s.len() as f32);
+        assert_eq!(lines.len(), 200);
+        r.open(Page::Guide);
+        assert_eq!(r.visible(&lines, 3, isize::MAX), &lines[197..]);
+        assert_eq!(r.stack.last().unwrap().1, 197);
+        for page in [
+            Page::Contact,
+            Page::ContactAlternate,
+            Page::Credits,
+            Page::Policy,
+            Page::Notice,
+            Page::Disclaimer,
+        ] {
+            r.open(page);
+            assert_eq!(r.current(), Some(page));
+            assert!(!r.request_link(false));
+            assert!(r.request_link(true));
+            assert!(!r.request_link(true));
+            assert!(r.back());
+            assert_eq!(r.confirm(), None);
+            assert_eq!(r.current(), Some(page));
+            assert!(r.request_link(true));
+            assert_eq!(r.confirm(), Some(page));
+            assert_eq!(r.confirm(), None);
+            assert!(r.back());
+            assert_eq!(r.stack.last(), Some(&(Page::Guide, 197)));
+        }
+        assert!(r.visible(&[], 3, 0).is_empty());
+        assert!(r.back());
+        assert!(!r.back());
+    }
+    #[test]
+    fn local_pages() {
+        let base = std::env::temp_dir().join(format!("reading-{}", std::process::id()));
+        std::fs::create_dir(&base).unwrap();
+        let tables = base.join("tables");
+        std::fs::create_dir(&tables).unwrap();
+        let lang = HashMap::new();
+        assert!(Page::Credits.content(&base, &lang, None).is_none());
+        use reborn_formats::{table_roundtrip::*, tables_extra::*};
+        std::fs::write(
+            tables.join("21_021.bin"),
+            encode_credits(&[CreditRow {
+                index: 0,
+                text: "abc".into(),
+                fields: [0; 3],
+            }])
+            .unwrap(),
+        )
+        .unwrap();
+        std::fs::write(
+            tables.join("21_027.bin"),
+            encode_countries(&[CountryRow {
+                name: "x".into(),
+                description: "y".into(),
+                code: "z".into(),
+                fields: [0; 2],
+            }])
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(Page::Credits.content(&base, &lang, None).unwrap(), "abc");
+        for page in [Page::Contact, Page::ContactAlternate] {
+            assert_eq!(page.content(&base, &lang, None).unwrap(), "x\ny");
+        }
+        std::fs::remove_dir_all(base).unwrap();
+    }
+}
