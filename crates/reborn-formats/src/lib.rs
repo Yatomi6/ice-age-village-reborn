@@ -9,6 +9,7 @@ pub mod aurora;
 pub mod breeding;
 pub mod bsprite;
 pub mod collections;
+pub mod daily_bonus;
 pub mod etc1;
 pub mod lang;
 pub mod font;

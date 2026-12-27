@@ -29,6 +29,7 @@ mod ui_quests;
 mod ui_reborn;
 mod ui_shop;
 mod ui_tutorial;
+mod ui_vip;
 use reborn_render::scenes::Screen;
 use scene_ui::{Rows, Selection};
 
@@ -3362,6 +3363,9 @@ async fn main() {
         .and_then(|bytes| reborn_core::collections::EventCalendar::from_table(&bytes))
         .map(|calendar| calendar.themes().iter().map(|t| t.name.clone()).collect())
         .unwrap_or_default();
+    // C6 : tables VIP/IAP/quotidien/événements (cache local) et état d'écran.
+    let vip_data = ui_vip::VipData::load(&cache);
+    let mut vip_screen = ui_vip::VipScreen::load(&save_path);
     let mut panel: Option<Panel> = None;
     let mut panel_shown: Option<Panel> = None;
     let mut panel_fade = Fade::default();
@@ -3849,6 +3853,22 @@ async fn main() {
                             };
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_select", 0.6);
+                            }
+                        }
+                    }
+                    if matches!(panel, Some(Panel::Vip | Panel::Events)) && !popup {
+                        let (_, wheel) = mouse_wheel();
+                        if wheel != 0.0 {
+                            if let Some(p) = panel {
+                                ui_vip::on_wheel(
+                                    &mut vip_screen,
+                                    p,
+                                    &vip_data,
+                                    &lang,
+                                    catalog.as_ref(),
+                                    sess,
+                                    wheel,
+                                );
                             }
                         }
                     }
@@ -5021,12 +5041,25 @@ async fn main() {
                                 show_debug_hud,
                             ),
                             Panel::Status
-                            | Panel::Vip
                             | Panel::Help
                             | Panel::Guide
-                            | Panel::Options
-                            | Panel::Events => {
+                            | Panel::Options => {
                                 scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, &menu, fx)
+                            }
+                            Panel::Vip | Panel::Events => {
+                                ui_vip::draw(
+                                    &mut hits,
+                                    &ui,
+                                    sess,
+                                    catalog.as_ref(),
+                                    &vip_data,
+                                    &vip_screen,
+                                    p,
+                                    controls.keyboard_focused(),
+                                    fx,
+                                    show_debug_hud,
+                                    now,
+                                );
                             }
                             Panel::Unlocks => draw_unlocks_panel(
                                 &ui,
@@ -5203,6 +5236,21 @@ async fn main() {
                                     ui_shop::StoreTab::Inventory => inv_sel = i,
                                     ui_shop::StoreTab::Collections => coll_sel = i,
                                 },
+                                (Panel::Vip | Panel::Events, selection) => {
+                                    ui_vip::on_click(
+                                        &mut vip_screen,
+                                        &vip_data,
+                                        &lang,
+                                        catalog.as_ref(),
+                                        &save_path,
+                                        &save_tx,
+                                        p,
+                                        selection,
+                                        &mut panel,
+                                        &mut panel_fade,
+                                        now,
+                                    );
+                                }
                                 (Panel::Collections, Selection::Place(i)) => {
                                     inv_sel = i;
                                     let name = ui_shop::inventory_items(sess.simulation(), cat)
@@ -5501,7 +5549,14 @@ async fn main() {
                     };
                     if !matches!(
                         panel_shown,
-                        Some(Panel::Shop | Panel::Collections | Panel::Quests | Panel::Nursery)
+                        Some(
+                            Panel::Shop
+                                | Panel::Collections
+                                | Panel::Quests
+                                | Panel::Nursery
+                                | Panel::Vip
+                                | Panel::Events
+                        )
                     ) && quest_flow.is_none()
                     {
                         controls.draw(&skin, ui_font.as_ref(), &atlases, &lang, alpha);

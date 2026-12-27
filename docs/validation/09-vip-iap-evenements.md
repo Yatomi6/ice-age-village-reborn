@@ -104,3 +104,43 @@ Captures locales : `~/iav-validation/restants/20-deblocages.png`,
       World 25/35), descriptions débordant sur la boutique ; ce n'est pas
       l'écran VIP.
 - Détail et corrections : [rapport-v8.md](rapport-v8.md), §09 et §4.3.
+
+## Exécution C6 (27 décembre 2026, branche `agent/vip-evenements`, base `e3c2199`)
+
+Implémentation : `crates/reborn-app/src/ui_vip.rs` (nouveau) + câblage
+additif `main.rs` + `reborn-core::vip` + `reborn-formats::daily_bonus`.
+Détail et provenance : [research/54-vip-evenements.md](../../research/54-vip-evenements.md),
+[progress/vip-evenements.md](../progress/vip-evenements.md).
+
+- [x] Écran VIP : onglet `VIP` (`V`), niveau/palier (`21_022`, `21_025`),
+      jauge `VIP_Level_Progress`, avantages localisés (`21_023`/`21_024`),
+      aperçu du palier suivant (`VIP_ReachVIPToUnlock`,
+      `VIP_BuyAcornsIncreaseLevel`).
+- [x] Écran IAP : sous-onglets pièces/glands (grille 6 packs,
+      `MessageIAP_*_Pack_N`), modale 4 états distincts (`Buying`,
+      `Cancelled`, `Complete`, `ConnectionFailed`) ; aucun paiement réel ni
+      crédit de monnaie.
+- [x] Bonus quotidien : onglet Quotidien, jour `DailyBonus_Day1..5`, état
+      réclamé (coche, sans bouton) / non réclamé (`MainCollectButton`),
+      message de restauration, persistance atomique dans le sidecar local
+      `IceAgeDailyBonus.reborn.json` ; original `IceAgeDailyBonus` lu en
+      lecture seule (codec 64 octets).
+- [x] Événements : onglet Événements (`E`), thèmes `21_014` localisés
+      (titre + description), projets `21_016` nommés via `21_001` ; thème
+      inconnu masqué.
+- [x] Plus d'identifiants bruts `V`/`E` : ces panneaux ne passent plus par
+      `scene_ui` ; `Info` boutique utilise déjà `MainItem_World`.
+- [x] Survol/appui/focus, hitbox ≥ 44 px (`MIN_HITBOX`), molette sur les
+      listes VIP/Événements.
+- [ ] Vérification visuelle / paires original-Reborn : non faite (aucun
+      lancement graphique C6, pas de capture).
+- [ ] Champs à confirmer : compteur VIP exact (solde vs acheté), règles de
+      série du bonus quotidien, quantités/prix des packs IAP, champs du
+      fichier `IceAgeDailyBonus` (u32 observés 500/590/690/790),
+      `21_016.price`, récompenses/états des événements.
+- [ ] Sons dédiés (`sfx_ui_gold_vip_cue`, `sfx_ui_daily_bonus`,
+      `sfx_ui_commevent_win`) non déclenchés ; seuls les sons génériques de
+      sélection/retour du clic sont joués.
+- Tests : `cargo test -p reborn-formats --locked`, `-p reborn-core --locked`,
+      `-p reborn-app --locked` et `./dev agent check` (voir
+      `docs/progress/vip-evenements.md`).

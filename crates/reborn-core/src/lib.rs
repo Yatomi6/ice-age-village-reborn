@@ -21,6 +21,7 @@ pub mod progression;
 pub mod quests;
 pub mod simulation;
 pub mod village;
+pub mod vip;
 pub use quests::QuestLog;
 
 /// Animal production cycle, taken from the original element template
