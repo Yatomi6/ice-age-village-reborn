@@ -1,6 +1,10 @@
-# Libellés `.LANG` de l'UI Reborn (R13)
+# Libellés `.LANG` de l'UI Reborn (R13, complété R18)
 
-Relevé du 26 décembre 2026 (tâche R13, branche `agent/libelles-ui-reborn`).
+Relevé du 26 décembre 2026 (tâche R13, branche `agent/libelles-ui-reborn`),
+**complété le 26 décembre 2026 (tâche R18, branche
+`agent/libelles-ui-complets`)** avec les clés que le code client utilise
+réellement (audit R17, [`ui-reborn-audit-langues.md`](ui-reborn-audit-langues.md)
+§5).
 
 Ce document inventorie, écran par écran, les clés de localisation `.LANG`
 nécessaires à l'UI Reborn. Les gabarits visuels sont dans
@@ -8,6 +12,11 @@ nécessaires à l'UI Reborn. Les gabarits visuels sont dans
 [`inventaire-captures.md`](inventaire-captures.md). **Aucune valeur de
 gameplay** et **aucune clé inventée** : chaque clé listée est vérifiée dans
 les blobs du cache local par `tools/ui_reborn_labels.py`.
+
+> **Règle de contenu (R18)** : aucun texte `.LANG` du jeu original n'est
+> recopié dans le dépôt, seules les clés et leur provenance figurent ici.
+> Les lignes ajoutées en R18 portent donc `—` dans les colonnes EN/FR ; le
+> texte reste dans le cache local hors dépôt (§1).
 
 ## 1. Sources, méthode et confiance
 
@@ -19,25 +28,34 @@ les blobs du cache local par `tools/ui_reborn_labels.py`.
 | Doublons de clés | 0 (EN) / 0 (FR) | décompte du parseur | élevée |
 | Format `.LANG` | enregistrements `u16 id_len` + clé + `u16 text_len` + texte UTF-8 + `u32 section`, terminateur `00 00 00 1c` | `tools/lang_extract.py`, `research/02-assets-formats.md` | élevée |
 | Outil d'inventaire | `tools/ui_reborn_labels.py` (stdlib uniquement) | ce dépôt | élevée (testé) |
-| Rattachement clé → écran | déduit du libellé et des captures | ce document | moyenne (non confirmé par le code UI, cf. `research/30-interface-1to1.md` §2) |
-| Couverture des écrans | 10 écrans, 303 clés | sortie de l'outil | élevée |
+| Rattachement clé → écran | déduit du libellé et des captures (R13), puis confronté à la fonction Rust englobante (audit R17, `tools/audit_ui_lang.py`) | ce document + code client `crates/reborn-app/src/*.rs` | élevée pour les 64 clés utilisées par le code, moyenne pour les autres |
+| Couverture des écrans | 12 écrans, 320 clés (303 en R13 + 17 clés du code) | sortie de l'outil | élevée |
 
 Conventions du document :
 
 - **Provenance** : `22.pak_000 / 001` = clé trouvée avec un texte non vide
   dans les deux blobs ; `à confirmer` = clé absente d'un blob ou des deux.
-- Les libellés sont recopiés **courts** (≤ 70 caractères, nécessaire pour
-  identifier la clé) ; les textes plus longs restent dans le cache local et
-  ne sont pas reproduits ici. La sortie complète de l'outil (Markdown/JSON)
-  reste locale et ne doit jamais être committée (textes du jeu original).
+- Les libellés recopiés en R13 sont **courts** (≤ 70 caractères, nécessaire
+  pour identifier la clé) ; les textes plus longs restent dans le cache local
+  et ne sont pas reproduits ici. Les lignes ajoutées en R18 ne recopient
+  **aucun** texte `.LANG` (colonnes EN/FR à `—`). La sortie complète de
+  l'outil (Markdown/JSON) reste locale et ne doit jamais être committée
+  (textes du jeu original).
 - Les sous-titres de section donnent les captures de
   [`inventaire-captures.md`](inventaire-captures.md) concernées.
 
 ## 2. Synthèse
 
-- **10 écrans**, **303 clés** listées ;
-  **303 présentes et non vides** en anglais et en français,
+- **12 écrans**, **320 clés** listées ;
+  **320 présentes et non vides** en anglais et en français,
   **0 problème** (clé absente ou texte vide).
+- Les 17 clés ajoutées en R18 sont celles que le client utilise et qui
+  manquaient à l'inventaire R13 (voir §5 et §2.1). Le nombre de clés
+  **encore inutilisées** par le code reste **256** (§4) : elles préparent les
+  écrans C5–C7 et C12–C16 et ne sont **pas** supprimées.
+- État après complétion (audit R18 sur le cache local, sortie hors dépôt) :
+  le catalogue de `tools/ui_reborn_labels.py` couvre les 64 clés distinctes
+  relevées dans le code (`used_not_listed` = 0).
 - Vérification : `bash tools/agent.sh env python3 tools/ui_reborn_labels.py --strict`
   sort en code 0 sur le cache local (aucune clé manquante ni vide).
 - Les textes vides des blobs sont concentrés hors UI : `Quest_Hint_*` (554
@@ -46,20 +64,68 @@ Conventions du document :
 - Le vocabulaire localisé existe pour tous les écrans capturés ; les seuls
   libellés sans clé dédiée sont des **compteurs composés** (voir §4).
 
-Répartition des clés par écran :
+Répartition des clés par écran (état R18) :
 
-| Écran | Identifiant outil | Clés | OK | Absentes | Vides |
-|---|---|---|---|---|---|
-| HUD village | `hud_village` | 30 | 30 | 0 | 0 |
-| Boutique (STUFF) | `boutique` | 25 | 25 | 0 | 0 |
-| Inventaire | `inventaire` | 12 | 12 | 0 | 0 |
-| Collections | `collections` | 11 | 11 | 0 | 0 |
-| Nurserie | `nurserie` | 35 | 35 | 0 | 0 |
-| Carte du monde / social | `carte_social` | 29 | 29 | 0 | 0 |
-| Mini-jeux | `mini_jeux` | 31 | 31 | 0 | 0 |
-| Pause / options | `pause_options` | 36 | 36 | 0 | 0 |
-| VIP / achats en argent réel | `vip_iap` | 49 | 49 | 0 | 0 |
-| Statut du village / dialogue | `statut_dialogue` | 45 | 45 | 0 | 0 |
+| Écran | Identifiant outil | Clés | OK | Absentes | Vides | Utilisées par le code | À venir |
+|---|---|---|---|---|---|---|---|
+| HUD village | `hud_village` | 29 | 29 | 0 | 0 | 6 | 23 |
+| Boutique (STUFF) | `boutique` | 29 | 29 | 0 | 0 | 14 | 15 |
+| Inventaire | `inventaire` | 12 | 12 | 0 | 0 | 3 | 9 |
+| Collections | `collections` | 13 | 13 | 0 | 0 | 8 | 5 |
+| Nurserie | `nurserie` | 38 | 38 | 0 | 0 | 16 | 22 |
+| Carte du monde / social | `carte_social` | 29 | 29 | 0 | 0 | 1 | 28 |
+| Mini-jeux | `mini_jeux` | 31 | 31 | 0 | 0 | 0 | 31 |
+| Pause / options | `pause_options` | 37 | 37 | 0 | 0 | 5 | 32 |
+| VIP / achats en argent réel | `vip_iap` | 49 | 49 | 0 | 0 | 1 | 48 |
+| Statut du village / dialogue | `statut_dialogue` | 46 | 46 | 0 | 0 | 3 | 43 |
+| Écran titre / chargement | `titre_chargement` | 4 | 4 | 0 | 0 | 4 | 0 |
+| Navigation et libellés génériques | `navigation` | 3 | 3 | 0 | 0 | 3 | 0 |
+| **Total** | — | **320** | **320** | **0** | **0** | **64** | **256** |
+
+### 2.1 Clés ajoutées en R18 (écart avec l'audit R17)
+
+17 clés sont **utilisées par le code** et manquaient à l'inventaire R13
+(audit R17 §5 : 16 clés, plus `MessageOpenNest` apparue avec C11 nurserie).
+Elles existent déjà dans les blobs du cache local (statut `ok` en EN et FR) :
+le vocabulaire n'est pas étendu, seule la spécification est complétée.
+
+| Clé | Écran retenu | Code (fonction Rust) | Provenance |
+|---|---|---|---|
+| `Achievement_Popup_Complete` | `hud_village` | `ui_reborn::draw_hud` (tuile d'action), `main::draw_completion` (popup succès) | `22.pak_000 / 001` + code |
+| `MainButtonPrevious` | `navigation` | `scene_ui::caption` (commandes `prev` / `left`) | `22.pak_000 / 001` + code |
+| `MainContinue` | `titre_chargement` | `scene_ui::intro` (`Screen::Title`) | `22.pak_000 / 001` + code |
+| `MainHelp_Button_Back` | `navigation` | `scene_ui::caption` (`Action::Back` hors `Help`) | `22.pak_000 / 001` + code |
+| `MainHelp_Resources_Coins_Title` | `boutique` | `main::lang_icon_key` (`\[22]`), `main::quest_detail` | `22.pak_000 / 001` + code |
+| `MainHelp_Resources_Cash_Title` | `boutique` | `main::lang_icon_key` (`\[29]`), `main::draw_completion` | `22.pak_000 / 001` + code |
+| `MainHelp_Resources_Reputation_Title` | `boutique` | `main::lang_icon_key` (`\[50]`) | `22.pak_000 / 001` + code |
+| `MainMiscLoading` | `titre_chargement` | `main::main` (écran de chargement) | `22.pak_000 / 001` + code |
+| `MainMiscTapToCont` | `titre_chargement` | `scene_ui::intro` / `main::main` | `22.pak_000 / 001` + code |
+| `MainSounds` | `pause_options` | `scene_ui::caption` (`Options`/`mute`), `scene_ui::draw_page` | `22.pak_000 / 001` + code |
+| `MessageCollectionItemLocked` | `collections` | `main::main` (confirmation de collection), `ui_shop::draw_shop` (catégorie vide) | `22.pak_000 / 001` + code |
+| `MessageCollection_Title` | `collections` | `scene_ui::caption`, `ui_reborn::draw_hud`, `ui_shop::draw_store_tabs` | `22.pak_000 / 001` + code |
+| `MessageCoppa_Confirm` | `boutique` | `main::confirm_shop_purchase`, `ui_shop::draw_shop` | `22.pak_000 / 001` + code |
+| `MessageOpenNest` | `nurserie` | `ui_nursery::stage_key` (nid libre) | `22.pak_000 / 001` + code |
+| `MessageQuestionMark` | `navigation` | `main::missing_name_label`, `ui_shop::collection_label` | `22.pak_000 / 001` + code |
+| `Quest_Reward` | `statut_dialogue` | `main::quest_detail` | `22.pak_000 / 001` + code |
+| `SNS_Game_Title` | `titre_chargement` | `main::main` (écran titre) | `22.pak_000 / 001` + code |
+
+### 2.2 Rattachements d'écran corrigés en R18
+
+Le code client montre un autre écran que la déduction R13 :
+
+| Clé | R13 | R18 | Preuve (code) |
+|---|---|---|---|
+| `MainHelp_Resources_Coins_Title` | `pause_options` (déduit du préfixe `MainHelp_`) | `boutique` | `main::lang_icon_key` / `main::quest_detail` : libellé de ressource substitué à l'icône `\[22]` dans les prix et les récompenses |
+| `MainHelp_Resources_Cash_Title` | `pause_options` | `boutique` | idem, icône `\[29]` (glands) |
+| `MainHelp_Resources_Reputation_Title` | `pause_options` | `boutique` | idem, icône `\[50]` (cœurs) |
+| `MessageContextButtonBabyReady` | `hud_village` | `nurserie` | `ui_nursery::stage_key` (stade du nid) |
+| `MessageContextButtonBabyBreedInProg` | `hud_village` | `nurserie` | `ui_nursery::stage_key` (stade du nid) |
+
+Notes de rattachement conservées sans changement : `MainItem_World` reste
+classé `inventaire` (description d'objet), mais `ui_shop::item_description`
+l'utilise aussi dans la fiche boutique ; `MarketCollectionReward_Reward`
+reste classé `collections` et sert aussi au détail d'un nid
+(`ui_nursery::draw_detail`).
 
 ## 3. Inventaire par écran
 
@@ -99,13 +165,12 @@ Barre supérieure, colonne latérale, tiroir de filtre et popup de contexte.
 | `MessageContextButtonBuy` | Get Companion | Trouver amie | `22.pak_000 / 001` |
 | `MessageContextButtonCollection` | Collection | Collection | `22.pak_000 / 001` |
 | `MessageContextButtonChangeHabitat` | Change Habitat | Changer d'habitat | `22.pak_000 / 001` |
-| `MessageContextButtonBabyReady` | Baby Ready | Bébé prêt | `22.pak_000 / 001` |
-| `MessageContextButtonBabyBreedInProg` | Breeding In Progress | Élevage en cours | `22.pak_000 / 001` |
 | `MessageContextButtonBabyRecover` | Recover Baby | Récupérer bébé | `22.pak_000 / 001` |
 | `MessageContextButtonMinigameKungFuScrat` | Play game! | Jouer ! | `22.pak_000 / 001` |
 | `MessageContextButtonPlayMovie` | Play movies! | Regarde les films ! | `22.pak_000 / 001` |
 | `MessageContextButtonComplete` | Baby: | Bébé : | `22.pak_000 / 001` |
 | `MessageContextButtonTimer` | \[183]%s | \[183]%s | `22.pak_000 / 001` |
+| `Achievement_Popup_Complete` | — | — | `22.pak_000 / 001` · code : `ui_reborn::draw_hud` (tuile d'action), `main::draw_completion` |
 
 Familles disponibles dans le blob : `MessageHUD_` (12 clés EN, 0 absentes en FR, 0 vides en EN) ; `MessageContextButton` (12 clés EN, 0 absentes en FR, 0 vides en EN).
 
@@ -142,6 +207,15 @@ Onglets de catégories, prix, états verrouillé/soldé, extensions de terrain.
 | `MainMiscBuy` | Buy | Acheter | `22.pak_000 / 001` |
 | `MessageLandExpansionConfirm` | Would you like to purchase this land expansion? | Acheter cet agrandissement ? | `22.pak_000 / 001` |
 | `MainLand_Expansion_Confirmation` | Would you like to purchase this land expansion for %d \[29]? | Acheter cet agrandissement pour %d \[29] ? | `22.pak_000 / 001` |
+| `MainHelp_Resources_Coins_Title` | — | — | `22.pak_000 / 001` · code : `main::lang_icon_key` (icône `\[22]`), `main::quest_detail` |
+| `MainHelp_Resources_Cash_Title` | — | — | `22.pak_000 / 001` · code : `main::lang_icon_key` (icône `\[29]`), `main::draw_completion` |
+| `MainHelp_Resources_Reputation_Title` | — | — | `22.pak_000 / 001` · code : `main::lang_icon_key` (icône `\[50]`) |
+| `MessageCoppa_Confirm` | — | — | `22.pak_000 / 001` · code : `main::confirm_shop_purchase`, `ui_shop::draw_shop` |
+
+Ces trois libellés de ressource sont des **corrections de rattachement** : R13 les
+rangeait dans `pause_options` par leur préfixe `MainHelp_`, le code les utilise
+comme libellés de devise (pièces, glands, cœurs) dans les prix et les
+récompenses.
 
 Familles disponibles dans le blob : `Mainstore_category_` (9 clés EN, 0 absentes en FR, 0 vides en EN) ; `Market` (23 clés EN, 0 absentes en FR, 0 vides en EN).
 
@@ -187,6 +261,8 @@ Onglet COLLECTIONS, récompenses et popup de collection terminée.
 | `MessageCollectionComplete_Reward` | REWARDS! | RÉCOMPENSES ! | `22.pak_000 / 001` |
 | `MessageCollectionComplete_Button_OK` | OK | OK | `22.pak_000 / 001` |
 | `MessageCollectionComplete_Button_Share` | SHARE | PARTAGER | `22.pak_000 / 001` |
+| `MessageCollection_Title` | — | — | `22.pak_000 / 001` · code : `scene_ui::caption`, `ui_reborn::draw_hud`, `ui_shop::draw_store_tabs` |
+| `MessageCollectionItemLocked` | — | — | `22.pak_000 / 001` · code : `main::main` (confirmation), `ui_shop::draw_shop` (catégorie vide) |
 
 Familles disponibles dans le blob : `Collection_Collect_` (80 clés EN, 0 absentes en FR, 0 vides en EN) ; `MessageCollectionComplete_` (5 clés EN, 0 absentes en FR, 0 vides en EN).
 
@@ -233,6 +309,13 @@ Nids, compteurs de familles, minuteries, éclosion, bébés perdus.
 | `MarketHatch_RetrieveBoth` | You have a baby in both Ice World and Dino World! | Un bébé t'attend dans le monde de glace et le monde des dinosaures ! | `22.pak_000 / 001` |
 | `MarketHatch_RetrieveDino` | To retrieve your Dino World baby, you need to go there! | Pour récupérer ton bébé du monde des dinosaures, tu dois t'y rendre ! | `22.pak_000 / 001` |
 | `MarketHatch_RetrieveIce` | To retrieve your Ice World baby, you need to go there! | Pour récupérer ton bébé du monde de glace, tu dois t'y rendre ! | `22.pak_000 / 001` |
+| `MessageOpenNest` | — | — | `22.pak_000 / 001` · code : `ui_nursery::stage_key` (nid libre) |
+| `MessageContextButtonBabyReady` | — | — | `22.pak_000 / 001` · code : `ui_nursery::stage_key` (stade du nid) |
+| `MessageContextButtonBabyBreedInProg` | — | — | `22.pak_000 / 001` · code : `ui_nursery::stage_key` (stade du nid) |
+
+`MessageContextButtonBabyReady` et `MessageContextButtonBabyBreedInProg`
+sont déplacés du HUD (R13) vers la nurserie : `ui_nursery::stage_key` les
+associe aux stades d'un nid.
 
 Familles disponibles dans le blob : `MessageBreedingMenu_` (29 clés EN, 0 absentes en FR, 0 vides en EN) ; `MarketHatch_` (7 clés EN, 0 absentes en FR, 0 vides en EN).
 
@@ -362,6 +445,7 @@ Menu de pause, réglages, aide, compte, confirmations de sortie.
 | `MainDiscard` | Discard | Jeter | `22.pak_000 / 001` |
 | `MainLater` | LATER | PLUS TARD | `22.pak_000 / 001` |
 | `MainCredits_Title` | Credits | Crédits | `22.pak_000 / 001` |
+| `MainSounds` | — | — | `22.pak_000 / 001` · code : `scene_ui::caption` (`Options`/`mute`), `scene_ui::draw_page` |
 
 Familles disponibles dans le blob : `MainGLCloud_` (4 clés EN, 0 absentes en FR, 0 vides en EN) ; `MainHelp_Category_` (5 clés EN, 0 absentes en FR, 0 vides en EN).
 
@@ -478,10 +562,84 @@ Statut du village (étoiles, catégories), niveaux, familles complètes, quêtes
 | `MessageCharacter_Manny` | Manny | Manny | `22.pak_000 / 001` |
 | `MessageCharacter_Peaches` | Peaches | Peaches | `22.pak_000 / 001` |
 | `MessageCharacter_Sid` | Sid | Sid | `22.pak_000 / 001` |
+| `Quest_Reward` | — | — | `22.pak_000 / 001` · code : `main::quest_detail` |
 
 Familles disponibles dans le blob : `MessageVillageStatus_` (35 clés EN, 0 absentes en FR, 0 vides en EN) ; `MessageFamilyComplete_` (5 clés EN, 0 absentes en FR, 0 vides en EN) ; `Dialog_` (274 clés EN, 0 absentes en FR, 0 vides en EN).
 
-## 4. Clés absentes ou à confirmer
+### 3.11 Écran titre / chargement (`titre_chargement`)
+
+Captures : aucune capture dédiée (écran titre non capturé).
+
+Phase de chargement puis écran titre, ajoutés en R18 d'après le code
+(`scene_ui::intro`, `main::main`).
+
+| Clé | EN | FR | Provenance |
+|---|---|---|---|
+| `MainMiscLoading` | — | — | `22.pak_000 / 001` · code : `main::main` |
+| `MainMiscTapToCont` | — | — | `22.pak_000 / 001` · code : `scene_ui::intro`, `main::main` |
+| `SNS_Game_Title` | — | — | `22.pak_000 / 001` · code : `main::main` |
+| `MainContinue` | — | — | `22.pak_000 / 001` · code : `scene_ui::intro` (`Screen::Title`) |
+
+Familles disponibles dans le blob : `SNS_` (95 clés EN, 0 absentes en FR, 0
+vides en EN) ; `MainMisc` (3 clés EN, 0 absentes en FR, 0 vides en EN).
+
+### 3.12 Navigation et libellés génériques (`navigation`)
+
+Captures : toutes (boutons de navigation des panneaux).
+
+Commandes `prev`/`next` et retour, partagées par plusieurs écrans
+(`scene_ui::caption`), plus le repli générique de nom introuvable. Elles sont
+ajoutées en R18 comme écran transversal : le code les utilise sur la boutique,
+les quêtes, les collections, les succès, le VIP, le guide et la nurserie.
+
+| Clé | EN | FR | Provenance |
+|---|---|---|---|
+| `MainButtonPrevious` | — | — | `22.pak_000 / 001` · code : `scene_ui::caption` (`prev`, `Nursery`/`left`) |
+| `MainHelp_Button_Back` | — | — | `22.pak_000 / 001` · code : `scene_ui::caption` (`Action::Back` hors `Help`) |
+| `MessageQuestionMark` | — | — | `22.pak_000 / 001` · code : `main::missing_name_label`, `ui_shop::collection_label` |
+
+Familles disponibles dans le blob : `MainButton` (2 clés EN, 0 absentes en FR,
+0 vides en EN) ; `MessageQuestion` (1 clé EN, 0 absente en FR, 0 vide en EN).
+
+## 4. Clés présentes mais encore inutilisées par le code (R18)
+
+Sur les **320 clés** de l'inventaire, **64** sont utilisées par le client Rust
+et **256** ne le sont pas encore. Ces 256 clés sont **conservées** : elles
+préparent les écrans non encore construits (C5 pause/options, C6 VIP/IAP,
+C7 statut/social, C12 carte, C13 mini-jeux, C14 quêtes/dialogues, C15
+tutoriel, C16 animations de déblocage). Aucune n'est supprimée ni déplacée.
+
+Décompte par écran (sortie de `tools/audit_ui_lang.py` croisée avec
+`tools/ui_reborn_labels.py`, état R18) :
+
+| Écran | Clés | Utilisées | Encore inutilisées | Tâches de destination |
+|---|---|---|---|---|
+| `hud_village` | 29 | 6 | 23 | C7 (statut), C14 (quêtes) |
+| `boutique` | 29 | 14 | 15 | C6 (IAP), C16 |
+| `inventaire` | 12 | 3 | 9 | C10 (suite), C7 |
+| `collections` | 13 | 8 | 5 | C10 (suite), C16 |
+| `nurserie` | 38 | 16 | 22 | C11 (suite) |
+| `carte_social` | 29 | 1 | 28 | C12 |
+| `mini_jeux` | 31 | 0 | 31 | C13 |
+| `pause_options` | 37 | 5 | 32 | C5, C15 |
+| `vip_iap` | 49 | 1 | 48 | C6 |
+| `statut_dialogue` | 46 | 3 | 43 | C7, C14 |
+| `titre_chargement` | 4 | 4 | 0 | — |
+| `navigation` | 3 | 3 | 0 | — |
+| **Total** | **320** | **64** | **256** | — |
+
+Historique du comptage : au moment de l'audit R17, le code utilisait 55 clés
+dont 16 absentes de l'inventaire, soit **264 clés de R13 encore inutilisées**.
+Depuis, C10 (`ui_shop.rs`) et C11 (`ui_nurserie.rs`) ont été intégrés : 8 clés
+supplémentaires de R13 sont désormais utilisées, d'où **256** clés encore
+inutilisées (inchangé après complétion puisque les 17 clés ajoutées sont
+toutes utilisées).
+
+Inventaire détaillé des 256 clés encore inutilisées : il reste dans
+`tools/ui_reborn_labels.py` (catalogue `SCREENS`) et se relit localement par
+l'audit (`listed_not_used`), sans être recopié ici.
+
+## 5. Clés absentes ou à confirmer
 
 Aucune clé **listée** dans cet inventaire ne manque dans les blobs EN/FR.
 En revanche, plusieurs éléments visibles sur les captures n'ont **pas** de
@@ -498,7 +656,7 @@ l'implémentation de l'écran (provenance = capture, confiance moyenne).
 | Écran Options / Pause | aucune capture dédiée ; clés `MainIGM`, `MainOptions`, `MainResume`, `MainQuit`, `MainSettings`, `MainSound*`, `MainMusic`, `MainNotifications`, `MainLanguage` | moyenne : les clés existent, leur disposition à l'écran reste à relever sur capture |
 | Écrans non couverts (succès, événements, courrier, tutoriel, contact, COPPA, crédits) | familles `Achievement_` (75), `Lottery_` (34), `MessageDailyChallenge_` (23), `DailyBonus_` (13), `SNS_` (95), `Contact_` (79), `MessageCoppa_` (41), `MessageLoadingScreenHint` (27), `Dialog_` (274), `TutorialsTutorial_*` (54) | **hors périmètre R13** : comptées, non inventoriées clé par clé |
 
-## 5. Contraintes de rendu déduites des clés
+## 6. Contraintes de rendu déduites des clés
 
 Reprises de `research/54-formatage-lang.md` (tâche C1), applicables à cet
 inventaire :
@@ -516,12 +674,13 @@ inventaire :
   FR = `001` ; l'outil se limite à ces deux-là (paramétrable par
   `--en-blob` / `--fr-blob`).
 
-## 6. Limites
+## 7. Limites
 
-- Le **rattachement clé → écran** est déduit des libellés et des captures :
-  le bloc UI de `libiceage.so` n'est pas décompilé
-  (`research/30-interface-1to1.md` §2). Chaque clé peut donc apparaître sur
-  un autre écran que celui listé ici.
+- Le **rattachement clé → écran** est déduit des libellés et des captures
+  (R13) puis confronté au code client (audit R17). Pour les 256 clés qu'aucun
+  code n'utilise encore, le rattachement reste une déduction (confiance
+  moyenne) : le bloc UI de `libiceage.so` n'est pas décompilé
+  (`research/30-interface-1to1.md` §2).
 - Les **familles** sont comptées par préfixe dans le blob EN : elles
   incluent des clés hors écran (ex. `Market` couvre `MarketHatch_*`, qui
   appartient à la nurserie).
@@ -534,11 +693,14 @@ inventaire :
   `Android_*`) : le choix des clés pour la cible Linux/Android reste à
   arbitrer (§4).
 
-## 7. Reproduire
+## 8. Reproduire
 
 ```bash
 # inventaire Markdown sur stdout (cache local par défaut)
 python3 tools/ui_reborn_labels.py --keys-only
+
+# audit croisé : clés du code vs inventaire (sorties hors dépôt)
+python3 tools/audit_ui_lang.py --lang-dir ~/iav-cache/lang --md /tmp/r18-audit.md
 
 # sorties locales hors dépôt, un seul écran, mode strict
 python3 tools/ui_reborn_labels.py --screen vip_iap --lang-dir ~/iav-cache/lang \

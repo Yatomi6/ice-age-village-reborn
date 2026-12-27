@@ -228,8 +228,11 @@ class ReportTests(unittest.TestCase):
         report = al.build_report(self.literals, self.root)
         catalog = report["catalog"]
         self.assertTrue(catalog["available"])
-        self.assertIn("MainMiscLoading", catalog["used_not_listed"])
+        # R18 : l'inventaire liste les clés réellement utilisées par le code.
+        self.assertNotIn("MainMiscLoading", catalog["used_not_listed"])
         self.assertNotIn("MainMiscLoading", catalog["listed_not_used"])
+        # Les clés de R13 qu'aucun code n'utilise encore restent listées.
+        self.assertIn("MainAbout", catalog["listed_not_used"])
 
     def test_markdown_and_json_render(self):
         report = al.build_report(self.literals, self.root)
