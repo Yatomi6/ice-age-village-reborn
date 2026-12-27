@@ -23,6 +23,7 @@ mod progress;
 mod scene_ui;
 mod textures;
 mod transaction;
+mod ui_hud;
 mod ui_minigames;
 mod ui_nursery;
 mod ui_quests;
@@ -307,7 +308,7 @@ fn hud_label_scale(width: f32, available: f32, preferred: f32) -> f32 {
 fn hud_footer(view: Viewport) -> Rect {
     hud_rect(
         view,
-        ui_reborn::HudLayout::new(938.0, 522.0).footer.render_rect(),
+        ui_hud::HudLayout::new(938.0, 522.0).footer.render_rect(),
     )
 }
 
@@ -3766,7 +3767,7 @@ async fn main() {
                 } else {
                     None
                 };
-                let hud_layout = ui_reborn::HudLayout::new(938.0, 522.0);
+                let hud_layout = ui_hud::HudLayout::new(938.0, 522.0);
                 let hud_view = hud_viewport(screen_width(), screen_height()).map(|(view, _)| view);
                 if let Some(reborn_render::scenes::Action::Command(id)) = action.as_ref() {
                     match id.as_str() {
@@ -4850,7 +4851,7 @@ async fn main() {
                     });
                     let hud_hovered = panel_shown.is_none()
                         && !arcade_open
-                        && ui_reborn::draw_hud(
+                        && ui_hud::draw_hud(
                             hud_layout,
                             view,
                             &skin,
