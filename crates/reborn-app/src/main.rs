@@ -26,6 +26,7 @@ mod transaction;
 mod ui_achievements;
 mod ui_completion;
 mod ui_hud;
+mod ui_menu;
 mod ui_minigames;
 mod ui_nursery;
 mod ui_quests;
@@ -3174,6 +3175,8 @@ async fn main() {
     let mut panel: Option<Panel> = None;
     let mut panel_shown: Option<Panel> = None;
     let mut panel_fade = Fade::default();
+    // C24 : état du panneau P=12 Menu/pause décodé (`ui_menu`).
+    let mut menu_state = ui_menu::MenuState::default();
     let mut quest_sel = 0usize;
     let mut quest_flow: Option<ui_quests::QuestFlow> = None;
     let mut quest_completed_queue: std::collections::VecDeque<String> =
@@ -4030,6 +4033,29 @@ async fn main() {
                                     }
                                 }
                             }
+                            Some(Panel::Help) => {
+                                if pressed(KeyCode::Down) || pressed(KeyCode::Right) {
+                                    menu_state.select_next();
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                } else if pressed(KeyCode::Up) || pressed(KeyCode::Left) {
+                                    menu_state.select_prev();
+                                    if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_select", 0.6);
+                                    }
+                                }
+                                if pressed(KeyCode::Enter) {
+                                    if let Some(fiche) = menu_state.selected_action() {
+                                        ui_menu::activate(
+                                            fiche,
+                                            &mut panel,
+                                            &mut panel_fade,
+                                            &mut audio,
+                                        );
+                                    }
+                                }
+                            }
                             Some(Panel::Options) => {
                                 // Physical volume keys already handled globally.
                                 if action.is_some() {
@@ -4845,8 +4871,10 @@ async fn main() {
                                 fx,
                                 show_debug_hud,
                             ),
+                            Panel::Help => {
+                                ui_menu::draw(&mut hits, &ui, &menu_state, fx)
+                            }
                             Panel::Status
-                            | Panel::Help
                             | Panel::Guide
                             | Panel::Options => {
                                 scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, &menu, fx)
@@ -5056,6 +5084,15 @@ async fn main() {
                                         now,
                                     );
                                 }
+                                (Panel::Help, Selection::MenuAction(fiche)) => {
+                                    menu_state.keyboard_focus = false;
+                                    ui_menu::activate(
+                                        fiche as u16,
+                                        &mut panel,
+                                        &mut panel_fade,
+                                        &mut audio,
+                                    );
+                                }
                                 (Panel::Collections, Selection::Place(i)) => {
                                     inv_sel = i;
                                     let name = ui_shop::inventory_items(sess.simulation(), cat)
@@ -5078,13 +5115,16 @@ async fn main() {
                                 }
                                 _ => {}
                             }
-                            let select_sound = if matches!(selection, Selection::Close) {
-                                "sfx_ui_back"
+                            // C24 : `ui_menu::activate` joue les sons décodés de P=12.
+                            let select_sound = if p == Panel::Help {
+                                None
+                            } else if matches!(selection, Selection::Close) {
+                                Some("sfx_ui_back")
                             } else {
-                                "sfx_ui_select"
+                                Some("sfx_ui_select")
                             };
-                            if let Some(a) = audio.as_mut() {
-                                a.play_label(select_sound, 0.6);
+                            if let (Some(sound), Some(a)) = (select_sound, audio.as_mut()) {
+                                a.play_label(sound, 0.6);
                             }
                         }
                     }
@@ -5361,6 +5401,7 @@ async fn main() {
                                 | Panel::Nursery
                                 | Panel::Vip
                                 | Panel::Events
+                                | Panel::Help
                         )
                     ) && quest_flow.is_none()
                     {

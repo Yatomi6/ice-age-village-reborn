@@ -113,7 +113,8 @@ pub(super) const HUD_ACTIONS: [(&str, Screen); 5] = [
     ("MessageHUD_Tools_Breeding", Screen::Nursery),
     ("MessageHUD_Tools_Collection", Screen::Collections),
     ("MessageHUD_Tools_Social", Screen::Achievements),
-    ("MessageHUD_Tools_Menu", Screen::Options),
+    // C24 : le bouton HUD i=91 (`49e3a4` → `497640(UI, 0x0c)`) ouvre P=12.
+    ("MessageHUD_Tools_Menu", Screen::Help),
 ];
 
 fn layout(screen: Screen) -> Scene {
@@ -291,6 +292,10 @@ impl Controls {
 
     pub fn read(&mut self, audio: &mut Option<AudioEngine>) -> Option<Action> {
         let scene = self.nav.current_mut();
+        // C24 : le panneau P=12 (ui_menu) gère ses propres hitboxes/clavier.
+        if scene.screen == Screen::Help {
+            return None;
+        }
         if is_key_pressed(KeyCode::F6) {
             let reverse = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
             if self.focused || reverse {
@@ -602,6 +607,8 @@ pub enum Selection {
     QuestConfirmYes,
     QuestConfirmNo,
     QuestClose,
+    /// C24 : fiche bouton du panneau P=12 (`ui_menu`).
+    MenuAction(usize),
 }
 
 #[derive(Default)]
@@ -749,7 +756,7 @@ mod tests {
             ("Breeding", Screen::Nursery),
             ("Collection", Screen::Collections),
             ("Social", Screen::Achievements),
-            ("Menu", Screen::Options),
+                            ("Menu", Screen::Help),
         ]
         .into_iter()
         .enumerate()
