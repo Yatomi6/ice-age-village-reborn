@@ -90,8 +90,23 @@ Les autres passes (listings des bras de texte, des callbacks, tables,
 4. Confirmer sur capture si les libellés de texte sont cliquables
    (`fiche[0x1a]`).
 
-## Concurrence
+## Concurrence et remise
 
 `./dev agent conflicts --mine` signale un chevauchement annoncé sur
 `crates/reborn-app/src/main.rs` avec `agent/menu-pause` ; ce lot ne touche
-aucun fichier Rust (`git status -sb` propre sur `crates/**`).
+aucun fichier Rust.
+
+- Base de comparaison de l'outil : `d29b0b097aa84c508cb8f26526f26417960fedd5`
+  (merge-base avec `agent/menu-pause`) ; `main.rs` y a évolué côté `main`
+  depuis, d'où le faux positif hérité de C19.
+- Contrôle direct : `git diff --exit-code 3c17d55 HEAD --
+  crates/reborn-app/src/main.rs` réussit ; les trois commits du lot ne
+  touchent que `tools/ghidra/Asm.java`, `tools/ghidra/UiTable.java`,
+  `research/66-panneau-ui.md`, `docs/progress/dossier-panneau-ui.md`.
+- `./dev agent finish` s'arrête donc sur « Coordinate overlapping files
+  before handoff » avant de lancer `tools/check.sh`. La vérification a été
+  faite séparément : `bash tools/agent.sh env ./dev agent check` sort en 0
+  (142 tests Python OK, tests Rust sans échec, avertissements Clippy
+  existants sur `crates/reborn-app/src/main.rs` uniquement).
+- L'orchestrateur doit relire ces quatre chemins et intégrer la branche
+  (`./dev agent integrate dossier-panneau-ui <SHA>`).
