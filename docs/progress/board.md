@@ -61,7 +61,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C3 | Accents et glyphes manquants (PC-17) | P2 | intégrée (Copilot, 598f3993) | V12/F1/F2 | `agent/glyphes-accents` |
 | C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | intégrée (FreeBuff, 5b77375) | V12/M1/W1 | `agent/decompilation-recompenses` |
 | C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | attribuée (Copilot) | C1/C9/R12 | `agent/menu-pause` |
-| C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/vip-evenements` |
+| C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | attribuée (FreeBuff) | C1/C9/R12 | `agent/vip-evenements` |
 | C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
 | C8 | Références originales appariées (PC-01) | P2 | intégrée (Copilot, f8d1536) | — | `agent/references-originales` |
 | R12 | Spécification UI Reborn à partir des captures | P0 | intégrée (FreeBuff, d6847842) | — | `agent/spec-ui-reborn` |
@@ -83,7 +83,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C15 | Tutoriel de première partie (UI Reborn) | P1 | intégrée (Copilot, be22dca) | C14/C9, Ghidra exclusif | `agent/tutoriel-reborn` |
 | C16 | Animations scénarisées de déblocage (Buck/Dino World, bateau pirate) | P2 | bloquée (après C9/UI) | C9, Ghidra exclusif | `agent/animations-deblocage` |
 | C17 | Refonte visuelle complète de l'UI Reborn d'après les 28 captures | P0 | attribuée (Codex) | C9..C14 | `agent/refonte-ui-captures` |
-| Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | attribuée (FreeBuff) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
+| Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
 | P6 | Vérification Android : lancement, cache et rendu | P1 | intégrée (Copilot) | P5/P4 | `agent/android-verification` |
@@ -170,10 +170,14 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
    suivi des tâches de quête dans le moteur), **R20** (FreePi, matrice de
    contrôle des captures). Intégrer ensuite C17, C15, Q4 et R20, puis reprendre
    la file UI : C16, C5, C6, C7 **un à un** ; C12 après C7 ; V13 en dernier.
-   C15 est intégrée (`be22dca`, fusion `c89a1f6`). **C5** (menu pause,
-   options, langue, aide, crédits) est attribuée à **Copilot**
-   (`agent/menu-pause`) en module autonome `ui_pause.rs` + câblage minimal
-   additif dans `main.rs`, en concurrence avec C17.
+   C15 est intégrée (`be22dca`, fusion `c89a1f6`) et Q4 est intégrée
+   (`0b1d7b6`, fusion `af2cfcc`). **C5** (menu pause, options, langue, aide,
+   crédits) est attribuée à **Copilot** (`agent/menu-pause`) en module
+   autonome `ui_pause.rs` + câblage minimal additif dans `main.rs`, en
+   concurrence avec C17. **C6** (VIP, IAP, bonus quotidien, événements) est
+   attribuée à **FreeBuff** (`agent/vip-evenements`) en module autonome
+   `ui_vip.rs` + câblage minimal additif dans `main.rs` + `reborn-core`/
+   `reborn-formats`, en concurrence avec C17 et C5.
    R19 est clôturée en l'état : `adb shell` a encore expiré pendant la
    reprise ; reprise possible des captures si adb redevient fiable.
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile

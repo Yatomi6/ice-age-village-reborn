@@ -809,6 +809,18 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   minimal additif dans `main.rs`, `ui_reborn.rs`/`scene_ui.rs`/modules UI de
   C17 interdits ; tables `21_021`/`21_027`/`21_026`, pile de retour
   `FUN_0049e844`/`FUN_004bcc38`, checklist `docs/validation/08-menu-aide.md`.
+- **Q4 intégrée** (FreeBuff, `0b1d7b6`, fusion `af2cfcc`) : suivi étendu des
+  kinds de quête dans `reborn-core` (`quests.rs`/`simulation.rs`/`game.rs`),
+  API déterministes et progression partielle dans `Checkpoint`, sans changer
+  le format `IceAgeQuestStatuses` ni les kinds 2/9/19. 40+ kinds sourcés,
+  12 et 45 non suivis, kind 44 en confiance faible. Documentation
+  `research/61-suivi-taches-quetes.md` ; tests `reborn-core` 75 OK, suite
+  agent 118 tests OK.
+- **C6 — VIP, IAP, bonus quotidien et événements** attribuée à **FreeBuff**
+  (`agent/vip-evenements`). Module autonome `ui_vip.rs`, câblage minimal
+  additif dans `main.rs`, `reborn-core`/`reborn-formats` autorisés ;
+  `ui_reborn.rs`/`scene_ui.rs`/modules UI C17 et `ui_pause.rs` interdits ;
+  checklist `docs/validation/09-vip-iap-evenements.md`.
 - **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
   à **FreeBuff** (`agent/suivi-taches-quetes`, fiche et prompt). Uniquement
   `reborn-core` (`quests.rs`, `simulation.rs`, `game.rs`), kinds sourcés de
