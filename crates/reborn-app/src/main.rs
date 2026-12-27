@@ -308,15 +308,6 @@ fn hud_label_scale(width: f32, available: f32, preferred: f32) -> f32 {
     preferred.min(available.max(0.0) / width.max(1.0))
 }
 
-// Les marges suivent la projection des boutons, y compris le badge de niveau.
-#[cfg(test)]
-fn hud_footer(view: Viewport) -> Rect {
-    hud_rect(
-        view,
-        ui_hud::HudLayout::new(938.0, 522.0).footer.render_rect(),
-    )
-}
-
 /// Resolved element sprite: render sheet id and animation index (`21_001`).
 #[derive(Clone, Copy)]
 struct SpriteRef {
@@ -3162,6 +3153,8 @@ async fn main() {
     // R6 : panneau plein écran courant, dernier panneau dessiné (fermeture
     // animée) et curseurs propres à chaque panneau.
     let mut controls = scene_ui::Controls::new();
+    // C28 : état des tiroirs GOALS/STUFF et fondu UI[a00] (`research/68 §7`).
+    let mut hud_state = ui_hud::HudState::default();
     let mut achievement_start = 0usize;
     // 21_014, research/31 §3.1. No activation dates in this table.
     let themes: Vec<String> = std::fs::read(cache.join("tables/21_014.bin"))
@@ -3569,12 +3562,18 @@ async fn main() {
                 let quest_modal = quest_flow.is_some();
                 let world_input =
                     !popup && !quest_modal && panel_shown.is_none() && !arcade_open;
+                let window = [
+                    screen_width().round().max(1.) as u32,
+                    screen_height().round().max(1.) as u32,
+                ];
+                controls.sync_hud(window, hud_state);
                 let action = if !popup && !quest_modal && !arcade_open {
                     controls.read(&mut audio)
                 } else {
                     None
                 };
-                let hud_layout = ui_hud::HudLayout::new(938.0, 522.0);
+                // C28 : HUD 1:1 en coordonnées logiques hauteur 640.
+                let hud_layout = ui_hud::HudLayout::new(screen_width(), screen_height());
                 let hud_view = hud_viewport(screen_width(), screen_height()).map(|(view, _)| view);
                 if let Some(reborn_render::scenes::Action::Command(id)) = action.as_ref() {
                     match id.as_str() {
@@ -3583,6 +3582,30 @@ async fn main() {
                         "fullscreen" => {
                             fullscreen = !fullscreen;
                             set_fullscreen(fullscreen);
+                        }
+                        // Tiroirs décodés : 52 bascule UI+a28, 79 bascule UI+a27
+                        // (`4e3858` / `4e3b1c`, M) ; sons `4954b4` (M).
+                        "hud_goals" => {
+                            hud_state.goals_open = !hud_state.goals_open;
+                            let sound = if hud_state.goals_open {
+                                "sfx_ui_expand"
+                            } else {
+                                "sfx_ui_retract"
+                            };
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label(sound, 0.6);
+                            }
+                        }
+                        "hud_tools" => {
+                            hud_state.tools_open = !hud_state.tools_open;
+                            let sound = if hud_state.tools_open {
+                                "sfx_ui_expand"
+                            } else {
+                                "sfx_ui_retract"
+                            };
+                            if let Some(a) = audio.as_mut() {
+                                a.play_label(sound, 0.6);
+                            }
                         }
                         _ => {}
                     }
@@ -4530,8 +4553,18 @@ async fn main() {
                     && panel.is_none()
                     && completion.is_empty()
                     && is_mouse_button_pressed(MouseButton::Left)
+                    && hud_layout
+                        .controls(&hud_state)
+                        .into_iter()
+                        .map(|hit| hud_layout.px(hit))
+                        .all(|px| {
+                            !(mx >= px.x
+                                && mx <= px.x + px.w
+                                && my >= px.y
+                                && my <= px.y + px.h)
+                        })
                     && hud_view.is_none_or(|view| {
-                        hud_layout.controls().into_iter().all(|bounds| {
+                        hud_layout.legacy_controls().into_iter().all(|bounds| {
                             !hud_rect(view, bounds.render_rect()).contains((mx, my).into())
                         })
                     })
@@ -4694,6 +4727,7 @@ async fn main() {
                             game.acorns,
                             goals_count,
                             xp_fraction,
+                            &hud_state,
                             &controls,
                         );
                     macroquad::miniquad::window::set_mouse_cursor(
@@ -5868,15 +5902,15 @@ mod ui_tests {
     }
 
     #[test]
-    fn hud_footer_and_long_labels_fit_both_windows() {
+    fn hud_logical_boxes_and_labels_fit_both_windows() {
         for (w, h) in [(938.0, 522.0), (1280.0, 720.0)] {
-            let (view, _) = hud_viewport(w, h).unwrap();
-            let footer = hud_footer(view);
-            assert!(footer.w > 0.0 && footer.bottom() <= h);
-            for item in [Hud::Goals, Hud::Badge, Hud::Stuff] {
-                assert!(!footer.overlaps(&hud_rect(view, item.rect())));
+            let hud = ui_hud::HudLayout::new(w, h);
+            for rect in [hud.top_bar, hud.goals, hud.stuff, hud.menu, hud.coins_plus] {
+                let px = hud.px(rect);
+                assert!(px.x >= 0.0 && px.y >= 0.0);
+                assert!(px.x + px.w <= w + 0.01 && px.y + px.h <= h + 0.01);
             }
-            let width = Hud::Goals.rect().size[0] - 12.0;
+            let width = hud.goals_label.w - 12.0;
             assert!(hud_label_scale(200.0, width, 0.45) * 200.0 <= width);
             assert_eq!(hud_label_scale(40.0, width, 0.45), 0.45);
         }

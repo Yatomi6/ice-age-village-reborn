@@ -8,7 +8,8 @@ pub(super) fn prepare(image: &mut Image, format: Option<u16>) {
 }
 
 use super::{blob_name, draw_label, screen_view, Align, Atlas, RenderFont};
-use reborn_formats::bsprite::Module;
+use reborn_core::anim::module_placement;
+use reborn_formats::bsprite::{BspriteHeader, Module};
 
 pub(super) fn filter_mode(name: &str) -> FilterMode {
     let stem = name
@@ -284,6 +285,7 @@ impl<'a> Skin<'a> {
         true
     }
 
+    #[allow(dead_code)]
     pub(super) fn bar(&self, dst: Rect) {
         if let Some(sprite) = self.ui.and_then(|a| module(a, 366)) {
             sprite.nine_slice(dst, WHITE);
@@ -334,6 +336,7 @@ impl<'a> Skin<'a> {
         }
     }
 
+    #[allow(dead_code)]
     pub(super) fn button(&self, goals: bool, dst: Rect) {
         if let Some(sprite) = self.ui.and_then(|a| module(a, if goals { 16 } else { 14 })) {
             sprite.nine_slice(dst, WHITE);
@@ -348,6 +351,7 @@ impl<'a> Skin<'a> {
         }
     }
 
+    #[allow(dead_code)]
     pub(super) fn badge(&self, dst: Rect) {
         if let Some(sprite) = self.ui.and_then(|a| module(a, 27)) {
             sprite.contained(dst, WHITE);
@@ -360,6 +364,141 @@ impl<'a> Skin<'a> {
             );
         }
     }
+
+    /// Dessine une frame du sprite HUD `4` = `24_004` (`research/68 §10`).
+    /// `origin` est l'origine logique de la fiche (hauteur 640) ; `scale` vaut
+    /// `H_écran / 640` (`74409c`). Les modules d'une frame sont placés à
+    /// `origin + déplacement FModule` comme `reborn_render::compose`.
+    pub(super) fn hud_frame(&self, frame: usize, origin: [f32; 2], scale: f32, tint: Color) -> bool {
+        let Some(atlas) = self.ui else { return false };
+        let Some(header) = atlas.header.as_ref() else {
+            return false;
+        };
+        if [header.width as f32, header.height as f32] != [atlas.w, atlas.h] {
+            return false;
+        }
+        for part in frame_parts(header, frame) {
+            let x = (origin[0] + part.offset[0]) * scale;
+            let y = (origin[1] + part.offset[1]) * scale;
+            let w = part.size[0] * scale;
+            let h = part.size[1] * scale;
+            if let Some(c) = part.fill {
+                // Module rempli (0xFE, ARGB) : fond bleu des barres et des
+                // boutons de 24_004 (research/63 §Rendu, élevée).
+                draw_rectangle(
+                    x,
+                    y,
+                    w,
+                    h,
+                    Color::new(
+                        c.r * tint.r,
+                        c.g * tint.g,
+                        c.b * tint.b,
+                        c.a * tint.a,
+                    ),
+                );
+                continue;
+            }
+            let flipped = part.flags & 4 != 0;
+            let (dest, rotation, pivot) = if flipped {
+                let center = vec2(x + w * 0.5, y + h * 0.5);
+                (
+                    Rect::new(center.x - h * 0.5, center.y - w * 0.5, h, w),
+                    std::f32::consts::FRAC_PI_2,
+                    Some(center),
+                )
+            } else {
+                (Rect::new(x, y, w, h), 0.0, None)
+            };
+            draw_texture_ex(
+                &atlas.texture,
+                dest.x,
+                dest.y,
+                tint,
+                DrawTextureParams {
+                    source: Some(part.source),
+                    dest_size: Some(vec2(w, h)),
+                    rotation,
+                    flip_x: part.flags & 1 != 0,
+                    flip_y: part.flags & 2 != 0,
+                    pivot,
+                },
+            );
+        }
+        true
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct FramePart {
+    source: Rect,
+    offset: [f32; 2],
+    size: [f32; 2],
+    flags: u8,
+    fill: Option<Color>,
+}
+
+/// Modules image d'une frame BSPRITE, placement parent 0 (`module_placement`,
+/// `research/63 §Rendu`, élevée). Index emballé `module + (flags>>6)<<8`.
+fn frame_parts(header: &BspriteHeader, index: usize) -> Vec<FramePart> {
+    let Some(frame) = header.frames.get(index) else {
+        return Vec::new();
+    };
+    let start = usize::from(frame.first_fmodule);
+    let Some(fmodules) = header
+        .fmodules
+        .get(start..start + usize::from(frame.fmodule_count))
+    else {
+        return Vec::new();
+    };
+    let mut parts = Vec::with_capacity(fmodules.len());
+    for &fm in fmodules {
+        let packed = reborn_core::anim::packed_index(fm.module, fm.flags);
+        let Some(module) = header.modules.get(packed) else {
+            continue;
+        };
+        match *module {
+            Module::Image { x, y, w, h } => {
+                if x < 0
+                    || y < 0
+                    || w == 0
+                    || h == 0
+                    || x as i32 + w as i32 > header.width as i32
+                    || y as i32 + h as i32 > header.height as i32
+                {
+                    continue;
+                }
+                let (offset, flags) = module_placement(fm, [w, h], 0);
+                parts.push(FramePart {
+                    source: Rect::new(x as f32, y as f32, w as f32, h as f32),
+                    offset: [offset[0] as f32, offset[1] as f32],
+                    size: [w as f32, h as f32],
+                    flags,
+                    fill: None,
+                });
+            }
+            Module::FillRect { color, w, h } => {
+                if w == 0 || h == 0 {
+                    continue;
+                }
+                let (offset, flags) = module_placement(fm, [w, h], 0);
+                parts.push(FramePart {
+                    source: Rect::new(0., 0., 0., 0.),
+                    offset: [offset[0] as f32, offset[1] as f32],
+                    size: [w as f32, h as f32],
+                    flags,
+                    fill: Some(Color::new(
+                        ((color >> 16) & 0xff) as f32 / 255.,
+                        ((color >> 8) & 0xff) as f32 / 255.,
+                        (color & 0xff) as f32 / 255.,
+                        ((color >> 24) & 0xff) as f32 / 255.,
+                    )),
+                });
+            }
+            _ => {}
+        }
+    }
+    parts
 }
 
 fn centered(x: f32, y: f32, w: f32, h: f32) -> Rect {
@@ -422,6 +561,46 @@ mod tests {
         assert_eq!(filter_mode("1_000.bin"), FilterMode::Nearest);
         assert_eq!(filter_mode("24_004.png"), FilterMode::Linear);
         assert_eq!(filter_mode("50.pak_000.bin"), FilterMode::Linear);
+    }
+
+    #[test]
+    fn hud_frame_parts_use_packed_module_index_and_bounds() {
+        use reborn_formats::bsprite::{FModule, Frame};
+        let header = BspriteHeader {
+            flags: 0,
+            modules: vec![
+                Module::Image { x: 1, y: 2, w: 3, h: 4 },
+                Module::Image { x: 5, y: 6, w: 7, h: 8 },
+            ],
+            fmodules: vec![
+                FModule { module: 0, x: -2, y: -3, flags: 0 },
+                // flags 0x41 : module emballé 0x100 → hors table, ignoré.
+                FModule { module: 1, x: 0, y: 0, flags: 0x41 },
+            ],
+            rects: vec![],
+            frames: vec![Frame {
+                first_fmodule: 0,
+                fmodule_count: 2,
+                rect_count: 0,
+                bounds: None,
+                collision: None,
+            }],
+            aframes: vec![],
+            anims: vec![],
+            width: 20,
+            height: 20,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        let parts = frame_parts(&header, 0);
+        assert_eq!(parts.len(), 1);
+        assert_eq!(parts[0].source, Rect::new(1., 2., 3., 4.));
+        assert_eq!(parts[0].offset, [-2., -3.]);
+        assert_eq!(parts[0].flags, 0);
+        assert!(parts[0].fill.is_none());
+        assert!(frame_parts(&header, 9).is_empty());
     }
 
     #[test]
