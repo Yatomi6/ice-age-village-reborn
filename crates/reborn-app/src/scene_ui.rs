@@ -150,7 +150,9 @@ fn layout(screen: Screen) -> Scene {
             command("Info", "info"),
             confirm("Acheter"),
         ],
-        Quests => vec![previous(), next(), confirm("Valider")],
+        // C14 : le panneau GOALS et les dialogues portent leurs propres
+        // boutons localisés (`ui_quests`) ; plus de raccourcis en dur ici.
+        Quests => Vec::new(),
         Collections => vec![previous(), next(), confirm("Details")],
         Nursery => vec![
             command("Prec.", "left"),
@@ -556,6 +558,14 @@ pub enum Selection {
     MinigameQuit,
     MinigameReplay,
     MinigameMenu,
+    QuestAccept,
+    QuestGuide,
+    QuestNext,
+    QuestGo,
+    QuestSkip,
+    QuestConfirmYes,
+    QuestConfirmNo,
+    QuestClose,
 }
 
 #[derive(Default)]
