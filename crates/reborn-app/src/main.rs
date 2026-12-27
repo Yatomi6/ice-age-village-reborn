@@ -2464,7 +2464,7 @@ impl Ui<'_, '_> {
     /// Cadre commun d'un panneau plein écran : coin haut-gauche `(x, y)`, largeur
     /// et hauteur, au-dessus de la barre basse HUD (aucun recouvrement GOALS/
     /// STUFF, écart V3 P1).
-    fn panel(&self, fx: Effect, title: &str) -> (f32, f32, f32, f32) {
+    fn panel(&self, fx: Effect, title: &str, vip: bool) -> (f32, f32, f32, f32) {
         let x = 24.0 + fx.offset[0];
         let y = 56.0 + fx.offset[1];
         let w = (self.w - 48.0).max(240.0);
@@ -2472,29 +2472,31 @@ impl Ui<'_, '_> {
         let h = (bottom - y - 8.0).max(180.0);
         let a = fx.alpha;
         let bounds = Rect::new(x, y, w, h);
-        if !self
-            .skin
-            .panel(self.pixel_rect(bounds), with_alpha(WHITE, a))
-        {
-            self.rectangle(bounds, with_alpha(Color::from_rgba(12, 26, 46, 232), a));
-            self.outline(
-                bounds,
-                2.0,
-                with_alpha(Color::from_rgba(140, 190, 255, 230), a),
-            );
-        }
-        self.text(
-            &self.fit(title, w - 28.0, 0.95),
-            x + 14.0,
-            y + 26.0,
-            0.95,
-            with_alpha(Color::from_rgba(255, 214, 90, 255), a),
-            Align::Left,
-            fx,
+        let (body, edge) = if vip {
+            (ui_reborn::VIP, ui_reborn::GOLD)
+        } else {
+            (ui_reborn::ICE, WHITE)
+        };
+        ui_reborn::surface(
+            self.pixel_rect(bounds),
+            with_alpha(body, a),
+            with_alpha(edge, a),
         );
-        self.rectangle(
-            Rect::new(x + 10.0, y + 34.0, w - 20.0, 1.0),
-            with_alpha(Color::from_rgba(140, 190, 255, 120), a),
+        let header = Rect::new(x + 6., y + 4., w - 12., 34.);
+        let fill = if vip { ui_reborn::SHOP } else { ui_reborn::INK };
+        ui_reborn::surface(
+            self.pixel_rect(header),
+            with_alpha(fill, a),
+            with_alpha(edge, a),
+        );
+        self.text(
+            &self.fit(title, w - 100., 0.9),
+            x + w * 0.5,
+            y + 30.,
+            0.9,
+            WHITE,
+            Align::Center,
+            fx,
         );
         (x, y, w, h)
     }
@@ -2789,7 +2791,7 @@ fn draw_completion(ui: &Ui<'_, '_>, sess: &Session, item: &Completion, fx: Effec
 /// Panneau Succès (`21_005`, `IceAgeNewAchievements`) : 37 entrées, titres
 /// localisés `Achievement_*`.
 fn draw_achievements_panel(ui: &Ui, sess: &Session, start: usize, fx: Effect, debug: bool) {
-    let (px, py, pw, ph) = ui.panel(fx, "Succès");
+    let (px, py, pw, ph) = ui.panel(fx, "Succès", false);
     let a = fx.alpha;
     let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
     let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
@@ -2825,7 +2827,7 @@ fn draw_achievements_panel(ui: &Ui, sess: &Session, start: usize, fx: Effect, de
 
 /// Panneau Déblocages (L3) : paliers `21_018` avec condition de niveau.
 fn draw_unlocks_panel(ui: &Ui, prog_tables: &ProgressionTables, level: u32, fx: Effect) {
-    let (px, py, pw, ph) = ui.panel(fx, "DEBLOCAGES");
+    let (px, py, pw, ph) = ui.panel(fx, "DEBLOCAGES", false);
     let a = fx.alpha;
     let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
     let lines = unlock_tier_lines(prog_tables, level, ui.lang);
@@ -3387,7 +3389,7 @@ async fn main() {
     let mut show_debug_hud = false;
     // Écran titre : phase de chargement (`MainMiscLoading`) puis titre.
     let mut intro = scene_ui::intro(true);
-    let mut title_clock = 0.0f32;
+    let mut loading_start = None;
     // Progression L3 : dernier niveau vu (détection des montées de niveau) et
     // message contextuel (montée de niveau, achat refusé par un déblocage).
     let mut last_level = game_session
@@ -3477,11 +3479,11 @@ async fn main() {
                 screen_height(),
                 Color::from_rgba(8, 18, 34, 150),
             );
-            if intro.screen == Screen::Loading {
-                title_clock += get_frame_time();
-                if title_clock >= 0.9 {
-                    intro = scene_ui::intro(false);
-                }
+            // Le chargement initial des atlas peut durer plus que la transition.
+            let now = get_time();
+            let title_clock = (now - *loading_start.get_or_insert(now)) as f32;
+            if intro.screen == Screen::Loading && title_clock >= 0.9 {
+                intro = scene_ui::intro(false);
             }
             if let (Some(f), Some(view)) = (&ui_font, screen_view(screen_width(), screen_height()))
             {
@@ -3500,19 +3502,43 @@ async fn main() {
                         Color::from_rgba(255, 244, 214, 255),
                         Align::Center,
                     );
-                    // Curseur de chargement (points animés, timing client).
-                    let dots = 1 + ((get_time() * 2.0) as usize % 3);
-                    draw_label(
-                        &atlases,
-                        &[],
-                        view,
-                        f,
-                        &".".repeat(dots),
-                        [screen_width() / 2.0, screen_height() * 0.50],
-                        1.0,
-                        Color::from_rgba(180, 220, 255, 255),
-                        Align::Center,
+                    // Progression de la transition locale, sans simuler un débit de lecture.
+                    let track = Rect::new(
+                        screen_width() * 0.27,
+                        screen_height() * 0.92,
+                        screen_width() * 0.46,
+                        screen_height() * 0.05,
                     );
+                    ui_reborn::surface(track, ui_reborn::INK, WHITE);
+                    let progress = (title_clock / 0.9).clamp(0., 1.);
+                    draw_rectangle(
+                        track.x + 4.,
+                        track.y + 4.,
+                        (track.w - 8.) * progress,
+                        track.h - 8.,
+                        ui_reborn::ICE,
+                    );
+                    if let Some(hint) = ui_reborn::localized(&lang, "MessageLoadingScreenHint1") {
+                        let banner = Rect::new(
+                            screen_width() * 0.13,
+                            screen_height() * 0.76,
+                            screen_width() * 0.74,
+                            screen_height() * 0.13,
+                        );
+                        ui_reborn::surface(banner, ui_reborn::GREEN, WHITE);
+                        let scale = hud_label_scale(f.line_width(&hint), banner.w - 24., 0.65);
+                        draw_label(
+                            &atlases,
+                            &[],
+                            view,
+                            f,
+                            &hint,
+                            [banner.center().x, banner.y + banner.h * 0.6],
+                            scale,
+                            WHITE,
+                            Align::Center,
+                        );
+                    }
                     draw_label(
                         &atlases,
                         &[],
@@ -3570,8 +3596,8 @@ async fn main() {
         }
         // Les touches du panneau et la molette ne doivent pas déplacer
         // la caméra ni ouvrir la visionneuse derrière une modale.
-        let viewer_input = panel_shown.is_none() && !arcade_open
-            && completion.is_empty() && quest_flow.is_none();
+        let viewer_input =
+            panel_shown.is_none() && !arcade_open && completion.is_empty() && quest_flow.is_none();
         if viewer_input && is_key_pressed(KeyCode::Tab) {
             mode = (mode + 1) % 3;
             zoom = 1.0;
@@ -3750,6 +3776,7 @@ async fn main() {
                 }
                 // Exactly one scene action per frame. Enter on a focused link must
                 // never also confirm the destination's selected row.
+                let panel_active = panel.is_some();
                 let pressed = |key| match &action {
                     Some(a) => scene_ui::key(a) == Some(key),
                     None if popup || quest_modal => {
@@ -3757,6 +3784,9 @@ async fn main() {
                             key,
                             KeyCode::Enter | KeyCode::Space | KeyCode::T | KeyCode::Escape
                         ) && is_key_pressed(key)
+                    }
+                    None if key == KeyCode::Enter && panel_active => {
+                        is_key_pressed(key) || is_key_pressed(KeyCode::Space)
                     }
                     None => is_key_pressed(key),
                 };
@@ -4797,21 +4827,23 @@ async fn main() {
                         let total = state.xp().saturating_add(next).max(1);
                         Some(state.xp() as f32 / total as f32)
                     });
-                    let hud_hovered = panel_shown.is_none() && !arcade_open && ui_reborn::draw_hud(
-                        hud_layout,
-                        view,
-                        &skin,
-                        &atlases,
-                        ui_font.as_ref(),
-                        &lang,
-                        profile.as_ref().map(|player| player.name.as_str()),
-                        game.level,
-                        game.coins,
-                        game.acorns,
-                        goals_count,
-                        xp_fraction,
-                        &controls,
-                    );
+                    let hud_hovered = panel_shown.is_none()
+                        && !arcade_open
+                        && ui_reborn::draw_hud(
+                            hud_layout,
+                            view,
+                            &skin,
+                            &atlases,
+                            ui_font.as_ref(),
+                            &lang,
+                            profile.as_ref().map(|player| player.name.as_str()),
+                            game.level,
+                            game.coins,
+                            game.acorns,
+                            goals_count,
+                            xp_fraction,
+                            &controls,
+                        );
                     macroquad::miniquad::window::set_mouse_cursor(
                         if hud_hovered || (world_input && collectible_hovered) {
                             macroquad::miniquad::CursorIcon::Pointer
@@ -5208,9 +5240,7 @@ async fn main() {
                     // C14 : popups de quête et dialogues guidés (au-dessus
                     // des panneaux, sous le HUD persistant).
                     if let Some(flow) = quest_flow.clone() {
-                        let mut qhits = Rows::new(
-                            action.is_none() && completion.is_empty(),
-                        );
+                        let mut qhits = Rows::new(action.is_none() && completion.is_empty());
                         ui_quests::draw_flow(
                             &mut qhits,
                             &ui,
@@ -5308,9 +5338,7 @@ async fn main() {
                             h: 522.0,
                         };
                         let fx = Effect::VISIBLE;
-                        let mut hits = Rows::new(
-                            action.is_none() && completion.is_empty(),
-                        );
+                        let mut hits = Rows::new(action.is_none() && completion.is_empty());
                         {
                             if let Some(res) = arcade_last.as_ref() {
                                 ui_minigames::draw_result(
@@ -5470,7 +5498,11 @@ async fn main() {
                     } else {
                         1.
                     };
-                    if !matches!(panel_shown, Some(Panel::Shop | Panel::Collections | Panel::Quests | Panel::Nursery)) && quest_flow.is_none() {
+                    if !matches!(
+                        panel_shown,
+                        Some(Panel::Shop | Panel::Collections | Panel::Quests | Panel::Nursery)
+                    ) && quest_flow.is_none()
+                    {
                         controls.draw(&skin, ui_font.as_ref(), &atlases, &lang, alpha);
                     }
                 }

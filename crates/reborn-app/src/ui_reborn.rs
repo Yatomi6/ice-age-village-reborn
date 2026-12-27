@@ -271,11 +271,14 @@ pub(super) fn action(
 }
 
 pub(super) fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
-    let r = ui.pixel_rect(bounds.rect());
+    close_disc(ui.pixel_rect(bounds.rect()), fx.alpha);
+}
+
+pub(super) fn close_disc(r: Rect, alpha: f32) {
     let hovered = r.contains(mouse_position().into());
     let radius = r.w.min(r.h) * 0.48;
     let (x, y) = (r.x + r.w * 0.5, r.y + r.h * 0.5);
-    let white = with_alpha(WHITE, fx.alpha);
+    let white = with_alpha(WHITE, alpha);
     let red = if hovered && is_mouse_button_down(MouseButton::Left) {
         color(176, 0, 0, 255)
     } else if hovered {
@@ -283,9 +286,9 @@ pub(super) fn draw_close(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
     } else {
         RED
     };
-    draw_circle(x, y + 2., radius, with_alpha(INK, fx.alpha * 0.6));
+    draw_circle(x, y + 2., radius, with_alpha(INK, alpha * 0.6));
     draw_circle(x, y, radius, white);
-    draw_circle(x, y, radius * 0.78, with_alpha(red, fx.alpha));
+    draw_circle(x, y, radius * 0.78, with_alpha(red, alpha));
     let d = radius * 0.34;
     for dx in [-d, d] {
         draw_line(x - dx, y - d, x + dx, y + d, radius * 0.23, white);
