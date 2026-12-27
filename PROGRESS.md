@@ -848,6 +848,16 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   à **FreePi** (`agent/mesure-hud`). Docs/tools uniquement :
   `tools/ui_hud_measure.py`, tests synthétiques, mesures #1/#5/#21 dans
   `docs/design/ui-reborn-hud-mesures.md`, en support de C18.
+- **C18 arrêtée** par le propriétaire après constat de l'absence d'adb. Note
+  conservée dans `agent/hud-original-adb` (`5d3e3f2`) ; aucun code client
+  modifié.
+- **C19 — Décodage Ghidra des fonctions du HUD original** attribuée à **Codex**
+  (`agent/decodage-hud`). Ghidra exclusif sur copie privée modifiable
+  (`~/tmp/ghidra_proj_c19`), recréation des fonctions du bloc UI fusionné
+  (`0x55e820..0x5de9fc` Ghidra), extraction des constantes du HUD dans
+  `research/63-hud-code.md` (adresses, provenance, confiance), scripts
+  `tools/ghidra/**` si nécessaire, note `docs/progress/decodage-hud.md`.
+  Aucun fichier `crates/**` modifié ; implémentation dans une tâche séparée.
 - **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
   à **FreeBuff** (`agent/suivi-taches-quetes`, fiche et prompt). Uniquement
   `reborn-core` (`quests.rs`, `simulation.rs`, `game.rs`), kinds sourcés de

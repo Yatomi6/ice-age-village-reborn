@@ -84,7 +84,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C15 | Tutoriel de première partie (UI Reborn) | P1 | intégrée (Copilot, be22dca) | C14/C9, Ghidra exclusif | `agent/tutoriel-reborn` |
 | C16 | Animations scénarisées de déblocage (Buck/Dino World, bateau pirate) | P2 | bloquée (après C9/UI) | C9, Ghidra exclusif | `agent/animations-deblocage` |
 | C17 | Refonte visuelle complète de l'UI Reborn d'après les 28 captures | P0 | intégrée (Codex, b367088) | C9..C14 | `agent/refonte-ui-captures` |
-| C18 | HUD du village exact d'après captures adb du jeu original | P0 | attribuée (Codex) | C17/R20 + adb/Waydroid | `agent/hud-original-adb` |
+| C18 | HUD du village exact d'après captures adb du jeu original | P0 | arrêtée (Codex ; adb absent, note 5d3e3f2) | C17/R20 + adb/Waydroid | `agent/hud-original-adb` |
+| C19 | Décodage Ghidra des fonctions du HUD original | P0 | attribuée (Codex) | C17 + Ghidra exclusif | `agent/decodage-hud` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -190,7 +191,12 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
    `scene_ui.rs`/`textures.rs`, Waydroid/adb à démarrer avant lancement
    (actuellement `STOPPED`). **R21** est attribuée à **FreePi**
    (`agent/mesure-hud`) : outil de mesure du HUD captures (docs/tools seulement),
-   en support de C18.
+   en support de C18. **C18** est arrêtée par le propriétaire après constat de
+   l'absence d'adb (note conservée dans `agent/hud-original-adb`, `5d3e3f2`).
+   **C19** est attribuée à **Codex** (`agent/decodage-hud`) : décodage Ghidra
+   exclusif des fonctions du HUD (bloc UI fusionné, copie privée modifiable),
+   spécification `research/63-hud-code.md`, sans modification du client Rust ;
+   l'implémentation fera l'objet d'une tâche séparée.
    R19 est clôturée en l'état : `adb shell` a encore expiré pendant la
    reprise ; reprise possible des captures si adb redevient fiable.
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
