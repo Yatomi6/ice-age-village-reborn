@@ -375,6 +375,10 @@ impl<'a> Simulation<'a> {
     pub fn quests(&self) -> &QuestLog {
         &self.quests
     }
+    /// Accepte une quête : état actif et statut `raw[0..4] = 1` (C14).
+    pub fn accept_quest(&mut self, name: &str, now_ms: u64) -> bool {
+        self.quests.accept(name, now_ms)
+    }
     pub fn grid(&self) -> &Grid {
         &self.grid
     }

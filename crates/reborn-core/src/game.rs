@@ -188,6 +188,10 @@ impl<'a> Session<'a> {
     pub fn simulation(&self) -> &Simulation<'a> {
         &self.simulation
     }
+    /// Accepte une quête (C14) : marque son statut activé et la rend active.
+    pub fn accept_quest(&mut self, name: &str, now_ms: u64) -> bool {
+        self.simulation.accept_quest(name, now_ms)
+    }
     pub fn collections(&self) -> &CollectionLog {
         &self.collections
     }

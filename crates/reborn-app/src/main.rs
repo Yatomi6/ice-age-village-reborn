@@ -25,6 +25,7 @@ mod textures;
 mod transaction;
 mod ui_minigames;
 mod ui_nursery;
+mod ui_quests;
 mod ui_reborn;
 mod ui_shop;
 use reborn_render::scenes::Screen;
@@ -1553,65 +1554,6 @@ fn minigame_board_click(
     }
 }
 
-/// Vue complète d'une quête (liste + détail, checklist 04) assemblée depuis
-/// `21_003`/`21_004`, les `.LANG` et la progression `IceAgeQuestStatuses`.
-struct QuestDetail {
-    title: String,
-    intro: String,
-    tasks: Vec<(String, bool)>,
-    rewards: String,
-    conds: Vec<(String, bool)>,
-    unlocked: bool,
-}
-
-fn quest_detail(
-    def: &QuestDef,
-    lang: &HashMap<String, String>,
-    level: u32,
-    quest_title: &dyn Fn(&str) -> String,
-    condition: &dyn Fn(&str) -> bool,
-    task_done: &dyn Fn(&str) -> bool,
-) -> QuestDetail {
-    let title = if def.loc_title.is_empty() {
-        def.name.clone()
-    } else {
-        label(lang, &def.loc_title, &def.name)
-    };
-    let intro = if def.loc_intro.is_empty() {
-        String::new()
-    } else {
-        label(lang, &def.loc_intro, "")
-    };
-    let tasks = def
-        .tasks
-        .iter()
-        .map(|t| {
-            let key = format!("Quest_Task_{t}");
-            let text = lang.get(&key).cloned().unwrap_or_else(|| t.clone());
-            (text, task_done(t))
-        })
-        .collect();
-    let reward_label = label(lang, "Quest_Reward", "REWARDS");
-    let rewards = format!(
-        "{}: {} {} + {} {}",
-        reward_label,
-        def.reward_coins(),
-        label(lang, "MainHelp_Resources_Coins_Title", "COINS"),
-        def.reward_xp(),
-        "XP"
-    );
-    let conds = quest_condition_lines(def, level, condition, quest_title);
-    let unlocked = quest_unlocked(def, level, condition).is_ok();
-    QuestDetail {
-        title,
-        intro,
-        tasks,
-        rewards,
-        conds,
-        unlocked,
-    }
-}
-
 /// Progression d'une collection : nombre d'emplacements complets (`state = 4`,
 /// `SLOT_COMPLETE_STATE`) sur le nombre d'animaux requis (1..4).
 fn collection_progress(states: Option<[u32; 4]>, animals: usize) -> (usize, usize) {
@@ -1713,6 +1655,7 @@ fn attempt_buy(
     world: &mut World,
     catalog: &Catalog,
     prog_tables: &ProgressionTables,
+    lang: &HashMap<String, String>,
     name: &str,
     gxp: i32,
     gyp: i32,
@@ -1724,7 +1667,7 @@ fn attempt_buy(
 ) -> bool {
     let level = sess.simulation().game().level;
     if let Some(refusal) = shop_unlock_refusal(prog_tables, name, level) {
-        let msg = unlock_refusal_text(&refusal);
+        let msg = unlock_refusal_text(&refusal, lang, Some(sess.simulation().quests()));
         event!(3, "buy refused: {} ({})", name, msg);
         *notice = Some((msg, now_time + 2.5));
         if let Some(a) = audio.as_mut() {
@@ -1814,6 +1757,7 @@ fn confirm_shop_purchase(
             world,
             catalog,
             prog_tables,
+            lang,
             name,
             place_cursor.0,
             place_cursor.1,
@@ -2268,17 +2212,32 @@ fn shop_unlock_refusal(
     check_element_unlock(entry, level).err()
 }
 
-fn unlock_refusal_text(refusal: &UnlockRefusal) -> String {
+/// Texte localisé d'un refus de déblocage (C14) : aucune chaîne en dur.
+/// Niveau requis via `MarketItemUnlockLevel` ; quête requise via son titre
+/// `.LANG` ; condition inconnue ou invalide masquée derrière `?`.
+fn unlock_refusal_text(
+    refusal: &UnlockRefusal,
+    lang: &HashMap<String, String>,
+    ql: Option<&QuestLog>,
+) -> String {
+    let unknown = || label(lang, "MessageQuestionMark", "?");
     match refusal {
-        UnlockRefusal::LevelTooLow { required, current } => {
-            format!("verrouille: niveau {required} requis (vous: {current})")
-        }
-        UnlockRefusal::QuestNotCompleted(q) => format!("verrouille: quete {q} requise"),
-        UnlockRefusal::InvalidLevelValue(v) => format!("condition invalide ({v})"),
-        UnlockRefusal::UnsupportedCondition(m) => {
-            format!("condition non decodee (mode {m})")
-        }
+        UnlockRefusal::LevelTooLow { required, .. } => lang
+            .get("MarketItemUnlockLevel")
+            .and_then(|raw| format_lang(raw, lang, &[required.to_string()]))
+            .unwrap_or_else(unknown),
+        UnlockRefusal::QuestNotCompleted(q) => ql
+            .and_then(|log| ql_title_opt(log, lang, q))
+            .unwrap_or_else(unknown),
+        UnlockRefusal::InvalidLevelValue(_) | UnlockRefusal::UnsupportedCondition(_) => unknown(),
     }
+}
+
+/// Titre `.LANG` optionnel d'une quête (utilisé par les refus et les prérequis).
+fn ql_title_opt(ql: &QuestLog, lang: &HashMap<String, String>, name: &str) -> Option<String> {
+    let def = ql.def(name)?;
+    let raw = lang.get(&def.loc_title)?;
+    format_lang(raw, lang, &[]).filter(|title| !title.trim().is_empty())
 }
 
 /// Paliers `21_018` avec leur état de déblocage au niveau courant :
@@ -2300,45 +2259,6 @@ fn unlock_tier_lines(
             (name, open, tier.level)
         })
         .collect()
-}
-
-fn quest_title(ql: &QuestLog, lang: &HashMap<String, String>, name: &str) -> String {
-    ql.def(name)
-        .and_then(|def| lang.get(&def.loc_title))
-        .filter(|title| !title.is_empty())
-        .cloned()
-        .unwrap_or_else(|| label(lang, "MessageHUD_Quest", "Quête"))
-}
-
-/// Conditions `21_003` d'une quête sous forme de lignes cochées : niveau
-/// minimum (mode 2) et quêtes terminées (mode 1). Les modes 0/3 sont ignorés
-/// et les conditions inconnues restent bloquantes.
-fn quest_condition_lines(
-    def: &QuestDef,
-    level: u32,
-    completed: impl Fn(&str) -> bool,
-    title: impl Fn(&str) -> String,
-) -> Vec<(String, bool)> {
-    let mut out = Vec::new();
-    for prereq in &def.prereqs {
-        match prereq.mode {
-            0 | 3 => {}
-            1 => {
-                if let Some(quest) = prereq.required_quest() {
-                    out.push((format!("Terminer : {}", title(quest)), completed(quest)));
-                }
-            }
-            2 => {
-                let ok = prereq
-                    .min_level()
-                    .map(|need| level >= need)
-                    .unwrap_or(false);
-                out.push((format!("Niveau {} requis", prereq.value), ok));
-            }
-            _ => out.push(("Condition non remplie".to_string(), false)),
-        }
-    }
-    out
 }
 
 /// Vérifie les prérequis d'une quête avec `check_quest_prereqs` (L2).
@@ -2519,10 +2439,6 @@ impl Ui<'_, '_> {
         draw_rectangle_lines(r.x, r.y, r.w, r.h, thickness * scale, color);
     }
 
-    fn control(&self, rect: Rect, tint: Color) {
-        self.skin.control(self.pixel_rect(rect), tint);
-    }
-
     #[allow(clippy::too_many_arguments)]
     fn text(&self, s: &str, x: f32, y: f32, scale: f32, color: Color, align: Align, fx: Effect) {
         draw_label_effect(
@@ -2583,145 +2499,130 @@ impl Ui<'_, '_> {
     }
 }
 
-/// Panneau Quêtes / Objectifs (checklist 04) : liste des quêtes `21_003`
-/// (statuts `IceAgeQuestStatuses`), détail (titre, intro, tâches, récompenses,
-/// prérequis) et acceptation via `Quest_AcceptBTN`.
+/// C14 : action principale du panneau GOALS (accepter / guider / refuser).
+/// L'acceptation modifie réellement `IceAgeQuestStatuses` et la quête active.
 #[allow(clippy::too_many_arguments)]
-fn draw_quests_panel(
-    hits: &mut Rows,
-    ui: &Ui<'_, '_>,
-    sess: &Session,
-    selected: usize,
-    fx: Effect,
-    debug: bool,
+fn quest_panel_action(
+    sess: &mut Session,
+    lang: &HashMap<String, String>,
+    quest_sel: usize,
+    audio: &mut Option<AudioEngine>,
+    notice: &mut Option<(String, f32)>,
+    panel: &mut Option<Panel>,
+    panel_fade: &mut Fade,
+    panel_shown: &mut Option<Panel>,
+    quest_flow: &mut Option<ui_quests::QuestFlow>,
+    now_ms: u64,
+    now_time: f32,
 ) {
-    let title = label(ui.lang, "MessageHUD_Quest", "OBJECTIFS");
-    let (px, py, pw, ph) = ui.panel(fx, &title);
-    let a = fx.alpha;
-    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
-    let dim = with_alpha(Color::from_rgba(170, 190, 215, 255), a);
-    let ql = sess.simulation().quests();
     let level = sess.simulation().game().level;
-    let list_x = px + 12.0;
-    let list_y = py + 66.0;
-    let list_w = pw * 0.4;
-    let detail_x = list_x + list_w + 16.0;
-    let detail_w = px + pw - detail_x - 12.0;
-    let rows = (((ph - 90.0) / 17.0).max(1.0)) as usize;
-    let start = selected
-        .saturating_sub(rows / 2)
-        .min(ql.defs.len().saturating_sub(rows));
-    let mut y = list_y;
-    for (row, i) in (start..ql.defs.len().min(start + rows)).enumerate() {
-        let def = &ql.defs[i];
-        let name = if def.loc_title.is_empty() {
-            def.name.clone()
-        } else {
-            label(ui.lang, &def.loc_title, &def.name)
+    let (def, action, dest) = {
+        let ql = sess.simulation().quests();
+        let Some(def) = ql.defs.get(quest_sel).cloned() else {
+            return;
         };
-        let done = quest_completed(ql, &def.name);
-        let active = ql.active.as_deref() == Some(def.name.as_str());
-        hits.add(
-            Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0),
-            Selection::Row(i),
-        );
-        let sel = i == selected;
-        if sel {
-            ui.control(
-                Rect::new(list_x - 4.0, y - 11.0, list_w, 16.0),
-                with_alpha(WHITE, a),
-            );
+        (
+            def.clone(),
+            ui_quests::primary_action(ql, &def, level),
+            ui_quests::destination_for(ql, &def),
+        )
+    };
+    match action {
+        ui_quests::QuestAction::Disabled => {
+            let ql = sess.simulation().quests();
+            let locked =
+                quest_unlocked(&def, level, |name| quest_completed(ql, name)).is_err();
+            if locked {
+                let reason = ui_quests::lock_reason(
+                    lang,
+                    ql,
+                    &def,
+                    level,
+                    &|name| quest_completed(ql, name),
+                )
+                .unwrap_or_else(|| label(lang, "MessageQuestionMark", "?"));
+                event!(3, "quest locked: {} ({})", def.name, reason);
+                *notice = Some((reason, now_time + 2.5));
+            }
+            if let Some(a) = audio.as_mut() {
+                a.play_label("sfx_ui_denied", 0.6);
+            }
         }
-        let mark = if done {
-            "[x]"
-        } else if active {
-            ">"
-        } else {
-            " "
-        };
-        let col = if sel {
-            gold
-        } else if done {
-            with_alpha(Color::from_rgba(120, 255, 140, 255), a)
-        } else {
-            with_alpha(Color::from_rgba(225, 235, 245, 255), a)
-        };
-        let line = format!("{} {}", mark, name);
-        let text = ui.fit(&line, list_w - 8.0, 0.6);
-        ui.text(&text, list_x, y, 0.6, col, Align::Left, fx);
-        y += 17.0;
-        let _ = row;
+        ui_quests::QuestAction::Guide => {
+            event!(3, "quest guide: {}", def.name);
+            *quest_flow = Some(ui_quests::QuestFlow::Objective {
+                quest: def.name.clone(),
+                dest,
+            });
+            *panel = None;
+            panel_fade.set(false);
+            *panel_shown = None;
+            if let Some(a) = audio.as_mut() {
+                a.play_label("sfx_ui_confirm", 0.6);
+            }
+        }
+        ui_quests::QuestAction::Accept => {
+            if sess.accept_quest(&def.name, now_ms) {
+                event!(3, "quest accepted: {}", def.name);
+                *quest_flow = Some(ui_quests::QuestFlow::Intro {
+                    quest: def.name.clone(),
+                    dest,
+                });
+                *panel = None;
+                panel_fade.set(false);
+                *panel_shown = None;
+                if let Some(a) = audio.as_mut() {
+                    a.play_label("sfx_ui_confirm", 0.6);
+                    a.play_label("sfx_ui_quest_new", 0.6);
+                    a.play_label("sfx_character_popup", 0.6);
+                }
+            } else if let Some(a) = audio.as_mut() {
+                a.play_label("sfx_ui_denied", 0.6);
+            }
+        }
     }
-    if let Some(def) = ql.defs.get(selected) {
-        let detail = quest_detail(
-            def,
-            ui.lang,
-            level,
-            &|n| quest_title(ql, ui.lang, n),
-            &|n| quest_completed(ql, n),
-            &|t| ql.is_task_done(&def.name, t),
-        );
-        let mut dy = list_y;
-        ui.text(
-            &ui.fit(&detail.title, detail_w, 0.85),
-            detail_x,
-            dy,
-            0.85,
-            if detail.unlocked { gold } else { dim },
-            Align::Left,
-            fx,
-        );
-        dy += 20.0;
-        if !detail.intro.is_empty() {
-            let intro = ui.fit(&detail.intro, detail_w, 0.52);
-            ui.text(&intro, detail_x, dy, 0.52, dim, Align::Left, fx);
-            dy += 16.0;
+}
+
+/// C14 : applique une entrée du dialogue guidé (clavier ou clic) : sons,
+/// branchement de destination et transition d'étape.
+#[allow(clippy::too_many_arguments)]
+fn apply_quest_flow_input(
+    sess: &mut Session,
+    audio: &mut Option<AudioEngine>,
+    selected: &mut Option<usize>,
+    quest_flow: &mut Option<ui_quests::QuestFlow>,
+    flow: &ui_quests::QuestFlow,
+    input: ui_quests::FlowInput,
+) {
+    use ui_quests::{FlowInput, QuestFlow};
+    let sound = match (flow, input) {
+        (QuestFlow::Intro { .. }, FlowInput::Advance) => Some("sfx_ui_confirm"),
+        (QuestFlow::Intro { .. }, _) => Some("sfx_ui_close"),
+        (QuestFlow::Objective { .. }, FlowInput::Advance) => Some("sfx_ui_confirm"),
+        (QuestFlow::Objective { .. }, _) => Some("sfx_ui_close"),
+        (QuestFlow::Destination { .. }, FlowInput::Confirm) => Some("sfx_ui_confirm"),
+        (QuestFlow::Destination { .. }, _) => Some("sfx_ui_back"),
+        (QuestFlow::Complete { .. }, FlowInput::Advance) => Some("sfx_ui_confirm"),
+        (QuestFlow::Complete { .. }, _) => Some("sfx_ui_close"),
+    };
+    if let Some(sound) = sound {
+        if let Some(a) = audio.as_mut() {
+            a.play_label(sound, 0.6);
         }
-        for (text, done) in &detail.tasks {
-            let line = format!("{} {}", if *done { "[x]" } else { "[ ]" }, text);
-            let col = if *done {
-                with_alpha(Color::from_rgba(120, 255, 140, 255), a)
-            } else {
-                with_alpha(Color::from_rgba(235, 235, 235, 255), a)
-            };
-            let fit = ui.fit(&line, detail_w, 0.58);
-            ui.text(&fit, detail_x, dy, 0.58, col, Align::Left, fx);
-            dy += 16.0;
-        }
-        for (text, ok) in &detail.conds {
-            let line = format!("{} {}", if *ok { "[x]" } else { "[ ]" }, text);
-            let col = if *ok {
-                with_alpha(Color::from_rgba(120, 255, 140, 255), a)
-            } else {
-                with_alpha(Color::from_rgba(255, 180, 110, 255), a)
-            };
-            let fit = ui.fit(&line, detail_w, 0.5);
-            ui.text(&fit, detail_x, dy, 0.5, col, Align::Left, fx);
-            dy += 14.0;
-        }
-        ui.text(
-            &ui.fit(&detail.rewards, detail_w, 0.6),
-            detail_x,
-            dy + 12.0,
-            0.6,
-            gold,
-            Align::Left,
-            fx,
-        );
-        // Only acceptance is actionable (footer). No decoded skip price
-        // or go-to route, so don't advertise those actions (V10 §9).
     }
-    if debug {
-        ui.text(
-            "[R6] fleches: quete  Entree: accepter  Echap: retour",
-            px + 14.0,
-            py + ph - 10.0,
-            0.5,
-            dim,
-            Align::Left,
-            fx,
-        );
+    if let QuestFlow::Destination { quest, dest } = flow {
+        if input == FlowInput::Confirm {
+            event!(3, "quest goto: {} -> {:?}", quest, *dest);
+            let ql = sess.simulation().quests();
+            if let Some(def) = ql.def(quest) {
+                let objects = &sess.simulation().game().objects;
+                if let Some(index) = ui_quests::go_target(ql, def, objects) {
+                    *selected = Some(index);
+                }
+            }
+        }
     }
+    *quest_flow = ui_quests::next_flow(flow, input);
 }
 
 /// Action contextuelle d'un nid (Entrée clavier ou clic sur le bouton vert) :
@@ -3461,6 +3362,22 @@ async fn main() {
     let mut panel_shown: Option<Panel> = None;
     let mut panel_fade = Fade::default();
     let mut quest_sel = 0usize;
+    let mut quest_flow: Option<ui_quests::QuestFlow> = None;
+    let mut quest_completed_queue: std::collections::VecDeque<String> =
+        std::collections::VecDeque::new();
+    let mut quest_completed_seen: std::collections::HashSet<String> = game_session
+        .as_ref()
+        .map(|session| {
+            session
+                .simulation()
+                .quests()
+                .statuses
+                .iter()
+                .filter(|st| u32::from_le_bytes([st.raw[4], st.raw[5], st.raw[6], st.raw[7]]) != 0)
+                .map(|st| st.name.clone())
+                .collect()
+        })
+        .unwrap_or_default();
     let mut nursery_sel = 0usize;
     let mut nursery_detail = false;
     let mut coll_sel = 0usize;
@@ -3776,9 +3693,39 @@ async fn main() {
                         }
                     }
                 }
+                // C14 : une quête terminée ouvre une popup de complétion
+                // (état `IceAgeQuestStatuses`, aucune valeur inventée).
+                {
+                    let ql = sess.simulation().quests();
+                    let now_completed: Vec<String> = ql
+                        .statuses
+                        .iter()
+                        .filter(|st| {
+                            u32::from_le_bytes([st.raw[4], st.raw[5], st.raw[6], st.raw[7]]) != 0
+                        })
+                        .map(|st| st.name.clone())
+                        .collect();
+                    for name in now_completed {
+                        if quest_completed_seen.insert(name.clone()) {
+                            quest_completed_queue.push_back(name);
+                        }
+                    }
+                }
+                if quest_flow.is_none() && completion.is_empty() && !arcade_open {
+                    if let Some(name) = quest_completed_queue.pop_front() {
+                        event!(3, "quest complete popup: {}", name);
+                        quest_flow = Some(ui_quests::QuestFlow::Complete { quest: name });
+                        if let Some(a) = audio.as_mut() {
+                            a.play_label("sfx_character_popup", 0.7);
+                            a.play_label("sfx_ui_quest_complete", 0.7);
+                        }
+                    }
+                }
                 let popup = !completion.is_empty();
-                let world_input = !popup && panel_shown.is_none() && !arcade_open;
-                let action = if !popup && !arcade_open {
+                let quest_modal = quest_flow.is_some();
+                let world_input =
+                    !popup && !quest_modal && panel_shown.is_none() && !arcade_open;
+                let action = if !popup && !quest_modal && !arcade_open {
                     controls.read(&mut audio)
                 } else {
                     None
@@ -3800,7 +3747,7 @@ async fn main() {
                 // never also confirm the destination's selected row.
                 let pressed = |key| match &action {
                     Some(a) => scene_ui::key(a) == Some(key),
-                    None if popup => {
+                    None if popup || quest_modal => {
                         matches!(
                             key,
                             KeyCode::Enter | KeyCode::Space | KeyCode::T | KeyCode::Escape
@@ -3808,8 +3755,36 @@ async fn main() {
                     }
                     None => is_key_pressed(key),
                 };
-                // ---- village input (suppressed while the arcade overlay is open)
-                if !arcade_open {
+                // C14 : clavier du dialogue guidé (Entrée/Espace valide,
+                // Échap ferme ou annule la confirmation de destination).
+                if let Some(flow) = quest_flow.clone() {
+                    use ui_quests::{FlowInput, QuestFlow};
+                    let input = if is_key_pressed(KeyCode::Escape) {
+                        Some(match flow {
+                            QuestFlow::Destination { .. } => FlowInput::Cancel,
+                            _ => FlowInput::Close,
+                        })
+                    } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                        Some(match flow {
+                            QuestFlow::Destination { .. } => FlowInput::Confirm,
+                            _ => FlowInput::Advance,
+                        })
+                    } else {
+                        None
+                    };
+                    if let Some(input) = input {
+                        apply_quest_flow_input(
+                            sess,
+                            &mut audio,
+                            &mut selected,
+                            &mut quest_flow,
+                            &flow,
+                            input,
+                        );
+                    }
+                }
+                // ---- village input (suppressed while a modal is open)
+                if !arcade_open && !quest_modal {
                     if is_key_pressed(KeyCode::F2) {
                         show_debug_hud = !show_debug_hud;
                     }
@@ -4055,27 +4030,19 @@ async fn main() {
                                     }
                                 }
                                 if pressed(KeyCode::Enter) {
-                                    let level = sess.simulation().game().level;
-                                    let ql = sess.simulation().quests();
-                                    if let Some(def) = ql.defs.get(quest_sel) {
-                                        let ok = quest_unlocked(def, level, |name| {
-                                            quest_completed(ql, name)
-                                        })
-                                        .is_ok();
-                                        if ok {
-                                            event!(
-                                                3,
-                                                "quest accept requested: {} (API Session en lecture seule)",
-                                                def.name
-                                            );
-                                            if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_confirm", 0.6);
-                                                a.play_label("sfx_ui_quest_new", 0.6);
-                                            }
-                                        } else if let Some(a) = audio.as_mut() {
-                                            a.play_label("sfx_ui_denied", 0.6);
-                                        }
-                                    }
+                                    quest_panel_action(
+                                        sess,
+                                        &lang,
+                                        quest_sel,
+                                        &mut audio,
+                                        &mut notice,
+                                        &mut panel,
+                                        &mut panel_fade,
+                                        &mut panel_shown,
+                                        &mut quest_flow,
+                                        now,
+                                        get_time() as f32,
+                                    );
                                 }
                             }
                             Some(Panel::Nursery) => {
@@ -4311,9 +4278,7 @@ async fn main() {
                                             a.play_label(&e.a0, 0.6);
                                         }
                                         a.play_label("sfx_ui_coin_collected", 0.7);
-                                        if after.1 > before.1 {
-                                            a.play_label("sfx_ui_quest_complete", 0.7);
-                                        } else if after.0 > before.0 {
+                                        if after.0 > before.0 {
                                             a.play_label("sfx_ui_quest_update", 0.6);
                                         }
                                     }
@@ -4707,9 +4672,7 @@ async fn main() {
                                         a.play_label(&e.a0, 0.6);
                                     }
                                     a.play_label("sfx_ui_coin_collected", 0.7);
-                                    if after.1 > before.1 {
-                                        a.play_label("sfx_ui_quest_complete", 0.7);
-                                    } else if after.0 > before.0 {
+                                    if after.0 > before.0 {
                                         a.play_label("sfx_ui_quest_update", 0.6);
                                     }
                                 }
@@ -4857,7 +4820,12 @@ async fn main() {
                 if let (Some(f), Some(ql), Some(view)) = (
                     ui_font.as_ref(),
                     Some(sess.simulation().quests()),
-                    sv.filter(|_| panel_shown.is_none() && !arcade_open && completion.is_empty()),
+                    sv.filter(|_| {
+                        panel_shown.is_none()
+                            && !arcade_open
+                            && completion.is_empty()
+                            && quest_flow.is_none()
+                    }),
                 ) {
                     if let Some(q) = ql.active_def() {
                         let title = ql
@@ -4974,11 +4942,12 @@ async fn main() {
                                 fx,
                                 show_debug_hud,
                             ),
-                            Panel::Quests => draw_quests_panel(
+                            Panel::Quests => ui_quests::draw_goals(
                                 &mut hits,
                                 &ui,
                                 sess,
                                 quest_sel,
+                                controls.keyboard_focused(),
                                 fx,
                                 show_debug_hud,
                             ),
@@ -5133,6 +5102,30 @@ async fn main() {
                                     shop_detail = false;
                                 }
                                 (Panel::Quests, Selection::Row(i)) => quest_sel = i,
+                                (Panel::Quests, Selection::QuestAccept)
+                                | (Panel::Quests, Selection::QuestGuide) => {
+                                    quest_panel_action(
+                                        sess,
+                                        &lang,
+                                        quest_sel,
+                                        &mut audio,
+                                        &mut notice,
+                                        &mut panel,
+                                        &mut panel_fade,
+                                        &mut panel_shown,
+                                        &mut quest_flow,
+                                        now,
+                                        get_time() as f32,
+                                    );
+                                }
+                                (Panel::Quests, Selection::Close) => {
+                                    close_panel(
+                                        &mut panel,
+                                        &mut panel_fade,
+                                        &mut audio,
+                                        "sfx_ui_back",
+                                    );
+                                }
                                 (Panel::Nursery, Selection::Row(i)) => nursery_sel = i,
                                 (Panel::Nursery, Selection::NurseryDetail(i)) => {
                                     nursery_sel = i;
@@ -5204,6 +5197,39 @@ async fn main() {
                     }
                     if let Some(item) = completion.front() {
                         draw_completion(&ui, sess, item, Effect::VISIBLE);
+                    }
+                    // C14 : popups de quête et dialogues guidés (au-dessus
+                    // des panneaux, sous le HUD persistant).
+                    if let Some(flow) = quest_flow.clone() {
+                        let mut qhits = Rows::new(
+                            action.is_none()
+                                && completion.is_empty()
+                                && is_mouse_button_pressed(MouseButton::Left),
+                        );
+                        ui_quests::draw_flow(
+                            &mut qhits,
+                            &ui,
+                            sess,
+                            &flow,
+                            Effect::VISIBLE,
+                            show_debug_hud,
+                        );
+                        if let Some(selection) = qhits.hit(
+                            Panel::Quests,
+                            mouse_position().into(),
+                            [screen_width() as u32, screen_height() as u32],
+                        ) {
+                            if let Some(input) = ui_quests::flow_click(&flow, selection) {
+                                apply_quest_flow_input(
+                                    sess,
+                                    &mut audio,
+                                    &mut selected,
+                                    &mut quest_flow,
+                                    &flow,
+                                    input,
+                                );
+                            }
+                        }
                     }
                     if let Some((msg, until)) = &notice {
                         if (get_time() as f32) < *until {
@@ -5417,15 +5443,6 @@ async fn main() {
                         for id in ["minus", "mute", "plus"] {
                             controls.enable(id, audio.is_some());
                         }
-                    } else if panel == Some(Panel::Quests) {
-                        let log = sess.simulation().quests();
-                        controls.enable(
-                            "confirm",
-                            log.defs.get(quest_sel).is_some_and(|def| {
-                                quest_unlocked(def, cur_level, |name| quest_completed(log, name))
-                                    .is_ok()
-                            }),
-                        );
                     } else if panel == Some(Panel::Shop) {
                         let item = shop
                             .iter()
@@ -5450,7 +5467,7 @@ async fn main() {
                     } else {
                         1.
                     };
-                    if !matches!(panel, Some(Panel::Shop | Panel::Collections)) {
+                    if !matches!(panel, Some(Panel::Shop | Panel::Collections | Panel::Quests)) {
                         controls.draw(&skin, ui_font.as_ref(), &atlases, &lang, alpha);
                     }
                 }
@@ -5854,16 +5871,30 @@ mod ui_tests {
             "Placer une decoration".to_string(),
         );
         lang.insert("Quest_Reward".to_string(), "RECOMPENSES".to_string());
-        let detail = quest_detail(&def, &lang, 1, &|_| "Quête".into(), &|_| true, &|_| false);
-        assert_eq!(detail.title, "Ma quete");
-        assert_eq!(detail.intro, "Bonjour");
+        lang.insert("MainHelp_Resources_Coins_Title".to_string(), "Coins".to_string());
+        lang.insert("MainHelp_Resources_Xp_Title".to_string(), "XP".to_string());
+        lang.insert("MessageQuestionMark".to_string(), "?".to_string());
         assert_eq!(
-            detail.tasks,
-            vec![("Placer une decoration".to_string(), false)]
+            ui_quests::loc_text(&lang, &def.loc_title).as_deref(),
+            Some("Ma quete")
         );
-        assert!(detail.rewards.contains("1000"));
-        assert!(detail.rewards.contains("70"));
-        assert!(detail.unlocked);
+        assert_eq!(
+            ui_quests::loc_text(&lang, &def.loc_intro).as_deref(),
+            Some("Bonjour")
+        );
+        assert_eq!(
+            ui_quests::loc_text(&lang, &format!("Quest_Task_{}", def.tasks[0])).as_deref(),
+            Some("Placer une decoration")
+        );
+        let rewards = ui_quests::reward_entries(&lang, &def);
+        assert!(rewards
+            .iter()
+            .any(|r| r.label == "Coins" && r.value == "1,000"));
+        assert!(rewards.iter().any(|r| r.label == "XP" && r.value == "70"));
+        assert!(rewards.iter().all(|r| r.label != "Acorns"));
+        // PC-08 : sans prix décodé ou sans clé, le bouton Skip est masqué.
+        assert!(ui_quests::skip_label(&lang, None).is_none());
+        assert!(ui_quests::skip_label(&lang, Some(5)).is_none());
     }
 
     #[test]
@@ -6211,7 +6242,20 @@ mod ui_tests {
                 current: 4
             }
         );
-        assert!(unlock_refusal_text(&refusal).contains("niveau 5 requis"));
+        let lang = HashMap::from([(
+            "MarketItemUnlockLevel".to_string(),
+            "Level %i".to_string(),
+        )]);
+        assert_eq!(unlock_refusal_text(&refusal, &lang, None), "Level 5");
+        // Condition inconnue : jamais de chaîne en dur, repli localisé `?`.
+        assert_eq!(
+            unlock_refusal_text(
+                &UnlockRefusal::UnsupportedCondition(9),
+                &HashMap::from([("MessageQuestionMark".to_string(), "?".to_string())]),
+                None
+            ),
+            "?"
+        );
         assert!(shop_unlock_refusal(&tables, "deco_locked", 5).is_none());
         // Devise non-pièces (`flags == 1`) : condition non décodée, pas de verrou.
         assert!(shop_unlock_refusal(&tables, "deco_free", 1).is_none());
@@ -6273,10 +6317,22 @@ mod ui_tests {
             extra_u16: vec![],
             tail: [0; 2],
         };
-        let lines = quest_condition_lines(&def, 4, |q| q == "Breeding1", |_| "La famille".into());
+        let lang = HashMap::from([(
+            "MarketItemUnlockLevel".to_string(),
+            "Level %i".to_string(),
+        )]);
+        let lines = ui_quests::prereq_rows(
+            &lang,
+            &def,
+            4,
+            &|q| q == "Breeding1",
+            &|name| (name == "Breeding1").then(|| "La famille".to_string()),
+        );
         assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0], ("Niveau 5 requis".to_string(), false));
-        assert_eq!(lines[1], ("Terminer : La famille".to_string(), true));
+        assert_eq!(lines[0].text, "Level 5");
+        assert!(!lines[0].ok);
+        assert_eq!(lines[1].text, "La famille");
+        assert!(lines[1].ok);
         assert_eq!(
             quest_unlocked(&def, 4, |_| true),
             Err(UnlockRefusal::LevelTooLow {

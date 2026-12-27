@@ -222,6 +222,32 @@ impl QuestLog {
         }
     }
 
+    /// Accept `name` as the active quest: marks its status started
+    /// (`raw[0..4] = 1`, creating the entry if needed) and selects it as
+    /// `active`. Returns `false` for an unknown quest.
+    pub fn accept(&mut self, name: &str, now_ms: u64) -> bool {
+        if self.def(name).is_none() {
+            return false;
+        }
+        if let Some(st) = self.statuses.iter_mut().find(|s| s.name == name) {
+            mark_status_started(st, now_ms);
+        } else {
+            self.statuses.push(QuestStatus::new(name, 1, 0, now_ms));
+        }
+        self.active = Some(name.to_string());
+        true
+    }
+
+    /// True when the status entry is started (`raw[0..4] != 0`).
+    pub fn is_started(&self, name: &str) -> bool {
+        self.status(name).is_some_and(status_started)
+    }
+
+    /// True when the status entry is completed (`raw[4..8] != 0`).
+    pub fn is_completed(&self, name: &str) -> bool {
+        self.status(name).is_some_and(status_completed)
+    }
+
     /// Create the status entry for the active quest if missing (so it is saved).
     pub fn ensure_active_status(&mut self, now_ms: u64) {
         if let Some(name) = self.active.clone() {
@@ -331,6 +357,22 @@ pub(crate) mod tests {
         assert_eq!(log.harvest("test", 40, 1000), None);
         assert_eq!(log.harvest("test", 60, 2000).as_deref(), Some("Test1"));
         assert_eq!(log.harvest("test", 100, 3000), None);
+    }
+
+    #[test]
+    fn accept_selects_active_and_marks_status_started() {
+        let mut log = QuestLog::from_data(&quest_table(), &task_table()).unwrap();
+        assert!(log.accept("Test1", 1234));
+        assert_eq!(log.active.as_deref(), Some("Test1"));
+        assert!(log.is_started("Test1"));
+        assert!(!log.is_completed("Test1"));
+        let st = log.status("Test1").unwrap();
+        assert_eq!(st.state, 1);
+        assert_eq!(u32::from_le_bytes(st.raw[0..4].try_into().unwrap()), 1);
+        assert_eq!(st.timestamp_ms, 1234);
+        // Une quête inconnue n'est jamais acceptée.
+        assert!(!log.accept("Absent", 2000));
+        assert_eq!(log.active.as_deref(), Some("Test1"));
     }
 
     #[test]
