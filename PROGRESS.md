@@ -938,3 +938,17 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   l'autre agent continue sans temps mort. FreePi peut enchaîner les dossiers
   Ghidra pendant que FreeBuff implémente ; FreeBuff ne lance jamais Ghidra
   pendant C21/C23.
+- **C22 intégrée** (FreeBuff, `09bd040`, fusion `bf70180`) : HUD extrait dans
+  `crates/reborn-app/src/ui_hud.rs` (7 tests HUD déplacés, aucun changement
+  visuel), inventaire et conventions dans `research/65-ui-socle.md`, note
+  `docs/progress/socle-ui.md`, captures locales `/home/yatomi/tmp/c22/`.
+  100 tests app et 142 tests Python verts.
+- **C25 — Modules dédiés pour les panneaux inline** attribuée à **FreeBuff**
+  (`agent/panneaux-inline-ui`, prompt
+  `docs/prompts/c25-modules-panneaux-inline.md`, fiche
+  `docs/progress/tasks/c25-modules-panneaux-inline.md`) en attendant C23 :
+  extraire `draw_achievements_panel`, `draw_unlocks_panel` et
+  `draw_completion` (et `Completion`) dans `ui_achievements.rs`,
+  `ui_unlocks.rs`, `ui_completion.rs`, sans changement visuel et sans Ghidra.
+  File inchangée : C21 → C23 (FreePi) ; C23 → C24 (FreeBuff). Premier SHA
+  rendu → intégration, suivi, tâche suivante.
