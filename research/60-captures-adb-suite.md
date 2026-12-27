@@ -1,96 +1,92 @@
 # 60 — Captures appariées par ADB (R19)
 
-Session : 2026-12-27 (CET). Les captures originales restent hors dépôt sous
+Session : 2026-12-27 (CET). Les références originales restent hors dépôt sous
 `~/iav-validation/references/`. Aucun asset, texte original, APK ou état de
 sauvegarde n'est ajouté au dépôt.
 
-## Résultat
+## Résultat de cette reprise
 
-Aucune nouvelle capture ni interaction de jeu n'a été réalisée pendant R19 :
-`adb devices -l` voit `192.168.240.112:5555` en état `device`, mais les commandes
-`adb shell wm size` et `adb shell id` n'ont pas répondu dans les délais impartis
-(codes de sortie 124). Une tentative de reconnexion ADB a également bloqué et a
-été interrompue. Aucun événement tactile ADB n'a été envoyé, aucune taille
-d'écran n'a été changée et la fenêtre Waydroid n'a pas été focalisée.
+La première commande imposée était `timeout 8 adb devices` : elle a répondu
+avec `192.168.240.112:5555 device`. La commande suivante,
+`timeout 8 adb shell echo ok`, a expiré (code 124). Conformément à la consigne,
+aucune reconnexion ni autre commande ADB n'a été tentée après cet échec. Aucun
+geste n'a été envoyé, aucune capture nouvelle n'a été prise et aucun
+changement de résolution n'a été demandé. `wm size reset` n'a donc pas été
+exécuté par R19.
 
-La paire C8 déjà présente dans le dossier de sortie a été vérifiée, sans être
-modifiée :
+L'orchestrateur avait indiqué avant la session que Waydroid et son conteneur
+étaient RUNNING, que `wm size` affichait 476×259 et que le lanceur Android
+était au premier plan. Ces éléments sont un état communiqué, non des mesures
+relues par R19 : le shell ADB n'a pas répondu. La fenêtre Waydroid n'a pas été
+focalisée et aucune entrée hôte/uinput, root ou modification d'APK n'a été
+utilisée.
+
+## Paire C8 conservée comme référence antérieure
+
+Les deux PNG C8 hors dépôt ont été vérifiés localement pendant cette reprise.
+Ils sont intacts et conservent les dimensions et empreintes ci-dessous ; ils
+ne sont pas des sorties R19.
 
 | Scène documentée | Fichier local | Dimensions | SHA-256 |
 |---|---|---:|---|
 | Village, étape tutorielle après l'achat/placement du premier paresseux | `original-village-tutoriel-1280x720.png` | 1280×720 | `071e6e4eeaf51e8e5bd0d9508b3b667f8a1f9b64c51c5924dbcf990e21564f0e` |
 | Même état narratif, seconde résolution | `original-village-tutoriel-938x522.png` | 938×522 | `4cc74cbd51b2bccd726739e131c375628111374fcd18fc7cdff4f260e7c60a25` |
 
-Ces deux images ont été produites par C8, pas par R19. C8 rapporte qu'aucune
-entrée de jeu n'a été envoyée entre elles et que la taille Android a ensuite
-été réinitialisée. Elles montrent une invite du tutoriel guidant vers l'étape
-suivante. La séquence antérieure documentée par C8 indique qu'un
-`adb shell input motionevent DOWN/UP` sur le contrôle de validation du
-placement a fait avancer le tutoriel ; confiance élevée pour la transition
-observée, moyenne pour l'attribution causale de chaque geste. La paire ne
-prouve pas l'égalité pixel à pixel, les animations continuant entre les
-captures.
+C8 rapporte qu'aucune entrée de jeu n'a été envoyée entre ces deux captures et
+que la taille Android a ensuite été réinitialisée. Elles montrent une invite
+du tutoriel vers l'étape suivante ; l'animation a continué, donc l'état n'est
+pas pixel-identique. Le geste `adb shell input motionevent DOWN/UP` sur le
+contrôle de validation du placement a fait disparaître le mode placement et
+avancer le tutoriel (confiance élevée pour la transition observée, moyenne
+pour la causalité du geste). `input tap` n'était pas reproductible et un autre
+DOWN/UP n'a pas ouvert le panneau du menu pendant le tutoriel. Ces faits sont
+la méthode C8 de reprise, pas des interactions R19.
 
-## Profil, provenance et confiance
+## Profil, niveaux et provenance
 
-- **Dernier profil observé** : niveau 1, selon le diagnostic C8. Ce n'est pas
-  le profil Yatomi niveau 36. Le shell Android étant bloqué pendant R19, le
-  profil courant n'a pas pu être relu ; aucune progression n'a été demandée
-  pendant cette session.
-- **Paire disponible** : seule la scène tutorielle ci-dessus est appariée aux
-  deux résolutions requises. Les références R14 à 1168×730 et les états R16
-  cités ci-dessous sont des preuves antérieures, pas de nouvelles paires R19.
-- **Confiance** : élevée pour les dimensions et empreintes des PNG existants,
-  vérifiées localement ; élevée pour le contenu visible et la séquence décrite
-  dans les notes C8/R16/R14 ; faible pour l'accessibilité actuelle des écrans
-  non revisités, faute de commandes `adb shell` fonctionnelles.
-- **Niveaux** : Kung Fu Scrat se débloque au niveau 3, Sid's Egg Rescue au
-  niveau 30, l'accès à Dino World au niveau 25 et son déblocage au niveau 35.
-  Provenance : table originale `21_018`, `research/28-mini-jeux-dino.md`
-  §1/§5.1 ; confiance élevée. Ces seuils ne sont pas des observations du
-  profil de cette session.
+- Dernier profil observé : niveau 1 d'après C8, pas le profil Yatomi niveau
+  36. Le profil courant n'a pas pu être relu lors de R19.
+- Les seuils disponibles proviennent de la table originale `21_018`, décrite
+  dans `research/28-mini-jeux-dino.md` §1/§5.1 : Kung Fu Scrat niveau 3,
+  Sid's Egg Rescue niveau 30, accès Dino World niveau 25 et déblocage Dino
+  World niveau 35. Confiance élevée pour ces valeurs extraites ; elles ne
+  décrivent pas le niveau de profil observé pendant cette session.
+- R14 décrit les états fixes de quête, confirmation, nurserie et menu de
+  mini-jeu ; R16 rapporte une introduction narrative et une invite tutorielle.
+  Ce sont des références antérieures à une seule résolution ou des séquences
+  non appariées, pas des captures R19 ni une preuve d'accessibilité sur le
+  profil actif.
 
-## Couverture demandée
+## Couverture R19
 
-| Écran | État de la paire 1280×720 / 938×522 | Provenance et limite |
+| Écran demandé | Résultat R19 en 1280×720 + 938×522 | Limite / provenance |
 |---|---|---|
-| Étapes du tutoriel | Une étape, paire C8 existante ; aucune nouvelle étape atteinte | C8 : session continue au niveau 1 observé. R16 a documenté séparément l'introduction et une invite tutorielle, sans paire aux deux tailles demandées. |
-| Panneau GOALS | Non apparié, non ouvert pendant R19 | R14 capture le tiroir latéral, pas une ouverture GOALS vérifiée ; R16 rapporte que l'invite tutorielle empêchait d'ouvrir le panneau. Accessibilité actuelle inconnue. |
-| Popup de quête | Non apparié | R14 décrit des images fixes de quêtes ; R16 n'a pas atteint une popup de quête à compteur. Pas de déclencheur R19 vérifié. |
-| Dialogue à étapes | Non apparié | R14 référence des états fixes à étapes. R16 a observé une introduction narrative à plusieurs pages, qui ne démontre pas le dialogue de quête demandé. |
-| Confirmation | Non appariée | R14 référence une confirmation fixe ; aucun déclencheur ni état correspondant n'a été observé pendant R19. |
-| Nurserie : nid vide, incubation, bébé prêt | Aucun état apparié | R14 décrit des captures fixes préexistantes des trois états ; ni leur présence ni leur déclencheur n'ont été vérifiés sur le profil actif. |
-| Menu des mini-jeux | Non apparié | R14 référence un menu Kung Fu Scrat ; le niveau 1 rapporté par C8 est inférieur au seuil 3 de `21_018`. Aucun accès vérifié pendant R19. |
-| Résultat de mini-jeu | Non atteint, aucun PNG | Aucune capture de résultat dans R14/R16 ; Kung Fu Scrat requiert le niveau 3. Le contenu chiffré des récompenses n'est pas déduit de ces sources. |
+| Étapes du tutoriel | Aucune nouvelle paire ; seule l'étape C8 ci-dessus est conservée | Pas de shell pour envoyer le geste ADB ou observer la suite. |
+| GOALS | Non atteint, non apparié | R14 décrit le tiroir, mais R19 n'a pas pu l'ouvrir. |
+| Popup de quête | Non atteint, non apparié | Aucune séquence ni déclencheur observé par R19. |
+| Dialogue à étapes | Non atteint, non apparié | Les pages d'introduction de R16 ne prouvent pas le dialogue de quête. |
+| Confirmation | Non atteinte, non appariée | R14 référence une image fixe, sans déclencheur R19. |
+| Nurserie : nid vide / incubation / bébé prêt | Aucun état observé ou apparié | R14 décrit les images fixes ; ni présence ni transition vérifiée sur ce profil. |
+| Menu des mini-jeux | Non atteint, non apparié | Kung Fu Scrat demande le niveau 3 selon `21_018` ; C8 avait observé le niveau 1. |
+| Résultat de mini-jeu | Non atteint, aucune capture | Aucun mini-jeu lancé ; seuils et état courant non vérifiés. |
 
-Cette matrice ne transforme pas les captures fixes de R14, les séquences R16
-ou les niveaux extraits de `21_018` en observations de cette partie. Les scènes
-non atteintes restent à confirmer dans une session où ADB répond, en gardant
-le profil et l'étape de tutoriel explicitement identifiés.
+Confiance élevée pour le résultat de la commande ADB, l'absence de geste R19,
+et les caractéristiques locales des PNG C8 vérifiées. Confiance faible pour
+l'accessibilité actuelle de tout écran non revisité ; ne pas présenter les
+références R14/R16 comme des observations de cette partie.
 
-## Méthode ADB et limites
+## Méthode et reprise
 
-La méthode C8 reste la référence pour reprendre les captures : vérifier
-l'appareil, l'état de l'écran et le profil par ADB sans focaliser la fenêtre ;
-avancer uniquement vers la cible tutorielle avec `adb shell input motionevent
-DOWN/UP` (un `input tap` peut échouer) ; stabiliser la scène ; prendre les deux
-captures sans nouvelle entrée de jeu, une à `1280x720`, l'autre à `938x522` ;
-vérifier les PNG et exécuter `adb shell wm size reset` après la paire. Conserver
-les fichiers et diagnostics uniquement sous `~/iav-validation/references/`.
+La séquence de reprise prévue reste : vérifier l'appareil et le shell sans
+focaliser Waydroid, relire résolution/activité/profil, puis avancer avec
+`motionevent DOWN/UP` uniquement vers la cible tutorielle. Pour chaque écran
+réellement atteint, stabiliser l'état, capturer aux deux tailles 1280×720 et
+938×522 sans nouvelle entrée de jeu entre les captures, vérifier localement
+les dimensions et exécuter `adb shell wm size reset`. Conserver PNG et
+diagnostics uniquement sous `~/iav-validation/references/`.
 
-R19 n'a pas pu appliquer ce protocole : même les requêtes de lecture ADB
-expirent. Aucun `wm size reset` supplémentaire n'a donc été nécessaire, car
-aucune commande de changement de taille n'a réussi. Ne pas contourner le blocage
-avec root, modification d'APK, entrée hôte/uinput ou focalisation Waydroid.
-
-## Éléments à reprendre
-
-1. Rétablir une réponse du shell ADB, puis relire `wm size`, l'activité et le
-   profil sans toucher à l'état de jeu.
-2. Continuer le tutoriel avec les gestes ADB `motionevent` seulement, et noter
-   chaque étape et son déclencheur avant de capturer une paire.
-3. N'ajouter que les paires des panneaux réellement atteints ; pour chaque
-   scène, noter le profil, le niveau, l'état, la séquence d'entrée et le niveau
-   de confiance. Restaurer `wm size` après chaque paire.
-4. Confirmer séparément les dialogues/GOALS, la nurserie et les mini-jeux ; ne
-   pas déclarer accessibles sur la seule base des captures d'inventaire R14.
+Cette reprise s'arrête au timeout de `adb shell echo ok` : ne pas multiplier
+les tentatives de reconnexion. Lorsque le shell répondra, vérifier d'abord si
+la taille 476×259 communiquée par l'orchestrateur est toujours active et la
+restaurer selon le protocole avant les captures. R19 ne peut pas confirmer si
+cette taille est un override ni réinitialiser la résolution sans shell ADB.
