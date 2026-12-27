@@ -1346,3 +1346,102 @@ pub(super) mod reading {
         std::fs::remove_dir_all(base).unwrap();
     }
 }
+
+#[allow(dead_code)]
+pub(super) mod identity {
+    use super::*;
+    #[derive(Debug, PartialEq)]
+    pub enum Error {
+        Empty,
+        Control,
+        UnknownLimit,
+        TooLong,
+    }
+    #[derive(Default)]
+    pub struct Editor {
+        draft: String,
+        reviewed: bool,
+    }
+    impl Editor {
+        pub fn edit(&mut self, text: &str) {
+            self.draft = text.into();
+            self.reviewed = false;
+        }
+        pub fn review(&mut self, byte_limit: Option<usize>) -> Result<&str, Error> {
+            self.reviewed = false;
+            let name = self.draft.trim();
+            if name.is_empty() {
+                return Err(Error::Empty);
+            }
+            if name.chars().any(char::is_control) {
+                return Err(Error::Control);
+            }
+            if name.len() > byte_limit.ok_or(Error::UnknownLimit)? {
+                return Err(Error::TooLong);
+            }
+            self.reviewed = true;
+            Ok(name)
+        }
+        pub fn cancel(&mut self) {
+            *self = Self::default();
+        }
+        pub fn confirm(&mut self) -> Option<String> {
+            if !self.reviewed {
+                return None;
+            }
+            let name = self.draft.trim().to_owned();
+            self.cancel();
+            Some(name)
+        }
+    }
+    // Remonter la rangée de boutons au-dessus du clavier, ou demander son retrait.
+    pub fn actions(mut row: Bounds, field_bottom: f32, keyboard_top: f32) -> Option<Bounds> {
+        row.y = row.y.min(keyboard_top - row.h);
+        (row.y >= field_bottom).then_some(row)
+    }
+    #[test]
+    fn name_review() {
+        let mut editor = Editor::default();
+        let profile = PlayerProfile {
+            name: "old".into(),
+            level: 1,
+            xp: 0,
+            acorns: 0,
+        };
+        for s in ["", "  ", "\u{a0}"] {
+            editor.edit(s);
+            assert_eq!(editor.review(None), Err(Error::Empty));
+        }
+        for name in ["é", "e\u{301}"] {
+            editor.edit(name);
+            assert_eq!(editor.review(None), Err(Error::UnknownLimit));
+            assert_eq!(editor.review(Some(name.len() - 1)), Err(Error::TooLong));
+            assert_eq!(editor.review(Some(name.len())), Ok(name));
+            editor.cancel();
+            assert_eq!(editor.confirm(), None);
+            assert_eq!(profile.name, "old");
+            editor.edit(name);
+            editor.review(Some(name.len())).unwrap();
+            editor.edit("changed");
+            assert_eq!(editor.confirm(), None);
+            editor.edit(name);
+            editor.review(Some(name.len())).unwrap();
+            assert_eq!(editor.confirm().as_deref(), Some(name));
+            assert_eq!(editor.confirm(), None);
+        }
+    }
+    #[test]
+    fn keyboard_overlap() {
+        for (w, h) in [(1280., 720.), (938., 522.), (1920., 800.)] {
+            let row = Bounds {
+                x: 0.,
+                y: h * 0.8,
+                w,
+                h: 40.,
+            };
+            let moved = actions(row, 100., h * 0.5).unwrap();
+            assert!(moved.y + moved.h <= h * 0.5);
+            assert!(actions(row, 100., 120.).is_none());
+        }
+    }
+}
