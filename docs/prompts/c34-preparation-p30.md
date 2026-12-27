@@ -1,3 +1,5 @@
+> Pour une nouvelle attribution, transmettre la [fiche autonome C34](../progress/tasks/ui/C34.md). Il s’agit du même lot.
+
 # Prompt FreePi-2 — C34 « Préparation de l'implémentation du panneau P=30 Collections »
 
 C34 reste disponible jusqu’à son attribution. La branche historique

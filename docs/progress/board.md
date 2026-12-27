@@ -100,7 +100,53 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C31 | Dossier Ghidra du panneau P=13 Boutique | P0 | intégrée (FreePi, 5b444b8) | C21/C23 + Ghidra exclusif | `agent/dossier-p13` |
 | C32 | Préparation de l'implémentation de P=13 Boutique (sans Ghidra) | P1 | intégrée (FreePi-2, f571414) | C21 + cache local | `agent/preparation-p13` |
 | C33 | Dossier Ghidra du panneau P=30 Collections | P0 | intégrée (FreePi, c5d88fa) | C21/C23 + Ghidra exclusif | `agent/dossier-p30` |
-| C34 | Préparation de l'implémentation de P=30 Collections (sans Ghidra) | P1 | disponible | C21/C28/C33 + cache local | `agent/c34-collections` |
+| [C34](tasks/ui/C34.md) | Préparation de l'implémentation de P=30 Collections (sans Ghidra) | P1 | disponible | C21/C28/C33 + cache local | `agent/c34-collections` |
+| [C35](tasks/ui/C35.md) | Références et scénarios reproductibles | P0 | disponible | C21, C29, C30 | `agent/ui-c35` |
+| [C36](tasks/ui/C36.md) | Navigation, pile de fenêtres et saisie | P0 | disponible | C22 | `agent/ui-c36` |
+| [C37](tasks/ui/C37.md) | Composants, images et typographie | P0 | en attente | C36 | `agent/ui-c37` |
+| [C38](tasks/ui/C38.md) | HUD du village et raccourcis | P0 | en attente | C28, C29, C35, C37 | `agent/ui-c38` |
+| [C39](tasks/ui/C39.md) | Pause et reprise | P0 | en attente | C30, C37 | `agent/ui-c39` |
+| [C40](tasks/ui/C40.md) | Boutique et navigation du catalogue | P0 | en attente | C31, C32, C37 | `agent/ui-c40` |
+| [C41](tasks/ui/C41.md) | Confirmation et achat en monnaie virtuelle | P1 | en attente | C40 | `agent/ui-c41` |
+| [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | en attente | C37 | `agent/ui-c42` |
+| [C43](tasks/ui/C43.md) | Collections et progression | P0 | en attente | C33, C34, C37 | `agent/ui-c43` |
+| [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | en attente | C43 | `agent/ui-c44` |
+| [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | en attente | C25, C37 | `agent/ui-c45` |
+| [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | en attente | C37 | `agent/ui-c46` |
+| [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | en attente | C46 | `agent/ui-c47` |
+| [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | en attente | C38 | `agent/ui-c48` |
+| [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | en attente | C42, C48 | `agent/ui-c49` |
+| [C50](tasks/ui/C50.md) | Collecte et indicateurs du monde | P1 | en attente | C48 | `agent/ui-c50` |
+| [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | en attente | C38, C41 | `agent/ui-c51` |
+| [C52](tasks/ui/C52.md) | Arbre central, projets et bâtiments spéciaux | P1 | en attente | C48 | `agent/ui-c52` |
+| [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | en attente | C37 | `agent/ui-c53` |
+| [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | en attente | C53 | `agent/ui-c54` |
+| [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | en attente | C38, C40, C46, C53 | `agent/ui-c55` |
+| [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | en attente | C37 | `agent/ui-c56` |
+| [C57](tasks/ui/C57.md) | Paramètres et langues | P1 | en attente | C39 | `agent/ui-c57` |
+| [C58](tasks/ui/C58.md) | Aide, crédits, support et notices | P1 | en attente | C39 | `agent/ui-c58` |
+| [C59](tasks/ui/C59.md) | Alertes et confirmations génériques | P1 | en attente | C37 | `agent/ui-c59` |
+| [C60](tasks/ui/C60.md) | Variantes de fenêtres partagées | P1 | en attente | C35, C59 | `agent/ui-c60` |
+| [C61](tasks/ui/C61.md) | Bonus quotidien, calendrier et événements | P1 | en attente | C37 | `agent/ui-c61` |
+| [C62](tasks/ui/C62.md) | Statut VIP | P1 | en attente | C37 | `agent/ui-c62` |
+| [C63](tasks/ui/C63.md) | Catalogue d’offres et achats externes | P1 | en attente | C62 | `agent/ui-c63` |
+| [C64](tasks/ui/C64.md) | Identité et statut du village | P1 | en attente | C38 | `agent/ui-c64` |
+| [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | en attente | C38, C64 | `agent/ui-c65` |
+| [C66](tasks/ui/C66.md) | Messagerie et connexion sociale | P1 | en attente | C65 | `agent/ui-c66` |
+| [C67](tasks/ui/C67.md) | Conflits de sauvegarde et restauration | P1 | en attente | C56, C59 | `agent/ui-c67` |
+| [C68](tasks/ui/C68.md) | Consentement et restrictions | P1 | en attente | C56, C59 | `agent/ui-c68` |
+| [C69](tasks/ui/C69.md) | Cinéma et contenus optionnels | P1 | en attente | C59 | `agent/ui-c69` |
+| [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | en attente | C37 | `agent/ui-c70` |
+| [C71](tasks/ui/C71.md) | Mini-jeux, pause, résultats et records | P1 | en attente | C70 | `agent/ui-c71` |
+| [C72](tasks/ui/C72.md) | Panneaux de rôle incertain | P1 | en attente | C35 | `agent/ui-c72` |
+| [C73](tasks/ui/C73.md) | Rendus délégués et alias | P1 | en attente | C35 | `agent/ui-c73` |
+| [C74](tasks/ui/C74.md) | Identifiants sans dessin propre | P1 | en attente | C35 | `agent/ui-c74` |
+| [C75](tasks/ui/C75.md) | Transitions, superpositions et retours sensoriels | P1 | en attente | C38, C39, C59 | `agent/ui-c75` |
+| [C76](tasks/ui/C76.md) | Audit multilingue et formats | P1 | en attente | C35, C37, C57 | `agent/ui-c76` |
+| [C77](tasks/ui/C77.md) | Contrôle des lacunes et corrections complémentaires | P0 | en attente | C60, C72, C73, C74 | `agent/ui-c77` |
+| [C78](tasks/ui/C78.md) | Recette Linux et profils de rendu | P0 | en attente | C34 à C77 et leurs fiches filles | `agent/ui-c78` |
+| [C79](tasks/ui/C79.md) | Recette Android ARM64 | P0 | en attente | C78 | `agent/ui-c79` |
+| [C80](tasks/ui/C80.md) | Bilan de couverture et décision de livraison | P0 | en attente | C78, C79 | `agent/ui-c80` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -206,7 +252,8 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-- C28 et C33 sont intégrées. C34 est disponible, sans session active.
+- [File UI C34–C80](tasks/ui/README.md) et [consigne du coordinateur](tasks/ui/COORDINATION.md). Transmettre chaque fiche entière. C34, C35 et C36 sont disponibles. Aucune attribution automatique.
+- Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
 ## Historique des vagues précédentes
