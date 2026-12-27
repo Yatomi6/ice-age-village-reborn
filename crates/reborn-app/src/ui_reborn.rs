@@ -80,31 +80,31 @@ impl HudLayout {
             top_bar: area([3.0, 0.0, 88.0, 10.2]),
             level: area([3.8, 0.4, 4.2, 7.0]),
             player_name: area([8.4, 0.9, 20.8, 6.3]),
-            vip: area([29.8, 0.8, 13.2, 6.5]),
+            vip: area([29.8, 0.8, 13.2, 8.5]),
             avatar: area([43.6, 0.0, 9.1, 10.8]),
             coins: area([53.2, 1.1, 16.2, 6.8]),
-            coins_plus: area([67.0, 1.2, 3.5, 6.5]),
+            coins_plus: area([66.0, 0.8, 4.7, 8.5]),
             acorns: area([70.8, 1.1, 16.1, 6.8]),
-            acorns_plus: area([84.5, 1.2, 3.5, 6.5]),
-            menu: area([93.0, 0.8, 5.8, 8.2]),
+            acorns_plus: area([84.0, 0.8, 4.7, 8.5]),
+            menu: area([93.0, 0.8, 5.8, 8.5]),
             goals: area([1.6, 84.0, 10.2, 13.2]),
             goals_badge: area([8.6, 82.1, 4.4, 6.2]),
             stuff: area([88.2, 84.0, 10.2, 13.2]),
             actions: [
-                area([92.6, 12.0, 6.0, 7.2]),
-                area([92.6, 20.1, 6.0, 7.2]),
-                area([92.6, 28.2, 6.0, 7.2]),
-                area([92.6, 36.3, 6.0, 7.2]),
-                area([92.6, 44.4, 6.0, 7.2]),
+                area([92.6, 11.0, 6.0, 8.5]),
+                area([92.6, 20.0, 6.0, 8.5]),
+                area([92.6, 29.0, 6.0, 8.5]),
+                area([92.6, 38.0, 6.0, 8.5]),
+                area([92.6, 47.0, 6.0, 8.5]),
             ],
-            zoom_out: area([87.8, 73.0, 4.2, 7.3]),
-            zoom_in: area([92.5, 73.0, 4.2, 7.3]),
-            fullscreen: area([94.9, 64.8, 4.2, 7.3]),
+            zoom_out: area([87.0, 73.0, 4.8, 8.5]),
+            zoom_in: area([92.5, 73.0, 4.8, 8.5]),
+            fullscreen: area([94.7, 63.8, 4.8, 8.5]),
             footer: area([14.0, 96.2, 72.0, 1.8]),
         }
     }
 
-    pub fn controls(self) -> [Bounds; 20] {
+    pub fn controls(self) -> [Bounds; 15] {
         [
             self.vip,
             self.coins_plus,
@@ -121,11 +121,6 @@ impl HudLayout {
             self.zoom_in,
             self.fullscreen,
             self.avatar,
-            self.actions[0],
-            self.actions[1],
-            self.actions[2],
-            self.actions[3],
-            self.actions[4],
         ]
     }
 }
@@ -983,6 +978,7 @@ mod tests {
             .chain(layout.actions);
             let controls: Vec<_> = controls.collect();
             for (index, left) in controls.iter().enumerate() {
+                assert!(left.w >= TARGET && left.h >= TARGET);
                 for right in controls.iter().skip(index + 1) {
                     assert!(!left.overlaps(*right), "{left:?} overlaps {right:?}");
                 }

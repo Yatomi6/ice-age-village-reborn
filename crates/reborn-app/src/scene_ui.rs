@@ -555,8 +555,7 @@ fn localized_event_names(events: &[String], lang: &HashMap<String, String>) -> V
         .collect()
 }
 
-// Data-dependent rows use exactly the rectangles painted by R6. Only compile
-// their hit scene on a click. Selecting a row never confirms a purchase.
+// Survol et clic suivent les mêmes rectangles. Sélectionner une ligne ne valide aucun achat.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Selection {
     Category(usize),

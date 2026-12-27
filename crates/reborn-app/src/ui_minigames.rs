@@ -371,7 +371,7 @@ impl MenuLayout {
         let gap = panel.w * 0.03;
         let cells = grid_bounds(card_area, 2, 1, gap);
         let cards: [Bounds; 2] = std::array::from_fn(|i| cells[i]);
-        let back = relative(panel, 0.34, 0.86, 0.32, 0.10);
+        let back = relative(panel, 0.34, 0.85, 0.32, 0.12);
         let close = area([86.9, 13.0, 6.4, 10.3]);
         Self {
             panel,
@@ -474,8 +474,8 @@ impl PauseLayout {
             modal,
             title: relative(modal, 0.08, 0.07, 0.78, 0.13),
             text: relative(modal, 0.08, 0.23, 0.84, 0.30),
-            resume: relative(modal, 0.08, 0.64, 0.39, 0.18),
-            quit: relative(modal, 0.53, 0.64, 0.39, 0.18),
+            resume: relative(modal, 0.08, 0.64, 0.39, 0.2),
+            quit: relative(modal, 0.53, 0.64, 0.39, 0.2),
             close: ui_reborn::corner(modal),
         }
     }
@@ -512,8 +512,8 @@ impl ResultLayout {
             values,
             reward_label: relative(modal, 0.10, 0.49, 0.80, 0.08),
             reward_value: relative(modal, 0.10, 0.57, 0.80, 0.11),
-            replay: relative(modal, 0.10, 0.75, 0.36, 0.17),
-            back: relative(modal, 0.54, 0.75, 0.36, 0.17),
+            replay: relative(modal, 0.10, 0.75, 0.36, 0.19),
+            back: relative(modal, 0.54, 0.75, 0.36, 0.19),
             close: ui_reborn::corner(modal),
         }
     }
@@ -860,9 +860,6 @@ pub(super) fn draw_menu(
         with_alpha(rgba(245, 247, 254, 200), a),
     );
 
-    if let Some(title) = ui_reborn::localized(ui.lang, title_key(GAMES[selected])) {
-        text_in(ui, layout.header, &title, 0.8, white, Align::Center, fx);
-    }
     for (index, card_bounds) in layout.cards.iter().enumerate() {
         let game = GAMES[index];
         let card = MenuCardLayout::new(*card_bounds);
@@ -895,7 +892,12 @@ pub(super) fn draw_menu(
 
         let text_color = if unlocked { dark } else { white };
         if let Some(title) = ui_reborn::localized(ui.lang, title_key(game)) {
-            text_in(ui, card.name, &title, 0.82, text_color, Align::Center, fx);
+            let heading = Bounds {
+                y: layout.header.y,
+                h: layout.header.h,
+                ..card.name
+            };
+            text_in(ui, heading, &title, 0.82, white, Align::Center, fx);
         }
         draw_art(ui, card.art, game, fx);
 

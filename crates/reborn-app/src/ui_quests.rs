@@ -27,7 +27,7 @@ use super::*;
 use reborn_formats::quests::{QuestDef, TaskKind};
 
 /// Lignes visibles dans la liste des quêtes du panneau GOALS.
-pub(super) const LIST_ROWS: usize = 8;
+pub(super) const LIST_ROWS: usize = 7;
 /// Tâches affichées dans le détail (`21_003` : jusqu'à 3 tâches).
 pub(super) const DETAIL_TASKS: usize = 3;
 /// Prérequis affichés (`21_003` : 4 emplacements).
@@ -1402,6 +1402,7 @@ mod tests {
             assert!(!layout.close.overlaps(layout.title));
             for i in 0..LIST_ROWS {
                 inside(layout.rows[i], layout.list);
+                assert!(layout.rows[i].h >= ui_reborn::TARGET);
                 if i + 1 < LIST_ROWS {
                     assert!(!layout.rows[i].overlaps(layout.rows[i + 1]));
                 }

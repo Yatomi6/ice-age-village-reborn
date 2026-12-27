@@ -136,14 +136,14 @@ impl ShopLayout {
         let grid: [Bounds; 6] = std::array::from_fn(|i| cells[i]);
         let detail = area([27.0, 20.0, 46.0, 60.0]);
         let detail_close = ui_reborn::corner(detail);
-        let detail_buy = relative(detail, 0.12, 0.82, 0.76, 0.12);
+        let detail_buy = relative(detail, 0.12, 0.81, 0.76, 0.15);
         let detail_name = relative(detail, 0.06, 0.08, 0.8, 0.12);
-        let detail_desc = relative(detail, 0.06, 0.24, 0.88, 0.44);
+        let detail_desc = relative(detail, 0.06, 0.54, 0.88, 0.12);
         let confirm = area([23.9, 22.2, 53.4, 32.9]);
         let confirm_close = ui_reborn::corner(confirm);
         let confirm_text = relative(confirm, 0.08, 0.12, 0.84, 0.28);
-        let confirm_cancel = relative(confirm, 0.09, 0.66, 0.38, 0.22);
-        let confirm_yes = relative(confirm, 0.53, 0.66, 0.38, 0.22);
+        let confirm_cancel = relative(confirm, 0.09, 0.62, 0.38, 0.27);
+        let confirm_yes = relative(confirm, 0.53, 0.62, 0.38, 0.27);
         Self {
             title,
             tabs,
@@ -332,9 +332,9 @@ impl InventoryCardLayout {
         Self {
             card: cell,
             name: relative(cell, 0.05, 0.03, 0.9, 0.16),
-            art: relative(cell, 0.1, 0.2, 0.8, 0.44),
-            qty: relative(cell, 0.1, 0.64, 0.8, 0.12),
-            place: relative(cell, 0.06, 0.78, 0.88, 0.16),
+            art: relative(cell, 0.1, 0.2, 0.8, 0.37),
+            qty: relative(cell, 0.1, 0.58, 0.8, 0.12),
+            place: relative(cell, 0.02, 0.72, 0.96, 0.27),
         }
     }
 }
@@ -384,7 +384,7 @@ pub(super) struct CollectionsLayout {
     pub frame: StoreFrame,
     pub panel: Bounds,
     pub list: Bounds,
-    pub list_rows: [Bounds; 8],
+    pub list_rows: [Bounds; 5],
     pub detail: Bounds,
     pub name: Bounds,
     pub desc: Bounds,
@@ -403,7 +403,7 @@ impl CollectionsLayout {
         let panel = Bounds::percent(width, height, [7.2, 19.7, 84.5, 51.0]);
         let list = relative(panel, 0.025, 0.06, 0.28, 0.88);
         let row_gap = list.h * 0.015;
-        let row_h = (list.h - 7.0 * row_gap).max(0.0) / 8.0;
+        let row_h = (list.h - 4.0 * row_gap).max(0.0) / 5.0;
         let list_rows = std::array::from_fn(|i| Bounds {
             x: list.x,
             y: list.y + i as f32 * (row_h + row_gap),
@@ -831,14 +831,15 @@ pub(super) fn draw_shop(
         let listed = shop_prices.get(name).copied();
         let price = shop_price_label(quote, listed, refusal.is_some());
         let locked = refusal.is_some() || quote.is_none();
-        let price_fill = if locked {
-            rgba(150, 170, 90, 250)
-        } else {
-            ui_reborn::GREEN
-        };
-        ui.rectangle(card.price.rect(), with_alpha(price_fill, a));
-        ui.outline(card.price.rect(), 1.5, with_alpha(WHITE, a * 0.85));
-        if !modal {
+        ui_reborn::action(
+            ui,
+            card.price,
+            true,
+            !locked,
+            hovered_state(ui, card.price),
+            a,
+        );
+        if !modal && !locked {
             hits.add(card.price.rect(), Selection::Buy(index));
         }
         let acorn = item_cost(sess.simulation(), name)
@@ -903,6 +904,13 @@ pub(super) fn draw_shop(
             );
             let loc = element_label(ui.lang, Some(catalog), name);
             text_in(ui, layout.detail_name, &loc, 0.85, dark, Align::Center, fx);
+            preview(
+                ui,
+                world,
+                name,
+                relative(layout.detail, 0.12, 0.21, 0.76, 0.31),
+                fx,
+            );
             if let Some(desc) = item_description(ui.lang, &loc) {
                 text_in(ui, layout.detail_desc, &desc, 0.55, dark, Align::Left, fx);
             }
@@ -910,8 +918,16 @@ pub(super) fn draw_shop(
             if let Some(level_required) = refusal.as_ref().and_then(refusal_level) {
                 if let Some(badge) = lock_badge(ui.lang, level_required) {
                     let badge_area = relative(layout.detail, 0.08, 0.68, 0.84, 0.1);
-                    draw_lock(ui, badge_area, fx);
-                    text_in(ui, badge_area, &badge, 0.55, dark, Align::Left, fx);
+                    draw_lock(ui, relative(badge_area, 0., 0., 0.10, 1.), fx);
+                    text_in(
+                        ui,
+                        relative(badge_area, 0.12, 0., 0.88, 1.),
+                        &badge,
+                        0.55,
+                        dark,
+                        Align::Left,
+                        fx,
+                    );
                 }
             }
             let buy_label = ui_reborn::localized(ui.lang, "MainMiscBuy");
@@ -1358,6 +1374,7 @@ mod tests {
                     inside(part, card.card);
                     inside(part, layout.panel);
                 }
+                assert!(card.price.h >= ui_reborn::TARGET);
                 assert!(!card.info.overlaps(card.price));
                 assert!(!card.badge.overlaps(card.name));
             }
@@ -1401,6 +1418,7 @@ mod tests {
                 for part in [card.name, card.art, card.qty, card.place] {
                     inside(part, card.card);
                 }
+                assert!(card.place.h >= ui_reborn::TARGET);
                 assert!(!card.qty.overlaps(card.place));
             }
             let collections = CollectionsLayout::new(width, height);
@@ -1418,6 +1436,7 @@ mod tests {
             assert!(!collections.list.overlaps(collections.detail));
             assert!(!collections.panel.overlaps(collections.reward_bar));
             for row in collections.list_rows {
+                assert!(row.h >= ui_reborn::TARGET);
                 inside(row, collections.list);
                 assert!(!row.overlaps(collections.detail));
             }
