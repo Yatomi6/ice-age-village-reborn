@@ -1055,3 +1055,11 @@ Règle établie par Ghidra et validée (768/768 éléments) :
 - **C32 réattribuée à une 2ᵉ session FreePi** (sans Ghidra, sans Rust) sur
   le worktree déjà prêt `agent/preparation-p13` ; C31 garde l'exclusivité
   Ghidra, C28 garde `ui_hud.rs`/`main.rs`.
+- **C31 intégrée** (FreePi, `5b444b8`, fusion `51f7d6d`) : dossier Ghidra
+  complet du panneau **P=13 Boutique** dans `research/71-panneau-p13.md` +
+  note `docs/progress/dossier-p13.md` ; `./dev agent check` vert, aucun
+  fichier Rust touché.
+- **C33 attribuée à FreePi** (`agent/dossier-p30`, Ghidra exclusif, prompt
+  `docs/prompts/c33-dossier-p30.md`) : dossier Ghidra du panneau **P=30
+  Collections** dans `research/73-panneau-p30.md` (priorité 4 de C21 §5,
+  sous-table `165eb84` à résoudre), note `docs/progress/dossier-p30.md`.
