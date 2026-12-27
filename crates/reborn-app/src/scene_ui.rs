@@ -1167,7 +1167,17 @@ pub(super) mod world {
             Kind::Habitat => Some("Mainstore_category_habitat"),
             Kind::Object => None,
         };
-        if let Some(label) = category.and_then(|key| ui_reborn::localized(ui.lang, key)) {
+        if let Some(seconds) =
+            remaining(&objects[target.index], sim.game().now_ms).filter(|s| *s > 0)
+        {
+            let timer = format!(
+                "{:02}:{:02}:{:02}",
+                seconds / 3600,
+                seconds / 60 % 60,
+                seconds % 60
+            );
+            line(&timer, 54., SKYBLUE);
+        } else if let Some(label) = category.and_then(|key| ui_reborn::localized(ui.lang, key)) {
             line(&label, 54., SKYBLUE);
         }
         if let Some((cost, label)) = companion(role, || sim.quote(name, 1).ok())
@@ -1205,9 +1215,247 @@ pub(super) mod world {
         Some(ui.pixel_rect(b.rect()))
     }
 
+    use ui_reborn::PointerEvent;
+
+    // As in Game::ready_count, zero means unscheduled, not immediately ready.
+    fn remaining(o: &PlacedObject, now: u64) -> Option<u64> {
+        (o.next_ready_ms != 0).then(|| o.next_ready_ms.saturating_sub(now).div_ceil(1000))
+    }
+
+    #[derive(Clone, PartialEq, Debug)]
+    pub(crate) struct Bubble {
+        index: usize,
+        center: [f32; 2],
+        radius: f32,
+        deadline: u64,
+    }
+
+    // Same physical units as main's currency sprite. Resolve ties by draw order.
+    pub(crate) fn bubbles(
+        game: &Game,
+        scale: f32,
+        project: impl Fn(usize, &PlacedObject) -> Option<[f32; 2]>,
+    ) -> Vec<Bubble> {
+        let scale = scale.max(0.5);
+        let mut result: Vec<_> = game
+            .objects
+            .iter()
+            .enumerate()
+            .filter_map(|(index, o)| {
+                if remaining(o, game.now_ms) != Some(0) {
+                    return None;
+                }
+                let [x, y] = project(index, o)?;
+                Some(Bubble {
+                    index,
+                    center: [x, y - 26. * scale],
+                    radius: 9. * scale,
+                    deadline: o.next_ready_ms,
+                })
+            })
+            .collect();
+        result.sort_by_key(|b| {
+            let o = &game.objects[b.index];
+            (i64::from(o.x) + i64::from(o.y), o.x)
+        });
+        result
+    }
+
+    fn top(list: &[Bubble], point: [f32; 2]) -> Option<&Bubble> {
+        list.iter()
+            .rev()
+            .find(|b| (0..2).all(|i| (b.center[i] - point[i]).abs() <= 1.6 * b.radius))
+    }
+
+    pub(crate) fn draw_bubbles(
+        skin: &textures::Skin<'_>,
+        list: &[Bubble],
+        pointer: [f32; 2],
+    ) -> bool {
+        let hover = top(list, pointer);
+        for b in list {
+            let [x, y] = b.center;
+            skin.currency(false, x, y, b.radius, GOLD);
+            if Some(b) == hover {
+                draw_circle_lines(x, y, b.radius * 1.45, 1.5, WHITE);
+            }
+        }
+        hover.is_some()
+    }
+
+    #[derive(Default)]
+    pub(crate) struct BubbleInput {
+        pressed: Option<(u64, Target, Bubble)>,
+    }
+    impl BubbleInput {
+        // Rebuild list after any camera change or collection. Consume the press
+        // before returning an index, even on an invalid release.
+        pub(crate) fn read(
+            &mut self,
+            event: PointerEvent,
+            game: &Game,
+            list: &[Bubble],
+        ) -> ui_reborn::PointerOutcome {
+            use ui_reborn::PointerOutcome as Out;
+            if let Some((id, target, b)) = &self.pressed {
+                let (pointer, point, up) = match event {
+                    PointerEvent::Down { .. } => return Out::Ignored,
+                    PointerEvent::Move { pointer, point } => (pointer, Some(point), false),
+                    PointerEvent::Up { pointer, point } => (pointer, Some(point), true),
+                    PointerEvent::Cancel { pointer } => (pointer, None, false),
+                };
+                if *id != pointer {
+                    return Out::Ignored;
+                }
+                let index = b.index;
+                let valid = point.and_then(|pt| top(list, pt)) == Some(b)
+                    && target.resolve(&game.objects) == Some(index)
+                    && game.objects[index].next_ready_ms == b.deadline
+                    && remaining(&game.objects[index], game.now_ms) == Some(0);
+                if up || !valid {
+                    self.pressed = None;
+                }
+                if up && valid {
+                    return Out::Activate(index);
+                }
+                return if valid { Out::Consumed } else { Out::Cancelled };
+            }
+            if let PointerEvent::Down { pointer, point } = event {
+                if let Some(b) = top(list, point) {
+                    if let Some(target) = Target::select(&game.objects, b.index, true) {
+                        self.pressed = Some((pointer, target, b.clone()));
+                        return Out::Captured(b.index);
+                    }
+                    return Out::Cancelled;
+                }
+                return Out::World;
+            }
+            Out::Ignored
+        }
+    }
+
     #[cfg(test)]
     mod cases {
         use super::*;
+
+        use ui_reborn::PointerOutcome as Out;
+        fn village() -> Game {
+            let mut game = Game::new(&reborn_formats::village::Village {
+                bounds: [0, 0, 10, 10],
+                plots: vec![],
+                objects: vec![],
+            });
+            game.tick(5000);
+            for x in [2, 1] {
+                let mut o = PlacedObject::new("producer", x, 0);
+                o.next_ready_ms = game.now_ms;
+                game.objects.push(o);
+            }
+            game
+        }
+        fn tap(down: bool, point: [f32; 2]) -> PointerEvent {
+            if down {
+                PointerEvent::Down { pointer: 7, point }
+            } else {
+                PointerEvent::Up { pointer: 7, point }
+            }
+        }
+        #[test]
+        fn overlap_hits_last_drawn_visible_bubble() {
+            let game = village();
+            for [w, h] in [[938., 522.], [1280., 720.], [3440., 1440.]] {
+                let list = bubbles(&game, 1., |_, _| Some([w / 2., h / 2.]));
+                assert_eq!(top(&list, [w / 2., h / 2. - 26.]).unwrap().index, 0);
+                let list = bubbles(&game, 1., |i, _| (i != 0).then_some([w / 2., h / 2.]));
+                assert_eq!(list.len(), 1);
+                assert_eq!(list[0].index, 1);
+            }
+        }
+        #[test]
+        fn camera_move_exit_and_cancel_consume_press() {
+            let g = village();
+            let list = bubbles(&g, 1., |_, _| Some([50., 76.]));
+            let moved = bubbles(&g, 1., |_, _| Some([52., 76.]));
+            let mut input = BubbleInput::default();
+            let pt = [50., 50.];
+            for event in [
+                tap(false, [0., 0.]),
+                PointerEvent::Cancel { pointer: 7 },
+                PointerEvent::Move {
+                    pointer: 7,
+                    point: [0., 0.],
+                },
+            ] {
+                input.read(tap(true, pt), &g, &list);
+                assert_eq!(input.read(event, &g, &list), Out::Cancelled);
+                assert_eq!(input.read(tap(false, pt), &g, &list), Out::Ignored);
+            }
+            input.read(tap(true, pt), &g, &list);
+            assert_eq!(input.read(tap(false, pt), &g, &moved), Out::Cancelled);
+        }
+
+        #[test]
+        fn zero_countdown_and_double_release_credit_once() {
+            use reborn_formats::tables::ElementDef;
+            let mut g = village();
+            let o = &mut g.objects[1];
+            o.next_ready_ms = 0;
+            assert_eq!(remaining(o, g.now_ms), None);
+            o.next_ready_ms = g.now_ms + 1;
+            assert_eq!(remaining(o, g.now_ms), Some(1));
+            assert_eq!(remaining(&g.objects[0], g.now_ms), Some(0));
+            let e = ElementDef {
+                name: "producer".into(),
+                type_: 0,
+                subtype: 0,
+                loc_key: String::new(),
+                sprite_id: 0,
+                anim: 0,
+                v12c: 0,
+                v12e: 0,
+                v130: 0,
+                v132: 0,
+                v134: 0,
+                v136: 0,
+                a0: String::new(),
+                ints: [0, 2000, 0, 0, 13, 0, 0, 0],
+                width: 1,
+                height: 1,
+                v144: 0,
+                v110: 0,
+                flags_a: [0; 4],
+                b64: 0,
+                list_a: vec![],
+                flag142: 0,
+                list_strings: vec![],
+                v108: 0,
+                v10c: 0,
+                b60: 0,
+                holiday: String::new(),
+                v138: 0,
+                flag143: 0,
+                v114: 0,
+                v118: 0,
+                extra: [0; 2],
+                v128: 0,
+            };
+            let cat = Catalog {
+                elements: HashMap::from([(e.name.clone(), e)]),
+                prices: HashMap::new(),
+            };
+            let list = bubbles(&g, 1., |_, _| Some([50., 76.]));
+            assert_eq!(list.len(), 1);
+            let before = g.coins;
+            let mut input = BubbleInput::default();
+            for down in [true, false, false, true, false] {
+                if let Out::Activate(i) = input.read(tap(down, [50., 50.]), &g, &list) {
+                    assert_eq!(g.collect(&cat, i), Ok(13));
+                }
+            }
+            assert_eq!(g.coins, before + 13);
+            assert_eq!(remaining(&g.objects[0], g.now_ms), Some(2));
+            assert!(bubbles(&g, 1., |_, _| Some([50., 76.])).is_empty());
+        }
 
         #[test]
         fn rapid_switch_hidden_and_removed() {
