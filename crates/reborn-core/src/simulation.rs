@@ -367,6 +367,23 @@ impl<'a> Simulation<'a> {
         use crate::collections::credit_capped;
         self.game.coins = credit_capped(self.game.coins, coins);
         self.game.acorns = credit_capped(self.game.acorns, acorns);
+        let now = self.game.now_ms;
+        let total = self.game.coins.min(u32::MAX as u64) as u32;
+        let done = self.quests.on_absolute_event(5, total, now);
+        self.reward(done);
+    }
+
+    /// Deterministic quest hook used by the session layer (`reborn-core::game`).
+    pub(crate) fn advance_absolute(&mut self, kind: u16, value: u32) {
+        let now = self.game.now_ms;
+        let done = self.quests.on_absolute_event(kind, value, now);
+        self.reward(done);
+    }
+
+    pub(crate) fn advance_increment(&mut self, kind: u16, delta: u32) {
+        let now = self.game.now_ms;
+        let done = self.quests.on_increment_event(kind, delta, now);
+        self.reward(done);
     }
 
     pub fn game(&self) -> &Game {
@@ -392,7 +409,15 @@ impl<'a> Simulation<'a> {
     }
 
     pub fn adopt(&mut self, baby: Baby) -> Result<usize, AdoptionError> {
-        self.nursery.adopt(baby)
+        let species = baby.species.clone();
+        let result = self.nursery.adopt(baby);
+        if result.is_ok() {
+            // Kind 10: buy a baby (breeding hook FUN_00670858).
+            let now = self.game.now_ms;
+            let done = self.quests.on_entity_event(10, &species, 1, now);
+            self.reward(done);
+        }
+        result
     }
 
     pub fn balance(&self, slot: u8) -> Option<u64> {
@@ -531,14 +556,30 @@ impl<'a> Simulation<'a> {
         let index = self.game.objects.len();
         self.game.objects.push(obj);
         self.commerce.as_mut().unwrap().sites.push(site);
-        self.placed(name, p);
+        self.placed(name, p, from_stock);
         Ok(index)
     }
 
-    fn placed(&mut self, name: &str, placement: Placement) {
+    fn placed(&mut self, name: &str, placement: Placement, from_stock: bool) {
         self.grid.occupy(placement.footprint, placement.occupation);
-        let completed = self.quests.on_placed(name, self.game.now_ms);
-        self.reward(completed);
+        let now = self.game.now_ms;
+        let mut done = self.quests.on_placed(name, now);
+        if done.is_none() {
+            // Kind 1 (decor, research 12/23) and 11 (place baby).
+            done = self.quests.on_entity_event(1, name, 1, now);
+        }
+        if done.is_none() {
+            done = self.quests.on_entity_event(11, name, 1, now);
+        }
+        if done.is_none() && from_stock {
+            // Kind 38: place an inventory item (default increment).
+            done = self.quests.on_increment_event(38, 1, now);
+        }
+        if done.is_none() {
+            // Kind 3: player level (absolute value).
+            done = self.quests.on_absolute_event(3, self.game.level, now);
+        }
+        self.reward(done);
     }
 
     /// Removal shifts all later object indices, as in Game::remove_object.
@@ -563,6 +604,10 @@ impl<'a> Simulation<'a> {
         let refund = shop::sell_refund_coins(e) as u64;
         self.remove(index);
         self.game.coins = self.game.coins.saturating_add(refund).min(WALLET_MAX);
+        let now = self.game.now_ms;
+        let coins = self.game.coins.min(u32::MAX as u64) as u32;
+        let done = self.quests.on_absolute_event(5, coins, now);
+        self.reward(done);
         Ok(refund)
     }
 
@@ -680,7 +725,7 @@ impl<'a> Simulation<'a> {
             .game
             .buy_and_place(self.catalog, name, x.into(), y.into())
             .map_err(PlaceError::Buy)?;
-        self.placed(name, placement);
+        self.placed(name, placement, false);
         Ok(index)
     }
 
@@ -695,9 +740,18 @@ impl<'a> Simulation<'a> {
         } else {
             self.game.collect(self.catalog, index)?
         };
-        let completed =
-            self.quests
-                .harvest(&self.game.objects[index].name, amount, self.game.now_ms);
+        let now = self.game.now_ms;
+        let entity = self.game.objects[index].name.clone();
+        let mut completed = self.quests.harvest(&entity, amount, now);
+        if completed.is_none() {
+            // Kind 5: total coins (absolute value).
+            let coins = self.game.coins.min(u32::MAX as u64) as u32;
+            completed = self.quests.on_absolute_event(5, coins, now);
+        }
+        if completed.is_none() {
+            // Kind 3: player level (absolute value).
+            completed = self.quests.on_absolute_event(3, self.game.level, now);
+        }
         self.reward(completed);
         Ok(amount)
     }
@@ -753,6 +807,7 @@ impl<'a> Simulation<'a> {
             level: self.game.level,
             steps: self.game.xp_steps.clone(),
             collected: self.quests.collected.clone(),
+            progress: self.quests.progress.clone(),
             done_tasks: self.quests.done_tasks.clone(),
         })
     }
@@ -773,6 +828,7 @@ pub struct Checkpoint {
     level: u32,
     steps: Vec<u64>,
     collected: HashMap<String, u64>,
+    progress: HashMap<String, u32>,
     done_tasks: HashMap<String, Vec<String>>,
 }
 
@@ -793,6 +849,7 @@ impl Checkpoint {
         game.xp_steps = self.steps;
         quests.statuses = parse_quests(&self.statuses).ok_or("invalid quest statuses")?;
         quests.collected = self.collected;
+        quests.progress = self.progress;
         quests.done_tasks = self.done_tasks;
         let nursery = Nursery::from_plaintext(&self.nursery).map_err(|_| "invalid nursery")?;
         let mut sim = Simulation::initialize(
@@ -1232,6 +1289,38 @@ pub(crate) mod tests {
         s.tick(1450);
         assert_eq!(s.collect(0), Ok(220));
         assert_eq!(s.game().coins, WALLET_MAX);
+    }
+
+    fn kind1_quests() -> QuestLog {
+        let mut q = QuestLog::from_data(&quest_table(), &task_table()).unwrap();
+        let td = q.tasks.get_mut("Test1_Task1").unwrap();
+        td.kind = 1;
+        td.c = 2;
+        td.entity = "deco_test".into();
+        td.e = 2;
+        q
+    }
+
+    #[test]
+    fn partial_generic_progress_survives_checkpoint() {
+        let catalog = tiny_catalog();
+        let mut sim = start(&catalog);
+        sim.grid = Grid::new(6, 1, vec![1; 6]).unwrap();
+        sim.game.coins = 2000;
+        sim.quests = kind1_quests();
+        sim.quests.active = sim.quests.pick_active();
+        sim.quests.ensure_active_status(100);
+        assert_eq!(sim.buy_and_place("deco_test", placement(0)), Ok(1));
+        assert_eq!(sim.quests().progress.get("Test1_Task1"), Some(&1));
+        assert!(!sim.quests().is_task_done("Test1", "Test1_Task1"));
+        let before = sim.checkpoint(None).unwrap();
+        let expected = sim.checkpoint(None).unwrap();
+        let mut resumed = before.resume(&catalog, kind1_quests(), 100).unwrap();
+        assert_eq!(resumed.checkpoint(None).unwrap(), expected);
+        assert_eq!(resumed.buy_and_place("deco_test", placement(2)), Ok(2));
+        assert!(resumed.quests().is_task_done("Test1", "Test1_Task1"));
+        assert!(resumed.quests().is_completed("Test1"));
+        assert_eq!(resumed.buy_and_place("deco_test", placement(4)), Ok(3));
     }
 
     #[test]

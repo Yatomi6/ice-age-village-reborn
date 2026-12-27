@@ -4,8 +4,10 @@
 //! `21_003` + `21_004`) and the player state from `IceAgeQuestStatuses`.
 //! Task kinds and quest status flags are documented in
 //! `research/12-quests.md` and `research/23-quest-rewards.md`: 2 =
-//! acquire/place element, 9 = collect production, 19 = collect coins. Other
-//! kinds are shown but not auto-tracked.
+//! acquire/place element, 9 = collect production, 19 = collect coins. The
+//! generic progression models of `FUN_006c6428` (entity match, absolute
+//! value, entity list, default increment) are exposed for the other sourced
+//! kinds; kinds without a sourced event stay inert (research/61).
 //!
 //! `IceAgeQuestStatuses` raw block (35 bytes): `raw[0..4]` = quest activated
 //! (runtime `+0x50`), `raw[4..8]` = quest completed (runtime `+0x52`,
@@ -35,13 +37,39 @@ fn mark_status_completed(s: &mut QuestStatus, now_ms: u64) {
     s.raw[4..8].copy_from_slice(&1u32.to_le_bytes());
 }
 
+/// Progression kind groups from `FUN_006c6428` (`research/12-quests.md`,
+/// `research/23-quest-rewards.md`). Kinds 2/9/19 keep their existing
+/// dedicated semantics and are excluded from the generic helpers. Kind 12
+/// (replace progress from player state) and 45 (Dino World world list) are
+/// not tracked: their resolver is not modelled here.
+fn entity_event_kind(kind: u16) -> bool {
+    matches!(kind, 1 | 4 | 10 | 11 | 18 | 29 | 48 | 50 | 51 | 52)
+}
+
+fn absolute_kind(kind: u16) -> bool {
+    matches!(
+        kind,
+        3 | 5 | 7 | 13 | 14 | 15 | 16 | 17 | 21 | 24 | 33 | 39 | 49
+    )
+}
+
+fn default_increment_kind(kind: u16) -> bool {
+    matches!(
+        kind,
+        6 | 8 | 20 | 22 | 23 | 25 | 26 | 27 | 28 | 30 | 31 | 32 | 34 | 35 | 36 | 37 | 38 | 40
+            | 41 | 42 | 43 | 46 | 47
+    )
+}
+
 pub struct QuestLog {
     pub defs: Vec<QuestDef>,
     by_name: HashMap<String, usize>,
     pub tasks: HashMap<String, TaskDef>,
     pub statuses: Vec<QuestStatus>,
-    /// Completed tasks per quest, keyed by task name.
+    /// Coins collected for the active quest (kind 19).
     pub collected: HashMap<String, u64>,
+    /// Partial progression of generic-model tasks, keyed by task name.
+    pub progress: HashMap<String, u32>,
     pub done_tasks: HashMap<String, Vec<String>>,
     /// Quest currently shown / being progressed.
     pub active: Option<String>,
@@ -66,6 +94,7 @@ impl QuestLog {
             tasks,
             statuses: Vec::new(),
             collected: HashMap::new(),
+            progress: HashMap::new(),
             done_tasks: HashMap::new(),
             active: None,
         })
@@ -191,6 +220,163 @@ impl QuestLog {
     pub fn harvest(&mut self, entity: &str, coins: u64, now_ms: u64) -> Option<String> {
         self.on_collected(entity, now_ms)
             .or_else(|| self.on_coins(coins, now_ms))
+            .or_else(|| self.on_entity_event(51, entity, 1, now_ms))
+    }
+
+    /// Entity match + delta (`FUN_006c6428`): kinds 1, 4, 10, 11, 18, 29,
+    /// 50, 51, 52 and special case 48. Only the documented `c == 2` string
+    /// comparison is implemented; `c == 0` / `c == 1` need numeric event ids
+    /// that the engine does not provide yet. Target is `TaskDef::e`. Kinds
+    /// handled elsewhere (2, 9, 19, 12) and unknown kinds are inert.
+    pub fn on_entity_event(
+        &mut self,
+        kind: u16,
+        entity: &str,
+        delta: u32,
+        now_ms: u64,
+    ) -> Option<String> {
+        if !entity_event_kind(kind) {
+            return None;
+        }
+        let quest = self.active.clone()?;
+        let def = self.def(&quest).cloned()?;
+        let mut changed = false;
+        for t in &def.tasks {
+            if self.is_task_done(&quest, t) {
+                continue;
+            }
+            let Some(td) = self.tasks.get(t) else { continue };
+            if td.kind != kind || td.c != 2 || td.entity != entity {
+                continue;
+            }
+            let target = td.e;
+            let next = self
+                .progress
+                .get(t)
+                .copied()
+                .unwrap_or(0)
+                .saturating_add(delta)
+                .min(target);
+            self.progress.insert(t.clone(), next);
+            if next >= target {
+                self.mark_done(&quest, t);
+                changed = true;
+            }
+        }
+        if changed && self.complete_if_finished(&quest, now_ms) {
+            Some(quest)
+        } else {
+            None
+        }
+    }
+
+    /// Absolute value model (`FUN_006c6428`): progression is set to
+    /// `min(value, target)`. Covers kinds 3, 5, 7, 13, 14, 15, 16, 17, 21,
+    /// 24, 33, 39, 49.
+    pub fn on_absolute_event(&mut self, kind: u16, value: u32, now_ms: u64) -> Option<String> {
+        if !absolute_kind(kind) {
+            return None;
+        }
+        let quest = self.active.clone()?;
+        let def = self.def(&quest).cloned()?;
+        let mut changed = false;
+        for t in &def.tasks {
+            if self.is_task_done(&quest, t) {
+                continue;
+            }
+            let Some(td) = self.tasks.get(t) else { continue };
+            if td.kind != kind {
+                continue;
+            }
+            let target = td.e;
+            let next = value.min(target);
+            self.progress.insert(t.clone(), next);
+            if next >= target {
+                self.mark_done(&quest, t);
+                changed = true;
+            }
+        }
+        if changed && self.complete_if_finished(&quest, now_ms) {
+            Some(quest)
+        } else {
+            None
+        }
+    }
+
+    /// Default increment model (`FUN_006c6428`): adds `delta`, capped to the
+    /// target. Covers kinds 6, 8, 20, 22, 23, 25, 26, 27, 28, 30..47 (except
+    /// 44, 45 and 19 which keeps its dedicated coin semantics).
+    pub fn on_increment_event(&mut self, kind: u16, delta: u32, now_ms: u64) -> Option<String> {
+        if !default_increment_kind(kind) {
+            return None;
+        }
+        let quest = self.active.clone()?;
+        let def = self.def(&quest).cloned()?;
+        let mut changed = false;
+        for t in &def.tasks {
+            if self.is_task_done(&quest, t) {
+                continue;
+            }
+            let Some(td) = self.tasks.get(t) else { continue };
+            if td.kind != kind {
+                continue;
+            }
+            let target = td.e;
+            let next = self
+                .progress
+                .get(t)
+                .copied()
+                .unwrap_or(0)
+                .saturating_add(delta)
+                .min(target);
+            self.progress.insert(t.clone(), next);
+            if next >= target {
+                self.mark_done(&quest, t);
+                changed = true;
+            }
+        }
+        if changed && self.complete_if_finished(&quest, now_ms) {
+            Some(quest)
+        } else {
+            None
+        }
+    }
+
+    /// Entity list model (kind 44): compares the event entity to the task
+    /// `entities` list, then adds `delta` capped to the target. Research
+    /// documents the comparison; the exact `FUN_006ca86c` formula is not
+    /// decoded, so the capped increment is a documented approximation.
+    pub fn on_entity_list_event(&mut self, entity: &str, delta: u32, now_ms: u64) -> Option<String> {
+        let quest = self.active.clone()?;
+        let def = self.def(&quest).cloned()?;
+        let mut changed = false;
+        for t in &def.tasks {
+            if self.is_task_done(&quest, t) {
+                continue;
+            }
+            let Some(td) = self.tasks.get(t) else { continue };
+            if td.kind != 44 || !td.entities.iter().any(|e| e == entity) {
+                continue;
+            }
+            let target = td.e;
+            let next = self
+                .progress
+                .get(t)
+                .copied()
+                .unwrap_or(0)
+                .saturating_add(delta)
+                .min(target);
+            self.progress.insert(t.clone(), next);
+            if next >= target {
+                self.mark_done(&quest, t);
+                changed = true;
+            }
+        }
+        if changed && self.complete_if_finished(&quest, now_ms) {
+            Some(quest)
+        } else {
+            None
+        }
     }
 
     /// Coins collected: completes kind-19 tasks when enough coins were gathered.
@@ -373,6 +559,98 @@ pub(crate) mod tests {
         // Une quête inconnue n'est jamais acceptée.
         assert!(!log.accept("Absent", 2000));
         assert_eq!(log.active.as_deref(), Some("Test1"));
+    }
+
+    fn one_task(kind: u16, c: u16, entity: &str, e: u32) -> QuestLog {
+        let mut log = QuestLog::from_data(&quest_table(), &task_table())
+            .unwrap()
+            .with_statuses(vec![]);
+        let td = log.tasks.get_mut("Test1_Task1").unwrap();
+        td.kind = kind;
+        td.c = c;
+        td.entity = entity.into();
+        td.e = e;
+        td.entities.clear();
+        log
+    }
+
+    #[test]
+    fn entity_progress_caps_and_completes_once() {
+        let mut log = one_task(1, 2, "deco_a", 2);
+        assert_eq!(log.on_entity_event(1, "deco_other", 1, 100), None);
+        assert_eq!(log.on_entity_event(1, "deco_a", 1, 100), None);
+        assert_eq!(log.progress.get("Test1_Task1"), Some(&1));
+        assert_eq!(
+            log.on_entity_event(1, "deco_a", 1, 200).as_deref(),
+            Some("Test1")
+        );
+        assert_eq!(log.progress.get("Test1_Task1"), Some(&2));
+        // Completed tasks stay done and the quest completes only once.
+        assert!(log.is_task_done("Test1", "Test1_Task1"));
+        assert!(log.is_completed("Test1"));
+        assert_eq!(log.on_entity_event(1, "deco_a", 1, 300), None);
+        assert_eq!(log.status("Test1").unwrap().timestamp_ms, 200);
+    }
+
+    #[test]
+    fn absolute_progression_sets_min_and_completes() {
+        let mut log = one_task(5, 0, "", 100);
+        assert_eq!(log.on_absolute_event(5, 40, 10), None);
+        assert_eq!(log.progress.get("Test1_Task1"), Some(&40));
+        assert_eq!(log.on_absolute_event(5, 100, 20).as_deref(), Some("Test1"));
+        assert_eq!(log.progress.get("Test1_Task1"), Some(&100));
+        assert_eq!(log.on_absolute_event(5, 10, 30), None);
+        assert!(log.is_task_done("Test1", "Test1_Task1"));
+    }
+
+    #[test]
+    fn entity_list_matches_members_and_caps() {
+        let mut log = one_task(44, 0, "", 2);
+        log.tasks.get_mut("Test1_Task1").unwrap().entities = vec!["a".into(), "b".into()];
+        assert_eq!(log.on_entity_list_event("c", 1, 1), None);
+        assert_eq!(log.on_entity_list_event("b", 1, 2), None);
+        assert_eq!(log.progress.get("Test1_Task1"), Some(&1));
+        assert_eq!(
+            log.on_entity_list_event("a", 5, 3).as_deref(),
+            Some("Test1")
+        );
+        assert_eq!(log.progress.get("Test1_Task1"), Some(&2));
+    }
+
+    #[test]
+    fn default_increment_caps_and_completes() {
+        let mut log = one_task(6, 0, "", 3);
+        assert_eq!(log.on_increment_event(6, 2, 10), None);
+        assert_eq!(log.progress.get("Test1_Task1"), Some(&2));
+        assert_eq!(log.on_increment_event(6, 5, 20).as_deref(), Some("Test1"));
+        assert_eq!(log.progress.get("Test1_Task1"), Some(&3));
+        assert_eq!(log.on_increment_event(6, 1, 30), None);
+    }
+
+    #[test]
+    fn unsupported_kinds_are_inert() {
+        for kind in [2, 9, 12, 19, 45, 53] {
+            let mut log = one_task(kind, 2, "deco_a", 1);
+            assert_eq!(log.on_entity_event(kind, "deco_a", 1, 10), None);
+            assert_eq!(log.on_absolute_event(kind, 1, 10), None);
+            assert_eq!(log.on_increment_event(kind, 1, 10), None);
+            assert!(log.progress.is_empty());
+            assert!(!log.is_task_done("Test1", "Test1_Task1"));
+        }
+        // Kind 44 is only handled by the entity-list helper.
+        let mut log = one_task(44, 0, "a", 1);
+        assert_eq!(log.on_entity_event(44, "a", 1, 10), None);
+        assert_eq!(log.on_absolute_event(44, 1, 10), None);
+        assert_eq!(log.on_increment_event(44, 1, 10), None);
+        assert!(log.progress.is_empty());
+    }
+
+    #[test]
+    fn harvest_tracks_kind_51_entity() {
+        let mut log = one_task(51, 2, "ani_x", 2);
+        assert_eq!(log.harvest("ani_x", 10, 1), None);
+        assert_eq!(log.progress.get("Test1_Task1"), Some(&1));
+        assert_eq!(log.harvest("ani_x", 10, 2).as_deref(), Some("Test1"));
     }
 
     #[test]
