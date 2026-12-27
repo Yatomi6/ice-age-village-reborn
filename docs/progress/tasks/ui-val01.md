@@ -13,7 +13,7 @@ Enquête et recette uniquement. Le code est en lecture seule. Décrire les défa
 ## Sources et périmètre
 
 - Lecture seule —  `crates/reborn-app/src/main.rs`.
-- Point de départ documentaire — [65-ui-socle](../../../research/65-ui-socle.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [37-reborn-render](../../../research/37-reborn-render.md) · [46-scenes-render](../../../research/46-scenes-render.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-val01.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin

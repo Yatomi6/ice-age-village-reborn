@@ -2,7 +2,7 @@
 
 [Tableau et affectations](../../board.md) · [Protocole](COORDINATION.md)
 
-Les 108 fiches sont distribuables individuellement. Les noms de fichiers correspondent directement à la commande de session. Les références C et R restent utiles pour retrouver le code et son historique. La file active prend le relais pour les corrections UI.
+[Bilan Ghidra et limites des sources](../../../../research/75-audit-dossiers-ui.md). Sur 108 fiches, [SRC04](../../ui-src04.md) est livrée et sept enquêtes restent prêtes. Suivre la première vague du tableau. Les agents suivants travaillent sans Ghidra. Les noms de fichiers correspondent aux commandes de session. Les références C et R restent historiques.
 
 | Domaine | Fiches | Entrées |
 |---|---:|---|

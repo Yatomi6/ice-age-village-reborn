@@ -13,7 +13,7 @@ Corriger le défaut établi dans le périmètre et ajouter un test de régressio
 ## Sources et périmètre
 
 - Écriture réservée à l’intégrateur après revue de la fiche —  `crates/reborn-app/src/main.rs`.
-- Point de départ documentaire — [32-rendu-animations](../../../research/32-rendu-animations.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [32-rendu-animations](../../../research/32-rendu-animations.md) · [37-reborn-render](../../../research/37-reborn-render.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-ani03.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin

@@ -13,7 +13,7 @@ Enquête et recette uniquement. Le code est en lecture seule. Décrire les défa
 ## Sources et périmètre
 
 - Lecture seule —  `crates/reborn-app/src/main.rs`,  `crates/reborn-app/src/ui_reborn.rs`,  `crates/reborn-app/src/scene_ui.rs`.
-- Point de départ documentaire — [64-ui-panneaux](../../../research/64-ui-panneaux.md). Confronter les notes aux fonctions Rust effectivement appelées, aux données locales fournies et à leurs métadonnées. Distinguer preuve, hypothèse et repli.
+- [Bilan des sources et limites](../../../research/75-audit-dossiers-ui.md) · [64-ui-panneaux](../../../research/64-ui-panneaux.md) · [74-p30-preparation](../../../research/74-p30-preparation.md). Travail sans Ghidra. Isoler les points inconnus et vérifier les comportements observables du client.
 - Écriture de la remise — `docs/progress/ui-src05.md`. Les autres chemins sont en lecture seule. Les changements communs passent par l’intégrateur.
 
 ## Critères de fin

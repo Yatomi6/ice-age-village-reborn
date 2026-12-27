@@ -1,5 +1,7 @@
 # 64 — Carte Ghidra des panneaux UI (P = 0…115)
 
+> **Mise à jour du 28 décembre.** Carte historique. Consulter [la synthèse des dossiers ultérieurs](75-audit-dossiers-ui.md) avant de reprendre les identifications de P13, P29 et P30, ou les éléments sans dessin propre. Les conclusions de la présente carte conservent leur date et leur degré de confiance initial.
+
 Analyse statique du 27 décembre 2026 (tâche C21). Projet Ghidra **privé**
 `~/tmp/ghidra_proj_c21`, copie de `~/tmp/ghidra_proj_e7`, binaire
 `/home/yatomi/apks/iav_work/lib/arm64-v8a/libiceage.so`
