@@ -1085,3 +1085,10 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `docs/progress/dossier-p30.md`, nouveaux scripts
   `tools/ghidra/UiArmDecomp.java` et `UiArmFlow.java` ; `./dev agent check`
   vert.
+- **C28 intégrée** (FreeBuff, `b94f4ea`, fusion `40f9c87`) : HUD village 1:1
+  décodé (P=0) dans `ui_hud.rs` (repère logique `s = H/640`, `Δ` ancrage
+  droit, sprite `24_004`/`hud_frame`, barre haute, XP avec clips, GOALS/STUFF,
+  colonne d'actions Shop/Breeding/Collection/Social/Menu, états, hitboxes
+  décodées, fondus, tiroirs) + câblage minimal `main.rs`/`scene_ui.rs` +
+  accès frames BSPRITE dans `textures.rs` ; 117 tests app, `./dev agent
+  check` vert, captures hors dépôt `/home/yatomi/tmp/c28/shots/`.

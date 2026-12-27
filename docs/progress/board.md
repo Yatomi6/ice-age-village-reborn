@@ -94,7 +94,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C25 | Modules dédiés pour les panneaux inline (Succès, Déblocages, complétion) | P1 | intégrée (FreeBuff, 8990f57) | C22 | `agent/panneaux-inline-ui` |
 | C26 | Préparation de l'implémentation de P=12 Menu/pause (sans Ghidra) | P1 | intégrée (FreeBuff, 628d0f1) | C21/C22/C25 | `agent/preparation-p12` |
 | C27 | HUD du village 1:1 : dossier Ghidra complet (P=0) | P0 | intégrée (FreePi, b32a8b5) | C19/C20/C21 + Ghidra exclusif | `agent/hud-1to1` |
-| C28 | Intégrer le HUD du village 1:1 décodé (P=0) | P0 | attribuée (FreeBuff, à lancer) | C27/C22/C25 | `agent/integration-hud-1to1` |
+| C28 | Intégrer le HUD du village 1:1 décodé (P=0) | P0 | intégrée (FreeBuff, b94f4ea) | C27/C22/C25 | `agent/integration-hud-1to1` |
 | C29 | Mesures exactes du HUD original sur les captures de référence (sans Ghidra) | P0 | intégrée (FreeBuff, 33ed4d5) | C26 | `agent/mesures-hud-captures` |
 | C30 | Contrôle et finition du panneau P=12 (C24) | P0 | intégrée (FreeBuff, 949e295) | C24 | `agent/p12-controle` |
 | C31 | Dossier Ghidra du panneau P=13 Boutique | P0 | intégrée (FreePi, 5b444b8) | C21/C23 + Ghidra exclusif | `agent/dossier-p13` |
