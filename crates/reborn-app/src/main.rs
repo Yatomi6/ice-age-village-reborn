@@ -23,6 +23,8 @@ mod progress;
 mod scene_ui;
 mod textures;
 mod transaction;
+mod ui_achievements;
+mod ui_completion;
 mod ui_hud;
 mod ui_minigames;
 mod ui_nursery;
@@ -30,9 +32,11 @@ mod ui_quests;
 mod ui_reborn;
 mod ui_shop;
 mod ui_tutorial;
+mod ui_unlocks;
 mod ui_vip;
 use reborn_render::scenes::Screen;
 use scene_ui::{Rows, Selection};
+use ui_completion::Completion;
 
 use macroquad::audio::{
     load_sound, play_sound, set_sound_volume, stop_sound, PlaySoundParams, Sound,
@@ -51,7 +55,7 @@ use reborn_core::minigames::{
     RunStats, Sourced, UnlockRules,
 };
 use reborn_core::progression::{
-    check_element_unlock, check_quest_prereqs, check_unlock_tier, level_up_coin_benefit,
+    check_element_unlock, check_quest_prereqs, level_up_coin_benefit,
     parse_unlock_tiers, LevelCurve, LevelUp, LevelUpPolicy, Progression, UnlockRefusal, UnlockTier,
     VipLabels,
 };
@@ -582,7 +586,7 @@ impl Fade {
     }
 }
 
-fn with_alpha(c: Color, a: f32) -> Color {
+pub(crate) fn with_alpha(c: Color, a: f32) -> Color {
     Color::new(c.r, c.g, c.b, c.a * a)
 }
 
@@ -1318,7 +1322,7 @@ fn format_lang(raw: &str, lang: &HashMap<String, String>, args: &[String]) -> Op
     Some(out)
 }
 
-fn label(lang: &HashMap<String, String>, key: &str, fallback: &str) -> String {
+pub(crate) fn label(lang: &HashMap<String, String>, key: &str, fallback: &str) -> String {
     lang.get(key)
         .and_then(|raw| format_lang(raw, lang, &[]))
         .unwrap_or_else(|| fallback.to_string())
@@ -2062,11 +2066,11 @@ fn parse_unlock_rules(data: &[u8]) -> Option<UnlockRules> {
 // =====================================================================
 
 #[derive(Default)]
-struct ProgressionTables {
+pub(crate) struct ProgressionTables {
     curve: Option<LevelCurve>,
     benefits: Vec<VipBenefitDef>,
     labels: Option<VipLabels>,
-    tiers: Vec<UnlockTier>,
+    pub(crate) tiers: Vec<UnlockTier>,
     shop: HashMap<String, ShopEntry>,
 }
 
@@ -2243,27 +2247,6 @@ fn ql_title_opt(ql: &QuestLog, lang: &HashMap<String, String>, name: &str) -> Op
     format_lang(raw, lang, &[]).filter(|title| !title.trim().is_empty())
 }
 
-/// Paliers `21_018` avec leur état de déblocage au niveau courant :
-/// `(libellé, débloqué, niveau requis)`.
-fn unlock_tier_lines(
-    tables: &ProgressionTables,
-    level: u32,
-    lang: &HashMap<String, String>,
-) -> Vec<(String, bool, u32)> {
-    tables
-        .tiers
-        .iter()
-        .map(|tier| {
-            let name = lang
-                .get(&tier.desc_key)
-                .cloned()
-                .unwrap_or_else(|| tier.name.clone());
-            let open = check_unlock_tier(tier, level).is_ok();
-            (name, open, tier.level)
-        })
-        .collect()
-}
-
 /// Vérifie les prérequis d'une quête avec `check_quest_prereqs` (L2).
 fn quest_unlocked(
     def: &QuestDef,
@@ -2401,18 +2384,18 @@ fn persist_snapshot(
 }
 
 /// Contexte de dessin texte des panneaux R6 (police bitmap, vue écran, `.LANG`).
-struct Ui<'a, 'b> {
+pub(crate) struct Ui<'a, 'b> {
     atlases: &'a [Atlas],
-    skin: &'b textures::Skin<'a>,
+    pub(crate) skin: &'b textures::Skin<'a>,
     font: &'b RenderFont<'a>,
     view: Viewport,
-    lang: &'b HashMap<String, String>,
-    w: f32,
-    h: f32,
+    pub(crate) lang: &'b HashMap<String, String>,
+    pub(crate) w: f32,
+    pub(crate) h: f32,
 }
 
 impl Ui<'_, '_> {
-    fn pixel_rect(&self, rect: Rect) -> Rect {
+    pub(crate) fn pixel_rect(&self, rect: Rect) -> Rect {
         let projected = self.view.project(RenderRect {
             origin: [rect.x, rect.y],
             size: [rect.w, rect.h],
@@ -2425,12 +2408,12 @@ impl Ui<'_, '_> {
         )
     }
 
-    fn rectangle(&self, rect: Rect, color: Color) {
+    pub(crate) fn rectangle(&self, rect: Rect, color: Color) {
         let r = self.pixel_rect(rect);
         draw_rectangle(r.x, r.y, r.w, r.h, color);
     }
 
-    fn outline(&self, rect: Rect, thickness: f32, color: Color) {
+    pub(crate) fn outline(&self, rect: Rect, thickness: f32, color: Color) {
         let r = self.pixel_rect(rect);
         let scale = self
             .view
@@ -2443,7 +2426,16 @@ impl Ui<'_, '_> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn text(&self, s: &str, x: f32, y: f32, scale: f32, color: Color, align: Align, fx: Effect) {
+    pub(crate) fn text(
+        &self,
+        s: &str,
+        x: f32,
+        y: f32,
+        scale: f32,
+        color: Color,
+        align: Align,
+        fx: Effect,
+    ) {
         draw_label_effect(
             self.atlases,
             &[],
@@ -2459,14 +2451,14 @@ impl Ui<'_, '_> {
     }
 
     /// Tronque pour rester dans la largeur disponible (écart V3 P1).
-    fn fit(&self, text: &str, max_px: f32, scale: f32) -> String {
+    pub(crate) fn fit(&self, text: &str, max_px: f32, scale: f32) -> String {
         fit_text(text, max_px, scale, &|s| self.font.line_width(s).max(1.0))
     }
 
     /// Cadre commun d'un panneau plein écran : coin haut-gauche `(x, y)`, largeur
     /// et hauteur, au-dessus de la barre basse HUD (aucun recouvrement GOALS/
     /// STUFF, écart V3 P1).
-    fn panel(&self, fx: Effect, title: &str, vip: bool) -> (f32, f32, f32, f32) {
+    pub(crate) fn panel(&self, fx: Effect, title: &str, vip: bool) -> (f32, f32, f32, f32) {
         let x = 24.0 + fx.offset[0];
         let y = 56.0 + fx.offset[1];
         let w = (self.w - 48.0).max(240.0);
@@ -2673,194 +2665,6 @@ fn nursery_activate(
                 }
             }
         }
-    }
-}
-
-/// Popup de collection complète (`MessageCollectionComplete_*`, checklist 06) :
-/// titre, description avec le nom de la collection, récompense, boutons OK et
-/// Partager (`_Button_OK`, `_Button_Share`).
-enum Completion {
-    Collection(String),
-    Achievement(String),
-}
-
-fn draw_completion(ui: &Ui<'_, '_>, sess: &Session, item: &Completion, fx: Effect) {
-    let a = fx.alpha;
-    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
-    let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
-    let w = 520.0;
-    let h = 220.0;
-    let x = (ui.w - w) * 0.5 + fx.offset[0];
-    let y = (ui.h - h) * 0.5 + fx.offset[1];
-    let bounds = Rect::new(x, y, w, h);
-    if !ui.skin.panel(ui.pixel_rect(bounds), with_alpha(WHITE, a)) {
-        ui.rectangle(bounds, with_alpha(Color::from_rgba(12, 26, 46, 245), a));
-    }
-    ui.outline(
-        bounds,
-        2.0,
-        with_alpha(Color::from_rgba(255, 214, 90, 230), a),
-    );
-    let ok = label(ui.lang, "MessageCollectionComplete_Button_OK", "OK");
-    let name = match item {
-        Completion::Collection(name) => name,
-        Completion::Achievement(name) => {
-            let title = label(ui.lang, "Achievement_Popup_Complete", "Succès");
-            let text = sess
-                .achievements()
-                .def(name)
-                .and_then(|a| ui.lang.get(&a.loc_title))
-                .map_or("", String::as_str);
-            for (line, baseline, scale, color) in [
-                (title.as_str(), 34., 1., gold),
-                (text, 78., 0.65, dim),
-                (ok.as_str(), h - 34., 0.7, gold),
-            ] {
-                ui.text(
-                    &ui.fit(line, w - 40., scale),
-                    x + w * 0.5,
-                    y + baseline,
-                    scale,
-                    color,
-                    Align::Center,
-                    fx,
-                );
-            }
-            return;
-        }
-    };
-    let Some(def) = sess.collections().def(name) else {
-        return;
-    };
-    let title = label(
-        ui.lang,
-        "MessageCollectionComplete_Title",
-        "FELICITATIONS !",
-    );
-    ui.text(
-        &ui.fit(&title, w - 32.0, 1.0),
-        x + w * 0.5,
-        y + 34.0,
-        1.0,
-        gold,
-        Align::Center,
-        fx,
-    );
-    let loc_name = label(ui.lang, &def.loc_name, &def.name);
-    let desc = label(
-        ui.lang,
-        "MessageCollectionComplete_Desc",
-        "Ta collection %s est complete !",
-    )
-    .replace("%s", &loc_name);
-    let fit = ui.fit(&desc, w - 40.0, 0.55);
-    ui.text(&fit, x + w * 0.5, y + 78.0, 0.55, dim, Align::Center, fx);
-    let reward_label = label(ui.lang, "MessageCollectionComplete_Reward", "RECOMPENSES !");
-    let acorns_label = label(ui.lang, "MainHelp_Resources_Cash_Title", "ACORNS");
-    let reward = format!(
-        "{} {} coins + {} {}",
-        reward_label,
-        def.reward,
-        def.acorns(),
-        acorns_label
-    );
-    ui.text(
-        &ui.fit(&reward, w - 40.0, 0.65),
-        x + w * 0.5,
-        y + 124.0,
-        0.65,
-        gold,
-        Align::Center,
-        fx,
-    );
-    let share = label(
-        ui.lang,
-        "MessageCollectionComplete_Button_Share",
-        "PARTAGER",
-    );
-    ui.text(&ok, x + w * 0.3, y + h - 34.0, 0.7, gold, Align::Center, fx);
-    ui.text(
-        &share,
-        x + w * 0.7,
-        y + h - 34.0,
-        0.7,
-        dim,
-        Align::Center,
-        fx,
-    );
-}
-
-/// Panneau Succès (`21_005`, `IceAgeNewAchievements`) : 37 entrées, titres
-/// localisés `Achievement_*`.
-fn draw_achievements_panel(ui: &Ui, sess: &Session, start: usize, fx: Effect, debug: bool) {
-    let (px, py, pw, ph) = ui.panel(fx, "Succès", false);
-    let a = fx.alpha;
-    let gold = with_alpha(Color::from_rgba(255, 214, 90, 255), a);
-    let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
-    let defs = sess.achievements().defs();
-    let mut y = py + 60.0;
-    let rows = (((ph - 80.0) / 15.0).max(1.0)) as usize;
-    for a_def in defs.iter().skip(start).take(rows) {
-        let title = label(ui.lang, &a_def.loc_title, &a_def.name);
-        let done = sess.achievements().is_unlocked(&a_def.name);
-        let col = if done {
-            with_alpha(Color::from_rgba(120, 255, 140, 255), a)
-        } else {
-            dim
-        };
-        let line = format!("{} {}", if done { "[x]" } else { "[ ]" }, title);
-        let fit = ui.fit(&line, pw - 40.0, 0.58);
-        ui.text(&fit, px + 16.0, y, 0.58, col, Align::Left, fx);
-        y += 15.0;
-    }
-    let _ = gold;
-    if debug {
-        ui.text(
-            "[R6] Echap: retour",
-            px + 14.0,
-            py + ph - 10.0,
-            0.5,
-            dim,
-            Align::Left,
-            fx,
-        );
-    }
-}
-
-/// Panneau Déblocages (L3) : paliers `21_018` avec condition de niveau.
-fn draw_unlocks_panel(ui: &Ui, prog_tables: &ProgressionTables, level: u32, fx: Effect) {
-    let (px, py, pw, ph) = ui.panel(fx, "DEBLOCAGES", false);
-    let a = fx.alpha;
-    let dim = with_alpha(Color::from_rgba(225, 235, 245, 255), a);
-    let lines = unlock_tier_lines(prog_tables, level, ui.lang);
-    let mut y = py + 60.0;
-    if lines.is_empty() {
-        ui.text(
-            "table 21_018 absente du cache",
-            px + 16.0,
-            y,
-            0.6,
-            dim,
-            Align::Left,
-            fx,
-        );
-    }
-    let rows = (((ph - 80.0) / 15.0).max(1.0)) as usize;
-    for (name, open, need) in lines.iter().take(rows) {
-        let line = format!(
-            "{} {}  (niveau {})",
-            if *open { "[x]" } else { "[ ]" },
-            name,
-            need
-        );
-        let col = if *open {
-            with_alpha(Color::from_rgba(120, 255, 140, 255), a)
-        } else {
-            dim
-        };
-        let fit = ui.fit(&line, pw - 40.0, 0.58);
-        ui.text(&fit, px + 16.0, y, 0.58, col, Align::Left, fx);
-        y += 15.0;
     }
 }
 
@@ -5034,7 +4838,7 @@ async fn main() {
                                 fx,
                                 show_debug_hud,
                             ),
-                            Panel::Achievements => draw_achievements_panel(
+                            Panel::Achievements => ui_achievements::draw_achievements_panel(
                                 &ui,
                                 sess,
                                 achievement_start,
@@ -5062,7 +4866,7 @@ async fn main() {
                                     now,
                                 );
                             }
-                            Panel::Unlocks => draw_unlocks_panel(
+                            Panel::Unlocks => ui_unlocks::draw_unlocks_panel(
                                 &ui,
                                 &prog_tables,
                                 sess.simulation().game().level,
@@ -5285,7 +5089,7 @@ async fn main() {
                         }
                     }
                     if let Some(item) = completion.front() {
-                        draw_completion(&ui, sess, item, Effect::VISIBLE);
+                        ui_completion::draw_completion(&ui, sess, item, Effect::VISIBLE);
                     }
                     // C14 : popups de quête et dialogues guidés (au-dessus
                     // des panneaux, sous le HUD persistant).
@@ -6357,18 +6161,6 @@ mod ui_tests {
         assert!(shop_unlock_refusal(&tables, "deco_free", 1).is_none());
         // Élément absent de `21_002` : aucune condition inventée.
         assert!(shop_unlock_refusal(&tables, "inconnu", 1).is_none());
-    }
-
-    #[test]
-    fn unlock_tiers_report_conditions_by_level() {
-        let tables = progression_fixture();
-        let lang = HashMap::new();
-        let lines = unlock_tier_lines(&tables, 3, &lang);
-        assert_eq!(lines.len(), 2);
-        assert_eq!(lines[0], ("KUNG_FU_SCRAT".to_string(), true, 3));
-        assert_eq!(lines[1], ("DINO_WORLD".to_string(), false, 25));
-        let lines = unlock_tier_lines(&tables, 25, &lang);
-        assert!(lines.iter().all(|(_, open, _)| *open));
     }
 
     #[test]
