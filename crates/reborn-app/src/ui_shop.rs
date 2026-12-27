@@ -234,6 +234,94 @@ pub(super) fn scroll_by(
     next.min(max_start)
 }
 
+/// Fenêtre d'articles visible dans la grille : bornée au contenu, sans page
+/// vide au-delà de la dernière entrée. La dernière page est ancrée sur la fin
+/// de la liste (`start = total - page`), la première page peut être incomplète
+/// quand `total < page`.
+pub(super) fn shop_page_window(total: usize, scroll: usize, page: usize) -> std::ops::Range<usize> {
+    if total == 0 || page == 0 {
+        return 0..0;
+    }
+    let start = scroll.min(total.saturating_sub(page));
+    let end = (start + page).min(total);
+    start..end
+}
+
+/// Premier onglet visible dans la colonne de catégories : l'onglet actif
+/// reste toujours dans la fenêtre `visible` (0 si tout tient à l'écran).
+pub(super) fn tab_window(active: usize, total: usize, visible: usize) -> usize {
+    if visible == 0 || total <= visible {
+        return 0;
+    }
+    if active >= visible {
+        (active + 1 - visible).min(total - visible)
+    } else {
+        0
+    }
+}
+
+/// Articles d'un onglet de la boutique (filtre par `shop_category`).
+pub(super) fn category_items(shop: &[String], category: usize) -> Vec<&String> {
+    shop.iter()
+        .filter(|name| shop_category(name) == category)
+        .collect()
+}
+
+/// État d'affichage d'une entrée de boutique.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct ShopEntryStatus {
+    /// Libellé de prix (séparateur de milliers, jamais de crochets).
+    pub price: String,
+    /// Entrée désactivée : aucun achat possible.
+    pub locked: bool,
+    /// Motif affiché sur la carte et la fiche ; `None` si achetable.
+    pub reason: Option<String>,
+}
+
+/// Motif localisé d'une entrée sans devis (aucun débit possible) ; jamais de
+/// chaîne en dur : `MessageItemIsLocked`, sinon `MarketItemSoldOut`, sinon le
+/// repli localisé `MessageQuestionMark`.
+pub(super) fn unavailable_label(lang: &HashMap<String, String>) -> String {
+    ui_reborn::localized(lang, "MessageItemIsLocked")
+        .or_else(|| ui_reborn::localized(lang, "MarketItemSoldOut"))
+        .unwrap_or_else(|| label(lang, "MessageQuestionMark", "?"))
+}
+
+/// Libellé localisé d'une liste vide (catégorie sans article, inventaire vide).
+pub(super) fn empty_list_label(lang: &HashMap<String, String>) -> String {
+    ui_reborn::localized(lang, "MessageCollectionItemLocked")
+        .unwrap_or_else(|| label(lang, "MessageQuestionMark", "?"))
+}
+
+/// État d'une entrée de boutique : prix effectif, verrouillage et motif. Un
+/// refus de déblocage ou un devis indisponible désactive l'achat et affiche
+/// toujours un motif localisé (jamais de libellé technique).
+pub(super) fn entry_status(
+    lang: &HashMap<String, String>,
+    ql: Option<&QuestLog>,
+    refusal: Option<&UnlockRefusal>,
+    quote: Option<u64>,
+    listed: Option<u32>,
+) -> ShopEntryStatus {
+    let locked = refusal.is_some() || quote.is_none();
+    let price = shop_price_label(quote, listed, refusal.is_some());
+    let reason = match refusal {
+        Some(refusal) => Some(match refusal_level(refusal) {
+            Some(required) => {
+                lock_badge(lang, required).unwrap_or_else(|| unlock_refusal_text(refusal, lang, ql))
+            }
+            None => unlock_refusal_text(refusal, lang, ql),
+        }),
+        None if quote.is_none() => Some(unavailable_label(lang)),
+        None => None,
+    };
+    ShopEntryStatus {
+        price,
+        locked,
+        reason,
+    }
+}
+
 /// Compteur « X/Y Unlocked » composé (R13 §4 : seule `MarketUnlocked` existe).
 pub(super) fn unlocked_counter(
     lang: &HashMap<String, String>,
@@ -285,7 +373,7 @@ pub(super) fn category_unlocked(
 ) -> (usize, usize) {
     let mut total = 0usize;
     let mut unlocked = 0usize;
-    for name in shop.iter().filter(|n| shop_category(n) == category) {
+    for name in category_items(shop, category) {
         total += 1;
         if shop_unlock_refusal(tables, name, level).is_none() {
             unlocked += 1;
@@ -488,10 +576,17 @@ fn text_in(
     );
 }
 
-fn draw_button(ui: &Ui<'_, '_>, bounds: Bounds, label: Option<&str>, primary: bool, fx: Effect) {
+fn draw_button(
+    ui: &Ui<'_, '_>,
+    bounds: Bounds,
+    label: Option<&str>,
+    primary: bool,
+    enabled: bool,
+    fx: Effect,
+) {
     let a = fx.alpha;
     let state = hovered_state(ui, bounds);
-    ui_reborn::action(ui, bounds, primary, true, state, a);
+    ui_reborn::action(ui, bounds, primary, enabled, state, a);
     if let Some(label) = label {
         text_in(
             ui,
@@ -716,25 +811,34 @@ pub(super) fn draw_shop(
 
     // Onglets latéraux : 4 visibles, défilement autour de l'onglet actif.
     let level = sess.simulation().game().level;
+    let ql = sess.simulation().quests();
     let tab_count = categories.len().max(1);
     let visible_tabs = layout.tab_slots.len().min(tab_count);
-    let tab_start = if shop_cat >= visible_tabs {
-        (shop_cat + 1 - visible_tabs).min(tab_count - visible_tabs)
-    } else {
-        0
-    };
+    let tab_start = tab_window(shop_cat, tab_count, visible_tabs);
+    // Chevrons désactivés (aucune zone de touche) quand tous les onglets
+    // tiennent dans la colonne.
+    let tabs_scrollable = tab_count > visible_tabs;
     draw_panel(
         ui,
         layout.tabs,
         with_alpha(ui_reborn::ICE, a),
         with_alpha(WHITE, a * 0.8),
     );
-    if !modal {
-        hits.add(layout.tab_up.rect(), Selection::TabUp);
-        hits.add(layout.tab_down.rect(), Selection::TabDown);
+    if tabs_scrollable {
+        if !modal {
+            hits.add(layout.tab_up.rect(), Selection::TabUp);
+            hits.add(layout.tab_down.rect(), Selection::TabDown);
+        }
+        draw_chevron(ui, layout.tab_up, true, fx);
+        draw_chevron(ui, layout.tab_down, false, fx);
+    } else {
+        let dim_fx = Effect {
+            alpha: a * 0.35,
+            ..fx
+        };
+        draw_chevron(ui, layout.tab_up, true, dim_fx);
+        draw_chevron(ui, layout.tab_down, false, dim_fx);
     }
-    draw_chevron(ui, layout.tab_up, true, fx);
-    draw_chevron(ui, layout.tab_down, false, fx);
     for (slot, bounds) in layout.tab_slots.iter().enumerate() {
         if slot >= visible_tabs {
             break;
@@ -789,18 +893,18 @@ pub(super) fn draw_shop(
         with_alpha(rgba(14, 18, 18, 160), a),
     );
 
-    let items: Vec<&String> = shop
-        .iter()
-        .filter(|name| shop_category(name) == shop_cat)
-        .collect();
+    let items = category_items(shop, shop_cat);
     if items.is_empty() {
-        if let Some(text) = ui_reborn::localized(ui.lang, "MessageCollectionItemLocked") {
-            text_in(ui, layout.content, &text, 0.6, white, Align::Center, fx);
-        }
+        let text = empty_list_label(ui.lang);
+        text_in(ui, layout.content, &text, 0.6, white, Align::Center, fx);
     }
-    let start = shop_scroll.min(items.len().saturating_sub(SHOP_PAGE));
+    let window = shop_page_window(items.len(), shop_scroll, SHOP_PAGE);
+    let start = window.start;
     for (slot, cell) in layout.grid.iter().enumerate() {
         let index = start + slot;
+        if !window.contains(&index) {
+            break;
+        }
         let Some(name) = items.get(index).copied() else {
             break;
         };
@@ -829,43 +933,42 @@ pub(super) fn draw_shop(
         let refusal = shop_unlock_refusal(prog_tables, name, level);
         let quote = item_cost(sess.simulation(), name).map(|(_, amount)| amount);
         let listed = shop_prices.get(name).copied();
-        let price = shop_price_label(quote, listed, refusal.is_some());
-        let locked = refusal.is_some() || quote.is_none();
+        let status = entry_status(ui.lang, Some(ql), refusal.as_ref(), quote, listed);
         ui_reborn::action(
             ui,
             card.price,
             true,
-            !locked,
+            !status.locked,
             hovered_state(ui, card.price),
             a,
         );
-        if !modal && !locked {
+        if !modal && !status.locked {
             hits.add(card.price.rect(), Selection::Buy(index));
         }
         let acorn = item_cost(sess.simulation(), name)
             .map(|(slot, _)| slot != 0)
             .unwrap_or(false);
-        if !price.is_empty() {
-            draw_currency(ui, card.price, acorn, &price, WHITE, fx);
+        if !status.price.is_empty() {
+            draw_currency(ui, card.price, acorn, &status.price, WHITE, fx);
         }
-        if let Some(refusal) = refusal.as_ref().and_then(refusal_level) {
-            if let Some(badge) = lock_badge(ui.lang, refusal) {
-                ui.rectangle(card.badge.rect(), with_alpha(rgba(14, 72, 130, 220), a));
-                let lock_area = Bounds {
-                    x: card.badge.x + 2.0,
-                    y: card.badge.y,
-                    w: card.badge.h,
-                    h: card.badge.h,
-                };
-                draw_lock(ui, lock_area, fx);
-                let text_area = Bounds {
-                    x: lock_area.x + lock_area.w,
-                    y: card.badge.y,
-                    w: (card.badge.w - lock_area.w - 2.0).max(0.0),
-                    h: card.badge.h,
-                };
-                text_in(ui, text_area, &badge, 0.44, white, Align::Left, fx);
-            }
+        // Entrée indisponible : cadenas et motif localisé (niveau requis,
+        // condition non décodée ou devis indisponible).
+        if let Some(reason) = status.reason.as_deref() {
+            ui.rectangle(card.badge.rect(), with_alpha(rgba(14, 72, 130, 220), a));
+            let lock_area = Bounds {
+                x: card.badge.x + 2.0,
+                y: card.badge.y,
+                w: card.badge.h,
+                h: card.badge.h,
+            };
+            draw_lock(ui, lock_area, fx);
+            let text_area = Bounds {
+                x: lock_area.x + lock_area.w,
+                y: card.badge.y,
+                w: (card.badge.w - lock_area.w - 2.0).max(0.0),
+                h: card.badge.h,
+            };
+            text_in(ui, text_area, reason, 0.44, white, Align::Left, fx);
         }
     }
     // Barre de défilement des fiches (molette) et compteur de page.
@@ -915,31 +1018,31 @@ pub(super) fn draw_shop(
                 text_in(ui, layout.detail_desc, &desc, 0.55, dark, Align::Left, fx);
             }
             let refusal = shop_unlock_refusal(prog_tables, name, level);
-            if let Some(level_required) = refusal.as_ref().and_then(refusal_level) {
-                if let Some(badge) = lock_badge(ui.lang, level_required) {
-                    let badge_area = relative(layout.detail, 0.08, 0.68, 0.84, 0.1);
-                    draw_lock(ui, relative(badge_area, 0., 0., 0.10, 1.), fx);
-                    text_in(
-                        ui,
-                        relative(badge_area, 0.12, 0., 0.88, 1.),
-                        &badge,
-                        0.55,
-                        dark,
-                        Align::Left,
-                        fx,
-                    );
-                }
+            let quote = item_cost(sess.simulation(), name).map(|(_, amount)| amount);
+            let listed = shop_prices.get(name).copied();
+            let status = entry_status(ui.lang, Some(ql), refusal.as_ref(), quote, listed);
+            if let Some(reason) = status.reason.as_deref() {
+                let badge_area = relative(layout.detail, 0.08, 0.68, 0.84, 0.1);
+                draw_lock(ui, relative(badge_area, 0., 0., 0.10, 1.), fx);
+                text_in(
+                    ui,
+                    relative(badge_area, 0.12, 0., 0.88, 1.),
+                    reason,
+                    0.55,
+                    dark,
+                    Align::Left,
+                    fx,
+                );
             }
             let buy_label = ui_reborn::localized(ui.lang, "MainMiscBuy");
-            let buy_enabled = refusal.is_none() && item_cost(sess.simulation(), name).is_some();
+            let buy_enabled = !status.locked;
+            // Le bouton reste libellé même désactivé : le motif est visible
+            // au-dessus et l'état inactif est explicite.
             draw_button(
                 ui,
                 layout.detail_buy,
-                if buy_enabled {
-                    buy_label.as_deref()
-                } else {
-                    None
-                },
+                buy_label.as_deref(),
+                true,
                 buy_enabled,
                 fx,
             );
@@ -986,8 +1089,15 @@ pub(super) fn draw_shop(
         );
         let yes = ui_reborn::localized(ui.lang, "MessageCashConfirmYes");
         let cancel = ui_reborn::localized(ui.lang, "MessageCashConfirmCancel");
-        draw_button(ui, layout.confirm_cancel, cancel.as_deref(), false, fx);
-        draw_button(ui, layout.confirm_yes, yes.as_deref(), true, fx);
+        draw_button(
+            ui,
+            layout.confirm_cancel,
+            cancel.as_deref(),
+            false,
+            true,
+            fx,
+        );
+        draw_button(ui, layout.confirm_yes, yes.as_deref(), true, true, fx);
         hits.add(layout.confirm_cancel.rect(), Selection::Cancel);
         hits.add(layout.confirm_yes.rect(), Selection::Confirm);
         hits.add(layout.confirm_close.rect(), Selection::Cancel);
@@ -1096,6 +1206,10 @@ pub(super) fn draw_collections(
                 with_alpha(rgba(14, 18, 18, 120), a),
             );
             let items = inventory_items(sess.simulation(), catalog);
+            if items.is_empty() {
+                let text = empty_list_label(ui.lang);
+                text_in(ui, layout.panel, &text, 0.6, white, Align::Center, fx);
+            }
             let page = layout.cards.len();
             let row = inv_sel / 4;
             let start_row = if items.len() > page {
@@ -1103,10 +1217,14 @@ pub(super) fn draw_collections(
             } else {
                 0
             };
-            let start = (start_row * 4).min(items.len().saturating_sub(page));
+            let window = shop_page_window(items.len(), start_row * 4, page);
+            let start = window.start;
             let place_label = ui_reborn::localized(ui.lang, "MainLottery_Button_Place");
             for (slot, cell) in layout.cards.iter().enumerate() {
                 let index = start + slot;
+                if !window.contains(&index) {
+                    break;
+                }
                 let Some((name, count)) = items.get(index) else {
                     break;
                 };
@@ -1128,7 +1246,7 @@ pub(super) fn draw_collections(
                 preview(ui, world, name, card.art, fx);
                 let qty = format!("x{count}");
                 text_in(ui, card.qty, &qty, 0.62, dark, Align::Center, fx);
-                draw_button(ui, card.place, place_label.as_deref(), true, fx);
+                draw_button(ui, card.place, place_label.as_deref(), true, true, fx);
                 hits.add(card.place.rect(), Selection::Place(index));
             }
             if debug {
@@ -1562,5 +1680,223 @@ mod tests {
         assert_eq!(scroll_by(0, 1, 20, SHOP_PAGE, SHOP_COLUMNS), 3);
         assert_eq!(scroll_by(15, 1, 20, SHOP_PAGE, SHOP_COLUMNS), 14);
         assert_eq!(scroll_by(15, -1, 20, SHOP_PAGE, SHOP_COLUMNS), 12);
+    }
+
+    fn sample_shop() -> Vec<String> {
+        [
+            "deco_sign",
+            "deco_vip_gift",
+            "spe_pp_snowman",
+            "ani_sloth",
+            "ani_beaver",
+            "fun_stonedrawingwall",
+            "hab_ice",
+            "dino_tree_shrub_006",
+            "env_rock1",
+        ]
+        .into_iter()
+        .map(String::from)
+        .collect()
+    }
+
+    #[test]
+    fn shop_tabs_cover_every_category_in_order() {
+        let shop = sample_shop();
+        let mut seen = 0usize;
+        for category in 0..9 {
+            let items = category_items(&shop, category);
+            for name in &items {
+                assert_eq!(shop_category(name), category, "{name}");
+            }
+            seen += items.len();
+            // L'onglet actif reste toujours dans la colonne de 4 slots.
+            let start = tab_window(category, 9, 4);
+            assert!(
+                category >= start && category < start + 4,
+                "onglet {category} hors fenêtre {start}"
+            );
+            assert!(start <= 9 - 4);
+        }
+        // Partition exacte : chaque article appartient à un seul onglet.
+        assert_eq!(seen, shop.len());
+        // Nouveautés (2) et Amis (5) n'ont aucun article par préfixe : listes
+        // vides explicites, jamais une grille muette.
+        assert!(category_items(&shop, 2).is_empty());
+        assert!(category_items(&shop, 5).is_empty());
+        // Sans défilement nécessaire, la fenêtre d'onglets reste à 0.
+        assert_eq!(tab_window(3, 4, 4), 0);
+        assert_eq!(tab_window(7, 4, 6), 0);
+        assert_eq!(tab_window(0, 0, 4), 0);
+    }
+
+    #[test]
+    fn empty_list_shows_a_localized_placeholder() {
+        let lang = HashMap::from([(
+            "MessageCollectionItemLocked".to_string(),
+            "Bientot disponible".to_string(),
+        )]);
+        assert_eq!(empty_list_label(&lang), "Bientot disponible");
+        // Clé absente : repli localisé `?`, jamais une chaîne technique.
+        assert_eq!(empty_list_label(&HashMap::new()), "?");
+        assert!(shop_page_window(0, 0, SHOP_PAGE).is_empty());
+        assert!(shop_page_window(0, 5, SHOP_PAGE).is_empty());
+    }
+
+    #[test]
+    fn first_and_last_pages_never_overflow_the_grid() {
+        // Première page incomplète : moins d'articles que de cellules.
+        assert_eq!(shop_page_window(4, 0, SHOP_PAGE), 0..4);
+        // Page pleine, puis dernière page ancrée sur la fin de la liste.
+        assert_eq!(shop_page_window(20, 0, SHOP_PAGE), 0..6);
+        assert_eq!(shop_page_window(20, 9, SHOP_PAGE), 9..15);
+        assert_eq!(shop_page_window(20, 999, SHOP_PAGE), 14..20);
+        // Liste de 7 : la dernière page reste pleine (1..7), jamais une page
+        // vide ou un unique article orphelin.
+        assert_eq!(shop_page_window(7, 999, SHOP_PAGE), 1..7);
+        assert_eq!(shop_page_window(6, 0, SHOP_PAGE), 0..6);
+        // Aucune page vide, aucune cellule hors grille (6 emplacements).
+        for total in 0..25 {
+            for scroll in 0..30 {
+                let window = shop_page_window(total, scroll, SHOP_PAGE);
+                assert!(window.start <= window.end);
+                assert!(window.end <= total);
+                assert!(window.len() <= SHOP_PAGE);
+                if total > 0 {
+                    assert!(!window.is_empty(), "total={total} scroll={scroll}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn returning_from_a_detail_keeps_the_page_scroll() {
+        let shop: Vec<String> = (0..20).map(|i| format!("deco_item{i}")).collect();
+        let items = category_items(&shop, 0);
+        assert_eq!(items.len(), 20);
+        // Défilement obtenu au clavier jusqu'au 12e article.
+        let scroll = scroll_to_show(0, 11, items.len(), SHOP_PAGE);
+        assert_eq!(scroll, 6);
+        let selected = 11usize;
+        let before = shop_page_window(items.len(), scroll, SHOP_PAGE);
+        assert_eq!(before, 6..12);
+        assert!(before.contains(&selected));
+        // Ouvrir la fiche (Info) puis revenir (DetailClose) ne change ni la
+        // sélection ni le défilement : la même page est réaffichée.
+        let after = shop_page_window(items.len(), scroll, SHOP_PAGE);
+        assert_eq!(before, after);
+        assert!(after.contains(&selected));
+        // Une fiche ouverte sur la dernière page incomplète garde le même
+        // ancrage (pas de retour à la première page).
+        let tail_scroll = scroll_to_show(0, 19, items.len(), SHOP_PAGE);
+        assert_eq!(tail_scroll, 14);
+        assert_eq!(
+            shop_page_window(items.len(), tail_scroll, SHOP_PAGE),
+            14..20
+        );
+    }
+
+    #[test]
+    fn unavailable_entries_are_disabled_with_a_localized_reason() {
+        let lang = HashMap::from([
+            ("MarketItemUnlockLevel".to_string(), "Niveau %i".to_string()),
+            (
+                "MessageItemIsLocked".to_string(),
+                "Objet verrouille".to_string(),
+            ),
+            ("MessageQuestionMark".to_string(), "?".to_string()),
+        ]);
+        // Entrée achetable : prix effectif, aucun motif, achat autorisé.
+        let ready = entry_status(&lang, None, None, Some(35_000), Some(42));
+        assert_eq!(ready.price, "35,000");
+        assert!(!ready.locked);
+        assert_eq!(ready.reason, None);
+        // Niveau requis : désactivée, motif localisé, prix toujours lisible.
+        let level = UnlockRefusal::LevelTooLow {
+            required: 7,
+            current: 1,
+        };
+        let locked = entry_status(&lang, None, Some(&level), Some(30), Some(42));
+        assert!(locked.locked);
+        assert_eq!(locked.reason.as_deref(), Some("Niveau 7"));
+        assert_eq!(locked.price, "30");
+        // Devis indisponible sans condition de déblocage : désactivée avec
+        // motif localisé au lieu d'un prix muet.
+        let no_quote = entry_status(&lang, None, None, None, Some(50));
+        assert!(no_quote.locked);
+        assert_eq!(no_quote.reason.as_deref(), Some("Objet verrouille"));
+        assert_eq!(no_quote.price, "50");
+        // Refus de quête ou condition inconnue : repli localisé `?`.
+        let quest = UnlockRefusal::QuestNotCompleted("q_test".into());
+        let refused = entry_status(&lang, None, Some(&quest), Some(10), None);
+        assert!(refused.locked);
+        assert_eq!(refused.reason.as_deref(), Some("?"));
+        let unknown = UnlockRefusal::UnsupportedCondition(9);
+        let refused = entry_status(&lang, None, Some(&unknown), Some(10), None);
+        assert!(refused.locked);
+        assert_eq!(refused.reason.as_deref(), Some("?"));
+        // Sans libellé de verrou, l'entrée reste explicitement motivée.
+        let bare = entry_status(
+            &HashMap::from([("MessageQuestionMark".to_string(), "?".to_string())]),
+            None,
+            None,
+            None,
+            None,
+        );
+        assert!(bare.locked);
+        assert_eq!(bare.reason.as_deref(), Some("?"));
+        assert_eq!(bare.price, "");
+        // Second repli d'indisponibilité : `MarketItemSoldOut`.
+        let sold_out = unavailable_label(&HashMap::from([(
+            "MarketItemSoldOut".to_string(),
+            "Deja construit".to_string(),
+        )]));
+        assert_eq!(sold_out, "Deja construit");
+    }
+
+    #[test]
+    fn shop_tab_is_distinct_from_the_price_tier() {
+        // Le champ `category` de `21_002` est un palier (prix/niveau lu par
+        // `check_element_unlock`), pas l'onglet : un onglet porte plusieurs
+        // paliers et un palier se répartit sur plusieurs onglets.
+        let entry = |name: &str, tier: u16| ShopEntry {
+            tag: 0,
+            name: name.to_string(),
+            price: 100,
+            flags: 0,
+            price2: 0,
+            category: tier,
+            field_44: 0,
+            id: 1,
+            field_5c: 0,
+            field_48: 0,
+            field_4c: 0,
+        };
+        let tables = ProgressionTables {
+            shop: HashMap::from([
+                ("deco_tier5".to_string(), entry("deco_tier5", 5)),
+                ("deco_tier30".to_string(), entry("deco_tier30", 30)),
+                ("ani_tier5".to_string(), entry("ani_tier5", 5)),
+            ]),
+            ..Default::default()
+        };
+        let shop: Vec<String> = ["deco_tier5", "deco_tier30", "ani_tier5"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        // Onglet Décoration (0) : deux paliers distincts.
+        assert_eq!(category_items(&shop, 0).len(), 2);
+        assert_eq!(category_items(&shop, 3).len(), 1);
+        // Palier 5 : partagé par deux onglets différents.
+        let tier5: Vec<&String> = shop
+            .iter()
+            .filter(|n| tables.shop.get(*n).map(|e| e.category) == Some(5))
+            .collect();
+        assert_eq!(tier5.len(), 2);
+        assert_ne!(shop_category(tier5[0]), shop_category(tier5[1]));
+        // Le palier ne pilote que le déverrouillage (niveau minimum).
+        assert_eq!(category_unlocked(&shop, &tables, 1, 0), (0, 2));
+        assert_eq!(category_unlocked(&shop, &tables, 30, 0), (2, 2));
+        assert!(shop_unlock_refusal(&tables, "deco_tier5", 5).is_none());
+        assert!(shop_unlock_refusal(&tables, "deco_tier5", 4).is_some());
     }
 }
