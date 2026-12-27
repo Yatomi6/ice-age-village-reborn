@@ -770,3 +770,13 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   intégré) : session Waydroid RUNNING mais conteneur FROZEN, `adb shell`
   expiré (124) puis appareil `offline`. Aucune capture. Prompt R19 mis à jour
   (reprise dans le même worktree après redémarrage Waydroid par l'utilisateur).
+- **C14 — Quêtes, dialogues guidés et popups en UI Reborn intégrée** (FreeBuff,
+  `18f2ae5`, intégrée en `8e59509`). Module `ui_quests.rs`, acceptation réelle
+  de quête dans `reborn-core`, `main.rs` et `scene_ui.rs` adaptés.
+- **R18 — Inventaire des libellés UI complété intégré** (FreePi, `02df2d9`,
+  intégrée en `9091413`). Outils `tools/ui_reborn_labels.py` et tests ;
+  `docs/design/ui-reborn-libelles.md` complété.
+- **R19 — Captures adb, reprise intégrée** (Copilot, `f0c3824`, intégrée en
+  `1d58a5e`). Documentaire seulement : `adb shell echo ok` a encore expiré
+  (124), aucune capture. Tâche clôturée en l'état ; reprise possible si adb
+  devient fiable (paire C8 conservée comme seule référence appariée).
