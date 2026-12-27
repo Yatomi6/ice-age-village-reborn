@@ -797,6 +797,18 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `ui_tutorial.rs`, câblage minimal additif dans `main.rs`, `reborn-formats`
   uniquement ; concurrence C17 respectée (pas de modification des modules UI
   ni de `reborn-core`).
+- **C15 intégrée** (Copilot, `be22dca`, fusion `c89a1f6`) : module autonome
+  `ui_tutorial.rs` (première étape village sourcée `TutorialsTutorial_1_*`,
+  premier écran Kung Fu Scrat, premier popup Sid), câblage additif de 6 lignes
+  dans `main.rs`, `research/55-tutoriel.md` et note de tâche. Limites :
+  `/tmp/ghidra_proj` absent, ordre des 54 étapes et `IceAgeFirstAction` non
+  établis, pas de persistance disque du tutoriel. Tests : 83 tests app OK,
+  suite agent 118 tests OK.
+- **C5 — Menu pause, options, langue, aide, crédits** attribuée à **Copilot**
+  (`agent/menu-pause`) après C15. Module autonome `ui_pause.rs`, câblage
+  minimal additif dans `main.rs`, `ui_reborn.rs`/`scene_ui.rs`/modules UI de
+  C17 interdits ; tables `21_021`/`21_027`/`21_026`, pile de retour
+  `FUN_0049e844`/`FUN_004bcc38`, checklist `docs/validation/08-menu-aide.md`.
 - **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
   à **FreeBuff** (`agent/suivi-taches-quetes`, fiche et prompt). Uniquement
   `reborn-core` (`quests.rs`, `simulation.rs`, `game.rs`), kinds sourcés de
