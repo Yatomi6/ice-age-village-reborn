@@ -80,6 +80,11 @@ pub(super) struct ShopLayout {
     pub detail_close: Bounds,
     pub confirm: Bounds,
     pub confirm_text: Bounds,
+    pub confirm_cost: Bounds,
+    pub confirm_balance: Bounds,
+    pub confirm_currency: Bounds,
+    pub confirm_capacity: Bounds,
+    pub confirm_reason: Bounds,
     pub confirm_cancel: Bounds,
     pub confirm_yes: Bounds,
     pub confirm_close: Bounds,
@@ -141,9 +146,14 @@ impl ShopLayout {
         let detail_desc = relative(detail, 0.06, 0.54, 0.88, 0.12);
         let confirm = area([23.9, 22.2, 53.4, 32.9]);
         let confirm_close = ui_reborn::corner(confirm);
-        let confirm_text = relative(confirm, 0.08, 0.12, 0.84, 0.28);
-        let confirm_cancel = relative(confirm, 0.09, 0.62, 0.38, 0.27);
-        let confirm_yes = relative(confirm, 0.53, 0.62, 0.38, 0.27);
+        let confirm_text = relative(confirm, 0.08, 0.06, 0.84, 0.15);
+        let confirm_cost = relative(confirm, 0.08, 0.22, 0.84, 0.08);
+        let confirm_balance = relative(confirm, 0.08, 0.31, 0.84, 0.08);
+        let confirm_currency = relative(confirm, 0.08, 0.40, 0.84, 0.08);
+        let confirm_capacity = relative(confirm, 0.08, 0.49, 0.84, 0.08);
+        let confirm_reason = relative(confirm, 0.08, 0.58, 0.84, 0.08);
+        let confirm_cancel = relative(confirm, 0.09, 0.70, 0.38, 0.24);
+        let confirm_yes = relative(confirm, 0.53, 0.70, 0.38, 0.24);
         Self {
             title,
             tabs,
@@ -162,6 +172,11 @@ impl ShopLayout {
             detail_close,
             confirm,
             confirm_text,
+            confirm_cost,
+            confirm_balance,
+            confirm_currency,
+            confirm_capacity,
+            confirm_reason,
             confirm_cancel,
             confirm_yes,
             confirm_close,
@@ -319,6 +334,261 @@ pub(super) fn entry_status(
         price,
         locked,
         reason,
+    }
+}
+
+/// Libellé localisé de la devise d'un emplacement de portefeuille (0 pièces,
+/// 1 glands, autres cœurs). Clés `.LANG` existantes `MarketBuyWithCoins`,
+/// `MarketBuyWithCash`, `MarketBuyWithHearts` ; `None` si la clé manque.
+pub(super) fn currency_label(lang: &HashMap<String, String>, slot: u8) -> Option<String> {
+    let key = match slot {
+        0 => "MarketBuyWithCoins",
+        1 => "MarketBuyWithCash",
+        _ => "MarketBuyWithHearts",
+    };
+    ui_reborn::localized(lang, key)
+}
+
+/// Motif localisé d'un solde insuffisant (`MarketNeedMoreCoins` /
+/// `MarketNeedMoreCash`) ; repli localisé pour les autres slots.
+pub(super) fn insufficient_label(lang: &HashMap<String, String>, slot: u8) -> String {
+    let keys: &[&str] = match slot {
+        0 => &["MarketNeedMoreCoins"],
+        1 => &["MarketNeedMoreCash"],
+        _ => &[],
+    };
+    keys.iter()
+        .find_map(|key| ui_reborn::localized(lang, key))
+        .unwrap_or_else(|| unavailable_label(lang))
+}
+
+/// Libellé localisé de capacité de placement : `MessagePlace` si le village a
+/// de la place, sinon `MainHolidayGift_NotEnoughSpace` (repli localisé).
+pub(super) fn capacity_label(lang: &HashMap<String, String>, placeable: bool) -> String {
+    if placeable {
+        ui_reborn::localized(lang, "MessagePlace")
+    } else {
+        ui_reborn::localized(lang, "MainHolidayGift_NotEnoughSpace")
+    }
+    .unwrap_or_else(|| unavailable_label(lang))
+}
+
+/// Capacité de placement déduite de la grille du cœur (`Grid::first_free`,
+/// règle V1) et de l'empreinte de l'élément (`21_001`). `None` si l'élément
+/// n'a pas d'empreinte connue ; aucune valeur de grille codée en dur.
+pub(super) fn placement_capacity(grid: &Grid, footprint: Option<(u16, u16)>) -> Option<bool> {
+    let (width, height) = footprint?;
+    let rect = GridRect {
+        x: 0,
+        y: 0,
+        width: width.max(1) as u32,
+        height: height.max(1) as u32,
+    };
+    Some(grid.first_free(rect, Mask::Object(0), u32::MAX).is_some())
+}
+
+/// Résumé d'achat affiché avant confirmation : coût, solde, devise, capacité
+/// et motif de refus. Toutes les chaînes viennent de `.LANG` (aucun libellé
+/// codé en dur) ; le devis et le solde viennent du cœur.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct PurchaseSummary {
+    /// Montant du devis (ou tarif indicatif si verrouillé), formaté.
+    pub cost: String,
+    /// Solde courant du portefeuille concerné, formaté.
+    pub balance: String,
+    /// Libellé localisé de la devise (`MarketBuyWithCoins`, etc.).
+    pub currency: String,
+    /// Capacité de placement localisée (`None` si inconnue).
+    pub capacity: Option<String>,
+    /// Motif de refus localisé (`None` si l'achat est possible).
+    pub reason: Option<String>,
+    /// Vrai seulement si toutes les vérifications passent.
+    pub can_buy: bool,
+    /// Emplacement de portefeuille du devis.
+    pub slot: Option<u8>,
+}
+
+/// Construit le résumé d'achat à partir du devis du cœur et de l'état de
+/// déblocage. Priorité des motifs : déblocage, devis absent, solde
+/// insuffisant, capacité de placement.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn purchase_summary(
+    lang: &HashMap<String, String>,
+    ql: Option<&QuestLog>,
+    refusal: Option<&UnlockRefusal>,
+    quote: Option<(u8, u64)>,
+    balance: Option<u64>,
+    placeable: Option<bool>,
+    listed: Option<u32>,
+) -> PurchaseSummary {
+    let status = entry_status(lang, ql, refusal, quote.map(|(_, amount)| amount), listed);
+    let slot = quote.map(|(slot, _)| slot);
+    let currency = slot
+        .and_then(|slot| currency_label(lang, slot))
+        .unwrap_or_default();
+    let balance_text = balance.map(scene_ui::counter).unwrap_or_default();
+    let capacity = placeable.map(|ok| capacity_label(lang, ok));
+    let affordable = match (quote, balance) {
+        (Some((_, amount)), Some(have)) => !status.locked && have >= amount,
+        _ => false,
+    };
+    let reason = if status.locked {
+        status.reason
+    } else if quote.is_none() {
+        Some(unavailable_label(lang))
+    } else if placeable == Some(false) {
+        Some(capacity.clone().unwrap_or_else(|| unavailable_label(lang)))
+    } else if !affordable {
+        Some(
+            slot.map(|slot| insufficient_label(lang, slot))
+                .unwrap_or_else(|| unavailable_label(lang)),
+        )
+    } else {
+        None
+    };
+    let can_buy = reason.is_none() && affordable && quote.is_some() && placeable != Some(false);
+    PurchaseSummary {
+        cost: status.price,
+        balance: balance_text,
+        currency,
+        capacity,
+        reason,
+        can_buy,
+        slot,
+    }
+}
+
+/// Devis courant fourni par le cœur au moment d'une activation d'achat.
+/// `balance` est le solde du portefeuille `slot` ; `placeable` la capacité de
+/// placement ; `locked` un refus de déblocage.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) struct PurchaseOffer {
+    pub slot: u8,
+    pub amount: u64,
+    pub balance: u64,
+    pub placeable: bool,
+    pub locked: bool,
+}
+
+/// Achat en attente de confirmation (premier appui sur « Acheter »).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) struct ArmedPurchase {
+    pub name: String,
+    pub slot: u8,
+    pub amount: u64,
+}
+
+/// Refus d'une demande d'achat (aucun débit).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) enum PurchaseRefusal {
+    Locked,
+    Unavailable,
+    Insufficient { cost: u64, balance: u64 },
+    PriceChanged { armed: u64, current: u64 },
+    SlotChanged { armed: u8, current: u8 },
+    NoCapacity,
+    WriteFailed,
+}
+
+/// Résultat d'une activation : armement, refus ou transaction validée.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) enum PurchaseOutcome {
+    Armed(ArmedPurchase),
+    Refused(PurchaseRefusal),
+    Committed { slot: u8, amount: u64 },
+}
+
+/// Confirmation d'achat en deux temps avec revalidation systématique du devis
+/// du cœur (prix, devise, solde, capacité) avant l'unique transaction.
+///
+/// Le premier appui arme, le second appui sur le même article appelle `commit`
+/// **une seule fois**. Un prix ou une devise modifiés désarment et refusent
+/// sans débit ; un échec d'écriture laisse l'état désarmé (aucun débit).
+#[derive(Default, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) struct PurchaseState {
+    pending: Option<ArmedPurchase>,
+}
+
+#[allow(dead_code)]
+impl PurchaseState {
+    pub(super) fn pending(&self) -> Option<&ArmedPurchase> {
+        self.pending.as_ref()
+    }
+
+    pub(super) fn cancel(&mut self) {
+        self.pending = None;
+    }
+
+    /// Traite une activation. `offer` est le devis relu dans le cœur, `commit`
+    /// la transaction atomique (débit + écriture) qui ne s'exécute qu'après
+    /// toutes les vérifications et au plus une fois.
+    pub(super) fn request<F>(
+        &mut self,
+        name: &str,
+        offer: Option<PurchaseOffer>,
+        commit: F,
+    ) -> PurchaseOutcome
+    where
+        F: FnOnce() -> Result<(), ()>,
+    {
+        let Some(offer) = offer else {
+            self.pending = None;
+            return PurchaseOutcome::Refused(PurchaseRefusal::Unavailable);
+        };
+        if offer.locked {
+            self.pending = None;
+            return PurchaseOutcome::Refused(PurchaseRefusal::Locked);
+        }
+        if !offer.placeable {
+            self.pending = None;
+            return PurchaseOutcome::Refused(PurchaseRefusal::NoCapacity);
+        }
+        let pending = self.pending.take();
+        if let Some(armed) = pending.as_ref().filter(|armed| armed.name == name) {
+            if armed.slot != offer.slot {
+                return PurchaseOutcome::Refused(PurchaseRefusal::SlotChanged {
+                    armed: armed.slot,
+                    current: offer.slot,
+                });
+            }
+            if armed.amount != offer.amount {
+                return PurchaseOutcome::Refused(PurchaseRefusal::PriceChanged {
+                    armed: armed.amount,
+                    current: offer.amount,
+                });
+            }
+            if offer.balance < offer.amount {
+                return PurchaseOutcome::Refused(PurchaseRefusal::Insufficient {
+                    cost: offer.amount,
+                    balance: offer.balance,
+                });
+            }
+            return match commit() {
+                Ok(()) => PurchaseOutcome::Committed {
+                    slot: offer.slot,
+                    amount: offer.amount,
+                },
+                Err(()) => PurchaseOutcome::Refused(PurchaseRefusal::WriteFailed),
+            };
+        }
+        if offer.balance < offer.amount {
+            return PurchaseOutcome::Refused(PurchaseRefusal::Insufficient {
+                cost: offer.amount,
+                balance: offer.balance,
+            });
+        }
+        let armed = ArmedPurchase {
+            name: name.to_string(),
+            slot: offer.slot,
+            amount: offer.amount,
+        };
+        self.pending = Some(armed.clone());
+        PurchaseOutcome::Armed(armed)
     }
 }
 
@@ -707,6 +977,36 @@ fn draw_currency(
     );
 }
 
+#[allow(clippy::too_many_arguments)]
+fn purchase_summary_for(
+    lang: &HashMap<String, String>,
+    sim: &Simulation<'_>,
+    catalog: &Catalog,
+    prog_tables: &ProgressionTables,
+    shop_prices: &HashMap<String, u32>,
+    name: &str,
+    level: u32,
+    ql: Option<&QuestLog>,
+) -> PurchaseSummary {
+    let refusal = shop_unlock_refusal(prog_tables, name, level);
+    let quote = item_cost(sim, name);
+    let listed = shop_prices.get(name).copied();
+    let placeable = placement_capacity(
+        sim.grid(),
+        catalog.elements.get(name).map(|e| (e.width, e.height)),
+    );
+    let balance = quote.and_then(|(slot, _)| sim.balance(slot));
+    purchase_summary(
+        lang,
+        ql,
+        refusal.as_ref(),
+        quote,
+        balance,
+        placeable,
+        listed,
+    )
+}
+
 fn refusal_level(refusal: &UnlockRefusal) -> Option<u32> {
     match refusal {
         UnlockRefusal::LevelTooLow { required, .. } => Some(*required),
@@ -1017,11 +1317,17 @@ pub(super) fn draw_shop(
             if let Some(desc) = item_description(ui.lang, &loc) {
                 text_in(ui, layout.detail_desc, &desc, 0.55, dark, Align::Left, fx);
             }
-            let refusal = shop_unlock_refusal(prog_tables, name, level);
-            let quote = item_cost(sess.simulation(), name).map(|(_, amount)| amount);
-            let listed = shop_prices.get(name).copied();
-            let status = entry_status(ui.lang, Some(ql), refusal.as_ref(), quote, listed);
-            if let Some(reason) = status.reason.as_deref() {
+            let summary = purchase_summary_for(
+                ui.lang,
+                sess.simulation(),
+                catalog,
+                prog_tables,
+                shop_prices,
+                name,
+                level,
+                Some(ql),
+            );
+            if let Some(reason) = summary.reason.as_deref() {
                 let badge_area = relative(layout.detail, 0.08, 0.68, 0.84, 0.1);
                 draw_lock(ui, relative(badge_area, 0., 0., 0.10, 1.), fx);
                 text_in(
@@ -1035,7 +1341,7 @@ pub(super) fn draw_shop(
                 );
             }
             let buy_label = ui_reborn::localized(ui.lang, "MainMiscBuy");
-            let buy_enabled = !status.locked;
+            let buy_enabled = summary.can_buy;
             // Le bouton reste libellé même désactivé : le motif est visible
             // au-dessus et l'état inactif est explicite.
             draw_button(
@@ -1087,6 +1393,71 @@ pub(super) fn draw_shop(
             Align::Center,
             fx,
         );
+        let summary = items.get(shop_idx).copied().map(|name| {
+            purchase_summary_for(
+                ui.lang,
+                sess.simulation(),
+                catalog,
+                prog_tables,
+                shop_prices,
+                name,
+                level,
+                Some(ql),
+            )
+        });
+        let acorn = summary
+            .as_ref()
+            .and_then(|summary| summary.slot)
+            .is_some_and(|slot| slot != 0);
+        let can_buy = summary.as_ref().is_some_and(|summary| summary.can_buy);
+        if let Some(summary) = summary.as_ref() {
+            if !summary.cost.is_empty() {
+                draw_currency(ui, layout.confirm_cost, acorn, &summary.cost, white, fx);
+            }
+            if !summary.balance.is_empty() {
+                draw_currency(
+                    ui,
+                    layout.confirm_balance,
+                    acorn,
+                    &summary.balance,
+                    white,
+                    fx,
+                );
+            }
+            if !summary.currency.is_empty() {
+                text_in(
+                    ui,
+                    layout.confirm_currency,
+                    &summary.currency,
+                    0.5,
+                    white,
+                    Align::Center,
+                    fx,
+                );
+            }
+            if let Some(capacity) = summary.capacity.as_deref() {
+                text_in(
+                    ui,
+                    layout.confirm_capacity,
+                    capacity,
+                    0.48,
+                    white,
+                    Align::Center,
+                    fx,
+                );
+            }
+            if let Some(reason) = summary.reason.as_deref() {
+                text_in(
+                    ui,
+                    layout.confirm_reason,
+                    reason,
+                    0.48,
+                    white,
+                    Align::Center,
+                    fx,
+                );
+            }
+        }
         let yes = ui_reborn::localized(ui.lang, "MessageCashConfirmYes");
         let cancel = ui_reborn::localized(ui.lang, "MessageCashConfirmCancel");
         draw_button(
@@ -1097,9 +1468,11 @@ pub(super) fn draw_shop(
             true,
             fx,
         );
-        draw_button(ui, layout.confirm_yes, yes.as_deref(), true, true, fx);
+        draw_button(ui, layout.confirm_yes, yes.as_deref(), true, can_buy, fx);
         hits.add(layout.confirm_cancel.rect(), Selection::Cancel);
-        hits.add(layout.confirm_yes.rect(), Selection::Confirm);
+        if can_buy {
+            hits.add(layout.confirm_yes.rect(), Selection::Confirm);
+        }
         hits.add(layout.confirm_close.rect(), Selection::Cancel);
         draw_close(ui, layout.confirm_close, fx);
     }
@@ -1500,10 +1873,30 @@ mod tests {
             inside(layout.detail_desc, layout.detail);
             inside(layout.detail_buy, layout.detail);
             inside(layout.detail_close, layout.detail);
-            inside(layout.confirm_text, layout.confirm);
-            inside(layout.confirm_cancel, layout.confirm);
-            inside(layout.confirm_yes, layout.confirm);
-            inside(layout.confirm_close, layout.confirm);
+            for bounds in [
+                layout.confirm_text,
+                layout.confirm_cost,
+                layout.confirm_balance,
+                layout.confirm_currency,
+                layout.confirm_capacity,
+                layout.confirm_reason,
+                layout.confirm_cancel,
+                layout.confirm_yes,
+                layout.confirm_close,
+            ] {
+                inside(bounds, layout.confirm);
+            }
+            for line in [
+                layout.confirm_cost,
+                layout.confirm_balance,
+                layout.confirm_currency,
+                layout.confirm_capacity,
+                layout.confirm_reason,
+            ] {
+                assert!(!line.overlaps(layout.confirm_cancel));
+                assert!(!line.overlaps(layout.confirm_yes));
+                assert!(!line.overlaps(layout.confirm_text));
+            }
             assert!(!layout.confirm_cancel.overlaps(layout.confirm_yes));
             assert!(layout.panel.x > layout.tabs.x + layout.tabs.w * 0.5);
         }
@@ -1898,5 +2291,381 @@ mod tests {
         assert_eq!(category_unlocked(&shop, &tables, 30, 0), (2, 2));
         assert!(shop_unlock_refusal(&tables, "deco_tier5", 5).is_none());
         assert!(shop_unlock_refusal(&tables, "deco_tier5", 4).is_some());
+    }
+
+    fn purchase_lang() -> HashMap<String, String> {
+        HashMap::from([
+            (
+                "MarketBuyWithCoins".to_string(),
+                "Buy with Coins".to_string(),
+            ),
+            (
+                "MarketBuyWithCash".to_string(),
+                "Buy with Acorns".to_string(),
+            ),
+            (
+                "MarketNeedMoreCoins".to_string(),
+                "Need more Coins".to_string(),
+            ),
+            (
+                "MarketNeedMoreCash".to_string(),
+                "Need more Acorns".to_string(),
+            ),
+            ("MarketItemUnlockLevel".to_string(), "Level %i".to_string()),
+            ("MessageItemIsLocked".to_string(), "Item locked".to_string()),
+            ("MessagePlace".to_string(), "Place".to_string()),
+            (
+                "MainHolidayGift_NotEnoughSpace".to_string(),
+                "Not enough space".to_string(),
+            ),
+            ("MessageQuestionMark".to_string(), "?".to_string()),
+        ])
+    }
+
+    fn offer(amount: u64, balance: u64) -> PurchaseOffer {
+        PurchaseOffer {
+            slot: 0,
+            amount,
+            balance,
+            placeable: true,
+            locked: false,
+        }
+    }
+
+    #[derive(Default)]
+    struct TestWallet {
+        balance: u64,
+        attempts: u32,
+        debited: u64,
+    }
+
+    impl TestWallet {
+        fn new(balance: u64) -> Self {
+            Self {
+                balance,
+                ..Self::default()
+            }
+        }
+
+        fn commit(&mut self, amount: u64, fail: bool) -> Result<(), ()> {
+            self.attempts += 1;
+            if fail {
+                return Err(());
+            }
+            if self.balance < amount {
+                return Err(());
+            }
+            self.balance -= amount;
+            self.debited += amount;
+            Ok(())
+        }
+    }
+
+    #[test]
+    fn exact_balance_purchase_commits_once_and_debits_once() {
+        let mut state = PurchaseState::default();
+        let mut wallet = TestWallet::new(500);
+        // Premier appui : armement, aucun débit, aucune transaction.
+        let first = {
+            let commit = &mut wallet;
+            state.request("deco_sign", Some(offer(500, 500)), || {
+                commit.commit(500, false)
+            })
+        };
+        assert!(matches!(first, PurchaseOutcome::Armed(_)));
+        assert_eq!(wallet.attempts, 0);
+        assert_eq!(wallet.debited, 0);
+        assert_eq!(wallet.balance, 500);
+        // Second appui : solde juste suffisant (500 == 500), une transaction.
+        let second = {
+            let commit = &mut wallet;
+            state.request("deco_sign", Some(offer(500, 500)), || {
+                commit.commit(500, false)
+            })
+        };
+        assert_eq!(
+            second,
+            PurchaseOutcome::Committed {
+                slot: 0,
+                amount: 500
+            }
+        );
+        assert_eq!(wallet.attempts, 1);
+        assert_eq!(wallet.debited, 500);
+        assert_eq!(wallet.balance, 0);
+        assert!(state.pending().is_none());
+    }
+
+    #[test]
+    fn insufficient_balance_refuses_without_debit_or_pending() {
+        let mut state = PurchaseState::default();
+        let mut wallet = TestWallet::new(499);
+        let outcome = {
+            let commit = &mut wallet;
+            state.request("deco_sign", Some(offer(500, 499)), || {
+                commit.commit(500, false)
+            })
+        };
+        assert_eq!(
+            outcome,
+            PurchaseOutcome::Refused(PurchaseRefusal::Insufficient {
+                cost: 500,
+                balance: 499
+            })
+        );
+        assert_eq!(wallet.attempts, 0);
+        assert_eq!(wallet.debited, 0);
+        assert_eq!(wallet.balance, 499);
+        assert!(state.pending().is_none());
+    }
+
+    #[test]
+    fn price_change_requires_a_new_confirmation_and_debits_nothing() {
+        let mut state = PurchaseState::default();
+        let mut wallet = TestWallet::new(1_000);
+        let armed = state.request("deco_sign", Some(offer(500, 1_000)), || Ok(()));
+        assert!(matches!(armed, PurchaseOutcome::Armed(_)));
+        // Le cœur annonce un nouveau prix au moment de confirmer.
+        let changed = {
+            let commit = &mut wallet;
+            state.request("deco_sign", Some(offer(600, 1_000)), || {
+                commit.commit(600, false)
+            })
+        };
+        assert_eq!(
+            changed,
+            PurchaseOutcome::Refused(PurchaseRefusal::PriceChanged {
+                armed: 500,
+                current: 600
+            })
+        );
+        assert_eq!(wallet.attempts, 0);
+        assert_eq!(wallet.debited, 0);
+        assert_eq!(wallet.balance, 1_000);
+        assert!(state.pending().is_none());
+        // Il faut réarmer au nouveau prix puis confirmer.
+        let rearmed = state.request("deco_sign", Some(offer(600, 1_000)), || Ok(()));
+        assert!(matches!(rearmed, PurchaseOutcome::Armed(_)));
+        let confirmed = {
+            let commit = &mut wallet;
+            state.request("deco_sign", Some(offer(600, 1_000)), || {
+                commit.commit(600, false)
+            })
+        };
+        assert_eq!(
+            confirmed,
+            PurchaseOutcome::Committed {
+                slot: 0,
+                amount: 600
+            }
+        );
+        assert_eq!(wallet.attempts, 1);
+        assert_eq!(wallet.debited, 600);
+        assert_eq!(wallet.balance, 400);
+    }
+
+    #[test]
+    fn cancel_clears_confirmation_without_any_debit() {
+        let mut state = PurchaseState::default();
+        let mut wallet = TestWallet::new(500);
+        let armed = state.request("deco_sign", Some(offer(500, 500)), || Ok(()));
+        assert!(matches!(armed, PurchaseOutcome::Armed(_)));
+        state.cancel();
+        assert!(state.pending().is_none());
+        // Après annulation, un appui réarme sans acheter.
+        let again = {
+            let commit = &mut wallet;
+            state.request("deco_sign", Some(offer(500, 500)), || {
+                commit.commit(500, false)
+            })
+        };
+        assert!(matches!(again, PurchaseOutcome::Armed(_)));
+        assert_eq!(wallet.attempts, 0);
+        assert_eq!(wallet.balance, 500);
+    }
+
+    #[test]
+    fn double_activation_commits_exactly_one_transaction() {
+        let mut state = PurchaseState::default();
+        let mut wallet = TestWallet::new(500);
+        let mut outcomes = Vec::new();
+        // Double appui : armement puis validation, une seule transaction.
+        for _ in 0..2 {
+            let commit = &mut wallet;
+            outcomes.push(state.request("deco_sign", Some(offer(500, 500)), || {
+                commit.commit(500, false)
+            }));
+        }
+        assert!(matches!(outcomes[0], PurchaseOutcome::Armed(_)));
+        assert!(matches!(outcomes[1], PurchaseOutcome::Committed { .. }));
+        assert_eq!(wallet.attempts, 1);
+        assert_eq!(wallet.debited, 500);
+        assert_eq!(wallet.balance, 0);
+        // Un troisième appui (même devis périmé) ne rachète pas : il réarme.
+        let third = {
+            let commit = &mut wallet;
+            state.request("deco_sign", Some(offer(500, 500)), || {
+                commit.commit(500, false)
+            })
+        };
+        assert!(matches!(third, PurchaseOutcome::Armed(_)));
+        assert_eq!(wallet.attempts, 1);
+        assert_eq!(wallet.debited, 500);
+    }
+
+    #[test]
+    fn write_failure_leaves_balance_untouched_and_requires_rearm() {
+        let mut state = PurchaseState::default();
+        let mut wallet = TestWallet::new(500);
+        let armed = state.request("deco_sign", Some(offer(500, 500)), || Ok(()));
+        assert!(matches!(armed, PurchaseOutcome::Armed(_)));
+        let failed = {
+            let commit = &mut wallet;
+            state.request("deco_sign", Some(offer(500, 500)), || {
+                commit.commit(500, true)
+            })
+        };
+        assert_eq!(
+            failed,
+            PurchaseOutcome::Refused(PurchaseRefusal::WriteFailed)
+        );
+        assert_eq!(wallet.attempts, 1);
+        assert_eq!(wallet.debited, 0);
+        assert_eq!(wallet.balance, 500);
+        assert!(state.pending().is_none());
+        // Reprise : réarmer puis confirmer avec une écriture réussie.
+        let rearm = state.request("deco_sign", Some(offer(500, 500)), || Ok(()));
+        assert!(matches!(rearm, PurchaseOutcome::Armed(_)));
+        let retried = {
+            let commit = &mut wallet;
+            state.request("deco_sign", Some(offer(500, 500)), || {
+                commit.commit(500, false)
+            })
+        };
+        assert!(matches!(retried, PurchaseOutcome::Committed { .. }));
+        assert_eq!(wallet.attempts, 2);
+        assert_eq!(wallet.debited, 500);
+        assert_eq!(wallet.balance, 0);
+    }
+
+    #[test]
+    fn locked_unavailable_and_no_capacity_never_arm_or_debit() {
+        let mut state = PurchaseState::default();
+        let mut wallet = TestWallet::new(1_000);
+        let commit = |wallet: &mut TestWallet| wallet.commit(500, false);
+        assert_eq!(
+            state.request("deco_sign", None, || commit(&mut wallet)),
+            PurchaseOutcome::Refused(PurchaseRefusal::Unavailable)
+        );
+        let mut locked = offer(500, 1_000);
+        locked.locked = true;
+        assert_eq!(
+            state.request("deco_sign", Some(locked), || commit(&mut wallet)),
+            PurchaseOutcome::Refused(PurchaseRefusal::Locked)
+        );
+        let mut blocked = offer(500, 1_000);
+        blocked.placeable = false;
+        assert_eq!(
+            state.request("deco_sign", Some(blocked), || commit(&mut wallet)),
+            PurchaseOutcome::Refused(PurchaseRefusal::NoCapacity)
+        );
+        assert_eq!(wallet.attempts, 0);
+        assert_eq!(wallet.balance, 1_000);
+        assert!(state.pending().is_none());
+    }
+
+    #[test]
+    fn purchase_summary_shows_cost_balance_currency_capacity_and_reason() {
+        let lang = purchase_lang();
+        // Cas nominal : solde juste suffisant, place disponible.
+        let ready = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 500)),
+            Some(500),
+            Some(true),
+            Some(999),
+        );
+        assert_eq!(ready.cost, "500");
+        assert_eq!(ready.balance, "500");
+        assert_eq!(ready.currency, "Buy with Coins");
+        assert_eq!(ready.capacity.as_deref(), Some("Place"));
+        assert_eq!(ready.reason, None);
+        assert!(ready.can_buy);
+        // Solde insuffisant : motif localisé, achat désactivé, aucun débit.
+        let poor = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 500)),
+            Some(499),
+            Some(true),
+            Some(999),
+        );
+        assert!(!poor.can_buy);
+        assert_eq!(poor.reason.as_deref(), Some("Need more Coins"));
+        let poor_cash = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((1, 500)),
+            Some(499),
+            Some(true),
+            None,
+        );
+        assert_eq!(poor_cash.currency, "Buy with Acorns");
+        assert_eq!(poor_cash.reason.as_deref(), Some("Need more Acorns"));
+        // Capacité insuffisante : motif localisé dédié.
+        let full = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 500)),
+            Some(1_000),
+            Some(false),
+            None,
+        );
+        assert!(!full.can_buy);
+        assert_eq!(full.capacity.as_deref(), Some("Not enough space"));
+        assert_eq!(full.reason.as_deref(), Some("Not enough space"));
+        // Devis absent : motif localisé, achat désactivé.
+        let none = purchase_summary(&lang, None, None, None, None, Some(true), Some(42));
+        assert!(!none.can_buy);
+        assert_eq!(none.reason.as_deref(), Some("Item locked"));
+        // Niveau requis : motif de déblocage prioritaire.
+        let level = UnlockRefusal::LevelTooLow {
+            required: 7,
+            current: 1,
+        };
+        let locked = purchase_summary(
+            &lang,
+            None,
+            Some(&level),
+            Some((0, 500)),
+            Some(1_000),
+            Some(true),
+            None,
+        );
+        assert!(!locked.can_buy);
+        assert_eq!(locked.reason.as_deref(), Some("Level 7"));
+    }
+
+    #[test]
+    fn placement_capacity_follows_the_core_grid() {
+        let free = Grid::new(2, 2, vec![1; 4]).unwrap();
+        assert_eq!(placement_capacity(&free, Some((1, 1))), Some(true));
+        // Empreinte plus grande que la grille : aucune place.
+        assert_eq!(placement_capacity(&free, Some((3, 3))), Some(false));
+        // Grille entièrement occupée : aucune place pour la moindre empreinte.
+        let full = Grid::new(2, 2, vec![2; 4]).unwrap();
+        assert_eq!(placement_capacity(&full, Some((1, 1))), Some(false));
+        // Empreinte inconnue : capacité non déterminable.
+        assert_eq!(placement_capacity(&free, None), None);
+        // Libellé localisé de capacité.
+        let lang = purchase_lang();
+        assert_eq!(capacity_label(&lang, true), "Place");
+        assert_eq!(capacity_label(&lang, false), "Not enough space");
+        assert_eq!(capacity_label(&HashMap::new(), false), "?");
     }
 }
