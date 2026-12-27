@@ -872,8 +872,15 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `research/63-hud-code.md`, note `docs/progress/decodage-hud.md`. Panneau 0
   documenté (indices de textes 9, 10, 16, 56, 58, 82, 84, 86, 90, 98, 100,
   boutons d'action, transitions, marges, callbacks, modèle d'entrée) ; aucun
-  code client modifié. Limites : rects absolus, zoom/plein écran, infobulle,
+  code client modifié. Limites :   rects absolus, zoom/plein écran, infobulle,
   focus et XP de pied de barre restent à confirmer par exécution/captures.
+- **C20 — Intégration du HUD décodé C19 dans le client** attribuée à **Codex**
+  (`agent/integration-hud`, prompt `docs/prompts/c20-integration-hud.md`, fiche
+  `docs/progress/tasks/c20-integration-hud.md`, base `79e9ae5`). Objectif
+  visible : ombre des textes, nom tronqué à 7 unités, XP découpé et pourcentage,
+  GOALS/STUFF, cinq actions avec clés `.LANG` C19 et zones cliquables élargies.
+  Les positions non confirmées (zoom, plein écran, avatar, soldes, pied XP)
+  restent inchangées.
 - **R21 arrêtée** : FreePi a épuisé sa fenêtre de contexte avant de produire
   un fichier (`agent/mesure-hud` reste propre sur la base `79fddb9`).
 - **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
