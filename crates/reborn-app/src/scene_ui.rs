@@ -106,6 +106,16 @@ fn page_close() -> RenderRect {
     rect(882., 36., ui_reborn::TARGET, ui_reborn::TARGET)
 }
 
+// research/63-hud-code.md, 619cb0/5e0850 (clés et callbacks élevés,
+// association M). Ordre de la capture #5. Social non implémenté (C12).
+pub(super) const HUD_ACTIONS: [(&str, Screen); 5] = [
+    ("MessageHUD_Tools_Shop", Screen::Shop),
+    ("MessageHUD_Tools_Breeding", Screen::Nursery),
+    ("MessageHUD_Tools_Collection", Screen::Collections),
+    ("MessageHUD_Tools_Social", Screen::Achievements),
+    ("MessageHUD_Tools_Menu", Screen::Options),
+];
+
 fn layout(screen: Screen) -> Scene {
     use Screen::*;
     let previous = || command("Prec.", "prev");
@@ -123,12 +133,13 @@ fn layout(screen: Screen) -> Scene {
                 (hud.menu, Screen::Help),
                 (hud.goals, Screen::Quests),
                 (hud.stuff, Screen::Shop),
-                (hud.actions[0], Screen::Shop),
-                (hud.actions[1], Screen::Nursery),
-                (hud.actions[2], Screen::Collections),
-                (hud.actions[3], Screen::Achievements),
-                (hud.actions[4], Screen::Options),
-            ] {
+            ]
+            .into_iter()
+            .chain(
+                hud.action_hits
+                    .into_iter()
+                    .zip(HUD_ACTIONS.map(|(_, screen)| screen)),
+            ) {
                 nodes.push(Node::button("", Action::Open(target)).at(bounds.render_rect()));
             }
             nodes.push(

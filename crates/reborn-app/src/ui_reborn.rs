@@ -72,6 +72,7 @@ pub(super) struct HudLayout {
     pub goals_badge: Bounds,
     pub stuff: Bounds,
     pub actions: [Bounds; 5],
+    pub action_hits: [Bounds; 5],
     pub zoom_out: Bounds,
     pub zoom_in: Bounds,
     pub fullscreen: Bounds,
@@ -81,6 +82,36 @@ pub(super) struct HudLayout {
 impl HudLayout {
     pub fn new(width: f32, height: f32) -> Self {
         let area = |values| Bounds::percent(width, height, values);
+        let actions = [
+            area([92.6, 11.0, 6.0, 8.5]),
+            area([92.6, 20.0, 6.0, 8.5]),
+            area([92.6, 29.0, 6.0, 8.5]),
+            area([92.6, 38.0, 6.0, 8.5]),
+            area([92.6, 47.0, 6.0, 8.5]),
+        ];
+        // research/63-hud-code.md, 6642c0/663d7c, 55e1c8 (élevée).
+        // Branche statique +10 en X non vérifiée à l’exécution. Partager
+        // le petit intervalle entre voisins au milieu si les marges se croisent.
+        let action_hits = std::array::from_fn(|i| {
+            let b = actions[i];
+            let dx = 2. + 10.;
+            let x = (b.x - dx).max(0.);
+            let mut y = b.y - 2.;
+            let mut bottom = b.y + b.h + 2.;
+            if i > 0 {
+                let prev = actions[i - 1];
+                y = y.max((prev.y + prev.h + b.y) / 2.);
+            }
+            if let Some(next) = actions.get(i + 1) {
+                bottom = bottom.min((b.y + b.h + next.y) / 2.);
+            }
+            Bounds {
+                x,
+                y,
+                w: (b.x + b.w + dx).min(width) - x,
+                h: bottom - y,
+            }
+        });
         Self {
             top_bar: area([3.0, 0.0, 88.0, 10.2]),
             level: area([3.8, 0.4, 4.2, 7.0]),
@@ -95,13 +126,8 @@ impl HudLayout {
             goals: area([1.6, 84.0, 10.2, 13.2]),
             goals_badge: area([8.6, 82.1, 4.4, 6.2]),
             stuff: area([88.2, 84.0, 10.2, 13.2]),
-            actions: [
-                area([92.6, 11.0, 6.0, 8.5]),
-                area([92.6, 20.0, 6.0, 8.5]),
-                area([92.6, 29.0, 6.0, 8.5]),
-                area([92.6, 38.0, 6.0, 8.5]),
-                area([92.6, 47.0, 6.0, 8.5]),
-            ],
+            actions,
+            action_hits,
             zoom_out: area([87.0, 73.0, 4.8, 8.5]),
             zoom_in: area([92.5, 73.0, 4.8, 8.5]),
             fullscreen: area([94.7, 63.8, 4.8, 8.5]),
@@ -117,11 +143,11 @@ impl HudLayout {
             self.menu,
             self.goals,
             self.stuff,
-            self.actions[0],
-            self.actions[1],
-            self.actions[2],
-            self.actions[3],
-            self.actions[4],
+            self.action_hits[0],
+            self.action_hits[1],
+            self.action_hits[2],
+            self.action_hits[3],
+            self.action_hits[4],
             self.zoom_out,
             self.zoom_in,
             self.fullscreen,
@@ -409,6 +435,35 @@ fn draw_localized(
     }
 }
 
+// research/63-hud-code.md, 59b140–59b260 et 599cb0–599e08 (élevée).
+// 0,7 est la consigne client C20 pour GOALS. C reste inconnu en jeu.
+const GOALS_KEY: &str = "MessageHUD_Quest";
+const STUFF_KEY: &str = "MessageHUD_Tools";
+fn drawer_style(goals: bool, width: f32, mode: Option<u32>) -> (f32, f32) {
+    if goals {
+        (if mode == Some(12) { width - 2. } else { width }, 0.7)
+    } else {
+        (width, if mode == Some(6) { 0.9 } else { 1. })
+    }
+}
+
+// research/63-hud-code.md, 599174–5991bc, 5a4c6c (élevée).
+// La boîte visuelle tient lieu de fiche 57. Macroquad inverse déjà Y.
+fn action_clip(rect: Option<Rect>) {
+    let clip = rect.map(|r| {
+        let dpi = screen_dpi_scale();
+        (
+            (r.x * dpi).floor() as i32,
+            (r.y * dpi).floor() as i32,
+            (r.w * dpi).ceil() as i32,
+            (r.h * dpi).ceil() as i32,
+        )
+    });
+    // SAFETY: appel synchrone sur le thread de rendu, sans conserver
+    // de référence au contexte entre deux commandes Macroquad.
+    unsafe { macroquad::window::get_internal_gl().quad_gl.scissor(clip) }
+}
+
 fn action_icon(bounds: Rect, index: usize, tint: Color) {
     let center = [bounds.x + bounds.w * 0.5, bounds.y + bounds.h * 0.42];
     let radius = bounds.w.min(bounds.h) * 0.2;
@@ -644,8 +699,8 @@ pub(super) fn draw_hud(
 
     for (bounds, key, index) in [
         (layout.menu, "MessageHUD_Tools_Menu", 4),
-        (layout.goals, "MessageHUD_Quest", 0),
-        (layout.stuff, "MessageHUD_Tools", 2),
+        (layout.goals, GOALS_KEY, 0),
+        (layout.stuff, STUFF_KEY, 2),
     ] {
         let rect = screen_rect(view, bounds);
         if bounds == layout.goals || bounds == layout.stuff {
@@ -678,6 +733,7 @@ pub(super) fn draw_hud(
                 );
             }
         } else {
+            let (width, scale) = drawer_style(bounds == layout.goals, bounds.w, None);
             draw_localized(
                 atlases,
                 view,
@@ -685,20 +741,13 @@ pub(super) fn draw_hud(
                 lang,
                 key,
                 bounds.pen(0.82),
-                bounds.w - 6.0,
-                0.55,
+                width,
+                scale,
                 WHITE,
             );
         }
     }
 
-    let actions = [
-        "MessageHUD_Tools_Shop",
-        "MessageBreedingMenu_Title",
-        "MessageCollection_Title",
-        "Achievement_Popup_Complete",
-        "MainOptions",
-    ];
     let action_tint = [
         color(255, 141, 27, 255),
         color(41, 172, 255, 255),
@@ -707,12 +756,31 @@ pub(super) fn draw_hud(
         color(35, 150, 200, 255),
     ];
     let mut hovered = false;
-    for (index, (bounds, key)) in layout.actions.into_iter().zip(actions).enumerate() {
+    for (index, (bounds, (key, _))) in layout
+        .actions
+        .into_iter()
+        .zip(scene_ui::HUD_ACTIONS)
+        .enumerate()
+    {
         let rect = screen_rect(view, bounds);
-        let active = state(bounds);
+        let active = state(layout.action_hits[index]);
         hovered |= active.hovered;
-        tab(rect, false, active);
+        action_clip(Some(rect));
+        tab(
+            rect,
+            false,
+            ButtonState {
+                focused: false,
+                ..active
+            },
+        );
         action_icon(rect, index, action_tint[index]);
+        action_clip(None);
+        if active.focused {
+            focus(rect);
+        }
+        // Infobulle externe, police client en remplacement de 0x51e
+        // (research/63-hud-code.md, 619cb0, standard, élevée).
         if active.hovered || active.focused {
             if let (Some(font), Some(label)) = (font, localized(lang, key)) {
                 let tooltip = Bounds {
@@ -729,7 +797,7 @@ pub(super) fn draw_hud(
                     &label,
                     tooltip.pen(0.72),
                     tooltip.w - 6.,
-                    0.48,
+                    1.,
                     WHITE,
                 );
             }
