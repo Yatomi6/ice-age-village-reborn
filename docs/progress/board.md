@@ -139,13 +139,13 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | en attente | C37 | `agent/ui-c70` |
 | [C71](tasks/ui/C71.md) | Mini-jeux, pause, résultats et records | P1 | en attente | C70 | `agent/ui-c71` |
 | [C72](tasks/ui/C72.md) | Panneaux de rôle incertain | P1 | intégrée (FreePi-1, 7c19198) | C35 | `agent/ui-c72` |
-| [C72-01](tasks/ui/suites/C72-01.md) | Panneau de montée de niveau et déblocages (P=11) | P1 | en attente (périmètre module à confirmer) | C72 | — |
+| [C72-01](tasks/ui/suites/C72-01.md) | Panneau de montée de niveau et déblocages (P=11) | P1 | attribuée (FreePi-1, worktree prêt) | C72 | `agent/ui-c72-01` |
 | [C72-02](tasks/ui/suites/C72-02.md) | Boutique en ligne P=29 (achats réels / acorns) | P1 | en attente (périmètre module à confirmer) | C72 | — |
 | [C72-03](tasks/ui/suites/C72-03.md) | Réglages des notifications push iOS (P=35) | P1 | en attente (périmètre module à confirmer) | C72 | — |
 | [C72-04](tasks/ui/suites/C72-04.md) | Popup d'état de transaction IAP (P=36) | P1 | en attente (périmètre module à confirmer) | C72 | — |
 | [C72-05](tasks/ui/suites/C72-05.md) | Réglages de partage Open Graph (P=80) | P1 | en attente (périmètre module à confirmer) | C72 | — |
 | [C72-06](tasks/ui/suites/C72-06.md) | Panneau Avatar / déblocage d'avatars (P=111) | P1 | en attente (périmètre module à confirmer) | C72 | — |
-| [C73](tasks/ui/C73.md) | Rendus délégués et alias | P1 | attribuée (FreePi-1, worktree prêt) | C35 | `agent/ui-c73` |
+| [C73](tasks/ui/C73.md) | Rendus délégués et alias | P1 | intégrée (FreePi-1, 0604cb6) | C35 | `agent/ui-c73` |
 | [C74](tasks/ui/C74.md) | Identifiants sans dessin propre | P1 | attribuée (FreePi-2, worktree prêt) | C35 | `agent/ui-c74` |
 | [C75](tasks/ui/C75.md) | Transitions, superpositions et retours sensoriels | P1 | en attente | C38, C39, C59 | `agent/ui-c75` |
 | [C76](tasks/ui/C76.md) | Audit multilingue et formats | P1 | en attente | C35, C37, C57 | `agent/ui-c76` |
@@ -262,6 +262,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - Première vague attribuée sur la base `f30df8c` : C34 (`agent/c34-collections`, rapports seulement), C35 (`agent/ui-c35`, rapports seulement), C36 (`agent/ui-c36`, `ui_reborn.rs`). Modèles à confirmer par le propriétaire. Worktrees créés ; aucun chemin partagé entre les trois.
 - Vague 1 intégrée : C34 (FreeBuff, `70846e2`), C35 (FreePi, `4f6104a`), C36 (FreePi-2, `91569ad`) ; C72 (FreePi-1, `7c19198`) intégrée et 6 fiches filles C72-01..C72-06 créées.
 - Vague 2 attribuée sur base `0ae416d` : **C37** (FreeBuff, `agent/ui-c37`, `ui_reborn.rs` + `textures.rs`), **C73** (FreePi-1, `agent/ui-c73`, rapport seul), **C74** (FreePi-2, `agent/ui-c74`, rapport seul). Fichiers disjoints.
+- C73 intégrée (FreePi-1, `0604cb6`, fusion `638f221`) : 11 identifiants P 92–110 classés (routes distinctes, écrans externes, implémentation absente), sans fiche fille. **C72-01** attribuée à FreePi-1 (`agent/ui-c72-01`, base `638f221`) : module `crates/reborn-app/src/ui_levelup.rs` + note, sans `main.rs` (branchement orchestrateur).
 - Écart C35 M8 ouvert : `docs/validation/README.md` §2.2 décrit `compare_captures.py --scenario` au lieu de `playthrough_scenarios.py` (doc/outillage, gravité moyenne). À traiter en fiche fille dédiée.
 - Correction documentaire C72 : `research/64-ui-panneaux.md` table P=29 (`165a80c` → `1659f0c`) et compteurs de bras P=3/5/8/11/35/36/80/104 ; à reprendre dans un lot de correction dédié.
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
