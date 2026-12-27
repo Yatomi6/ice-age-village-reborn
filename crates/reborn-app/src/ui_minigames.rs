@@ -407,8 +407,8 @@ impl MenuCardLayout {
             ],
             record: relative(card, 0.05, 0.56, 0.9, 0.08),
             cost: relative(card, 0.05, 0.64, 0.9, 0.08),
-            play: relative(card, 0.08, 0.73, 0.84, 0.11),
-            practice: relative(card, 0.08, 0.86, 0.84, 0.11),
+            play: relative(card, 0.51, 0.75, 0.47, 0.22),
+            practice: relative(card, 0.02, 0.75, 0.47, 0.22),
         }
     }
 }
@@ -476,7 +476,7 @@ impl PauseLayout {
             text: relative(modal, 0.08, 0.23, 0.84, 0.30),
             resume: relative(modal, 0.08, 0.64, 0.39, 0.18),
             quit: relative(modal, 0.53, 0.64, 0.39, 0.18),
-            close: relative(modal, 0.88, 0.03, 0.10, 0.13),
+            close: ui_reborn::corner(modal),
         }
     }
 }
@@ -514,7 +514,7 @@ impl ResultLayout {
             reward_value: relative(modal, 0.10, 0.57, 0.80, 0.11),
             replay: relative(modal, 0.10, 0.75, 0.36, 0.17),
             back: relative(modal, 0.54, 0.75, 0.36, 0.17),
-            close: relative(modal, 0.88, 0.03, 0.10, 0.12),
+            close: ui_reborn::corner(modal),
         }
     }
 }
@@ -614,15 +614,19 @@ fn draw_button(
     };
     ui_reborn::action(ui, bounds, primary, enabled, state, a);
     if let Some(label) = label {
-        text_in(
-            ui,
-            bounds,
-            label,
-            0.6,
-            with_alpha(WHITE, a),
-            Align::Center,
-            fx,
-        );
+        let lines: Vec<_> = label.lines().filter(|l| !l.trim().is_empty()).collect();
+        let height = 1. / lines.len().max(1) as f32;
+        for (i, line) in lines.iter().enumerate() {
+            text_in(
+                ui,
+                relative(bounds, 0., height * i as f32, 1., height),
+                line,
+                if lines.len() > 1 { 0.44 } else { 0.56 },
+                with_alpha(WHITE, a),
+                Align::Center,
+                fx,
+            );
+        }
     }
     if focused {
         draw_focus(ui, bounds, fx);
@@ -841,7 +845,7 @@ pub(super) fn draw_menu(
 
     ui.rectangle(
         Rect::new(0.0, 0.0, ui.w, ui.h),
-        with_alpha(rgba(6, 12, 24, 232), a),
+        with_alpha(rgba(6, 12, 24, 125), a),
     );
     draw_panel(
         ui,
@@ -856,6 +860,9 @@ pub(super) fn draw_menu(
         with_alpha(rgba(245, 247, 254, 200), a),
     );
 
+    if let Some(title) = ui_reborn::localized(ui.lang, title_key(GAMES[selected])) {
+        text_in(ui, layout.header, &title, 0.8, white, Align::Center, fx);
+    }
     for (index, card_bounds) in layout.cards.iter().enumerate() {
         let game = GAMES[index];
         let card = MenuCardLayout::new(*card_bounds);
@@ -1410,6 +1417,7 @@ mod tests {
                 assert!(!card.record.overlaps(card.cost));
                 assert!(!card.cost.overlaps(card.play));
                 assert!(!card.play.overlaps(card.practice));
+                assert!(card.play.h >= ui_reborn::TARGET && card.practice.h >= ui_reborn::TARGET);
             }
             inside(menu.back, menu.panel);
 
