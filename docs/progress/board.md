@@ -114,11 +114,11 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | disponible | C25, C37 | `agent/ui-c45` |
 | [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | attribuée (FreeBuff, worktree prêt) | C37 | `agent/ui-c46` |
 | [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | en attente | C46 | `agent/ui-c47` |
-| [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | disponible | C38 | `agent/ui-c48` |
+| [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | attribuée (Codex, lot C48+C50+C52) | C38 | `agent/ui-c48-c50-c52` |
 | [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | en attente | C42, C48 | `agent/ui-c49` |
-| [C50](tasks/ui/C50.md) | Collecte et indicateurs du monde | P1 | en attente | C48 | `agent/ui-c50` |
+| [C50](tasks/ui/C50.md) | Collecte et indicateurs du monde | P1 | attribuée (Codex, suite du lot C48+C50+C52) | C48 | `agent/ui-c48-c50-c52` |
 | [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | en attente | C38, C41 | `agent/ui-c51` |
-| [C52](tasks/ui/C52.md) | Arbre central, projets et bâtiments spéciaux | P1 | en attente | C48 | `agent/ui-c52` |
+| [C52](tasks/ui/C52.md) | Arbre central, projets et bâtiments spéciaux | P1 | attribuée (Codex, suite du lot C48+C50+C52) | C48 | `agent/ui-c48-c50-c52` |
 | [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | disponible | C37 | `agent/ui-c53` |
 | [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | en attente | C53 | `agent/ui-c54` |
 | [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | en attente | C38, C40, C46, C53 | `agent/ui-c55` |
@@ -274,6 +274,7 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - C43 intégrée (FreePi-1, `60746ee`, fusion `2440222`) : `ui_completion.rs` (+673/−34, 8 tests) — modèle `CollectionsState`, `collection_row/rows`, `RewardStatus`, libellés génériques localisés, popup robuste ; branchement `main.rs`/`ui_shop.rs` à faire par l'orchestrateur. **C44** attribuée à FreePi-1 (`agent/ui-c44`, base `2440222`) : même module `ui_completion.rs` (série), file de complétion et récompenses.
 - C40 intégrée (FreePi-2, `dbb54ad`, fusion `fde2cb8`) : `ui_shop.rs` (+474/−69, 12 tests). Motifs d'indisponibilité localisés, bouton désactivé corrigé, pagination bornée sans page vide, chevrons d'onglets sans zone de touche si tout tient, libellé de liste vide boutique/inventaire, catégorie ≠ palier de prix. Écarts ouverts documentés : **structure P=13 1:1 non conforme** (2 onglets + grille 2×6 horizontale décodés par C31 vs 9 onglets 3×2 actuels), onglets 2/5 vides faute de table produit→onglet, molette pendant modale, 2 devises au lieu de 3, ligne debug F2. **C41** attribuée à FreePi-2 (`agent/ui-c41`, base `fde2cb8`) : même module `ui_shop.rs` (série), confirmation/achat en monnaie virtuelle.
 - C39 intégrée (FreeBuff, `bb2d43a`, fusion `9ce7ae5`) : `ui_menu.rs`/`menu.rs` (+452/−67, 6 tests). `MenuOutcome` (Close/Back/OpenSubpage/Unavailable/ExitClient) sépare fermeture, retour et sortie ; `transition_locked`/`input_ready` bloquent les activations pendant le fondu ; `focus_lost` ; entrée village bloquée tant qu'un panneau est ouvert ; retour à la ligne de l'aide via `wrap_label` C37. Limites : branchements `main.rs` à faire (`ExitRequest`, `focus_lost`, verrou de transition), capture 1:1 non vérifiée, durée de fondu 220 ms de confiance basse. C57 et C58 passent disponibles (même module `ui_menu.rs`, série). **C46** attribuée à FreeBuff (`agent/ui-c46`, base `9ce7ae5`) : nurserie/incubation.
+- **Lot Codex C48+C50+C52 attribué** (`agent/ui-c48-c50-c52`, base `8e0cd6a`) : trois fiches sur `scene_ui.rs` en séquence (C48 fiches entités/habitats/améliorations → C50 collecte/indicateurs → C52 projets/bâtiments), changement visuel direct. Fichiers disjoints de C41/C44/C46.
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 
