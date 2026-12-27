@@ -59,6 +59,20 @@ Remise du 27 décembre 2026, branche `agent/vip-evenements`, base `e3c2199`.
   Clippy ; 118 tests Python OK ; avertissements Clippy préexistants hors
   lot C6).
 
+## Remise
+
+- Commits : `da631a8` (formats), `7edd284` (core), `b9e823b` (UI),
+  `07d2097` (câblage `main.rs`, commit dédié), `d064f95` (docs), plus cette
+  note.
+- `./dev agent finish` a été exécuté mais refusé par `tools/infra/agents.py` :
+  `5 shared path(s)` sur `crates/reborn-app/src/main.rs` avec `main` et les
+  branches concurrentes `agent/hud-original-adb`, `agent/menu-pause`,
+  `agent/mesure-hud`, `agent/refonte-ui-captures` (chevauchement attendu par
+  la fiche C6 : C17 et C5 touchent aussi `main.rs`). L'outil exige zéro
+  chemin partagé ; aucune modification de `tools/` n'est autorisée. Branche
+  propre, `bash tools/check.sh` (via `./dev agent check`) réussi ; remise à
+  l'intégrateur après revue du diff `main.rs`.
+
 ## Limites
 
 - **Non vérifié à l'écran** : aucun lancement du client Linux ni capture
