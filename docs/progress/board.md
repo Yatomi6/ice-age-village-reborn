@@ -130,7 +130,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C61](tasks/ui/C61.md) | Bonus quotidien, calendrier et événements | P1 | disponible | C37 | `agent/ui-c61` |
 | [C62](tasks/ui/C62.md) | Statut VIP | P1 | disponible | C37 | `agent/ui-c62` |
 | [C63](tasks/ui/C63.md) | Catalogue d’offres et achats externes | P1 | en attente | C62 | `agent/ui-c63` |
-| [C64](tasks/ui/C64.md) | Identité et statut du village | P1 | disponible (module ui_menu.rs occupé par C39) | C38 | `agent/ui-c64` |
+| [C64](tasks/ui/C64.md) | Identité et statut du village | P1 | disponible | C38 | `agent/ui-c64` |
 | [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | en attente | C38, C64 | `agent/ui-c65` |
 | [C66](tasks/ui/C66.md) | Messagerie et connexion sociale | P1 | en attente | C65 | `agent/ui-c66` |
 | [C67](tasks/ui/C67.md) | Conflits de sauvegarde et restauration | P1 | en attente | C56, C59 | `agent/ui-c67` |
