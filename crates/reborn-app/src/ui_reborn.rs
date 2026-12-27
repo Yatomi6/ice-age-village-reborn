@@ -97,7 +97,9 @@ impl HudLayout {
             let dx = 2. + 10.;
             let x = (b.x - dx).max(0.);
             let mut y = b.y - 2.;
-            let mut bottom = b.y + b.h + 2.;
+            // Scene::click exclut le bord supérieur numérique de chaque
+            // intervalle. Inclure le dernier point avant de borner aux voisins.
+            let mut bottom = (b.y + b.h + 2.).next_up();
             if i > 0 {
                 let prev = actions[i - 1];
                 y = y.max((prev.y + prev.h + b.y) / 2.);
@@ -108,7 +110,7 @@ impl HudLayout {
             Bounds {
                 x,
                 y,
-                w: (b.x + b.w + dx).min(width) - x,
+                w: (b.x + b.w + dx).next_up().min(width) - x,
                 h: bottom - y,
             }
         });
@@ -790,14 +792,19 @@ pub(super) fn draw_hud(
                     h: bounds.h * 0.62,
                 };
                 toast(screen_rect(view, tooltip), color(14, 72, 130, 240));
+                // Atlas client 1_000, décalage du stylo au centre visible
+                // mesuré sur la capture C20 à 1280×720 (≈12 unités, M).
+                let width = tooltip.w - 6.;
+                let scale = super::hud_label_scale(font.line_width(&label), width, 1.);
+                let [x, y] = tooltip.center();
                 draw_hud_text(
                     atlases,
                     view,
                     Some(font),
                     &label,
-                    tooltip.pen(0.72),
-                    tooltip.w - 6.,
-                    1.,
+                    [x, y + 12. * scale],
+                    width,
+                    scale,
                     WHITE,
                 );
             }
