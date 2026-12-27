@@ -1042,3 +1042,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `docs/prompts/c31-dossier-p13.md`) : dossier Ghidra complet du panneau
   **P=13 Boutique** dans `research/71-panneau-p13.md` (panneau suivant de la
   file C21 §5), en parallèle de C28.
+- **C32 attribuée à agy** (`agent/preparation-p13`, sans Ghidra, sans Rust,
+  prompt `docs/prompts/c32-preparation-p13.md`) : préparation de
+  l'implémentation de **P=13 Boutique** (inventaire `ui_shop.rs`, tables
+  `21_002`, clés `.LANG` par noms, sprites du cache, écarts, recommandation
+  de module) dans `research/72-p13-preparation.md` et
+  `docs/progress/preparation-p13.md`, en parallèle de C28 et C31.
