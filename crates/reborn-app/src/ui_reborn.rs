@@ -480,6 +480,38 @@ fn action_icon(bounds: Rect, index: usize, tint: Color) {
     }
 }
 
+// research/63-hud-code.md, 5a9cb0/646818/4663ec (élevée).
+// Une unité de quatre octets correspond ici à un scalaire Unicode.
+fn hud_name(name: Option<&str>, lang: &HashMap<String, String>) -> Option<String> {
+    let value = name
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .or_else(|| localized(lang, "MessageHUD_Name"))?;
+    let mut chars = value.chars();
+    let mut short: String = chars.by_ref().take(7).collect();
+    if chars.next().is_some() {
+        short.push_str("...");
+    }
+    Some(short)
+}
+
+// research/63-hud-code.md, 59abd4–59ac0c, 5c3d6c–5c3dc8 et
+// 5c48e4–5c4978 (élevée). Position absolue des fiches 9/8 à confirmer.
+fn xp_bar(bar: Bounds, level: u32, fraction: f32) -> (Bounds, Option<u32>, [f32; 2]) {
+    let ratio = fraction.clamp(0., 1.);
+    let fill = Bounds {
+        w: (bar.w * ratio).trunc(),
+        ..bar
+    };
+    let percent = (100. * ratio).trunc() as u32;
+    let visible = level != 1 && (level != 2 || percent != 0);
+    let pen = [
+        bar.x + (bar.w / 2.).trunc() + 5.,
+        bar.y + (bar.h / 2.).trunc() + 2.,
+    ];
+    (fill, visible.then_some(percent), pen)
+}
+
 #[allow(clippy::too_many_arguments)]
 pub(super) fn draw_hud(
     layout: HudLayout,
@@ -715,27 +747,14 @@ pub(super) fn draw_hud(
     hovered |= state(layout.coins_plus).hovered;
     hovered |= state(layout.acorns_plus).hovered;
 
-    let level = level.to_string();
-    if let Some(player_name) = name {
+    if let Some(player_name) = hud_name(name, lang) {
         draw_hud_text(
             atlases,
             view,
             font,
-            player_name,
+            &player_name,
             layout.player_name.pen(0.72),
-            layout.player_name.w - 10.0,
-            0.7,
-            WHITE,
-        );
-    } else {
-        draw_localized(
-            atlases,
-            view,
-            font,
-            lang,
-            "MessageHUD_Name",
-            layout.player_name.pen(0.72),
-            layout.player_name.w - 10.0,
+            layout.player_name.w - 10.,
             0.7,
             WHITE,
         );
@@ -745,7 +764,7 @@ pub(super) fn draw_hud(
         atlases,
         view,
         font,
-        &level,
+        &level.to_string(),
         layout.level.pen(0.72),
         layout.level.w - 4.0,
         0.8,
@@ -799,13 +818,21 @@ pub(super) fn draw_hud(
         color(14, 72, 130, 210),
     );
     if let Some(fraction) = xp_fraction {
-        draw_rectangle(
-            footer.x,
-            footer.y,
-            footer.w * fraction.clamp(0.0, 1.0),
-            footer.h,
-            color(87, 184, 0, 255),
-        );
+        let (fill, percent, pen) = xp_bar(layout.footer, level, fraction);
+        let fill = screen_rect(view, fill);
+        draw_rectangle(fill.x, fill.y, fill.w, fill.h, GREEN);
+        if let Some(percent) = percent {
+            draw_hud_text(
+                atlases,
+                view,
+                font,
+                &format!("{percent}%"),
+                pen,
+                layout.footer.w,
+                1.,
+                WHITE,
+            );
+        }
     }
 
     let zoom_controls = [
