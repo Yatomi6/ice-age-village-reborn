@@ -50,6 +50,8 @@ lots C5..C17.
 
 ### Feuille de route UI 1:1
 
+La [file de travail C34–C80](docs/progress/tasks/ui/README.md) couvre les parcours client et la validation. Le [coordinateur](docs/progress/tasks/ui/COORDINATION.md) tient les affectations et les preuves de recette.
+
 1. **Socle intégré** — cartographie C21 et conventions C22.
 2. **Client Linux** — HUD et menu intégrés. La validation visuelle complète reste ouverte.
 3. **Suivi des panneaux** — dossiers Boutique et Collections intégrés.

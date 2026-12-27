@@ -1116,3 +1116,8 @@ Seule `agent/hud-original-adb` reste non fusionnée. Son commit `5d3e3f2`
 documente le blocage de la validation 1:1 du HUD faute de cible ADB.
 Il ne contient ni changement du client ni capture. Le contrôle de
 coordination ne signale plus de chemin partagé.
+
+### 27 décembre 2026 — Plan de travail UI
+
+- [47 fiches autonomes C34 à C80](docs/progress/tasks/ui/README.md), dont C34 déjà ouverte, et consigne de coordination. Les 116 identifiants C21 et les 28 captures de l’inventaire ont chacun une affectation. Les variantes incertaines, chemins sans identifiant et services simulés restent à vérifier.
+- C34, C35 et C36 disponibles. Les tâches ne sont pas exécutées par cette mise à jour. La conformité visuelle et fonctionnelle reste à établir par état et plateforme.
