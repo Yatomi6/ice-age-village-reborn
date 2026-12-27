@@ -18,6 +18,11 @@ impl Bounds {
         }
     }
 
+    // Le moteur projette déjà les textes. Le stylo reste dans le canevas HUD.
+    fn pen(self, baseline: f32) -> [f32; 2] {
+        [self.x + self.w * 0.5, self.y + self.h * baseline]
+    }
+
     pub fn rect(self) -> Rect {
         Rect::new(self.x, self.y, self.w, self.h)
     }
@@ -585,15 +590,14 @@ pub(super) fn draw_hud(
         );
         if let Some(font) = font {
             let amount = scene_ui::counter(amount);
-            let text_scale =
-                super::hud_label_scale(font.line_width(&amount), rect.w - 34.0 * scale, 0.66);
+            let text_scale = super::hud_label_scale(font.line_width(&amount), bounds.w - 62., 0.66);
             super::draw_label(
                 atlases,
                 &[],
                 view,
                 font,
                 &amount,
-                [rect.x + rect.w * 0.53, rect.y + rect.h * 0.68],
+                bounds.pen(0.68),
                 text_scale,
                 WHITE,
                 Align::Center,
@@ -663,8 +667,8 @@ pub(super) fn draw_hud(
                 font,
                 lang,
                 key,
-                [rect.x + rect.w * 0.5, rect.y + rect.h * 0.82],
-                rect.w - 6.0,
+                bounds.pen(0.82),
+                bounds.w - 6.0,
                 0.55,
                 WHITE,
             );
@@ -694,13 +698,13 @@ pub(super) fn draw_hud(
         action_icon(rect, index, action_tint[index]);
         if active.hovered || active.focused {
             if let (Some(font), Some(label)) = (font, localized(lang, key)) {
-                let tooltip = Rect::new(
-                    (rect.x - rect.w * 1.9).max(2.0),
-                    rect.y + rect.h * 0.2,
-                    rect.w * 1.8,
-                    rect.h * 0.62,
-                );
-                toast(tooltip, color(14, 72, 130, 240));
+                let tooltip = Bounds {
+                    x: (bounds.x - bounds.w * 2.7).max(2.),
+                    y: bounds.y + bounds.h * 0.2,
+                    w: bounds.w * 2.6,
+                    h: bounds.h * 0.62,
+                };
+                toast(screen_rect(view, tooltip), color(14, 72, 130, 240));
                 let scale = super::hud_label_scale(font.line_width(&label), tooltip.w - 6.0, 0.48);
                 super::draw_label(
                     atlases,
@@ -708,7 +712,7 @@ pub(super) fn draw_hud(
                     view,
                     font,
                     &label,
-                    [tooltip.x + tooltip.w * 0.5, tooltip.y + tooltip.h * 0.72],
+                    tooltip.pen(0.72),
                     scale,
                     WHITE,
                     Align::Center,
@@ -735,8 +739,8 @@ pub(super) fn draw_hud(
             view,
             font,
             player_name,
-            screen_rect(view, layout.player_name).center().into(),
-            screen_rect(view, layout.player_name).w - 10.0,
+            layout.player_name.pen(0.72),
+            layout.player_name.w - 10.0,
             0.7,
             WHITE,
         );
@@ -747,35 +751,32 @@ pub(super) fn draw_hud(
             font,
             lang,
             "MessageHUD_Name",
-            screen_rect(view, layout.player_name).center().into(),
-            screen_rect(view, layout.player_name).w - 10.0,
+            layout.player_name.pen(0.72),
+            layout.player_name.w - 10.0,
             0.7,
             WHITE,
         );
     }
-    let level_rect = screen_rect(view, layout.level);
+
     draw_text_localized(
         atlases,
         view,
         font,
         &level,
-        level_rect.center().into(),
-        level_rect.w - 4.0,
+        layout.level.pen(0.72),
+        layout.level.w - 4.0,
         0.8,
         WHITE,
     );
-    let vip_rect = screen_rect(view, layout.vip);
+
     draw_localized(
         atlases,
         view,
         font,
         lang,
         "VIP_Title_VIP",
-        [
-            vip_rect.x + vip_rect.w * 0.5,
-            vip_rect.y + vip_rect.h * 0.72,
-        ],
-        vip_rect.w - 8.0,
+        layout.vip.pen(0.72),
+        layout.vip.w - 8.0,
         0.66,
         WHITE,
     );
@@ -799,8 +800,8 @@ pub(super) fn draw_hud(
             view,
             font,
             &goals_count.to_string(),
-            [badge.x + badge.w * 0.5, badge.y + badge.h * 0.72],
-            badge.w - 2.0,
+            layout.goals_badge.pen(0.72),
+            layout.goals_badge.w - 2.0,
             0.72,
             WHITE,
         );
@@ -903,6 +904,33 @@ fn draw_text_localized(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hud_text_projects_once_into_its_plate() {
+        let hud = HudLayout::new(938., 522.);
+        for window in [[938, 522], [1280, 720]] {
+            let view = Viewport::hud(window).unwrap();
+            for plate in [
+                hud.coins,
+                hud.acorns,
+                hud.vip,
+                hud.player_name,
+                hud.goals_badge,
+                hud.goals,
+                hud.stuff,
+            ] {
+                let pen = view
+                    .project(RenderRect {
+                        origin: plate.pen(0.72),
+                        size: [0., 0.],
+                    })
+                    .origin;
+                let r = screen_rect(view, plate);
+                assert!((pen[0] - r.center().x).abs() < 0.01);
+                assert!(r.contains(pen.into()));
+            }
+        }
+    }
 
     #[test]
     fn measured_palette_and_button_states() {

@@ -5268,12 +5268,12 @@ async fn main() {
                         }
                     }
                     if let Some((msg, until)) = &notice {
-                        if (get_time() as f32) < *until {
-                            let fit = ui.fit(msg, screen_width() * 0.6, 0.7);
+                        if (get_time() as f32) < *until && shop_confirm.pending.is_none() {
+                            let fit = ui.fit(msg, ui.w * 0.6, 0.7);
                             ui.text(
                                 &fit,
-                                screen_width() * 0.5,
-                                screen_height() * 0.62,
+                                ui.w * 0.5,
+                                ui.h * 0.62,
                                 0.7,
                                 Color::from_rgba(255, 214, 90, 255),
                                 Align::Center,
