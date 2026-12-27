@@ -2,7 +2,11 @@
 
 _Mise à jour du 28 décembre 2026._
 
-### Revue du client après IC1
+### Corrections du HUD et des panneaux
+
+[Code et limites](docs/progress/ui-correctifs.md) et [recette Linux](docs/validation/revue-parcours.md). Alignement et saisie du HUD, fondu de progression, tutoriel, textes des panneaux et icônes de prix revus. Cinq tailles testées. La validation visuelle reste partielle.
+
+### Revue initiale du client après IC1
 
 Le HUD est branché mais sa recette visuelle reste ouverte. [Reproduction Linux et limites](docs/progress/ui-revue.md). Les fiches [R01 à R06 et RG1](docs/progress/board.md) reprennent la barre haute, les commandes, la progression, les dialogues et les parcours. Commencer par R01. Aucune modification du rendu à cette étape.
 

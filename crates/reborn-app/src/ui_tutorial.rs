@@ -4,6 +4,7 @@
 //! does not guess an original step order or persist format for
 //! `IceAgeFirstAction`; neither is established by a reversible source.
 
+use super::ui_text::paragraph;
 use macroquad::prelude::*;
 use std::collections::HashMap;
 
@@ -131,6 +132,7 @@ impl TutorialState {
             is_key_pressed(KeyCode::Right),
         ) {
             self.act(action);
+            return;
         }
 
         if is_mouse_button_pressed(MouseButton::Left) {
@@ -143,79 +145,112 @@ impl TutorialState {
         }
     }
 
-    pub fn draw(&self, lang: &HashMap<String, String>) {
+    pub fn draw(
+        &self,
+        lang: &HashMap<String, String>,
+        atlases: &[super::Atlas],
+        font: Option<&super::RenderFont>,
+    ) {
         if !self.is_active() {
             return;
         }
-        let w = screen_width();
-        let h = screen_height();
-
-        // Dim the village and block interaction while the tutorial is open.
-        draw_rectangle(0.0, 0.0, w, h, Color::from_rgba(8, 18, 34, 170));
-
-        let panel = Rect::new(w * 0.22, h * 0.18, w * 0.56, h * 0.64);
-        draw_rectangle(
-            panel.x,
-            panel.y,
-            panel.w,
-            panel.h,
-            Color::from_rgba(41, 172, 255, 255),
-        );
-        draw_rectangle_lines(
-            panel.x,
-            panel.y,
-            panel.w,
-            panel.h,
-            3.0,
-            Color::from_rgba(14, 18, 18, 255),
-        );
-
-        if let Some(step) = self.current_step() {
-            let title = localized(lang, step.title_key);
-            if let Some(title) = title {
-                draw_text(&title, panel.center().x, panel.y + 48.0, 30.0, WHITE);
-            }
-
-            let mut y = panel.y + 112.0;
-            for key in step.body_keys {
-                if let Some(text) = localized(lang, key) {
-                    draw_multiline_text(&text, panel.x + 36.0, y, 22.0, WHITE);
-                    y += 58.0;
-                }
-            }
-        }
-
+        let Some(step) = self.current_step() else {
+            return;
+        };
+        let (w, h) = (screen_width(), screen_height());
+        let Some(view) = super::screen_view(w, h) else {
+            return;
+        };
+        let panel = panel_rect(w, h);
         let close = close_button_rect(w, h);
-        draw_rectangle(
-            close.x,
-            close.y,
-            close.w,
-            close.h,
-            Color::from_rgba(220, 55, 45, 255),
-        );
-        draw_text(
-            "X",
-            close.center().x - 8.0,
-            close.center().y + 10.0,
-            28.0,
-            WHITE,
-        );
-
         let next = next_button_rect(w, h);
-        draw_rectangle(
-            next.x,
-            next.y,
-            next.w,
-            next.h,
-            Color::from_rgba(87, 184, 0, 255),
+        let unit = panel.h;
+        draw_rectangle(0., 0., w, h, Color::from_rgba(8, 18, 34, 170));
+        super::ui_reborn::surface(panel, Color::from_rgba(15, 124, 186, 255), WHITE);
+        let label = |text: &str, bounds: Rect, preferred: f32| {
+            let safe = font.map_or_else(|| text.to_owned(), |f| super::renderable(text, f, lang));
+            let measure = |s: &str| {
+                font.map_or_else(|| measure_text(s, None, 32, 1.).width, |f| f.line_width(s))
+            };
+            let (scale, lines) = paragraph(&safe, bounds, preferred, &measure);
+            let line = scale * 38.;
+            let mut y = bounds.center().y - line * lines.len() as f32 * 0.5 + line * 0.75;
+            for row in lines {
+                if let Some(f) = font {
+                    super::draw_label(
+                        atlases,
+                        &[],
+                        view,
+                        f,
+                        &row,
+                        [bounds.center().x, y],
+                        scale,
+                        WHITE,
+                        super::Align::Center,
+                    );
+                } else {
+                    draw_text_ex(
+                        &row,
+                        bounds.center().x - measure(&row) * scale * 0.5,
+                        y,
+                        TextParams {
+                            font_size: 32,
+                            font_scale: scale,
+                            color: WHITE,
+                            ..Default::default()
+                        },
+                    );
+                }
+                y += line;
+            }
+        };
+        if let Some(title) = localized(lang, step.title_key) {
+            label(
+                &title,
+                Rect::new(
+                    panel.x + panel.w * 0.13,
+                    panel.y + unit * 0.05,
+                    panel.w * 0.74,
+                    unit * 0.24,
+                ),
+                unit / 440.,
+            );
+        }
+        let body = step
+            .body_keys
+            .iter()
+            .filter_map(|k| localized(lang, k))
+            .collect::<Vec<_>>()
+            .join("\n");
+        label(
+            &body,
+            Rect::new(
+                panel.x + panel.w * 0.07,
+                panel.y + unit * 0.31,
+                panel.w * 0.86,
+                unit * 0.4,
+            ),
+            unit / 575.,
         );
-        let label = localized(lang, "MainContinue").unwrap_or_else(|| "CONTINUE".to_string());
-        draw_text(
-            &label,
-            next.center().x - (label.len().min(12) as f32 * 7.0),
-            next.center().y + 9.0,
-            24.0,
-            WHITE,
+        super::ui_reborn::surface(close, Color::from_rgba(212, 54, 42, 255), WHITE);
+        let c = close.center();
+        let r = close.w * 0.19;
+        for sign in [-1., 1.] {
+            draw_line(
+                c.x - r,
+                c.y - r * sign,
+                c.x + r,
+                c.y + r * sign,
+                close.w * 0.09,
+                WHITE,
+            );
+        }
+        super::ui_reborn::surface(next, Color::from_rgba(65, 154, 8, 255), WHITE);
+        let caption = localized(lang, "MainContinue").unwrap_or_else(|| "CONTINUE".to_owned());
+        label(
+            &caption,
+            Rect::new(next.x + next.w * 0.07, next.y, next.w * 0.86, next.h),
+            unit / 540.,
         );
     }
 }
@@ -252,37 +287,46 @@ fn localized(lang: &HashMap<String, String>, key: &str) -> Option<String> {
         .filter(|text| !text.trim().is_empty())
 }
 
+fn panel_rect(w: f32, h: f32) -> Rect {
+    let width = (w * 0.8).min(h * 1.1);
+    Rect::new((w - width) * 0.5, h * 0.18, width, h * 0.64)
+}
 fn close_button_rect(w: f32, h: f32) -> Rect {
-    Rect::new(w * 0.755, h * 0.145, w.min(h) * 0.055, w.min(h) * 0.055)
+    let p = panel_rect(w, h);
+    let size = (p.h * 0.106).min(p.w * 0.09);
+    Rect::new(p.right() - size * 1.25, p.y + size * 0.25, size, size)
 }
-
 fn next_button_rect(w: f32, h: f32) -> Rect {
-    Rect::new(w * 0.40, h * 0.70, w * 0.20, h * 0.075)
-}
-
-fn draw_multiline_text(text: &str, x: f32, y: f32, size: f32, color: Color) {
-    let max_chars = 58usize;
-    let mut line = String::new();
-    let mut yy = y;
-    for word in text.split_whitespace() {
-        if !line.is_empty() && line.len() + word.len() + 1 > max_chars {
-            draw_text(&line, x, yy, size, color);
-            yy += size * 1.35;
-            line.clear();
-        }
-        if !line.is_empty() {
-            line.push(' ');
-        }
-        line.push_str(word);
-    }
-    if !line.is_empty() {
-        draw_text(&line, x, yy, size, color);
-    }
+    let p = panel_rect(w, h);
+    Rect::new(p.x + p.w * 0.3, p.y + p.h * 0.77, p.w * 0.4, p.h * 0.15)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tutorial_keeps_text_and_actions_in_panel() {
+        for (w, h) in [(938., 522.), (1168., 730.), (1280., 720.), (1024., 768.)] {
+            let panel = panel_rect(w, h);
+            for rect in [close_button_rect(w, h), next_button_rect(w, h)] {
+                assert!(
+                    panel.contains(rect.point())
+                        && panel.contains(vec2(rect.right(), rect.bottom()))
+                );
+            }
+            let measure = |s: &str| s.chars().count() as f32 * 20.;
+            let bounds = next_button_rect(w, h);
+            let (scale, lines) = paragraph(
+                &format!("été {}\nfin", "x".repeat(90)),
+                bounds,
+                1.,
+                &measure,
+            );
+            assert!(lines.iter().all(|l| measure(l) * scale <= bounds.w + 0.001));
+            assert!(lines.len() as f32 * scale * 38. <= bounds.h + 0.001);
+        }
+    }
 
     fn lang(keys: &[&str]) -> HashMap<String, String> {
         keys.iter()

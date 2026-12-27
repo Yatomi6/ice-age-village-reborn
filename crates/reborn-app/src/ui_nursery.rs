@@ -818,8 +818,10 @@ fn draw_tag(ui: &Ui<'_, '_>, bounds: Bounds, fx: Effect) {
 
 fn draw_currency(ui: &Ui<'_, '_>, bounds: Bounds, acorn: bool, amount: &str, fx: Effect) {
     let pixel = ui.pixel_rect(bounds.rect());
-    let radius = pixel.w.min(pixel.h) * 0.3;
-    let cx = pixel.x + radius * 1.1;
+    // Skin::currency dessine un carré de côté 3,2 × rayon.
+    let side = pixel.w.min(pixel.h);
+    let radius = side * 0.20;
+    let cx = pixel.x + side * 0.42;
     let cy = pixel.y + pixel.h * 0.5;
     let fallback = if acorn {
         rgba(170, 116, 60, 255)
@@ -829,9 +831,9 @@ fn draw_currency(ui: &Ui<'_, '_>, bounds: Bounds, acorn: bool, amount: &str, fx:
     ui.skin
         .currency(acorn, cx, cy, radius, with_alpha(fallback, fx.alpha));
     let text_area = Bounds {
-        x: bounds.x + radius * 2.2,
+        x: bounds.x + bounds.h.min(bounds.w) * 0.84,
         y: bounds.y,
-        w: (bounds.w - radius * 2.2).max(0.0),
+        w: (bounds.w - bounds.h.min(bounds.w) * 0.84).max(0.0),
         h: bounds.h,
     };
     text_in(
@@ -1038,11 +1040,11 @@ pub(super) fn draw_nursery(
     }
     let hint_key = header_hint_key(slots);
     if let Some(hint) = ui_reborn::localized(ui.lang, hint_key) {
-        text_in(ui, layout.hint, &hint, 0.62, yellow, Align::Center, fx);
+        ui.paragraph(layout.hint, &hint, 0.62, yellow, Align::Center, fx);
     }
     if hint_key != "MessageBreedingMenu_Desc" {
         if let Some(desc) = ui_reborn::localized(ui.lang, "MessageBreedingMenu_Desc") {
-            text_in(ui, layout.desc, &desc, 0.45, white, Align::Center, fx);
+            ui.paragraph(layout.desc, &desc, 0.45, white, Align::Center, fx);
         }
     }
 

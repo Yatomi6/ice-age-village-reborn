@@ -34,6 +34,7 @@ mod ui_online_store;
 mod ui_quests;
 mod ui_reborn;
 mod ui_shop;
+mod ui_text;
 mod ui_tutorial;
 mod ui_unlocks;
 mod ui_vip;
@@ -3453,6 +3454,7 @@ async fn main() {
     // animée) et curseurs propres à chaque panneau.
     let mut controls = scene_ui::Controls::new();
     // C28 : état des tiroirs GOALS/STUFF et fondu UI[a00] (`research/68 §7`).
+    let mut progress_flash = ui_hud::ProgressFlash::default();
     let mut hud_state = ui_hud::HudState::default();
     let mut page = ProgressPage::default();
     // 21_014, research/31 §3.1. No activation dates in this table.
@@ -3474,6 +3476,7 @@ async fn main() {
     let mut panel_fade = Fade::default();
     // C24 : état du panneau P=12 Menu/pause décodé (`ui_menu`).
     let mut menu_state = ui_menu::MenuState::default();
+    menu_state.sync_language(&lang);
     let mut quest_sel = 0usize;
     let mut quest_flow: Option<ui_quests::QuestFlow> = None;
     let mut quest_completed_queue: std::collections::VecDeque<String> =
@@ -3979,6 +3982,7 @@ async fn main() {
                     screen_width().round().max(1.) as u32,
                     screen_height().round().max(1.) as u32,
                 ];
+                hud_state.diagnostics = show_debug_hud;
                 controls.sync_hud(window, hud_state);
                 let editing = name_input.draft.is_some() && panel == Some(Panel::Status);
                 if editing && !locked && !popup && !quest_modal && !arcade_open {
@@ -4004,7 +4008,21 @@ async fn main() {
                 }
                 let locked = locked || (editing && !popup && !quest_modal);
                 let action = if !locked && !popup && !quest_modal && !arcade_open {
-                    controls.read(&mut audio, click)
+                    let shortcut = if panel.is_none() {
+                        [
+                            (KeyCode::F11, "fullscreen"),
+                            (KeyCode::Minus, "zoom_out"),
+                            (KeyCode::Equal, "zoom_in"),
+                            (KeyCode::F9, "hud_goals"),
+                            (KeyCode::F10, "hud_tools"),
+                        ]
+                        .into_iter()
+                        .find(|(k, _)| is_key_pressed(*k))
+                        .map(|(_, cmd)| reborn_render::scenes::Action::Command(cmd.into()))
+                    } else {
+                        None
+                    };
+                    shortcut.or_else(|| controls.read(&mut audio, click))
                 } else {
                     None
                 };
@@ -4194,7 +4212,12 @@ async fn main() {
                             a.stop_village_ambience(now);
                         }
                     }
-                    if pressed(KeyCode::Escape) {
+                    if pressed(KeyCode::Escape)
+                        && panel.is_none()
+                        && (hud_state.goals_open || hud_state.tools_open)
+                    {
+                        hud_state.close_drawers();
+                    } else if pressed(KeyCode::Escape) {
                         let back = nav.back();
                         if panel == Some(Panel::Guide)
                             && reading.reader.back()
@@ -4617,6 +4640,7 @@ async fn main() {
                                             if let Some((changed, table)) = candidate {
                                                 menu = changed;
                                                 lang = table;
+                                                menu_state.sync_language(&lang);
                                                 shop_labels = shop_category_labels(&lang);
                                                 if let Some(a) = audio.as_mut() {
                                                     a.play_label("sfx_ui_confirm", 0.6);
@@ -5306,6 +5330,13 @@ async fn main() {
                         let total = state.xp().saturating_add(next).max(1);
                         Some(state.xp() as f32 / total as f32)
                     });
+                    if panel_shown.is_none() && !arcade_open && !locked && !quest_modal && !popup {
+                        progress_flash.tick(
+                            &mut hud_state,
+                            (game.level, game.xp),
+                            get_frame_time(),
+                        );
+                    }
                     let hud_hovered = panel_shown.is_none()
                         && !arcade_open
                         && ui_hud::draw_hud(
@@ -5320,6 +5351,10 @@ async fn main() {
                             game.coins,
                             game.acorns,
                             goals_count,
+                            quests
+                                .active_def()
+                                .and_then(|q| ui_reborn::localized(&lang, &q.loc_title))
+                                .as_deref(),
                             xp_fraction,
                             &hud_state,
                             &controls,
@@ -5338,7 +5373,8 @@ async fn main() {
                     ui_font.as_ref(),
                     Some(sess.simulation().quests()),
                     sv.filter(|_| {
-                        panel_shown.is_none()
+                        show_debug_hud
+                            && panel_shown.is_none()
                             && !arcade_open
                             && completion.is_empty()
                             && quest_flow.is_none()
@@ -5369,15 +5405,11 @@ async fn main() {
                             }
                         }
                         if !rows.is_empty() {
-                            let step = 18.0f32.min((screen_height() - 100.0) / rows.len() as f32);
+                            let top = hud_layout.px(hud_layout.top_bar).h + 8.;
+                            let step = 18.0f32
+                                .min((screen_height() - top - 40.).max(1.) / rows.len() as f32);
                             let height = 8.0 + step * rows.len() as f32;
-                            draw_rectangle(
-                                8.0,
-                                64.0,
-                                430.0,
-                                height,
-                                Color::from_rgba(0, 0, 0, 160),
-                            );
+                            draw_rectangle(8.0, top, 430.0, height, Color::from_rgba(0, 0, 0, 160));
                             for (index, (text, tint)) in rows.iter().enumerate() {
                                 let safe = renderable(text, f, &lang);
                                 let scale = hud_label_scale(f.line_width(&safe), 418.0, 0.68);
@@ -5388,7 +5420,7 @@ async fn main() {
                                     view,
                                     f,
                                     text,
-                                    [14.0, 68.0 + step * (index + 1) as f32],
+                                    [14.0, top + 4.0 + step * (index + 1) as f32],
                                     scale,
                                     *tint,
                                     Align::Left,
@@ -5949,10 +5981,14 @@ async fn main() {
                             place_cursor.0,
                             place_cursor.1
                         );
+                        ui.rectangle(
+                            Rect::new(145., ui.h - 45., ui.w - 290., 21.),
+                            Color::from_rgba(0, 0, 0, 175),
+                        );
                         ui.text(
-                            &info,
-                            20.0,
-                            52.0,
+                            &ui.fit(&info, ui.w - 305., 0.55),
+                            152.0,
+                            ui.h - 29.,
                             0.55,
                             Color::from_rgba(200, 220, 240, 255),
                             Align::Left,
@@ -6342,7 +6378,7 @@ async fn main() {
             && !arcade_open
         {
             tutorial.handle_input();
-            tutorial.draw(&lang);
+            tutorial.draw(&lang, &atlases, ui_font.as_ref());
         }
         let diag_game = game_session.as_ref().map(|s| s.simulation().game());
         if monitor.frame(diag_game, selected, zoom, offset) {

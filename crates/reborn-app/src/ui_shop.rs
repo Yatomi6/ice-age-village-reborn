@@ -1232,8 +1232,10 @@ fn draw_currency(
     fx: Effect,
 ) {
     let pixel = ui.pixel_rect(bounds.rect());
-    let radius = pixel.w.min(pixel.h) * 0.3;
-    let cx = pixel.x + radius * 1.1;
+    // Skin::currency dessine un carré de côté 3,2 × rayon.
+    let side = pixel.w.min(pixel.h);
+    let radius = side * 0.20;
+    let cx = pixel.x + side * 0.42;
     let cy = pixel.y + pixel.h * 0.5;
     let fallback = if acorn {
         rgba(170, 116, 60, 255)
@@ -1243,9 +1245,9 @@ fn draw_currency(
     ui.skin
         .currency(acorn, cx, cy, radius, with_alpha(fallback, fx.alpha));
     let text_area = Bounds {
-        x: bounds.x + bounds.h.min(bounds.w) * 0.74,
+        x: bounds.x + bounds.h.min(bounds.w) * 0.84,
         y: bounds.y,
-        w: (bounds.w - bounds.h.min(bounds.w) * 0.74).max(0.0),
+        w: (bounds.w - bounds.h.min(bounds.w) * 0.84).max(0.0),
         h: bounds.h,
     };
     text_in(
@@ -1303,6 +1305,35 @@ fn preview_transform(src: Rect, dst: Rect) -> Option<(Vec2, f32)> {
     }
     let scale = (dst.w / src.w).min(dst.h / src.h);
     Some((dst.center() - src.center() * scale, scale))
+}
+
+// Une animation vide ne doit ni laisser une case blanche ni faire croire
+// que l'article est verrouillé. Pictogramme client d'aperçu manquant.
+fn card_preview(ui: &Ui<'_, '_>, world: &mut World, name: &str, area: Bounds, fx: Effect) {
+    if preview(ui, world, name, area, fx) {
+        return;
+    }
+    let rect = ui.pixel_rect(area.rect());
+    let c = rect.center();
+    let r = rect.w.min(rect.h) * 0.28;
+    let ink = with_alpha(ui_reborn::INK, fx.alpha * 0.52);
+    let stroke = (r * 0.09).max(1.);
+    draw_rectangle_lines(c.x - r, c.y - r * 0.8, r * 2., r * 1.6, stroke * 2., ink);
+    draw_circle(c.x - r * 0.5, c.y - r * 0.36, r * 0.16, ink);
+    draw_triangle(
+        vec2(c.x - r * 0.8, c.y + r * 0.6),
+        vec2(c.x + r * 0.8, c.y + r * 0.6),
+        vec2(c.x + r * 0.24, c.y - r * 0.25),
+        ink,
+    );
+    draw_line(
+        c.x - r * 1.12,
+        c.y + r,
+        c.x + r * 1.12,
+        c.y - r,
+        stroke,
+        ink,
+    );
 }
 
 fn preview(ui: &Ui<'_, '_>, world: &mut World, name: &str, area: Bounds, fx: Effect) -> bool {
@@ -1507,7 +1538,7 @@ pub(super) fn draw_shop(
         );
         let loc = element_label(ui.lang, Some(catalog), name);
         text_in(ui, card.name, &loc, 0.62, dark, Align::Center, fx);
-        preview(ui, world, name, card.art, fx);
+        card_preview(ui, world, name, card.art, fx);
         draw_info(ui, card.info, fx);
         if !modal {
             hits.add(card.info.rect(), Selection::Info(index));
@@ -1589,7 +1620,7 @@ pub(super) fn draw_shop(
             );
             let loc = element_label(ui.lang, Some(catalog), name);
             text_in(ui, layout.detail_name, &loc, 0.85, dark, Align::Center, fx);
-            preview(
+            card_preview(
                 ui,
                 world,
                 name,
@@ -1597,7 +1628,7 @@ pub(super) fn draw_shop(
                 fx,
             );
             if let Some(desc) = item_description(ui.lang, &loc) {
-                text_in(ui, layout.detail_desc, &desc, 0.55, dark, Align::Left, fx);
+                ui.paragraph(layout.detail_desc, &desc, 0.55, dark, Align::Left, fx);
             }
             let summary = purchase_summary_for(
                 ui.lang,
@@ -1862,8 +1893,9 @@ pub(super) fn draw_collections(
             );
             let items = inventory_items(sess.simulation(), catalog);
             if items.is_empty() {
-                let text = empty_list_label(ui.lang);
-                text_in(ui, layout.panel, &text, 0.6, white, Align::Center, fx);
+                let text = ui_reborn::localized(ui.lang, "MessageInventory_Title")
+                    .map_or_else(|| "0".to_owned(), |title| format!("{title} (0)"));
+                ui.paragraph(layout.panel, &text, 0.9, white, Align::Center, fx);
             }
             let page = layout.cards.len();
             let row = inv_sel / 4;
@@ -1898,7 +1930,7 @@ pub(super) fn draw_collections(
                 );
                 let loc = element_label(ui.lang, Some(catalog), name);
                 text_in(ui, card.name, &loc, 0.6, dark, Align::Center, fx);
-                preview(ui, world, name, card.art, fx);
+                card_preview(ui, world, name, card.art, fx);
                 let qty = format!("x{count}");
                 text_in(ui, card.qty, &qty, 0.62, dark, Align::Center, fx);
                 draw_button(ui, card.place, place_label.as_deref(), true, true, fx);

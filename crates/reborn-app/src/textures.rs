@@ -35,6 +35,19 @@ fn source(module: &Module, size: [f32; 2]) -> Option<Rect> {
 #[derive(Clone, Copy)]
 struct Sprite<'a>(&'a Texture2D, Rect);
 
+// Éviter que le filtrage linéaire mélange deux modules adjacents de l’atlas.
+fn sample_rect(mut r: Rect) -> Rect {
+    if r.w > 1. {
+        r.x += 0.5;
+        r.w -= 1.;
+    }
+    if r.h > 1. {
+        r.y += 0.5;
+        r.h -= 1.;
+    }
+    r
+}
+
 /// Boîte d'une image contenue dans `dst` sans déformation et centrée
 /// (alignement). `None` pour une source ou une destination nulle.
 fn contained_rect(dst: Rect, source: [f32; 2]) -> Option<Rect> {
@@ -84,7 +97,7 @@ impl Sprite<'_> {
             dst.y,
             tint,
             DrawTextureParams {
-                source: Some(self.1),
+                source: Some(sample_rect(self.1)),
                 dest_size: Some(vec2(dst.w, dst.h)),
                 ..Default::default()
             },
@@ -335,6 +348,39 @@ impl<'a> Skin<'a> {
         }
     }
 
+    // Cache 24_004, inspection visuelle (M). Silhouette neutre tant
+    // que le profil ne fournit pas un identifiant de portrait vérifié.
+    pub(super) fn profile_icon(&self, dst: Rect) {
+        let c = dst.center();
+        draw_circle(c.x, c.y, dst.w * 0.34, SKYBLUE);
+        if let Some(icon) = self.ui.and_then(|a| module(a, 32)) {
+            icon.contained(centered(c.x, c.y, dst.w * 0.49, dst.h * 0.49), WHITE);
+        }
+    }
+
+    pub(super) fn vip(&self, dst: Rect) {
+        if let Some(plate) = self.ui.and_then(|a| module(a, 472)) {
+            plate.tinted(
+                centered(dst.center().x, dst.center().y, dst.w, dst.h * 0.79),
+                WHITE,
+            );
+        }
+        let x = dst.x + dst.h * 0.5;
+        let y = dst.center().y;
+        let r = dst.h * 0.5;
+        draw_circle(x, y, r, GOLD);
+        draw_circle(x, y, r * 0.92, Color::from_rgba(115, 40, 89, 255));
+        for i in [-1., 0., 1.] {
+            let tip = vec2(x + i * r * 0.68, y - r * (0.65 - i.abs() * 0.32));
+            draw_triangle(
+                tip,
+                vec2(x - r * 0.44, y + r * 0.42),
+                vec2(x + r * 0.44, y + r * 0.42),
+                WHITE,
+            );
+        }
+    }
+
     pub(super) fn plate(&self, dst: Rect) {
         if !self.panel(dst, WHITE) {
             draw_rectangle(
@@ -403,7 +449,11 @@ impl<'a> Skin<'a> {
         if [header.width as f32, header.height as f32] != [atlas.w, atlas.h] {
             return false;
         }
-        for part in frame_parts(header, frame) {
+        let parts = frame_parts(header, frame);
+        if parts.is_empty() {
+            return false;
+        }
+        for part in parts {
             let x = (origin[0] + part.offset[0]) * scale;
             let y = (origin[1] + part.offset[1]) * scale;
             let w = part.size[0] * scale;
@@ -427,7 +477,7 @@ impl<'a> Skin<'a> {
                 t.origin[1],
                 tint,
                 DrawTextureParams {
-                    source: Some(part.source),
+                    source: Some(sample_rect(part.source)),
                     dest_size: Some(vec2(t.size[0], t.size[1])),
                     rotation: t.rotation,
                     flip_x: part.flags & 1 != 0,
@@ -612,6 +662,16 @@ mod tests {
             image.bytes,
             [255, 255, 255, 0, 255, 255, 255, 85, 1, 2, 3, 255]
         );
+    }
+
+    #[test]
+    fn sprite_sampling_stays_within_texel_centers() {
+        assert_eq!(
+            sample_rect(Rect::new(10., 20., 5., 8.)),
+            Rect::new(10.5, 20.5, 4., 7.)
+        );
+        let tiny = Rect::new(10., 20., 1., 1.);
+        assert_eq!(sample_rect(tiny), tiny);
     }
 
     #[test]

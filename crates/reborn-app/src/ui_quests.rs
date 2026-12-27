@@ -981,7 +981,7 @@ pub(super) fn draw_goals(
             text_in(ui, layout.detail_title, &title, 0.85, gold, Align::Left, fx);
         }
         if let Some(intro) = loc_text(ui.lang, &def.loc_intro) {
-            text_in(ui, layout.detail_intro, &intro, 0.5, white, Align::Left, fx);
+            ui.paragraph(layout.detail_intro, &intro, 0.5, white, Align::Left, fx);
         }
         let tasks = task_views(ql, def, ui.lang);
         for (idx, task) in tasks.iter().take(DETAIL_TASKS).enumerate() {
@@ -1167,7 +1167,7 @@ pub(super) fn draw_flow(
                     text_in(ui, layout.title, &title, 1.0, white, Align::Center, fx);
                 }
                 if let Some(intro) = loc_text(ui.lang, &def.loc_intro) {
-                    text_in(ui, layout.intro, &intro, 0.58, white, Align::Center, fx);
+                    ui.paragraph(layout.intro, &intro, 0.58, white, Align::Center, fx);
                 }
             }
             let label = ui_reborn::localized(ui.lang, "Quest_AcceptBTN");

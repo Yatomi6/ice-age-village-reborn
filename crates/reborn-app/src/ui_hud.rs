@@ -16,7 +16,7 @@
 //! 202) gardent le skin client actuel à leur emplacement et sont signalées.
 
 use super::ui_reborn::{
-    button, color, fit_label, focus, localized, Bounds, ButtonState, GOLD, GREEN, MIN_LABEL_SCALE,
+    button, color, fit_label, focus, localized, Bounds, ButtonState, GREEN, MIN_LABEL_SCALE,
 };
 use super::*;
 
@@ -51,6 +51,7 @@ pub(super) struct HudState {
     pub tools_open: bool,
     /// `UI+a00` : compteur de fondu, `5e0850` l'initialise à −500 (élevée).
     pub a00: f32,
+    pub diagnostics: bool,
 }
 
 impl Default for HudState {
@@ -59,6 +60,7 @@ impl Default for HudState {
             goals_open: false,
             tools_open: false,
             a00: FADE_INIT,
+            diagnostics: false,
         }
     }
 }
@@ -86,8 +88,19 @@ impl HudState {
     }
 }
 
-// `UI[a00] = UI[a00] − UI[cc0]` (`5c3df0`, élevée) : le pas UI[cc0] n'est pas
-// décodé et reste à 0 dans le client, d'où l'état statique par défaut.
+// Horloge du client en millisecondes. Le pas original reste à confirmer (RG1).
+// Un gain relance le fondu, y compris si le niveau change et que l’XP repart à zéro.
+#[derive(Default)]
+pub(super) struct ProgressFlash(Option<(u32, u64)>);
+impl ProgressFlash {
+    pub fn tick(&mut self, state: &mut HudState, progress: (u32, u64), seconds: f32) {
+        if self.0.replace(progress).is_some_and(|last| progress > last) {
+            state.a00 = FADE_SPAN;
+        } else {
+            state.a00 = (state.a00 - seconds.max(0.) * 1000.).max(FADE_INIT);
+        }
+    }
+}
 
 /// Fondu du nom : `255 × borne(−UI[a00]/500, 0, 1)` avec les bornes du code
 /// `49a844–4a9cac` (élevée) : plein sous −500, linéaire de −499 à 0, nul au-delà.
@@ -134,8 +147,6 @@ pub(super) struct HudLayout {
     pub top_bar_left: Bounds,
     /// Fiche 5, frame 3, (683,0) → (464,0) 428×57 (élevée).
     pub top_bar_right: Bounds,
-    /// Fiche 94, sprite 903 (non rapproché, C27 §10) → (467,28) 254×57.
-    pub center_band: Bounds,
     /// Fiche 8, frame 64, (21,10) → fond XP (23,10) 208×33 (élevée).
     pub xp_bar: Bounds,
     /// Fiche 9 : zone XP (31,9) 200×36 (élevée).
@@ -181,9 +192,6 @@ pub(super) struct HudLayout {
     pub actions: [Bounds; 5],
     /// Fiches 90/86/84/100/98 : libellés 82×19 (M sur Δ).
     pub action_labels: [Bounds; 5],
-    /// Fiches 40…50 : entrées du tiroir gauche, x = −248 (élevée).
-    pub drawer_entries: [Bounds; 6],
-
     // ---- Héritage client C9/C20, hors P=0 (C27 §9), conservé tel quel.
     // Coordonnées dans le canevas historique 938×522 (`Viewport::hud`).
     pub zoom_out: Bounds,
@@ -197,35 +205,37 @@ impl HudLayout {
     pub fn new(width: f32, height: f32) -> Self {
         let height = height.max(1.0);
         let width = width.max(1.0);
-        let logical_height = logical_height_for(width, height);
+        // En fenêtre étroite, garder les compteurs hors de la zone du menu.
+        let logical_height = logical_height_for(width, height)
+            .max((REFERENCE_LOGICAL_WIDTH * height / width).ceil());
+        let dy = logical_height - LOGICAL_HEIGHT;
         let scale = height / logical_height; // 74409c, élevée
                                              // 74409c : tronc(w_phys × hauteur_logique / h_phys), élevée.
         let logical_width = (width * logical_height / height).trunc();
         // 4c135c : Δ = largeur_logique − 960 (ancrage droite, mesuré, M).
         let delta = logical_width - REFERENCE_LOGICAL_WIDTH;
-        let box_at = |x: f32, y: f32, w: f32, h: f32| Bounds { x, y, w, h };
+        // C29 §2.1, mesure 1168×730 (M). Centrer le groupe hors menu.
+        let inset = delta.max(0.) * 0.5;
+        let top = |x: f32, y, w, h| Bounds {
+            x: x + inset,
+            y,
+            w,
+            h,
+        };
+        let bottom = |x: f32, y: f32, w: f32, h: f32| Bounds { x, y: y + dy, w, h };
         let actions = [
-            box_at(850. + delta, 93., 99., 91.),  // fiche 87, Shop (élevée)
-            box_at(850. + delta, 183., 99., 88.), // fiche 85, Breeding (élevée)
-            box_at(850. + delta, 271., 99., 88.), // fiche 83, Collection (élevée)
-            box_at(850. + delta, 359., 99., 88.), // fiche 99, Social (élevée)
-            box_at(850. + delta, 444., 99., 88.), // fiche 91, Menu (élevée)
+            bottom(850. + delta, 93., 99., 91.),  // fiche 87, Shop (élevée)
+            bottom(850. + delta, 183., 99., 88.), // fiche 85, Breeding (élevée)
+            bottom(850. + delta, 271., 99., 88.), // fiche 83, Collection (élevée)
+            bottom(850. + delta, 359., 99., 88.), // fiche 99, Social (élevée)
+            bottom(850. + delta, 444., 99., 88.), // fiche 91, Menu (élevée)
         ];
         let action_labels = [
-            box_at(860. + delta, 163., 82., 19.), // fiche 90, élevée
-            box_at(858. + delta, 251., 82., 19.), // fiche 86, élevée
-            box_at(858. + delta, 338., 82., 19.), // fiche 84, élevée
-            box_at(858. + delta, 432., 82., 19.), // fiche 100, élevée
-            box_at(858. + delta, 510., 82., 19.), // fiche 98, élevée
-        ];
-        // Fiches 40…50, x = −248 (fiche 50 : −250), y 135/238/336/450/553/653.
-        let drawer_entries = [
-            box_at(-248., 135., 100., 99.),
-            box_at(-248., 238., 100., 99.),
-            box_at(-248., 336., 100., 99.),
-            box_at(-248., 450., 100., 99.),
-            box_at(-248., 553., 100., 99.),
-            box_at(-250., 653., 100., 99.),
+            bottom(860. + delta, 163., 82., 19.), // fiche 90, élevée
+            bottom(858. + delta, 251., 82., 19.), // fiche 86, élevée
+            bottom(858. + delta, 338., 82., 19.), // fiche 84, élevée
+            bottom(858. + delta, 432., 82., 19.), // fiche 100, élevée
+            bottom(858. + delta, 510., 82., 19.), // fiche 98, élevée
         ];
         // Héritage client (pourcentages C9/C20), hors fiches P=0.
         let area = |values| Bounds::percent(938., 522., values);
@@ -236,33 +246,36 @@ impl HudLayout {
             delta,
             width,
             height,
-            top_bar: box_at(7., 0., 869., 57.), // fiche 0, élevée
-            top_bar_left: box_at(9., 0., 232., 57.), // fiche 7, élevée
-            top_bar_right: box_at(464., 0., 428., 57.), // fiche 5, élevée
-            center_band: box_at(467., 28., 254., 57.), // fiche 94, élevée
-            xp_bar: box_at(23., 10., 208., 33.), // fiche 8, élevée
-            xp_zone: box_at(31., 9., 200., 36.), // fiche 9, élevée
-            player_name: box_at(59., 13., 170., 28.), // fiche 10, élevée
-            level_badge: box_at(7., 2., 50., 48.), // fiche 12, élevée
-            level: box_at(17., 17., 30., 23.),  // fiche 16, élevée
-            vip: box_at(272., 11., 132., 32.),  // fiche 67, M
-            vip_label: box_at(272., 12., 132., 32.), // fiche 69, élevée
-            avatar: box_at(416., -18., 102., 102.), // fiche 95, M
-            coins: box_at(558., 18., 122., 20.), // fiche 59, élevée
-            coins_plus: box_at(680., 11., 33., 34.), // fiche 6, élevée
-            acorns: box_at(745., 18., 110., 20.), // fiche 60, élevée
-            acorns_plus: box_at(854., 11., 33., 34.), // fiche 11, élevée
-            menu: box_at(900., 6., 58., 53.),   // fiche 74, élevée
-            goals: box_at(10., 536., 100., 100.), // fiche 52, élevée
-            goals_label: box_at(16., 606., 88., 19.), // fiche 58, élevée
-            goals_badge: box_at(71., 530., 53., 53.), // fiche 55, élevée
-            goals_badge_text: box_at(78., 542., 41., 37.), // fiche 56, élevée
-            stuff: box_at(850. + delta, 532., 100., 100.),
-            stuff_label: box_at(859. + delta, 599., 80., 24.),
-            actions_clip: box_at(849. + delta, 99., 102., 458.),
+            top_bar: top(7., 0., 869., 57.),      // fiche 0, élevée
+            top_bar_left: top(9., 0., 232., 57.), // fiche 7, élevée
+            top_bar_right: top(464., 0., 428., 57.), // fiche 5, élevée
+            xp_bar: top(23., 10., 208., 33.),     // fiche 8, élevée
+            xp_zone: top(31., 9., 200., 36.),     // fiche 9, élevée
+            player_name: top(59., 13., 170., 28.), // fiche 10, élevée
+            level_badge: top(7., 2., 50., 48.),   // fiche 12, élevée
+            level: top(17., 17., 30., 23.),       // fiche 16, élevée
+            vip: top(248., 5., 155., 45.),        // fiche 67, M
+            vip_label: top(296., 12., 104., 32.), // fiche 69, élevée
+            avatar: top(416., -18., 102., 102.),  // fiche 95, M
+            coins: top(558., 18., 122., 20.),     // fiche 59, élevée
+            coins_plus: top(680., 11., 33., 34.), // fiche 6, élevée
+            acorns: top(745., 18., 110., 20.),    // fiche 60, élevée
+            acorns_plus: top(854., 11., 33., 34.), // fiche 11, élevée
+            menu: Bounds {
+                x: 900. + delta,
+                y: 6.,
+                w: 58.,
+                h: 53.,
+            }, // fiche 74, élevée
+            goals: bottom(10., 536., 100., 100.), // fiche 52, élevée
+            goals_label: bottom(16., 606., 88., 19.), // fiche 58, élevée
+            goals_badge: bottom(71., 530., 53., 53.), // fiche 55, élevée
+            goals_badge_text: bottom(78., 542., 41., 37.), // fiche 56, élevée
+            stuff: bottom(850. + delta, 532., 100., 100.),
+            stuff_label: bottom(859. + delta, 599., 80., 24.),
+            actions_clip: bottom(849. + delta, 99., 102., 458.),
             actions,
             action_labels,
-            drawer_entries,
             zoom_out: area([87.0, 73.0, 4.8, 8.5]), // hérité C9, hors P=0
             zoom_in: area([92.5, 73.0, 4.8, 8.5]),  // hérité C9, hors P=0
             fullscreen: area([94.7, 63.8, 4.8, 8.5]), // hérité C9, hors P=0
@@ -297,6 +310,15 @@ impl HudLayout {
         }
     }
 
+    pub fn journal(&self) -> Bounds {
+        Bounds {
+            y: self.goals.y - 115.,
+            w: 265.,
+            h: 78.,
+            ..self.goals
+        }
+    }
+
     pub fn action_hits(&self) -> [Bounds; 5] {
         std::array::from_fn(|i| self.hit(self.actions[i], 10.))
     }
@@ -317,6 +339,9 @@ impl HudLayout {
             self.hit(self.goals, 10.),
             self.hit(self.stuff, 10.),
         ];
+        if state.goals_open {
+            out.push(self.journal());
+        }
         if state.tools_open {
             let hits = self.action_hits();
             for index in [2usize, 1, 0, 4, 3] {
@@ -388,10 +413,9 @@ fn action_clip(rect: Option<Rect>) {
 // research/63-hud-code.md, 5a9cb0/646818/4663ec (élevée).
 // Une unité de quatre octets correspond ici à un scalaire Unicode.
 fn hud_name(name: Option<&str>, lang: &HashMap<String, String>) -> Option<String> {
-    let value = name
-        .filter(|s| !s.is_empty())
-        .map(str::to_owned)
-        .or_else(|| localized(lang, "MessageHUD_Name"))?;
+    let Some(value) = name.filter(|s| !s.trim().is_empty()) else {
+        return localized(lang, "MessageHUD_Name");
+    };
     let mut chars = value.chars();
     let mut short: String = chars.by_ref().take(7).collect();
     if chars.next().is_some() {
@@ -419,7 +443,7 @@ fn xp_geometry(layout: &HudLayout, level: u32, fraction: f32) -> (Bounds, Option
     };
     let percent = (100. * ratio).trunc() as u32;
     let visible = level != 1 && (level != 2 || percent != 0);
-    let pen = [zone.x + (zone.w / 2.).trunc() + 5., zone.y + 2.];
+    let pen = [zone.x + (zone.w / 2.).trunc() + 5., zone.y + zone.h * 0.75];
     (fill, visible.then_some(percent), pen)
 }
 
@@ -436,6 +460,7 @@ pub(super) fn draw_hud(
     coins: impl std::fmt::Display,
     acorns: impl std::fmt::Display,
     goals_count: usize,
+    quest_title: Option<&str>,
     xp_fraction: Option<f32>,
     state: &HudState,
     controls: &scene_ui::Controls,
@@ -473,14 +498,13 @@ pub(super) fn draw_hud(
     // textes, bas (GOALS/STUFF), tiroirs/colonne par-dessus, héritage après.
     // 1. Barre haute : fiches 0, 5, 7, épingles 104/105, pastille 93.
     // (élevée sur les fiches ; épingles 104/105 visibilité à confirmer.)
-    skin.hud_frame(539, [441., 0.], layout.scale, WHITE); // fiche 0
-    skin.hud_frame(3, [683., 0.], layout.scale, WHITE); // fiche 5
-    skin.hud_frame(269, [7., 0.], layout.scale, WHITE); // fiche 7
-    skin.hud_frame(464, [466., 32.], layout.scale, WHITE); // fiche 93
-                                                           // Fiche 94 (sprite 903) non rapprochée du cache : skin actuel (bar)
-                                                           // conservé sur la boîte décodée (467,28 254×57).
-    let band = layout.px(layout.center_band);
-    skin.bar(Rect::new(band.x, band.y, band.w, band.h));
+    let dx = layout.top_bar.x - 7.;
+    let dy = layout.logical_height - LOGICAL_HEIGHT;
+    skin.hud_frame(539, [441. + dx, 0.], layout.scale, WHITE);
+    skin.hud_frame(110, [354. + dx, 32.], layout.scale, WHITE);
+    skin.hud_frame(3, [683. + dx, 0.], layout.scale, WHITE);
+    skin.hud_frame(269, [7. + dx, 0.], layout.scale, WHITE);
+    // La plaque générique 903 recouvrait les compteurs. Ne pas la substituer.
 
     // 2. Nom (fiche 10) et barre XP (fiches 8/9).
     if let Some(view) = logical_view {
@@ -517,7 +541,7 @@ pub(super) fn draw_hud(
                         )))
                         .rect(),
                 ));
-                skin.hud_frame(64, [21., 10.], layout.scale, with_alpha(WHITE, alpha));
+                skin.hud_frame(64, [21. + dx, 10.], layout.scale, with_alpha(WHITE, alpha));
                 let previous = clips.pop();
                 action_clip((clips.depth() > 0).then(|| previous.rect()));
                 if let Some(percent) = percent {
@@ -538,7 +562,7 @@ pub(super) fn draw_hud(
     }
 
     // 3. Niveau (fiche 12 + texte 16) et VIP (fiches 67/69, M).
-    skin.hud_frame(1, [31., 26.], layout.scale, WHITE); // fiche 12
+    skin.hud_frame(1, [31. + dx, 26.], layout.scale, WHITE); // fiche 12
     if let Some(view) = logical_view {
         draw_hud_text(
             atlases,
@@ -553,15 +577,7 @@ pub(super) fn draw_hud(
     }
     let vip_state = state_of(layout.hit(layout.vip, 0.));
     hovered_any |= vip_state.hovered;
-    // Plaque VIP : fiche 61 frame 110 (354,32 → 239,0 245×57), fiche 68
-    // frame 473 (363,29 → 241,0 244×57), couronne fiche 71 frame 106
-    // (279,23 → 253,? 45×45). La fiche 67 (frame 159/162, FillRect 132×32
-    // sous la plaque) est recouverte par 68/70 ; seules 61/68/71 sont visibles.
-    let _ = (vip_state.hovered, vip_state.pressed);
-    skin.hud_frame(110, [354., 32.], layout.scale, WHITE); // fiche 61
-    skin.hud_frame(473, [363., 29.], layout.scale, WHITE); // fiche 68
-    skin.hud_frame(106, [279., 23.], layout.scale, WHITE); // fiche 71
-    let _ = vip_state.focused;
+    skin.vip(layout.px(layout.vip).rect());
     if let Some(view) = logical_view {
         draw_localized(
             atlases,
@@ -571,7 +587,7 @@ pub(super) fn draw_hud(
             "VIP_Title_VIP",
             layout.vip_label.pen(0.72),
             layout.vip_label.w - 8.0,
-            0.66,
+            0.88,
             WHITE,
         );
     }
@@ -580,7 +596,7 @@ pub(super) fn draw_hud(
     }
 
     // 4. Soldes (fiches 59/60) et boutons `+` (fiches 6/11, frame 45/var 312).
-    // Icônes de monnaie : sprite non décodé dans C27, skin actuel conservé.
+    // Les icônes sont déjà dans la frame 3.
     if let Some(view) = logical_view {
         for (bounds, value) in [
             (layout.coins, scene_ui::counter(coins)),
@@ -592,24 +608,16 @@ pub(super) fn draw_hud(
                 font,
                 &value,
                 bounds.pen(0.68),
-                bounds.w - 24.,
-                0.66,
+                bounds.w - 6.,
+                0.81,
                 WHITE,
             );
         }
     }
-    for (plus, acorn) in [(layout.coins_plus, false), (layout.acorns_plus, true)] {
+    for plus in [layout.coins_plus, layout.acorns_plus] {
         let hit = layout.hit(plus, 0.);
         let st = state_of(hit);
         hovered_any |= st.hovered;
-        let y = plus.y + plus.h * 0.5;
-        skin.currency(
-            acorn,
-            (plus.x + plus.w * 0.2) * layout.scale,
-            y * layout.scale,
-            7. * layout.scale,
-            GOLD,
-        );
         let frame = if st.hovered || st.pressed || st.focused {
             312
         } else {
@@ -630,7 +638,7 @@ pub(super) fn draw_hud(
     } else {
         271
     };
-    skin.hud_frame(menu_frame, [928., 32.], layout.scale, WHITE);
+    skin.hud_frame(menu_frame, [928. + layout.delta, 32.], layout.scale, WHITE);
     if menu_state.focused {
         focus(layout.px(menu_hit).rect());
     }
@@ -644,55 +652,38 @@ pub(super) fn draw_hud(
     } else {
         187
     };
-    skin.hud_frame(avatar_frame, [467., 33.], layout.scale, WHITE);
+    skin.profile_icon(layout.px(layout.avatar).rect());
+    skin.hud_frame(avatar_frame, [467. + dx, 33.], layout.scale, WHITE);
     if avatar_state.focused {
         focus(layout.px(avatar_hit).rect());
     }
 
-    // 7. Tiroir gauche GOALS (fiches 40…50, sprite 501 non rapproché).
+    // Raccourci du journal. Les six tuiles identiques de repli ne
+    // représentaient aucune quête et ne recevaient pas les clics.
     if state.goals_open {
-        // Glissement horizontal : amplitude non décodée (curseur UI+a28) ;
-        // 297 = −248 − ancre de frame 351 (−49) pour amener la boîte à x=0 (M).
-        const LEFT_SLIDE: f32 = 297.; // M, amplitude non décodée
-        let mut union: Option<Bounds> = None;
-        let mut origins = Vec::new();
-        for entry in layout.drawer_entries {
-            let origin = [entry.x + LEFT_SLIDE, entry.y - 40.];
-            let box_ = Bounds {
-                x: origin[0] - 49.,
-                y: origin[1],
-                w: 100.,
-                h: 99.,
-            };
-            let x0 = box_.x.max(0.);
-            let y0 = box_.y.max(0.);
-            let visible = Bounds {
-                x: x0,
-                y: y0,
-                w: (box_.x + box_.w).min(layout.logical_width) - x0,
-                h: (box_.y + box_.h).min(layout.logical_height) - y0,
-            };
-            if visible.w <= 0. || visible.h <= 0. {
-                continue;
+        let journal = layout.journal();
+        let st = state_of(journal);
+        hovered_any |= st.hovered;
+        super::ui_reborn::button(layout.px(journal).rect(), false, st);
+        if let Some(view) = logical_view {
+            let heading = localized(lang, GOALS_KEY);
+            for (text, baseline) in [(heading.as_deref(), 0.39), (quest_title, 0.78)] {
+                if let Some(text) = text {
+                    draw_hud_text(
+                        atlases,
+                        view,
+                        font,
+                        text,
+                        journal.pen(baseline),
+                        journal.w - 20.,
+                        0.75,
+                        WHITE,
+                    );
+                }
             }
-            union = Some(match union {
-                None => visible,
-                Some(u) => Bounds {
-                    x: u.x.min(visible.x),
-                    y: u.y.min(visible.y),
-                    w: (u.x + u.w).max(visible.x + visible.w) - u.x.min(visible.x),
-                    h: (u.y + u.h).max(visible.y + visible.h) - u.y.min(visible.y),
-                },
-            });
-            origins.push(origin);
         }
-        if let Some(u) = union {
-            let p = layout.px(u);
-            skin.plate(Rect::new(p.x, p.y, p.w, p.h));
-        }
-        for origin in origins {
-            // Frame 358 est vide ; variante 351 (sprite 4) porte l'icône (M).
-            skin.hud_frame(351, origin, layout.scale, WHITE);
+        if st.focused {
+            focus(layout.px(journal).rect());
         }
     }
 
@@ -706,7 +697,7 @@ pub(super) fn draw_hud(
         } else {
             20
         };
-    skin.hud_frame(goals_frame, [60., 587.], layout.scale, WHITE);
+    skin.hud_frame(goals_frame, [60., 587. + dy], layout.scale, WHITE);
     if let Some(view) = logical_view {
         let (width, scale) = drawer_style(true, layout.goals_label.w, None);
         draw_localized(
@@ -724,7 +715,9 @@ pub(super) fn draw_hud(
     if goals_state.focused {
         focus(layout.px(goals_hit).rect());
     }
-    skin.hud_frame(489, [96., 556.], layout.scale, WHITE); // fiche 55
+    if goals_count > 0 {
+        skin.hud_frame(489, [96., 556. + dy], layout.scale, WHITE);
+    } // fiche 55
     if let Some(view) = logical_view {
         if goals_count > 0 {
             draw_hud_text(
@@ -752,7 +745,7 @@ pub(super) fn draw_hud(
         };
     skin.hud_frame(
         stuff_frame,
-        [899. + layout.delta, 583.],
+        [899. + layout.delta, 583. + dy],
         layout.scale,
         WHITE,
     );
@@ -774,99 +767,100 @@ pub(super) fn draw_hud(
         focus(layout.px(stuff_hit).rect());
     }
 
-    // 11. Héritage client hors P=0 (dessiné sous les contrôles décodés) (C27 §9) : zoom ±, plein écran, pied XP.
-    // Conservé tel quel et documenté comme limite ; aucun fiche P=0 ne les cite.
-    let screen_rect = |bounds: Bounds| {
-        let r = bounds.rect();
-        hud_rect(
-            view,
-            RenderRect {
-                origin: [r.x, r.y],
-                size: [r.w, r.h],
-            },
-        )
-    };
-    for (bounds, kind) in [
-        (layout.zoom_out, 0),
-        (layout.zoom_in, 1),
-        (layout.fullscreen, 2),
-    ] {
-        let rect = screen_rect(bounds);
-        let active = ButtonState {
-            hovered: rect.contains(mouse.into()),
-            pressed: rect.contains(mouse.into()) && is_mouse_button_down(MouseButton::Left),
-            focused: false,
+    if state.diagnostics {
+        // 11. Héritage client hors P=0 (dessiné sous les contrôles décodés) (C27 §9) : zoom ±, plein écran, pied XP.
+        // Conservé tel quel et documenté comme limite ; aucun fiche P=0 ne les cite.
+        let screen_rect = |bounds: Bounds| {
+            let r = bounds.rect();
+            hud_rect(
+                view,
+                RenderRect {
+                    origin: [r.x, r.y],
+                    size: [r.w, r.h],
+                },
+            )
         };
-        hovered_any |= active.hovered;
-        button(rect, false, active);
-        if kind < 2 {
-            let center = rect.center();
-            draw_line(
-                center[0] - rect.w * 0.22,
-                center[1],
-                center[0] + rect.w * 0.22,
-                center[1],
-                2.0,
-                WHITE,
-            );
-            if kind == 1 {
+        for (bounds, kind) in [
+            (layout.zoom_out, 0),
+            (layout.zoom_in, 1),
+            (layout.fullscreen, 2),
+        ] {
+            let rect = screen_rect(bounds);
+            let active = ButtonState {
+                hovered: rect.contains(mouse.into()),
+                pressed: rect.contains(mouse.into()) && is_mouse_button_down(MouseButton::Left),
+                focused: false,
+            };
+            hovered_any |= active.hovered;
+            button(rect, false, active);
+            if kind < 2 {
+                let center = rect.center();
                 draw_line(
-                    center[0],
-                    center[1] - rect.h * 0.22,
-                    center[0],
-                    center[1] + rect.h * 0.22,
+                    center[0] - rect.w * 0.22,
+                    center[1],
+                    center[0] + rect.w * 0.22,
+                    center[1],
                     2.0,
                     WHITE,
                 );
+                if kind == 1 {
+                    draw_line(
+                        center[0],
+                        center[1] - rect.h * 0.22,
+                        center[0],
+                        center[1] + rect.h * 0.22,
+                        2.0,
+                        WHITE,
+                    );
+                }
+            } else {
+                draw_rectangle_lines(
+                    rect.x + rect.w * 0.24,
+                    rect.y + rect.h * 0.24,
+                    rect.w * 0.52,
+                    rect.h * 0.52,
+                    1.5,
+                    WHITE,
+                );
             }
-        } else {
-            draw_rectangle_lines(
-                rect.x + rect.w * 0.24,
-                rect.y + rect.h * 0.24,
-                rect.w * 0.52,
-                rect.h * 0.52,
-                1.5,
-                WHITE,
-            );
+        }
+        let footer = screen_rect(layout.footer);
+        draw_rectangle(
+            footer.x,
+            footer.y,
+            footer.w,
+            footer.h,
+            color(14, 72, 130, 210),
+        );
+        if let Some(fraction) = xp_fraction {
+            // Une valeur non finie (NaN) est ramenée à 0 ; ±∞ sont bornés.
+            let ratio = if fraction.is_nan() {
+                0.
+            } else {
+                fraction.clamp(0., 1.)
+            };
+            let fill_w = (layout.footer.w * ratio).trunc();
+            let fill = screen_rect(Bounds {
+                w: fill_w,
+                ..layout.footer
+            });
+            draw_rectangle(fill.x, fill.y, fill.w, fill.h, GREEN);
+            let percent = (100. * ratio).trunc() as u32;
+            let visible = level != 1 && (level != 2 || percent != 0);
+            if visible {
+                draw_hud_text(
+                    atlases,
+                    view,
+                    font,
+                    &format!("{percent}%"),
+                    layout.footer.pen(0.82),
+                    layout.footer.w,
+                    1.,
+                    WHITE,
+                );
+            }
         }
     }
-    let footer = screen_rect(layout.footer);
-    draw_rectangle(
-        footer.x,
-        footer.y,
-        footer.w,
-        footer.h,
-        color(14, 72, 130, 210),
-    );
-    if let Some(fraction) = xp_fraction {
-        // Une valeur non finie (NaN) est ramenée à 0 ; ±∞ sont bornés.
-        let ratio = if fraction.is_nan() {
-            0.
-        } else {
-            fraction.clamp(0., 1.)
-        };
-        let fill_w = (layout.footer.w * ratio).trunc();
-        let fill = screen_rect(Bounds {
-            w: fill_w,
-            ..layout.footer
-        });
-        draw_rectangle(fill.x, fill.y, fill.w, fill.h, GREEN);
-        let percent = (100. * ratio).trunc() as u32;
-        let visible = level != 1 && (level != 2 || percent != 0);
-        if visible {
-            draw_hud_text(
-                atlases,
-                view,
-                font,
-                &format!("{percent}%"),
-                layout.footer.pen(0.82),
-                layout.footer.w,
-                1.,
-                WHITE,
-            );
-        }
-    }
-
     // 10. Tiroir droit / colonne d'actions (fiche 57 clip 102×458 + 5 actions).
     if state.tools_open {
         let clip_px = layout.px(layout.actions_clip);
@@ -875,7 +869,7 @@ pub(super) fn draw_hud(
             clips.push(ui_reborn::Clip::from_rect(clip_rect)).rect(),
         ));
         // Fond du tiroir : ressource non décodée dans C27, skin actuel.
-        skin.plate(clip_rect);
+        super::ui_reborn::surface(clip_rect, color(27, 139, 186, 250), WHITE);
         // Frames : Shop 51/318, Breeding 50/317, Collection 49/316,
         // Social 48/315, Menu 47/314 (research/68 §8, élevée).
         const FRAMES: [(usize, usize); 5] = [(51, 318), (50, 317), (49, 316), (48, 315), (47, 314)];
@@ -894,8 +888,11 @@ pub(super) fn draw_hud(
             };
             skin.hud_frame(
                 frame,
-                [899. + layout.delta, ORIGINS_Y[index]],
-                layout.scale,
+                [
+                    (899. + layout.delta) / 0.88,
+                    (ORIGINS_Y[index] + dy - 6.) / 0.88,
+                ],
+                layout.scale * 0.88,
                 WHITE,
             );
             if st.focused {
@@ -1023,8 +1020,8 @@ mod tests {
             (Some("é🙂"), "é🙂"),
             (Some("123456é"), "123456é"),
             (Some("é🙂34567x"), "é🙂34567..."),
-            (Some(""), "1234567..."),
-            (None, "1234567..."),
+            (Some(""), "12345678"),
+            (None, "12345678"),
         ] {
             assert_eq!(hud_name(name, &lang).as_deref(), Some(expected));
         }
@@ -1035,12 +1032,12 @@ mod tests {
     fn hud_xp_truncates_and_hides_early_percentages() {
         let layout = HudLayout::new(938., 522.);
         let (fill, percent, pen) = xp_geometry(&layout, 3, 0.379);
-        assert_eq!(fill.x, 31.);
+        assert_eq!(fill.x, layout.xp_zone.x);
         assert_eq!(fill.y, 9.);
         assert_eq!(fill.w, 75.); // tronc(200 × 0.379) = 75
         assert_eq!(fill.h, 36.);
         assert_eq!(percent, Some(37));
-        assert_eq!(pen, [136., 11.]); // x + tronc(L/2) + 5, Y + 2
+        assert_eq!(pen, [fill.x + 105., 36.]);
         assert_eq!(xp_geometry(&layout, 1, 0.5).1, None);
         assert_eq!(xp_geometry(&layout, 2, 0.009).1, None);
         assert_eq!(xp_geometry(&layout, 3, 0.).1, Some(0));
@@ -1080,12 +1077,12 @@ mod tests {
         let l = HudLayout::new(938., 522.);
         assert!((l.scale - 522. / 640.).abs() < 1e-6);
         assert_eq!(l.logical_width, 1150.);
-        // Barre haute (7,0 869×57) → 5,7 709×46 (table §4).
+        // Groupe haut recentré avec une marge de 95 unités.
         let bar = l.px(l.top_bar);
-        assert!((bar.x - 5.709).abs() < 0.01 && (bar.w - 708.78).abs() < 0.05);
-        // Barre XP (23,10 208×33) → 18,8 170×27.
+        assert!((bar.x - 83.194).abs() < 0.01 && (bar.w - 708.78).abs() < 0.05);
+        // La barre XP suit le même décalage.
         let xp = l.px(l.xp_bar);
-        assert!((xp.x - 18.76).abs() < 0.05 && (xp.w - 169.68).abs() < 0.05);
+        assert!((xp.x - 96.244).abs() < 0.05 && (xp.w - 169.68).abs() < 0.05);
         // Colonne ancrée à droite : (849+190,99) 102×458 → 848,81 83×374.
         let clip = l.px(l.actions_clip);
         assert!((clip.x - 847.5).abs() < 0.1);
@@ -1099,9 +1096,9 @@ mod tests {
         let l = HudLayout::new(1280., 720.);
         assert!((l.scale - 1.125).abs() < 1e-6);
         assert_eq!(l.logical_width, 1137.);
-        // Barre haute → 7,9 978×64 (table §4).
+        // Le groupe haut se décale de 88,5 unités.
         let bar = l.px(l.top_bar);
-        assert!((bar.x - 7.875).abs() < 0.01 && (bar.w - 977.625).abs() < 0.01);
+        assert!((bar.x - 107.4375).abs() < 0.01 && (bar.w - 977.625).abs() < 0.01);
         // Actions y = 93/183/271/359/444 → 105/206/305/404/500 (table §4).
         let ys: Vec<f32> = l.actions.iter().map(|a| l.px(*a).y).collect();
         for (got, want) in ys.iter().zip([104.6, 205.9, 304.9, 403.9, 499.5]) {
@@ -1151,13 +1148,13 @@ mod tests {
             ..HudState::default()
         });
         assert_eq!(open.len(), closed.len() + 5);
-        // Le tiroir gauche GOALS n'ajoute aucun contrôle cliquable décodé
-        // (fiches 40…50 sans handler attribué dans C27).
+        // Raccourci client vers le journal uniquement quand le tiroir est ouvert.
         let goals = l.controls(&HudState {
             goals_open: true,
             ..HudState::default()
         });
-        assert_eq!(goals, closed);
+        assert_eq!(goals.last(), Some(&l.journal()));
+        assert_eq!(goals.len(), closed.len() + 1);
     }
 
     #[test]
@@ -1167,13 +1164,14 @@ mod tests {
             (1280.0, 720.0),
             (1024.0, 768.0),
             (3440.0, 1440.0),
+            (800.0, 800.0),
+            (1168.0, 730.0),
         ] {
             let l = HudLayout::new(w, h);
             let logical = [
                 l.top_bar,
                 l.top_bar_left,
                 l.top_bar_right,
-                l.center_band,
                 l.xp_bar,
                 l.xp_zone,
                 l.player_name,
@@ -1204,6 +1202,9 @@ mod tests {
                 assert!(px.y + px.h <= h + 0.01, "{rect:?} > {h}");
                 assert!(rect.contains(rect.center()));
             }
+            assert!(l.top_bar_right.x + l.top_bar_right.w <= l.menu.x);
+            assert!((l.logical_height - l.goals.y - l.goals.h - 4.).abs() < 0.01);
+            assert!((l.logical_height - l.stuff.y - l.stuff.h - 8.).abs() < 0.01);
             // Le pseudo et la barre XP restent dans la barre haute.
             assert!(l.player_name.y >= l.top_bar.y);
             assert!(l.player_name.y + l.player_name.h <= l.top_bar.y + l.top_bar.h);
@@ -1471,11 +1472,48 @@ mod tests {
     }
 
     #[test]
+    fn progress_flash_is_restarted_and_returns_to_name() {
+        let mut clock = ProgressFlash::default();
+        let mut hud = HudState::default();
+        clock.tick(&mut hud, (3, 1), 0.);
+        assert_eq!(hud.a00, FADE_INIT);
+        clock.tick(&mut hud, (3, 2), 0.);
+        clock.tick(&mut hud, (3, 2), 0.25);
+        assert_eq!(hud.a00, 250.);
+        clock.tick(&mut hud, (4, 0), 0.);
+        assert_eq!(hud.a00, FADE_SPAN);
+        clock.tick(&mut hud, (4, 0), 2.);
+        assert_eq!(hud.a00, FADE_INIT);
+    }
+
+    #[test]
+    fn hud_hidden_diagnostics_do_not_consume_clicks() {
+        let window = [1280, 720];
+        let l = HudLayout::new(1280., 720.);
+        let mut state = HudState::default();
+        let r = Viewport::hud(window)
+            .unwrap()
+            .project(l.zoom_out.render_rect());
+        let point = [r.origin[0] + r.size[0] * 0.5, r.origin[1] + r.size[1] * 0.5];
+        assert!(scene_ui::village_hit(&l, &state, point, window).is_none());
+        state.diagnostics = true;
+        assert!(scene_ui::village_hit(&l, &state, point, window).is_some());
+        state.toggle_goals();
+        assert_eq!(
+            scene_ui::village_hit(&l, &state, l.px(l.journal()).center(), window),
+            Some(reborn_render::scenes::Action::Open(
+                reborn_render::scenes::Screen::Quests
+            ))
+        );
+    }
+
+    #[test]
     fn hud_world_switch_closes_both_drawers_and_keeps_fade() {
         let mut state = HudState {
             goals_open: true,
             tools_open: true,
             a00: -250.,
+            ..Default::default()
         };
         state.close_drawers();
         assert!(!state.goals_open && !state.tools_open);

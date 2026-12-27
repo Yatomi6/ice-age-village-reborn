@@ -134,6 +134,9 @@ fn village_controls(hud: &HudLayout, state: &HudState) -> Vec<(Bounds, Action)> 
         Action::Command("hud_goals".into()),
         Action::Command("hud_tools".into()),
     ];
+    if state.goals_open {
+        actions.push(Action::Open(Screen::Quests));
+    }
     if state.tools_open {
         actions.extend([2usize, 1, 0, 4, 3].map(|i| Action::Open(HUD_ACTIONS[i].1)));
     }
@@ -166,6 +169,9 @@ pub(super) fn village_hit(
         return Some(action);
     }
     // Héritage client hors P=0 (mêmes boîtes que la scène 938×522).
+    if !state.diagnostics {
+        return None;
+    }
     for (bounds, command) in hud
         .legacy_controls()
         .into_iter()
@@ -191,11 +197,17 @@ fn village_layout(window: [u32; 2], state: &HudState) -> Scene {
     let mut nodes = Vec::new();
     // Héritage client sous les contrôles décodés (ne doit pas bloquer la
     // colonne d'actions, qui le recouvre dans le coin bas-droit).
-    nodes.push(Node::button("", Action::Command("zoom_out".into())).at(hud.zoom_out.render_rect()));
-    nodes.push(Node::button("", Action::Command("zoom_in".into())).at(hud.zoom_in.render_rect()));
-    nodes.push(
-        Node::button("", Action::Command("fullscreen".into())).at(hud.fullscreen.render_rect()),
-    );
+    if state.diagnostics {
+        nodes.push(
+            Node::button("", Action::Command("zoom_out".into())).at(hud.zoom_out.render_rect()),
+        );
+        nodes.push(
+            Node::button("", Action::Command("zoom_in".into())).at(hud.zoom_in.render_rect()),
+        );
+        nodes.push(
+            Node::button("", Action::Command("fullscreen".into())).at(hud.fullscreen.render_rect()),
+        );
+    }
     for (hit, action) in village_controls(&hud, state) {
         nodes.push(Node::button("", action).at(hud.scene_rect(hit, window)));
     }
@@ -321,7 +333,12 @@ impl Controls {
 
     /// Reconstruit la scène village quand la fenêtre ou les tiroirs changent.
     pub fn sync_hud(&mut self, window: [u32; 2], state: HudState) {
-        if self.hud_window == window && self.hud_state == state {
+        // Le fondu du nom ne modifie aucune cible de navigation.
+        if self.hud_window == window
+            && self.hud_state.tools_open == state.tools_open
+            && self.hud_state.goals_open == state.goals_open
+            && self.hud_state.diagnostics == state.diagnostics
+        {
             return;
         }
         self.hud_window = window;
@@ -343,6 +360,9 @@ impl Controls {
             return;
         }
         self.nav.back();
+        if target == Screen::Village {
+            *self.nav.current_mut() = village_layout(self.hud_window, &self.hud_state);
+        }
         if target != Screen::Village {
             self.nav.open(layout(target));
         }
@@ -589,7 +609,7 @@ pub fn draw_page(
             let volume = match menu.audio {
                 Some((false, v)) => format!("{:.0} %", v * 100.),
                 Some((true, _)) => "0 %".into(),
-                None => "—".into(),
+                None => local("MainOffLabel").unwrap_or("-").to_owned(),
             };
             (
                 local("MainOptions").unwrap_or("Options"),
@@ -608,9 +628,13 @@ pub fn draw_page(
             local("MessageVillageStatus_Title").unwrap_or("Village"),
             vec![
                 format!("Niveau {}    XP {}", g.level, g.xp),
-                format!("Pieces : {}    Glands : {}", g.coins, g.acorns),
                 format!(
-                    "Objets : {}    Succes : {} / {}",
+                    "Pièces   {}      Glands   {}",
+                    counter(g.coins),
+                    counter(g.acorns)
+                ),
+                format!(
+                    "Objets   {}      Succès   {} / {}",
                     g.objects.len(),
                     sess.achievements().unlocked_count(),
                     sess.achievements().defs().len()
@@ -646,6 +670,32 @@ pub fn draw_page(
         _ => return,
     };
     let (x, y, w, h) = ui.panel(fx, title, page == Panel::Vip);
+    if matches!(page, Panel::Status | Panel::Options) {
+        let pitch = (h - 74.) / lines.len().max(1) as f32;
+        for (index, line) in lines.iter().enumerate() {
+            let row = ui_reborn::Bounds {
+                x: x + w * 0.15,
+                y: y + 51. + pitch * (index as f32 + 0.5) - 32.,
+                w: w * 0.70,
+                h: 64.,
+            };
+            ui_reborn::draw_panel(
+                ui,
+                row,
+                with_alpha(ui_reborn::INK, fx.alpha * 0.78),
+                with_alpha(WHITE, fx.alpha * 0.9),
+            );
+            ui.paragraph(
+                row,
+                line,
+                0.93,
+                with_alpha(WHITE, fx.alpha),
+                Align::Center,
+                fx,
+            );
+        }
+        return;
+    }
     let count = lines.len() as f32;
     let scene = Scene::new(
         page.screen(),
