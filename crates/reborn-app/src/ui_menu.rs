@@ -171,6 +171,82 @@ pub(super) fn is_web_page(fiche: u16) -> bool {
 
 pub(super) const WEB_FAILURE_SOUND: &str = "sfx_ui_denied";
 
+/// Son de retour d'une sous-page vers P=12 (`sfx_ui_back`, research/08).
+pub(super) const BACK_SOUND: &str = "sfx_ui_back";
+
+/// Issue d'une action du menu de pause P=12 (C39). Trois actions restent
+/// distinctes : la fermeture du menu (fiche 0, retour au village), le retour
+/// d'une sous-page vers P=12, et la sortie explicite du client. Aucune fiche
+/// de P=12 ne déclenche la sortie du client (C23 §8).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MenuOutcome {
+    /// Fiche 0 : fermeture du menu, retour au village (`sfx_ui_close`).
+    Close,
+    /// Retour d'une sous-page vers P=12 (`sfx_ui_back`).
+    Back,
+    /// Sous-page existante du client (Options ou Guide).
+    OpenSubpage(Panel),
+    /// Cible sans écran Reborn (journal, son décodé).
+    Unavailable(MenuTarget),
+    /// Sortie explicite du client, jamais produite par une fiche de P=12.
+    ExitClient,
+}
+
+#[allow(dead_code)]
+impl MenuOutcome {
+    /// Son décodé associé à l'issue (`5e0850` cas 0x0c, research/66 §8/§9).
+    pub(super) fn sound(self, fiche: u16) -> Option<&'static str> {
+        match self {
+            Self::Close => callback_sound(fiche),
+            Self::Back => Some(BACK_SOUND),
+            Self::OpenSubpage(_) => callback_sound(fiche),
+            Self::Unavailable(_) if is_web_page(fiche) => Some(WEB_FAILURE_SOUND),
+            Self::Unavailable(_) => callback_sound(fiche),
+            Self::ExitClient => None,
+        }
+    }
+}
+
+/// Issue décidée par une fiche du panneau P=12, sans effet de bord. `None`
+/// pour une fiche sans callback (1, 8, 9, 14…).
+#[allow(dead_code)]
+pub(super) fn outcome(fiche: u16) -> Option<MenuOutcome> {
+    let target = callback(fiche)?;
+    Some(match target {
+        MenuTarget::Close => MenuOutcome::Close,
+        // P=15/16/17 (MainSettings) : écran Proche = Options du client.
+        MenuTarget::Settings => MenuOutcome::OpenSubpage(Panel::Options),
+        // Fiche 4 (MainHelp) ouvre les pages web dans l'original ; le client
+        // ouvre l'aide locale (Guide) à la place.
+        MenuTarget::Help => MenuOutcome::OpenSubpage(Panel::Guide),
+        other => MenuOutcome::Unavailable(other),
+    })
+}
+
+/// Demande de sortie explicite du client, séparée de la fermeture du menu et
+/// du retour. Aucune fiche de P=12 ne la produit ; l'appelant la consomme
+/// pour fermer la fenêtre (branchement `main.rs` à faire par le coordinateur).
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct ExitRequest(bool);
+
+#[allow(dead_code)]
+impl ExitRequest {
+    pub(super) fn request(&mut self) -> MenuOutcome {
+        self.0 = true;
+        MenuOutcome::ExitClient
+    }
+
+    pub(super) fn take(&mut self) -> bool {
+        std::mem::take(&mut self.0)
+    }
+
+    pub(super) fn pending(&self) -> bool {
+        self.0
+    }
+}
+
 /// Visibilité d'une fiche bouton (`5e0850`, `4cbf70`/`4e3c54`, §8).
 /// Fiches 14, 15, 16, 17 et 19 toujours masquées à l'ouverture.
 pub(super) fn button_visible(fiche: u16, state: &MenuState) -> bool {
@@ -410,10 +486,12 @@ impl MenuState {
             self.selected = None;
             return;
         }
-        let next = match self
-            .selected
-            .and_then(|s| actions.iter().position(|&f| f == s))
-        {
+        let current = if self.keyboard_focus {
+            self.selected
+        } else {
+            None
+        };
+        let next = match current.and_then(|s| actions.iter().position(|&f| f == s)) {
             Some(index) => actions[(index + 1) % actions.len()],
             None => actions[0],
         };
@@ -427,10 +505,12 @@ impl MenuState {
             self.selected = None;
             return;
         }
-        let prev = match self
-            .selected
-            .and_then(|s| actions.iter().position(|&f| f == s))
-        {
+        let current = if self.keyboard_focus {
+            self.selected
+        } else {
+            None
+        };
+        let prev = match current.and_then(|s| actions.iter().position(|&f| f == s)) {
             Some(index) => actions[(index + actions.len() - 1) % actions.len()],
             None => actions[actions.len() - 1],
         };
@@ -438,10 +518,22 @@ impl MenuState {
         self.keyboard_focus = true;
     }
 
-    /// Fiche activable au clavier (`None` si la sélection est devenue masquée).
+    /// Fiche activable au clavier (`None` si le focus clavier est perdu ou si
+    /// la sélection est devenue masquée).
     pub(super) fn selected_action(&self) -> Option<u16> {
+        if !self.keyboard_focus {
+            return None;
+        }
         self.selected
             .filter(|&fiche| button_visible(fiche, self) && callback(fiche).is_some())
+    }
+
+    /// Perte de focus (clic souris, sortie de fenêtre, interruption) : efface
+    /// la sélection clavier pour qu'aucune activation différée ne se produise.
+    #[allow(dead_code)]
+    pub(super) fn focus_lost(&mut self) {
+        self.keyboard_focus = false;
+        self.selected = None;
     }
 }
 
@@ -451,61 +543,96 @@ fn open_panel(panel: &mut Option<Panel>, fade: &mut Fade, target: Panel) {
     fade.open = true;
 }
 
+/// Un fondu de panneau est en cours (`Fade::open` et durée non écoulée).
+/// Pendant cette transition, aucune activation ni aucun retour ne passe.
+pub(super) fn transition_locked(fade: &Fade) -> bool {
+    fade.open && fade.elapsed_ms < Transition::PANEL.duration_ms
+}
+
+/// Vrai quand le panneau est entièrement affiché (`fx.alpha == 1.0`) :
+/// seules les zones tactiles de cette phase captent un clic. `draw` et le
+/// verrou `Rows` de `main.rs` partagent la même règle.
+pub(super) fn input_ready(fx: Effect) -> bool {
+    fx.alpha >= 1.0
+}
+
+/// Vrai si l'entrée peut encore atteindre le village. Faux dès qu'un panneau
+/// est ouvert, en particulier P=12 ou une de ses sous-pages : aucun clic,
+/// molette ou raccourci ne doit fuir vers le village.
+#[allow(dead_code)]
+pub(super) fn world_receives_input(panel: Option<Panel>) -> bool {
+    panel.is_none()
+}
+
+/// Cible d'un retour depuis une sous-page du menu de pause.
+#[allow(dead_code)]
+pub(super) fn back_target(panel: Panel) -> Option<Panel> {
+    match panel {
+        Panel::Options | Panel::Guide => Some(Panel::Help),
+        _ => None,
+    }
+}
+
+/// Retour d'une sous-page vers P=12. Distinct de la fermeture du menu
+/// (fiche 0) et de la sortie du client : la pile reste dans le menu et le
+/// son est `sfx_ui_back`. Refusé pendant la transition ; rend `true` si une
+/// sous-page a été refermée.
+#[allow(dead_code)]
+pub(super) fn back(
+    panel: &mut Option<Panel>,
+    fade: &mut Fade,
+    audio: &mut Option<AudioEngine>,
+) -> bool {
+    let Some(current) = *panel else {
+        return false;
+    };
+    let Some(target) = back_target(current) else {
+        return false;
+    };
+    if transition_locked(fade) {
+        return false;
+    }
+    *panel = Some(target);
+    fade.open = true;
+    if let Some(a) = audio.as_mut() {
+        a.play_label(BACK_SOUND, 0.6);
+    }
+    true
+}
+
 /// Applique un callback de bouton (§8/§9). Les cibles sans écran Reborn
-/// (P=15/16/17 → `Options`, P=25, P=34, P=41, pages web) sont traitées sans
-/// inventer de contenu : journal + son décodé ; les pages web échouent avec
-/// `sfx_ui_denied` (pas de navigateur intégré).
+/// (P=25, P=34, P=41, pages web) sont traitées sans inventer de contenu :
+/// journal + son décodé ; les pages web échouent avec `sfx_ui_denied` (pas de
+/// navigateur intégré). Une activation pendant la transition est ignorée.
 pub(super) fn activate(
     fiche: u16,
     panel: &mut Option<Panel>,
     fade: &mut Fade,
     audio: &mut Option<AudioEngine>,
 ) {
-    let Some(target) = callback(fiche) else {
+    if panel.is_some() && transition_locked(fade) {
+        return;
+    }
+    let Some(outcome) = outcome(fiche) else {
         return;
     };
-    let opened = match target {
-        MenuTarget::Close => {
+    match outcome {
+        MenuOutcome::Close => {
             *panel = None;
             fade.set(false);
-            false
         }
-        // P=15/16/17 (MainSettings) : écran Proche = Options du client.
-        MenuTarget::Settings => {
-            open_panel(panel, fade, Panel::Options);
-            true
-        }
-        // P=25/108 (Contact) et P=34 (Crédits) : pas d'écran Reborn dédié.
-        // Fiche 4 (MainHelp) ouvre les pages web dans l'original ; le client
-        // ouvre l'aide locale (Guide) à la place.
-        MenuTarget::Help => {
-            open_panel(panel, fade, Panel::Guide);
-            true
-        }
-        // P=41 (DLC), consentement Didomi, pages web : hors Reborn.
-        MenuTarget::Contact
-        | MenuTarget::Consent
-        | MenuTarget::AccountDeletion
-        | MenuTarget::Dlc
-        | MenuTarget::Credits
-        | MenuTarget::Privacy
-        | MenuTarget::Terms
-        | MenuTarget::Cookies => {
+        MenuOutcome::OpenSubpage(target) => open_panel(panel, fade, target),
+        MenuOutcome::Unavailable(target) => {
             event!(
                 3,
                 "menu P=12 fiche {} cible {:?} non disponible dans Reborn",
                 fiche,
                 target
             );
-            false
         }
-    };
-    let sound = if is_web_page(fiche) && !opened {
-        Some(WEB_FAILURE_SOUND)
-    } else {
-        callback_sound(fiche)
-    };
-    if let (Some(label), Some(a)) = (sound, audio.as_mut()) {
+        MenuOutcome::Back | MenuOutcome::ExitClient => {}
+    }
+    if let (Some(label), Some(a)) = (outcome.sound(fiche), audio.as_mut()) {
         a.play_label(label, 0.6);
     }
 }
@@ -515,7 +642,8 @@ pub(super) fn draw(hits: &mut Rows, ui: &Ui<'_, '_>, state: &MenuState, fx: Effe
     let layout = MenuLayout::new();
     let a = fx.alpha;
     let mouse: [f32; 2] = mouse_position().into();
-    let down = is_mouse_button_down(MouseButton::Left);
+    let ready = input_ready(fx);
+    let down = ready && is_mouse_button_down(MouseButton::Left);
     // Aucune texture propre (C23 §10) : cadre du kit commun.
     ui_reborn::draw_panel(
         ui,
@@ -532,8 +660,8 @@ pub(super) fn draw(hits: &mut Rows, ui: &Ui<'_, '_>, state: &MenuState, fx: Effe
         };
         let hit = hitbox(bounds);
         let pixel = ui.pixel_rect(hit.rect());
-        let hovered = pixel.contains(mouse.into());
-        let focused = state.keyboard_focus && state.selected == Some(fiche);
+        let hovered = ready && pixel.contains(mouse.into());
+        let focused = ready && state.keyboard_focus && state.selected == Some(fiche);
         let visual = button_state(hovered, down, focused);
         if fiche == 0 {
             ui_reborn::draw_close(ui, bounds, fx);
@@ -546,7 +674,9 @@ pub(super) fn draw(hits: &mut Rows, ui: &Ui<'_, '_>, state: &MenuState, fx: Effe
                 ui_reborn::focus(ui.pixel_rect(bounds.rect()));
             }
         }
-        hits.add(hit.rect(), Selection::MenuAction(fiche as usize));
+        if ready {
+            hits.add(hit.rect(), Selection::MenuAction(fiche as usize));
+        }
     }
     for fiche in 27..=37u16 {
         if !text_visible(fiche, state) {
@@ -826,30 +956,36 @@ mod tests {
     #[test]
     fn activate_closes_or_routes_existing_panels() {
         let mut audio: Option<AudioEngine> = None;
-        let mut fade = Fade::default();
+        let ready = || Fade {
+            elapsed_ms: Transition::PANEL.duration_ms,
+            open: true,
+        };
         let mut panel = Some(Panel::Help);
+        let mut fade = ready();
         activate(0, &mut panel, &mut fade, &mut audio);
         assert_eq!(panel, None);
         assert!(!fade.open);
 
         let mut panel = Some(Panel::Help);
+        let mut fade = ready();
         activate(2, &mut panel, &mut fade, &mut audio);
         assert_eq!(panel, Some(Panel::Options));
         assert!(fade.open && fade.elapsed_ms == 0);
 
         let mut panel = Some(Panel::Help);
+        let mut fade = ready();
         activate(4, &mut panel, &mut fade, &mut audio);
         assert_eq!(panel, Some(Panel::Guide));
 
         for fiche in [3, 5, 6, 7, 10, 11, 12, 13] {
             let mut panel = Some(Panel::Help);
-            let mut fade = Fade::default();
+            let mut fade = ready();
             activate(fiche, &mut panel, &mut fade, &mut audio);
             assert_eq!(panel, Some(Panel::Help), "fiche {fiche}");
         }
         for fiche in [1, 8, 9, 14] {
             let mut panel = Some(Panel::Help);
-            let mut fade = Fade::default();
+            let mut fade = ready();
             activate(fiche, &mut panel, &mut fade, &mut audio);
             assert_eq!(panel, Some(Panel::Help));
         }
@@ -893,5 +1029,159 @@ mod tests {
             localized_label(LabelSource::Literal("DLC"), &HashMap::new()).as_deref(),
             Some("DLC")
         );
+    }
+
+    #[test]
+    fn two_cycles_open_subpage_back_close_reset_cleanly() {
+        let mut audio: Option<AudioEngine> = None;
+        let cycle = |subpage_fiche: u16, audio: &mut Option<AudioEngine>| {
+            let mut fade = Fade::default();
+            // Ouverture de P=12 (convention d'intégration du client).
+            let mut panel: Option<Panel> = Some(Panel::Help);
+            fade.open = true;
+            fade.elapsed_ms = Transition::PANEL.duration_ms;
+            assert!(!world_receives_input(panel));
+
+            // Sous-page : Options (fiche 2) puis Guide (fiche 4).
+            activate(subpage_fiche, &mut panel, &mut fade, audio);
+            assert!(matches!(panel, Some(Panel::Options | Panel::Guide)));
+            assert!(!world_receives_input(panel));
+            fade.elapsed_ms = Transition::PANEL.duration_ms;
+
+            // Retour : la pile reste dans le menu, le village reste bloqué.
+            assert!(back(&mut panel, &mut fade, audio));
+            assert_eq!(panel, Some(Panel::Help));
+            assert_eq!(fade.elapsed_ms, Transition::PANEL.duration_ms);
+            assert!(!world_receives_input(panel));
+
+            // Fermeture : retour au village, seul état qui rend l'entrée.
+            activate(0, &mut panel, &mut fade, audio);
+            assert_eq!(panel, None);
+            assert!(!fade.open);
+            assert!(world_receives_input(panel));
+        };
+        cycle(2, &mut audio);
+        cycle(4, &mut audio);
+    }
+
+    #[test]
+    fn close_back_and_exit_client_are_distinct_outcomes() {
+        assert_eq!(outcome(0), Some(MenuOutcome::Close));
+        assert_eq!(MenuOutcome::Close.sound(0), Some("sfx_ui_close"));
+        assert_eq!(outcome(2), Some(MenuOutcome::OpenSubpage(Panel::Options)));
+        assert_eq!(outcome(4), Some(MenuOutcome::OpenSubpage(Panel::Guide)));
+        assert_eq!(MenuOutcome::Back.sound(0), Some(BACK_SOUND));
+        assert_ne!(MenuOutcome::Close, MenuOutcome::Back);
+        assert_ne!(MenuOutcome::Close, MenuOutcome::ExitClient);
+        assert_ne!(MenuOutcome::Back, MenuOutcome::ExitClient);
+        for fiche in 0..=37u16 {
+            assert_ne!(
+                outcome(fiche),
+                Some(MenuOutcome::ExitClient),
+                "fiche {fiche}"
+            );
+        }
+        assert_eq!(back_target(Panel::Options), Some(Panel::Help));
+        assert_eq!(back_target(Panel::Guide), Some(Panel::Help));
+        assert_eq!(back_target(Panel::Help), None);
+        assert_eq!(back_target(Panel::Shop), None);
+
+        // Un retour sur P=12 ne ferme pas le menu ; fiche 0 seule ferme.
+        let mut panel = Some(Panel::Help);
+        let mut fade = Fade {
+            elapsed_ms: Transition::PANEL.duration_ms,
+            open: true,
+        };
+        let mut audio: Option<AudioEngine> = None;
+        assert!(!back(&mut panel, &mut fade, &mut audio));
+        assert_eq!(panel, Some(Panel::Help));
+
+        // Sortie explicite : demande séparée, consommée une seule fois.
+        let mut exit = ExitRequest::default();
+        assert!(!exit.pending());
+        assert_eq!(exit.request(), MenuOutcome::ExitClient);
+        assert!(exit.pending());
+        assert!(exit.take());
+        assert!(!exit.pending());
+
+        for fiche in [1, 8, 9, 14, 15, 16, 17, 19] {
+            assert_eq!(outcome(fiche), None, "fiche {fiche}");
+        }
+    }
+
+    #[test]
+    fn lost_focus_blocks_keyboard_activation_until_new_navigation() {
+        let mut state = MenuState::default();
+        state.select_next();
+        assert_eq!(state.selected_action(), Some(0));
+        state.focus_lost();
+        assert!(!state.keyboard_focus);
+        assert_eq!(state.selected, None);
+        assert_eq!(state.selected_action(), None);
+        // Une sélection résiduelle sans focus clavier n'est jamais activable.
+        state.selected = Some(2);
+        assert_eq!(state.selected_action(), None);
+        state.select_next();
+        assert_eq!(state.selected_action(), Some(0));
+    }
+
+    #[test]
+    fn rapid_click_during_transition_is_ignored() {
+        let mut panel = Some(Panel::Help);
+        let mut fade = Fade {
+            elapsed_ms: 0,
+            open: true,
+        };
+        let mut audio: Option<AudioEngine> = None;
+        assert!(transition_locked(&fade));
+        assert!(!input_ready(Effect {
+            alpha: 0.5,
+            offset: [0.0, 0.0]
+        }));
+        activate(0, &mut panel, &mut fade, &mut audio);
+        assert_eq!(panel, Some(Panel::Help));
+        activate(2, &mut panel, &mut fade, &mut audio);
+        assert_eq!(panel, Some(Panel::Help));
+
+        // Une sous-page ouverte pendant son fondu refuse aussi le retour.
+        fade.elapsed_ms = Transition::PANEL.duration_ms;
+        assert!(input_ready(Effect::VISIBLE));
+        assert!(!transition_locked(&fade));
+        activate(2, &mut panel, &mut fade, &mut audio);
+        assert_eq!(panel, Some(Panel::Options));
+        assert!(transition_locked(&fade));
+        assert!(!back(&mut panel, &mut fade, &mut audio));
+        assert_eq!(panel, Some(Panel::Options));
+
+        // Transition terminée : le retour redevient possible.
+        fade.elapsed_ms = Transition::PANEL.duration_ms;
+        assert!(back(&mut panel, &mut fade, &mut audio));
+        assert_eq!(panel, Some(Panel::Help));
+    }
+
+    #[test]
+    fn village_never_receives_input_while_pause_layer_is_open() {
+        assert!(world_receives_input(None));
+        for panel in [
+            Some(Panel::Help),
+            Some(Panel::Options),
+            Some(Panel::Guide),
+            Some(Panel::Shop),
+        ] {
+            assert!(!world_receives_input(panel));
+        }
+        // Un clic sur une cible indisponible ou sans callback n'atteint pas
+        // le village : l'issue reste interne au menu et ne ferme rien.
+        let mut panel = Some(Panel::Help);
+        let mut fade = Fade {
+            elapsed_ms: Transition::PANEL.duration_ms,
+            open: true,
+        };
+        let mut audio: Option<AudioEngine> = None;
+        for fiche in [3u16, 5, 6, 7, 10, 11, 12, 13, 1, 8, 9, 14] {
+            activate(fiche, &mut panel, &mut fade, &mut audio);
+            assert_eq!(panel, Some(Panel::Help), "fiche {fiche}");
+            assert!(!world_receives_input(panel));
+        }
     }
 }
