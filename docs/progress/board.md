@@ -100,9 +100,9 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C31 | Dossier Ghidra du panneau P=13 Boutique | P0 | intégrée (FreePi, 5b444b8) | C21/C23 + Ghidra exclusif | `agent/dossier-p13` |
 | C32 | Préparation de l'implémentation de P=13 Boutique (sans Ghidra) | P1 | intégrée (FreePi-2, f571414) | C21 + cache local | `agent/preparation-p13` |
 | C33 | Dossier Ghidra du panneau P=30 Collections | P0 | intégrée (FreePi, c5d88fa) | C21/C23 + Ghidra exclusif | `agent/dossier-p30` |
-| [C34](tasks/ui/C34.md) | Préparation de l'implémentation de P=30 Collections (sans Ghidra) | P1 | disponible | C21/C28/C33 + cache local | `agent/c34-collections` |
-| [C35](tasks/ui/C35.md) | Références et scénarios reproductibles | P0 | disponible | C21, C29, C30 | `agent/ui-c35` |
-| [C36](tasks/ui/C36.md) | Navigation, pile de fenêtres et saisie | P0 | disponible | C22 | `agent/ui-c36` |
+| [C34](tasks/ui/C34.md) | Préparation de l'implémentation de P=30 Collections (sans Ghidra) | P1 | attribuée (worktree prêt, modèle à confirmer) | C21/C28/C33 + cache local | `agent/c34-collections` |
+| [C35](tasks/ui/C35.md) | Références et scénarios reproductibles | P0 | attribuée (worktree prêt, modèle à confirmer) | C21, C29, C30 | `agent/ui-c35` |
+| [C36](tasks/ui/C36.md) | Navigation, pile de fenêtres et saisie | P0 | attribuée (worktree prêt, modèle à confirmer) | C22 | `agent/ui-c36` |
 | [C37](tasks/ui/C37.md) | Composants, images et typographie | P0 | en attente | C36 | `agent/ui-c37` |
 | [C38](tasks/ui/C38.md) | HUD du village et raccourcis | P0 | en attente | C28, C29, C35, C37 | `agent/ui-c38` |
 | [C39](tasks/ui/C39.md) | Pause et reprise | P0 | en attente | C30, C37 | `agent/ui-c39` |
@@ -252,7 +252,9 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-- [File UI C34–C80](tasks/ui/README.md) et [consigne du coordinateur](tasks/ui/COORDINATION.md). Transmettre chaque fiche entière. C34, C35 et C36 sont disponibles. Aucune attribution automatique.
+- [File UI C34–C80](tasks/ui/README.md) et [consigne du coordinateur](tasks/ui/COORDINATION.md). Transmettre chaque fiche entière.
+- Première vague attribuée sur la base `f30df8c` : C34 (`agent/c34-collections`, rapports seulement), C35 (`agent/ui-c35`, rapports seulement), C36 (`agent/ui-c36`, `ui_reborn.rs`). Modèles à confirmer par le propriétaire. Worktrees créés ; aucun chemin partagé entre les trois.
+- Dès C35 intégrée : C72, C73, C74 (rapports seulement, parallélisables). Dès C36 intégrée : C37 (seul écrivain `ui_reborn.rs` + `textures.rs`).
 - Ne pas confondre la couverture de la carte avec une validation visuelle. Réserver les fichiers avant lancement et vérifier les dépendances dans la file.
 - C5 est clôturée sans fusion. Conserver la branche de C18 pour revue.
 

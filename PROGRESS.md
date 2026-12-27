@@ -1121,3 +1121,9 @@ coordination ne signale plus de chemin partagé.
 
 - [47 fiches autonomes C34 à C80](docs/progress/tasks/ui/README.md), dont C34 déjà ouverte, et consigne de coordination. Les 116 identifiants C21 et les 28 captures de l’inventaire ont chacun une affectation. Les variantes incertaines, chemins sans identifiant et services simulés restent à vérifier.
 - C34, C35 et C36 disponibles. Les tâches ne sont pas exécutées par cette mise à jour. La conformité visuelle et fonctionnelle reste à établir par état et plateforme.
+
+### 27 décembre 2026 — Première vague UI C34–C36
+
+- Base commune `f30df8cd789a6c2cac31f99da3fdc7a97e766981` (main propre, `./dev agent conflicts` : 0 chemin partagé, `./dev doctor` OK). Prérequis vérifiés par ascendance Git : C21 `6024b9c`, C22 `bf70180`, C28 `40f9c87`, C29 `cd3ba18`, C30 `fbc0046`, C33 `2afd964`.
+- Worktrees créés : `agent/c34-collections` (C34, rapports seulement), `agent/ui-c35` (C35, rapports seulement), `agent/ui-c36` (C36, `crates/reborn-app/src/ui_reborn.rs`). Modèles responsables à confirmer par le propriétaire.
+- Aucune écriture concurrente : C34 et C35 n’écrivent que leurs rapports, C36 est seul écrivain Rust de la vague. Critère de remise inchangé : `./dev agent check` puis `./dev agent finish`, SHA complet transmis à l’orchestrateur.
