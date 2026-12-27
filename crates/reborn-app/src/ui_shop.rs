@@ -635,6 +635,288 @@ pub(super) fn inventory_items(sim: &Simulation<'_>, catalog: &Catalog) -> Vec<(S
     items
 }
 
+// =====================================================================
+// Inventaire : disponibilité, placement et vente (P=21 / P=33)
+// =====================================================================
+
+/// État d'un objet de l'inventaire et du village, dérivé du cœur : unités
+/// disponibles en stock (`Commerce::stock`), exemplaires placés
+/// (`Game::objects`) et montant de vente par exemplaire (`shop::sell_refund_coins`).
+/// Aucune valeur de jeu n'est codée ici ; tout vient du catalogue et des états
+/// fournis par `reborn-core`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) struct InventoryEntry {
+    /// Identifiant d'élément (jamais l'index de la liste).
+    pub name: String,
+    /// Unités disponibles à la pose (`Simulation::stock`).
+    pub available: u32,
+    /// Exemplaires actuellement placés dans le village (`Game::objects`).
+    pub placed: u32,
+    /// Pièces rendues par exemplaire placé (`shop::sell_refund_coins`).
+    pub refund: u32,
+    /// Faux si l'objet n'a aucune valeur de vente (non vendable).
+    pub sellable: bool,
+}
+
+/// Inventaire complet (stock et objets placés) trié par identifiant. Ne liste
+/// que les éléments présents en stock ou placés dans le village : un élément
+/// absent des deux est omis, jamais synthétisé.
+#[allow(dead_code)]
+pub(super) fn inventory_entries(sim: &Simulation<'_>, catalog: &Catalog) -> Vec<InventoryEntry> {
+    let objects = &sim.game().objects;
+    let mut names: Vec<String> = catalog
+        .elements
+        .keys()
+        .cloned()
+        .chain(objects.iter().map(|o| o.name.clone()))
+        .filter(|name| sim.stock(name) > 0 || objects.iter().any(|o| &o.name == name))
+        .collect();
+    names.sort();
+    names.dedup();
+    names
+        .into_iter()
+        .map(|name| {
+            let placed = objects.iter().filter(|o| o.name == name).count() as u32;
+            let refund = catalog
+                .elements
+                .get(&name)
+                .map(reborn_formats::shop::sell_refund_coins)
+                .unwrap_or(0);
+            InventoryEntry {
+                available: sim.stock(&name),
+                name,
+                placed,
+                refund,
+                sellable: refund > 0,
+            }
+        })
+        .collect()
+}
+
+/// Sélection d'inventaire ancrée sur l'identifiant plutôt que sur l'index :
+/// un placement, une vente ou une sauvegarde/reprise peut retirer ou décaler
+/// des entrées sans faire glisser la sélection sur un autre objet.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) struct InventorySelection {
+    name: Option<String>,
+    index: usize,
+}
+
+#[allow(dead_code)]
+impl InventorySelection {
+    pub(super) fn new() -> Self {
+        Self::default()
+    }
+
+    pub(super) fn name(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    pub(super) fn index(&self) -> usize {
+        self.index
+    }
+
+    /// Sélectionne une entrée par index et mémorise son identifiant.
+    pub(super) fn select<'a>(
+        &mut self,
+        entries: &'a [InventoryEntry],
+        index: usize,
+    ) -> Option<&'a InventoryEntry> {
+        let entry = entries.get(index)?;
+        self.name = Some(entry.name.clone());
+        self.index = index;
+        Some(entry)
+    }
+
+    /// Resynchronise l'index avec l'identifiant mémorisé après un changement
+    /// de liste (pose, vente, reprise). L'identifiant reste sélectionné s'il
+    /// existe encore ; sinon l'index est borné au dernier élément.
+    pub(super) fn reconcile(&mut self, entries: &[InventoryEntry]) -> Option<usize> {
+        if entries.is_empty() {
+            self.name = None;
+            self.index = 0;
+            return None;
+        }
+        if let Some(name) = self.name.as_deref() {
+            if let Some(found) = entries.iter().position(|entry| entry.name == name) {
+                self.index = found;
+                return Some(found);
+            }
+        }
+        let clamped = self.index.min(entries.len() - 1);
+        self.index = clamped;
+        self.name = Some(entries[clamped].name.clone());
+        Some(clamped)
+    }
+
+    /// Entrée sélectionnée, retrouvée par son identifiant (jamais par le seul
+    /// index) afin que la quantité affichée corresponde au bon objet.
+    pub(super) fn selected<'a>(&self, entries: &'a [InventoryEntry]) -> Option<&'a InventoryEntry> {
+        let name = self.name.as_deref()?;
+        entries.iter().find(|entry| entry.name == name)
+    }
+}
+
+/// Objet placé proposé à la vente/rangement (P=33). `index` cible l'entrée de
+/// `Game::objects`, `name` est l'identifiant de l'élément (jamais un index
+/// nu) et `refund` le montant relu dans le cœur.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) struct SaleOffer {
+    pub name: String,
+    pub index: usize,
+    pub refund: u32,
+}
+
+/// Devis de vente relu dans le cœur pour un objet placé ; `None` si l'objet
+/// n'existe pas ou n'a pas de modèle d'élément.
+#[allow(dead_code)]
+pub(super) fn sale_offer(
+    sim: &Simulation<'_>,
+    catalog: &Catalog,
+    index: usize,
+) -> Option<SaleOffer> {
+    let object = sim.game().objects.get(index)?;
+    let refund = catalog
+        .elements
+        .get(&object.name)
+        .map(reborn_formats::shop::sell_refund_coins)?;
+    Some(SaleOffer {
+        name: object.name.clone(),
+        index,
+        refund,
+    })
+}
+
+/// Vente armée en attente du second appui (confirmation explicite P=33).
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) struct ArmedSale {
+    pub name: String,
+    pub index: usize,
+    pub refund: u32,
+}
+
+/// Refus d'une demande de vente (aucun crédit, aucun retrait).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) enum SaleRefusal {
+    /// Objet absent ou inconnu du catalogue.
+    Unavailable,
+    /// Objet sans valeur de vente (`refund == 0`) : non vendable.
+    NonSellable,
+    /// La cible placée a changé entre l'armement et la confirmation.
+    IndexChanged { armed: usize, current: usize },
+    /// Le montant relu du cœur a changé entre l'armement et la confirmation.
+    RefundChanged { armed: u32, current: u32 },
+    /// Échec de la transaction (écriture) : aucun crédit appliqué.
+    WriteFailed,
+}
+
+/// Résultat d'une activation de vente : armement, refus ou transaction validée.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) enum SaleOutcome {
+    Armed(ArmedSale),
+    Refused(SaleRefusal),
+    Committed {
+        name: String,
+        index: usize,
+        refund: u32,
+    },
+}
+
+/// Confirmation de vente en deux temps (P=33, `MessageSell` /
+/// `MessageSellItemConfirm`). Le premier appui arme, le second appui sur le
+/// même objet relit le devis puis appelle `commit` **une seule fois**. Un
+/// objet non vendable, une cible déplacée ou un montant modifié désarment et
+/// refusent sans transaction ; `cancel` ne vend rien.
+#[derive(Default, Debug, PartialEq, Eq)]
+#[allow(dead_code)]
+pub(super) struct SaleState {
+    pending: Option<ArmedSale>,
+}
+
+#[allow(dead_code)]
+impl SaleState {
+    pub(super) fn pending(&self) -> Option<&ArmedSale> {
+        self.pending.as_ref()
+    }
+
+    pub(super) fn cancel(&mut self) {
+        self.pending = None;
+    }
+
+    /// Traite une activation. `offer` est le devis relu dans le cœur, `commit`
+    /// la transaction atomique (retrait + crédit + écriture) qui ne s'exécute
+    /// qu'après toutes les vérifications et au plus une fois.
+    pub(super) fn request<F>(
+        &mut self,
+        name: &str,
+        offer: Option<SaleOffer>,
+        commit: F,
+    ) -> SaleOutcome
+    where
+        F: FnOnce() -> Result<(), ()>,
+    {
+        let Some(offer) = offer.filter(|offer| offer.name == name) else {
+            self.pending = None;
+            return SaleOutcome::Refused(SaleRefusal::Unavailable);
+        };
+        if offer.refund == 0 {
+            self.pending = None;
+            return SaleOutcome::Refused(SaleRefusal::NonSellable);
+        }
+        let pending = self.pending.take();
+        if let Some(armed) = pending.as_ref().filter(|armed| armed.name == name) {
+            if armed.index != offer.index {
+                return SaleOutcome::Refused(SaleRefusal::IndexChanged {
+                    armed: armed.index,
+                    current: offer.index,
+                });
+            }
+            if armed.refund != offer.refund {
+                return SaleOutcome::Refused(SaleRefusal::RefundChanged {
+                    armed: armed.refund,
+                    current: offer.refund,
+                });
+            }
+            return match commit() {
+                Ok(()) => SaleOutcome::Committed {
+                    name: offer.name,
+                    index: offer.index,
+                    refund: offer.refund,
+                },
+                Err(()) => SaleOutcome::Refused(SaleRefusal::WriteFailed),
+            };
+        }
+        let armed = ArmedSale {
+            name: offer.name,
+            index: offer.index,
+            refund: offer.refund,
+        };
+        self.pending = Some(armed.clone());
+        SaleOutcome::Armed(armed)
+    }
+}
+
+/// Libellé localisé de l'action de vente (`MessageSell`), ou repli localisé.
+#[allow(dead_code)]
+pub(super) fn sale_action_label(lang: &HashMap<String, String>) -> String {
+    ui_reborn::localized(lang, "MessageSell").unwrap_or_else(|| unavailable_label(lang))
+}
+
+/// Libellé localisé de la confirmation de vente pour un montant donné
+/// (`MessageSellItemConfirm`, « Are you sure you want to sell this item for
+/// %d coins? ») ; `None` si la clé `.LANG` manque.
+#[allow(dead_code)]
+pub(super) fn sale_confirm_label(lang: &HashMap<String, String>, refund: u32) -> Option<String> {
+    let raw = lang.get("MessageSellItemConfirm")?;
+    format_lang(raw, lang, &[refund.to_string()])
+}
+
 pub(super) fn category_unlocked(
     shop: &[String],
     tables: &ProgressionTables,
@@ -2667,5 +2949,464 @@ mod tests {
         assert_eq!(capacity_label(&lang, true), "Place");
         assert_eq!(capacity_label(&lang, false), "Not enough space");
         assert_eq!(capacity_label(&HashMap::new(), false), "?");
+    }
+
+    // -----------------------------------------------------------------
+    // C42 — inventaire, rangement et vente
+    // -----------------------------------------------------------------
+
+    fn shop_element(name: &str, type_: u16, refund: u32) -> reborn_formats::tables::ElementDef {
+        reborn_formats::tables::ElementDef {
+            name: name.into(),
+            type_,
+            subtype: 0,
+            loc_key: name.into(),
+            sprite_id: 0,
+            anim: 0,
+            v12c: 0,
+            v12e: 0,
+            v130: 0,
+            v132: 0,
+            v134: 0,
+            v136: 0,
+            a0: String::new(),
+            ints: [0, 0, 0, refund, 0, 0, 0, 0],
+            width: 1,
+            height: 1,
+            v144: 0,
+            v110: 0,
+            flags_a: [0; 4],
+            b64: 0,
+            list_a: Vec::new(),
+            flag142: 0,
+            list_strings: Vec::new(),
+            v108: 0,
+            v10c: 0,
+            b60: 0,
+            holiday: String::new(),
+            v138: 0,
+            flag143: 0,
+            v114: 0,
+            v118: 0,
+            extra: [0; 2],
+            v128: 0,
+        }
+    }
+
+    fn inventory_catalog() -> Catalog {
+        let mut elements = HashMap::new();
+        for (name, type_, refund) in [
+            ("deco_alpha", 2u16, 25u32),
+            ("deco_beta", 2u16, 25u32),
+            ("deco_gift", 2u16, 0u32),
+        ] {
+            let element = shop_element(name, type_, refund);
+            elements.insert(element.name.clone(), element);
+        }
+        Catalog {
+            elements,
+            prices: HashMap::new(),
+        }
+    }
+
+    fn empty_quests() -> QuestLog {
+        QuestLog::from_data(&0u32.to_le_bytes(), &0u32.to_le_bytes()).unwrap()
+    }
+
+    /// Profil jetable en mémoire : aucun fichier, aucun cache utilisateur.
+    fn inventory_simulation<'a>(catalog: &'a Catalog) -> Simulation<'a> {
+        let village = parse_village("0 0 100 100\n0\n0\n").unwrap();
+        let game = Game::new(&village);
+        let grid = Grid::new(8, 4, vec![1; 32]).unwrap();
+        let nursery = Nursery::new(BreedingFile {
+            slots: std::array::from_fn(|_| NurserySlot::empty()),
+            padding: Vec::new(),
+        });
+        Commerce::new(Vec::new(), 0.0, &[], Vip::default())
+            .unwrap()
+            .start(
+                catalog,
+                game,
+                empty_quests(),
+                grid,
+                nursery,
+                Vec::new(),
+                1_000,
+            )
+            .unwrap()
+    }
+
+    fn place_at(x: i16) -> Placement {
+        Placement {
+            position: (x, 0),
+            footprint: GridRect {
+                x: i32::from(x),
+                y: 0,
+                width: 1,
+                height: 1,
+            },
+            collision: Mask::Object(2),
+            occupation: 2,
+        }
+    }
+
+    fn entry(name: &str, available: u32, placed: u32, refund: u32) -> InventoryEntry {
+        InventoryEntry {
+            name: name.into(),
+            available,
+            placed,
+            refund,
+            sellable: refund > 0,
+        }
+    }
+
+    #[test]
+    fn inventory_tabs_are_distinct_and_labelled() {
+        assert_eq!(StoreTab::Inventory.toggled(), StoreTab::Collections);
+        assert_eq!(StoreTab::Collections.toggled(), StoreTab::Inventory);
+        let frame = StoreFrame::new(1280.0, 720.0);
+        assert!(!frame.inventory_tab.overlaps(frame.collections_tab));
+        let lang = HashMap::from([
+            (
+                "MessageInventory_Title".to_string(),
+                "INVENTORY".to_string(),
+            ),
+            (
+                "MessageCollection_Title".to_string(),
+                "COLLECTIONS".to_string(),
+            ),
+        ]);
+        assert_eq!(
+            ui_reborn::localized(&lang, "MessageInventory_Title").as_deref(),
+            Some("INVENTORY")
+        );
+        assert_eq!(
+            ui_reborn::localized(&lang, "MessageCollection_Title").as_deref(),
+            Some("COLLECTIONS")
+        );
+    }
+
+    #[test]
+    fn empty_inventory_then_two_similar_items_keep_identifier_and_quantity() {
+        let catalog = inventory_catalog();
+        let mut sim = inventory_simulation(&catalog);
+        // Inventaire vide : aucune entrée, aucun objet fantôme, sélection vide.
+        assert!(inventory_entries(&sim, &catalog).is_empty());
+        assert!(inventory_items(&sim, &catalog).is_empty());
+        let mut selection = InventorySelection::new();
+        assert_eq!(selection.reconcile(&[]), None);
+        assert!(selection.selected(&[]).is_none());
+        // Deux objets semblables (même type, même valeur de vente) mais
+        // identifiants et quantités distincts.
+        sim.add_stock("deco_alpha", 2).unwrap();
+        sim.add_stock("deco_beta", 1).unwrap();
+        let entries = inventory_entries(&sim, &catalog);
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| (e.name.as_str(), e.available, e.placed, e.refund, e.sellable))
+                .collect::<Vec<_>>(),
+            vec![
+                ("deco_alpha", 2, 0, 25, true),
+                ("deco_beta", 1, 0, 25, true),
+            ]
+        );
+        assert_eq!(
+            inventory_items(&sim, &catalog),
+            vec![("deco_alpha".to_string(), 2), ("deco_beta".to_string(), 1)]
+        );
+        // La sélection mémorise l'identifiant, pas seulement l'index.
+        let selected = selection.select(&entries, 1).unwrap();
+        assert_eq!(selected.name, "deco_beta");
+        assert_eq!(selected.available, 1);
+        // Pose d'un exemplaire de beta : le stock est consommé mais
+        // l'identifiant reste sélectionné avec la bonne quantité.
+        let placed = sim.place_from_stock("deco_beta", place_at(0)).unwrap();
+        let entries = inventory_entries(&sim, &catalog);
+        let index = selection.reconcile(&entries).unwrap();
+        let current = selection.selected(&entries).unwrap();
+        assert_eq!(current.name, "deco_beta");
+        assert_eq!(current.available, 0);
+        assert_eq!(current.placed, 1);
+        assert_eq!(entries[index].name, "deco_beta");
+        // Le devis de vente désigne le bon objet placé.
+        let offer = sale_offer(&sim, &catalog, placed).unwrap();
+        assert_eq!(offer.name, "deco_beta");
+        assert_eq!(offer.refund, 25);
+        // Alpha n'a pas été touché par la pose de beta.
+        let alpha = entries.iter().find(|e| e.name == "deco_alpha").unwrap();
+        assert_eq!(alpha.available, 2);
+        assert_eq!(alpha.placed, 0);
+    }
+
+    #[test]
+    fn selection_follows_identifier_when_the_list_shrinks() {
+        let mut selection = InventorySelection::new();
+        let before = vec![
+            entry("deco_alpha", 1, 0, 25),
+            entry("deco_beta", 2, 0, 25),
+            entry("deco_gift", 1, 0, 0),
+        ];
+        selection.select(&before, 1).unwrap();
+        assert_eq!(selection.name(), Some("deco_beta"));
+        // Alpha disparaît (vendue) : beta glisse à l'index 0 mais reste
+        // sélectionnée avec sa quantité, pas l'objet voisin.
+        let after = vec![entry("deco_beta", 2, 0, 25), entry("deco_gift", 1, 0, 0)];
+        let index = selection.reconcile(&after).unwrap();
+        assert_eq!(index, 0);
+        assert_eq!(selection.index(), 0);
+        assert_eq!(selection.selected(&after).unwrap().name, "deco_beta");
+        assert_eq!(selection.selected(&after).unwrap().available, 2);
+        // L'objet sélectionné disparaît à son tour : repli borné explicite.
+        let only_gift = vec![entry("deco_gift", 1, 0, 0)];
+        let index = selection.reconcile(&only_gift).unwrap();
+        assert_eq!(index, 0);
+        assert_eq!(selection.name(), Some("deco_gift"));
+        assert_eq!(selection.reconcile(&[]), None);
+        assert_eq!(selection.name(), None);
+    }
+
+    #[test]
+    fn sale_cancel_confirm_once_and_reopen_after_save() {
+        let catalog = inventory_catalog();
+        let mut sim = inventory_simulation(&catalog);
+        sim.add_stock("deco_alpha", 2).unwrap();
+        sim.add_stock("deco_beta", 1).unwrap();
+        let placed = sim.place_from_stock("deco_beta", place_at(0)).unwrap();
+        let entries = inventory_entries(&sim, &catalog);
+        let mut selection = InventorySelection::new();
+        selection.select(&entries, 0).unwrap();
+        assert_eq!(selection.name(), Some("deco_alpha"));
+        let offer = sale_offer(&sim, &catalog, placed).unwrap();
+        assert_eq!(offer.name, "deco_beta");
+        let mut state = SaleState::default();
+        let mut calls = 0u32;
+        // 1er appui : armement seul, aucune vente.
+        let armed = {
+            let calls = &mut calls;
+            let sim = &mut sim;
+            state.request("deco_beta", Some(offer.clone()), || {
+                *calls += 1;
+                sim.sell(placed).map(|_| ()).map_err(|_| ())
+            })
+        };
+        assert!(matches!(armed, SaleOutcome::Armed(_)));
+        assert_eq!(calls, 0);
+        assert_eq!(sim.game().objects.len(), 1);
+        assert_eq!(sim.game().coins, 500);
+        // Annulation explicite : rien n'est vendu, rien n'est crédité.
+        state.cancel();
+        assert!(state.pending().is_none());
+        assert_eq!(sim.game().objects.len(), 1);
+        assert_eq!(sim.game().coins, 500);
+        // Réarmement puis confirmation : une seule transaction, un seul crédit.
+        let rearmed = {
+            let calls = &mut calls;
+            let sim = &mut sim;
+            state.request("deco_beta", Some(offer.clone()), || {
+                *calls += 1;
+                sim.sell(placed).map(|_| ()).map_err(|_| ())
+            })
+        };
+        assert!(matches!(rearmed, SaleOutcome::Armed(_)));
+        let confirmed = {
+            let calls = &mut calls;
+            let sim = &mut sim;
+            state.request("deco_beta", Some(offer.clone()), || {
+                *calls += 1;
+                sim.sell(placed).map(|_| ()).map_err(|_| ())
+            })
+        };
+        assert_eq!(
+            confirmed,
+            SaleOutcome::Committed {
+                name: "deco_beta".to_string(),
+                index: placed,
+                refund: 25,
+            }
+        );
+        assert_eq!(calls, 1);
+        assert_eq!(sim.game().objects.len(), 0);
+        assert_eq!(sim.game().coins, 525);
+        assert!(state.pending().is_none());
+        // Sauvegarde du profil jetable puis réouverture : le solde et
+        // l'inventaire restent cohérents, la sélection garde son identifiant.
+        let checkpoint = sim.checkpoint(None).unwrap();
+        let reopened = checkpoint.resume(&catalog, empty_quests(), 1_000).unwrap();
+        assert_eq!(reopened.game().coins, 525);
+        let entries = inventory_entries(&reopened, &catalog);
+        assert!(entries.iter().all(|e| e.name != "deco_beta"));
+        let index = selection.reconcile(&entries).unwrap();
+        assert_eq!(selection.name(), Some("deco_alpha"));
+        assert_eq!(entries[index].name, "deco_alpha");
+        assert_eq!(entries[index].available, 2);
+        assert_eq!(selection.selected(&entries).unwrap().available, 2);
+    }
+
+    #[test]
+    fn non_sellable_and_unavailable_objects_never_commit() {
+        let catalog = inventory_catalog();
+        let mut sim = inventory_simulation(&catalog);
+        sim.add_stock("deco_gift", 1).unwrap();
+        let placed = sim.place_from_stock("deco_gift", place_at(0)).unwrap();
+        let entries = inventory_entries(&sim, &catalog);
+        let gift = entries.iter().find(|e| e.name == "deco_gift").unwrap();
+        assert_eq!(gift.refund, 0);
+        assert_eq!(gift.placed, 1);
+        assert!(!gift.sellable);
+        let offer = sale_offer(&sim, &catalog, placed).unwrap();
+        assert_eq!(offer.refund, 0);
+        let mut state = SaleState::default();
+        let mut calls = 0u32;
+        let refused = {
+            let calls = &mut calls;
+            state.request("deco_gift", Some(offer), || {
+                *calls += 1;
+                Ok(())
+            })
+        };
+        assert_eq!(refused, SaleOutcome::Refused(SaleRefusal::NonSellable));
+        assert_eq!(calls, 0);
+        assert!(state.pending().is_none());
+        // Objet absent du cœur : refus sans armement.
+        let missing = {
+            let calls = &mut calls;
+            state.request("deco_gift", None, || {
+                *calls += 1;
+                Ok(())
+            })
+        };
+        assert_eq!(missing, SaleOutcome::Refused(SaleRefusal::Unavailable));
+        assert_eq!(calls, 0);
+        // Index hors du village : aucun devis.
+        assert!(sale_offer(&sim, &catalog, 99).is_none());
+    }
+
+    #[test]
+    fn sale_confirmation_revalidates_target_and_refund() {
+        let offer = |index: usize, refund: u32| SaleOffer {
+            name: "deco_beta".to_string(),
+            index,
+            refund,
+        };
+        let mut state = SaleState::default();
+        let mut calls = 0u32;
+        let first = {
+            let calls = &mut calls;
+            state.request("deco_beta", Some(offer(3, 25)), || {
+                *calls += 1;
+                Ok(())
+            })
+        };
+        assert!(matches!(first, SaleOutcome::Armed(_)));
+        // La cible placée a changé : refus, aucune transaction.
+        let moved = {
+            let calls = &mut calls;
+            state.request("deco_beta", Some(offer(4, 25)), || {
+                *calls += 1;
+                Ok(())
+            })
+        };
+        assert_eq!(
+            moved,
+            SaleOutcome::Refused(SaleRefusal::IndexChanged {
+                armed: 3,
+                current: 4
+            })
+        );
+        assert_eq!(calls, 0);
+        assert!(state.pending().is_none());
+        // Réarmement puis montant modifié : refus, aucune transaction.
+        let rearmed = state.request("deco_beta", Some(offer(4, 25)), || Ok(()));
+        assert!(matches!(rearmed, SaleOutcome::Armed(_)));
+        let changed = {
+            let calls = &mut calls;
+            state.request("deco_beta", Some(offer(4, 30)), || {
+                *calls += 1;
+                Ok(())
+            })
+        };
+        assert_eq!(
+            changed,
+            SaleOutcome::Refused(SaleRefusal::RefundChanged {
+                armed: 25,
+                current: 30
+            })
+        );
+        assert_eq!(calls, 0);
+        assert!(state.pending().is_none());
+    }
+
+    #[test]
+    fn sale_double_activation_commits_once_and_write_failure_requires_rearm() {
+        let offer = SaleOffer {
+            name: "deco_beta".to_string(),
+            index: 2,
+            refund: 25,
+        };
+        let mut state = SaleState::default();
+        let mut attempts = 0u32;
+        let mut outcomes = Vec::new();
+        for _ in 0..2 {
+            let attempts = &mut attempts;
+            outcomes.push(state.request("deco_beta", Some(offer.clone()), || {
+                *attempts += 1;
+                Ok(())
+            }));
+        }
+        assert!(matches!(outcomes[0], SaleOutcome::Armed(_)));
+        assert_eq!(
+            outcomes[1],
+            SaleOutcome::Committed {
+                name: "deco_beta".to_string(),
+                index: 2,
+                refund: 25,
+            }
+        );
+        assert_eq!(attempts, 1);
+        // Un troisième appui réarme sans revendre.
+        let third = {
+            let attempts = &mut attempts;
+            state.request("deco_beta", Some(offer.clone()), || {
+                *attempts += 1;
+                Ok(())
+            })
+        };
+        assert!(matches!(third, SaleOutcome::Armed(_)));
+        assert_eq!(attempts, 1);
+        // Échec d'écriture : désarmé, aucun crédit, nouvel armement requis.
+        let failed = {
+            let attempts = &mut attempts;
+            state.request("deco_beta", Some(offer.clone()), || {
+                *attempts += 1;
+                Err(())
+            })
+        };
+        assert_eq!(failed, SaleOutcome::Refused(SaleRefusal::WriteFailed));
+        assert_eq!(attempts, 2);
+        assert!(state.pending().is_none());
+        let retried = state.request("deco_beta", Some(offer), || Ok(()));
+        assert!(matches!(retried, SaleOutcome::Armed(_)));
+    }
+
+    #[test]
+    fn sale_labels_come_from_lang_without_hardcoded_text() {
+        let lang = HashMap::from([
+            ("MessageSell".to_string(), "Sell".to_string()),
+            (
+                "MessageSellItemConfirm".to_string(),
+                "Sell this item for %d coins?".to_string(),
+            ),
+            ("MessageItemIsLocked".to_string(), "Locked".to_string()),
+        ]);
+        assert_eq!(sale_action_label(&lang), "Sell");
+        assert_eq!(
+            sale_confirm_label(&lang, 25).as_deref(),
+            Some("Sell this item for 25 coins?")
+        );
+        assert_eq!(sale_confirm_label(&HashMap::new(), 25), None);
+        let fallback = HashMap::from([("MessageItemIsLocked".to_string(), "Locked".to_string())]);
+        assert_eq!(sale_action_label(&fallback), "Locked");
+        assert_eq!(sale_action_label(&HashMap::new()), "?");
     }
 }
