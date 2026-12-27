@@ -1,0 +1,870 @@
+//! Panneau P=12 « Menu / pause » (dossier C23, `research/66-panneau-ui.md`).
+//!
+//! Implémentation 1:1 du corps décoded par C23, adaptée aux composants et au
+//! skin actuels du client (aucun asset propriétaire dans le dépôt) :
+//! - identifiant `P=12` (`0x0c`) ouvert par le bouton Menu du HUD (`49e3a4`),
+//!   fermé par `4bcc38(UI, 0x0c, 0)` ;
+//! - ordre de dessin : fiches `0…13` (boutons), puis `27…37` (libellés) par
+//!   indice croissant (boucle `55e500`, confiance élevée) ;
+//! - 14 fiches bouton (callbacks/cibles/sons de `5e0850` cas `0x0c`),
+//!   11 fiches texte (clés `.LANG`, polices `0x51a/0x51b/0x51c/0x51f`) ;
+//! - états survol/appui/focus et hitboxes `[a−2, a+w+2] × [b−2, b+h+2]`
+//!   (`663d7c`, marges 5,5, confiance élevée sur la formule).
+//!
+//! Limites documentées par C23 §3, §10 et §12 :
+//! - les rectangles absolus (`x/y/L/H`) vivent dans les données de panneau
+//!   (`UI+1190[12]`), absentes du binaire et non extraites dans le cache :
+//!   `MenuLayout` utilise une disposition de repli du client, aux coordonnées
+//!   de référence 938×522 (`Défaut client, confiance basse`) ;
+//! - les sprites/BSPRITE et la correspondance des polices internes avec les
+//!   fichiers du cache ne sont pas établis : le kit `ui_reborn` et la police
+//!   du client sont réutilisés ;
+//! - la console de debug (`UI+1200f != 0`) n'est pas activée (activation non
+//!   tracée, hors périmètre 1:1) ;
+//! - les conditions `UI+b3e`/`641c8c()+0x31` (fiche 5) et la préférence QA
+//!   `unlockDlcQA`/`64437c()+0x1c6` (fiche 7) sont exposées par `MenuState`.
+//!
+//! Conventions : `research/65-ui-socle.md`. Le kit commun reste dans
+//! `ui_reborn.rs`.
+
+use super::ui_reborn::{self, Bounds, ButtonState};
+use super::*;
+
+/// Identifiant de panneau `P=12` (`0x0c`), `497640(UI, 0x0c, 0, 1)` (§1).
+#[allow(dead_code)]
+pub(super) const PANEL_ID: u32 = 0x0c;
+
+/// Nombre de fiches déclarées par la boucle `55e500` pour P=12 : boutons
+/// `0…13` et libellés `27…37` (les fiches 14…17 et 19 restent masquées, §8).
+#[allow(dead_code)]
+pub(super) const FICHE_COUNT: usize = 38;
+
+/// Échelle des textes dans le moteur d'origine : `1.0` (`0x3f800000`),
+/// §6, confiance élevée. La police Reborn n'étant pas appariée à `0x51a`…
+/// `0x51f` (C23 §12.7), `draw` adapte l'échelle avec `REBORN_FONT_SCALE`.
+#[allow(dead_code)]
+pub(super) const TEXT_SCALE: f32 = 1.0;
+/// Échelle de la police bitmap du client (convention des panneaux Reborn,
+/// ex. `ui_shop` : 0,6) pour tenir dans les lignes de 28 px de repli.
+pub(super) const REBORN_FONT_SCALE: f32 = 0.6;
+/// Ancre verticale de la police du client (convention `ui_shop::text_in`).
+pub(super) const REBORN_TEXT_BASELINE: f32 = 0.72;
+/// Alpha 255 des textes (§6, confiance élevée).
+pub(super) const TEXT_ALPHA: u8 = 255;
+/// Alignement 3 = centré (§6, confiance élevée).
+#[allow(dead_code)]
+pub(super) const TEXT_ALIGN_CENTER: u8 = 3;
+/// Ombre noire en `(X+1, Y+1)` (`X+1`/`Y+1`), §6.
+pub(super) const SHADOW_OFFSET: [f32; 2] = [1.0, 1.0];
+/// Intensité de l'ombre `alpha × 1/3` (`DAT_165873c = 1/3`), soit 85 pour
+/// 255 (§6, confiance élevée).
+pub(super) const SHADOW_ALPHA: u8 = 85;
+/// Couleur variante 0 = blanc `(1, 1, 1)` (`53f910` cas 0), §4/§6.
+pub(super) const TEXT_WHITE: [u8; 3] = [255, 255, 255];
+/// Variante 1 de la police `0x51c` (bleu-gris, `1658710/14/18`), §4.
+#[allow(dead_code)]
+pub(super) const FONT_C_VARIANT_1: [f32; 3] = [0.133, 0.588, 0.788];
+/// Variante 10 de la police `0x51c` (vert, `16586dc/e0`), §4.
+#[allow(dead_code)]
+pub(super) const FONT_C_VARIANT_10: [f32; 3] = [0.341, 0.722, 0.0];
+
+/// Polices internes `UI+1cf8` citées par P=12 (§4/§6/§10). La correspondance
+/// avec un fichier du cache n'est pas établie (confiance basse).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MenuFont {
+    /// `0x51a` (préambule blanc via `78e550`, police des entrées 29, 32, 37).
+    A,
+    /// `0x51b` (entrées 27, 28).
+    B,
+    /// `0x51c` (entrées 30, 31, 34/36 selon le coefficient).
+    C,
+    /// `0x51f` (entrées 35, 36 selon le coefficient).
+    F,
+}
+
+impl MenuFont {
+    #[allow(dead_code)]
+    pub(super) fn id(self) -> u16 {
+        match self {
+            Self::A => 0x51a,
+            Self::B => 0x51b,
+            Self::C => 0x51c,
+            Self::F => 0x51f,
+        }
+    }
+}
+
+/// Source du libellé d'une fiche texte (§6). Toutes viennent d'une clé `.LANG`
+/// sauf `DLC` (fiche 32), littéral hors `.LANG` à `1662bc4` (§6/§10).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum LabelSource {
+    Lang(&'static str),
+    Literal(&'static str),
+}
+
+/// Cible d'un callback de bouton (§8). Les cibles sans écran Reborn dédié
+/// sont signalées par `activate` (journal, son décodé, aucune invention).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum MenuTarget {
+    Close,
+    Settings,
+    Contact,
+    Help,
+    Consent,
+    AccountDeletion,
+    Dlc,
+    Credits,
+    Privacy,
+    Terms,
+    Cookies,
+}
+
+/// État du panneau. Les drapeaux non résolus par C23 restent explicites.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct MenuState {
+    /// Fiche 5/27 : `UI+b3e != 0` et `641c8c()+0x31 == 0` (§8, non évalué).
+    pub consent_visible: bool,
+    /// Fiche 7/32 : préférence QA `unlockDlcQA` et `64437c()+0x1c6 != 0` (§8).
+    pub dlc_visible: bool,
+    /// `UI+11e84` : choisit la police de 34 (`== 3`) et 36 (`== 2`) (§6).
+    pub layout_coefficient: u32,
+    /// Fiche sélectionnée au clavier (parmi les boutons visibles avec callback).
+    pub selected: Option<u16>,
+    /// Vrai si le focus clavier est actif (sinon survol souris seul).
+    pub keyboard_focus: bool,
+}
+
+/// Callback décodé d'une fiche bouton (`5e0850` cas `0x0c`, `6563b4`), §8.
+/// Les fiches 1, 8 et 9 n'ont aucune liaison (`ret` pour 8/9).
+pub(super) fn callback(fiche: u16) -> Option<MenuTarget> {
+    match fiche {
+        0 => Some(MenuTarget::Close),
+        2 => Some(MenuTarget::Settings),
+        3 => Some(MenuTarget::Contact),
+        4 => Some(MenuTarget::Help),
+        5 => Some(MenuTarget::Consent),
+        6 => Some(MenuTarget::AccountDeletion),
+        7 => Some(MenuTarget::Dlc),
+        10 => Some(MenuTarget::Credits),
+        11 => Some(MenuTarget::Privacy),
+        12 => Some(MenuTarget::Terms),
+        13 => Some(MenuTarget::Cookies),
+        _ => None,
+    }
+}
+
+/// Son du callback (§8/§9). Fiches 1, 8, 9 sans liaison et fiche 7 sans son.
+pub(super) fn callback_sound(fiche: u16) -> Option<&'static str> {
+    match fiche {
+        0 => Some("sfx_ui_close"),
+        2 | 3 | 10 => Some("sfx_ui_confirm"),
+        4 | 5 | 6 | 11 | 12 | 13 => Some("sfx_ui_select"),
+        _ => None,
+    }
+}
+
+/// Pages web ouvertes par `3b2520`/`6f36cc` (fiches 4, 6, 11, 12, 13) :
+/// échec hors réseau → `sfx_ui_denied` (§8).
+pub(super) fn is_web_page(fiche: u16) -> bool {
+    matches!(fiche, 4 | 6 | 11 | 12 | 13)
+}
+
+pub(super) const WEB_FAILURE_SOUND: &str = "sfx_ui_denied";
+
+/// Visibilité d'une fiche bouton (`5e0850`, `4cbf70`/`4e3c54`, §8).
+/// Fiches 14, 15, 16, 17 et 19 toujours masquées à l'ouverture.
+pub(super) fn button_visible(fiche: u16, state: &MenuState) -> bool {
+    match fiche {
+        0 | 2 | 3 | 4 | 6 | 10 | 11 | 12 | 13 => true,
+        5 => state.consent_visible,
+        7 => state.dlc_visible,
+        // 1 : aucune liaison ; 8, 9 : `ret` ; rôle des sprites non établi (§12.3).
+        1 | 8 | 9 => false,
+        _ => false,
+    }
+}
+
+/// Visibilité d'une fiche texte (§6/§8). 27 suit la fiche 5 ; 32 suit la
+/// fiche 7 (`fiche 7 +0x14 == 1`) ; 33 est un emplacement vide.
+pub(super) fn text_visible(fiche: u16, state: &MenuState) -> bool {
+    match fiche {
+        27 => button_visible(5, state),
+        32 => button_visible(7, state),
+        33 => false,
+        28..=37 => true,
+        _ => false,
+    }
+}
+
+/// Fiche bouton associée à une fiche texte (§6/§8). Appariement confirmé
+/// pour 27/5, 28/6, 32/7 ; sémantique (confiance moyenne) pour les autres.
+pub(super) fn label_button(fiche: u16) -> Option<u16> {
+    match fiche {
+        27 => Some(5),
+        28 => Some(6),
+        29 => Some(2),
+        30 => Some(3),
+        31 => Some(4),
+        32 => Some(7),
+        34 => Some(10),
+        35 => Some(11),
+        36 => Some(12),
+        37 => Some(13),
+        _ => None,
+    }
+}
+
+/// Source, police et fonction de dessin d'une fiche texte (§6). La police de
+/// 34 vaut `0x51a` si `UI+11e84 == 3`, sinon `0x51c` ; celle de 36 vaut
+/// `0x51f` si `UI+11e84 == 2`, sinon `0x51a`.
+pub(super) fn text_label(fiche: u16, layout_coefficient: u32) -> Option<(LabelSource, MenuFont)> {
+    match fiche {
+        27 => Some((LabelSource::Lang("MessageDidomigate_Title"), MenuFont::B)),
+        28 => Some((LabelSource::Lang("MainAccount_Deletion"), MenuFont::B)),
+        29 => Some((LabelSource::Lang("MainSettings"), MenuFont::A)),
+        30 => Some((LabelSource::Lang("MainCustomerSupport"), MenuFont::C)),
+        31 => Some((LabelSource::Lang("MainHelp"), MenuFont::C)),
+        32 => Some((LabelSource::Literal("DLC"), MenuFont::A)),
+        34 => Some((
+            LabelSource::Lang("MainAbout"),
+            if layout_coefficient == 3 {
+                MenuFont::A
+            } else {
+                MenuFont::C
+            },
+        )),
+        35 => Some((LabelSource::Lang("MainPrivacyPolicy"), MenuFont::F)),
+        36 => Some((
+            LabelSource::Lang("MainTermsOfUse"),
+            if layout_coefficient == 2 {
+                MenuFont::F
+            } else {
+                MenuFont::A
+            },
+        )),
+        37 => Some((
+            LabelSource::Lang("MessageDisclaimer_CookiesPolicy"),
+            MenuFont::A,
+        )),
+        _ => None,
+    }
+}
+
+/// Couleur du texte des armements normaux : variante 0 blanche (§6). Les
+/// variantes 1/10 de `0x51c` sont la préparation du préambule (§4) ; les
+/// fonctions de dessin rappellent la variante 0.
+pub(super) fn text_color(_font: MenuFont) -> Color {
+    ui_reborn::color(TEXT_WHITE[0], TEXT_WHITE[1], TEXT_WHITE[2], TEXT_ALPHA)
+}
+
+/// Résout le libellé : clé `.LANG` via le cache ou littéral décodé `DLC`.
+pub(super) fn localized_label(
+    source: LabelSource,
+    lang: &HashMap<String, String>,
+) -> Option<String> {
+    match source {
+        LabelSource::Lang(key) => ui_reborn::localized(lang, key),
+        LabelSource::Literal(text) => Some(text.to_string()),
+    }
+}
+
+/// Disposition de repli du panneau P=12 aux coordonnées de référence 938×522.
+/// **Défaut client, confiance basse** : les `x/y/L/H` de `UI+1190[12]` ne sont
+/// pas disponibles dans le cache local (C23 §3 et §12.1). Les constantes
+/// ci-dessous ne sont donc pas issues de Ghidra ; elles gardent l'ordre des
+/// fiches et les formules de hitbox/centre de C23.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct MenuLayout {
+    pub panel: Bounds,
+    /// Fiche 0 : retour (coin haut droit). Fiches 1, 8, 9 sans boîte dessinée.
+    pub buttons: [Option<Bounds>; 14],
+    /// Fiches texte 27…37 (indice `fiche - 27`), 33 vide.
+    pub texts: [Option<Bounds>; 11],
+}
+
+#[allow(dead_code)]
+pub(super) const REFERENCE_WIDTH: f32 = 938.0;
+#[allow(dead_code)]
+pub(super) const REFERENCE_HEIGHT: f32 = 522.0;
+pub(super) const FALLBACK_PANEL: Bounds = Bounds {
+    x: 24.0,
+    y: 56.0,
+    w: 890.0,
+    h: 378.0,
+};
+pub(super) const FALLBACK_ROW_WIDTH: f32 = 340.0;
+pub(super) const FALLBACK_ROW_HEIGHT: f32 = 28.0;
+pub(super) const FALLBACK_ROW_GAP: f32 = 4.0;
+pub(super) const FALLBACK_ROW_TOP: f32 = 32.0;
+pub(super) const FALLBACK_CLOSE: [f32; 4] = [32.0, 32.0, 0.0, 8.0];
+
+impl MenuLayout {
+    pub(super) fn new() -> Self {
+        let panel = FALLBACK_PANEL;
+        let row_x = panel.x + (panel.w - FALLBACK_ROW_WIDTH) / 2.0;
+        let row = |index: usize| Bounds {
+            x: row_x,
+            y: panel.y + FALLBACK_ROW_TOP + index as f32 * (FALLBACK_ROW_HEIGHT + FALLBACK_ROW_GAP),
+            w: FALLBACK_ROW_WIDTH,
+            h: FALLBACK_ROW_HEIGHT,
+        };
+        // Lignes appariées texte ↔ bouton (ordre des fiches texte 27…37).
+        let row_of = |fiche: u16| -> Option<usize> {
+            match fiche {
+                5 | 27 => Some(0),
+                6 | 28 => Some(1),
+                2 | 29 => Some(2),
+                3 | 30 => Some(3),
+                4 | 31 => Some(4),
+                7 | 32 => Some(5),
+                10 | 34 => Some(6),
+                11 | 35 => Some(7),
+                12 | 36 => Some(8),
+                13 | 37 => Some(9),
+                _ => None,
+            }
+        };
+        let mut buttons = [None; 14];
+        for fiche in 0..14u16 {
+            if let Some(index) = row_of(fiche) {
+                buttons[fiche as usize] = Some(row(index));
+            }
+        }
+        // Fiche 0 : bouton retour, coin haut droit (marges client).
+        buttons[0] = Some(Bounds {
+            x: panel.x + panel.w - FALLBACK_CLOSE[0] - 12.0,
+            y: panel.y + FALLBACK_CLOSE[3],
+            w: FALLBACK_CLOSE[0],
+            h: FALLBACK_CLOSE[1],
+        });
+        let mut texts = [None; 11];
+        for fiche in 27..=37u16 {
+            if fiche == 33 {
+                continue;
+            }
+            let target = label_button(fiche).unwrap_or(fiche);
+            if let Some(index) = row_of(target) {
+                texts[(fiche - 27) as usize] = Some(row(index));
+            }
+        }
+        Self {
+            panel,
+            buttons,
+            texts,
+        }
+    }
+
+    pub(super) fn button(&self, fiche: u16) -> Option<Bounds> {
+        self.buttons.get(fiche as usize).copied().flatten()
+    }
+
+    pub(super) fn text(&self, fiche: u16) -> Option<Bounds> {
+        fiche
+            .checked_sub(27)
+            .and_then(|i| self.texts.get(i as usize).copied().flatten())
+    }
+}
+
+/// Hitbox bouton : marges 5,5 centrées (`6642c0`/`663d7c`) ramenées au
+/// rectangle `[a−2, a+w+2] × [b−2, b+h+2]` (§8, confiance élevée sur la
+/// formule ; aucune extension propre à P=12).
+pub(super) fn hitbox(bounds: Bounds) -> Bounds {
+    Bounds {
+        x: bounds.x - 2.0,
+        y: bounds.y - 2.0,
+        w: bounds.w + 4.0,
+        h: bounds.h + 4.0,
+    }
+}
+
+/// Centre d'une fiche texte : `X = x + (L>>1)`, `Y = T + (H>>1) + Y3(12,i)`
+/// (§2/§6). `y3` vaut 0 en repli (décalages `4db290` absents des données).
+pub(super) fn text_position(bounds: Bounds, y3: f32) -> [f32; 2] {
+    [
+        bounds.x + (bounds.w * 0.5).floor(),
+        bounds.y + (bounds.h * 0.5).floor() + y3,
+    ]
+}
+
+/// États d'un bouton à partir du survol, de l'appui et du focus (kit actuel ;
+/// équivalence survol/focus des états 3/4/5/6 de C23 §8, confiance moyenne).
+pub(super) fn button_state(hovered: bool, down: bool, focused: bool) -> ButtonState {
+    ButtonState {
+        hovered,
+        pressed: hovered && down,
+        focused,
+    }
+}
+
+impl MenuState {
+    /// Boutons visibles avec callback, dans l'ordre des fiches (clavier).
+    pub(super) fn visible_actions(&self) -> Vec<u16> {
+        (0..14u16)
+            .filter(|&fiche| button_visible(fiche, self) && callback(fiche).is_some())
+            .collect()
+    }
+
+    pub(super) fn select_next(&mut self) {
+        let actions = self.visible_actions();
+        if actions.is_empty() {
+            self.selected = None;
+            return;
+        }
+        let next = match self
+            .selected
+            .and_then(|s| actions.iter().position(|&f| f == s))
+        {
+            Some(index) => actions[(index + 1) % actions.len()],
+            None => actions[0],
+        };
+        self.selected = Some(next);
+        self.keyboard_focus = true;
+    }
+
+    pub(super) fn select_prev(&mut self) {
+        let actions = self.visible_actions();
+        if actions.is_empty() {
+            self.selected = None;
+            return;
+        }
+        let prev = match self
+            .selected
+            .and_then(|s| actions.iter().position(|&f| f == s))
+        {
+            Some(index) => actions[(index + actions.len() - 1) % actions.len()],
+            None => actions[actions.len() - 1],
+        };
+        self.selected = Some(prev);
+        self.keyboard_focus = true;
+    }
+
+    /// Fiche activable au clavier (`None` si la sélection est devenue masquée).
+    pub(super) fn selected_action(&self) -> Option<u16> {
+        self.selected
+            .filter(|&fiche| button_visible(fiche, self) && callback(fiche).is_some())
+    }
+}
+
+fn open_panel(panel: &mut Option<Panel>, fade: &mut Fade, target: Panel) {
+    *panel = Some(target);
+    fade.elapsed_ms = 0;
+    fade.open = true;
+}
+
+/// Applique un callback de bouton (§8/§9). Les cibles sans écran Reborn
+/// (P=15/16/17 → `Options`, P=25, P=34, P=41, pages web) sont traitées sans
+/// inventer de contenu : journal + son décodé ; les pages web échouent avec
+/// `sfx_ui_denied` (pas de navigateur intégré).
+pub(super) fn activate(
+    fiche: u16,
+    panel: &mut Option<Panel>,
+    fade: &mut Fade,
+    audio: &mut Option<AudioEngine>,
+) {
+    let Some(target) = callback(fiche) else {
+        return;
+    };
+    let opened = match target {
+        MenuTarget::Close => {
+            *panel = None;
+            fade.set(false);
+            false
+        }
+        // P=15/16/17 (MainSettings) : écran Proche = Options du client.
+        MenuTarget::Settings => {
+            open_panel(panel, fade, Panel::Options);
+            true
+        }
+        // P=25/108 (Contact) et P=34 (Crédits) : pas d'écran Reborn dédié.
+        // Fiche 4 (MainHelp) ouvre les pages web dans l'original ; le client
+        // ouvre l'aide locale (Guide) à la place.
+        MenuTarget::Help => {
+            open_panel(panel, fade, Panel::Guide);
+            true
+        }
+        // P=41 (DLC), consentement Didomi, pages web : hors Reborn.
+        MenuTarget::Contact
+        | MenuTarget::Consent
+        | MenuTarget::AccountDeletion
+        | MenuTarget::Dlc
+        | MenuTarget::Credits
+        | MenuTarget::Privacy
+        | MenuTarget::Terms
+        | MenuTarget::Cookies => {
+            event!(
+                3,
+                "menu P=12 fiche {} cible {:?} non disponible dans Reborn",
+                fiche,
+                target
+            );
+            false
+        }
+    };
+    let sound = if is_web_page(fiche) && !opened {
+        Some(WEB_FAILURE_SOUND)
+    } else {
+        callback_sound(fiche)
+    };
+    if let (Some(label), Some(a)) = (sound, audio.as_mut()) {
+        a.play_label(label, 0.6);
+    }
+}
+
+/// Dessine le panneau P=12 : boutons `0…13` puis libellés `27…37` (§2).
+pub(super) fn draw(hits: &mut Rows, ui: &Ui<'_, '_>, state: &MenuState, fx: Effect) {
+    let layout = MenuLayout::new();
+    let a = fx.alpha;
+    let mouse: [f32; 2] = mouse_position().into();
+    let down = is_mouse_button_down(MouseButton::Left);
+    // Aucune texture propre (C23 §10) : cadre du kit commun.
+    ui_reborn::draw_panel(
+        ui,
+        layout.panel,
+        with_alpha(ui_reborn::ICE, a),
+        with_alpha(WHITE, a),
+    );
+    for fiche in 0..14u16 {
+        if !button_visible(fiche, state) {
+            continue;
+        }
+        let Some(bounds) = layout.button(fiche) else {
+            continue;
+        };
+        let hit = hitbox(bounds);
+        let pixel = ui.pixel_rect(hit.rect());
+        let hovered = pixel.contains(mouse.into());
+        let focused = state.keyboard_focus && state.selected == Some(fiche);
+        let visual = button_state(hovered, down, focused);
+        if fiche == 0 {
+            ui_reborn::draw_close(ui, bounds, fx);
+            if focused {
+                ui_reborn::focus(ui.pixel_rect(bounds.rect()));
+            }
+        } else {
+            ui_reborn::action(ui, bounds, false, true, visual, a);
+            if focused {
+                ui_reborn::focus(ui.pixel_rect(bounds.rect()));
+            }
+        }
+        hits.add(hit.rect(), Selection::MenuAction(fiche as usize));
+    }
+    for fiche in 27..=37u16 {
+        if !text_visible(fiche, state) {
+            continue;
+        }
+        let Some((source, font)) = text_label(fiche, state.layout_coefficient) else {
+            continue;
+        };
+        let Some(bounds) = layout.text(fiche) else {
+            continue;
+        };
+        let Some(label) = localized_label(source, ui.lang) else {
+            continue;
+        };
+        let cx = text_position(bounds, 0.0)[0];
+        // Adaptation au client : l'échelle 1.0 décodée vaut pour la police
+        // d'origine ; la police Reborn utilise la convention des panneaux.
+        let available = (bounds.w - 8.0).max(1.0);
+        let scale = hud_label_scale(ui.font.line_width(&label), available, REBORN_FONT_SCALE);
+        let label = ui.fit(&label, available, scale);
+        let cy = bounds.y + bounds.h * REBORN_TEXT_BASELINE;
+        let shadow = with_alpha(Color::from_rgba(0, 0, 0, SHADOW_ALPHA), a);
+        ui.text(
+            &label,
+            cx + SHADOW_OFFSET[0],
+            cy + SHADOW_OFFSET[1],
+            scale,
+            shadow,
+            Align::Center,
+            fx,
+        );
+        ui.text(
+            &label,
+            cx,
+            cy,
+            scale,
+            with_alpha(text_color(font), a),
+            Align::Center,
+            fx,
+        );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn language() -> HashMap<String, String> {
+        [
+            "MessageDidomigate_Title",
+            "MainAccount_Deletion",
+            "MainSettings",
+            "MainCustomerSupport",
+            "MainHelp",
+            "MainAbout",
+            "MainPrivacyPolicy",
+            "MainTermsOfUse",
+            "MessageDisclaimer_CookiesPolicy",
+        ]
+        .into_iter()
+        .enumerate()
+        .map(|(index, key)| (key.to_string(), format!("Localized {index}")))
+        .collect()
+    }
+
+    #[test]
+    fn layout_boxes_and_hitboxes_follow_decoded_margins() {
+        let layout = MenuLayout::new();
+        let screen = Bounds {
+            x: 0.0,
+            y: 0.0,
+            w: REFERENCE_WIDTH,
+            h: REFERENCE_HEIGHT,
+        };
+        assert!(layout.panel.x >= 0.0 && layout.panel.y >= 0.0);
+        assert!(layout.panel.x + layout.panel.w <= screen.w);
+        assert!(layout.panel.y + layout.panel.h <= screen.h);
+        let mut row_hits = Vec::new();
+        for fiche in 0..14u16 {
+            let Some(bounds) = layout.button(fiche) else {
+                assert!(matches!(fiche, 1 | 8 | 9));
+                continue;
+            };
+            assert!(bounds.x >= layout.panel.x && bounds.y >= layout.panel.y);
+            assert!(bounds.x + bounds.w <= layout.panel.x + layout.panel.w);
+            assert!(bounds.y + bounds.h <= layout.panel.y + layout.panel.h);
+            let hit = hitbox(bounds);
+            assert_eq!(hit.x, bounds.x - 2.0);
+            assert_eq!(hit.y, bounds.y - 2.0);
+            assert_eq!(hit.w, bounds.w + 4.0);
+            assert_eq!(hit.h, bounds.h + 4.0);
+            assert!(hit.x >= 0.0 && hit.y >= 0.0);
+            assert!(hit.x + hit.w <= screen.w && hit.y + hit.h <= screen.h);
+            if fiche != 0 {
+                for other in &row_hits {
+                    assert!(!hit.overlaps(*other));
+                }
+                row_hits.push(hit);
+            }
+        }
+        assert_eq!(row_hits.len(), 10);
+        for fiche in 27..=37u16 {
+            if fiche == 33 {
+                assert!(layout.text(fiche).is_none());
+                continue;
+            }
+            let bounds = layout.text(fiche).expect("texte apparié");
+            assert!(
+                bounds.x >= layout.panel.x
+                    && bounds.x + bounds.w <= layout.panel.x + layout.panel.w
+            );
+            let [x, y] = text_position(bounds, 0.0);
+            assert_eq!(x, bounds.x + (bounds.w * 0.5).floor());
+            assert_eq!(y, bounds.y + (bounds.h * 0.5).floor());
+            assert_eq!(text_position(bounds, 6.0)[1], y + 6.0);
+        }
+        assert_eq!(layout.button(14), None);
+    }
+
+    #[test]
+    fn normal_texts_use_decoded_lang_keys_and_fonts() {
+        let lang = language();
+        for (fiche, _key) in [
+            (27, "MessageDidomigate_Title"),
+            (28, "MainAccount_Deletion"),
+            (29, "MainSettings"),
+            (30, "MainCustomerSupport"),
+            (31, "MainHelp"),
+            (34, "MainAbout"),
+            (35, "MainPrivacyPolicy"),
+            (36, "MainTermsOfUse"),
+            (37, "MessageDisclaimer_CookiesPolicy"),
+        ] {
+            let (source, _) = text_label(fiche, 0).expect("spec");
+            assert_eq!(source, LabelSource::Lang(_key));
+            assert!(localized_label(source, &lang).is_some());
+            assert_eq!(localized_label(source, &HashMap::new()), None);
+        }
+        let (source, font) = text_label(32, 0).unwrap();
+        assert_eq!(source, LabelSource::Literal("DLC"));
+        assert_eq!(font, MenuFont::A);
+        assert_eq!(
+            localized_label(source, &HashMap::new()).as_deref(),
+            Some("DLC")
+        );
+        assert_eq!(text_label(33, 0), None);
+        // 34 : 0x51a si UI+11e84 == 3, sinon 0x51c.
+        assert_eq!(text_label(34, 0).unwrap().1, MenuFont::C);
+        assert_eq!(text_label(34, 3).unwrap().1, MenuFont::A);
+        // 36 : 0x51f si UI+11e84 == 2, sinon 0x51a.
+        assert_eq!(text_label(36, 0).unwrap().1, MenuFont::A);
+        assert_eq!(text_label(36, 2).unwrap().1, MenuFont::F);
+        assert_eq!(
+            [
+                text_label(27, 0).unwrap().1,
+                text_label(28, 0).unwrap().1,
+                text_label(29, 0).unwrap().1,
+                text_label(30, 0).unwrap().1,
+                text_label(31, 0).unwrap().1,
+                text_label(35, 0).unwrap().1,
+                text_label(37, 0).unwrap().1,
+            ],
+            [
+                MenuFont::B,
+                MenuFont::B,
+                MenuFont::A,
+                MenuFont::C,
+                MenuFont::C,
+                MenuFont::F,
+                MenuFont::A
+            ]
+        );
+        assert_eq!(MenuFont::A.id(), 0x51a);
+        assert_eq!(MenuFont::B.id(), 0x51b);
+        assert_eq!(MenuFont::C.id(), 0x51c);
+        assert_eq!(MenuFont::F.id(), 0x51f);
+        assert_eq!(TEXT_SCALE, 1.0);
+        assert_eq!(REBORN_FONT_SCALE, 0.6);
+        assert_eq!(REBORN_TEXT_BASELINE, 0.72);
+        assert_eq!(TEXT_ALPHA, 255);
+        assert_eq!(TEXT_ALIGN_CENTER, 3);
+        assert_eq!(SHADOW_OFFSET, [1.0, 1.0]);
+        assert_eq!(SHADOW_ALPHA, 85);
+        assert_eq!(FONT_C_VARIANT_1, [0.133, 0.588, 0.788]);
+        assert_eq!(FONT_C_VARIANT_10, [0.341, 0.722, 0.0]);
+    }
+
+    #[test]
+    fn visibility_hides_consent_dlc_and_masked_fiches() {
+        let state = MenuState::default();
+        assert!(!button_visible(5, &state));
+        assert!(!button_visible(7, &state));
+        assert!(!text_visible(27, &state));
+        assert!(!text_visible(32, &state));
+        assert!(text_visible(28, &state) && text_visible(29, &state));
+        for fiche in [14, 15, 16, 17, 19] {
+            assert!(!button_visible(fiche, &state));
+        }
+        for fiche in [1, 8, 9] {
+            assert!(!button_visible(fiche, &state));
+            assert_eq!(callback(fiche), None);
+        }
+        let consent = MenuState {
+            consent_visible: true,
+            ..state.clone()
+        };
+        assert!(button_visible(5, &consent));
+        assert!(text_visible(27, &consent));
+        let dlc = MenuState {
+            dlc_visible: true,
+            ..state
+        };
+        assert!(button_visible(7, &dlc));
+        assert!(text_visible(32, &dlc));
+    }
+
+    #[test]
+    fn callbacks_targets_and_sounds_match_dossier() {
+        let expected = [
+            (0, Some(MenuTarget::Close), Some("sfx_ui_close")),
+            (1, None, None),
+            (2, Some(MenuTarget::Settings), Some("sfx_ui_confirm")),
+            (3, Some(MenuTarget::Contact), Some("sfx_ui_confirm")),
+            (4, Some(MenuTarget::Help), Some("sfx_ui_select")),
+            (5, Some(MenuTarget::Consent), Some("sfx_ui_select")),
+            (6, Some(MenuTarget::AccountDeletion), Some("sfx_ui_select")),
+            (7, Some(MenuTarget::Dlc), None),
+            (8, None, None),
+            (9, None, None),
+            (10, Some(MenuTarget::Credits), Some("sfx_ui_confirm")),
+            (11, Some(MenuTarget::Privacy), Some("sfx_ui_select")),
+            (12, Some(MenuTarget::Terms), Some("sfx_ui_select")),
+            (13, Some(MenuTarget::Cookies), Some("sfx_ui_select")),
+        ];
+        for (fiche, target, sound) in expected {
+            assert_eq!(callback(fiche), target);
+            assert_eq!(callback_sound(fiche), sound);
+        }
+        for fiche in 14..=37u16 {
+            assert_eq!(callback(fiche), None);
+        }
+        for fiche in [4, 6, 11, 12, 13] {
+            assert!(is_web_page(fiche));
+        }
+        for fiche in [0, 2, 3, 5, 7, 10] {
+            assert!(!is_web_page(fiche));
+        }
+        assert_eq!(WEB_FAILURE_SOUND, "sfx_ui_denied");
+    }
+
+    #[test]
+    fn keyboard_cycles_visible_actions_and_skips_hidden() {
+        let mut state = MenuState::default();
+        assert_eq!(state.selected_action(), None);
+        state.select_next();
+        assert_eq!(state.selected, Some(0));
+        assert!(state.keyboard_focus);
+        assert_eq!(state.visible_actions(), vec![0, 2, 3, 4, 6, 10, 11, 12, 13]);
+        for expected in [2, 3, 4, 6, 10, 11, 12, 13, 0] {
+            state.select_next();
+            assert_eq!(state.selected, Some(expected));
+        }
+        state.select_prev();
+        assert_eq!(state.selected, Some(13));
+        state.consent_visible = true;
+        state.dlc_visible = true;
+        assert_eq!(
+            state.visible_actions(),
+            vec![0, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13]
+        );
+        state.selected = Some(5);
+        assert_eq!(state.selected_action(), Some(5));
+        state.consent_visible = false;
+        assert_eq!(state.selected_action(), None);
+    }
+
+    #[test]
+    fn activate_closes_or_routes_existing_panels() {
+        let mut audio: Option<AudioEngine> = None;
+        let mut fade = Fade::default();
+        let mut panel = Some(Panel::Help);
+        activate(0, &mut panel, &mut fade, &mut audio);
+        assert_eq!(panel, None);
+        assert!(!fade.open);
+
+        let mut panel = Some(Panel::Help);
+        activate(2, &mut panel, &mut fade, &mut audio);
+        assert_eq!(panel, Some(Panel::Options));
+        assert!(fade.open && fade.elapsed_ms == 0);
+
+        let mut panel = Some(Panel::Help);
+        activate(4, &mut panel, &mut fade, &mut audio);
+        assert_eq!(panel, Some(Panel::Guide));
+
+        for fiche in [3, 5, 6, 7, 10, 11, 12, 13] {
+            let mut panel = Some(Panel::Help);
+            let mut fade = Fade::default();
+            activate(fiche, &mut panel, &mut fade, &mut audio);
+            assert_eq!(panel, Some(Panel::Help), "fiche {fiche}");
+        }
+        for fiche in [1, 8, 9, 14] {
+            let mut panel = Some(Panel::Help);
+            let mut fade = Fade::default();
+            activate(fiche, &mut panel, &mut fade, &mut audio);
+            assert_eq!(panel, Some(Panel::Help));
+        }
+    }
+
+    #[test]
+    fn button_states_distinguish_hover_press_and_focus() {
+        let normal = button_state(false, false, false);
+        let hover = button_state(true, false, false);
+        let press = button_state(true, true, false);
+        let focus = button_state(false, false, true);
+        assert_eq!(normal, ButtonState::default());
+        assert!(hover.hovered && !hover.pressed);
+        assert!(press.hovered && press.pressed);
+        assert!(focus.focused && !focus.pressed);
+        assert!(!button_state(false, true, false).pressed);
+    }
+}
