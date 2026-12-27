@@ -1,23 +1,11 @@
 # Prompt FreePi-2 — C34 « Préparation de l'implémentation du panneau P=30 Collections »
 
-Tu es l'agent **FreePi-2** de la tâche C34 (worktree `agent/preparation-p30`,
-branche `agent/preparation-p30`), sous la coordination de l'orchestrateur.
-N'intègre pas dans `main`. **N'utilise pas Ghidra** (FreePi 1 garde
-l'exclusivité Ghidra pour C33, dossier P=30 en cours) et **ne modifie aucun
-fichier Rust** : cette tâche est documentaire.
-
-## Précondition et mise en place
-
-Le worktree et la branche sont déjà créés sur le `main` courant. Depuis le
-worktree :
-
-```bash
-cd /home/yatomi/code/perso/ice-age-village-reborn-agents/preparation-p30
-bash tools/agent.sh env git status -sb
-```
-
-Ne relance pas `tools/agent.sh start`. Préfixe tes commandes par
-`bash tools/agent.sh env`. Vérifie `./dev agent conflicts --mine`.
+C34 reste disponible jusqu’à son attribution. La branche historique
+`agent/preparation-p30` est conservée. À l’attribution, le coordinateur
+lance `./dev agent start c34-collections main` depuis le dépôt principal.
+Utilise le chemin affiché et vérifie `git status -sb` puis
+`./dev agent conflicts --mine`. Cette tâche documentaire exclut Ghidra
+et les modifications Rust. Seul le coordinateur intègre dans main.
 
 ## À lire d'abord
 
@@ -26,13 +14,13 @@ Ne relance pas `tools/agent.sh start`. Préfixe tes commandes par
 `research/64-ui-panneaux.md` (C21 : ligne P=30, §5 priorité 4, §6 limites),
 `research/72-p13-preparation.md` (modèle le plus récent, C32),
 `research/67-p12-preparation.md` (C26), `research/71-panneau-p13.md`,
-`research/73-panneau-p30.md` s'il existe déjà (sinon ne l'attends pas),
+`research/73-panneau-p30.md` (C33 intégré),
 `crates/reborn-app/src/{main.rs,ui_reborn.rs,ui_achievements.rs,ui_unlocks.rs,ui_completion.rs,ui_shop.rs,scene_ui.rs,textures.rs}`.
 
 ## Objectif
 
 Produire une note de préparation complète pour l'implémentation 1:1 de
-**P=30 Collections**, sans inventer de positions (C33 fournira le layout
+**P=30 Collections**, sans inventer de positions (C33 fournit le layout
 décodé ; ne recopie pas de pourcentages non validés).
 
 1. **Faits C21 sur P=30** : entrée `561f40` (56 bras comptés), ouvert par
@@ -76,9 +64,8 @@ secrets, cache local en écriture.
 
 ## Concurrence
 
-- FreePi 1 (C33) utilise Ghidra et écrit `research/73-panneau-p30.md` : ne
-  l'ouvre pas en écriture, ne touche pas `tools/ghidra/**`.
-- FreeBuff (C28) écrit `ui_hud.rs`/`main.rs` : n'y touche pas.
+Les fichiers de C28 et C33 sont désormais intégrés et en lecture seule.
+
 - Ne touche pas aux autres worktrees ni à `main`.
 
 ## Tests et remise

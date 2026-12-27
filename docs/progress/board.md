@@ -60,7 +60,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C2 | Sons d'achat + couverture audio UI (PC-10) | P1 | intégrée (Copilot, dcced5c8) | V12/N3 | `agent/audio-achats` |
 | C3 | Accents et glyphes manquants (PC-17) | P2 | intégrée (Copilot, 598f3993) | V12/F1/F2 | `agent/glyphes-accents` |
 | C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | intégrée (FreeBuff, 5b77375) | V12/M1/W1 | `agent/decompilation-recompenses` |
-| C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | attribuée (Copilot) | C1/C9/R12 | `agent/menu-pause` |
+| C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | interrompue (WIP 214b83a, non fusionné) | C1/C9/R12 | `agent/menu-pause` |
 | C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | intégrée (FreeBuff, 41e39db) | C1/C9/R12 | `agent/vip-evenements` |
 | C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
 | C8 | Références originales appariées (PC-01) | P2 | intégrée (Copilot, f8d1536) | — | `agent/references-originales` |
@@ -100,7 +100,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C31 | Dossier Ghidra du panneau P=13 Boutique | P0 | intégrée (FreePi, 5b444b8) | C21/C23 + Ghidra exclusif | `agent/dossier-p13` |
 | C32 | Préparation de l'implémentation de P=13 Boutique (sans Ghidra) | P1 | intégrée (FreePi-2, f571414) | C21 + cache local | `agent/preparation-p13` |
 | C33 | Dossier Ghidra du panneau P=30 Collections | P0 | intégrée (FreePi, c5d88fa) | C21/C23 + Ghidra exclusif | `agent/dossier-p30` |
-| C34 | Préparation de l'implémentation de P=30 Collections (sans Ghidra) | P1 | disponible (préparée, non lancée ; attente fin C28/C33) | C21 + cache local | `agent/preparation-p30` |
+| C34 | Préparation de l'implémentation de P=30 Collections (sans Ghidra) | P1 | disponible | C21/C28/C33 + cache local | `agent/c34-collections` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
@@ -206,24 +206,11 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-0. **Priorité 27 déc. 2026 — HUD 1:1 d'abord, puis UI 1:1** : **C23**, **C24**,
-   **C27**, **C29** et **C30** sont intégrées. **C27** (FreePi, `b32a8b5`,
-   fusion `738c28b`) livre `research/68-hud-1to1.md` : 137 fiches P=0
-   extraites du cache local, repère logique hauteur 640, sprite `24_004`,
-   ordre des 5 actions (Shop, Breeding, Collection, Social, Menu), écarts
-   détaillés. **C30** (FreeBuff, `949e295`, fusion `fbc0046`) valide P=12 à
-   l'écran (captures hors dépôt `/home/yatomi/tmp/c30/`), aucun défaut
-   supplémentaire, test de libellés ajouté, note
-   `docs/progress/p12-controle.md`. **C28** est attribuée à **FreeBuff**
-   (`agent/integration-hud-1to1`, sans Ghidra, prompt
-   `docs/prompts/c28-integration-hud-1to1.md`) : implémenter le HUD 1:1 dans
-   `ui_hud.rs`/`scene_ui.rs`/`main.rs` minimal. **C31** est attribuée à
-   **FreePi** (`agent/dossier-p13`, Ghidra exclusif, prompt
-   `docs/prompts/c31-dossier-p13.md`) : dossier Ghidra complet du panneau
-   **P=13 Boutique** dans `research/71-panneau-p13.md`, panneau suivant de la
-   file C21 §5, en parallèle sans conflit avec C28. Intégrer chaque SHA dès
-   remise, mettre à jour le suivi, relancer aussitôt la file. Un seul Ghidra
-   à la fois.
+- C28 et C33 sont intégrées. C34 est disponible, sans session active.
+- C5 et C18 restent hors de main. Conserver leurs branches pour revue.
+
+## Historique des vagues précédentes
+
 1. Vague en cours (27 déc. 2026) : **C17** (Codex, refonte UI depuis les
    captures), **C15** (Copilot, tutoriel + Ghidra exclusif), **Q4** (FreeBuff,
    suivi des tâches de quête dans le moteur), **R20** (FreePi, matrice de

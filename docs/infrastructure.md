@@ -25,7 +25,7 @@ Chaque tâche a sa branche, son répertoire de compilation et un profil persista
 
 `bash tools/check.sh` contrôle les chemins Git usuels des données privées, le format des modules techniques neufs, le build et les tests Rust verrouillés, Clippy et les tests Python. La liste de chemins ne détecte pas tout contenu propriétaire. Relire le diff avant commit. Les avertissements Clippy existants restent visibles et non bloquants.
 
-GitHub Actions utilise le même script pour les push et pull requests. Un déclenchement manuel ou un tag v* produit aussi les livrables privés Linux et la sonde Android décrits dans le [guide de reprise](developpement.md). Après téléchargement, rétablir le droit d’exécution avec `chmod +x reborn-app`. Aucune publication automatique de release. Vérifier le quota Actions du dépôt privé avant utilisation.
+GitHub Actions exécute les contrôles sur push et pull request. Le [guide de reprise](developpement.md) détaille les artefacts Linux et Android. Un push de tag `v*` publie automatiquement une release sur le dépôt public. Après téléchargement, rétablir si nécessaire le droit d’exécution avec `chmod +x reborn-app`.
 
 ## Diagnostiquer une session
 

@@ -1,14 +1,14 @@
 # État d'avancement
 
-_Mise à jour du 26 décembre 2026 — priorité : décompilation 1:1 ; prototype Linux en pause._
+_Mise à jour du 27 décembre 2026._
 
 ## Orientation actuelle
 
-Le **prototype Linux est mis en pause**. Le travail se concentre sur la
-**rétro-ingénierie / décompilation** du jeu original pour atteindre le 1:1 sans
-rien inventer : chaque comportement observable doit être sourcé (table, fonction
-Ghidra ou capture de l'émulateur). Plan détaillé et priorités :
-[research/18-plan-decompilation-1to1.md](research/18-plan-decompilation-1to1.md).
+Le client Linux évolue panneau par panneau. Le HUD et le menu sont intégrés.
+Les dossiers Boutique et Collections sont disponibles. Chaque comportement
+doit rester sourcé. Voir la [feuille de route](ROADMAP.md) et le
+[tableau de bord](docs/progress/board.md) pour les priorités actuelles.
+Les entrées datées ci-dessous retracent les décisions antérieures.
 
 ### Tableau de bord décompilation
 
@@ -68,7 +68,7 @@ comparée à l'original. Les affirmations trop optimistes sont corrigées ci-des
 ## Décisions actives
 - **1:1** : visuel, sons, polices, textes, chiffres, sauvegardes = ceux de l'original.
 - **Rust**, cible 1 : application **Linux** ; cible 2 : **APK Android**.
-- Assets originaux chargés depuis un cache local hors dépôt ; **rien de propriétaire n'est commité**, dépôt privé.
+- Assets originaux chargés depuis un cache local hors dépôt ; **rien de propriétaire n'est commité**, dépôt public depuis le 26 décembre 2026.
 - Sauvegardes au format original (`iav_save.bin`). En ligne : plus tard.
 
 ## Vue par phase
@@ -1092,3 +1092,9 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   décodées, fondus, tiroirs) + câblage minimal `main.rs`/`scene_ui.rs` +
   accès frames BSPRITE dans `textures.rs` ; 117 tests app, `./dev agent
   check` vert, captures hors dépôt `/home/yatomi/tmp/c28/shots/`.
+
+### 27 décembre 2026 — Maintenance du workflow
+
+- Retrait contrôlé de 109 worktrees propres intégrés à main. Branches conservées, données locales archivées hors dépôt. Onze worktrees occupés et deux non fusionnés préservés.
+- CI Linux manuelle reliée au workflow Android. APK ARM64 validé statiquement, sans appareil connecté. Guides et tableau de bord synchronisés. C34 disponible sur une nouvelle branche à créer lors de son attribution.
+- [Note de transmission](docs/progress/maintenance-workflow.md) et limites de l’audit des dépendances.

@@ -52,7 +52,7 @@ L'objectif : une application **Linux** puis un **APK Android**, alimentés par l
 - **Android** : APK ARM64 `org.reborn.app` (API 26+, `arm64-v8a`, cible 33) construit et vérifié statiquement ; CI `Android APK`. Le test sur appareil matériel reste à faire.
 - **Distribution** : packaging Linux (AppImage, archive `.tar.gz`, `PKGBUILD`) et Android ; workflow `Release` (tag `v*`). Aucun tag n'est encore publié.
 - **Validation** : référentiel de 11 écrans dans [`docs/validation/`](docs/validation/README.md), harnais de comparaison de captures (`tools/compare_captures.py`) et scénarios (`tools/playthrough_scenarios.py`) ; captures conservées localement hors dépôt.
-- **CI** : workflows GitHub Actions Linux, `Android APK`, `Release` et comparaison.
+- **CI** : workflows GitHub Actions Linux (comparaison incluse), `Android APK` et `Release`.
 
 Voir [PROGRESS.md](PROGRESS.md) pour le détail et [ROADMAP.md](ROADMAP.md) pour la suite.
 
@@ -62,16 +62,17 @@ La stratégie du 27 décembre 2026 remplace la refonte « UI Reborn » comme sou
 
 | Étape | État |
 |---|---|
-| HUD `P=0` : décodage Ghidra (C19) puis intégration (C20) | ✅ Terminé |
+| HUD `P=0` (C19/C20, C27 à C29) | ✅ Terminé |
 | Carte des 116 panneaux UI (C21, `research/64-ui-panneaux.md`) | ✅ Intégrée |
 | Socle UI 1:1 : inventaire, conventions, module `ui_hud.rs` (C22, `research/65-ui-socle.md`) | ✅ Intégrée |
-| Dossier Ghidra du premier panneau non-HUD : **P=12 Menu/pause** (C23, `research/66-panneau-ui.md`) | 🚧 En cours (FreePi) |
-| Implémentation Rust de P=12 (C24) | ⏳ Prête, après C23 |
-| Modules dédiés Succès / Déblocages / complétion (C25, sans Ghidra) | 🚧 En cours (FreeBuff) |
+| Menu/pause P=12 (C23, C24, C26, C30) | ✅ Intégré et contrôlé |
+| Modules Succès, Déblocages et complétion (C25) | ✅ Intégrés |
+| Boutique P=13 (C31 et C32) | Dossier et préparation intégrés |
+| Collections P=30 (C33 et C34) | Dossier intégré, préparation disponible |
 
 Ordre des panneaux fixé par la carte C21 : **P=12 Menu/pause**, puis **P=13 Boutique**, **P=30 Collections**, **P=19 Élevage/Nurserie**.
 
-**Ce qui reste approximatif dans le client actuel** : les écrans autres que le HUD sont encore la base UI Reborn (mise en page de remplacement, pas la mise en page native) ; menu/pause, options, aide, crédits et contact d'origine manquent ; VIP, IAP, bonus quotidien et événements sont partiels ; statut/nom du village, social et carte du monde absents ; comparaison pixel 1:1 avec l'original non établie.
+**Limites actuelles** — La comparaison pixel par pixel reste à faire. Plusieurs écrans utilisent encore la base UI Reborn. VIP, IAP, bonus quotidien et événements sont partiels ; statut/nom du village, social et carte du monde absents.
 
 **Captures** : les captures du jeu (original et client) contiennent des assets propriétaires et restent **hors du dépôt public**, dans `~/iav-reverse/`, `~/tmp/c20/`, `~/tmp/c22/`, etc. L'image ci-dessus est un état du projet généré par nos soins (SVG dans `images/etat-projet.svg`), sans asset du jeu ni image générée par IA.
 
@@ -205,7 +206,7 @@ Guide complet : [CONTRIBUTING.md](CONTRIBUTING.md).
 | Extraction, formats et tables | ✅ Terminé |
 | Moteur de jeu `reborn-core` | ✅ Large couverture (simulation, quêtes, élevage, audio, progression) |
 | Rendu `reborn-render` + intégration app | 🟡 Écrans et scènes R9 branchés, base UI Reborn temporaire |
-| UI 1:1 par fonctions décodées (Ghidra) | 🚧 HUD décodé et intégré (C19/C20), carte des 116 panneaux (C21), socle (C22) ; dossier P=12 en cours (C23) |
+| UI 1:1 par fonctions décodées (Ghidra) | 🚧 HUD et menu intégrés. [Tableau de bord](docs/progress/board.md) |
 | Build Linux final | 🟡 AppImage, archive et PKGBUILD prêts, workflow Release en place |
 | Android | 🟡 APK ARM64 construit et vérifié statiquement, test appareil réel en attente |
 | Multijoueur en ligne | ⏸️ Reporté |
