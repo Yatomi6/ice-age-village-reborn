@@ -109,20 +109,20 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C39](tasks/ui/C39.md) | Pause et reprise | P0 | intégrée (FreeBuff, bb2d43a) | C30, C37 | `agent/ui-c39` |
 | [C40](tasks/ui/C40.md) | Boutique et navigation du catalogue | P0 | intégrée (FreePi-2, dbb54ad) | C31, C32, C37 | `agent/ui-c40` |
 | [C41](tasks/ui/C41.md) | Confirmation et achat en monnaie virtuelle | P1 | intégrée (FreePi-2, d20fe03) | C40 | `agent/ui-c41` |
-| [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | attribuée (FreePi-2, worktree prêt) | C37 | `agent/ui-c42` |
+| [C42](tasks/ui/C42.md) | Inventaire, rangement et vente | P1 | intégrée (FreePi-2, 36d2703) | C37 | `agent/ui-c42` |
 | [C43](tasks/ui/C43.md) | Collections et progression | P0 | intégrée (FreePi-1, 60746ee) | C33, C34, C37 | `agent/ui-c43` |
 | [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | intégrée (FreePi-1, 4a696f9) | C43 | `agent/ui-c44` |
 | [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | intégrée (Codex, 273dd8f) | C25, C37 | `agent/ui-lot-menus-vip` |
-| [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | attribuée (FreeBuff, worktree prêt) | C37 | `agent/ui-c46` |
-| [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | en attente | C46 | `agent/ui-c47` |
+| [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | intégrée (FreeBuff, e977c98) | C37 | `agent/ui-c46` |
+| [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | attribuée (FreeBuff, worktree prêt) | C46 | `agent/ui-c47` |
 | [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | intégrée (Codex, cfb08c4) | C38 | `agent/ui-c48-c50-c52` |
-| [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | en attente | C42, C48 | `agent/ui-c49` |
+| [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | disponible (module scene_ui.rs libre après IC1) | C42, C48 | `agent/ui-c49` |
 | [C50](tasks/ui/C50.md) | Collecte et indicateurs du monde | P1 | intégrée (Codex, cfb08c4) | C48 | `agent/ui-c48-c50-c52` |
 | [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | disponible | C38, C41 | `agent/ui-c51` |
 | [C52](tasks/ui/C52.md) | Arbre central, projets et bâtiments spéciaux | P1 | intégrée (Codex, cfb08c4) | C48 | `agent/ui-c48-c50-c52` |
-| [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | attribuée (FreePi-1, worktree prêt) | C37 | `agent/ui-c53` |
-| [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | en attente | C53 | `agent/ui-c54` |
-| [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | en attente | C38, C40, C46, C53 | `agent/ui-c55` |
+| [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | intégrée (FreePi-1, 0df5533) | C37 | `agent/ui-c53` |
+| [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | attribuée (FreePi-1, worktree prêt) | C53 | `agent/ui-c54` |
+| [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | disponible | C38, C40, C46, C53 | `agent/ui-c55` |
 | [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | disponible | C37 | `agent/ui-c56` |
 | [C57](tasks/ui/C57.md) | Paramètres et langues | P1 | intégrée (Codex, 273dd8f) | C39 | `agent/ui-lot-menus-vip` |
 | [C58](tasks/ui/C58.md) | Aide, crédits, support et notices | P1 | intégrée (Codex, 273dd8f) | C39 | `agent/ui-lot-menus-vip` |
@@ -132,12 +132,12 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C62](tasks/ui/C62.md) | Statut VIP | P1 | intégrée (Codex, 273dd8f) | C37 | `agent/ui-lot-menus-vip` |
 | [C63](tasks/ui/C63.md) | Catalogue d’offres et achats externes | P1 | intégrée (Codex, 273dd8f) | C62 | `agent/ui-lot-menus-vip` |
 | [C64](tasks/ui/C64.md) | Identité et statut du village | P1 | intégrée (Codex, 273dd8f) | C38 | `agent/ui-lot-menus-vip` |
-| [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | en attente | C38, C64 | `agent/ui-c65` |
+| [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | disponible (module scene_ui.rs libre après IC1) | C38, C64 | `agent/ui-c65` |
 | [C66](tasks/ui/C66.md) | Messagerie et connexion sociale | P1 | en attente | C65 | `agent/ui-c66` |
 | [C67](tasks/ui/C67.md) | Conflits de sauvegarde et restauration | P1 | en attente | C56, C59 | `agent/ui-c67` |
 | [C68](tasks/ui/C68.md) | Consentement et restrictions | P1 | en attente | C56, C59 | `agent/ui-c68` |
 | [C69](tasks/ui/C69.md) | Cinéma et contenus optionnels | P1 | en attente | C59 | `agent/ui-c69` |
-| [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | disponible | C37 | `agent/ui-c70` |
+| [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | attribuée (FreePi-2, worktree prêt) | C37 | `agent/ui-c70` |
 | [C71](tasks/ui/C71.md) | Mini-jeux, pause, résultats et records | P1 | en attente | C70 | `agent/ui-c71` |
 | [C72](tasks/ui/C72.md) | Panneaux de rôle incertain | P1 | intégrée (FreePi-1, 7c19198) | C35 | `agent/ui-c72` |
 | [C72-01](tasks/ui/suites/C72-01.md) | Panneau de montée de niveau et déblocages (P=11) | P1 | intégrée (FreePi-1, 6731eda) | C72 | `agent/ui-c72-01` |
@@ -150,7 +150,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C74](tasks/ui/C74.md) | Identifiants sans dessin propre | P1 | intégrée (FreePi-2, 054cc64) | C35 | `agent/ui-c74` |
 | [C74-01](tasks/ui/suites/C74-01.md) | Identifiants sans bras de dessin mais porteurs (P=15,16,31,50,54,87) | P1 | en attente | C74 | — |
 | [C75](tasks/ui/C75.md) | Transitions, superpositions et retours sensoriels | P1 | en attente | C38, C39, C59 | `agent/ui-c75` |
-| [C76](tasks/ui/C76.md) | Audit multilingue et formats | P1 | en attente | C35, C37, C57 | `agent/ui-c76` |
+| [C76](tasks/ui/C76.md) | Audit multilingue et formats | P1 | disponible | C35, C37, C57 | `agent/ui-c76` |
 | [C77](tasks/ui/C77.md) | Contrôle des lacunes et corrections complémentaires | P0 | en attente | C60, C72, C73, C74 | `agent/ui-c77` |
 | [C78](tasks/ui/C78.md) | Recette Linux et profils de rendu | P0 | en attente | C34 à C77 et leurs fiches filles | `agent/ui-c78` |
 | [C79](tasks/ui/C79.md) | Recette Android ARM64 | P0 | en attente | C78 | `agent/ui-c79` |
