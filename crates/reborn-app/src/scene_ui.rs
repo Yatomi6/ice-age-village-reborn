@@ -1141,6 +1141,8 @@ pub(super) mod world {
         cat: &Catalog,
         target: &Target,
         anchor: [f32; 2],
+        projects: &[ProjectGroup],
+        completed: Option<u32>,
     ) -> Option<Rect> {
         let objects = &sim.game().objects;
         let name = &objects[target.resolve(objects)?].name;
@@ -1179,6 +1181,14 @@ pub(super) mod world {
             line(&timer, 54., SKYBLUE);
         } else if let Some(label) = category.and_then(|key| ui_reborn::localized(ui.lang, key)) {
             line(&label, 54., SKYBLUE);
+        }
+        if role == Kind::Object {
+            if let Some(text) = target
+                .project(objects, projects, completed)
+                .and_then(|info| project_caption(ui.lang, &info))
+            {
+                line(&text, 82., WHITE);
+            }
         }
         if let Some((cost, label)) = companion(role, || sim.quote(name, 1).ok())
             .zip(ui_reborn::localized(ui.lang, "MessageContextButtonBuy"))
@@ -1334,6 +1344,62 @@ pub(super) mod world {
         }
     }
 
+    use reborn_core::vip::ProjectGroup;
+
+    /// A table is a list of possible levels, not the player's progress.
+    /// No contribution, completion or wallet can be inferred from its last row.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(crate) struct ProjectInfo {
+        current: Option<u32>,
+        next_price: Option<u32>,
+    }
+
+    impl Target {
+        // research/24 §5: look up the exact next level, never the first
+        // market price. A duplicate row is ambiguous even at equal prices.
+        pub(crate) fn project(
+            &self,
+            objects: &[PlacedObject],
+            groups: &[ProjectGroup],
+            completed: Option<u32>,
+        ) -> Option<ProjectInfo> {
+            let entity = &objects[self.resolve(objects)?].name;
+            let group = groups
+                .iter()
+                .find(|g| g.entity == *entity && !g.levels.is_empty())?;
+            let unique = |level| {
+                let mut rows = group
+                    .levels
+                    .iter()
+                    .filter(|r| r.level == level && r.entity == *entity);
+                let row = rows.next()?;
+                rows.next().is_none().then_some(row)
+            };
+            let current = completed.filter(|&level| level == 0 || unique(level).is_some());
+            let next_price = current
+                .and_then(|n| n.checked_add(1))
+                .and_then(unique)
+                .map(|row| row.price);
+            Some(ProjectInfo {
+                current,
+                next_price,
+            })
+        }
+    }
+
+    fn project_caption(lang: &HashMap<String, String>, info: &ProjectInfo) -> Option<String> {
+        if let Some(level) = info.current {
+            if let Some(text) = lang
+                .get("MainPlayerProjectLevel")
+                .and_then(|raw| format_lang(raw, lang, &[counter(level)]))
+                .filter(|s| !s.trim().is_empty())
+            {
+                return Some(text);
+            }
+        }
+        ui_reborn::localized(lang, "MainHelp_Gameplay_PlayerProject_Title")
+    }
+
     #[cfg(test)]
     mod cases {
         use super::*;
@@ -1360,6 +1426,107 @@ pub(super) mod world {
                 PointerEvent::Up { pointer: 7, point }
             }
         }
+
+        fn projects() -> Vec<ProjectGroup> {
+            let rows = [(2, 29), (1, 17)].map(|(level, price)| {
+                reborn_formats::projects::ProjectLevelDef {
+                    entity: "producer".into(),
+                    level,
+                    price,
+                    requirement: 0,
+                    order: 0,
+                }
+            });
+            reborn_core::vip::project_groups(&rows)
+        }
+
+        #[test]
+        fn project_requires_exact_entity_and_keeps_context() {
+            let mut g = village();
+            let target = Target::select(&g.objects, 0, true).unwrap();
+            let groups = projects();
+            assert!(target.project(&g.objects, &[], None).is_none());
+            let before = g.objects.clone();
+            assert_eq!(
+                target.project(&g.objects, &groups, None),
+                Some(ProjectInfo {
+                    current: None,
+                    next_price: None
+                })
+            );
+            assert_eq!(target.resolve(&g.objects), Some(0));
+            assert_eq!(g.objects, before);
+            g.objects[0].name.push('x');
+            assert!(target.project(&g.objects, &groups, Some(1)).is_none());
+            let other = Target::select(&g.objects, 0, true).unwrap();
+            assert!(other.project(&g.objects, &groups, None).is_none());
+        }
+
+        #[test]
+        fn completed_step_looks_up_only_next_cost() {
+            let g = village();
+            let target = Target::select(&g.objects, 0, true).unwrap();
+            let mut groups = projects();
+            let info = target.project(&g.objects, &groups, Some(1)).unwrap();
+            assert_eq!(info.next_price, Some(29));
+            let lang = HashMap::from([("MainPlayerProjectLevel".into(), "L %s".into())]);
+            assert_eq!(project_caption(&lang, &info).as_deref(), Some("L 1"));
+            assert!(project_caption(&HashMap::new(), &info).is_none());
+            for current in [None, Some(2), Some(u32::MAX)] {
+                assert_eq!(
+                    target
+                        .project(&g.objects, &groups, current)
+                        .unwrap()
+                        .next_price,
+                    None
+                );
+            }
+            let duplicate = groups[0].levels[1].clone();
+            groups[0].levels.push(duplicate);
+            assert_eq!(
+                target
+                    .project(&g.objects, &groups, Some(1))
+                    .unwrap()
+                    .next_price,
+                None
+            );
+        }
+
+        #[test]
+        #[ignore = "optional read-only cache audit, set REBORN_AUDIT_TABLES"]
+        fn project_table_links() {
+            let path = std::path::PathBuf::from(std::env::var_os("REBORN_AUDIT_TABLES").unwrap());
+            let read = |name: &str| std::fs::read(path.join(name)).unwrap();
+            let cat = Catalog::from_elements(&read("21_001.bin")).unwrap();
+            let market =
+                reborn_formats::shop::parse_market_prices(&read("21_002.bin"), false).unwrap();
+            let rows = reborn_formats::projects::parse_project_levels(&read("21_016.bin")).unwrap();
+            let groups = reborn_core::vip::project_groups(&rows);
+            assert!(!groups.is_empty());
+            let elements = groups
+                .iter()
+                .filter(|g| cat.elements.contains_key(&g.entity))
+                .count();
+            let listed = groups
+                .iter()
+                .filter(|g| market.iter().any(|m| m.base.name == g.entity))
+                .count();
+            let linked = groups
+                .iter()
+                .filter(|g| {
+                    cat.elements
+                        .get(&g.entity)
+                        .is_some_and(|e| kind(&g.entity, e.type_) == Kind::Object)
+                        && market.iter().any(|m| m.base.name == g.entity)
+                })
+                .count();
+            assert!(linked > 0);
+            eprintln!(
+                "groups {} elements {elements} market {listed} linked objects {linked}",
+                groups.len()
+            );
+        }
+
         #[test]
         fn overlap_hits_last_drawn_visible_bubble() {
             let game = village();
