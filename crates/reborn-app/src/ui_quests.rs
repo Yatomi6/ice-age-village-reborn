@@ -49,16 +49,6 @@ fn relative(parent: Bounds, x: f32, y: f32, w: f32, h: f32) -> Bounds {
     }
 }
 
-fn close_in(panel: Bounds) -> Bounds {
-    let side = (panel.h * 0.085).min(panel.w * 0.065);
-    Bounds {
-        x: panel.x + panel.w - side * 1.15,
-        y: panel.y + side * 0.15,
-        w: side,
-        h: side,
-    }
-}
-
 fn green_panel() -> Color {
     ui_reborn::GREEN
 }
@@ -479,8 +469,8 @@ impl GoalsLayout {
         let detail_rewards = relative(detail, 0.02, 0.56, 0.96, 0.08);
         let detail_prereqs =
             std::array::from_fn(|i| relative(detail, 0.02, 0.68 + i as f32 * 0.042, 0.96, 0.04));
-        let accept = relative(detail, 0.27, 0.87, 0.46, 0.11);
-        let close = close_in(panel);
+        let accept = relative(detail, 0.27, 0.86, 0.46, 0.13);
+        let close = ui_reborn::corner(panel);
         Self {
             panel,
             header,
@@ -517,8 +507,8 @@ impl IntroLayout {
         let panel = area([32.2, 22.7, 61.2, 59.1]);
         let title = relative(panel, 0.06, 0.05, 0.80, 0.28);
         let intro = relative(panel, 0.08, 0.36, 0.84, 0.32);
-        let action = relative(panel, 0.30, 0.74, 0.40, 0.14);
-        let close = close_in(panel);
+        let action = relative(panel, 0.30, 0.74, 0.40, 0.16);
+        let close = ui_reborn::corner(panel);
         let portrait = area([8.6, 20.5, 25.6, 68.5]);
         Self {
             panel,
@@ -559,7 +549,7 @@ impl ObjectiveLayout {
         let task = relative(band, 0.18, 0.42, 0.60, 0.48);
         let go_there = relative(panel, 0.04, 0.57, 0.43, 0.24);
         let skip = relative(panel, 0.70, 0.56, 0.26, 0.24);
-        let close = close_in(panel);
+        let close = ui_reborn::corner(panel);
         let portrait = area([8.6, 20.5, 25.6, 68.5]);
         Self {
             panel,
@@ -622,8 +612,8 @@ impl CompleteLayout {
         let end = relative(panel, 0.07, 0.22, 0.86, 0.28);
         let reward_label = relative(panel, 0.07, 0.52, 0.60, 0.09);
         let rewards = relative(panel, 0.07, 0.61, 0.86, 0.10);
-        let action = relative(panel, 0.32, 0.76, 0.36, 0.16);
-        let close = close_in(panel);
+        let action = relative(panel, 0.32, 0.76, 0.36, 0.19);
+        let close = ui_reborn::corner(panel);
         Self {
             panel,
             title,
@@ -1094,13 +1084,14 @@ pub(super) fn draw_flow(
     match flow {
         QuestFlow::Intro { quest, .. } => {
             let layout = IntroLayout::new(ui.w, ui.h);
+            draw_character(ui, layout.portrait, fx);
             draw_panel(
                 ui,
                 layout.panel,
                 with_alpha(green_panel(), a),
                 with_alpha(WHITE, a * 0.9),
             );
-            draw_character(ui, layout.portrait, fx);
+
             if let Some(def) = ql.def(quest) {
                 if let Some(title) = title_for(ql, ui.lang, quest) {
                     text_in(ui, layout.title, &title, 1.0, white, Align::Center, fx);
@@ -1117,13 +1108,14 @@ pub(super) fn draw_flow(
         }
         QuestFlow::Objective { quest, .. } => {
             let layout = ObjectiveLayout::new(ui.w, ui.h);
+            draw_character(ui, layout.portrait, fx);
             draw_panel(
                 ui,
                 layout.panel,
                 with_alpha(green_panel(), a),
                 with_alpha(WHITE, a * 0.9),
             );
-            draw_character(ui, layout.portrait, fx);
+
             if let Some(def) = ql.def(quest) {
                 if let Some(title) = title_for(ql, ui.lang, quest) {
                     text_in(ui, layout.title, &title, 0.82, white, Align::Center, fx);
@@ -1405,6 +1397,7 @@ mod tests {
             inside(layout.list, layout.panel);
             inside(layout.detail, layout.panel);
             inside(layout.close, layout.panel);
+            assert!(layout.close.w >= ui_reborn::TARGET);
             assert!(!layout.list.overlaps(layout.detail));
             assert!(!layout.close.overlaps(layout.title));
             for i in 0..LIST_ROWS {
