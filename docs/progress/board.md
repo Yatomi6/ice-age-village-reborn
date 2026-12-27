@@ -61,7 +61,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | C3 | Accents et glyphes manquants (PC-17) | P2 | intégrée (Copilot, 598f3993) | V12/F1/F2 | `agent/glyphes-accents` |
 | C4 | Barèmes mini-jeux / Dino / loterie (PC-20) | P2 | intégrée (FreeBuff, 5b77375) | V12/M1/W1 | `agent/decompilation-recompenses` |
 | C5 | Menu pause, options, langue, aide, crédits (PC-02/13) — UI Reborn | P0 | attribuée (Copilot) | C1/C9/R12 | `agent/menu-pause` |
-| C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | attribuée (FreeBuff) | C1/C9/R12 | `agent/vip-evenements` |
+| C6 | VIP, IAP, bonus quotidien, événements (PC-03/07) — UI Reborn | P0 | intégrée (FreeBuff, 41e39db) | C1/C9/R12 | `agent/vip-evenements` |
 | C7 | Statut, nom du village et social (PC-04) — UI Reborn | P0 | bloquée (après C1/C9) | C1/C9/R12 | `agent/statut-village` |
 | C8 | Références originales appariées (PC-01) | P2 | intégrée (Copilot, f8d1536) | — | `agent/references-originales` |
 | R12 | Spécification UI Reborn à partir des captures | P0 | intégrée (FreeBuff, d6847842) | — | `agent/spec-ui-reborn` |
@@ -74,7 +74,7 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R18 | Inventaire des libellés UI complété (suite R17) | P2 | intégrée (FreePi, 02df2d9) | R17/R13 | `agent/libelles-ui-complets` |
 | R19 | Captures originales appariées par adb (suite C8/R16) | P2 | intégrée (Copilot, f0c3824 ; adb shell bloqué, aucune capture) | C8/R16/R15 | `agent/captures-adb-suite` |
 | R20 | Matrice de contrôle visuel captures ↔ écrans UI Reborn | P2 | intégrée (FreePi, bb6c19a) | R12/R14/R18 | `agent/controle-captures-ui` |
-| R21 | Outil de mesure du HUD à partir des captures originales | P2 | attribuée (FreePi) | R20/C17 | `agent/mesure-hud` |
+| R21 | Outil de mesure du HUD à partir des captures originales | P2 | arrêtée (FreePi, contexte épuisé ; aucun fichier) | R20/C17 | `agent/mesure-hud` |
 | C9 | Socle UI Reborn + HUD du village | P0 | intégrée (Copilot, b99eb538) | C1/R12 | `agent/hud-reborn` |
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | intégrée (FreeBuff, 9df665e) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | intégrée (FreeBuff, 682d7b4) | C9/C1 | `agent/nurserie-reborn` |
@@ -196,8 +196,11 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
    **C19** est attribuée à **Codex** (`agent/decodage-hud`) : décodage Ghidra
    exclusif des fonctions du HUD (bloc UI fusionné, copie privée modifiable),
    spécification `research/63-hud-code.md`, sans modification du client Rust ;
-   l'implémentation fera l'objet d'une tâche séparée.
-   R19 est clôturée en l'état : `adb shell` a encore expiré pendant la
+   l'   implémentation fera l'objet d'une tâche séparée. **C6** est intégrée
+   (`41e39db`, fusion `634ec4a` + correction test R20 `82c044b`), suite locale
+   verte (94 tests app, 142 tests Python). **R21** est arrêtée par FreePi
+   (contexte épuisé, aucun fichier produit) ; reprise possible en lot plus
+   court. R19 est clôturée en l'état : `adb shell` a encore expiré pendant la
    reprise ; reprise possible des captures si adb redevient fiable.
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
    mesurée sur les captures 1168×730 ; layout testé en 1280×720 et 938×522.

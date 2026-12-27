@@ -858,6 +858,16 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `research/63-hud-code.md` (adresses, provenance, confiance), scripts
   `tools/ghidra/**` si nécessaire, note `docs/progress/decodage-hud.md`.
   Aucun fichier `crates/**` modifié ; implémentation dans une tâche séparée.
+- **C6 intégrée** (FreeBuff, `41e39db`, fusion `634ec4a`) : écran VIP/IAP/
+  quotidien/événements (`ui_vip.rs`), moteur `reborn-core::vip`, codec
+  `IceAgeDailyBonus` (`reborn-formats::daily_bonus`), câblage additif
+  `main.rs`, docs `research/54-vip-evenements.md` et checklist 09. Conflit
+  unique dans `main.rs` résolu en conservant C17 (`panel_shown`, `Nursery`,
+  `quest_flow`) et en excluant `Vip`/`Events` du dessin `controls`. Correction
+  du test R20 `screenshots/` ignoré dans le dépôt (`82c044b`). Suite locale
+  verte : 94 tests app, 142 tests Python ; rendu C6 non vérifié à l'écran.
+- **R21 arrêtée** : FreePi a épuisé sa fenêtre de contexte avant de produire
+  un fichier (`agent/mesure-hud` reste propre sur la base `79fddb9`).
 - **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
   à **FreeBuff** (`agent/suivi-taches-quetes`, fiche et prompt). Uniquement
   `reborn-core` (`quests.rs`, `simulation.rs`, `game.rs`), kinds sourcés de
