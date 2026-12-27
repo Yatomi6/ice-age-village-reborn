@@ -10,6 +10,13 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 
 | ID | Tâche | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
+| [R01](tasks/ui/R01.md) | Barre haute et avatar | P0 | disponible | — | — |
+| [R02](tasks/ui/R02.md) | Commandes et tiroirs du village | P0 | en attente | R01 | — |
+| [R03](tasks/ui/R03.md) | Nom, progression et fondu | P0 | en attente | R02 | — |
+| [R04](tasks/ui/R04.md) | Dialogue initial et couches modales | P0 | en attente | R03, C54, C55, C59, C75 | — |
+| [R05](tasks/ui/R05.md) | Parcours depuis le HUD | P0 | en attente | R02, IC1 | — |
+| [R06](tasks/ui/R06.md) | Écrans secondaires et recette | P1 | en attente | R04, R05 | — |
+| [RG1](tasks/ui/RG1.md) | Ghidra · questions résiduelles HUD | P1 | en attente | constat non résolu | — |
 | O1 | Orchestration (board, prompts, lanceur) | P0 | intégrée | — | `main` |
 | IC1 | Câblage client : intégrer les modules UI livrés dans main.rs | P0 | intégrée (Codex-2, 60e4ba0) | C36–C45, C48–C52, C57–C64 | `agent/ui-integration-1` |
 | G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | intégrée | Ghidra exclusif | `agent/elevage` |
@@ -151,8 +158,8 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | [C74-01](tasks/ui/suites/C74-01.md) | Identifiants sans bras de dessin mais porteurs (P=15,16,31,50,54,87) | P1 | en attente | C74 | — |
 | [C75](tasks/ui/C75.md) | Transitions, superpositions et retours sensoriels | P1 | attribuée (Codex, lot ui-lot-monde, après C59) | C38, C39, C59 | `agent/ui-lot-monde` |
 | [C76](tasks/ui/C76.md) | Audit multilingue et formats | P1 | disponible | C35, C37, C57 | `agent/ui-c76` |
-| [C77](tasks/ui/C77.md) | Contrôle des lacunes et corrections complémentaires | P0 | en attente | C60, C72, C73, C74 | `agent/ui-c77` |
-| [C78](tasks/ui/C78.md) | Recette Linux et profils de rendu | P0 | en attente | C34 à C77 et leurs fiches filles | `agent/ui-c78` |
+| [C77](tasks/ui/C77.md) | Contrôle des lacunes et corrections complémentaires | P0 | en attente | C60, C72, C73, C74, R06 | `agent/ui-c77` |
+| [C78](tasks/ui/C78.md) | Recette Linux et profils de rendu | P0 | en attente | C34 à C77 et leurs fiches filles, R01–R06, bilan RG1 si ouvert | `agent/ui-c78` |
 | [C79](tasks/ui/C79.md) | Recette Android ARM64 | P0 | en attente | C78 | `agent/ui-c79` |
 | [C80](tasks/ui/C80.md) | Bilan de couverture et décision de livraison | P0 | en attente | C78, C79 | `agent/ui-c80` |
 | Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | intégrée (FreeBuff, 0b1d7b6) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
@@ -261,6 +268,10 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - Q1 : nom exact de la 2ᵉ monnaie (`reward_b`) non fourni par le code.
 
 ## Prochaines actions
+
+**28 décembre — commencer par [R01](tasks/ui/R01.md)** puis R02 et R03. R05 peut suivre R02 en lecture du client. R04 attend les propriétaires actuels. RG1 ne bloque que les points sans preuve. Voir [le diagnostic](ui-revue.md). Les intégrations C et IC1 restent acquises. La validation visuelle est ouverte.
+
+## Journal des attributions antérieures
 
 - [File UI C34–C80](tasks/ui/README.md) et [consigne du coordinateur](tasks/ui/COORDINATION.md). Transmettre chaque fiche entière.
 - Première vague attribuée sur la base `f30df8c` : C34 (`agent/c34-collections`, rapports seulement), C35 (`agent/ui-c35`, rapports seulement), C36 (`agent/ui-c36`, `ui_reborn.rs`). Modèles à confirmer par le propriétaire. Worktrees créés ; aucun chemin partagé entre les trois.

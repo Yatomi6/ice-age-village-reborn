@@ -2,7 +2,11 @@
 
 Transmettre **un fichier Cxx.md entier par modèle** avec accès au dépôt local. Chaque fichier indique le résultat, les cas de recette, les sources, les chemins réservés, la branche et la remise. Les modèles n’ont besoin d’aucun historique de discussion. Le [coordinateur](COORDINATION.md) est le seul à attribuer et intégrer. Les fiches décrivent du travail à faire.
 
-## Commencer
+## Reprise du 28 décembre
+
+Suivre [le tableau](../../board.md) et les fiches R01–R06 et RG1 en tête de file. [Diagnostic et critères de recette](../../ui-revue.md). Conserver les attributions en cours.
+
+## Ordre initial C34–C80 (historique)
 
 1. Confier [C35](C35.md) à la personne chargée des références, [C36](C36.md) à celle chargée du client. [C34](C34.md) est la tâche Collections déjà ouverte, à attribuer une seule fois.
 2. Après C36, [C37](C37.md) stabilise les composants. Prioriser ensuite [le HUD](C38.md), [le menu](C39.md), [la boutique](C40.md), [les collections](C43.md) et [la nurserie](C46.md) selon les prérequis. Les enquêtes C72–C74 peuvent démarrer dès C35.
