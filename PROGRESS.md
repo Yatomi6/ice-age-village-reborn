@@ -970,12 +970,20 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   (104 tests app verts, aucun changement visuel), note
   `docs/progress/panneaux-inline-ui.md`, captures locales
   `/home/yatomi/tmp/c25/`.
-- **C26 attribuée à FreeBuff** (`agent/preparation-p12`, sans Ghidra, prompt
-  `docs/prompts/c26-preparation-p12.md`) en attendant C23 : inventaire de
-  l'existant menu/pause/options/aide, clés `.LANG` présentes dans le cache
-  (noms seulement), lecture en lecture seule du WIP C5 `agent/menu-pause`,
-  recommandation de module pour C24, dans `research/67-p12-preparation.md`
-  et `docs/progress/preparation-p12.md`.
+- **C26 intégrée** (FreeBuff, `628d0f1`, fusion `0df2704`) : inventaire de
+  l'existant menu/pause/options/aide, présence des clés `.LANG` du cache
+  (noms seulement), revue en lecture seule du WIP C5 `agent/menu-pause`,
+  recommandation du module `ui_menu.rs` pour C24, dans
+  `research/67-p12-preparation.md` et `docs/progress/preparation-p12.md`.
+  Aucun code Rust modifié ; `./dev agent check` vert (tests app verts, 142
+  tests Python).
+- **C29 attribuée à FreeBuff** (`agent/mesures-hud-captures`, sans Ghidra,
+  prompt `docs/prompts/c29-mesures-hud-captures.md`) en attendant C27 :
+  mesures pixel exactes du HUD original sur les 28 captures locales
+  (`screenshots/`, #1/#3/#5/#21/#26, hors dépôt), coordonnées normalisées
+  et logiques 938×522/1280×720, écarts avec le HUD actuel (`ui_hud.rs`),
+  rapprochement C19, dans `research/69-hud-mesures-captures.md` et
+  `docs/progress/mesures-hud-captures.md`.
 - **Priorité HUD (propriétaire)** : le HUD actuel n'est pas conforme au jeu
   original. **C27 — HUD du village 1:1 : dossier Ghidra complet (P=0)** est
   attribuée à **FreePi** (`agent/hud-1to1`, Ghidra exclusif, prompt
@@ -989,4 +997,4 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   (`agent/integration-hud-1to1`, sans Ghidra, prompt
   `docs/prompts/c28-integration-hud-1to1.md`) : implémenter `research/68-hud-1to1.md`
   dans `ui_hud.rs`/`scene_ui.rs`/`main.rs` minimal, tests et captures hors
-  dépôt. C26 (FreeBuff, préparation P=12) reste en cours en parallèle.
+  dépôt. En attendant C27, FreeBuff exécute C29 (mesures HUD sur captures).
