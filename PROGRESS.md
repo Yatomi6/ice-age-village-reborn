@@ -982,9 +982,18 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `research/69-hud-mesures-captures.md` et
   `docs/progress/mesures-hud-captures.md` : boîtes, coordonnées normalisées
   et logiques, écarts avec `HudLayout`/`ui_hud.rs`. Aucun code Rust touché.
-- **C24 attribuée à FreeBuff** (`agent/panneau-ui-1`, sans Ghidra, prompt
-  `docs/prompts/c24-panneau-ui-1.md`) : implémenter le panneau P=12
-  Menu/pause (`ui_menu.rs`) depuis le dossier C23 (`research/66-panneau-ui.md`).
+- **C24 intégrée** (FreeBuff, `5bf58e3`, fusion `e3964e1`) : panneau P=12
+  Menu/pause implémenté dans le nouveau module `crates/reborn-app/src/ui_menu.rs`
+  (layout, 11 libellés, 14 callbacks, visibilités, états, clavier), câblage
+  minimal dans `main.rs`/`scene_ui.rs`, note `docs/progress/panneau-ui-1.md`.
+  Limites : disposition de repli (fiches réelles `UI+1190[12]`/`UI+11b0[12]`
+  dans le cache local), 3 clés `.LANG` absentes masquées, cibles P=15/16/17
+  routées vers Options/Aide, fondu provisoire. Release reconstruite
+  (`target/release/reborn-app`, 10:46). Changement visible.
+- **C30 attribuée à FreeBuff** (`agent/p12-controle`, sans Ghidra, prompt
+  `docs/prompts/c30-p12-controle.md`) en attendant C27 : contrôle à l'écran du
+  panneau P=12 (captures hors dépôt), correctifs ciblés `ui_menu.rs`, tests,
+  notes `docs/progress/p12-controle.md` et `research/70-p12-controle.md`.
 - **C23 intégrée** (FreePi, `cd8f706`, fusion `506a5c7`) : dossier Ghidra
   complet du panneau P=12 Menu/pause dans `research/66-panneau-ui.md`
   (formules de position, tables d'entrées, 11 libellés + 26 debug, 14
