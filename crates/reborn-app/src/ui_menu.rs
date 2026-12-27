@@ -867,4 +867,31 @@ mod tests {
         assert!(focus.focused && !focus.pressed);
         assert!(!button_state(false, true, false).pressed);
     }
+
+    #[test]
+    fn localized_labels_never_expose_raw_keys_or_markers() {
+        let lang = language();
+        let marker: String = ['[', 'x', ']'].into_iter().collect();
+        for fiche in 27..=37u16 {
+            let Some((source, _)) = text_label(fiche, 0) else {
+                continue;
+            };
+            if let Some(label) = localized_label(source, &lang) {
+                assert!(!label.contains(&marker), "fiche {fiche}");
+                if let LabelSource::Lang(key) = source {
+                    assert_ne!(label, key, "fiche {fiche} expose la cle brute");
+                }
+            }
+        }
+        // Clé absente du cache : aucun texte brut n'est inventé.
+        assert!(localized_label(
+            LabelSource::Lang("MessageDidomigate_Title"),
+            &HashMap::new()
+        )
+        .is_none());
+        assert_eq!(
+            localized_label(LabelSource::Literal("DLC"), &HashMap::new()).as_deref(),
+            Some("DLC")
+        );
+    }
 }
