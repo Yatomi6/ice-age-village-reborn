@@ -780,3 +780,31 @@ Règle établie par Ghidra et validée (768/768 éléments) :
   `1d58a5e`). Documentaire seulement : `adb shell echo ok` a encore expiré
   (124), aucune capture. Tâche clôturée en l'état ; reprise possible si adb
   devient fiable (paire C8 conservée comme seule référence appariée).
+
+## Orchestration — 27 décembre 2026 (vague C17/C15/Q4/R20)
+
+- **C17 — Refonte visuelle complète de l'UI Reborn d'après les 28 captures**
+  attribuée à **Codex** (`agent/refonte-ui-captures`, fiche
+  `docs/progress/tasks/c17-refonte-ui-captures.md`, mega prompt
+  `docs/prompts/c17-refonte-ui-captures.md`). Audit mesuré capture par
+  capture, correction de tous les écrans (HUD, popups, quêtes/dialogues,
+  boutique, inventaire/collections, nurserie, mini-jeux, VIP/IAP, chargement,
+  carte si existante) avec captures locales avant/après hors dépôt en
+  1280×720 et 938×522, rapport `docs/validation/rapport-c17.md`.
+- **C15 — Tutoriel de première partie** attribuée à **Copilot**
+  (`agent/tutoriel-reborn`, fiche et prompt mis à jour). Ghidra exclusif
+  (`TutorialsTutorial_*`, `IceAgeFirstAction`), module autonome
+  `ui_tutorial.rs`, câblage minimal additif dans `main.rs`, `reborn-formats`
+  uniquement ; concurrence C17 respectée (pas de modification des modules UI
+  ni de `reborn-core`).
+- **Q4 — Suivi étendu des types de tâches de quête dans le moteur** attribuée
+  à **FreeBuff** (`agent/suivi-taches-quetes`, fiche et prompt). Uniquement
+  `reborn-core` (`quests.rs`, `simulation.rs`, `game.rs`), kinds sourcés de
+  `research/12`/`23`, sans Ghidra, sans UI ni `reborn-formats`.
+- **R20 — Matrice de contrôle visuel captures ↔ écrans UI Reborn** attribuée à
+  **FreePi** (`agent/controle-captures-ui`, fiche et prompt). Outil
+  `tools/ui_capture_matrix.py` + tests + `docs/design/ui-reborn-controle-captures.md`,
+  sans Rust, sans lancement du jeu.
+- Décision de concurrence : Codex C17 est l'écrivain principal de `main.rs` et
+  des modules UI ; Copilot C15 se limite à un câblage minimal additif dans
+  `main.rs`. Les intégrations seront relues par l'orchestrateur.

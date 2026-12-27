@@ -73,14 +73,17 @@ Priorités : P0 (bloquant le 1:1), P1 (important), P2 (plus tard).
 | R17 | Audit des chaînes d'interface et de la couverture `.LANG` du client | P2 | intégrée (FreePi, 09fa49c) | — | `agent/audit-libelles-client` |
 | R18 | Inventaire des libellés UI complété (suite R17) | P2 | intégrée (FreePi, 02df2d9) | R17/R13 | `agent/libelles-ui-complets` |
 | R19 | Captures originales appariées par adb (suite C8/R16) | P2 | intégrée (Copilot, f0c3824 ; adb shell bloqué, aucune capture) | C8/R16/R15 | `agent/captures-adb-suite` |
+| R20 | Matrice de contrôle visuel captures ↔ écrans UI Reborn | P2 | attribuée (FreePi) | R12/R14/R18 | `agent/controle-captures-ui` |
 | C9 | Socle UI Reborn + HUD du village | P0 | intégrée (Copilot, b99eb538) | C1/R12 | `agent/hud-reborn` |
 | C10 | Boutique, inventaire, collections UI Reborn | P1 | intégrée (FreeBuff, 9df665e) | C9/C1 | `agent/boutique-reborn` |
 | C11 | Nurserie et élevage UI Reborn | P1 | intégrée (FreeBuff, 682d7b4) | C9/C1 | `agent/nurserie-reborn` |
 | C12 | Carte du monde, voisins et social UI Reborn | P2 | bloquée (après C9/C7) | C9/C7 | `agent/carte-social-reborn` |
 | C13 | Mini-jeux UI Reborn | P2 | intégrée (FreeBuff, 2e7a8b9) | C9 | `agent/minijeux-reborn` |
 | C14 | Quêtes, dialogues guidés et popups en UI Reborn | P0 | intégrée (FreeBuff, 18f2ae5) | C9/C1/R14 | `agent/quetes-dialogues-reborn` |
-| C15 | Tutoriel de première partie (UI Reborn) | P1 | bloquée (après C14) | C14/C9, Ghidra exclusif | `agent/tutoriel-reborn` |
+| C15 | Tutoriel de première partie (UI Reborn) | P1 | attribuée (Copilot) | C14/C9, Ghidra exclusif | `agent/tutoriel-reborn` |
 | C16 | Animations scénarisées de déblocage (Buck/Dino World, bateau pirate) | P2 | bloquée (après C9/UI) | C9, Ghidra exclusif | `agent/animations-deblocage` |
+| C17 | Refonte visuelle complète de l'UI Reborn d'après les 28 captures | P0 | attribuée (Codex) | C9..C14 | `agent/refonte-ui-captures` |
+| Q4 | Suivi étendu des types de tâches de quête dans le moteur | P1 | attribuée (FreeBuff) | Q1/research 12/23 | `agent/suivi-taches-quetes` |
 | V13 | Validation de l'UI Reborn | P1 | bloquée (après C9..C13/C5..C7) | C9..C13/C5..C7 | `agent/validation-ui-reborn` |
 | D6 | Templates GitHub et première contribution | P2 | intégrée (Copilot) | README/CONTRIBUTING | `agent/templates-github` |
 | P6 | Vérification Android : lancement, cache et rendu | P1 | intégrée (Copilot) | P5/P4 | `agent/android-verification` |
@@ -128,6 +131,13 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 - 2026-12-26 : **un seul agent à la fois sur `crates/reborn-app/src/main.rs`**
   (C1 puis C5/C6/C7, séquentiellement). C2/C3/C4/C8 n'y touchent pas et
   peuvent tourner en parallèle.
+- 2026-12-27 : vague parallèle décidée par le propriétaire : **C17 (Codex)**
+  refait toute l'UI depuis les 28 captures (écrivain principal de `main.rs`,
+  `scene_ui.rs` et des modules UI) ; **C15 (Copilot)** met en place le tutoriel
+  dans `ui_tutorial.rs` + câblage minimal additif dans `main.rs` + Ghidra
+  exclusif ; **Q4 (FreeBuff)** étend le suivi des tâches de quête dans
+  `reborn-core` uniquement ; **R20 (FreePi)** produit la matrice de contrôle
+  des captures (outil + docs, sans Rust ni jeu).
 - 2026-12-26 : backlog actif = plan V12 (`docs/validation/plan-corrections-1to1.md`),
   découpé en C1..C8. R10 est absorbée par R10b/R11/V12.
 
@@ -155,10 +165,12 @@ Les tâches sans Ghidra (F1/F2, H1, S1) peuvent tourner en parallèle.
 
 ## Prochaines actions
 
-1. Prochaine tâche de la file UI : **C15** (tutoriel de première partie,
-   `main.rs` libre depuis C14), puis C16, C5, C6, C7 **un à un** ; C12 après
-   C7 ; V13 en dernier. Aucune tâche n'est attribuée à ce stade.
-   R19 est clôturée en l'état : `adb shell` a encoré expiré pendant la
+1. Vague en cours (27 déc. 2026) : **C17** (Codex, refonte UI depuis les
+   captures), **C15** (Copilot, tutoriel + Ghidra exclusif), **Q4** (FreeBuff,
+   suivi des tâches de quête dans le moteur), **R20** (FreePi, matrice de
+   contrôle des captures). Intégrer ensuite C17, C15, Q4 et R20, puis reprendre
+   la file UI : C16, C5, C6, C7 **un à un** ; C12 après C7 ; V13 en dernier.
+   R19 est clôturée en l'état : `adb shell` a encore expiré pendant la
    reprise ; reprise possible des captures si adb redevient fiable.
 3. Canvas UI (décision R12) : positions exprimées en % de la zone utile
    mesurée sur les captures 1168×730 ; layout testé en 1280×720 et 938×522.
