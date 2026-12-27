@@ -125,26 +125,19 @@ pub(super) const HUD_ACTIONS: [(&str, Screen); 5] = [
 /// boutique (attribution par devise M, client : Shop pour les deux) ; 74 et 95
 /// conservent les cibles client (Menu P=12 élevée pour 91 ; avatar M).
 fn village_controls(hud: &HudLayout, state: &HudState) -> Vec<(Bounds, Action)> {
-    let mut out = vec![
-        (hud.hit(hud.vip, 0.), Action::Open(Screen::Vip)),
-        (hud.hit(hud.coins_plus, 0.), Action::Open(Screen::Shop)),
-        (hud.hit(hud.acorns_plus, 0.), Action::Open(Screen::Shop)),
-        (hud.hit(hud.menu, 0.), Action::Open(Screen::Help)),
-        (hud.hit(hud.goals, 10.), Action::Command("hud_goals".into())),
-        (hud.hit(hud.stuff, 10.), Action::Command("hud_tools".into())),
+    let mut actions = vec![
+        Action::Open(Screen::Vip),
+        Action::Open(Screen::Shop),
+        Action::Open(Screen::Shop),
+        Action::Open(Screen::Help),
+        Action::Open(Screen::VillageStatus),
+        Action::Command("hud_goals".into()),
+        Action::Command("hud_tools".into()),
     ];
     if state.tools_open {
-        // Priorité décodée (5e05ac, visite en ordre inverse des boutons) :
-        // fiches 83 < 85 < 87 < 91 < 99, les plus élevées au-dessus.
-        for index in [2usize, 1, 0, 4, 3] {
-            out.push((
-                hud.hit(hud.actions[index], 10.),
-                Action::Open(HUD_ACTIONS[index].1),
-            ));
-        }
+        actions.extend([2usize, 1, 0, 4, 3].map(|i| Action::Open(HUD_ACTIONS[i].1)));
     }
-    out.push((hud.hit(hud.avatar, 0.), Action::Open(Screen::VillageStatus)));
-    out
+    hud.controls(state).into_iter().zip(actions).collect()
 }
 
 /// Clic physique sur le HUD village : bornes incluses (`6642c0`), priorité
@@ -173,24 +166,19 @@ pub(super) fn village_hit(
         return Some(action);
     }
     // Héritage client hors P=0 (mêmes boîtes que la scène 938×522).
-    for (rect, action) in [
-        (
-            hud.fullscreen.render_rect(),
-            Action::Command("fullscreen".into()),
-        ),
-        (hud.zoom_in.render_rect(), Action::Command("zoom_in".into())),
-        (
-            hud.zoom_out.render_rect(),
-            Action::Command("zoom_out".into()),
-        ),
-    ] {
-        let r = view.project(rect);
+    for (bounds, command) in hud
+        .legacy_controls()
+        .into_iter()
+        .zip(["zoom_out", "zoom_in", "fullscreen"])
+        .rev()
+    {
+        let r = view.project(bounds.render_rect());
         if point_px[0] >= r.origin[0]
             && point_px[0] <= r.origin[0] + r.size[0]
             && point_px[1] >= r.origin[1]
             && point_px[1] <= r.origin[1] + r.size[1]
         {
-            return Some(action);
+            return Some(Action::Command(command.into()));
         }
     }
     None
@@ -412,7 +400,12 @@ impl Controls {
         // Les panneaux spécialisés dessinent et testent leurs propres lignes.
         if matches!(
             scene.screen,
-            Screen::Nursery | Screen::Shop | Screen::Collections | Screen::Quests
+            Screen::Nursery
+                | Screen::Shop
+                | Screen::Collections
+                | Screen::Quests
+                | Screen::Vip
+                | Screen::Events
         ) {
             return None;
         }
@@ -745,14 +738,24 @@ impl Rows {
 
     pub fn clicked(
         &self,
+        captured: &mut Option<Selection>,
+        event: PointerEvent,
         click: Option<[f32; 2]>,
         panel: Panel,
         point: [f32; 2],
         window: [u32; 2],
     ) -> Option<Selection> {
+        if !self.enabled {
+            return None;
+        }
         let selection = self.hit(panel, point, window)?;
+        if matches!(event, PointerEvent::Down { .. }) {
+            *captured = Some(selection);
+        }
+
         macroquad::miniquad::window::set_mouse_cursor(macroquad::miniquad::CursorIcon::Pointer);
-        (self.hit(panel, click?, window)? == selection).then_some(selection)
+        (self.hit(panel, click?, window)? == selection && captured.take() == Some(selection))
+            .then_some(selection)
     }
 
     pub fn hit(&self, _panel: Panel, point: [f32; 2], window: [u32; 2]) -> Option<Selection> {

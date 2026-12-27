@@ -902,6 +902,8 @@ pub(super) fn draw_hud(
                 focus(layout.px(layout.actions[index]).rect());
             }
             if let Some(view) = logical_view {
+                let cell = layout.px(layout.actions[index]).rect();
+                action_clip(Some(clips.push(ui_reborn::Clip::from_rect(cell)).rect()));
                 draw_localized(
                     atlases,
                     view,
@@ -913,6 +915,7 @@ pub(super) fn draw_hud(
                     0.75,
                     WHITE,
                 );
+                action_clip(Some(clips.pop().rect()));
             }
         }
         let previous = clips.pop();

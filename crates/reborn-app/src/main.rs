@@ -37,10 +37,16 @@ mod ui_shop;
 mod ui_tutorial;
 mod ui_unlocks;
 mod ui_vip;
+use menu::Preferences;
 use reborn_render::scenes::Screen;
 use scene_ui::world;
 use scene_ui::{Rows, Selection};
 use ui_completion::{CollectionsState, CollectionsTab, Completion, CompletionQueue, RewardStatus};
+use ui_menu::{
+    identity,
+    reading::{Page, Reader},
+    MenuOutcome, MenuTarget,
+};
 use ui_reborn::{Back, Detail, Navigation, PointerEvent, PointerOutcome, Window};
 use ui_shop::{PurchaseOffer, PurchaseOutcome, PurchaseRefusal, PurchaseState};
 
@@ -884,26 +890,6 @@ impl AudioEngine {
         !self.muted && self.master > 0.0 && self.music_gain > 0.0
     }
 
-    fn adjust_volume(&mut self, delta: f32) {
-        self.master = (self.master + delta).clamp(0.0, 1.0);
-        if self.master > 0.0 {
-            self.muted = false;
-        }
-        self.apply_volumes();
-        event!(
-            3,
-            "audio: volume {:.2}{}",
-            self.master,
-            if self.muted { " (muet)" } else { "" }
-        );
-    }
-
-    fn toggle_mute(&mut self) {
-        self.muted = !self.muted;
-        self.apply_volumes();
-        event!(3, "audio: {}", if self.muted { "muet" } else { "actif" });
-    }
-
     fn apply_volumes(&mut self) {
         for inst in &self.instances {
             if inst.fade.is_some() {
@@ -1629,6 +1615,159 @@ fn close_panel(
     }
 }
 
+fn publish_preferences(
+    current: &mut Preferences,
+    next: Preferences,
+    map: &Path,
+    tx: &transaction::Session,
+    audio: &mut Option<AudioEngine>,
+) -> std::io::Result<()> {
+    let mut batch = transaction::Batch::default();
+    next.stage(map, &mut batch)?;
+    batch.commit(tx)?;
+    *current = next;
+    apply_mix(next, audio);
+    Ok(())
+}
+fn apply_mix(p: Preferences, audio: &mut Option<AudioEngine>) {
+    if let Some(a) = audio {
+        a.master = p.master;
+        a.muted = p.muted;
+        a.music_gain = p.music;
+        a.sfx_gain = p.effects;
+        a.apply_volumes();
+    }
+}
+fn mix_key(p: &mut Preferences, key: KeyCode) {
+    if key == KeyCode::F8 {
+        p.muted = !p.muted;
+        return;
+    }
+    let delta = if key == KeyCode::Equal { 0.1 } else { -0.1 };
+    p.master = (p.master + delta).clamp(0., 1.);
+    if p.master > 0. {
+        p.muted = false;
+    }
+}
+
+#[derive(Default)]
+struct Reading {
+    reader: Reader,
+    body: String,
+    delta: isize,
+}
+impl Reading {
+    fn open(
+        &mut self,
+        page: Page,
+        cache: &Path,
+        lang: &HashMap<String, String>,
+        menu: &menu::Menu,
+    ) -> bool {
+        let topic = menu.topics.get(menu.topic).map(|(_, body)| body.as_str());
+        let Some(body) = page.content(cache, lang, topic) else {
+            return false;
+        };
+        self.reader.open(page);
+        if self.reader.current() != Some(page) {
+            return false;
+        }
+        self.body = body;
+        self.delta = 0;
+        true
+    }
+    fn draw(&mut self, ui: &Ui, menu: &menu::Menu, fx: Effect) {
+        let title = if self.reader.current() == Some(Page::Guide) {
+            menu.topics.get(menu.topic).map(|(s, _)| s)
+        } else {
+            None
+        };
+        let (x, y, w, h) = ui.panel(fx, title.map(String::as_str).unwrap_or_default(), false);
+        let scale = menu::GUIDE_TEXT_SCALE;
+        let width = w - menu::GUIDE_TEXT_MARGIN;
+        let lines = ui_reborn::wrap_label(
+            &renderable(&self.body, ui.font, ui.lang),
+            width,
+            scale,
+            &|s| ui.font.line_width(s),
+        );
+        let step = 26.;
+        let rows = ((h - 60.) / step) as usize;
+        for (i, line) in self
+            .reader
+            .visible(&lines, rows, std::mem::take(&mut self.delta))
+            .iter()
+            .enumerate()
+        {
+            ui.text(
+                &ui.fit(line, width, scale),
+                x + 18.,
+                y + 56. + i as f32 * step,
+                scale,
+                with_alpha(WHITE, fx.alpha),
+                Align::Left,
+                fx,
+            );
+        }
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+fn menu_action(
+    fiche: u16,
+    panel: &mut Option<Panel>,
+    fade: &mut Fade,
+    audio: &mut Option<AudioEngine>,
+    reading: &mut Reading,
+    cache: &Path,
+    lang: &HashMap<String, String>,
+    menu: &menu::Menu,
+) {
+    if ui_menu::transition_locked(fade) {
+        return;
+    }
+    let page = match ui_menu::outcome(fiche) {
+        Some(MenuOutcome::OpenSubpage(Panel::Guide)) => Some(Page::Guide),
+        Some(MenuOutcome::Unavailable(MenuTarget::Credits)) => Some(Page::Credits),
+        Some(MenuOutcome::Unavailable(MenuTarget::Contact)) => Some(Page::Contact),
+        Some(MenuOutcome::Unavailable(MenuTarget::Privacy)) => Some(Page::Policy),
+        _ => None,
+    };
+    if let Some(page) = page {
+        if reading.open(page, cache, lang, menu) {
+            *panel = Some(Panel::Guide);
+            fade.set(true);
+            fade.elapsed_ms = 0;
+            if let (Some(a), Some(sound)) = (audio, ui_menu::callback_sound(fiche)) {
+                a.play_label(sound, 0.6);
+            }
+        }
+    } else {
+        ui_menu::activate(fiche, panel, fade, audio);
+    }
+}
+
+#[derive(Default)]
+struct NameInput {
+    editor: identity::Editor,
+    draft: Option<String>,
+}
+impl NameInput {
+    fn cancel(&mut self) {
+        self.draft = None;
+        self.editor.cancel();
+    }
+    fn edit(&mut self, text: String) {
+        self.editor.edit(&text);
+        self.draft = Some(text);
+    }
+    fn submit(&mut self, limit: Option<usize>) -> Option<String> {
+        self.editor.review(limit).ok()?;
+        let value = self.editor.confirm();
+        self.draft = None;
+        value
+    }
+}
 struct PurchaseStorage<'a> {
     cache: &'a Path,
     collections: &'a [u8],
@@ -1693,6 +1832,9 @@ fn confirm_shop_purchase<'a>(
             .and_then(|snap| snap.resume(tables, sess.simulation().game().now_ms))
             .map_err(|_| ())?;
         let placement = make_placement(catalog, name, place_cursor.0.max(0), place_cursor.1.max(0));
+        if item_cost(next.simulation(), name) != quote {
+            return Err(());
+        }
         let idx = next.buy_and_place(name, placement).map_err(|_| ())?;
         let (flag, stage) = collection_event_args(catalog, name);
         let rewards = next.collection_event(name, flag, stage, CollWorld::Ice);
@@ -1863,9 +2005,41 @@ fn layers(
 #[derive(Default)]
 struct Gesture {
     start: Option<(Option<Window>, [f32; 2])>,
+    capture: Navigation,
 }
 impl Gesture {
-    fn read(&mut self, layer: Option<Window>, event: PointerEvent) -> Option<[f32; 2]> {
+    fn read(&mut self, layer: Option<Window>, event: PointerEvent, scale: f32) -> Option<[f32; 2]> {
+        // Nav owns modal capture. Rows validates the actual selection on release.
+        if layer != self.capture.top() {
+            self.start = None;
+            self.capture = Navigation::new();
+            if let Some(window) = layer {
+                self.capture.open(window);
+            }
+        }
+        let logical = |point: [f32; 2]| point.map(|v| v / scale.max(f32::EPSILON));
+        let mapped = match event {
+            PointerEvent::Down { pointer, point } => PointerEvent::Down {
+                pointer,
+                point: logical(point),
+            },
+            PointerEvent::Move { pointer, point } => PointerEvent::Move {
+                pointer,
+                point: logical(point),
+            },
+            PointerEvent::Up { pointer, point } => PointerEvent::Up {
+                pointer,
+                point: logical(point),
+            },
+            other => other,
+        };
+        let routed = self
+            .capture
+            .pointer(mapped, |_| layer.map(|window| window.rank() as usize));
+        if routed == PointerOutcome::Ignored {
+            return None;
+        }
+
         match event {
             PointerEvent::Down { point, .. } => self.start = Some((layer, point)),
             PointerEvent::Cancel { .. } => self.start = None,
@@ -1873,12 +2047,13 @@ impl Gesture {
                 let (owner, origin) = self.start?;
                 if owner != layer
                     || (point[0] - origin[0]).hypot(point[1] - origin[1])
-                        > ui_reborn::DRAG_THRESHOLD
+                        > ui_reborn::DRAG_THRESHOLD * scale
                 {
                     self.start = None;
                 } else if matches!(event, PointerEvent::Up { .. }) {
                     self.start = None;
-                    return Some(origin);
+                    return matches!(routed, PointerOutcome::World | PointerOutcome::Activate(_))
+                        .then_some(origin);
                 }
             }
         }
@@ -2926,12 +3101,12 @@ async fn main() {
     };
     let map_bytes = std::fs::read(&save_path).ok();
     let base_save = map_bytes.as_deref().and_then(SaveFile::decode);
-    if base_save.is_some() {
+    if let Some(saved) = &base_save {
         event!(
             3,
             "save loaded: {} ({} objects)",
             save_path.display(),
-            base_save.as_ref().unwrap().objects.len()
+            saved.objects.len()
         );
     }
     // Optional player profile next to the map save (original IceAgePlayerVO).
@@ -2942,11 +3117,67 @@ async fn main() {
     if let Some(p) = &profile {
         event!(4, "profile loaded, level {}", p.level);
     }
-    // Localized strings (French if available, else English).
+    // UI font: cache atlas `1_000` + F1/F2 glyph map, rendered through
+    // `reborn_render::Font`.
+    let font_source = load_font_source(&cache, &atlases);
+    let ui_font: Option<RenderFont> = font_source.as_ref().and_then(|src| {
+        let header = atlases.get(src.atlas)?.header.as_ref()?;
+        let atlas = RenderAtlas {
+            id: src.atlas as u32,
+            header,
+        };
+        Some(RenderFont::new(
+            atlas,
+            src.mapping.as_deref(),
+            &src.advances,
+            src.gap,
+            src.line_height,
+        ))
+    });
+    if ui_font.is_some() {
+        let mapped = font_source
+            .as_ref()
+            .and_then(|s| s.mapping.as_ref())
+            .map(|m| m.iter().skip(2).filter(|c| c.is_some()).count())
+            .unwrap_or(0);
+        event!(
+            3,
+            "ui font 1_000 via reborn-render: {} mapped frames, source {}",
+            mapped,
+            if mapped > 0 {
+                "fonts/glyph-map.json"
+            } else {
+                "ASCII fallback"
+            }
+        );
+    } else {
+        event!(2, "ui font 1_000 not loaded from cache textures");
+    }
+    let restored = match Preferences::restore(&save_path) {
+        Ok(p) => Some(p),
+        Err(e) => {
+            if e.kind() != std::io::ErrorKind::NotFound {
+                event!(2, "options: {e}");
+            }
+            None
+        }
+    };
+    let supports = |table: &HashMap<String, String>| {
+        ui_font.as_ref().is_some_and(|font| {
+            ["MainContinue", "MessageQuestionMark"].iter().all(|key| {
+                table.get(*key).is_some_and(|s| {
+                    !s.trim().is_empty()
+                        && s.chars()
+                            .all(|c| c.is_whitespace() || font.glyph(c).is_some())
+                })
+            })
+        })
+    };
     let mut menu = menu::Menu::new(&cache);
+    let french = restored.is_none_or(|p| p.french);
     let mut lang = menu
-        .load(&cache, true)
-        .or_else(|| menu.load(&cache, false))
+        .load_checked(&cache, french, supports)
+        .or_else(|| menu.load_checked(&cache, !french, supports))
         .unwrap_or_default();
     let mut tutorial = ui_tutorial::TutorialState::start_village(&lang);
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
@@ -3137,42 +3368,6 @@ async fn main() {
             );
         }
     }
-    // UI font: cache atlas `1_000` + F1/F2 glyph map, rendered through
-    // `reborn_render::Font`.
-    let font_source = load_font_source(&cache, &atlases);
-    let ui_font: Option<RenderFont> = font_source.as_ref().and_then(|src| {
-        let header = atlases.get(src.atlas)?.header.as_ref()?;
-        let atlas = RenderAtlas {
-            id: src.atlas as u32,
-            header,
-        };
-        Some(RenderFont::new(
-            atlas,
-            src.mapping.as_deref(),
-            &src.advances,
-            src.gap,
-            src.line_height,
-        ))
-    });
-    if ui_font.is_some() {
-        let mapped = font_source
-            .as_ref()
-            .and_then(|s| s.mapping.as_ref())
-            .map(|m| m.iter().skip(2).filter(|c| c.is_some()).count())
-            .unwrap_or(0);
-        event!(
-            3,
-            "ui font 1_000 via reborn-render: {} mapped frames, source {}",
-            mapped,
-            if mapped > 0 {
-                "fonts/glyph-map.json"
-            } else {
-                "ASCII fallback"
-            }
-        );
-    } else {
-        event!(2, "ui font 1_000 not loaded from cache textures");
-    }
     let mut audio = if std::env::var("REBORN_NO_AUDIO").is_ok() {
         event!(3, "audio: désactivé par REBORN_NO_AUDIO");
         None
@@ -3185,6 +3380,17 @@ async fn main() {
             "audio: cache audio absent ou illisible, repli silencieux"
         );
     }
+    let mut prefs = restored.unwrap_or_else(|| Preferences {
+        french,
+        muted: audio.as_ref().is_some_and(|a| a.muted),
+        master: audio.as_ref().map_or(AUDIO_BASE_VOLUME, |a| a.master),
+        music: audio.as_ref().map_or(1., |a| a.music_gain),
+        effects: audio.as_ref().map_or(1., |a| a.sfx_gain),
+    });
+    prefs.french = menu.language == "Français";
+    apply_mix(prefs, &mut audio);
+    let mut reading = Reading::default();
+    let mut name_input = NameInput::default();
     let mut audio_title_started = false;
     let mut kungfu_punch_turn = false;
     // Fade-in from the title screen to the village (Transition::PANEL).
@@ -3237,6 +3443,8 @@ async fn main() {
     let mut camera = None;
     let mut last_panel = None;
     let mut held_bubble = false;
+    let mut row_press = None;
+    let mut pressed_object = None;
     let mut exit = ui_menu::ExitRequest::default();
     prevent_quit();
     let mut save_flash_until = 0.0f32;
@@ -3363,16 +3571,28 @@ async fn main() {
         if exit.take() {
             break;
         }
+        if panel.is_none()
+            && panel_shown.is_none()
+            && completion.is_empty()
+            && quest_flow.is_none()
+            && !arcade_open
+            && audio.is_some()
+            && !tutorial.is_active()
+        {
+            if let Some(key) = [KeyCode::Equal, KeyCode::Minus, KeyCode::F8]
+                .into_iter()
+                .find(|k| is_key_pressed(*k))
+            {
+                let mut next = prefs;
+                mix_key(&mut next, key);
+                if let Err(e) =
+                    publish_preferences(&mut prefs, next, &save_path, &save_tx, &mut audio)
+                {
+                    event!(1, "options: {e}");
+                }
+            }
+        }
         if let Some(a) = audio.as_mut() {
-            if is_key_pressed(KeyCode::Equal) {
-                a.adjust_volume(0.1);
-            }
-            if is_key_pressed(KeyCode::Minus) {
-                a.adjust_volume(-0.1);
-            }
-            if is_key_pressed(KeyCode::F8) {
-                a.toggle_mute();
-            }
             a.update(now_ms());
         }
         if !started {
@@ -3683,15 +3903,18 @@ async fn main() {
                     arcade_open,
                     quest_modal,
                     popup,
-                    shop_detail || nursery_detail,
+                    shop_detail
+                        || nursery_detail
+                        || (panel == Some(Panel::Vip) && vip_screen.iap_pack.is_some()),
                     shop_confirm.pending().is_some(),
                 );
                 let world_input = nav.world_receives() && viewer_input;
-                let locked = tutorial.is_active()
-                    || !popup
-                        && !quest_modal
-                        && !arcade_open
-                        && (ui_menu::transition_locked(&panel_fade) || panel != panel_shown);
+                let locked = !popup
+                    && !quest_modal
+                    && !arcade_open
+                    && (tutorial.is_active()
+                        || ui_menu::transition_locked(&panel_fade)
+                        || panel != panel_shown);
                 let point = mouse_position().into();
                 let event = if locked || touches().len() > 1 {
                     PointerEvent::Cancel { pointer: 0 }
@@ -3704,7 +3927,19 @@ async fn main() {
                 } else {
                     PointerEvent::Cancel { pointer: 0 }
                 };
-                let click = gesture.read(nav.top(), event);
+                let click = gesture.read(
+                    nav.top(),
+                    event,
+                    screen_height() / reborn_render::scenes::Scene::REFERENCE[1] as f32,
+                );
+                if matches!(
+                    event,
+                    PointerEvent::Down { .. } | PointerEvent::Cancel { .. }
+                ) {
+                    row_press = None;
+                }
+                let click = click.filter(|_| get_last_key_pressed().is_none() && wheel == 0.);
+
                 if matches!(event, PointerEvent::Down { .. }) || popup || quest_modal {
                     menu_state.focus_lost();
                 }
@@ -3713,6 +3948,14 @@ async fn main() {
                 }
                 if panel != last_panel {
                     page = ProgressPage::default();
+                    if panel != Some(Panel::Status) {
+                        name_input.cancel();
+                    }
+                    if panel != Some(Panel::Guide) {
+                        reading = Reading::default();
+                    } else if reading.reader.current().is_none() {
+                        reading.open(Page::Guide, &cache, &lang, &menu);
+                    }
                     menu_state.focus_lost();
                     if panel != Some(Panel::Shop) {
                         shop_confirm.cancel();
@@ -3737,6 +3980,29 @@ async fn main() {
                     screen_height().round().max(1.) as u32,
                 ];
                 controls.sync_hud(window, hud_state);
+                let editing = name_input.draft.is_some() && panel == Some(Panel::Status);
+                if editing && !locked && !popup && !quest_modal && !arcade_open {
+                    let mut draft = name_input.draft.clone().unwrap_or_default();
+                    while let Some(c) = get_char_pressed() {
+                        if !c.is_control() {
+                            draft.push(c);
+                        }
+                    }
+                    if is_key_pressed(KeyCode::Backspace) {
+                        draft.pop();
+                    }
+                    name_input.edit(draft);
+                    if is_key_pressed(KeyCode::Escape) {
+                        name_input.cancel();
+                    } else if is_key_pressed(KeyCode::Enter) {
+                        // No verified byte limit or name writer. Keep the draft locally on refusal.
+                        if name_input.submit(None).is_none() {
+                            notice =
+                                Some((ui_shop::unavailable_label(&lang), get_time() as f32 + 2.5));
+                        }
+                    }
+                }
+                let locked = locked || (editing && !popup && !quest_modal);
                 let action = if !locked && !popup && !quest_modal && !arcade_open {
                     controls.read(&mut audio, click)
                 } else {
@@ -3893,7 +4159,9 @@ async fn main() {
                             }
                         }
                     }
-                    if let Some(target) = scene_ui::panel_target(pressed) {
+                    if let Some(target) =
+                        scene_ui::panel_target(pressed).filter(|_| nav.detail().is_none())
+                    {
                         if target == Panel::Quests && panel != Some(target) {
                             let ql = sess.simulation().quests();
                             quest_sel = ql
@@ -3907,7 +4175,7 @@ async fn main() {
                         }
                         toggle_panel(&mut panel, &mut panel_fade, &mut audio, target);
                     }
-                    if pressed(KeyCode::M) {
+                    if pressed(KeyCode::M) && nav.detail().is_none() {
                         panel = None;
                         panel_fade.set(false);
                         arcade_open = true;
@@ -3928,9 +4196,31 @@ async fn main() {
                     }
                     if pressed(KeyCode::Escape) {
                         let back = nav.back();
-                        if panel == Some(Panel::Vip) && vip_screen.benefit_action(Selection::Close)
+                        if panel == Some(Panel::Guide)
+                            && reading.reader.back()
+                            && reading.reader.current().is_some()
+                        {
+                            if let Some(previous) = reading.reader.current() {
+                                reading.open(previous, &cache, &lang, &menu);
+                            }
+                        } else if panel == Some(Panel::Vip)
+                            && vip_screen.benefit_action(Selection::Close)
                         {
                             menu_state.focus_lost();
+                        } else if panel == Some(Panel::Vip) && vip_screen.iap_pack.is_some() {
+                            ui_vip::on_click(
+                                &mut vip_screen,
+                                &vip_data,
+                                &lang,
+                                Some(cat),
+                                &save_path,
+                                &save_tx,
+                                Panel::Vip,
+                                Selection::DetailClose,
+                                &mut panel,
+                                &mut panel_fade,
+                                now,
+                            );
                         } else if back == Back::Detail(Detail::Confirm) {
                             shop_confirm.cancel();
                             if let Some(a) = audio.as_mut() {
@@ -4040,7 +4330,7 @@ async fn main() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if pressed(KeyCode::I) {
+                                if pressed(KeyCode::I) && shop_confirm.pending().is_none() {
                                     shop_detail = !shop_detail;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ia_shop_info_button", 0.6);
@@ -4284,41 +4574,61 @@ async fn main() {
                                 }
                                 if pressed(KeyCode::Enter) {
                                     if let Some(fiche) = menu_state.selected_action() {
-                                        ui_menu::activate(
+                                        menu_action(
                                             fiche,
                                             &mut panel,
                                             &mut panel_fade,
                                             &mut audio,
+                                            &mut reading,
+                                            &cache,
+                                            &lang,
+                                            &menu,
                                         );
                                     }
                                 }
                             }
                             Some(Panel::Options) => {
-                                // Physical volume keys already handled globally.
-                                if action.is_some() {
-                                    if let Some(a) = audio.as_mut() {
-                                        if pressed(KeyCode::F8) {
-                                            a.toggle_mute();
-                                        }
-                                        if pressed(KeyCode::Minus) {
-                                            a.adjust_volume(-0.1);
-                                        }
-                                        if pressed(KeyCode::Equal) {
-                                            a.adjust_volume(0.1);
-                                        }
+                                let mut next = prefs;
+                                if audio.is_some() {
+                                    if let Some(key) = [KeyCode::Equal, KeyCode::Minus, KeyCode::F8]
+                                        .into_iter()
+                                        .find(|k| pressed(*k))
+                                    {
+                                        mix_key(&mut next, key);
                                     }
                                 }
+                                let mut candidate = None;
                                 if pressed(KeyCode::R) {
-                                    let french = menu.language != "Français";
-                                    let sound = if let Some(next) = menu.load(&cache, french) {
-                                        lang = next;
-                                        shop_labels = shop_category_labels(&lang);
-                                        "sfx_ui_confirm"
-                                    } else {
-                                        "sfx_ui_denied"
-                                    };
-                                    if let Some(a) = audio.as_mut() {
-                                        a.play_label(sound, 0.6);
+                                    let mut changed = menu::Menu::new(&cache);
+                                    if let Some(table) =
+                                        changed.load_checked(&cache, !prefs.french, supports)
+                                    {
+                                        next.french = !prefs.french;
+                                        candidate = Some((changed, table));
+                                    } else if let Some(a) = audio.as_mut() {
+                                        a.play_label("sfx_ui_denied", 0.6);
+                                    }
+                                }
+                                if next != prefs {
+                                    match publish_preferences(
+                                        &mut prefs, next, &save_path, &save_tx, &mut audio,
+                                    ) {
+                                        Ok(()) => {
+                                            if let Some((changed, table)) = candidate {
+                                                menu = changed;
+                                                lang = table;
+                                                shop_labels = shop_category_labels(&lang);
+                                                if let Some(a) = audio.as_mut() {
+                                                    a.play_label("sfx_ui_confirm", 0.6);
+                                                }
+                                            }
+                                        }
+                                        Err(e) => {
+                                            event!(1, "options: {e}");
+                                            if let Some(a) = audio.as_mut() {
+                                                a.play_label("sfx_ui_denied", 0.6);
+                                            }
+                                        }
                                     }
                                 }
                                 menu.audio = audio.as_ref().map(|a| (a.muted, a.master));
@@ -4352,11 +4662,67 @@ async fn main() {
                                 };
                                 page.scroll(count, delta);
                             }
-                            Some(p @ (Panel::Vip | Panel::Guide)) => {
-                                let (start, count) = match p {
-                                    Panel::Guide => (&mut menu.topic, menu.topics.len()),
-                                    _ => (&mut menu.vip_start, prog_tables.benefits.len()),
+                            Some(Panel::Status) if pressed(KeyCode::Enter) => {
+                                while get_char_pressed().is_some() {}
+                                name_input.edit(
+                                    profile.as_ref().map(|p| p.name.clone()).unwrap_or_default(),
+                                );
+                            }
+                            Some(Panel::Guide) => {
+                                let current = reading.reader.current();
+                                if pressed(KeyCode::Left) || pressed(KeyCode::Right) {
+                                    let count = menu.topics.len();
+                                    if current == Some(Page::Guide) && count > 0 {
+                                        menu.topic = (menu.topic
+                                            + if pressed(KeyCode::Left) { count - 1 } else { 1 })
+                                            % count;
+                                        reading = Reading::default();
+                                        reading.open(Page::Guide, &cache, &lang, &menu);
+                                    } else if matches!(
+                                        current,
+                                        Some(Page::Contact | Page::ContactAlternate)
+                                    ) {
+                                        let next = if current == Some(Page::Contact) {
+                                            Page::ContactAlternate
+                                        } else {
+                                            Page::Contact
+                                        };
+                                        reading.open(next, &cache, &lang, &menu);
+                                    }
+                                }
+                                if pressed(KeyCode::Enter) {
+                                    if current == Some(Page::Guide) {
+                                        reading.open(Page::Credits, &cache, &lang, &menu);
+                                    } else if reading.reader.confirm().is_none()
+                                        && reading.reader.request_link(matches!(
+                                            current,
+                                            Some(
+                                                Page::Policy
+                                                    | Page::Contact
+                                                    | Page::ContactAlternate
+                                            )
+                                        ))
+                                    {
+                                        notice = Some((
+                                            ui_completion::localized_or_generic(
+                                                &lang,
+                                                "MessageCoppa_Confirm",
+                                            ),
+                                            get_time() as f32 + 2.5,
+                                        ));
+                                    }
+                                }
+                                reading.delta = if pressed(KeyCode::Up) || wheel > 0. {
+                                    -1
+                                } else if pressed(KeyCode::Down) || wheel < 0. {
+                                    1
+                                } else {
+                                    0
                                 };
+                            }
+                            Some(Panel::Vip) => {
+                                let (start, count) =
+                                    (&mut menu.vip_start, prog_tables.benefits.len());
                                 if count > 0 && (pressed(KeyCode::Up) || pressed(KeyCode::Down)) {
                                     let step = if pressed(KeyCode::Up) { count - 1 } else { 1 };
                                     *start = (*start + step) % count;
@@ -4775,18 +5141,30 @@ async fn main() {
                     |pt| scene_ui::village_hit(&hud_layout, &hud_state, pt, window).is_some();
                 let camera_now = (ox, oy, scale);
                 let moved = camera.replace(camera_now) != Some(camera_now);
+                let objects = &sess.simulation().game().objects;
+                let anchor_hit = |[x, y]: [f32; 2]| {
+                    nearest_object_hit(objects, iso, x, y, WORLD_CLICK_RADIUS * scale.max(0.5))
+                };
                 let allowed = world_input
                     && panel.is_none()
                     && !arcade_open
                     && action.is_none()
                     && completion.is_empty()
                     && !on_hud(point);
-                let bubble_event =
-                    if !allowed || (moved && !matches!(event, PointerEvent::Down { .. })) {
-                        PointerEvent::Cancel { pointer: 0 }
-                    } else {
-                        event
-                    };
+                if matches!(event, PointerEvent::Down { .. }) {
+                    pressed_object =
+                        anchor_hit(point).and_then(|i| world::Target::select(objects, i, allowed));
+                } else if moved || !allowed || matches!(event, PointerEvent::Cancel { .. }) {
+                    pressed_object = None;
+                }
+                let bubble_event = if !allowed
+                    || (moved && !matches!(event, PointerEvent::Down { .. }))
+                    || (matches!(event, PointerEvent::Up { .. }) && click.is_none())
+                {
+                    PointerEvent::Cancel { pointer: 0 }
+                } else {
+                    event
+                };
                 let bubble = bubbles_input.read(bubble_event, sess.simulation().game(), &bubbles);
                 if matches!(event, PointerEvent::Down { .. }) {
                     held_bubble = matches!(bubble, PointerOutcome::Captured(_));
@@ -4802,12 +5180,10 @@ async fn main() {
                         && !on_hud(*p)
                         && bubble == PointerOutcome::Ignored
                 }) {
-                    let objects = &sess.simulation().game().objects;
-                    let hit = |[x, y]: [f32; 2]| {
-                        nearest_object_hit(objects, iso, x, y, WORLD_CLICK_RADIUS * scale.max(0.5))
-                    };
-                    let end = hit([mx, my]);
-                    if end == hit(origin) {
+                    let end = anchor_hit([mx, my]);
+                    if end == anchor_hit(origin)
+                        && end == pressed_object.take().and_then(|t| t.resolve(objects))
+                    {
                         match nav.world_click(end, |i| {
                             let o = &objects[i];
                             o.next_ready_ms != 0 && o.next_ready_ms <= now
@@ -5056,7 +5432,7 @@ async fn main() {
                         w: 938.0,
                         h: 522.0,
                     };
-                    if world_input {
+                    if world_input && panel.is_none() && !arcade_open {
                         if let Some(t) = &target {
                             let game = sess.simulation().game();
                             if let Some(i) = t.resolve(&game.objects) {
@@ -5148,8 +5524,62 @@ async fn main() {
                                 page.filter,
                             ),
                             Panel::Help => ui_menu::draw(&mut hits, &ui, &menu_state, fx),
-                            Panel::Status | Panel::Guide | Panel::Options => {
-                                scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, &menu, fx)
+                            Panel::Guide => reading.draw(&ui, &menu, fx),
+                            Panel::Status | Panel::Options => {
+                                scene_ui::draw_page(&ui, p, sess, &prog_tables, &themes, &menu, fx);
+                                if p == Panel::Status {
+                                    if let Some(draft) = name_input.draft.as_ref() {
+                                        let row = ui_reborn::Bounds::percent(
+                                            ui.w,
+                                            ui.h,
+                                            [25., 65., 50., 8.],
+                                        );
+                                        let field_bottom = ui.h * 0.60;
+                                        if let Some(actions) =
+                                            identity::actions(row, field_bottom, ui.h)
+                                        {
+                                            ui.text(
+                                                &ui.fit(draft, row.w, 0.7),
+                                                ui.w / 2.,
+                                                field_bottom,
+                                                0.7,
+                                                WHITE,
+                                                Align::Center,
+                                                fx,
+                                            );
+                                            if let Some(text) = ui_reborn::localized(
+                                                &lang,
+                                                "MessageCashConfirmCancel",
+                                            ) {
+                                                ui.text(
+                                                    &text,
+                                                    actions.center()[0],
+                                                    actions.center()[1],
+                                                    0.7,
+                                                    WHITE,
+                                                    Align::Center,
+                                                    fx,
+                                                );
+                                                if let Some(origin) =
+                                                    click.filter(|_| !popup && !quest_modal)
+                                                {
+                                                    if let Some(map) =
+                                                        ui_reborn::ScreenMap::new(window)
+                                                    {
+                                                        if map.hits(actions.render_rect(), origin)
+                                                            && map
+                                                                .hits(actions.render_rect(), point)
+                                                        {
+                                                            name_input.cancel();
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            name_input.cancel();
+                                        }
+                                    }
+                                }
                             }
                             Panel::Vip | Panel::Events => {
                                 ui_vip::draw(
@@ -5176,6 +5606,8 @@ async fn main() {
                             ),
                         }
                         if let Some(selection) = hits.clicked(
+                            &mut row_press,
+                            event,
                             click,
                             p,
                             mouse_position().into(),
@@ -5376,11 +5808,15 @@ async fn main() {
                                 }
                                 (Panel::Help, Selection::MenuAction(fiche)) => {
                                     menu_state.focus_lost();
-                                    ui_menu::activate(
+                                    menu_action(
                                         fiche as u16,
                                         &mut panel,
                                         &mut panel_fade,
                                         &mut audio,
+                                        &mut reading,
+                                        &cache,
+                                        &lang,
+                                        &menu,
                                     );
                                 }
                                 (Panel::Collections, Selection::Place(i)) => {
@@ -5406,7 +5842,9 @@ async fn main() {
                                 _ => {}
                             }
                             // C24 : `ui_menu::activate` joue les sons décodés de P=12.
-                            let select_sound = if p == Panel::Help {
+                            let select_sound = if p == Panel::Help
+                                || matches!(selection, Selection::Buy(_) | Selection::Confirm)
+                            {
                                 None
                             } else if matches!(selection, Selection::Close) {
                                 Some("sfx_ui_back")
@@ -5437,6 +5875,8 @@ async fn main() {
                             show_debug_hud,
                         );
                         if let Some(selection) = qhits.clicked(
+                            &mut row_press,
+                            event,
                             click,
                             Panel::Quests,
                             mouse_position().into(),
@@ -5454,8 +5894,18 @@ async fn main() {
                             }
                         }
                     }
+                    // Pointer callbacks can change the selection after world composition.
+                    if selected
+                        != target
+                            .as_ref()
+                            .and_then(|t| t.resolve(&sess.simulation().game().objects))
+                    {
+                        target = selected.and_then(|i| {
+                            world::Target::select(&sess.simulation().game().objects, i, true)
+                        });
+                    }
                     if let Some((msg, until)) = &notice {
-                        if (get_time() as f32) < *until {
+                        if (get_time() as f32) < *until && completion.is_empty() && !quest_modal {
                             let fit = ui.fit(msg, ui.w * 0.6, 0.7);
                             ui.text(
                                 &fit,
@@ -5571,6 +6021,8 @@ async fn main() {
                             }
                         }
                         if let Some(selection) = hits.clicked(
+                            &mut row_press,
+                            event,
                             click,
                             Panel::Help,
                             mouse_position().into(),
@@ -5915,6 +6367,39 @@ mod ui_tests {
     use super::*;
 
     #[test]
+    fn menu_back_close_and_exit() {
+        let mut panel = Some(Panel::Help);
+        let mut fade = Fade {
+            open: true,
+            ..Fade::default()
+        };
+        let mut audio = None;
+        ui_menu::activate(2, &mut panel, &mut fade, &mut audio);
+        assert_eq!(panel, Some(Panel::Options));
+        assert!(!ui_menu::back(&mut panel, &mut fade, &mut audio));
+        fade.elapsed_ms = Transition::PANEL.duration_ms;
+        assert!(ui_menu::back(&mut panel, &mut fade, &mut audio));
+        assert_eq!(panel, Some(Panel::Help));
+        let mut exit = ui_menu::ExitRequest::default();
+        ui_menu::activate(0, &mut panel, &mut fade, &mut audio);
+        assert_eq!(panel, None);
+        assert!(!exit.take());
+        assert_eq!(exit.request(), MenuOutcome::ExitClient);
+        assert!(exit.take());
+        assert!(!exit.take());
+    }
+    #[test]
+    fn keyboard_name_requires_confirmed_limit() {
+        let mut input = NameInput::default();
+        input.edit("é".into());
+        assert_eq!(input.submit(None), None);
+        input.cancel();
+        assert!(input.draft.is_none());
+        input.edit("é".into());
+        assert_eq!(input.submit(Some(2)).as_deref(), Some("é"));
+        assert!(input.editor.confirm().is_none());
+    }
+    #[test]
     fn modal_capture_and_back_do_not_leak() {
         let mut nav = layers(Some(Panel::Shop), true, true, true, true, true);
         for layer in [
@@ -5932,9 +6417,9 @@ mod ui_tests {
         assert_eq!(shop.back(), Back::Detail(Detail::Sheet));
         let mut g = Gesture::default();
         let point = [1., 1.];
-        g.read(shop.top(), PointerEvent::Down { pointer: 0, point });
+        g.read(shop.top(), PointerEvent::Down { pointer: 0, point }, 1.);
         assert!(g
-            .read(None, PointerEvent::Up { pointer: 0, point })
+            .read(None, PointerEvent::Up { pointer: 0, point }, 1.)
             .is_none());
     }
     #[test]
@@ -5985,6 +6470,15 @@ mod ui_tests {
     }
     #[test]
     fn progress_filters_reset_and_bound_both_pages() {
+        let tables = progression_fixture();
+        let lang = HashMap::new();
+        let achievements = AchievementLog::from_table(&achievement_table()).unwrap();
+        let count =
+            |filter| ui_achievements::achievement_rows(&achievements, &lang, 1, filter).len();
+        assert_eq!(count(None), count(Some(true)) + count(Some(false)));
+        let tiers = ui_unlocks::unlock_tier_lines(&tables, 3, &lang);
+        assert!(tiers.iter().any(|(_, open, _)| *open));
+        assert!(tiers.iter().any(|(_, open, _)| !*open));
         for _panel in [Panel::Achievements, Panel::Unlocks] {
             let mut page = ProgressPage::default();
             for filter in [Some(true), Some(false), None] {
@@ -6741,6 +7235,133 @@ mod ui_tests {
         assert_eq!(collection_event_args(&catalog, "deco_a"), (1, 4));
     }
 
+    #[test]
+    fn purchase_and_harvest_publish_once_after_durable_save() {
+        let dir = std::env::temp_dir().join(format!("ic1-{}-{}", std::process::id(), now_ms()));
+        std::fs::create_dir(&dir).unwrap();
+        std::fs::create_dir(dir.join("tables")).unwrap();
+        for file in ["21_003.bin", "21_004.bin"] {
+            std::fs::write(dir.join("tables").join(file), [0; 4]).unwrap();
+        }
+        let path = dir.join("IceAgeMap");
+        let tx = transaction::Session::open(&path).unwrap();
+        let ct = collection_table();
+        let at = achievement_table();
+        let storage = PurchaseStorage {
+            cache: &dir,
+            path: &path,
+            tx: &tx,
+            collections: &ct,
+            achievements: &at,
+        };
+        let name = "producer";
+        let mut catalog = Catalog::from_elements(&element_table(&[(name, 1, 1, 1)])).unwrap();
+        catalog.elements.get_mut(name).unwrap().ints = [1000, 0, 0, 0, 7, 0, 0, 0];
+        let prog = progression_fixture();
+        let mut base = prog.shop["deco_free"].clone();
+        base.name = name.into();
+        base.flags = 0;
+        base.category = 1;
+        base.tag = 7;
+        let offer = reborn_formats::shop::ShopItemExtended {
+            base,
+            is_extended: false,
+            flag_68: 1,
+            start_ts: None,
+            end_ts: None,
+            flag_69: 0,
+            visible: true,
+        };
+        let commerce = Commerce::new(vec![offer], 100., &[], Vip::default()).unwrap();
+        let initial = Initial {
+            commerce,
+            grid: Grid::new(4, 1, vec![1; 4]).unwrap(),
+            sites: vec![],
+            coins: 200,
+            acorns: 0,
+            level: 1,
+            xp: 0,
+            steps: vec![100; 4],
+        };
+        let tables = Tables {
+            catalog: &catalog,
+            quests: QuestLog::load(&dir).unwrap(),
+            collections: &ct,
+            achievements: &at,
+        };
+        let mut sess = Session::load(
+            Blocks {
+                map: &default_map_plain(None),
+                statuses: &encode_quests(&[]),
+                nursery: &default_nursery(),
+                collections: &CollectionLog::from_table(&ct).unwrap().to_plaintext(),
+                achievements: &AchievementLog::from_table(&at).unwrap().to_plaintext(),
+            },
+            tables,
+            initial,
+            1000,
+        )
+        .unwrap();
+        let mut world = World {
+            objects: vec![],
+            sprites: HashMap::new(),
+            unresolved: 0,
+            elems: HashMap::new(),
+            cache_index: HashMap::new(),
+            extra: vec![],
+            cache_len: 0,
+            extracted: dir.clone(),
+        };
+        let mut state = PurchaseState::default();
+        let mut queue = CompletionQueue::new();
+        macro_rules! buy {
+            () => {
+                confirm_shop_purchase(
+                    &storage,
+                    name,
+                    &HashMap::new(),
+                    &catalog,
+                    &mut sess,
+                    &mut world,
+                    &prog,
+                    &mut state,
+                    &mut None,
+                    &mut None,
+                    &mut None,
+                    &mut queue,
+                    (0, 0),
+                    0.,
+                )
+            };
+        }
+        let before = sess.snapshot().unwrap();
+        buy!();
+        assert!(state.pending().is_some());
+        state.cancel();
+        assert_eq!(sess.snapshot().unwrap(), before);
+        std::fs::create_dir(&path).unwrap();
+        buy!();
+        buy!();
+        assert!(state.pending().is_none());
+        assert_eq!(sess.snapshot().unwrap(), before);
+        std::fs::remove_dir(&path).unwrap();
+        buy!();
+        buy!();
+        assert_eq!(sess.simulation().game().coins, 150);
+        assert_eq!(
+            SaveFile::decode(&std::fs::read(&path).unwrap())
+                .unwrap()
+                .objects
+                .len(),
+            1
+        );
+        sess.tick(2000);
+        assert!(collect_once(&mut sess, &catalog, &mut None, 0));
+        assert!(!collect_once(&mut sess, &catalog, &mut None, 0));
+        assert_eq!(sess.simulation().game().coins, 157);
+        drop(tx);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
     #[test]
     fn staged_save_blocks_decode_in_original_formats() {
         let ct = collection_table();
