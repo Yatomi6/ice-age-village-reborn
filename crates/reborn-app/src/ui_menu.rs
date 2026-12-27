@@ -122,6 +122,7 @@ pub(super) enum MenuTarget {
 /// État du panneau. Les drapeaux non résolus par C23 restent explicites.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct MenuState {
+    missing_labels: [bool; 14],
     /// Fiche 5/27 : `UI+b3e != 0` et `641c8c()+0x31 == 0` (§8, non évalué).
     pub consent_visible: bool,
     /// Fiche 7/32 : préférence QA `unlockDlcQA` et `64437c()+0x1c6 != 0` (§8).
@@ -250,6 +251,9 @@ impl ExitRequest {
 /// Visibilité d'une fiche bouton (`5e0850`, `4cbf70`/`4e3c54`, §8).
 /// Fiches 14, 15, 16, 17 et 19 toujours masquées à l'ouverture.
 pub(super) fn button_visible(fiche: u16, state: &MenuState) -> bool {
+    if state.missing_labels.get(fiche as usize) == Some(&true) {
+        return false;
+    }
     match fiche {
         0 | 2 | 3 | 4 | 6 | 10 | 11 | 12 | 13 => true,
         5 => state.consent_visible,
@@ -473,6 +477,20 @@ pub(super) fn button_state(hovered: bool, down: bool, focused: bool) -> ButtonSt
 }
 
 impl MenuState {
+    pub fn sync_language(&mut self, lang: &HashMap<String, String>) {
+        for text in 27..=37 {
+            if let (Some(button), Some((source, _))) = (
+                label_button(text),
+                text_label(text, self.layout_coefficient),
+            ) {
+                self.missing_labels[button as usize] = localized_label(source, lang).is_none();
+            }
+        }
+        if self.selected.is_some_and(|id| !button_visible(id, self)) {
+            self.focus_lost();
+        }
+    }
+
     /// Boutons visibles avec callback, dans l'ordre des fiches (clavier).
     pub(super) fn visible_actions(&self) -> Vec<u16> {
         (0..14u16)
@@ -639,7 +657,22 @@ pub(super) fn activate(
 
 /// Dessine le panneau P=12 : boutons `0…13` puis libellés `27…37` (§2).
 pub(super) fn draw(hits: &mut Rows, ui: &Ui<'_, '_>, state: &MenuState, fx: Effect) {
-    let layout = MenuLayout::new();
+    let mut layout = MenuLayout::new();
+    // Même grille compacte pour le dessin et la saisie après filtrage de la langue.
+    let visible: Vec<_> = (27..=37)
+        .filter_map(|text| {
+            let id = label_button(text)?;
+            button_visible(id, state).then_some((text, id))
+        })
+        .collect();
+    let pitch = (layout.panel.h - 2. * FALLBACK_ROW_TOP) / visible.len().max(1) as f32;
+    for (row, (text, id)) in visible.into_iter().enumerate() {
+        if let Some(bounds) = layout.buttons[id as usize].as_mut() {
+            bounds.y = layout.panel.y + FALLBACK_ROW_TOP + row as f32 * pitch;
+            bounds.h = pitch - FALLBACK_ROW_GAP;
+            layout.texts[(text - 27) as usize] = Some(*bounds);
+        }
+    }
     let a = fx.alpha;
     let mouse: [f32; 2] = mouse_position().into();
     let ready = input_ready(fx);
@@ -1002,6 +1035,15 @@ mod tests {
         assert!(press.hovered && press.pressed);
         assert!(focus.focused && !focus.pressed);
         assert!(!button_state(false, true, false).pressed);
+    }
+
+    #[test]
+    fn missing_labels_are_not_keyboard_targets() {
+        let mut state = MenuState::default();
+        state.sync_language(&HashMap::from([("MainSettings".into(), "Example".into())]));
+        assert_eq!(state.visible_actions(), vec![0, 2]);
+        state.sync_language(&HashMap::new());
+        assert_eq!(state.visible_actions(), vec![0]);
     }
 
     #[test]
