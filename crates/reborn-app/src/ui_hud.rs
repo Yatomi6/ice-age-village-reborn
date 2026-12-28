@@ -691,19 +691,17 @@ pub(super) fn draw_hud(
         super::ui_reborn::button(layout.px(journal).rect(), false, st);
         if let Some(view) = logical_view {
             let heading = localized(lang, GOALS_KEY);
-            for (text, baseline) in [(heading.as_deref(), 0.39), (quest_title, 0.78)] {
-                if let Some(text) = text {
-                    draw_hud_text(
-                        atlases,
-                        view,
-                        font,
-                        text,
-                        journal.pen(baseline),
-                        journal.w - 20.,
-                        0.75,
-                        WHITE,
-                    );
-                }
+            for (text, baseline) in journal_entries(heading.as_deref(), quest_title) {
+                draw_hud_text(
+                    atlases,
+                    view,
+                    font,
+                    text,
+                    journal.pen(baseline),
+                    journal.w - 20.,
+                    0.75,
+                    WHITE,
+                );
             }
         }
         if st.focused {
@@ -739,22 +737,21 @@ pub(super) fn draw_hud(
     if goals_state.focused {
         focus(layout.px(goals_hit).rect());
     }
-    if goals_count > 0 {
+    let badge_text = goals_badge_label(goals_count);
+    if badge_text.is_some() {
         skin.hud_frame(489, [96., 556. + dy], layout.scale, WHITE);
     } // fiche 55
-    if let Some(view) = logical_view {
-        if goals_count > 0 {
-            draw_hud_text(
-                atlases,
-                view,
-                font,
-                &goals_count.to_string(),
-                layout.goals_badge_text.pen(0.72),
-                layout.goals_badge_text.w - 2.0,
-                0.72,
-                WHITE,
-            );
-        }
+    if let (Some(view), Some(badge_text)) = (logical_view, badge_text.as_deref()) {
+        draw_hud_text(
+            atlases,
+            view,
+            font,
+            badge_text,
+            layout.goals_badge_text.pen(0.72),
+            layout.goals_badge_text.w - 2.0,
+            0.72,
+            WHITE,
+        );
     }
 
     // 9. Bouton STUFF (fiche 79, frame 6/var 5) + libellé 82.
@@ -923,8 +920,10 @@ pub(super) fn draw_hud(
                 focus(layout.px(layout.actions[index]).rect());
             }
             if let Some(view) = logical_view {
-                let cell = layout.px(layout.actions[index]).rect();
-                action_clip(Some(clips.push(ui_reborn::Clip::from_rect(cell)).rect()));
+                // Découpe décodée : la colonne entière (fiche 57), pas la
+                // boîte de l'icône. Le libellé 100 (y 432..451) dépasse de
+                // 4 unités sous l'icône 99 (359..447) : le découper à la
+                // boîte de l'action coupait sa dernière ligne.
                 draw_localized(
                     atlases,
                     view,
@@ -936,7 +935,6 @@ pub(super) fn draw_hud(
                     0.75,
                     WHITE,
                 );
-                action_clip(Some(clips.pop().rect()));
             }
         }
         let previous = clips.pop();
@@ -1009,6 +1007,28 @@ fn draw_hud_text(
             Align::Center,
         );
     }
+}
+
+// Tiroir gauche : deux lignes au plus (titre et quête active). Une entrée
+// absente ou vide n'invente pas de ligne, et un titre identique au libellé
+// n'est pas répété (aucun doublon factice).
+fn journal_entries<'a>(heading: Option<&'a str>, title: Option<&'a str>) -> Vec<(&'a str, f32)> {
+    let mut rows = Vec::new();
+    if let Some(heading) = heading.filter(|text| !text.trim().is_empty()) {
+        rows.push((heading, 0.39));
+    }
+    if let Some(title) = title.filter(|text| !text.trim().is_empty()) {
+        if rows.iter().all(|(existing, _)| *existing != title) {
+            rows.push((title, 0.78));
+        }
+    }
+    rows
+}
+
+/// Nombre affiché sur le badge de quêtes : 0 masque le badge (fiche 55/56,
+/// research/68 §6), un nombre positif affiche la valeur décimale.
+fn goals_badge_label(count: usize) -> Option<String> {
+    (count > 0).then(|| count.to_string())
 }
 
 // research/63-hud-code.md, 542f48/5e0300/5e0050 (élevée).
@@ -1742,6 +1762,194 @@ mod tests {
                 reborn_render::scenes::Screen::Quests
             ))
         );
+    }
+
+    #[test]
+    fn hud_currency_boxes_keep_values_plus_buttons_and_targets_distinct() {
+        use reborn_render::scenes::{Action, Screen};
+        // HUD06 : zéro, grands nombres et gain simultané, aux quatre tailles
+        // demandées et avec un libellé de langue longue synthétique.
+        let long = "Sammlungsverwaltung und Sonderangebote ".repeat(4);
+        let width_of = |text: &str| text.chars().count() as f32 * 11.;
+        for (w, h) in [(938., 522.), (1168., 730.), (1280., 720.), (1024., 768.)] {
+            let l = HudLayout::new(w, h);
+            let coins_hit = l.hit(l.coins_plus, 0.);
+            let acorns_hit = l.hit(l.acorns_plus, 0.);
+            // Les deux cibles sont distinctes : le centre de l'une n'est pas
+            // dans la marge de l'autre, ni dans le texte du solde voisin.
+            assert!(!coins_hit.contains(l.acorns_plus.center()), "{w}x{h}");
+            assert!(!acorns_hit.contains(l.coins_plus.center()), "{w}x{h}");
+            for (balance, plus) in [(l.coins, l.coins_plus), (l.acorns, l.acorns_plus)] {
+                // Fiches 59/60 et 6/11 : les boîtes décodées se touchent au
+                // plus sur 1 unité (glands 745+110=855, `+` à 854), mais le
+                // texte centré sur `w - 6` s'arrête avant le bouton.
+                let available = balance.w - 6.;
+                let text_x = balance.x + (balance.w - available) * 0.5;
+                assert!(text_x >= balance.x, "{w}x{h}");
+                assert!(
+                    text_x + available <= plus.x + 0.01,
+                    "{w}x{h} {balance:?} {plus:?}"
+                );
+                assert!(
+                    (balance.x + balance.w - plus.x).max(0.) <= 1.01,
+                    "{w}x{h} {balance:?} {plus:?}"
+                );
+                for value in [
+                    scene_ui::counter(0u64),
+                    scene_ui::counter(u64::MAX),
+                    long.clone(),
+                ] {
+                    let (scale, shown) = hud_text_layout(&value, available, 0.68, &width_of);
+                    assert!(scale >= MIN_LABEL_SCALE, "{w}x{h}");
+                    assert!(width_of(&shown) * scale <= available + 0.01, "{w}x{h}");
+                }
+            }
+            // Gain simultané : les deux soldes sont formatés au même instant,
+            // sans inversion (pièces puis glands).
+            let state = HudState::default();
+            let window = [w as u32, h as u32];
+            let coins_center = l.px(coins_hit).center();
+            let acorns_center = l.px(acorns_hit).center();
+            assert_eq!(
+                scene_ui::village_hit(&l, &state, coins_center, window),
+                Some(Action::Open(Screen::Shop)),
+                "{w}x{h}"
+            );
+            assert_eq!(
+                scene_ui::village_hit(&l, &state, acorns_center, window),
+                Some(Action::Open(Screen::Shop)),
+                "{w}x{h}"
+            );
+            assert_eq!(scene_ui::counter(12_345u64), "12,345");
+            assert_eq!(scene_ui::counter(9_876_543u64), "9,876,543");
+        }
+    }
+
+    #[test]
+    fn hud_goals_journal_lists_no_fake_duplicates_and_tracks_quest_changes() {
+        // HUD08 : liste vide, plusieurs lignes, changement de quête, doublon
+        // de libellé filtré.
+        assert!(journal_entries(None, None).is_empty());
+        assert!(journal_entries(Some(""), Some("   ")).is_empty());
+        let heading = "MessageHUD_Quest";
+        let single = journal_entries(Some(heading), Some("Première quête"));
+        assert_eq!(single, vec![(heading, 0.39), ("Première quête", 0.78)]);
+        // Changement de quête : seule la nouvelle quête est affichée.
+        let next = journal_entries(Some(heading), Some("Deuxième quête"));
+        assert_eq!(next[1], ("Deuxième quête", 0.78));
+        assert_ne!(single[1].0, next[1].0);
+        // Un titre identique au libellé n'est pas affiché deux fois.
+        let same = journal_entries(Some("Quêtes"), Some("Quêtes"));
+        assert_eq!(same, vec![("Quêtes", 0.39)]);
+        // Badge : 0 masque, un nombre positif affiche sa valeur décimale.
+        assert_eq!(goals_badge_label(0), None);
+        assert_eq!(goals_badge_label(1).as_deref(), Some("1"));
+        assert_eq!(goals_badge_label(3).as_deref(), Some("3"));
+        // Géométrie : le volet reste dans le cadre aux quatre tailles et ne
+        // recouvre ni le bouton GOALS ni son badge.
+        for (w, h) in [(938., 522.), (1168., 730.), (1280., 720.), (1024., 768.)] {
+            let l = HudLayout::new(w, h);
+            let journal = l.journal();
+            assert!(journal.x >= 0. && journal.y >= 0., "{w}x{h}");
+            assert!(journal.x + journal.w <= l.logical_width, "{w}x{h}");
+            assert!(journal.y + journal.h <= l.logical_height, "{w}x{h}");
+            assert!(!journal.overlaps(l.goals), "{w}x{h}");
+            assert!(!journal.overlaps(l.goals_badge), "{w}x{h}");
+            assert!(!journal.overlaps(l.goals_label), "{w}x{h}");
+            // Ordre des contrôles : le journal est ajouté avant les actions
+            // du volet droit, et GOALS/STUFF restent en dessous.
+            let state = HudState {
+                goals_open: true,
+                tools_open: true,
+                ..HudState::default()
+            };
+            let controls = l.controls(&state);
+            let journal_index = controls
+                .iter()
+                .position(|hit| *hit == journal)
+                .expect("volet gauche");
+            assert_eq!(controls.len(), 7 + 1 + 5, "{w}x{h}: aucun contrôle factice");
+            assert!(journal_index >= 7);
+            // Retour : basculer deux fois referme le volet sans toucher au
+            // volet droit.
+            let mut toggled = state;
+            assert!(!toggled.toggle_goals());
+            assert!(toggled.tools_open);
+            assert!(!l.controls(&toggled).contains(&journal));
+        }
+    }
+
+    #[test]
+    fn hud_stuff_column_draws_whole_labels_and_keeps_last_targets() {
+        use reborn_render::scenes::{Action, Screen};
+        // HUD09 : la découpe des libellés est la colonne (fiche 57), pas la
+        // boîte de l'action. Le libellé 4 dépasse sous son icône de 4 unités
+        // et doit rester entièrement dans la colonne.
+        let l = HudLayout::new(938., 522.);
+        assert!(l.action_labels[3].overlaps(l.actions[3]));
+        assert!(l.action_labels[3].y + l.action_labels[3].h > l.actions[3].y + l.actions[3].h);
+        for (index, label) in l.action_labels.iter().enumerate() {
+            assert!(
+                label.y >= l.actions_clip.y
+                    && label.y + label.h <= l.actions_clip.y + l.actions_clip.h,
+                "libellé {index} hors colonne"
+            );
+            assert!(label.x >= l.actions_clip.x);
+            assert!(label.x + label.w <= l.actions_clip.x + l.actions_clip.w);
+        }
+        // Quatre tailles, langue longue : chaque libellé tronqué tient dans
+        // sa boîte et la colonne reste clippée.
+        let long = "Sonderangebot Mammutschutzgebühr Übergangsrabatt ".repeat(3);
+        let width_of = |text: &str| text.chars().count() as f32 * 12.;
+        for (w, h) in [(938., 522.), (1168., 730.), (1280., 720.), (1024., 768.)] {
+            let l = HudLayout::new(w, h);
+            for label in l.action_labels {
+                let (scale, shown) = hud_text_layout(&long, label.w, 0.75, &width_of);
+                assert!(scale >= MIN_LABEL_SCALE, "{w}x{h}");
+                assert!(width_of(&shown) * scale <= label.w + 0.01, "{w}x{h}");
+            }
+        }
+        // Dernière entrée (Menu) et fermeture du volet : pointeur, clavier et
+        // touche désignent la même destination, et refermer retire les cinq
+        // cibles.
+        for window in [[938u32, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let l = HudLayout::new(window[0] as f32, window[1] as f32);
+            let open = HudState {
+                tools_open: true,
+                ..HudState::default()
+            };
+            let closed = HudState::default();
+            let last = 4usize;
+            let center = l.px(l.action_hits()[last]).center();
+            assert_eq!(
+                scene_ui::village_hit(&l, &open, center, window),
+                Some(Action::Open(Screen::Help)),
+                "{window:?}"
+            );
+            assert_ne!(
+                scene_ui::village_hit(&l, &closed, center, window),
+                Some(Action::Open(Screen::Help)),
+                "{window:?}"
+            );
+            // La cible du Menu reste dans la zone logique, et l'icône
+            // dessinée reste dans la colonne clippée.
+            let hit = l.action_hits()[last];
+            assert!(hit.y + hit.h <= l.logical_height + 0.01, "{window:?}");
+            assert!(l.actions[last].x >= l.actions_clip.x, "{window:?}");
+            assert!(
+                l.actions[last].y + l.actions[last].h <= l.actions_clip.y + l.actions_clip.h,
+                "{window:?}"
+            );
+            // Chaque ligne du volet a une cible unique au pointeur.
+            let mut targets = Vec::new();
+            for index in 0..5 {
+                let action =
+                    scene_ui::village_hit(&l, &open, l.px(l.action_hits()[index]).center(), window)
+                        .expect("cible du volet");
+                assert!(!targets.contains(&action), "{window:?} {action:?}");
+                targets.push(action);
+            }
+        }
     }
 
     #[test]
