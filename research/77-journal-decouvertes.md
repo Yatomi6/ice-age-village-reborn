@@ -131,3 +131,12 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   `FUN_0078e550(R,V,B,police)` applique la teinte. Le texte est tracé une
   seule fois par `FUN_0053f500` (pas d'ombre). Constante `STORY_COLOR` dans
   `loading.rs`, l'astuce reste en blanc.
+
+## Vérification du facteur portrait P55
+
+- REA sur l'export local du programme correspondant à l'APK :
+  `FUN_006e1844` compare le chemin `/30` puis `/28` (et une autre famille)
+  avant d'appliquer `0x3faa3d71` (1,33). Il n'y a pas de branche `/26`.
+- Le 4/3 déduit auparavant de la capture n'est donc pas une source valide.
+  Le rendu P55 revient au facteur initial 1 de `FUN_00793404` jusqu'à
+  l'extraction de la vraie table compagnon `/27`. Voir U027 et recherche 78.

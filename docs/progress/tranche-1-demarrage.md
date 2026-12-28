@@ -112,4 +112,6 @@ ouverte (U024). Vérifié par `cargo test -p reborn-app` (16 tests).
 
 ### Contrôle isolé P55
 
-Voir [recherche 78](../../research/78-dialogue-p55.md). Après réimport dans un cache privé avec les polices et le logo, lancer `REBORN_P55_LANG=0 ./dev run <cache>` (anglais de la capture). Contrôle graphique à 955 × 522, fond corrigé, trois lignes et flèche présentes. Le portrait `/26` index 3 est maintenant rendu au facteur 4/3 (`DAT_0167278c`), comme la capture de référence ; la queue `/24` index 4 reste à 1.0. Diagnostic statique uniquement, sélection automatique et interactions ouvertes (U027).
+Voir [recherche 78](../../research/78-dialogue-p55.md). Après réimport dans un cache privé avec les polices et le logo, lancer `REBORN_P55_LANG=0 ./dev run <cache>` (anglais de la capture). Contrôle graphique antérieur : fond, trois lignes et flèche présents. Le 4/3 observé dans la capture n'est pas étayé pour le portrait `/26` par `FUN_006e1844`; il a été retiré. Le facteur compagnon exact manque (U027). Diagnostic statique uniquement, sélection automatique et interactions ouvertes.
+
+La mise à jour des fichiers partagés `UNKNOWNS.md`, `PROGRESS.md` et du tableau de bord est à faire par l'intégrateur lors de l'intégration : ce worktree reste limité au code et à la documentation de tranche/recherche.
