@@ -146,12 +146,23 @@ impl ShopLayout {
         let detail_desc = relative(detail, 0.06, 0.54, 0.88, 0.12);
         let confirm = area([23.9, 22.2, 53.4, 32.9]);
         let confirm_close = ui_reborn::corner(confirm);
-        let confirm_text = relative(confirm, 0.08, 0.06, 0.84, 0.15);
-        let confirm_cost = relative(confirm, 0.08, 0.22, 0.84, 0.08);
-        let confirm_balance = relative(confirm, 0.08, 0.31, 0.84, 0.08);
-        let confirm_currency = relative(confirm, 0.08, 0.40, 0.84, 0.08);
-        let confirm_capacity = relative(confirm, 0.08, 0.49, 0.84, 0.08);
-        let confirm_reason = relative(confirm, 0.08, 0.58, 0.84, 0.08);
+        // Les lignes s'arrêtent avant le coin de fermeture (marge de 4 px) :
+        // sans ce retrait, le titre et le coût recouvraient la croix à
+        // 938×522 (et le titre à 1024×768).
+        let line_x = confirm.x + confirm.w * 0.08;
+        let line_w = (confirm_close.x - line_x - 4.0).max(0.0);
+        let line = |y: f32, h: f32| Bounds {
+            x: line_x,
+            y: confirm.y + confirm.h * y,
+            w: line_w,
+            h: confirm.h * h,
+        };
+        let confirm_text = line(0.06, 0.15);
+        let confirm_cost = line(0.22, 0.08);
+        let confirm_balance = line(0.31, 0.08);
+        let confirm_currency = line(0.40, 0.08);
+        let confirm_capacity = line(0.49, 0.08);
+        let confirm_reason = line(0.58, 0.08);
         let confirm_cancel = relative(confirm, 0.09, 0.70, 0.38, 0.24);
         let confirm_yes = relative(confirm, 0.53, 0.70, 0.38, 0.24);
         Self {
@@ -1430,6 +1441,12 @@ fn preview(ui: &Ui<'_, '_>, world: &mut World, name: &str, area: Bounds, fx: Eff
     true
 }
 
+/// Zone de touche de la fermeture de la boutique : disponible hors modale et
+/// indépendante de la page défilée (`shop_scroll`/`start` ne la déplacent pas).
+pub(super) fn shop_close_hit(layout: &ShopLayout, modal: bool) -> Option<Bounds> {
+    (!modal).then_some(layout.close)
+}
+
 /// Écran Boutique : onglets latéraux, grille 3×2, prix avec séparateur de
 /// milliers, badge de déblocage, détail localisé et confirmation d'achat.
 #[allow(clippy::too_many_arguments)]
@@ -1464,8 +1481,8 @@ pub(super) fn draw_shop(
     if let Some(title) = ui_reborn::localized(ui.lang, "MessageHUD_Tools_Shop") {
         text_in(ui, layout.title, &title, 1.0, white, Align::Center, fx);
     }
-    if !modal {
-        hits.add(layout.close.rect(), Selection::Close);
+    if let Some(close) = shop_close_hit(&layout, modal) {
+        hits.add(close.rect(), Selection::Close);
     }
 
     // Onglets latéraux : 4 visibles, défilement autour de l'onglet actif.
@@ -2301,7 +2318,12 @@ mod tests {
 
     #[test]
     fn shop_layout_fits_reference_and_window_sizes() {
-        for (width, height) in [(938.0, 522.0), (1280.0, 720.0)] {
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
             let layout = ShopLayout::new(width, height);
             for bounds in [
                 layout.title,
@@ -2317,6 +2339,20 @@ mod tests {
             ] {
                 within(bounds, width, height);
             }
+            // Zones du cadre principal disjointes entre elles.
+            assert!(!layout.title.overlaps(layout.tabs));
+            assert!(!layout.title.overlaps(layout.panel));
+            assert!(!layout.tabs.overlaps(layout.panel));
+            assert!(!layout.title.overlaps(layout.close));
+            assert!(!layout.tabs.overlaps(layout.close));
+            assert!(!layout.panel.overlaps(layout.close));
+            // Les compteurs de soldes ne recouvrent ni le titre ni la fermeture.
+            for x in [50.0, 69.0] {
+                let counter = Bounds::percent(width, height, [x, 0.3, 18.0, 7.5]);
+                assert!(!counter.overlaps(layout.close));
+                assert!(!counter.overlaps(layout.title));
+                assert!(!counter.overlaps(layout.panel));
+            }
             for slot in layout.tab_slots {
                 inside(slot, layout.tabs);
                 assert!(!slot.overlaps(layout.tab_up));
@@ -2325,6 +2361,8 @@ mod tests {
             for (index, cell) in layout.grid.iter().enumerate() {
                 inside(*cell, layout.content);
                 inside(*cell, layout.panel);
+                assert!(!cell.overlaps(layout.scrollbar));
+                assert!(!cell.overlaps(layout.close));
                 for other in layout.grid.iter().skip(index + 1) {
                     assert!(!cell.overlaps(*other));
                 }
@@ -2341,6 +2379,9 @@ mod tests {
             inside(layout.detail_desc, layout.detail);
             inside(layout.detail_buy, layout.detail);
             inside(layout.detail_close, layout.detail);
+            assert!(!layout.detail_name.overlaps(layout.detail_close));
+            assert!(!layout.detail_desc.overlaps(layout.detail_close));
+            assert!(!layout.detail_buy.overlaps(layout.detail_close));
             for bounds in [
                 layout.confirm_text,
                 layout.confirm_cost,
@@ -2354,6 +2395,8 @@ mod tests {
             ] {
                 inside(bounds, layout.confirm);
             }
+            // Le titre de la modale s'arrête avant la croix de fermeture.
+            assert!(!layout.confirm_text.overlaps(layout.confirm_close));
             for line in [
                 layout.confirm_cost,
                 layout.confirm_balance,
@@ -2364,9 +2407,98 @@ mod tests {
                 assert!(!line.overlaps(layout.confirm_cancel));
                 assert!(!line.overlaps(layout.confirm_yes));
                 assert!(!line.overlaps(layout.confirm_text));
+                assert!(!line.overlaps(layout.confirm_close));
             }
             assert!(!layout.confirm_cancel.overlaps(layout.confirm_yes));
+            assert!(!layout.confirm_cancel.overlaps(layout.confirm_close));
+            assert!(!layout.confirm_yes.overlaps(layout.confirm_close));
             assert!(layout.panel.x > layout.tabs.x + layout.tabs.w * 0.5);
+        }
+    }
+
+    #[test]
+    fn shop_close_stays_reachable_while_the_grid_scrolls() {
+        // Le panneau est instancié sur le canevas de scène 938×522 puis projeté
+        // dans chaque fenêtre utile par `Viewport::hud`.
+        let layout = ShopLayout::new(938.0, 522.0);
+        for window in [[938u32, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let map = ui_reborn::ScreenMap::new(window).unwrap();
+            for bounds in [
+                layout.title,
+                layout.tabs,
+                layout.panel,
+                layout.close,
+                layout.confirm,
+                layout.detail,
+            ] {
+                let projected = map.screen(bounds.render_rect());
+                assert!(projected.x >= -0.01 && projected.y >= -0.01, "{window:?}");
+                assert!(projected.x + projected.w <= window[0] as f32 + 0.01);
+                assert!(projected.y + projected.h <= window[1] as f32 + 0.01);
+            }
+            let close = map.screen(layout.close.render_rect());
+            let point = [close.x + close.w * 0.5, close.y + close.h * 0.5];
+            for scroll in [0usize, 3, 14, 999] {
+                let page = shop_page_window(20, scroll, SHOP_PAGE);
+                let mut hits = Rows::new(true);
+                if let Some(close) = shop_close_hit(&layout, false) {
+                    hits.add(close.rect(), Selection::Close);
+                }
+                hits.add(layout.tab_up.rect(), Selection::TabUp);
+                hits.add(layout.tab_down.rect(), Selection::TabDown);
+                for (slot, bounds) in layout.tab_slots.iter().enumerate() {
+                    hits.add(bounds.rect(), Selection::Category(slot));
+                }
+                for (slot, cell) in layout.grid.iter().enumerate() {
+                    let index = page.start + slot;
+                    if !page.contains(&index) {
+                        break;
+                    }
+                    let card = ShopCardLayout::from_cell(*cell);
+                    assert!(!layout.close.overlaps(card.card));
+                    hits.add(card.card.rect(), Selection::Row(index));
+                    hits.add(card.info.rect(), Selection::Info(index));
+                    hits.add(card.price.rect(), Selection::Buy(index));
+                }
+                // Le défilement ne déplace ni ne masque la fermeture.
+                assert_eq!(
+                    hits.hit(Panel::Shop, point, window),
+                    Some(Selection::Close),
+                    "{window:?} scroll={scroll}"
+                );
+            }
+            // Modale ouverte : la croix du panneau n'est plus enregistrée.
+            assert!(shop_close_hit(&layout, true).is_none());
+        }
+    }
+
+    #[test]
+    fn shop_long_labels_fit_title_and_tab_widths() {
+        let long = "Sammlungsverwaltung und Sonderangebote";
+        let width_of = |text: &str| text.chars().count() as f32 * 14.;
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = ShopLayout::new(width, height);
+            for bounds in [layout.title, layout.tab_slots[0]] {
+                let available = (bounds.w - 4.0).max(1.0);
+                let (scale, shown) = ui_reborn::fit_label(
+                    long,
+                    available,
+                    0.82,
+                    ui_reborn::MIN_LABEL_SCALE,
+                    &width_of,
+                );
+                assert!(scale >= ui_reborn::MIN_LABEL_SCALE);
+                assert!(
+                    width_of(&shown) * scale <= available + 0.01,
+                    "{width}x{height} {shown}"
+                );
+                assert!(shown.chars().count() > 3 && shown.ends_with("..."));
+            }
         }
     }
 
