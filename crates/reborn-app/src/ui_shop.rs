@@ -350,6 +350,28 @@ pub(super) fn entry_status(
     }
 }
 
+/// Variante de `entry_status` qui intègre la capacité de placement (famille /
+/// grille) : une entrée dont la place manque est désactivée avec le même
+/// motif localisé que le résumé d'achat, pour que la carte, l'icône et la
+/// disponibilité ne se contredisent pas. `placeable == None` (empreinte
+/// inconnue) ne bloque pas.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn entry_status_with_capacity(
+    lang: &HashMap<String, String>,
+    ql: Option<&QuestLog>,
+    refusal: Option<&UnlockRefusal>,
+    quote: Option<u64>,
+    listed: Option<u32>,
+    placeable: Option<bool>,
+) -> ShopEntryStatus {
+    let mut status = entry_status(lang, ql, refusal, quote, listed);
+    if !status.locked && placeable == Some(false) {
+        status.locked = true;
+        status.reason = Some(capacity_label(lang, false));
+    }
+    status
+}
+
 /// Emplacement de portefeuille d'une entrée `21_002` sans devis, d'après
 /// `ShopEntry::flags` (`research/33` §2, élevée) : 0 pièces, 1 glands,
 /// 2 coût spécial (slot 5), 3 événement (slot 3), 5 slot 5.
@@ -1741,7 +1763,18 @@ pub(super) fn draw_shop(
         let quote_pair = item_cost(sess.simulation(), name);
         let quote = quote_pair.map(|(_, amount)| amount);
         let listed = shop_prices.get(name).copied();
-        let status = entry_status(ui.lang, Some(ql), refusal.as_ref(), quote, listed);
+        let placeable = placement_capacity(
+            sess.simulation().grid(),
+            catalog.elements.get(name).map(|e| (e.width, e.height)),
+        );
+        let status = entry_status_with_capacity(
+            ui.lang,
+            Some(ql),
+            refusal.as_ref(),
+            quote,
+            listed,
+            placeable,
+        );
         ui_reborn::action(
             ui,
             card.price,
@@ -3997,6 +4030,119 @@ mod tests {
         );
         assert!(!locked.can_buy);
         assert_eq!(locked.reason.as_deref(), Some("Level 7"));
+    }
+
+    #[test]
+    fn animal_purchase_status_links_family_capacity_discount_and_lock() {
+        // FAU05 : achat possible, famille/grille pleine, réduction et verrou
+        // portent le même motif sur la carte, l'icône et le résumé d'achat.
+        let lang = purchase_lang();
+        let level = UnlockRefusal::LevelTooLow {
+            required: 7,
+            current: 1,
+        };
+        // Achat possible : devis du cœur, place disponible.
+        let ready = entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), Some(true));
+        assert_eq!(ready.price, "1,000");
+        assert!(!ready.locked);
+        assert_eq!(ready.reason, None);
+        let ready_summary = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 1_000)),
+            Some(5_000),
+            Some(true),
+            Some(1_200),
+        );
+        assert!(ready_summary.can_buy);
+        assert_eq!(ready_summary.reason, None);
+        // Réduction (remise membre/VIP) : le devis réduit fait foi sur le
+        // tarif indicatif, libellé et disponibilité restent cohérents.
+        let reduced =
+            entry_status_with_capacity(&lang, None, None, Some(850), Some(1_000), Some(true));
+        assert_eq!(reduced.price, "850");
+        assert!(!reduced.locked);
+        assert_eq!(reduced.reason, None);
+        let reduced_summary = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 850)),
+            Some(1_000),
+            Some(true),
+            Some(1_000),
+        );
+        assert!(reduced_summary.can_buy);
+        assert_eq!(reduced_summary.cost, "850");
+        // Famille/grille pleine : carte et résumé désactivés avec le même
+        // libellé localisé de capacité.
+        let full =
+            entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), Some(false));
+        assert!(full.locked);
+        assert_eq!(full.price, "1,000");
+        assert_eq!(full.reason.as_deref(), Some("Not enough space"));
+        let full_summary = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 1_000)),
+            Some(5_000),
+            Some(false),
+            Some(1_200),
+        );
+        assert!(!full_summary.can_buy);
+        assert_eq!(full_summary.reason, full.reason);
+        assert_eq!(full_summary.capacity.as_deref(), Some("Not enough space"));
+        // Place inconnue (empreinte absente) : pas de faux verrou, le devis
+        // garde la main.
+        let unknown =
+            entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), None);
+        assert!(!unknown.locked);
+        assert_eq!(unknown.reason, None);
+        // Verrou de niveau : refus prioritaire, prix indicatif lisible, aucun
+        // achat ni icône de monnaie incohérente.
+        let locked =
+            entry_status_with_capacity(&lang, None, Some(&level), None, Some(1_200), Some(true));
+        assert!(locked.locked);
+        assert_eq!(locked.reason.as_deref(), Some("Level 7"));
+        assert_eq!(locked.price, "1,200");
+        let locked_summary = purchase_summary(
+            &lang,
+            None,
+            Some(&level),
+            None,
+            Some(5_000),
+            Some(true),
+            Some(1_200),
+        );
+        assert!(!locked_summary.can_buy);
+        assert_eq!(locked_summary.reason, locked.reason);
+        // Icône de devise sur l'entrée verrouillée sans devis : le drapeau
+        // `21_002` garde l'icône de gland et le libellé de devise associé.
+        let entry = |name: &str, flags: u8| ShopEntry {
+            tag: 0,
+            name: name.to_string(),
+            price: 1_200,
+            flags,
+            price2: 0,
+            category: 7,
+            field_44: 0,
+            id: 1,
+            field_5c: 0,
+            field_48: 0,
+            field_4c: 0,
+        };
+        let tables = ProgressionTables {
+            shop: HashMap::from([("ani_locked".to_string(), entry("ani_locked", 1))]),
+            ..Default::default()
+        };
+        assert_eq!(entry_currency_slot(None, &tables, "ani_locked"), Some(1));
+        assert!(currency_is_acorn(entry_currency_slot(None, &tables, "ani_locked")));
+        assert_eq!(
+            currency_label(&lang, 1).as_deref(),
+            Some("Buy with Acorns")
+        );
     }
 
     #[test]
