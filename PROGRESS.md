@@ -1216,3 +1216,5 @@ coordination ne signale plus de chemin partagé.
 - **Lot FreePi-1 C60/C66–C69/C71 intégré** (`5131b51`, fusion `e973929`) : `ui_menu.rs` (+1270), `ui_minigames.rs` (+310), rapport C60 + 3 fiches filles + 6 notes.
 - **Lot FreePi-2 boutique/HUD intégré** (`c376051`, fusion `848c91e`) : COL03, COL04, FAU04, INV02, HUD07 (`ui_shop.rs`, `ui_hud.rs`) + 5 notes.
 - **Nouvelles attributions** : FreePi-1 `ui-lot-mini-main` (EXT11, GEO07, FAU06 — `ui_minigames.rs`, `main.rs`) ; FreePi-2 `ui-lot-shop-scene` (INV04, C49, C51 — `ui_shop.rs`, `scene_ui.rs`).
+- **Lot FreeBuff ART04/ART06/ART08/VIL07 intégré** (`b564de3`, fusion `fbe3173`) : `textures.rs` (+743), `ui_text.rs` (+505), 4 notes.
+- **Nouvelle attribution FreeBuff** `ui-lot-hud-nursery-qst` : HUD02, HUD04 (`textures.rs`) ; NUR01, NUR02, NUR03 (`ui_nursery.rs`) ; QST03, QST04 (`ui_quests.rs`) ; QST07 (`ui_tutorial.rs`) ; EXT05 (`ui_achievements.rs`) ; EXT07 (`ui_unlocks.rs`).

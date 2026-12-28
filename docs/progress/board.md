@@ -58,10 +58,10 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [GEO02](tasks/ui-geo02.md) | Ancrages et dimensions utiles | P0 | intégrée (FreePi-1, 124c0f8) | GEO01 | `agent/ui-lot-geo02-soc01` |
 | [ART03](tasks/ui-art03.md) | Pivots, rotations et symétries | P0 | intégrée (FreePi-2, 9ab68f5) | ART01 | `agent/ui-lot-art03-vil01` |
 | [ART07](tasks/ui-art07.md) | Traductions et paramètres dynamiques | P0 | intégrée (FreePi-1, c0e3fc8) | ART05 | `agent/ui-art07` |
-| [ART08](tasks/ui-art08.md) | Images absentes et diagnostic | P0 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART01, ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
+| [ART08](tasks/ui-art08.md) | Images absentes et diagnostic | P0 | intégrée (FreeBuff, b564de3) | ART01, ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
 | [VIL01](tasks/ui-vil01.md) | Chargement des habitants | P0 | intégrée (FreePi-2, 9ab68f5) | SRC03, ART01 | `agent/ui-lot-art03-vil01` |
-| [ART04](tasks/ui-art04.md) | Cadres et fonds extensibles | P1 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
-| [VIL07](tasks/ui-vil07.md) | Terrain et raccords de tuiles | P1 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
+| [ART04](tasks/ui-art04.md) | Cadres et fonds extensibles | P1 | intégrée (FreeBuff, b564de3) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
+| [VIL07](tasks/ui-vil07.md) | Terrain et raccords de tuiles | P1 | intégrée (FreeBuff, b564de3) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
 | [SOC02](tasks/ui-soc02.md) | Liste des amis | P1 | intégrée (Codex, 4f487b5) | SOC01, C65 | `agent/ui-lot-ecrans-monde` |
 
 ### Vague 4 — 20 fiches
@@ -70,10 +70,10 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 |---|---|---|---|---|---|
 | [GEO03](tasks/ui-geo03.md) | Découpe des listes et panneaux imbriqués | P0 | intégrée (FreePi-1, b4c6cfa) | GEO02 | `agent/ui-lot-geo03-geo04-geo08` |
 | [GEO04](tasks/ui-geo04.md) | Correspondance entre dessin et clic | P0 | intégrée (FreePi-1, b4c6cfa) | GEO02, SRC01 | `agent/ui-lot-geo03-geo04-geo08` |
-| [ART06](tasks/ui-art06.md) | Longueur des paragraphes et interlignes | P0 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART05, GEO02 | `agent/ui-lot-art04-art06-art08-vil07` |
+| [ART06](tasks/ui-art06.md) | Longueur des paragraphes et interlignes | P0 | intégrée (FreeBuff, b564de3) | ART05, GEO02 | `agent/ui-lot-art04-art06-art08-vil07` |
 | [HUD01](tasks/ui-hud01.md) | Barre supérieure et marges | P0 | intégrée (FreePi-2, 2b19063) | GEO02, SRC04 | `agent/ui-lot-fau02-bout01-col01-hud01` |
-| [HUD02](tasks/ui-hud02.md) | Portrait et médaillon | P0 | en attente | SRC04, ART08 | — |
-| [HUD04](tasks/ui-hud04.md) | Plaque et emblème VIP | P0 | en attente | SRC04, ART04 | — |
+| [HUD02](tasks/ui-hud02.md) | Portrait et médaillon | P0 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | SRC04, ART08 | `agent/ui-lot-hud-nursery-qst` |
+| [HUD04](tasks/ui-hud04.md) | Plaque et emblème VIP | P0 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | SRC04, ART04 | `agent/ui-lot-hud-nursery-qst` |
 | [FAU02](tasks/ui-fau02.md) | Ressource de la carte animale | P0 | intégrée (FreePi-2, 2b19063) | FAU01, ART03 | `agent/ui-lot-fau02-bout01-col01-hud01` |
 | [BOUT01](tasks/ui-bout01.md) | Structure de la boutique | P0 | intégrée (FreePi-2, 2b19063) | SRC06, GEO02 | `agent/ui-lot-fau02-bout01-col01-hud01` |
 | [VIL02](tasks/ui-vil02.md) | Habitat et occupants | P0 | en attente | VIL01, C49 | — |
@@ -100,7 +100,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [HUD09](tasks/ui-hud09.md) | Volet droit et raccourcis | P0 | intégrée (FreePi-2, dd490ae) | HUD01, GEO04, SOC01 | `agent/ui-lot-hud-bout` |
 | [BOUT02](tasks/ui-bout02.md) | Catégories et sous-catégories | P0 | intégrée (FreePi-2, dd490ae) | BOUT01 | `agent/ui-lot-hud-bout` |
 | [ANI03](tasks/ui-ani03.md) | Repos et changements d’action | P0 | intégrée (Codex, 457699e) | ANI02 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
-| [NUR01](tasks/ui-nur01.md) | Panneau et emplacements | P0 | en attente | GEO02, ART06 | — |
+| [NUR01](tasks/ui-nur01.md) | Panneau et emplacements | P0 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | GEO02, ART06 | `agent/ui-lot-hud-nursery-qst` |
 | [INV01](tasks/ui-inv01.md) | Stock, quantités et état vide | P0 | intégrée (FreePi-2, 4ddbb4f) | COL01 | `agent/ui-lot-hud-shop-2` |
 | [GEO05](tasks/ui-geo05.md) | Ordre des fenêtres et retour | P1 | intégrée (Codex, 4f487b5) | GEO03, C59 | `agent/ui-lot-ecrans-monde` |
 | [HUD03](tasks/ui-hud03.md) | Badge sous le portrait | P1 | en attente | HUD01, HUD02 | — |
@@ -110,7 +110,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [VIL06](tasks/ui-vil06.md) | Indicateurs de collecte | P1 | en attente | VIL02, GEO04 | — |
 | [VIL09](tasks/ui-vil09.md) | Fiche contextuelle des animaux | P1 | en attente | VIL02, ART06 | — |
 | [SOC04](tasks/ui-soc04.md) | Village visité et retour chez soi | P1 | en attente | SOC03, VIL08 | — |
-| [QST07](tasks/ui-qst07.md) | Tutoriel de première session | P1 | en attente | ART06, C55 | — |
+| [QST07](tasks/ui-qst07.md) | Tutoriel de première session | P1 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | ART06, C55 | `agent/ui-lot-hud-nursery-qst` |
 | [EXT02](tasks/ui-ext02.md) | Pause, aide et crédits | P1 | intégrée (FreePi-1, 018ecb9) | ART07, GEO08 | `agent/ui-lot-ext02-ext03-ext09` |
 | [EXT04](tasks/ui-ext04.md) | Profil, avatar et statut | P1 | en attente | HUD02, ART06 | — |
 | [EXT06](tasks/ui-ext06.md) | Montée de niveau | P1 | intégrée (Codex, 5e79ea7) | SRC05, GEO08 | `agent/ui-lot-ext06-ani04` |
@@ -127,13 +127,13 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [ANI04](tasks/ui-ani04.md) | Déplacement, orientation et trajectoire | P1 | intégrée (Codex, 5e79ea7) | ANI03, VIL04 | `agent/ui-lot-ext06-ani04` |
 | [ANI05](tasks/ui-ani05.md) | Éclosion et évolution familiale | P1 | intégrée (Codex, 4f487b5) | ANI03, VIL03, C47 | `agent/ui-lot-ecrans-monde` |
 | [ANI06](tasks/ui-ani06.md) | Collecte et retour des compteurs | P1 | en attente | VIL06, ANI01 | — |
-| [NUR02](tasks/ui-nur02.md) | Nids, œufs et verrous | P1 | en attente | NUR01, ART08 | — |
-| [NUR03](tasks/ui-nur03.md) | Familles et choix des parents | P1 | en attente | NUR01, FAU01 | — |
+| [NUR02](tasks/ui-nur02.md) | Nids, œufs et verrous | P1 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | NUR01, ART08 | `agent/ui-lot-hud-nursery-qst` |
+| [NUR03](tasks/ui-nur03.md) | Familles et choix des parents | P1 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | NUR01, FAU01 | `agent/ui-lot-hud-nursery-qst` |
 | [COL02](tasks/ui-col02.md) | Liste des collections | P1 | intégrée (FreePi-2, 4ddbb4f) | COL01, GEO06 | `agent/ui-lot-hud-shop-2` |
 | [INV02](tasks/ui-inv02.md) | Cartes et défilement du stock | P1 | intégrée (FreePi-2, c376051) | INV01, GEO06 | `agent/ui-lot-shop-hud-2` |
 | [QST02](tasks/ui-qst02.md) | Journal des quêtes | P1 | intégrée (Codex, 4f487b5) | QST01, GEO06, C54 | `agent/ui-lot-ecrans-monde` |
-| [EXT05](tasks/ui-ext05.md) | Succès et filtres | P1 | en attente | GEO06, ART06 | — |
-| [EXT07](tasks/ui-ext07.md) | Déblocages | P1 | en attente | EXT06, ART06 | — |
+| [EXT05](tasks/ui-ext05.md) | Succès et filtres | P1 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | GEO06, ART06 | `agent/ui-lot-hud-nursery-qst` |
+| [EXT07](tasks/ui-ext07.md) | Déblocages | P1 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | EXT06, ART06 | `agent/ui-lot-hud-nursery-qst` |
 | [EXT10](tasks/ui-ext10.md) | Offres et fenêtres de paiement simulées | P2 | intégrée (FreePi-1, cab21ca) | BOUT04 | `agent/ui-ext10` |
 | [EXT11](tasks/ui-ext11.md) | Mini-jeux, pause et résultats | P2 | attribuée (FreePi-1, lot ui-lot-mini-main) | GEO05, C70 | `agent/ui-lot-mini-main` |
 
@@ -151,8 +151,8 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [COL04](tasks/ui-col04.md) | Progression et remise | P1 | intégrée (FreePi-2, c376051) | COL02, BOUT04 | `agent/ui-lot-shop-hud-2` |
 | [INV03](tasks/ui-inv03.md) | Placement, rangement et retour | P1 | en attente | INV02, C49 | — |
 | [INV04](tasks/ui-inv04.md) | Vente et confirmation de quantité | P1 | attribuée (FreePi-2, lot ui-lot-shop-scene) | INV02 | `agent/ui-lot-shop-scene` |
-| [QST03](tasks/ui-qst03.md) | Détail des objectifs et récompenses | P1 | en attente | QST02, ART06 | — |
-| [QST04](tasks/ui-qst04.md) | Personnages et dialogues | P1 | en attente | QST02, ART08 | — |
+| [QST03](tasks/ui-qst03.md) | Détail des objectifs et récompenses | P1 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | QST02, ART06 | `agent/ui-lot-hud-nursery-qst` |
+| [QST04](tasks/ui-qst04.md) | Personnages et dialogues | P1 | attribuée (FreeBuff, lot ui-lot-hud-nursery-qst) | QST02, ART08 | `agent/ui-lot-hud-nursery-qst` |
 
 ### Vague 8 — 5 fiches
 
