@@ -28,7 +28,7 @@ inventée). Voir la décision
 | U011 | Succès / Déblocages / Complétion | Panneaux d'origine et leurs conditions d'accès | Dossier décodé et captures de référence | ouvert |
 | U012 | VIP / IAP | Écrans d'origine, offres et actions réelles | Dossier décodé et captures de référence | ouvert |
 | U013 | Paramètres / langues | Contenu et disposition de l'écran d'options d'origine | Dossier décodé et captures de référence | ouvert |
-| U014 | Démarrage | Séquence de lancement, écran(s) de chargement, écran titre : images, textes, durées, transitions | Fonctions de démarrage et ressources associées | ouvert |
+| U014 | Démarrage | Séquence de lancement, écran(s) de chargement, écran titre : images, textes, durées, transitions | Machine à états `FUN_004a5568` décodée (écrans 1..11, `research/76` §2.11) ; reste l'ordre visuel exact des panneaux de chargement | en cours |
 | U015 | Transitions | Durées, glissements et sons des ouvertures/fermetures de panneaux (les valeurs D2 provisoires ont été retirées) | Fonctions de transition décodées | ouvert |
 | U016 | Sons d'interface | Déclencheurs exacts des sons de boutons, achats et panneaux | Banques XML + appels décodés | ouvert |
 | U017 | Textes | Comportement quand une clé `.LANG` manque (aucun repli anglais ni texte inventé n'est autorisé) | Règle du moteur original | ouvert |
@@ -40,7 +40,7 @@ inventée). Voir la décision
 | U023 | Animation | Unité de `DEFAULT_TICK_MS = 33` (0x8563cc) présumée en millisecondes | Décompilation de l'appelant ou test en jeu | ouvert |
 | U024 | Démarrage / chargement | Choix de l'astuce affichée (`MessageLoadingScreenHint1..23`) et police exacte de la ligne d'astuce | Fonction de tirage et appel de police dans `FUN_00561ab0`/`FUN_00493a74` | ouvert |
 | U025 | Démarrage / chargement | Langue sélectionnée au lancement (l'écran de chargement utilise pour l'instant `22.pak_001` = français) | Fonction de sélection de langue du moteur | ouvert |
-| U026 | Démarrage / chargement | Condition exacte de fermeture du logo (`PackageUtils::CloseLogo`, `FUN_005f4b2c`) : lier le passage automatique au chargement terminé, sans durée arbitraire | Décompilation de la condition d'appel de `CloseLogo` / état `0xd0c` | ouvert |
+| U026 | Démarrage / chargement | Condition exacte de fermeture du logo | `FUN_005f4b2c` (`+0xd16`, `+0xd0c == 3`) et `FUN_004a5bb0` (`FUN_0074534c` en fin de boot) : aucune durée, fermeture au chargement effectif (`research/76` §2.12) | résolu |
 
 ## Convention dans le code
 

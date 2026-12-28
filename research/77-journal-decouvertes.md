@@ -71,3 +71,29 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   nombre de frames, 312) : ses index de frames sont réutilisés pour `1_001`.
   `crates/reborn-app/src/loading.rs` charge désormais `1_001.png` avec la
   table de `1_000`.
+
+## 29 décembre 2026 — machine à états de démarrage
+
+- `FUN_004a5568` : dispatch par table (`0x15589cc`, 11 entrées) sur
+  `UI+0xd0c` → handlers `FUN_004a5bb0` (1, boot), `FUN_004a7ad4` (2, langue),
+  `FUN_004a8088` (3, chargement `SYSTEM`), `FUN_004a8408` (4), `FUN_004a8524`
+  (5, mises à jour), `FUN_004a9268` (6), `FUN_004a9328` (7, village),
+  `FUN_004b1308`/`4b1a58`/`4b22a0`/`4b30b0` (8..11, chargements avec overlay
+  Java `showLoadingScreen`).
+- `FUN_004a5b58(ui, id)` écrit `+0xd10 = id`, `+0xd14 = 1` ;
+  `FUN_00495fd0` bascule `+0xd0c` et appelle `FUN_00746020` →
+  `GL2JNILib.showLoadingScreen` (overlay Android `d.m`, `classes2.dex`).
+- **U026 résolu** : le logo n'a ni délai ni minuterie ; il est masqué par
+  `hideloading` (`FUN_0074534c`) quand le boot (écran 1) a fini de charger, et
+  par `CloseLogo` à l'entrée de l'écran 3 (transition `+0xd16`, `+0xd0c == 3`
+  dans `FUN_005f4b2c`). Notre enchaînement préchargement → chargement est
+  conforme.
+- Init des polices (bloc ELF `0x3c06a0`) : slot `0x28d0` = `1_000` (0x51a),
+  `0x28d8` = `1_001` (0x51b, astuce), `0x2900` = `1_006` ou `1_000` (0x520,
+  pages `MainLoadingN`). La police `1_001` du jalon 2 est confirmée.
+- `FUN_004bfba0(ui, id, …)` est un chargeur **sprite** (`"<préfixe>_<id>"`),
+  pas un chargeur de police : la note antérieure qui l'appelait « chargement
+  de police » est corrigée.
+- Prochaine étape : décoder le panneau P=1/P=62 et l'ouverture des panneaux
+  pendant l'écran 3, puis les pages `MainLoading1..4` (fond `26_002`, police
+  `0x520`, position) pour enchaîner après l'astuce.

@@ -221,6 +221,11 @@ condition `UI+0x11fea == 0` est vraie :
   `MessageLoadingScreenHint<N>`, `FUN_0061db0c` l'associe au préfixe
   `MessageLoadingScreenHintTip` ; le texte est positionné à
   `y = H + DAT_019860d0 * DAT_01658788 = H - 40` (`1.0 * -40.0`), centré ;
+  police : `FUN_005e0050(UI, 0x51b, …)` ; l'entrée `0x51b` est chargée par
+  `FUN_004bfba0(UI, 1, …)` dans l'init des polices (`0x3c06ec`), soit la
+  deuxième variante de la famille `1_xxx` = atlas **`1_001`** (même nombre de
+  frames que `1_000`, seule `1_000` ayant une table Unicode exportée
+  `fonts/glyph-map.json`) ;
 - une seconde image `30_003` est ensuite dessinée à la même position avec
   les modes `2`/`3`, puis le scissor est réinitialisé à l'écran entier.
 
@@ -234,6 +239,75 @@ référence à 640 et calcule `largeur = largeur_écran * 640 / hauteur_écran`
 - Lecture de `m_title` sur l'état d'écran `0x22` et arrêt avec fondu 300 ms
   sur la fermeture des panneaux `0x0c`/`0x12` (notes 34, confiance élevée sur
   l'appel, moyenne sur le nom d'écran).
+
+### 2.11 Machine à états de démarrage (`FUN_004a5568`)
+
+`FUN_004a5568` (`0x4a5568`, ELF `0x3a5568`) lit l'écran courant
+`+0xd0c`, le décale de 1 et saute par la table `0x15589cc` (11 entrées
+i32, ELF) :
+
+| Écran (`0xd0c`) | Handler (ELF / Ghidra) | Rôle décodé |
+|---:|---|---|
+| 1 | `3a5bb0` / `4a5bb0` | Boot : vérification OBB (`DAT_019ac294`), init des systèmes, puis `+0xd80 = 0x517` et `FUN_0074534c()` (hideloading) |
+| 2 | `3a7ad4` / `4a7ad4` | Détection de langue (`GetDeviceLanguage`), `0xd74 = 0`, `0xd78 = 4` (langue supportée) ou 6, demande l'écran 3 |
+| 3 | `3a8088` / `4a8088` | Chargement `SYSTEM` (chargeur `0xd74`, voir ci-dessous) ; à la fin demande l'écran `0xd78` |
+| 4 | `3a8408` / `4a8408` | `FUN_0074534c()` (hideloading) puis demande l'écran 5 |
+| 5 | `3a8524` / `4a8524` | Vérifications mise à jour/connexion (sous-état `0xed4`) ; hors ligne : `0xd80 = 0` puis demande l'écran 7 |
+| 6 | `3a9268` / `4a9268` | Langue non détectée : ouvre le panneau 0x1b, sinon demande l'écran 4 |
+| 7 | `3a9328` / `4a9328` | Village (HUD) |
+| 8 | `3b1308` / `4b1308` | Chargement gameplay (`-- LOADING GAMEPLAY : `, 7 étapes), overlay Java mode 2, puis demande l'écran 7 |
+| 9 | `3b1a58` / `4b1a58` | Chargement avec overlay Java mode 1 |
+| 10 | `3b22a0` / `4b22a0` | Overlay Java mode 3, texte `MainMiscLoading`, ouvre le panneau 10, puis demande l'écran 7 |
+| 11 | `3b30b0` / `4b30b0` | Variante (mode 3, `MainMiscLoading`) |
+
+Chaque handler reçoit `param_2` : `0` = entrée, `1` = mise à jour, `2` = dessin,
+`3` = sortie.
+
+- `FUN_004a5b58(ui, id)` = **demande de changement d'écran** : écrit
+  `+0xd10 = id`, `+0xd14 = 1`, appelle `FUN_00745f6c()` (sauf id == 3) et
+  `PackageUtils::SetKeepScreenOn(id == 7)`.
+- `FUN_00495fd0` applique la transition quand `+0xd14 & 0xff` et `+0xd16`
+  sont posés : `+0xd08 = +0xd0c`, `+0xd0c = +0xd10`, puis appelle
+  `FUN_00746020(mode, 0, 100, titre, texte, 0)` pour les états 8/9/10/11
+  (modes respectifs 2, 1, 3, 3).
+- `FUN_00746020` appelle la méthode JNI
+  `GL2JNILib.showLoadingScreen(int, int, int, String, String, boolean)` →
+  `d.m(...)` (classes2.dex) : overlay Android `LinearLayout` avec image de fond
+  par mode (0 → `R$drawable.F`, 1 → `R$drawable.A`, 2 → `R$drawable.G`,
+  3 → `R$drawable.F` + `R$drawable.j`), `TextView` de texte et `ProgressBar`.
+  Masquage par `d.k()` (`hideLoadingScreen`).
+
+### 2.12 Fermeture du logo (U026 tranché)
+
+- `FUN_005f4b2c` : si `+0xd16 != 0` (transition d'écran), alors
+  - si `+0xd0c == 3` : `PackageUtils::CloseLogo()` (une seule fois, drapeau
+    global `DAT_019acfe1`), puis si `+0xd70 == 1 && +0xd98 == 0` →
+    `FUN_0074534c()` (hideloading) ; `+0xd16 = 0` ;
+  - si `+0xd0c == 5` : `+0xd16 = 0`.
+- `FUN_004a5bb0` (écran 1, boot) ferme aussi le logo par
+  `FUN_0074534c()` une fois le chargement réel terminé (`+0xd80 = 0x517`).
+
+Conclusion : **aucune durée** ; le logo est masqué quand l'écran 3 (chargement)
+devient actif, c'est-à-dire à la fin du chargement effectif du boot.
+
+### 2.13 Polices de l'interface (`UI+0x1cf8` + slot × 8)
+
+`FUN_004bfba0(ui, id, …)` crée un objet sprite nommé `"<préfixe>_<id>"`.
+L'initialisation des polices (bloc ELF `0x3c06a0`) garnit les slots :
+
+| Slot | Police | Atlas |
+|---|---|---|
+| `0x28d0` | `0x51a` | `1_000` (id 0) |
+| `0x28d8` | `0x51b` | `1_001` (id 1) — astuce de chargement |
+| `0x28e0` | `0x51c` | `1_002` (id 2) |
+| `0x28e8` | `0x51d` | `1_003` (id 3) |
+| `0x28f0` | `0x51e` | `1_004`…`1_007` selon plateforme (id `w26`) |
+| `0x28f8` | `0x51f` | id `w25` |
+| `0x2900` | `0x520` | `1_006` si `w20`, sinon `1_000` |
+
+Table de langue `0x155b810` (langues 5..15) : `0x51b` ou `0x520` ; défaut
+`0x520`. Les pages `MainLoadingN` (police `0x520`) utilisent donc `1_000` en
+français (langue 1, branche par défaut).
 
 ## 3. Points à établir
 
