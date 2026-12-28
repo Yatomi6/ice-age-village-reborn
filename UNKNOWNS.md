@@ -41,7 +41,7 @@ inventée). Voir la décision
 | U024 | Démarrage / chargement | Choix de l'astuce affichée (`MessageLoadingScreenHint1..23`) et police exacte de la ligne d'astuce | Fonction de tirage et appel de police dans `FUN_00561ab0`/`FUN_00493a74` | ouvert |
 | U025 | Démarrage / chargement | Langue sélectionnée au lancement (l'écran de chargement utilise pour l'instant `22.pak_001` = français) | Fonction de sélection de langue du moteur | ouvert |
 | U026 | Démarrage / chargement | Condition exacte de fermeture du logo | `FUN_005f4b2c` (`+0xd16`, `+0xd0c == 3`) et `FUN_004a5bb0` (`FUN_0074534c` en fin de boot) : aucune durée, fermeture au chargement effectif (`research/76` §2.12) | résolu |
-| U027 | Démarrage / P55 | Confirmer la sélection selon la sauvegarde, l’échelle effective du portrait, le placement fin du texte et le passage à la réplique suivante | [Recherche 78](research/78-dialogue-p55.md), suivre UI+0xa33, UI+0xb40 et le traitement du toucher | ouvert |
+| U027 | Démarrage / P55 | Confirmer la sélection selon la sauvegarde, le placement fin du texte et le passage à la réplique suivante ; reste à extraire la table de compagnon `/27` réelle (entrée 3 = « 34 » attendu) pour source du facteur 4/3 du portrait `/26` index 3 (voir [Recherche 78](research/78-dialogue-p55.md)) | [Recherche 78](research/78-dialogue-p55.md), suivre UI+0xa33, UI+0xb40 et le traitement du toucher | ouvert |
 
 ## Convention dans le code
 

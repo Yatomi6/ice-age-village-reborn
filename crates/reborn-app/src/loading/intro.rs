@@ -236,10 +236,17 @@ impl Dialogue {
         bg.scale = [HD * w as f32 / 960., HD];
         clear_background(BLACK);
         screen.render(&compose(viewport, &[bg]), [1.; 3]);
-        for (i, sprite) in [(1, &self.portrait), (3, &self.tail)] {
-            let row = &self.rows[i];
-            sprite.draw(row[6] as usize, pos(row) * unit, unit);
-        }
+        // Portrait /26 index 3 : facteur d'échelle 4/3 de la table de
+        // compagnon (FUN_004c2448/FUN_004bfe7c, même constante DAT_0167278c =
+        // 1.33 que /30 et /28) ; la queue /24 index 4 reste à 1.0.
+        let portrait = &self.rows[1];
+        self.portrait.draw(
+            portrait[6] as usize,
+            pos(portrait) * unit,
+            unit * HD,
+        );
+        let tail = &self.rows[3];
+        self.tail.draw(tail[6] as usize, pos(tail) * unit, unit);
 
         // 00619f8c, un bloc de texte court sans titre.
         let anchor = pos(&self.rows[2]);

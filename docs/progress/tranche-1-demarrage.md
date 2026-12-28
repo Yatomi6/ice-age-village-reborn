@@ -103,4 +103,4 @@ propriétaire.
 
 ### Contrôle isolé P55
 
-Voir [recherche 78](../../research/78-dialogue-p55.md). Après réimport dans un cache privé avec les polices et le logo, lancer `REBORN_P55_LANG=0 ./dev run <cache>` (anglais de la capture). Contrôle graphique sous Xvfb à 955 × 522, fond corrigé, trois lignes et flèche présentes. Portrait trop petit. Diagnostic statique uniquement, sélection automatique et interactions ouvertes (U027).
+Voir [recherche 78](../../research/78-dialogue-p55.md). Après réimport dans un cache privé avec les polices et le logo, lancer `REBORN_P55_LANG=0 ./dev run <cache>` (anglais de la capture). Contrôle graphique à 955 × 522, fond corrigé, trois lignes et flèche présentes. Le portrait `/26` index 3 est maintenant rendu au facteur 4/3 (`DAT_0167278c`), comme la capture de référence ; la queue `/24` index 4 reste à 1.0. Diagnostic statique uniquement, sélection automatique et interactions ouvertes (U027).

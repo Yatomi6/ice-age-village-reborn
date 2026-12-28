@@ -1,6 +1,6 @@
 # Reprise immédiate — tranche 1 « Démarrage »
 
-**Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, `REBORN_P55_LANG=0 ./dev run <cache>` isole la première réplique anglaise. Contrôle Xvfb effectué. Fond et bulle retrouvés, portrait trop petit. U027 reste ouvert. Le parcours normal reste inchangé.
+**Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, `REBORN_P55_LANG=0 ./dev run <cache>` isole la première réplique anglaise. Contrôle visuel effectué. Fond et bulle retrouvés ; le portrait `/26` index 3 est maintenant rendu au facteur 4/3 (`DAT_0167278c`) conformément à la capture de référence, la queue `/24` reste à 1.0. U027 reste ouvert pour la sélection automatique/les interactions et la source exacte de la table de compagnon `/27`. Le parcours normal reste inchangé.
 
 
 > Fichier de passation. Si la session précédente s'est interrompue, lire ce

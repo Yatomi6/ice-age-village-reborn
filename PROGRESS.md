@@ -73,3 +73,12 @@ Les [outils de recherche dans les exports locaux](docs/progress/tranche-1-sonde.
 retrouvent les appels directs, leurs arguments et les écritures de champs
 avec références aux lignes. Ils signalent les origines possibles des valeurs.
 Le déroulement à l’exécution reste à vérifier.
+
+## 29 décembre 2026 — portrait P55
+
+- Le portrait `/26` index 3 du panneau 55 est rendu avec le facteur 4/3
+  (`DAT_0167278c`) conformément à la capture de référence ; la queue `/24`
+  index 4 reste à 1.0. La table de compagnon `/27` de l'APK locale contient
+  « 00 » (repli) : sa source exacte reste dans U027.
+- Vérifié : `cargo test -p reborn-app`, `./dev check` ; rendu GPU non
+  revérifié localement (xvfb absent).
