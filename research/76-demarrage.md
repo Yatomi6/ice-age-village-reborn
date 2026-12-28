@@ -221,11 +221,13 @@ condition `UI+0x11fea == 0` est vraie :
   `MessageLoadingScreenHint<N>`, `FUN_0061db0c` l'associe au préfixe
   `MessageLoadingScreenHintTip` ; le texte est positionné à
   `y = H + DAT_019860d0 * DAT_01658788 = H - 40` (`1.0 * -40.0`), centré ;
-  police : `FUN_005e0050(UI, 0x51b, …)` ; l'entrée `0x51b` est chargée par
-  `FUN_004bfba0(UI, 1, …)` dans l'init des polices (`0x3c06ec`), soit la
-  deuxième variante de la famille `1_xxx` = atlas **`1_001`** (même nombre de
-  frames que `1_000`, seule `1_000` ayant une table Unicode exportée
-  `fonts/glyph-map.json`) ;
+  texte : la branche `0xb` construit l'astuce (`FUN_00493a74`) puis le préfixe
+  (`MessageLoadingScreenHintTip`) et les passe à `FUN_0061db0c`. L'appel final
+  de `FUN_0061db0c` vise `0x646018`, un simple `ret` dans ce binaire : le tracé
+  natif de l'astuce est absent de cette version. **Correction** : l'emploi de
+  `FUN_005e0050(UI, 0x51b, …)` appartient à un autre panneau (cas `0x12`), pas
+  à la branche de chargement. Le rendu validé (jalon 2) utilise la police
+  bitmap `1_000` (slot `0x28d0`, police `0x51a`).
 - une seconde image `30_003` est ensuite dessinée à la même position avec
   les modes `2`/`3`, puis le scissor est réinitialisé à l'écran entier.
 
@@ -298,7 +300,7 @@ L'initialisation des polices (bloc ELF `0x3c06a0`) garnit les slots :
 | Slot | Police | Atlas |
 |---|---|---|
 | `0x28d0` | `0x51a` | `1_000` (id 0) |
-| `0x28d8` | `0x51b` | `1_001` (id 1) — astuce de chargement |
+| `0x28d8` | `0x51b` | `1_001` (id 1) — autre panneau (cas `0x12`) |
 | `0x28e0` | `0x51c` | `1_002` (id 2) |
 | `0x28e8` | `0x51d` | `1_003` (id 3) |
 | `0x28f0` | `0x51e` | `1_004`…`1_007` selon plateforme (id `w26`) |

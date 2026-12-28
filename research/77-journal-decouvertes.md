@@ -89,8 +89,13 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   dans `FUN_005f4b2c`). Notre enchaînement préchargement → chargement est
   conforme.
 - Init des polices (bloc ELF `0x3c06a0`) : slot `0x28d0` = `1_000` (0x51a),
-  `0x28d8` = `1_001` (0x51b, astuce), `0x2900` = `1_006` ou `1_000` (0x520,
-  pages `MainLoadingN`). La police `1_001` du jalon 2 est confirmée.
+  `0x28d8` = `1_001` (0x51b), `0x2900` = `1_006` ou `1_000` (0x520, pages
+  `MainLoadingN`).
+- **Correction (essai propriétaire)** : la branche `0xb` du panneau P=1 ne
+  trace pas l'astuce avec `0x51b` ; `FUN_005e0050(UI, 0x51b, …)` est dans le
+  cas `0x12` du même bloc. L'astuce de la branche `0xb` passe par
+  `FUN_0061db0c` dont l'appel final `0x646018` est un `ret` (tracé natif absent
+  de ce binaire). Retour à la police bitmap `1_000` (validée au jalon 2).
 - `FUN_004bfba0(ui, id, …)` est un chargeur **sprite** (`"<préfixe>_<id>"`),
   pas un chargeur de police : la note antérieure qui l'appelait « chargement
   de police » est corrigée.
