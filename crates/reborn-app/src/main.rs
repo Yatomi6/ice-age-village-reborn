@@ -698,7 +698,8 @@ impl Fade {
     fn set(&mut self, open: bool) {
         if open != self.open {
             self.open = open;
-            self.elapsed_ms = 0;
+            // PANEL samples the same curve in reverse when closing.
+            self.elapsed_ms = Transition::PANEL.duration_ms.saturating_sub(self.elapsed_ms);
         }
     }
 
@@ -706,8 +707,8 @@ impl Fade {
         self.open || self.elapsed_ms < Transition::PANEL.duration_ms
     }
 
-    fn update(&mut self, dt: f32) {
-        let elapsed = self.elapsed_ms + (dt.max(0.0) * 1000.0) as u64;
+    fn update(&mut self, delta_ms: u64) {
+        let elapsed = self.elapsed_ms.saturating_add(delta_ms);
         self.elapsed_ms = elapsed.min(Transition::PANEL.duration_ms);
     }
 
@@ -3811,6 +3812,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
     let mut audio_title_started = false;
     let mut kungfu_punch_turn = false;
     // Fade-in from the title screen to the village (Transition::PANEL).
+    let mut frame_clock = ui_reborn::FrameClock::default();
     let mut enter_fade = Fade {
         elapsed_ms: Transition::PANEL.duration_ms,
         open: true,
@@ -3987,7 +3989,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
         let fresh_response = response_keys.sample(
             [KeyCode::Enter, KeyCode::Space, KeyCode::Escape]
                 .into_iter()
-                .any(is_key_down),
+                .any(|key| is_key_down(key) || is_key_pressed(key)),
         );
         if is_quit_requested() {
             exit.request();
@@ -4158,7 +4160,11 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
         }
         // Les touches du panneau et la molette ne doivent pas déplacer
         // la caméra ni ouvrir la visionneuse derrière une modale.
-        let viewer_input = !community.active()
+        let entering = ui_menu::transition_locked(&enter_fade);
+        // Closing a higher layer must not also answer the overlay it reveals.
+        let overlay_input = !entering && completion.is_empty() && quest_flow.is_none();
+        let viewer_input = !entering
+            && !community.active()
             && !tutorial.is_active()
             && ui_menu::world_receives_input(panel.or(panel_shown))
             && !arcade_open
@@ -4251,7 +4257,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                 let th = 32.0f32;
                 let now = now_ms();
                 sess.tick(now);
-                let dt = get_frame_time();
+                let dt = frame_clock.advance(get_frame_time());
                 enter_fade.update(dt);
                 panel_fade.update(dt);
                 if !panel_fade.visible() {
@@ -4340,13 +4346,14 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                     sale.cancel();
                 }
                 let world_input = nav.world_receives() && viewer_input && !community.active();
-                let locked = !popup
-                    && !quest_modal
-                    && !arcade_open
-                    && (community.active()
-                        || tutorial.is_active()
-                        || ui_menu::transition_locked(&panel_fade)
-                        || panel != panel_shown);
+                let locked = entering
+                    || (!popup
+                        && !quest_modal
+                        && !arcade_open
+                        && (community.active()
+                            || tutorial.is_active()
+                            || ui_menu::transition_locked(&panel_fade)
+                            || panel != panel_shown));
                 let point = mouse_position().into();
                 let event = if locked || touches().len() > 1 {
                     PointerEvent::Cancel { pointer: 0 }
@@ -4500,7 +4507,8 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                 let panel_active = panel.is_some();
                 let response_modal = popup || quest_modal || nav.detail() == Some(Detail::Confirm);
                 let pressed = |key| {
-                    if response_modal && matches!(key, KeyCode::Enter | KeyCode::Space | KeyCode::Escape)
+                    if response_modal
+                        && matches!(key, KeyCode::Enter | KeyCode::Space | KeyCode::Escape)
                         && !fresh_response
                     {
                         return false;
@@ -4524,7 +4532,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                 // Échap ferme ou annule la confirmation de destination).
                 if let Some(flow) = quest_flow
                     .clone()
-                    .filter(|_| fresh_response && !popup && completion.is_empty())
+                    .filter(|_| !entering && fresh_response && !popup && completion.is_empty())
                 {
                     use ui_quests::{FlowInput, QuestFlow};
                     let input = if is_key_pressed(KeyCode::Escape) {
@@ -6802,7 +6810,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
             }
         }
         extensions.draw();
-        if community.active() && completion.is_empty() && quest_flow.is_none() {
+        if overlay_input && community.active() && completion.is_empty() && quest_flow.is_none() {
             community.draw(&lang);
         }
         if started
@@ -6812,7 +6820,9 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
             && panel_shown.is_none()
             && !arcade_open
         {
-            tutorial.handle_input();
+            if overlay_input {
+                tutorial.handle_input();
+            }
             tutorial.draw(&lang, &atlases, ui_font.as_ref());
         }
         let diag_game = game_session.as_ref().map(|s| s.simulation().game());
@@ -7633,13 +7643,13 @@ mod ui_tests {
         assert!(!f.visible());
         f.set(true);
         assert!(f.visible());
-        f.update(Transition::PANEL.duration_ms as f32 / 2000.0);
+        f.update(Transition::PANEL.duration_ms / 2);
         assert!((f.progress() - 0.75).abs() < 1e-6);
         assert_eq!(f.effect().offset, [0.0, 10.0]);
-        f.update(Transition::PANEL.duration_ms as f32 / 1000.0);
+        f.update(Transition::PANEL.duration_ms);
         assert_eq!(f.progress(), 1.0);
         f.set(false);
-        f.update(Transition::PANEL.duration_ms as f32 / 500.0);
+        f.update(Transition::PANEL.duration_ms * 2);
         assert_eq!(f.progress(), 0.0);
         assert!(!f.visible());
     }
