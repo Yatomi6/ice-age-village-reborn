@@ -84,4 +84,6 @@ propriétaire. Aucun jalon de ce type pour l'instant (décodage en cours).
 
 - **28/12** — Inventaire initial des clés `.LANG`, de l'audio et des pistes
   Ghidra. Premier passage sur P=1/P=62 et les pages `MainLoading1..4`
-  (`FUN_0061c87c`). Décodage en cours, voir `research/76-demarrage.md`.
+  (`FUN_0061c87c`). Entrée native et ponts JNI de chargement identifiés.
+  Aides de dessin (`6e1844`, `78bccc`, `53f500`) et atlas candidats (`/30`,
+  `/32`, `/34`…) relevés. Décodage en cours, voir `research/76-demarrage.md`.

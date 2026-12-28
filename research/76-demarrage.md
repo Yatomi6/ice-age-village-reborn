@@ -109,7 +109,25 @@ l'index de page). Le gestionnaire de séquence complet reste à identifier.
   `…SplashScreenActivity_splashScreenFuncGLOT` (ELF `0x385470`, Ghidra
   `0x485470`). Leur contenu reste à décompiler.
 
-### 2.6 Musique
+### 2.6 Aides de dessin et ressources (d'après 63/71 et lecture)
+
+- `FUN_006e1844(res, nom, id)` : charge une ressource par nom (`"/30"`, `"/32"`,
+  `"/34"`…) ; le sous-index est `id % 100`. Les noms `"/30"`, `"/32"`, `"/34"`
+  correspondent aux atlas du cache (`textures/30_*.png`, `34_*.png`, …).
+- `FUN_0078bccc` / `FUN_0078bf34` : dessin de cadre/d'image (respectivement
+  sprite simple et tirage avec facteur d'échelle).
+- `FUN_0053f500(échelle, UI, police, texte, x, y, largeur, alignement, 0x11, 0x10000)` :
+  dessin de texte localisé (mécanisme documenté dans
+  [71](71-panneau-p13.md), confiance élevée).
+- Corps P=1 (`561ab0`) : une branche (indice `0xb`) charge les atlas `"/30"`,
+  calcule un rapport de progression, dessine l'image/fond et une barre, puis
+  construit l'astuce (`MessageLoadingScreenHint<N>`) et son préfixe
+  (`MessageLoadingScreenHintTip`) avant de l'afficher via `53f500`.
+  D'autres branches (`0x2f`, `0x5f`, `0x58`, `0x22`…) correspondent à d'autres
+  variantes/écrans partagés du même bloc ; l'index réellement utilisé au
+  démarrage reste à déterminer.
+
+### 2.7 Musique
 
 - `m_title.wav` présent dans `~/iav-cache/audio/`.
 - Lecture de `m_title` sur l'état d'écran `0x22` et arrêt avec fondu 300 ms
@@ -119,7 +137,9 @@ l'index de page). Le gestionnaire de séquence complet reste à identifier.
 ## 3. Points à établir
 
 - Identifier le gestionnaire de séquence qui appelle `FUN_0061c87c` (pages
-  `MainLoading1..4`) et l'ordre exact affichage chargement → récit → titre.
+  `MainLoading1..4`) et l'ordre exact affichage chargement → récit → suite.
+- Confirmer l'absence (probable) d'écran titre : aucune chaîne de titre n'est
+  référencée par le code UI ; l'ancien écran titre du client était inventé.
 - Décompiler les corps `561ab0` (P=1, chargement/astuce) et `563304` (P=62,
   `MainMiscLoading`) : premier passage effectué, structure de dessin
   (textes, sprite, appels `0x53f500`/`0x54313c`) à détailler.
