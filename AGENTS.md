@@ -15,6 +15,20 @@ Faire de **Ice Age Village: Reborn** une réimplémentation **1:1 en Rust** d'Ic
 3. Ne pas déployer de service payant ni d'API payante sans autorisation.
 4. Le contenu reste **data-driven** : les tables originales vivent dans le cache local ; le moteur ne code pas les valeurs en dur.
 
+## Reprendre une tranche et consulter les exports Ghidra
+
+Au début de la session, lire le [tableau de bord](docs/progress/board.md) et la fiche de reprise de la tranche active. Pour toute question sur du C décompilé, interroger d’abord les exports locaux avec l’outil adapté. Ces trois scripts fonctionnent en lecture seule depuis la racine du dépôt, sans lancer Ghidra.
+
+| Question | Commande pour la tranche 1 |
+|---|---|
+| Dans quel `case` apparaît une constante ou un appel ? | `python3 tools/loupe.py /tmp/reborn-t1/p1-p62.txt --find 0x51b` |
+| Qui appelle cette fonction et que vaut son deuxième argument ? | `python3 tools/appels.py /tmp/reborn-t1 0x4a5b58 --arg 2` |
+| Qui écrit dans ce champ et d’où vient la valeur ? | `python3 tools/champs.py /tmp/reborn-t1 0xd10 --ecritures --origines 2` |
+
+Pour les tranches suivantes, adapter les chemins, adresses et décalages aux exports disponibles. [Loupe](docs/progress/tranche-1-loupe.md) prend des fichiers. [Appels et Champs](docs/progress/tranche-1-sonde.md) acceptent aussi un dossier. Chaque script propose `--help` et `--json`.
+
+Relire les lignes indiquées et vérifier les branches avant de conclure. Une affectation candidate ou un chemin statique ne prouve pas l’exécution. Si la recherche est vide, vérifier la couverture des exports. Garder les sorties hors Git.
+
 ## Structure du dépôt
 - `crates/reborn-formats/` — parseurs Rust des formats Gameloft.
 - `crates/reborn-import/` — import APK → cache local.

@@ -49,8 +49,9 @@ relancer Ghidra. Pour retrouver les écritures directes et celles qui passent
 par un paramètre, utiliser `python3 tools/champs.py /tmp/reborn-t1 0xd10 --ecritures --origines 2`.
 Pour isoler les valeurs transmises au deuxième argument, utiliser
 `python3 tools/appels.py /tmp/reborn-t1 0x4a5b58 --arg 2`.
+Pour situer une constante dans les branches imbriquées, utiliser
+[Loupe](tranche-1-loupe.md) avec `python3 tools/loupe.py /tmp/reborn-t1/p1-p62.txt --find 0x51b`.
 Vérifier ensuite les branches citées dans les fichiers locaux.
-
 
 - Binaire : `/home/yatomi/apks/iav_work/lib/arm64-v8a/libiceage.so`
   (SHA-256 `4b3b342b8ac7350ce78d8792362a09612e9d563811ea0a4fa003cbbe7f94d037`).
