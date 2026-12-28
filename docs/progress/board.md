@@ -199,7 +199,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [RG1](tasks/ui/RG1.md) | Ghidra · questions résiduelles HUD | P1 | historique, repris dans la file active | constat non résolu | `agent/ui-correctifs` (38a5763) |
 | O1 | Orchestration (board, prompts, lanceur) | P0 | intégrée | — | `main` |
 | IC1 | Câblage client : intégrer les modules UI livrés dans main.rs | P0 | intégrée (Codex-2, 60e4ba0) | C36–C45, C48–C52, C57–C64 | `agent/ui-integration-1` |
-| IC2 | Câblage complémentaire : C42 (vente/inventaire), C46 (nurserie), C53 (sélection quêtes) dans main.rs | P0 | attribuée (Codex, worktree prêt) | C42, C46, C53 | `agent/ui-integration-2` |
+| IC2 | Câblage complémentaire : C42 (vente/inventaire), C46 (nurserie), C53 (sélection quêtes) dans main.rs | P0 | intégrée (Codex, ad53310) | C42, C46, C53 | `agent/ui-integration-2` |
 | G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | intégrée | Ghidra exclusif | `agent/elevage` |
 | Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | intégrée | Ghidra exclusif | `agent/quetes-recompenses` |
 | F1 | Mapping glyphe → codepoint Unicode | P1 | intégrée | cache local | `agent/glyphes` |
@@ -302,30 +302,30 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | intégrée (FreePi-1, 4a696f9) | C43 | `agent/ui-c44` |
 | [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | intégrée (Codex, 273dd8f) | C25, C37 | `agent/ui-lot-menus-vip` |
 | [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | intégrée (FreeBuff, e977c98) | C37 | `agent/ui-c46` |
-| [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | attribuée (FreeBuff, worktree prêt) | C46 | `agent/ui-c47` |
+| [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C46 | `agent/ui-lot-prerequis-c` |
 | [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | intégrée (Codex, cfb08c4) | C38 | `agent/ui-c48-c50-c52` |
 | [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | attribuée (Codex, lot ui-lot-monde) | C42, C48 | `agent/ui-lot-monde` |
 | [C50](tasks/ui/C50.md) | Collecte et indicateurs du monde | P1 | intégrée (Codex, cfb08c4) | C48 | `agent/ui-c48-c50-c52` |
 | [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | attribuée (Codex, lot ui-lot-monde) | C38, C41 | `agent/ui-lot-monde` |
 | [C52](tasks/ui/C52.md) | Arbre central, projets et bâtiments spéciaux | P1 | intégrée (Codex, cfb08c4) | C48 | `agent/ui-c48-c50-c52` |
 | [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | intégrée (FreePi-1, 0df5533) | C37 | `agent/ui-c53` |
-| [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | attribuée (FreePi-1, worktree prêt) | C53 | `agent/ui-c54` |
-| [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | attribuée (Codex, lot ui-lot-monde) | C38, C40, C46, C53 | `agent/ui-lot-monde` |
-| [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | attribuée (Codex, lot ui-lot-monde) | C37 | `agent/ui-lot-monde` |
+| [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C53 | `agent/ui-lot-prerequis-c` |
+| [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C38, C40, C46, C53 | `agent/ui-lot-prerequis-c` |
+| [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | attribuée (Codex, lot ui-lot-prerequis-c) | C37 | `agent/ui-lot-prerequis-c` |
 | [C57](tasks/ui/C57.md) | Paramètres et langues | P1 | intégrée (Codex, 273dd8f) | C39 | `agent/ui-lot-menus-vip` |
 | [C58](tasks/ui/C58.md) | Aide, crédits, support et notices | P1 | intégrée (Codex, 273dd8f) | C39 | `agent/ui-lot-menus-vip` |
-| [C59](tasks/ui/C59.md) | Alertes et confirmations génériques | P1 | attribuée (Codex, lot ui-lot-monde) | C37 | `agent/ui-lot-monde` |
+| [C59](tasks/ui/C59.md) | Alertes et confirmations génériques | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C37 | `agent/ui-lot-prerequis-c` |
 | [C60](tasks/ui/C60.md) | Variantes de fenêtres partagées | P1 | en attente | C35, C59 | `agent/ui-c60` |
 | [C61](tasks/ui/C61.md) | Bonus quotidien, calendrier et événements | P1 | intégrée (Codex, 273dd8f) | C37 | `agent/ui-lot-menus-vip` |
 | [C62](tasks/ui/C62.md) | Statut VIP | P1 | intégrée (Codex, 273dd8f) | C37 | `agent/ui-lot-menus-vip` |
 | [C63](tasks/ui/C63.md) | Catalogue d’offres et achats externes | P1 | intégrée (Codex, 273dd8f) | C62 | `agent/ui-lot-menus-vip` |
 | [C64](tasks/ui/C64.md) | Identité et statut du village | P1 | intégrée (Codex, 273dd8f) | C38 | `agent/ui-lot-menus-vip` |
-| [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | attribuée (Codex, lot ui-lot-monde) | C38, C64 | `agent/ui-lot-monde` |
+| [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C38, C64 | `agent/ui-lot-prerequis-c` |
 | [C66](tasks/ui/C66.md) | Messagerie et connexion sociale | P1 | en attente | C65 | `agent/ui-c66` |
 | [C67](tasks/ui/C67.md) | Conflits de sauvegarde et restauration | P1 | en attente | C56, C59 | `agent/ui-c67` |
 | [C68](tasks/ui/C68.md) | Consentement et restrictions | P1 | en attente | C56, C59 | `agent/ui-c68` |
 | [C69](tasks/ui/C69.md) | Cinéma et contenus optionnels | P1 | en attente | C59 | `agent/ui-c69` |
-| [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | attribuée (FreePi-2, worktree prêt) | C37 | `agent/ui-c70` |
+| [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C37 | `agent/ui-lot-prerequis-c` |
 | [C71](tasks/ui/C71.md) | Mini-jeux, pause, résultats et records | P1 | en attente | C70 | `agent/ui-c71` |
 | [C72](tasks/ui/C72.md) | Panneaux de rôle incertain | P1 | intégrée (FreePi-1, 7c19198) | C35 | `agent/ui-c72` |
 | [C72-01](tasks/ui/suites/C72-01.md) | Panneau de montée de niveau et déblocages (P=11) | P1 | intégrée (FreePi-1, 6731eda) | C72 | `agent/ui-c72-01` |
@@ -337,7 +337,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [C73](tasks/ui/C73.md) | Rendus délégués et alias | P1 | intégrée (FreePi-1, 0604cb6) | C35 | `agent/ui-c73` |
 | [C74](tasks/ui/C74.md) | Identifiants sans dessin propre | P1 | intégrée (FreePi-2, 054cc64) | C35 | `agent/ui-c74` |
 | [C74-01](tasks/ui/suites/C74-01.md) | Identifiants sans bras de dessin mais porteurs (P=15,16,31,50,54,87) | P1 | en attente | C74 | — |
-| [C75](tasks/ui/C75.md) | Transitions, superpositions et retours sensoriels | P1 | attribuée (Codex, lot ui-lot-monde, après C59) | C38, C39, C59 | `agent/ui-lot-monde` |
+| [C75](tasks/ui/C75.md) | Transitions, superpositions et retours sensoriels | P1 | attribuée (Codex, lot ui-lot-prerequis-c, après C59) | C38, C39, C59 | `agent/ui-lot-prerequis-c` |
 | [C76](tasks/ui/C76.md) | Audit multilingue et formats | P1 | historique, repris par VAL03 | C35, C37, C57 | `agent/ui-c76` |
 | [C77](tasks/ui/C77.md) | Contrôle des lacunes et corrections complémentaires | P0 | en attente | C60, C72, C73, C74, R06 | `agent/ui-c77` |
 | [C78](tasks/ui/C78.md) | Recette Linux et profils de rendu | P0 | en attente | C34 à C77 et leurs fiches filles, R01–R06, bilan RG1 si ouvert | `agent/ui-c78` |
