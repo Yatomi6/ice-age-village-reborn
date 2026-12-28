@@ -338,6 +338,54 @@ struct SpriteRef {
     anim: usize,
 }
 
+#[derive(Default)]
+struct VillageClocks {
+    last_ms: Option<u64>,
+    paused: bool,
+    // Preserve phases when removal shifts vector indices. Rebuild the
+    // identity lookup only when the ordered list of placements changes.
+    tracks: Vec<((String, i32, i32), u64)>,
+}
+
+impl VillageClocks {
+    fn sync(&mut self, objects: &[reborn_core::PlacedObject], now_ms: u64, paused: bool) {
+        let delta = if self.paused {
+            0
+        } else {
+            now_ms.saturating_sub(self.last_ms.unwrap_or(now_ms))
+        };
+        self.last_ms = Some(now_ms);
+        self.paused = paused;
+        for (_, elapsed) in &mut self.tracks {
+            *elapsed = elapsed.saturating_add(delta);
+        }
+        if objects.len() == self.tracks.len()
+            && objects
+                .iter()
+                .zip(&self.tracks)
+                .all(|(o, ((name, x, y), _))| o.name == *name && o.x == *x && o.y == *y)
+        {
+            return;
+        }
+        let mut previous = HashMap::new();
+        for (key, elapsed) in self.tracks.drain(..).rev() {
+            previous.entry(key).or_insert_with(Vec::new).push(elapsed);
+        }
+        self.tracks.extend(objects.iter().map(|o| {
+            let key = (o.name.clone(), o.x, o.y);
+            let elapsed = previous
+                .get_mut(&key)
+                .and_then(Vec::pop)
+                .unwrap_or_default();
+            (key, elapsed)
+        }));
+    }
+
+    fn elapsed(&self, index: usize) -> u64 {
+        self.tracks[index].1
+    }
+}
+
 struct WorldObj {
     name: String,
     x: i32,
@@ -3725,6 +3773,7 @@ async fn main() {
     let mut anim_idx = 0usize;
     let mut frame_idx = 0usize;
     let mut paused = false;
+    let mut village_clocks = VillageClocks::default();
     let mut anim_clock = 0.0f32;
     let mut zoom = 1.0f32;
     let mut native_zoom = 1.0f32;
@@ -5452,11 +5501,11 @@ async fn main() {
                 // `reborn_render::compose`. Layers: 0 for world sprites, depth
                 // from the pre-projection village key (x + y, then x), as R1.
                 let world_view = screen_view(screen_width(), screen_height());
-                let anim_ms = if paused {
-                    0
-                } else {
-                    (get_time() * 1000.0) as u64
-                };
+                village_clocks.sync(
+                    &sess.simulation().game().objects,
+                    (get_time() * 1000.0) as u64,
+                    paused,
+                );
                 let mut items: Vec<Item> = Vec::new();
                 let mut selected_slot = None;
                 let order = village_order(&sess.simulation().game().objects);
@@ -5480,7 +5529,7 @@ async fn main() {
                     let content = Content::Animation {
                         atlas: ra,
                         index: sr.anim,
-                        elapsed_ms: anim_ms,
+                        elapsed_ms: village_clocks.elapsed(i),
                         tick_ms: WORLD_TICK_MS,
                         plays: 0,
                     };
@@ -6920,6 +6969,58 @@ mod ui_tests {
         assert_eq!(fit_text("abc", 10.0, 1.0, &width), "");
         assert_eq!(fit_text("abc", 30.0, 1.0, &width), "abc");
         assert_eq!(fit_text("abcdefgh", 40.0, 1.0, &width), "a...");
+    }
+
+    #[test]
+    fn resident_phases_survive_camera_pause_and_removal() {
+        use reborn_core::{anim::Timeline, PlacedObject};
+        use reborn_formats::bsprite::{AFrame, Anim};
+        let steps = [
+            AFrame {
+                frame: 0,
+                time: 4,
+                x: 0,
+                y: 0,
+                flags: 0,
+            },
+            AFrame {
+                frame: 1,
+                time: 4,
+                x: 2,
+                y: -1,
+                flags: 1,
+            },
+        ];
+        let timeline = Timeline::new(
+            Anim {
+                first_aframe: 0,
+                aframe_count: 2,
+            },
+            &steps,
+            2,
+            1,
+        )
+        .unwrap();
+        let mut objects = vec![PlacedObject::new("same", 1, 1)];
+        let mut clocks = VillageClocks::default();
+        clocks.sync(&objects, 100, false);
+        objects.push(PlacedObject::new("same", 2, 1));
+        clocks.sync(&objects, 105, false);
+        assert_eq!((clocks.elapsed(0), clocks.elapsed(1)), (5, 0));
+        clocks.sync(&objects, 109, true);
+        let pose = timeline.sample(clocks.elapsed(1), 0);
+        assert_eq!((pose.frame, pose.finished), (Some(1), false));
+        assert_eq!(pose.placement([0.; 2], [1.; 2], 1., 0), ([2., -1.], 1));
+        objects.remove(0);
+        clocks.sync(&objects, 300, false);
+        assert_eq!(clocks.elapsed(0), 4);
+        let moved = timeline.sample(clocks.elapsed(0), 0);
+        assert_eq!(moved.placement([8.; 2], [2.; 2], 1., 0), ([12., 6.], 1));
+        clocks.sync(&objects, 304, false);
+        assert_eq!(timeline.sample(clocks.elapsed(0), 0).rank, 0);
+        clocks.sync(&[], 305, false);
+        clocks.sync(&objects, 306, false);
+        assert_eq!(clocks.elapsed(0), 0);
     }
 
     #[test]
