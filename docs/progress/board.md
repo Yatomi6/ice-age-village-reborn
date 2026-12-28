@@ -86,8 +86,8 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [ANI07](tasks/ui-ani07.md) | Animations du décor et des bâtiments | P1 | en attente | ANI01, VIL07 | — |
 | [SOC03](tasks/ui-soc03.md) | Carte et sélection de voisin | P1 | en attente | SOC02 | — |
 | [SOC05](tasks/ui-soc05.md) | Invitations, cadeaux et messagerie | P1 | en attente | SOC02 | — |
-| [EXT03](tasks/ui-ext03.md) | Réglages et langues | P1 | attribuée (FreePi-1, lot ui-lot-ext02-ext03-ext09) | ART07 | `agent/ui-lot-ext02-ext03-ext09` |
-| [EXT09](tasks/ui-ext09.md) | Événements et bonus journaliers | P2 | attribuée (FreePi-1, lot ui-lot-ext02-ext03-ext09) | SRC05, ART07 | `agent/ui-lot-ext02-ext03-ext09` |
+| [EXT03](tasks/ui-ext03.md) | Réglages et langues | P1 | intégrée (FreePi-1, 018ecb9) | ART07 | `agent/ui-lot-ext02-ext03-ext09` |
+| [EXT09](tasks/ui-ext09.md) | Événements et bonus journaliers | P2 | intégrée (FreePi-1, 018ecb9) | SRC05, ART07 | `agent/ui-lot-ext02-ext03-ext09` |
 
 ### Vague 5 — 22 fiches
 
@@ -111,7 +111,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [VIL09](tasks/ui-vil09.md) | Fiche contextuelle des animaux | P1 | en attente | VIL02, ART06 | — |
 | [SOC04](tasks/ui-soc04.md) | Village visité et retour chez soi | P1 | en attente | SOC03, VIL08 | — |
 | [QST07](tasks/ui-qst07.md) | Tutoriel de première session | P1 | en attente | ART06, C55 | — |
-| [EXT02](tasks/ui-ext02.md) | Pause, aide et crédits | P1 | attribuée (FreePi-1, lot ui-lot-ext02-ext03-ext09) | ART07, GEO08 | `agent/ui-lot-ext02-ext03-ext09` |
+| [EXT02](tasks/ui-ext02.md) | Pause, aide et crédits | P1 | intégrée (FreePi-1, 018ecb9) | ART07, GEO08 | `agent/ui-lot-ext02-ext03-ext09` |
 | [EXT04](tasks/ui-ext04.md) | Profil, avatar et statut | P1 | en attente | HUD02, ART06 | — |
 | [EXT06](tasks/ui-ext06.md) | Montée de niveau | P1 | intégrée (Codex, 5e79ea7) | SRC05, GEO08 | `agent/ui-lot-ext06-ani04` |
 | [EXT08](tasks/ui-ext08.md) | VIP et avantages | P1 | en attente | HUD04, ART06 | — |
@@ -134,7 +134,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [QST02](tasks/ui-qst02.md) | Journal des quêtes | P1 | en attente | QST01, GEO06, C54 | — |
 | [EXT05](tasks/ui-ext05.md) | Succès et filtres | P1 | en attente | GEO06, ART06 | — |
 | [EXT07](tasks/ui-ext07.md) | Déblocages | P1 | en attente | EXT06, ART06 | — |
-| [EXT10](tasks/ui-ext10.md) | Offres et fenêtres de paiement simulées | P2 | en attente | BOUT04 | — |
+| [EXT10](tasks/ui-ext10.md) | Offres et fenêtres de paiement simulées | P2 | attribuée (FreePi-1, worktree prêt) | BOUT04 | `agent/ui-ext10` |
 | [EXT11](tasks/ui-ext11.md) | Mini-jeux, pause et résultats | P2 | en attente | GEO05, C70 | — |
 
 ### Vague 7 — 12 fiches
