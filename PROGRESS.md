@@ -63,3 +63,10 @@ attendu avec `./dev run ~/iav-cache`.
   (plus de contour rose). Contrôle GPU ajouté.
 - Pages de récit `MainLoadingN` : teinte sourcée `FUN_0053f910(ui, 0x520, 2)`
   → RGB 0/53/83 en français (`STORY_COLOR` dans `loading.rs`).
+
+## Tranche 1 — lecture des décompilations
+
+Les [outils de recherche dans les exports locaux](docs/progress/tranche-1-sonde.md)
+retrouvent les appels directs, leurs arguments et les écritures de champs
+avec références aux lignes. Ils signalent les origines possibles des valeurs.
+Le déroulement à l’exécution reste à vérifier.

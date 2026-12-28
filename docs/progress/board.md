@@ -30,6 +30,8 @@ Légende d'état : `à décoder`, `spec prête`, `implémenté`, `vérifié visu
 | 10 | **Paramètres et langues** | à décoder | U013 |
 | 11 | **Boucle de jeu** : économie, production, timers, sauvegarde (une fois les écrans précédents sourcés) | à décoder | U016–U020 |
 
+Pour les exports Ghidra, voir le [guide des appels, arguments et écritures de champs](tranche-1-sonde.md).
+
 ## Garde-fous de livraison
 
 | Contrôle | Commande | Statut |

@@ -44,6 +44,14 @@ chargement (fond, astuce et première page du récit). `Échap` quitte.
 
 ## 4. Environnement de décodage (déjà prêt)
 
+Consulter le [guide de lecture des exports](tranche-1-sonde.md) avant de
+relancer Ghidra. Pour retrouver les écritures directes et celles qui passent
+par un paramètre, utiliser `python3 tools/champs.py /tmp/reborn-t1 0xd10 --ecritures --origines 2`.
+Pour isoler les valeurs transmises au deuxième argument, utiliser
+`python3 tools/appels.py /tmp/reborn-t1 0x4a5b58 --arg 2`.
+Vérifier ensuite les branches citées dans les fichiers locaux.
+
+
 - Binaire : `/home/yatomi/apks/iav_work/lib/arm64-v8a/libiceage.so`
   (SHA-256 `4b3b342b8ac7350ce78d8792362a09612e9d563811ea0a4fa003cbbe7f94d037`).
   Adresse Ghidra = vaddr ELF + `0x100000` (ex. `NewApp` ELF `0x35bd18` →
