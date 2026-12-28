@@ -3095,50 +3095,74 @@ fn apply_quest_flow_input(
     *quest_flow = ui_quests::next_flow(flow, input);
 }
 
-/// Action contextuelle d'un nid (Entrée clavier ou clic sur le bouton vert) :
-/// comportement existant R6 conservé, aucune nouvelle règle de jeu.
+/// Même source que draw_nursery. Le champ brut du nid ne donne pas
+/// d'échéance fiable et le cœur n'expose pas encore de tarif.
+fn nursery_feedback(
+    slots: &[NurserySlot],
+    index: usize,
+    now_ms: u64,
+    families: usize,
+    lang: &HashMap<String, String>,
+) -> Option<(String, &'static str)> {
+    use ui_nursery::{NurseryRefusal, SlotAction};
+    let slot = slots.get(index)?;
+    let status = ui_nursery::slot_action_status(slot, now_ms, None, families, None, None);
+    let refusal: Option<NurseryRefusal> = if status.action == SlotAction::Breed {
+        ui_nursery::breed_refusal(slots, families).or(status.refusal)
+    } else {
+        status.refusal
+    };
+    if let Some(reason) = refusal {
+        return Some((
+            ui_nursery::refusal_text(lang, reason)
+                .unwrap_or_else(|| banner_label(lang, "MessageQuestionMark")),
+            ui_nursery::refusal_sound(reason),
+        ));
+    }
+    let text = ui_nursery::p30_action_key(status.action.code())
+        .and_then(|key| ui_reborn::localized(lang, key))
+        .unwrap_or_else(|| banner_label(lang, "MessageQuestionMark"));
+    Some((text, "sfx_ui_select"))
+}
+
 fn nursery_activate(
     index: usize,
     sess: &Session,
+    catalog: &Catalog,
     lang: &HashMap<String, String>,
     audio: &mut Option<AudioEngine>,
     notice: &mut Option<(String, f32)>,
+    now_time: f32,
 ) {
-    let state = sess
-        .simulation()
-        .nursery()
-        .slots()
-        .get(index)
-        .map(nursery_slot_state);
-    if let Some(state) = state {
-        match state {
-            NurserySlotState::Free => {
-                // Aucune table de familles decodee : cf.
-                // MessageBreedingMenu_NoFamilies.
-                *notice = Some((
-                    label(
-                        lang,
-                        "MessageBreedingMenu_NoFamilies",
-                        "Aucune famille disponible",
-                    ),
-                    get_time() as f32 + BANNER_SECONDS,
-                ));
-                if let Some(a) = audio.as_mut() {
-                    a.play_label("sfx_ui_denied", 0.6);
-                }
-            }
-            NurserySlotState::Locked => {
-                if let Some(a) = audio.as_mut() {
-                    a.play_label("sfx_ui_denied", 0.6);
-                }
-            }
-            NurserySlotState::Egg | NurserySlotState::Sick => {
-                if let Some(a) = audio.as_mut() {
-                    a.play_label("sfx_ui_animal_heal", 0.6);
-                }
-            }
+    let nursery = sess.simulation().nursery();
+    let families = ui_nursery::available_family_count(Some(catalog));
+    if let Some((text, sound)) =
+        nursery_feedback(nursery.slots(), index, nursery.now_ms(), families, lang)
+    {
+        *notice = Some((text, now_time + BANNER_SECONDS));
+        if let Some(a) = audio.as_mut() {
+            a.play_label(sound, 0.6);
         }
     }
+}
+
+/// Information de détail uniquement. Aucun abandon ni soin implicite.
+fn nursery_detail_text(
+    slots: &[NurserySlot],
+    index: usize,
+    lang: &HashMap<String, String>,
+) -> Option<String> {
+    if nursery_slot_state(slots.get(index)?) != NurserySlotState::Sick {
+        return None;
+    }
+    let parts: Vec<_> = [
+        ui_nursery::sick_popup_text(lang),
+        ui_nursery::abandon_prompt_text(lang),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Fond de l'écran titre : art d'origine du village (`amz/start.data` et atlas
@@ -4746,9 +4770,11 @@ async fn main() {
                                     nursery_activate(
                                         nursery_sel,
                                         sess,
+                                        cat,
                                         &lang,
                                         &mut audio,
                                         &mut notice,
+                                        get_time() as f32,
                                     );
                                 }
                             }
@@ -6120,10 +6146,17 @@ async fn main() {
                                 (Panel::Nursery, Selection::NurseryDetail(i)) => {
                                     nursery_sel = i;
                                     nursery_detail = true;
+                                    notice = nursery_detail_text(
+                                        sess.simulation().nursery().slots(), i, &lang,
+                                    )
+                                    .map(|text| (text, get_time() as f32 + BANNER_SECONDS));
                                 }
                                 (Panel::Nursery, Selection::NurseryAction(i)) => {
                                     nursery_sel = i;
-                                    nursery_activate(i, sess, &lang, &mut audio, &mut notice);
+                                    nursery_activate(
+                                        i, sess, cat, &lang, &mut audio, &mut notice,
+                                        get_time() as f32,
+                                    );
                                 }
                                 (Panel::Nursery, Selection::DetailClose) => nursery_detail = false,
                                 (Panel::Nursery, Selection::Close) => {
@@ -7974,6 +8007,32 @@ mod ui_tests {
         assert_eq!(p.level(), 2);
         assert_eq!(p.xp_to_next(), Some(6));
         assert!(xp_summary(&p).contains("XP 4/10"));
+    }
+
+    #[test]
+    fn nursery_feedback_follows_the_touched_nest_and_prioritizes_refusals() {
+        let lang = HashMap::from([
+            ("MessageBreedingMenu_NoFamilies".into(), "empty".into()),
+            ("MessageBreedingMenu_NoFamily".into(), "missing".into()),
+            ("MessageBreedingMenu_GotSick2".into(), "sick".into()),
+            ("MessageBreedingMenu_Abandon".into(), "abandon".into()),
+            ("MessageBreedingMenu_Instant".into(), "instant".into()),
+        ]);
+        let mut file = BreedingFile::parse(&default_nursery()).unwrap();
+        file.slots[1].species = "test".into();
+        file.slots[2].species = "test".into();
+        file.slots[2].state = 2;
+        let slots = BreedingFile::parse(&file.encode()).unwrap().slots;
+        let activate = |i| nursery_feedback(&slots, i, 1000, 0, &lang);
+        assert_eq!(activate(0), Some(("empty".into(), "sfx_ui_denied")));
+        assert_eq!(activate(2), Some(("missing".into(), "sfx_ui_denied")));
+        assert_eq!(activate(1), Some(("instant".into(), "sfx_ui_select")));
+        assert_eq!(activate(3), None);
+        assert_eq!(nursery_detail_text(&slots, 1, &lang), None);
+        assert_eq!(
+            nursery_detail_text(&slots, 2, &lang).as_deref(),
+            Some("sick abandon")
+        );
     }
 
     #[test]
