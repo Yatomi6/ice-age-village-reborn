@@ -145,6 +145,9 @@ Confiance élevée (ressources APK lues). **Jalon 1 validé par le propriétaire
 (le logo et le fond correspondent à l'original).
 
 Affichage et fermeture : c'est un plugin Android, pas un panneau du moteur :
+- `GL2JNILib.<init>` (constructeur Java) gonfle d'abord `R$layout.m`
+  (`LinearLayout` superposé) puis appelle `GL2JNILib.ShowLogo()` (journal
+  « show logo on GL2JNILib ctor »), qui passe par `LogoViewPlugin`.
 - `PackageUtils.LogoViewPlugin.ShowLogo(int, int, int)` (Java) gonfle
   `gi_layout_logo` par-dessus l'activité ; le tirage par défaut est
   `R$drawable.gameloft_logo` (`gi_layout_logo` référence
@@ -157,6 +160,8 @@ Affichage et fermeture : c'est un plugin Android, pas un panneau du moteur :
   l'issue du chargement initial ; elle traite aussi les messages de
   vérification de mise à jour (`MessageUpdateCheck`, `MessageSpacePrompt`,
   `MessageConnectionPrompt`, `MainHealth_Info`).
+- `JNI_OnLoad` (Ghidra `0x45f294`) ne fait qu'initialiser la machine JNI et
+  charger les classes ; aucune table `RegisterNatives` supplémentaire.
 
 Reste à établir : l'état/stade affiché juste après la fermeture du logo
 (écran de chargement interne ou village), et la durée/condition exacte de
