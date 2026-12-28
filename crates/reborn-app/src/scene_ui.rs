@@ -108,12 +108,17 @@ fn page_close() -> RenderRect {
 }
 
 // research/63-hud-code.md, 619cb0/5e0850 (clés et callbacks élevés,
-// association M). Ordre de la capture #5. Social non implémenté (C12).
+// association M). Ordre de la capture #5.
+// SOC01 : la route sociale décodée (`493de0`, note 64 §4) n'est pas établie
+// et aucun écran ni service social n'existe côté client (SRC08). La 4e entrée
+// ne présente donc plus « Amis » pour ouvrir les succès : elle devient une
+// entrée explicitement libellée Succès, qui reste ainsi accessible au clic,
+// au focus et par la touche K. Les amis reviennent avec SOC02/C65.
 pub(super) const HUD_ACTIONS: [(&str, Screen); 5] = [
     ("MessageHUD_Tools_Shop", Screen::Shop),
     ("MessageHUD_Tools_Breeding", Screen::Nursery),
     ("MessageHUD_Tools_Collection", Screen::Collections),
-    ("MessageHUD_Tools_Social", Screen::Achievements),
+    ("Achievement_Popup_Complete", Screen::Achievements),
     // C24 : le bouton HUD i=91 (`49e3a4` → `497640(UI, 0x0c)`) ouvre P=12.
     ("MessageHUD_Tools_Menu", Screen::Help),
 ];
@@ -928,17 +933,17 @@ mod tests {
                 Some(&Action::Open(Screen::Shop))
             );
         }
-        for (i, (suffix, target)) in [
-            ("Shop", Screen::Shop),
-            ("Breeding", Screen::Nursery),
-            ("Collection", Screen::Collections),
-            ("Social", Screen::Achievements),
-            ("Menu", Screen::Help),
+        for (i, (label, target)) in [
+            ("MessageHUD_Tools_Shop", Screen::Shop),
+            ("MessageHUD_Tools_Breeding", Screen::Nursery),
+            ("MessageHUD_Tools_Collection", Screen::Collections),
+            ("Achievement_Popup_Complete", Screen::Achievements),
+            ("MessageHUD_Tools_Menu", Screen::Help),
         ]
         .into_iter()
         .enumerate()
         {
-            assert_eq!(HUD_ACTIONS[i].0, format!("MessageHUD_Tools_{suffix}"));
+            assert_eq!(HUD_ACTIONS[i].0, label);
             let hit = hud.px(hud.hit(hud.actions[i], 10.));
             let expected = Action::Open(target);
             // Marge décodée ±2 + 10 en X : le point dans la marge gauche clique.
@@ -953,7 +958,38 @@ mod tests {
                 scene.elements()[scene.focus().unwrap()].rect,
                 hud.scene_rect(hud.hit(hud.actions[i], 10.), [938, 522])
             );
+            // Clic, focus et raccourci désignent le même écran.
+            let key = key(&expected).expect("raccourci HUD");
+            let panel = panel_target(|candidate| candidate == key).expect("panneau HUD");
+            assert_eq!(panel.screen(), target);
         }
+    }
+
+    #[test]
+    fn social_label_never_opens_achievements_and_success_stays_explicit() {
+        // Aucune entrée « Amis » du HUD ne pointe vers les succès.
+        assert!(HUD_ACTIONS
+            .iter()
+            .all(|(key, screen)| !(*key == "MessageHUD_Tools_Social"
+                && *screen == Screen::Achievements)));
+        // Entrée Succès explicite au HUD : libellé et destination concordent.
+        let success = HUD_ACTIONS
+            .iter()
+            .find(|(_, screen)| *screen == Screen::Achievements)
+            .copied()
+            .expect("entrée Succès du HUD");
+        assert_eq!(success.0, "Achievement_Popup_Complete");
+        // Le raccourci K ouvre aussi Panel::Achievements.
+        assert_eq!(
+            panel_target(|candidate| candidate == KeyCode::K),
+            Some(Panel::Achievements)
+        );
+        // La page Aide conserve son entrée explicite vers les succès.
+        let help = layout(Screen::Help);
+        assert!(help
+            .elements()
+            .iter()
+            .any(|element| element.action() == Some(&Action::Open(Screen::Achievements))));
     }
 
     #[test]
