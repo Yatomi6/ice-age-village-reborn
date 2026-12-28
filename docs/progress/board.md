@@ -31,10 +31,10 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [SRC05](tasks/ui-src05.md) | Couverture des panneaux et variantes | P0 | intégrée (FreePi-1, 2990f03) | — | `agent/ui-src05` |
 | [SRC02](tasks/ui-src02.md) | Inventaire des éléments de remplacement | P0 | intégrée (FreeBuff, bc56b73) | — | `agent/ui-src02` |
 | [SRC08](tasks/ui-src08.md) | Sources des amis et des visites | P0 | intégrée (FreePi-1, 1c7f8a2) | — | `agent/ui-lot-src08-geo01-qst01` |
-| [SRC05-01](tasks/ui/suites/SRC05-01-pages-externes-p12.md) | Pages externes de P=12 et échec silencieux de Reading::open | P1 | attribuée (Codex, lot ui-lot-src05-suites) | SRC05 | `agent/ui-lot-src05-suites` |
-| [SRC05-02](tasks/ui/suites/SRC05-02-reprise-sans-textures.md) | Écran de reprise « aucune texture » (cache absent) | P1 | attribuée (Codex, lot ui-lot-src05-suites) | SRC05 | `agent/ui-lot-src05-suites` |
-| [SRC05-03](tasks/ui/suites/SRC05-03-bandeaux-notice-sauvegarde.md) | Bandeaux notice et flash de sauvegarde | P1 | attribuée (Codex, lot ui-lot-src05-suites) | SRC05 | `agent/ui-lot-src05-suites` |
-| [SRC05-04](tasks/ui/suites/SRC05-04-notices-sans-route.md) | Notices et disclaimers : pages déclarées sans route | P1 | attribuée (Codex, lot ui-lot-src05-suites) | SRC05 | `agent/ui-lot-src05-suites` |
+| [SRC05-01](tasks/ui/suites/SRC05-01-pages-externes-p12.md) | Pages externes de P=12 et échec silencieux de Reading::open | P1 | intégrée (Codex, 5d497d3) | SRC05 | `agent/ui-lot-src05-suites` |
+| [SRC05-02](tasks/ui/suites/SRC05-02-reprise-sans-textures.md) | Écran de reprise « aucune texture » (cache absent) | P1 | intégrée (Codex, 5d497d3) | SRC05 | `agent/ui-lot-src05-suites` |
+| [SRC05-03](tasks/ui/suites/SRC05-03-bandeaux-notice-sauvegarde.md) | Bandeaux notice et flash de sauvegarde | P1 | intégrée (Codex, 5d497d3) | SRC05 | `agent/ui-lot-src05-suites` |
+| [SRC05-04](tasks/ui/suites/SRC05-04-notices-sans-route.md) | Notices et disclaimers : pages déclarées sans route | P1 | intégrée (Codex, 5d497d3) | SRC05 | `agent/ui-lot-src05-suites` |
 
 ### Vague 2 — 10 fiches
 
@@ -77,9 +77,9 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [FAU02](tasks/ui-fau02.md) | Ressource de la carte animale | P0 | attribuée (FreePi-2, lot ui-lot-fau02-bout01-col01-hud01) | FAU01, ART03 | `agent/ui-lot-fau02-bout01-col01-hud01` |
 | [BOUT01](tasks/ui-bout01.md) | Structure de la boutique | P0 | attribuée (FreePi-2, lot ui-lot-fau02-bout01-col01-hud01) | SRC06, GEO02 | `agent/ui-lot-fau02-bout01-col01-hud01` |
 | [VIL02](tasks/ui-vil02.md) | Habitat et occupants | P0 | en attente | VIL01, C49 | — |
-| [VIL03](tasks/ui-vil03.md) | Bébé, adulte, couple et famille | P0 | en attente | VIL01, FAU01 | — |
-| [VIL04](tasks/ui-vil04.md) | Position des pattes et pivot au sol | P0 | en attente | ART03, VIL01 | — |
-| [ANI02](tasks/ui-ani02.md) | Vies indépendantes des entités | P0 | en attente | ANI01, VIL01 | — |
+| [VIL03](tasks/ui-vil03.md) | Bébé, adulte, couple et famille | P0 | attribuée (Codex, lot ui-lot-vil03-vil04-vil05-ani02-ani03) | VIL01, FAU01 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
+| [VIL04](tasks/ui-vil04.md) | Position des pattes et pivot au sol | P0 | attribuée (Codex, lot ui-lot-vil03-vil04-vil05-ani02-ani03) | ART03, VIL01 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
+| [ANI02](tasks/ui-ani02.md) | Vies indépendantes des entités | P0 | attribuée (Codex, lot ui-lot-vil03-vil04-vil05-ani02-ani03) | ANI01, VIL01 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
 | [COL01](tasks/ui-col01.md) | Panneau et sélecteur commun | P0 | attribuée (FreePi-2, lot ui-lot-fau02-bout01-col01-hud01) | SRC06, GEO02 | `agent/ui-lot-fau02-bout01-col01-hud01` |
 | [GEO08](tasks/ui-geo08.md) | États et dimensions des boutons | P1 | attribuée (FreePi-1, lot ui-lot-geo03-geo04-geo08) | GEO02, SRC02 | `agent/ui-lot-geo03-geo04-geo08` |
 | [VIL08](tasks/ui-vil08.md) | Caméra initiale et changement de monde | P1 | en attente | VIL01, C51 | — |
@@ -99,14 +99,14 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [HUD08](tasks/ui-hud08.md) | Objectifs et volet gauche | P0 | en attente | HUD01, QST01 | — |
 | [HUD09](tasks/ui-hud09.md) | Volet droit et raccourcis | P0 | en attente | HUD01, GEO04, SOC01 | — |
 | [BOUT02](tasks/ui-bout02.md) | Catégories et sous-catégories | P0 | en attente | BOUT01 | — |
-| [ANI03](tasks/ui-ani03.md) | Repos et changements d’action | P0 | en attente | ANI02 | — |
+| [ANI03](tasks/ui-ani03.md) | Repos et changements d’action | P0 | attribuée (Codex, lot ui-lot-vil03-vil04-vil05-ani02-ani03) | ANI02 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
 | [NUR01](tasks/ui-nur01.md) | Panneau et emplacements | P0 | en attente | GEO02, ART06 | — |
 | [INV01](tasks/ui-inv01.md) | Stock, quantités et état vide | P0 | en attente | COL01 | — |
 | [GEO05](tasks/ui-geo05.md) | Ordre des fenêtres et retour | P1 | en attente | GEO03, C59 | — |
 | [HUD03](tasks/ui-hud03.md) | Badge sous le portrait | P1 | en attente | HUD01, HUD02 | — |
 | [FAU05](tasks/ui-fau05.md) | Animaux verrouillés et famille complète | P1 | en attente | FAU02 | — |
 | [BOUT04](tasks/ui-bout04.md) | Prix, remises et icônes | P1 | en attente | BOUT01, ART05 | — |
-| [VIL05](tasks/ui-vil05.md) | Profondeur, occlusion et priorités | P1 | en attente | VIL04 | — |
+| [VIL05](tasks/ui-vil05.md) | Profondeur, occlusion et priorités | P1 | attribuée (Codex, lot ui-lot-vil03-vil04-vil05-ani02-ani03) | VIL04 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
 | [VIL06](tasks/ui-vil06.md) | Indicateurs de collecte | P1 | en attente | VIL02, GEO04 | — |
 | [VIL09](tasks/ui-vil09.md) | Fiche contextuelle des animaux | P1 | en attente | VIL02, ART06 | — |
 | [SOC04](tasks/ui-soc04.md) | Village visité et retour chez soi | P1 | en attente | SOC03, VIL08 | — |
