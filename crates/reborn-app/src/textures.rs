@@ -36,15 +36,15 @@ fn source(module: &Module, size: [f32; 2]) -> Option<Rect> {
 struct Sprite<'a>(&'a Texture2D, Rect);
 
 // Éviter que le filtrage linéaire mélange deux modules adjacents de l’atlas.
+// Le rectangle se déplace d’un demi-texel vers l’intérieur : ses bords tombent
+// sur les centres des texels de bord, jamais sur la frontière avec le voisin.
+// Un module d’un seul texel se réduit à une largeur (ou hauteur) nulle : le
+// quad échantillonne alors un seul texel au lieu de mélanger les deux voisins.
 fn sample_rect(mut r: Rect) -> Rect {
-    if r.w > 1. {
-        r.x += 0.5;
-        r.w -= 1.;
-    }
-    if r.h > 1. {
-        r.y += 0.5;
-        r.h -= 1.;
-    }
+    r.x += 0.5;
+    r.w = (r.w - 1.).max(0.);
+    r.y += 0.5;
+    r.h = (r.h - 1.).max(0.);
     r
 }
 
@@ -670,8 +670,81 @@ mod tests {
             sample_rect(Rect::new(10., 20., 5., 8.)),
             Rect::new(10.5, 20.5, 4., 7.)
         );
-        let tiny = Rect::new(10., 20., 1., 1.);
-        assert_eq!(sample_rect(tiny), tiny);
+        // Un seul texel : le rectangle se réduit sur le centre du texel.
+        assert_eq!(
+            sample_rect(Rect::new(10., 20., 1., 1.)),
+            Rect::new(10.5, 20.5, 0., 0.)
+        );
+        assert_eq!(
+            sample_rect(Rect::new(10., 20., 1., 6.)),
+            Rect::new(10.5, 20.5, 0., 5.)
+        );
+    }
+
+    // ---------------------------------------------------------------
+    // ART02 — transparence et bords d’atlas sur deux régions adjacentes.
+    // ---------------------------------------------------------------
+
+    /// Poids des texels touchés par un échantillon linéaire pris à la
+    /// coordonnée `s` (en texels) d’une texture de largeur `width`.
+    fn linear_weights(s: f32, width: usize) -> Vec<(usize, f32)> {
+        let last = (width - 1) as f32;
+        let t = (s - 0.5).clamp(0., last);
+        let i = t.floor() as usize;
+        let frac = t - i as f32;
+        if frac < 1e-6 {
+            vec![(i, 1.)]
+        } else {
+            vec![(i, 1. - frac), ((i + 1).min(width - 1), frac)]
+        }
+    }
+
+    /// Échantillon linéaire horizontal d’une ligne RGBA8 de texture.
+    fn sample_line(tex: &[[u8; 4]], s: f32) -> [f32; 4] {
+        let mut out = [0.; 4];
+        for (i, w) in linear_weights(s, tex.len()) {
+            for c in 0..4 {
+                out[c] += tex[i][c] as f32 / 255. * w;
+            }
+        }
+        out
+    }
+
+    #[test]
+    fn adjacent_modules_never_share_a_texel() {
+        // Atlas synthétique de 8 texels : module A opaque 0..4, module B
+        // entièrement transparent 4..8.
+        let a = sample_rect(Rect::new(0., 0., 4., 4.));
+        let b = sample_rect(Rect::new(4., 0., 4., 4.));
+        assert_eq!(a, Rect::new(0.5, 0.5, 3., 3.));
+        assert_eq!(b, Rect::new(4.5, 0.5, 3., 3.));
+        // Les bords échantillonnés restent strictement dans leur module.
+        assert!(a.x > 0. && a.right() < 4.);
+        assert!(b.x > 4. && b.right() < 8.);
+
+        let mut tex = [[255, 0, 0, 255]; 8];
+        tex[4..].fill([255, 0, 0, 0]);
+        // Bords de A : rouge opaque, sans alpha du voisin transparent.
+        for s in [a.x, a.right()] {
+            let px = sample_line(&tex, s);
+            assert!((px[3] - 1.).abs() < 1e-6, "alpha {s} : {px:?}");
+            assert!((px[0] - 1.).abs() < 1e-6);
+        }
+        // Bord gauche de B : transparent, sans rouge du voisin opaque.
+        let edge = sample_line(&tex, b.x);
+        assert!(edge[3].abs() < 1e-6, "alpha bord B : {edge:?}");
+        // Sans marge (ancien comportement), le bord de A touchait le texel 4.
+        assert_eq!(linear_weights(4., 8), vec![(3, 0.5), (4, 0.5)]);
+    }
+
+    #[test]
+    fn one_texel_module_samples_a_single_texel() {
+        let strip = sample_rect(Rect::new(4., 0., 1., 4.));
+        assert_eq!(strip, Rect::new(4.5, 0.5, 0., 3.));
+        assert_eq!(linear_weights(strip.x, 8), vec![(4, 1.)]);
+        // Bande horizontale d’un texel de haut : même règle sur y.
+        let row = sample_rect(Rect::new(0., 7., 4., 1.));
+        assert_eq!(row, Rect::new(0.5, 7.5, 3., 0.));
     }
 
     #[test]
