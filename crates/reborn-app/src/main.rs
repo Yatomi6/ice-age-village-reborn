@@ -3851,6 +3851,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
     let mut shop_scroll = 0usize;
     let mut shop_detail = false;
     let mut sale = SaleState::default();
+    let mut community = scene_ui::Community::default();
     let mut response_keys = ui_reborn::ResponseKeys::default();
     let mut shop_confirm = PurchaseState::default();
     let mut collections = CollectionsState::new();
@@ -4157,7 +4158,8 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
         }
         // Les touches du panneau et la molette ne doivent pas déplacer
         // la caméra ni ouvrir la visionneuse derrière une modale.
-        let viewer_input = !tutorial.is_active()
+        let viewer_input = !community.active()
+            && !tutorial.is_active()
             && ui_menu::world_receives_input(panel.or(panel_shown))
             && !arcade_open
             && completion.is_empty()
@@ -4333,11 +4335,16 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                     shop_confirm.pending().is_some(),
                 );
                 let mut collected = Vec::new();
-                let world_input = nav.world_receives() && viewer_input;
+                if viewer_input && nav.world_receives() && is_key_pressed(KeyCode::U) {
+                    community.open();
+                    sale.cancel();
+                }
+                let world_input = nav.world_receives() && viewer_input && !community.active();
                 let locked = !popup
                     && !quest_modal
                     && !arcade_open
-                    && (tutorial.is_active()
+                    && (community.active()
+                        || tutorial.is_active()
                         || ui_menu::transition_locked(&panel_fade)
                         || panel != panel_shown);
                 let point = mouse_position().into();
@@ -6799,6 +6806,9 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
             }
         }
         extensions.draw();
+        if community.active() && completion.is_empty() && quest_flow.is_none() {
+            community.draw(&lang);
+        }
         if started
             && mode == 2
             && completion.is_empty()
