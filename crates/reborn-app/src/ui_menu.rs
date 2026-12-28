@@ -297,6 +297,18 @@ pub(super) fn label_button(fiche: u16) -> Option<u16> {
 /// Source, police et fonction de dessin d'une fiche texte (§6). La police de
 /// 34 vaut `0x51a` si `UI+11e84 == 3`, sinon `0x51c` ; celle de 36 vaut
 /// `0x51f` si `UI+11e84 == 2`, sinon `0x51a`.
+/// Lignes visibles (texte, bouton) dans l'ordre visuel de `draw`: fiches
+/// texte 27…37 filtrées par la visibilité du bouton apparié. Ordre unique
+/// partagé par le dessin et la navigation clavier.
+pub(super) fn visible_rows(state: &MenuState) -> Vec<(u16, u16)> {
+    (27..=37)
+        .filter_map(|text| {
+            let button = label_button(text)?;
+            button_visible(button, state).then_some((text, button))
+        })
+        .collect()
+}
+
 pub(super) fn text_label(fiche: u16, layout_coefficient: u32) -> Option<(LabelSource, MenuFont)> {
     match fiche {
         27 => Some((LabelSource::Lang("MessageDidomigate_Title"), MenuFont::B)),
@@ -491,11 +503,20 @@ impl MenuState {
         }
     }
 
-    /// Boutons visibles avec callback, dans l'ordre des fiches (clavier).
+    /// Boutons visibles avec callback, dans l'ordre visuel : fermeture en
+    /// tête puis lignes compactes 27…37 (même ordre que `draw`, clavier).
     pub(super) fn visible_actions(&self) -> Vec<u16> {
-        (0..14u16)
-            .filter(|&fiche| button_visible(fiche, self) && callback(fiche).is_some())
-            .collect()
+        let mut actions = Vec::new();
+        if button_visible(0, self) && callback(0).is_some() {
+            actions.push(0);
+        }
+        actions.extend(
+            visible_rows(self)
+                .into_iter()
+                .map(|(_, button)| button)
+                .filter(|&button| callback(button).is_some()),
+        );
+        actions
     }
 
     pub(super) fn select_next(&mut self) {
@@ -659,12 +680,7 @@ pub(super) fn activate(
 pub(super) fn draw(hits: &mut Rows, ui: &Ui<'_, '_>, state: &MenuState, fx: Effect) {
     let mut layout = MenuLayout::new();
     // Même grille compacte pour le dessin et la saisie après filtrage de la langue.
-    let visible: Vec<_> = (27..=37)
-        .filter_map(|text| {
-            let id = label_button(text)?;
-            button_visible(id, state).then_some((text, id))
-        })
-        .collect();
+    let visible = visible_rows(state);
     let pitch = (layout.panel.h - 2. * FALLBACK_ROW_TOP) / visible.len().max(1) as f32;
     for (row, (text, id)) in visible.into_iter().enumerate() {
         if let Some(bounds) = layout.buttons[id as usize].as_mut() {
@@ -967,8 +983,8 @@ mod tests {
         state.select_next();
         assert_eq!(state.selected, Some(0));
         assert!(state.keyboard_focus);
-        assert_eq!(state.visible_actions(), vec![0, 2, 3, 4, 6, 10, 11, 12, 13]);
-        for expected in [2, 3, 4, 6, 10, 11, 12, 13, 0] {
+        assert_eq!(state.visible_actions(), vec![0, 6, 2, 3, 4, 10, 11, 12, 13]);
+        for expected in [6, 2, 3, 4, 10, 11, 12, 13, 0] {
             state.select_next();
             assert_eq!(state.selected, Some(expected));
         }
@@ -978,7 +994,7 @@ mod tests {
         state.dlc_visible = true;
         assert_eq!(
             state.visible_actions(),
-            vec![0, 2, 3, 4, 5, 6, 7, 10, 11, 12, 13]
+            vec![0, 5, 6, 2, 3, 4, 7, 10, 11, 12, 13]
         );
         state.selected = Some(5);
         assert_eq!(state.selected_action(), Some(5));
@@ -1035,6 +1051,65 @@ mod tests {
         assert!(press.hovered && press.pressed);
         assert!(focus.focused && !focus.pressed);
         assert!(!button_state(false, true, false).pressed);
+    }
+
+    #[test]
+    fn visible_rows_and_keyboard_order_follow_display() {
+        let mut state = MenuState {
+            consent_visible: true,
+            dlc_visible: true,
+            ..MenuState::default()
+        };
+        let rows: Vec<u16> = visible_rows(&state).into_iter().map(|(_, b)| b).collect();
+        assert_eq!(rows, vec![5, 6, 2, 3, 4, 7, 10, 11, 12, 13]);
+        assert_eq!(state.visible_actions()[1..], rows[..]);
+        // Masquer une entrée sans traduction retire aussi sa ligne visuelle.
+        let lang: HashMap<String, String> = language()
+            .into_iter()
+            .filter(|(key, _)| key != "MainSettings")
+            .collect();
+        state.sync_language(&lang);
+        assert!(!button_visible(2, &state));
+        assert_eq!(visible_rows(&state).len() + 1, rows.len());
+        assert_eq!(state.visible_actions(), vec![0, 5, 6, 3, 4, 7, 10, 11, 12, 13]);
+        // Restaurer la langue remet l'entrée à sa place visuelle.
+        state.sync_language(&language());
+        assert!(button_visible(2, &state));
+        assert_eq!(state.visible_actions()[1..], rows[..]);
+        // Focus sur une entrée masquée puis restauration de langue.
+        state.selected = Some(2);
+        state.keyboard_focus = true;
+        state.sync_language(&lang);
+        assert_eq!(state.selected_action(), None);
+        state.sync_language(&language());
+        assert_eq!(state.selected_action(), None);
+        state.select_next();
+        assert_eq!(state.selected_action(), Some(0));
+        for expected in [5, 6, 2, 3, 4, 7, 10, 11, 12, 13] {
+            state.select_next();
+            assert_eq!(state.selected_action(), Some(expected));
+        }
+    }
+
+    #[test]
+    fn menu_geometry_stays_inside_required_viewports() {
+        let layout = MenuLayout::new();
+        for (w, h) in [(938., 522.), (1168., 730.), (1280., 720.), (1024., 768.)] {
+            assert!(layout.panel.x >= 0.0 && layout.panel.y >= 0.0);
+            assert!(layout.panel.x + layout.panel.w <= w);
+            assert!(layout.panel.y + layout.panel.h <= h);
+            let mut hits = Vec::new();
+            for fiche in [0u16, 5, 6, 2, 3, 4, 7, 10, 11, 12, 13] {
+                let bounds = layout.button(fiche).expect("bouton placé");
+                let hit = hitbox(bounds);
+                assert!(hit.x >= 0.0 && hit.y >= 0.0);
+                assert!(hit.x + hit.w <= w && hit.y + hit.h <= h);
+                if fiche != 0 {
+                    assert!(hits.iter().all(|other: &Bounds| !hit.overlaps(*other)));
+                    hits.push(hit);
+                }
+            }
+        }
     }
 
     #[test]
@@ -1356,6 +1431,19 @@ pub(super) mod reading {
             assert!(reader.back());
             assert_eq!(reader.current(), Some(Page::Guide));
         }
+    }
+
+    #[test]
+    fn long_page_back_restores_scroll_offset() {
+        let mut r = Reader::default();
+        let lines: Vec<String> = (0..200).map(|i| format!("ligne {i}")).collect();
+        r.open(Page::Guide);
+        assert_eq!(r.visible(&lines, 4, isize::MAX), &lines[196..]);
+        r.open(Page::Credits);
+        assert_eq!(r.visible(&lines, 4, 0), &lines[0..4]);
+        assert!(r.back());
+        assert_eq!(r.current(), Some(Page::Guide));
+        assert_eq!(r.visible(&lines, 4, 0), &lines[196..]);
     }
 
     #[test]
