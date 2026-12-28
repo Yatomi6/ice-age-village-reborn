@@ -79,6 +79,11 @@ propriétaire.
 ## Jalons testables
 
 - **Jalon 1 — écran de démarrage bleu + logo Gameloft** (28 décembre 2026).
+  Validé par le propriétaire (« oui, c'est le bon logo »), commit `9bc3e2a`.
+- **Jalon 2 — écran de chargement (fond `30_003` + astuce `.LANG`)** en cours
+  de validation visuelle : touche **Espace** depuis le logo pour afficher
+  l'écran décodé (`crates/reborn-app/src/loading.rs`). Choix de l'astuce et
+  police exacte encore en `U024`/`U025`.
   L'écran est extrait des ressources de l'APK (`res/layout/gi_layout_logo.xml`,
   `res/drawable/logo_background_color.xml`,
   `res/drawable/data_downloader_spash_logo.png`) et affiché par le client.

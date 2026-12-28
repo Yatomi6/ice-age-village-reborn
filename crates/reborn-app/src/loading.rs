@@ -1,0 +1,250 @@
+//! Écran de chargement interne (tranche 1), reconstruit uniquement à partir
+//! des fonctions décodées dans `libiceage.so` (voir `research/76-demarrage.md`).
+//!
+//! - Fond `30_003` (frame 0), table `UI+0x1cf8` : appel `FUN_006e1844` avec
+//!   `/30` et l'identifiant `6` (forcé à 3 par `FUN_006e1844` : `0x100`), puis
+//!   `FUN_0078bf34(cx, cy, 0, 0, W / largeur, 1.0, ..., 0xff)`.
+//! - Astuce : clé `.LANG` `MessageLoadingScreenHintTip` (section 555) et
+//!   `MessageLoadingScreenHint<N>` (532..554), dessinée à `y = H - 40`
+//!   (`DAT_01658788 = -40.0`, `DAT_019860d0 = 1.0`), centrée.
+//! - Dimensions logiques : `FUN_00743f98` fixe la hauteur logique à 640 et
+//!   `largeur = largeur_écran * 640 / hauteur_écran`.
+//!
+//! Le choix de l'astuce (aléatoire dans le jeu) et la police exacte de cet
+//! écran ne sont pas encore décodés : la première astuce et la police
+//! `1_000` sont utilisées pour ce jalon de comparaison visuelle.
+
+use macroquad::prelude::*;
+use reborn_formats::bsprite::BspriteHeader;
+use reborn_formats::lang::parse_lang;
+use reborn_render::{compose, Align, Atlas, Content, Draw, Effect, Font, Item, Viewport};
+use std::path::Path;
+
+const REFERENCE_HEIGHT: f32 = 640.0;
+const BACKGROUND_ATLAS: &str = "30_003";
+const BACKGROUND_FRAME: usize = 0;
+const FONT_ATLAS: &str = "1_000";
+const HINT_Y_OFFSET: f32 = -40.0;
+
+pub struct LoadingScreen {
+    background: Texture2D,
+    background_header: BspriteHeader,
+    font_atlas: Texture2D,
+    font_header: BspriteHeader,
+    mapping: Option<Vec<Option<u32>>>,
+    advances: Vec<f32>,
+    gap: f32,
+    line_height: f32,
+    hint: String,
+}
+
+struct LoadedLang {
+    entries: Vec<(String, String)>,
+}
+
+impl LoadedLang {
+    fn load(path: &Path) -> Option<Self> {
+        let data = std::fs::read(path).ok()?;
+        let entries = parse_lang(&data)
+            .into_iter()
+            .map(|entry| (entry.id, entry.text))
+            .collect();
+        Some(Self { entries })
+    }
+
+    fn get(&self, key: &str) -> Option<&str> {
+        self.entries
+            .iter()
+            .find(|(id, _)| id == key)
+            .map(|(_, text)| text.as_str())
+    }
+}
+
+fn glyph_mapping(json: &str, atlas: &str) -> Option<Vec<Option<u32>>> {
+    let doc: serde_json::Value = serde_json::from_str(json).ok()?;
+    if doc.get("schema")?.as_u64()? != 1 {
+        return None;
+    }
+    let mapping = doc.get("atlases")?.get(atlas)?.get("mapping")?.as_array()?;
+    let out: Vec<Option<u32>> = mapping
+        .iter()
+        .map(|cp| cp.as_u64().and_then(|v| u32::try_from(v).ok()))
+        .collect();
+    out.iter().skip(2).any(|cp| cp.is_some()).then_some(out)
+}
+
+fn font_metrics(header: &BspriteHeader) -> (Vec<f32>, f32) {
+    let raw: Vec<Option<f32>> = header
+        .frames
+        .iter()
+        .map(|frame| {
+            let start = frame.first_fmodule as usize;
+            let count = frame.fmodule_count as usize;
+            header
+                .fmodules
+                .get(start..start + count)
+                .and_then(|fms| fms.first())
+                .filter(|fm| fm.module == 0)
+                .map(|fm| fm.x as f32)
+        })
+        .collect();
+    let known: Vec<f32> = raw.iter().filter_map(|v| *v).filter(|v| *v > 0.0).collect();
+    let gap = if known.is_empty() {
+        6.0
+    } else {
+        known.iter().sum::<f32>() / known.len() as f32
+    };
+    let advances = raw.into_iter().map(|v| v.unwrap_or(gap)).collect();
+    (advances, gap)
+}
+
+fn load_texture(path: &Path) -> Option<Texture2D> {
+    let bytes = std::fs::read(path).ok()?;
+    Some(Texture2D::from_file_with_format(&bytes, None))
+}
+
+fn load_header(cache: &Path, name: &str) -> Option<BspriteHeader> {
+    let data = std::fs::read(cache.join("meta").join(format!("{name}.bin"))).ok()?;
+    reborn_formats::parse_bsprite_header(&data)
+}
+
+fn command_hint(lang: &LoadedLang) -> String {
+    let tip = lang.get("MessageLoadingScreenHintTip").unwrap_or("");
+    let body = lang.get("MessageLoadingScreenHint1").unwrap_or("");
+    format!("{tip} {body}")
+}
+
+impl LoadingScreen {
+    pub fn load(cache: &Path) -> Option<Self> {
+        let background = load_texture(&cache.join(format!("textures/{BACKGROUND_ATLAS}.png")))?;
+        let background_header = load_header(cache, BACKGROUND_ATLAS)?;
+        let font_atlas = load_texture(&cache.join(format!("textures/{FONT_ATLAS}.png")))?;
+        let font_header = load_header(cache, FONT_ATLAS)?;
+        let mapping = std::fs::read_to_string(cache.join("fonts/glyph-map.json"))
+            .ok()
+            .and_then(|json| glyph_mapping(&json, FONT_ATLAS));
+        let (advances, gap) = font_metrics(&font_header);
+        // Index de langue 1 de l'APK = français (22.pak_001.bin).
+        let lang = LoadedLang::load(&cache.join("lang/22.pak_001.bin"))?;
+        let hint = command_hint(&lang);
+        Some(Self {
+            background,
+            background_header,
+            font_atlas,
+            font_header,
+            mapping,
+            advances,
+            gap,
+            line_height: 24.0,
+            hint,
+        })
+    }
+
+    fn logical_width(screen_width: f32, screen_height: f32) -> f32 {
+        screen_width * REFERENCE_HEIGHT / screen_height.max(1.0)
+    }
+
+    fn background_frame_width(&self) -> f32 {
+        self.background_header
+            .frames
+            .get(BACKGROUND_FRAME)
+            .and_then(|frame| frame.bounds)
+            .map(|bounds| f32::from(bounds.w))
+            .unwrap_or(1.0)
+    }
+
+    pub fn draw(&self) {
+        let screen = [screen_width().max(1.0) as u32, screen_height().max(1.0) as u32];
+        let logical_w = Self::logical_width(screen[0] as f32, screen[1] as f32);
+        let viewport = match Viewport::new([logical_w.round() as u32, 640], screen) {
+            Some(v) => v,
+            None => return,
+        };
+
+        let mut background = Item::new(
+            Content::Frame(
+                Atlas {
+                    id: 1,
+                    header: &self.background_header,
+                },
+                BACKGROUND_FRAME,
+            ),
+            [
+                (logical_w / 2.0).round(),
+                REFERENCE_HEIGHT / 2.0,
+            ],
+        );
+        background.scale = [logical_w / self.background_frame_width(), 1.0];
+        background.effect = Effect::VISIBLE;
+
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &self.font_header,
+            },
+            self.mapping.as_deref(),
+            &self.advances,
+            self.gap,
+            self.line_height,
+        );
+        let mut hint = Item::new(
+            Content::Text(&font, &self.hint, Align::Center),
+            [(logical_w / 2.0).round(), REFERENCE_HEIGHT + HINT_Y_OFFSET],
+        );
+        hint.effect = Effect::VISIBLE;
+
+        let draws = compose(viewport, &[background, hint]);
+        clear_background(BLACK);
+        self.render(&draws);
+    }
+
+    fn render(&self, draws: &[Draw]) {
+        for draw in draws {
+            let texture = match draw.texture {
+                1 => &self.background,
+                2 => &self.font_atlas,
+                _ => continue,
+            };
+            let src = Rect::new(
+                draw.source.origin[0],
+                draw.source.origin[1],
+                draw.source.size[0],
+                draw.source.size[1],
+            );
+            let dest = vec2(draw.destination.size[0], draw.destination.size[1]);
+            draw_texture_ex(
+                texture,
+                draw.destination.origin[0],
+                draw.destination.origin[1],
+                Color::new(1.0, 1.0, 1.0, draw.alpha),
+                DrawTextureParams {
+                    dest_size: Some(dest),
+                    source: Some(src),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn logical_size_matches_decoded_height() {
+        assert_eq!(LoadingScreen::logical_width(1280.0, 720.0), 1280.0 * 640.0 / 720.0);
+        assert_eq!(LoadingScreen::logical_width(0.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn hint_uses_lang_sections() {
+        let lang = LoadedLang {
+            entries: vec![
+                ("MessageLoadingScreenHintTip".into(), "Astuce :".into()),
+                ("MessageLoadingScreenHint1".into(), "Texte".into()),
+            ],
+        };
+        assert_eq!(command_hint(&lang), "Astuce : Texte");
+    }
+}

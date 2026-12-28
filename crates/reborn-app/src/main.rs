@@ -8,6 +8,7 @@
 //! Consulter UNKNOWNS.md pour la liste des éléments encore inconnus.
 
 mod diagnostics;
+mod loading;
 
 macro_rules! event {
     ($level:expr, $($arg:tt)*) => { crate::diagnostics::log($level, format_args!($($arg)*)) };
@@ -169,15 +170,45 @@ async fn main() {
     if splash.is_some() {
         event!(3, "écran de démarrage : fond + logo extraits de l'APK");
     }
+    let mut loading: Option<loading::LoadingScreen> = None;
+    let mut show_loading = false;
     loop {
-        if let Some(splash) = &splash {
-            draw_splash(splash);
+        if !show_loading {
+            if let Some(splash) = &splash {
+                draw_splash(splash);
+                extensions.draw();
+                if monitor.frame(None, None, 0.0, Vec2::ZERO) {
+                    break;
+                }
+                if is_key_pressed(KeyCode::Escape) {
+                    break;
+                }
+                // Contrôle de test : passage manuel à l'écran de chargement
+                // décodé (la condition temporelle du logo n'est pas encore
+                // établie par le code).
+                if is_key_pressed(KeyCode::Space) {
+                    if loading.is_none() {
+                        loading = loading::LoadingScreen::load(&cache);
+                        if loading.is_none() {
+                            event!(2, "écran de chargement : ressources absentes du cache");
+                        }
+                    }
+                    show_loading = loading.is_some();
+                }
+                next_frame().await;
+                continue;
+            }
+        } else if let Some(screen) = &loading {
+            screen.draw();
             extensions.draw();
             if monitor.frame(None, None, 0.0, Vec2::ZERO) {
                 break;
             }
             if is_key_pressed(KeyCode::Escape) {
                 break;
+            }
+            if is_key_pressed(KeyCode::Space) {
+                show_loading = false;
             }
             next_frame().await;
             continue;

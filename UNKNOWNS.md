@@ -38,6 +38,8 @@ inventée). Voir la décision
 | U021 | Économie | Solde initial d'une nouvelle partie et champs monnaie/XP/niveau de l'en-tête de sauvegarde opaque (valeur 0 par défaut, 500 retiré) | En-tête `IceAgeMap` décodé ou test en jeu | ouvert |
 | U022 | Événements | Frontière d'activation des thèmes saisonniers : convention `[début, fin)` choisie par nous, comparaison binaire non décodée | Fonction `FUN_007e9854` ou test en jeu | ouvert |
 | U023 | Animation | Unité de `DEFAULT_TICK_MS = 33` (0x8563cc) présumée en millisecondes | Décompilation de l'appelant ou test en jeu | ouvert |
+| U024 | Démarrage / chargement | Choix de l'astuce affichée (`MessageLoadingScreenHint1..23`) et police exacte de la ligne d'astuce | Fonction de tirage et appel de police dans `FUN_00561ab0`/`FUN_00493a74` | ouvert |
+| U025 | Démarrage / chargement | Langue sélectionnée au lancement (l'écran de chargement utilise pour l'instant `22.pak_001` = français) | Fonction de sélection de langue du moteur | ouvert |
 
 ## Convention dans le code
 

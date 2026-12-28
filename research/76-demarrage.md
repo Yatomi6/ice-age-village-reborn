@@ -207,6 +207,27 @@ Point à trancher : le marqueur `0x517` correspond à l'écran de chargement
 interne ou directement à la première image du village ; le décodage de
 `NewApp` / des vues `glf` et de `FUN_00744114` doit le confirmer.
 
+### 2.10 Écran de chargement (panneau P=1, branche `0xb`)
+
+Le corps `FUN_00561ab0` (`0x561ab0`, panneau P=1) dessine, quand la
+condition `UI+0x11fea == 0` est vraie :
+
+- ressource `/30` avec l'identifiant `6` : `FUN_006e1844` force l'index à `3`
+  lorsque l'identifiant modulo 100 vaut 2, 5 ou 6 (`0x100`), ce qui charge
+  **`30_003`** ; la largeur de la frame 0 (768) sert à calculer l'échelle
+  horizontale `largeur_logique / largeur_frame` ; `FUN_0078bf34` dessine
+  l'image centrée `(W/2, H/2)` avec `scaleY = 1.0` et `alpha = 0xff` ;
+- l'astuce localisée : `FUN_00493a74` construit la clé
+  `MessageLoadingScreenHint<N>`, `FUN_0061db0c` l'associe au préfixe
+  `MessageLoadingScreenHintTip` ; le texte est positionné à
+  `y = H + DAT_019860d0 * DAT_01658788 = H - 40` (`1.0 * -40.0`), centré ;
+- une seconde image `30_003` est ensuite dessinée à la même position avec
+  les modes `2`/`3`, puis le scissor est réinitialisé à l'écran entier.
+
+Dimensions logiques : `FUN_00743f98` (`0x743f98`) fixe la hauteur de
+référence à 640 et calcule `largeur = largeur_écran * 640 / hauteur_écran`
+(images `0x140`, `0x400x0x300`, etc. traitées explicitement).
+
 ### 2.8 Musique
 
 - `m_title.wav` présent dans `~/iav-cache/audio/`.
