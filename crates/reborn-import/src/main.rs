@@ -450,7 +450,54 @@ with zipfile.ZipFile(sys.argv[1]) as z:
             if re.fullmatch(r'assets/([0-9]{1,9}|iav_data\.amz)',i.filename)]]))
     else:
         for name in sys.argv[2:]:
-            sys.stdout.buffer.write(z.read('assets/'+name))
+            key = name[1:] if name.startswith('@') else 'assets/'+name
+            sys.stdout.buffer.write(z.read(key))
+"#;
+
+// Android binary XML (AXML) minimal reader for the splash gradient drawable.
+const SPLASH: &str = r#"
+import json,struct,sys,zipfile
+z=zipfile.ZipFile(sys.argv[1])
+data=z.read('res/drawable/logo_background_color.xml')
+pos=8
+strings=[]
+resmap=[]
+attrs={}
+while pos < len(data):
+    typ,hsz,size=struct.unpack_from('<HHI',data,pos)
+    if typ==0x0001:
+        cnt,sty_cnt,flags,str_start,sty_start=struct.unpack_from('<IIIII',data,pos+8)
+        offs=struct.unpack_from('<%dI'%cnt,data,pos+hsz)
+        base=pos+str_start
+        for o in offs:
+            p=base+o
+            if flags & 0x100:
+                x=data[p]; p+=1
+                if x & 0x80:
+                    x=((x & 0x7f)<<8)|data[p]; p+=1
+                l=data[p]; p+=1
+                if l & 0x80:
+                    l=((l & 0x7f)<<8)|data[p]; p+=1
+                strings.append(data[p:p+l].decode('utf-8','replace'))
+            else:
+                l=struct.unpack_from('<H',data,p)[0]
+                strings.append(data[p+2:p+2+l*2].decode('utf-16-le','replace'))
+    elif typ==0x0180:
+        resmap=list(struct.unpack_from('<%dI'%((size-hsz)//4),data,pos+hsz))
+    elif typ==0x0102:
+        ns,name,attr_start,attr_size,attr_count=struct.unpack_from('<IIHHH',data,pos+16)
+        ap=pos+16+attr_start
+        for i in range(attr_count):
+            a_ns,a_name,a_raw,a_size,a_res0,a_type,a_data=struct.unpack_from('<IIIHBBi',data,ap)
+            attrs[strings[a_name]]=a_data & 0xffffffff
+            ap+=attr_size
+    pos+=size
+def rgb(v):
+    return [(v>>16)&255,(v>>8)&255,v&255]
+angle=struct.unpack('<f',struct.pack('<I',attrs.get('angle',0)))[0]
+print(json.dumps({'shape':attrs.get('shape',0),'type':attrs.get('type',0),
+    'angle':angle,'start':rgb(attrs.get('startColor',0xff000000)),
+    'end':rgb(attrs.get('endColor',0xff000000))}))
 "#;
 
 fn zip(apk: &Path, names: &[String]) -> Result<Vec<u8>> {
@@ -472,6 +519,29 @@ fn zip(apk: &Path, names: &[String]) -> Result<Vec<u8>> {
         .into());
     }
     Ok(output.stdout)
+}
+
+fn extract_splash(apk: &Path, cache: &Path) -> Result<()> {
+    let out = subdir(cache, "splash")?;
+    let logo = zip(apk, &["@res/drawable/data_downloader_spash_logo.png".to_string()])?;
+    if logo.is_empty() {
+        return Err("logo de démarrage absent de l’APK".into());
+    }
+    publish(&out.join("logo.png"), &logo)?;
+    let output = Command::new("python3")
+        .args(["-I", "-c", SPLASH])
+        .arg(apk)
+        .output()
+        .map_err(|e| format!("python3 requis : {e}"))?;
+    if !output.status.success() {
+        return Err(format!(
+            "ressource de démarrage illisible : {}",
+            String::from_utf8_lossy(&output.stderr).lines().last().unwrap_or("erreur")
+        )
+        .into());
+    }
+    publish(&out.join("background.json"), &output.stdout)?;
+    Ok(())
 }
 
 fn groups(names: Vec<String>) -> Result<BTreeMap<String, Vec<String>>> {
@@ -644,6 +714,9 @@ fn import_apk(apk: &Path, cache: &Path) -> Result<()> {
         }
     }
     files.sort();
+    if let Err(e) = extract_splash(apk, cache) {
+        eprintln!("ressources de démarrage absentes de l’APK : {e}");
+    }
     convert(files, cache, true)
 }
 
@@ -653,7 +726,21 @@ fn run() -> Result<()> {
         .first()
         .is_some_and(|p| p == Path::new("--help") || p == Path::new("-h"))
     {
-        println!("reborn-import <jeu.apk> [cache]\nreborn-import [dossier_extrait] [cache] [iav_data.amz]\nCache par défaut : ~/iav-cache. Reprise automatique.");
+        println!("reborn-import <jeu.apk> [cache]\nreborn-import [dossier_extrait] [cache] [iav_data.amz]\nreborn-import --splash <jeu.apk> [cache]\nCache par défaut : ~/iav-cache. Reprise automatique.");
+        return Ok(());
+    }
+    if args.first().is_some_and(|p| p == Path::new("--splash")) {
+        let apk = args.get(1).ok_or("APK requis pour --splash")?;
+        let cache = args.get(2).cloned().unwrap_or(home("iav-cache")?);
+        if !cache.try_exists()? {
+            fs::create_dir(&cache)?;
+        }
+        let cache = fs::canonicalize(&cache)?;
+        if cache.join(".git").try_exists()? || cache.join(".import-v1").try_exists()? {
+            return Err(format!("dossier de cache refusé : {}", cache.display()).into());
+        }
+        extract_splash(apk, &cache)?;
+        println!("splash extrait dans {}", cache.join("splash").display());
         return Ok(());
     }
     let input = match args.first() {

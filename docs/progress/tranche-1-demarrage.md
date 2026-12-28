@@ -60,6 +60,7 @@ propriétaire.
 | État d'écran `0x22` | musique `m_title` (note 34-audio-jeu) |
 | Pages `MainLoading1..4` | `FUN_0061c87c` (`0x61c87c`) construit la clé et lit le texte ; appelants indirects par tables |
 | Entrée native | `GL2JNILib_init` (Ghidra `0x7444a4`) → `FUN_007433b4` : ponts JNI et écran de chargement Java (`showLoadingScreen(...)`) |
+| Écran de démarrage | `res/layout/gi_layout_logo.xml` + `res/drawable/logo_background_color.xml` + `data_downloader_spash_logo.png` (APK) |
 | `MainMiscTapToCont` | aucune xréf dans le binaire (ne pas l'utiliser) |
 | `SNS_Game_Title` | xréfs uniquement sociales/partage, pas un écran titre |
 
@@ -77,8 +78,13 @@ propriétaire.
 
 ## Jalons testables
 
-Chaque jalon testable est annoncé avec la commande exacte à lancer par le
-propriétaire. Aucun jalon de ce type pour l'instant (décodage en cours).
+- **Jalon 1 — écran de démarrage bleu + logo Gameloft** (28 décembre 2026).
+  L'écran est extrait des ressources de l'APK (`res/layout/gi_layout_logo.xml`,
+  `res/drawable/logo_background_color.xml`,
+  `res/drawable/data_downloader_spash_logo.png`) et affiché par le client.
+  Commande de test :
+  `./dev run ~/iav-cache` (quitter avec `Échap`). Limite : la suite
+  (chargement, village) n'est pas encore décodée, l'écran reste donc affiché.
 
 ## Journal
 

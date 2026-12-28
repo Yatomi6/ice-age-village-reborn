@@ -127,7 +127,24 @@ l'index de page). Le gestionnaire de séquence complet reste à identifier.
   variantes/écrans partagés du même bloc ; l'index réellement utilisé au
   démarrage reste à déterminer.
 
-### 2.7 Musique
+### 2.7 Écran de démarrage Android (fond bleu + logo)
+
+Le premier écran de l'APK original est un écran de démarrage Android, décrit par
+les ressources de l'APK (aucune capture utilisée comme source) :
+
+- `res/layout/gi_layout_logo.xml` : `LinearLayout` plein écran, `FrameLayout`
+  de fond plein écran, `ImageView` plein écran `scaleType=6` (centerCrop) avec
+  `src = res/drawable/data_downloader_spash_logo.png`.
+- `res/drawable/logo_background_color.xml` : dégradé linéaire, `angle=90`,
+  `startColor=#ff04bffb`, `endColor=#ff038ffa` (fond bleu).
+- Le fond racine `gi_gameloft_logo_background_color` est noir (`#ff000000`).
+
+Extraction : `reborn-import --splash <apk> [cache]` écrit `cache/splash/logo.png`
+et `cache/splash/background.json` (couleurs et angle lus dans le XML binaire).
+Confiance élevée (ressources APK lues). Restent inconnus : durée d'affichage
+et transition vers l'écran suivant.
+
+### 2.8 Musique
 
 - `m_title.wav` présent dans `~/iav-cache/audio/`.
 - Lecture de `m_title` sur l'état d'écran `0x22` et arrêt avec fondu 300 ms

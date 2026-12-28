@@ -1,5 +1,18 @@
 # Import local depuis un APK
 
+## Ressources de démarrage
+
+L'écran de démarrage (fond bleu + logo Gameloft) provient des ressources
+Android de l'APK. Pour l'extraire dans un cache existant sans réimporter les
+archives de jeu :
+
+```bash
+cargo run -p reborn-import -- --splash ~/apks/<jeu>.apk ~/iav-cache
+```
+
+Cela écrit `cache/splash/logo.png` et `cache/splash/background.json` (couleurs
+et angle du dégradé lus dans le XML binaire).
+
 Depuis la racine du projet, avec votre propre APK complet et de confiance, conservé hors du dépôt, lancez
 
 ```bash
