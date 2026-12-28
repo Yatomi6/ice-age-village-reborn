@@ -967,6 +967,30 @@ mod tests {
     }
 
     #[test]
+    fn ext01_retry_then_enter_only_after_complete_startup() {
+        for [w, h] in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let buttons = recovery_buttons(w as f32, h as f32);
+            assert!(!buttons[0].overlaps(&buttons[1]));
+            for (atlases, world, session) in [(0, true, true), (1, false, true), (1, true, false)] {
+                assert!(needs_recovery(atlases) || !startup_ready(false, world, session));
+                assert_eq!(
+                    recovery_action(false, false, Some(buttons[0].center()), buttons),
+                    Some(Recovery::Retry)
+                );
+                assert_eq!(recovery_action(true, true, None, buttons), Some(Recovery::Exit));
+            }
+            assert!(!needs_recovery(1) && startup_ready(false, true, true));
+            let view = Viewport::hud([w, h]).unwrap();
+            let point = view.unproject([w as f32 * 0.5, h as f32 * 0.58]).unwrap();
+            assert_eq!(intro(true).activate(), Some(&Action::Open(Screen::Title)));
+            assert_eq!(
+                intro(false).click(point, Scene::REFERENCE),
+                Some(&Action::Open(Screen::Village))
+            );
+        }
+    }
+
+    #[test]
     fn intro_accepts_taps_and_confirmation() {
         for (loading, next) in [(true, Screen::Title), (false, Screen::Village)] {
             let mut scene = intro(loading);
