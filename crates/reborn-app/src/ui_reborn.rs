@@ -354,10 +354,35 @@ pub(super) fn focus(bounds: Rect) {
     );
 }
 
+/// Libellé `.LANG` formaté sans argument. Rend `None` si la clé manque, si la
+/// valeur est vide ou un substituant sans valeur (PC-08), et si la valeur
+/// recopie la clé technique demandée : une table incomplète ne doit jamais
+/// afficher `MessageHUD_Quest` ou un identifiant du même genre (même garde que
+/// `banner_label` dans `main.rs`). Aucun cache : la table passée est relue à
+/// chaque appel, un changement de langue est donc pris en compte à chaud.
 pub(super) fn localized(lang: &HashMap<String, String>, key: &str) -> Option<String> {
-    lang.get(key)
-        .and_then(|raw| super::format_lang(raw, lang, &[]))
-        .filter(|value| !value.trim().is_empty())
+    localized_args(lang, key, &[])
+}
+
+/// Libellé `.LANG` formaté avec ses arguments, dans l'ordre des substituants
+/// `%i`/`%d`/`%s` de la chaîne (pluriels, compteurs, nombres longs). Mêmes
+/// rejets que `localized` : clé absente, texte vide, argument manquant ou
+/// valeur égale à la clé technique. Sans argument, un libellé paramétré reste
+/// masqué plutôt que d'exposer un jeton brut ; l'appelant fournit les valeurs
+/// pour obtenir un libellé affichable (jamais une action anonyme).
+#[allow(dead_code)]
+pub(super) fn localized_args(
+    lang: &HashMap<String, String>,
+    key: &str,
+    args: &[String],
+) -> Option<String> {
+    let raw = lang.get(key)?;
+    let value = super::format_lang(raw, lang, args)?;
+    let shown = value.trim();
+    if shown.is_empty() || shown == key {
+        return None;
+    }
+    Some(value)
 }
 
 // =====================================================================
@@ -886,8 +911,10 @@ pub(super) fn wrap_label(
 }
 
 /// Remplace les caractères sans glyphe par `fallback` (repli localisé fourni
-/// par l'appelant, jamais une chaîne en dur ici). Les sauts de ligne et les
-/// tabulations sont conservés.
+/// par l'appelant, jamais une chaîne en dur ici). Toute espace est conservée :
+/// sauts de ligne, tabulations, espace ordinaire, espace insécable U+00A0 et
+/// espace fine U+202F, qui n'ont pas de glyphe dédié dans l'atlas `1_000`
+/// (`research/25`) et ne doivent jamais devenir le caractère de repli.
 #[allow(dead_code)]
 pub(super) fn replace_missing_glyphs(
     text: &str,
@@ -896,7 +923,7 @@ pub(super) fn replace_missing_glyphs(
 ) -> String {
     text.chars()
         .map(|c| {
-            if c == '\n' || c == '\t' || has_glyph(c) {
+            if c.is_whitespace() || has_glyph(c) {
                 c
             } else {
                 fallback
@@ -1218,6 +1245,137 @@ mod tests {
         assert_eq!(localized(&lang, "missing_hud_label"), None);
         let marker: String = ['[', 'x', ']'].into_iter().collect();
         assert!(!lang.values().any(|value| value.contains(&marker)));
+    }
+
+    // ---------------------------------------------------------------
+    // ART07 — libellés localisés : clé technique, pluriel, nombre long,
+    // texte large et changement de langue à chaud.
+    // ---------------------------------------------------------------
+
+    #[test]
+    fn localized_never_shows_the_technical_key_and_formats_numbers() {
+        // Table synthétique : une entrée non traduite recopie la clé, un
+        // compteur porte un substituant, le repli générique existe.
+        let lang = HashMap::from([
+            (
+                "MessageHUD_Quest".to_string(),
+                "MessageHUD_Quest".to_string(),
+            ),
+            ("HUD_Count".to_string(), "Count %i".to_string()),
+            ("MessageQuestionMark".to_string(), "?".to_string()),
+        ]);
+        // Chaîne absente ou valeur égale à la clé technique : rien à
+        // afficher, jamais `MessageHUD_Quest` à l'écran.
+        assert_eq!(localized(&lang, "missing_label"), None);
+        assert_eq!(localized(&lang, "MessageHUD_Quest"), None);
+        assert_eq!(localized(&lang, "  missing_label  "), None);
+        // Le libellé générique reste disponible pour l'appelant : une action
+        // n'est jamais anonyme par défaut.
+        assert_eq!(
+            localized(&lang, "MessageQuestionMark").as_deref(),
+            Some("?")
+        );
+        // Pluriel : le libellé paramétré est formaté, pas masqué.
+        assert_eq!(
+            localized_args(&lang, "HUD_Count", &["1".to_string()]).as_deref(),
+            Some("Count 1")
+        );
+        // Nombre long : les chiffres sont conservés en entier.
+        let long = "1234567890123456789";
+        assert_eq!(
+            localized_args(&lang, "HUD_Count", &[long.to_string()]).as_deref(),
+            Some(format!("Count {long}").as_str())
+        );
+        // Sans argument, le substituant est masqué (PC-08) : jamais de `%i`
+        // brut à l'écran, ni de bouton sans texte par accident.
+        assert_eq!(localized(&lang, "HUD_Count"), None);
+        assert_eq!(localized_args(&lang, "HUD_Count", &[]), None);
+        // Une valeur vide ou réduite à un substituant masqué ne s'affiche pas.
+        let blank = HashMap::from([
+            ("Empty".to_string(), "   ".to_string()),
+            ("TokenOnly".to_string(), "%s".to_string()),
+        ]);
+        assert_eq!(localized(&blank, "Empty"), None);
+        assert_eq!(localized(&blank, "TokenOnly"), None);
+    }
+
+    #[test]
+    fn localized_labels_follow_a_hot_language_change_without_cache() {
+        // Deux tables synthétiques : la seconde est substituée à chaud.
+        let first = HashMap::from([
+            ("MessageHUD_Quest".to_string(), "Quetes".to_string()),
+            ("HUD_Count".to_string(), "Encore %i".to_string()),
+            ("OnlyFirst".to_string(), "Ancienne langue".to_string()),
+        ]);
+        let second = HashMap::from([
+            ("MessageHUD_Quest".to_string(), "Quests".to_string()),
+            ("HUD_Count".to_string(), "%i left".to_string()),
+            ("OnlyFirst".to_string(), "".to_string()),
+        ]);
+        assert_eq!(
+            localized(&first, "MessageHUD_Quest").as_deref(),
+            Some("Quetes")
+        );
+        // Changement à chaud : la nouvelle table est relue, sans cache.
+        assert_eq!(
+            localized(&second, "MessageHUD_Quest").as_deref(),
+            Some("Quests")
+        );
+        assert_eq!(
+            localized_args(&second, "HUD_Count", &["7".to_string()]).as_deref(),
+            Some("7 left")
+        );
+        assert_eq!(
+            localized_args(&first, "HUD_Count", &["7".to_string()]).as_deref(),
+            Some("Encore 7")
+        );
+        // Clé vidée dans la nouvelle langue : masquée, jamais l'ancienne.
+        assert_eq!(localized(&second, "OnlyFirst"), None);
+        assert_eq!(
+            localized(&first, "OnlyFirst").as_deref(),
+            Some("Ancienne langue")
+        );
+    }
+
+    #[test]
+    fn wide_localized_labels_and_long_numbers_fit_the_child_width() {
+        let lang = HashMap::from([
+            ("HUD_Count".to_string(), "Count %i".to_string()),
+            (
+                "Wide".to_string(),
+                "ein langes deutsches Wortpaar fuer breite Texte".to_string(),
+            ),
+        ]);
+        // Nombre long : mesuré, réduit puis tronqué, jamais débordant, et
+        // jamais remplacé par une clé technique.
+        let counted = localized_args(&lang, "HUD_Count", &["123456789012345".to_string()]).unwrap();
+        assert!(counted.ends_with("123456789012345"));
+        let (scale, fitted) = fit_label(&counted, 90., 0.75, MIN_LABEL_SCALE, &width_of);
+        assert!(width_of(&fitted) * scale <= 90. + 0.001);
+        assert!(fitted.ends_with("..."));
+        // Texte large : replié sur plusieurs lignes dans la largeur de
+        // l'enfant, chaque mot conservé.
+        let wide = localized(&lang, "Wide").unwrap();
+        let lines = wrap_label(&wide, 100., 1., &width_of);
+        assert!(lines.len() > 1);
+        assert!(lines.iter().all(|line| width_of(line) <= 100.));
+        assert_eq!(lines.join(" "), wide);
+    }
+
+    #[test]
+    fn glyph_replacement_keeps_every_whitespace_character() {
+        // Un espace insécable (fréquent en français) ou une espace fine
+        // n'ont pas de glyphe dédié dans l'atlas 1_000 : ils restent des
+        // espaces, jamais le caractère de repli.
+        let letters = |c: char| c == 'a' || c == 'b' || c == '1';
+        assert_eq!(replace_missing_glyphs("a\u{a0}b", letters, '?'), "a\u{a0}b");
+        assert_eq!(
+            replace_missing_glyphs("a\u{202f}1", letters, '?'),
+            "a\u{202f}1"
+        );
+        assert_eq!(replace_missing_glyphs("a  b", letters, '?'), "a  b");
+        // Un caractère réellement absent reste remplacé un pour un.
+        assert_eq!(replace_missing_glyphs("a\u{20ac}b", letters, '?'), "a?b");
     }
 
     // ---------------------------------------------------------------
