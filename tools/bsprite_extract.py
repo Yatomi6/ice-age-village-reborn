@@ -3,14 +3,8 @@
 
 Extracted ``*.bin`` blobs that start with the BSPRITE signature
 ``df 05 31 8d 4d 28 00 02`` consist of a small metadata header followed by
-two ETC1 planes: colour first, then alpha. Each plane is ``w * w`` bytes
-(8 bytes per 4x4 block) and the image is square with a power-of-two size
-(256/512/1024/2048).
-
-Empirical quirk discovered on Ice Age Village assets:
-  * the colour plane stores each ETC1 block as [pixel-index dword][control
-    dword] (the two 4-byte words are swapped relative to the ETC1 spec),
-  * the alpha plane uses the standard order [control dword][pixel-index].
+two standard ETC1 planes, each prefixed with its little-endian byte length
+(width * height / 2). See research/05-bsprite-v5.md.
 
 Usage:
     python3 tools/bsprite_extract.py --input ~/iav-extracted \
@@ -28,7 +22,6 @@ import zlib
 from pathlib import Path
 
 MAGIC = b"\xdf\x051\x8d"
-CANDS = (2048, 1024, 512, 256)
 
 # ETC1 modifier tables (index bits -> per-channel delta).
 MODIFIERS = (
@@ -121,10 +114,6 @@ def decode_etc1(data: bytes, width: int, height: int | None = None) -> bytearray
     return out
 
 
-def _swap_block_words(buf: bytes) -> bytes:
-    return b"".join(buf[i + 4 : i + 8] + buf[i : i + 4] for i in range(0, len(buf), 8))
-
-
 def write_png_rgba(
     path: Path, width: int, height: int, rgb: bytearray, alpha_rgb: bytearray
 ) -> None:
@@ -165,104 +154,19 @@ def write_png_rgba(
 _POW2 = (64, 128, 256, 512, 1024, 2048, 4096)
 
 
-def _block_rgb(data: bytes, bi: int) -> tuple[int, ...]:
-    b = data[bi * 8 : bi * 8 + 8]
-    ctrl = struct.unpack(">I", b[0:4])[0]
-    pix = struct.unpack(">I", b[4:8])[0]
-    flip = ctrl & 1
-    if (ctrl >> 1) & 1:
-        r = (ctrl >> 27) & 31
-        dr = (ctrl >> 24) & 7
-        g = (ctrl >> 19) & 31
-        dg = (ctrl >> 16) & 7
-        bl = (ctrl >> 11) & 31
-        db = (ctrl >> 8) & 7
-        if dr > 3:
-            dr -= 8
-        if dg > 3:
-            dg -= 8
-        if db > 3:
-            db -= 8
-        c1 = (_c5(r), _c5(g), _c5(bl))
-        c2 = (_c5((r + dr) & 31), _c5((g + dg) & 31), _c5((bl + db) & 31))
-    else:
-        c1 = (_c4(ctrl >> 28), _c4(ctrl >> 20), _c4(ctrl >> 12))
-        c2 = (_c4(ctrl >> 24), _c4(ctrl >> 16), _c4(ctrl >> 8))
-    t1 = (ctrl >> 5) & 7
-    t2 = (ctrl >> 2) & 7
-    px = [0] * 48  # 4x4 RGB
-    for x in range(4):
-        for y in range(4):
-            left = (y < 2) if flip else (x < 2)
-            base, table = (c1, t1) if left else (c2, t2)
-            bit = x * 4 + y
-            delta = MODIFIERS[table][(((pix >> (16 + bit)) & 1) << 1) | ((pix >> bit) & 1)]
-            o = (y * 4 + x) * 3
-            px[o] = _clamp(base[0] + delta)
-            px[o + 1] = _clamp(base[1] + delta)
-            px[o + 2] = _clamp(base[2] + delta)
-    return tuple(px)
-
-
-def seam_score(data: bytes, width: int, height: int) -> float:
-    """Average colour jump across 4x4 block seams; lower means the layout fits."""
-    bw = width // 4
-    bh = height // 4
-    total = 0
-    n = 0
-    # horizontal seams (block-to-block across x)
-    for bi in range(0, min(len(data) // 8, bw * bh), max(1, (bw * bh) // 200)):
-        bx = bi % bw
-        by = bi // bw
-        if bx + 1 >= bw:
-            continue
-        a = _block_rgb(data, bi)
-        bnext = _block_rgb(data, bi + 1)
-        for y in range(4):
-            ai = (y * 4 + 3) * 3
-            bi2 = (y * 4) * 3
-            total += abs(a[ai] - bnext[bi2]) + abs(a[ai + 1] - bnext[bi2 + 1]) + abs(a[ai + 2] - bnext[bi2 + 2])
-            n += 1
-        # vertical seam
-        if by + 1 < bh:
-            bdown = _block_rgb(data, bi + bw)
-            for x in range(4):
-                ai = (3 * 4 + x) * 3
-                bi2 = x * 3
-                total += abs(a[ai] - bdown[bi2]) + abs(a[ai + 1] - bdown[bi2 + 1]) + abs(a[ai + 2] - bdown[bi2 + 2])
-                n += 1
-    return total / max(1, n)
-
-
 def infer_size(size: int, data: bytes) -> tuple[int, int, int] | None:
-    """Return (width, height, header_length) or None.
-
-    Tries power-of-two payload areas that leave a header smaller than 70% of
-    the file, and picks the (area, aspect) whose 4x4 block seam continuity is
-    best. Most textures fit the largest area immediately; a few padded headers
-    (e.g. 48_009) need the next smaller area.
-    """
-    best = None
-    area = 1 << (size.bit_length() - 1)
-    while area >= 32 * 32:
-        hl = size - area
-        if hl >= 0 and hl <= int(size * 0.7):
-            colour = _swap_block_words(data[hl : hl + area // 2])
-            dim = 32
-            while dim <= area // 32:
-                if area % dim == 0:
-                    w = dim
-                    h = area // dim
-                    score = seam_score(colour, w, h)
-                    if best is None or score < best[0]:
-                        best = (score, w, h, hl)
-                dim *= 2
-            if best is not None and best[0] < 45.0:
-                break
-        area //= 2
-    if best is None:
+    """Locate a two-plane header whose lengths exactly account for the file."""
+    if size != len(data):
         return None
-    return best[1], best[2], best[3]
+    pos = data.find(b"\x01", len(MAGIC))
+    while 0 <= pos <= size - 14:
+        w, h, fmt, n = struct.unpack_from("<HHBI", data, pos + 1)
+        if (fmt == 2 and n and w % 4 == h % 4 == 0 and w * h == 2 * n
+                and pos + 14 + 2 * n == size
+                and struct.unpack_from("<I", data, pos + 10 + n)[0] == n):
+            return w, h, pos + 10
+        pos = data.find(b"\x01", pos + 1)
+    return None
 
 
 def extract_blob(src: Path, out_dir: Path, manifest: list) -> bool:
@@ -274,11 +178,9 @@ def extract_blob(src: Path, out_dir: Path, manifest: list) -> bool:
         return False
     width, height, hl = info
     plane_size = width * height // 2
-    if hl + plane_size * 2 > len(data):
-        return False
     colour = data[hl : hl + plane_size]
-    alpha = data[hl + plane_size : hl + plane_size * 2]
-    rgb = decode_etc1(_swap_block_words(colour), width, height)
+    alpha = data[hl + plane_size + 4:]
+    rgb = decode_etc1(colour, width, height)
     alpha_rgb = decode_etc1(alpha, width, height)
     out_path = out_dir / (src.stem + ".png")
     write_png_rgba(out_path, width, height, rgb, alpha_rgb)
@@ -289,7 +191,7 @@ def extract_blob(src: Path, out_dir: Path, manifest: list) -> bool:
             "width": width,
             "height": height,
             "header_bytes": hl,
-            "format": "ETC1 colour (byte-swapped block dwords) + ETC1 alpha",
+            "format": "ETC1 colour + ETC1 alpha (length-prefixed)",
         }
     )
     return True

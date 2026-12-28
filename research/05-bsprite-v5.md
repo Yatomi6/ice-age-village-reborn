@@ -43,15 +43,16 @@ u16  tnaf
 tnaf × AFrame (7 octets) : u8 frame, u8 durée, i16 x, i16 y, u8 flags
 u16  na
 na × Anim (4 octets) : u16 nb_aframes, u16 premier_aframe
---- Queue fixe (14 octets) ---
+--- En-tête ETC1 à deux plans (10 octets) ---
 u8   0x01
 u16  width
 u16  height
 u8   0x02
 u32  plane_size = width * height / 2
-u32  méta (4 octets : p. ex. f8 f8 f8 02, 78 78 78 26 — couleur/transparence à confirmer)
 --- Pixels ---
-[plan couleur ETC1 : plane_size octets][plan alpha ETC1 : plane_size octets]
+[plan couleur ETC1 : plane_size octets]
+u32  taille du plan alpha en octets
+[plan alpha ETC1 : plane_size octets]
 ```
 
 - Un **module Image** `(x, y, w, h)` est le rectangle de l'atlas décodé (PNG).
@@ -79,7 +80,6 @@ La voie spéciale des polices est décrite dans [25](25-glyph-mapping.md).
 
 ### Points encore à confirmer
 
-- **4 octets de méta de la queue** (souvent `f8 f8 f8 02`).
 - **`40.pak_000.bin`** : très gros en-tête (2,1 Mio) — zone de pixels inférée à
   revoir.
 - **3 stubs de 66 octets** (`30_002`, `40.pak_002`, `60_011`) : pas de queue
@@ -110,3 +110,20 @@ utilisent la **même** en-tête v5 mais un autre jeu de flags :
 
 `parse_bsprite_header` / `decode_bsprite` gèrent désormais les deux variantes
 (149 atlas décodés au total au lieu de 78).
+
+## Correction de l’alignement ETC1 à deux plans
+
+Sur les 78 blobs locaux associés à des métadonnées de format 2 et de taille
+de plan égale à largeur × hauteur / 2, le mot little-endian suivant le plan
+couleur donne exactement la taille du plan alpha. Le plan alpha termine le
+blob dans les 78 cas. Pour `30_003`, le premier plan commence à l’octet 139,
+mesure 524288 octets, puis vient la seconde taille à 524427 et l’alpha à 524431.
+
+L’ancien lecteur consommait quatre octets de couleur dans le préfixe et
+permutait les deux mots de chaque bloc. Il associait ainsi les sélecteurs
+d’un bloc à la base de couleur du suivant. Les deux plans sont en ordre
+ETC1 standard. Confiance élevée pour les deux plans. Ne pas extrapoler aux
+formats à un seul plan. Pour préserver la compatibilité des fichiers
+`meta/`, le préfixe historique de 14 octets peut être conservé par le
+lecteur de métadonnées. Le décodeur doit alors reprendre quatre octets
+avant sa fin et valider la longueur du second plan.

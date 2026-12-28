@@ -1,8 +1,4 @@
-//! ETC1 texture decoder (with the Ice Age Village colour-plane quirk).
-//!
-//! IAV stores a BSPRITE as two ETC1 planes: colour then alpha. The colour plane
-//! stores each 8-byte block with its two 32-bit words swapped relative to the
-//! ETC1 specification; the alpha plane uses the standard order.
+//! Standard ETC1 blocks. Two-plane BSPRITE layout documented in research/05.
 
 const MODIFIERS: [[i32; 4]; 8] = [
     [2, 8, -2, -8],
@@ -32,7 +28,7 @@ fn c5(v: u32) -> i32 {
     (v << 3) | (v >> 2)
 }
 
-/// Swap the two 32-bit words of every 8-byte block (colour plane quirk).
+/// Swap the two 32-bit words of every 8-byte block (legacy single-plane importer).
 pub fn swap_block_words(src: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(src.len());
     for chunk in src.chunks_exact(8) {
@@ -121,15 +117,14 @@ pub fn decode_etc1_rgb(data: &[u8], width: usize, height: usize) -> Vec<u8> {
 /// Decode a BSPRITE payload (colour ETC1 + alpha ETC1) into RGBA8.
 ///
 /// `colour` and `alpha` are the two ETC1 planes, each `width*height/2` bytes.
-/// The colour plane is un-swapped internally.
+/// Both planes are in standard block order, without their length words.
 pub fn decode_etc1_rgba(
     colour: &[u8],
     alpha: &[u8],
     width: usize,
     height: usize,
 ) -> Vec<u8> {
-    let swapped = swap_block_words(colour);
-    let rgb = decode_etc1_rgb(&swapped, width, height);
+    let rgb = decode_etc1_rgb(colour, width, height);
     let a = decode_etc1_rgb(alpha, width, height);
     let mut out = vec![0u8; width * height * 4];
     for i in 0..width * height {

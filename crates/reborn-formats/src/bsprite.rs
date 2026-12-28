@@ -10,12 +10,12 @@
 //! modules:       u16 nm, then each module (see `Module`)
 //! frames:        u16 tnfm, FModules (6 bytes each), frame rects, u16 nf, frames
 //! anims:         u16 tnaf, AFrames (7 bytes each), u16 na, anims
-//! tail (14 B):   01 | u16 width | u16 height | 02 | u32 w*h/2 | u32 color/meta
+//! tail (10 B):   01 | u16 width | u16 height | 02 | u32 w*h/2
 //! --- pixel data ---
-//! [ETC1 colour plane][ETC1 alpha plane], each `width * height / 2` bytes
+//! [ETC1 colour plane][u32 alpha length][ETC1 alpha plane], each `width * height / 2` bytes
 //! ```
 //!
-//! Colour plane dwords are byte-swapped (see `etc1.rs`).
+//! The legacy metadata prefix includes the first four colour bytes.
 
 use crate::etc1::decode_etc1_rgba;
 
@@ -128,13 +128,13 @@ pub struct BspriteHeader {
     pub height: u16,
     /// Byte size of one ETC1 plane (`width * height / 2`).
     pub image_size: u32,
-    /// Last 4 tail bytes (transparency/colour metadata, semantics TBD).
+    /// Last word of the legacy prefix (first colour word for two-plane ETC1).
     pub tail_meta: u32,
     /// Raw BMP-style pixel format (`0x4444`, `0x8888`) for the variant where
     /// `BS_SINGLE_IMAGE | BS_MODULE_IMAGES_TC_BMP` are set; `None` for the
     /// ETC1 two-plane layout.
     pub pixel_format: Option<u16>,
-    /// Offset where pixel data starts.
+    /// Length of the cached metadata prefix, including one colour word for ETC1.
     pub header_len: usize,
 }
 
@@ -394,7 +394,7 @@ pub fn parse_bsprite_header(data: &[u8]) -> Option<BspriteHeader> {
         height = r.u16()?;
         image_size = width as u32 * height as u32 * if fmt == 0x8888 { 4 } else { 2 };
     } else if r.pos + 14 <= data.len() {
-        // Fixed 14-byte tail describing the single ETC1 image. A few tiny stub
+        // Keep the historical 14-byte metadata prefix for compatibility. Tiny stub
         // textures (4x4 placeholders, 66 bytes) stop right after the anims section.
         let _marker1 = r.u8()?;
         width = r.u16()?;
@@ -460,12 +460,17 @@ pub fn decode_bsprite(blob: &[u8]) -> Option<BspriteImage> {
         }
         Some(_) => return None,
         None => {
-            let plane = width * height / 2;
-            if plane == 0 || blob.len() < start + 2 * plane {
+            // research/05: each ETC1 plane has its own little-endian length.
+            let plane = width.checked_mul(height)? / 2;
+            if plane == 0 || width % 4 != 0 || height % 4 != 0 || header.image_size as usize != plane {
                 return None;
             }
-            let colour = &blob[start..start + plane];
-            let alpha = &blob[start + plane..start + 2 * plane];
+            let payload = blob.get(start.checked_sub(4)?..)?;
+            let (colour, rest) = payload.split_at_checked(plane)?;
+            let (alpha_len, alpha) = rest.split_first_chunk::<4>()?;
+            if u32::from_le_bytes(*alpha_len) != header.image_size || alpha.len() != plane {
+                return None;
+            }
             decode_etc1_rgba(colour, alpha, width, height)
         }
     };
@@ -481,6 +486,23 @@ pub fn decode_bsprite(blob: &[u8]) -> Option<BspriteImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn etc1_each_plane_has_its_own_length() {
+        let mut blob = vec![0xdf, 5, 0, 0, 0, 0, 1, 8, 0, 4, 0, 2];
+        blob.extend_from_slice(&16u32.to_le_bytes());
+        blob.extend_from_slice(&[0xff, 0, 0, 0, 0, 0, 0, 0]);
+        blob.extend_from_slice(&[0, 0xff, 0, 0, 0xff, 0xff, 0, 0]);
+        blob.extend_from_slice(&16u32.to_le_bytes());
+        blob.extend_from_slice(&[0xff, 0xff, 0xff, 0, 0, 0, 0, 0]);
+        blob.extend_from_slice(&[0, 0, 0, 0, 0xff, 0xff, 0, 0]);
+        let img = decode_bsprite(&blob).unwrap();
+        assert_eq!(&img.rgba[..4], &[255, 2, 2, 255]);
+        assert_eq!(&img.rgba[16..20], &[0, 253, 0, 0]);
+        assert!(decode_bsprite(&blob[..blob.len() - 1]).is_none());
+        blob[32] = 8;
+        assert!(decode_bsprite(&blob).is_none());
+    }
 
     #[test]
     fn rejects_non_magic() {

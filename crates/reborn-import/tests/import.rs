@@ -46,7 +46,8 @@ def inner(name,data):
     return f.getvalue()
 with zipfile.ZipFile('jeu test.apk','w',zipfile.ZIP_DEFLATED) as z:
     z.writestr('../outside',b'ignored')
-    sprite=struct.pack('<HIBHHBII',0x05df,0,0,32,32,0,1024,0)+bytes(1024)
+    plane=struct.pack('<I',512)+bytes(512)
+    sprite=struct.pack('<HIBHHB',0x05df,0,1,32,32,2)+plane+plane
     z.writestr('assets/1',pack(sprite,sprite))
     tables=pack(*([Path('encoded').read_bytes()]*10+[b'abcdefgh']))
     z.writestr('assets/21',tables[:-1] if mode=='offset' else tables)
