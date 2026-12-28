@@ -74,14 +74,13 @@ retrouvent les appels directs, leurs arguments et les écritures de champs
 avec références aux lignes. Ils signalent les origines possibles des valeurs.
 Le déroulement à l’exécution reste à vérifier.
 
-## 29 décembre 2026 — portrait P55
+## Vérification de la taille du portrait P55
 
-- Le portrait `/26` index 3 du panneau 55 est rendu avec le facteur 4/3
-  (`DAT_0167278c`) conformément à la capture de référence ; la queue `/24`
-  index 4 reste à 1.0. La table de compagnon `/27` de l'APK locale contient
-  « 00 » (repli) : sa source exacte reste dans U027.
-- Vérifié : `cargo test -p reborn-app`, `./dev check` ; rendu GPU non
-  revérifié localement (xvfb absent).
+- `FUN_006e1844` applique 4/3 aux ressources `/30` et `/28`, pas au portrait
+  `/26`. Le facteur du portrait reste inconnu tant que la vraie table `/27`
+  manque ; rendu revenu au facteur initial 1. U027 reste ouvert.
+- Contrôle visuel antérieur non probant pour établir une constante. À refaire
+  après extraction des données compagnon exactes.
 
 ## 29 décembre 2026 — tirage de l'astuce de chargement
 
