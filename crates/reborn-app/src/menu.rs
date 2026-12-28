@@ -258,14 +258,77 @@ mod settings_tests {
             std::fs::write(dir.join("lang").join(file), &bytes).unwrap();
         }
         menu.load(&dir, true).unwrap();
+        let topics = menu.topics.clone();
         menu.topic = 1;
         let before = menu.language;
         assert!(menu.load_checked(&dir, false, |_| false).is_none());
         assert_eq!(menu.language, before);
         assert_eq!(menu.topic, 1);
+        assert_eq!(menu.topics, topics);
         menu.load_checked(&dir, false, |_| true).unwrap();
         assert_ne!(menu.language, before);
         assert_eq!(menu.topic, 1);
+        assert_eq!(menu.topics.len(), topics.len());
+        // Un fichier de langue absent laisse la langue et les rubriques en place.
+        std::fs::remove_file(dir.join("lang").join("22.pak_000.bin")).unwrap();
+        let language = menu.language;
+        assert!(menu.load_checked(&dir, false, |_| true).is_none());
+        assert_eq!(menu.language, language);
+        assert_eq!(menu.topics.len(), topics.len());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn refused_write_preserves_saved_preferences() {
+        let dir = std::env::temp_dir().join(format!("options-refused-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let map = dir.join("map");
+        let session = transaction::Session::open(&map).unwrap();
+        let saved = Preferences {
+            french: false,
+            muted: true,
+            master: 0.4,
+            music: 0.6,
+            effects: 0.8,
+        };
+        let mut batch = transaction::Batch::default();
+        saved.stage(&map, &mut batch).unwrap();
+        batch.commit(&session).unwrap();
+
+        // Un résidu invalide dans le répertoire de préparation fait échouer
+        // la publication, comme une écriture refusée en profil privé.
+        let preparing = dir.join(".reborn-preparing");
+        std::fs::create_dir(&preparing).unwrap();
+        std::fs::write(preparing.join("keep.txt"), b"x").unwrap();
+        let next = Preferences {
+            french: true,
+            master: 0.1,
+            ..saved
+        };
+        let mut batch = transaction::Batch::default();
+        next.stage(&map, &mut batch).unwrap();
+        assert!(batch.commit(&session).is_err());
+        assert_eq!(Preferences::restore(&map).unwrap(), saved);
+
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_saved_options_are_never_accepted() {
+        let dir = std::env::temp_dir().join(format!("options-invalid-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let map = dir.join("map");
+        let path = map.with_file_name("options-v1.reborn.json");
+        for body in [
+            "{\"french\":true,\"muted\":false,\"master\":1.5,\"music\":1.0,\"effects\":1.0}",
+            "{\"french\":true,\"muted\":false,\"master\":0.5,\"music\":0.5,\"effects\":0.5,\"extra\":1}",
+            "not-json",
+        ] {
+            std::fs::write(&path, body).unwrap();
+            assert!(Preferences::restore(&map).is_err());
+        }
         std::fs::remove_dir_all(dir).unwrap();
     }
 }
