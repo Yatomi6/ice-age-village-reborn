@@ -1241,6 +1241,29 @@ pub(super) mod reading {
         Notice,
         Disclaimer,
     }
+    /// P=12, research/66 §8. Seuls ces callbacks ont un contenu local.
+    pub fn local_page(fiche: u16) -> Option<Page> {
+        match callback(fiche)? {
+            MenuTarget::Help => Some(Page::Guide),
+            MenuTarget::Credits => Some(Page::Credits),
+            MenuTarget::Contact => Some(Page::Contact),
+            MenuTarget::Privacy => Some(Page::Policy),
+            _ => None,
+        }
+    }
+
+    #[test]
+    fn offline_web_pages() {
+        let lang = HashMap::new();
+        let cache = Path::new("unused");
+        let guide = local_page(4).unwrap();
+        assert_eq!(guide.content(cache, &lang, Some("A")).as_deref(), Some("A"));
+        assert!(local_page(11).unwrap().content(cache, &lang, None).is_none());
+        for fiche in [6, 12, 13] {
+            assert!(is_web_page(fiche) && local_page(fiche).is_none());
+        }
+    }
+
     impl Page {
         pub fn content(
             self,

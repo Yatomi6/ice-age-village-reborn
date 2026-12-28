@@ -43,10 +43,11 @@ use reborn_render::scenes::Screen;
 use scene_ui::world;
 use scene_ui::{Rows, Selection};
 use ui_completion::{CollectionsState, CollectionsTab, Completion, CompletionQueue, RewardStatus};
+#[cfg(test)]
+use ui_menu::MenuOutcome;
 use ui_menu::{
     identity,
     reading::{Page, Reader},
-    MenuOutcome, MenuTarget,
 };
 use ui_reborn::{Back, Detail, Navigation, PointerEvent, PointerOutcome, Window};
 use ui_shop::{PurchaseOffer, PurchaseOutcome, PurchaseRefusal, PurchaseState};
@@ -1667,10 +1668,12 @@ impl Reading {
     ) -> bool {
         let topic = menu.topics.get(menu.topic).map(|(_, body)| body.as_str());
         let Some(body) = page.content(cache, lang, topic) else {
+            event!(3, "Reading::open {:?}: missing content", page);
             return false;
         };
         self.reader.open(page);
         if self.reader.current() != Some(page) {
+            event!(3, "Reading::open {:?}: pending", page);
             return false;
         }
         self.body = body;
@@ -1723,29 +1726,36 @@ fn menu_action(
     cache: &Path,
     lang: &HashMap<String, String>,
     menu: &menu::Menu,
-) {
+    notice: &mut Option<(String, f32)>,
+    now: f32,
+) -> Option<&'static str> {
     if ui_menu::transition_locked(fade) {
-        return;
+        return None;
     }
-    let page = match ui_menu::outcome(fiche) {
-        Some(MenuOutcome::OpenSubpage(Panel::Guide)) => Some(Page::Guide),
-        Some(MenuOutcome::Unavailable(MenuTarget::Credits)) => Some(Page::Credits),
-        Some(MenuOutcome::Unavailable(MenuTarget::Contact)) => Some(Page::Contact),
-        Some(MenuOutcome::Unavailable(MenuTarget::Privacy)) => Some(Page::Policy),
-        _ => None,
-    };
-    if let Some(page) = page {
-        if reading.open(page, cache, lang, menu) {
-            *panel = Some(Panel::Guide);
-            fade.set(true);
-            fade.elapsed_ms = 0;
-            if let (Some(a), Some(sound)) = (audio, ui_menu::callback_sound(fiche)) {
-                a.play_label(sound, 0.6);
-            }
-        }
-    } else {
+    let page = ui_menu::reading::local_page(fiche);
+    if page.is_none() && !ui_menu::is_web_page(fiche) {
         ui_menu::activate(fiche, panel, fade, audio);
+        return None;
     }
+    let sound = if page.is_some_and(|p| reading.open(p, cache, lang, menu)) {
+        *panel = Some(Panel::Guide);
+        fade.set(true);
+        fade.elapsed_ms = 0;
+        *notice = None;
+        ui_menu::callback_sound(fiche)?
+    } else {
+        let key = if ui_menu::is_web_page(fiche) {
+            "MainNoInternetConnection"
+        } else {
+            "MessageItemIsLocked"
+        };
+        *notice = Some((ui_completion::localized_or_generic(lang, key), now + 2.5));
+        ui_menu::WEB_FAILURE_SOUND
+    };
+    if let Some(a) = audio {
+        a.play_label(sound, 0.6);
+    }
+    Some(sound)
 }
 
 #[derive(Default)]
@@ -4606,6 +4616,8 @@ async fn main() {
                                             &cache,
                                             &lang,
                                             &menu,
+                                            &mut notice,
+                                            get_time() as f32,
                                         );
                                     }
                                 }
@@ -5849,6 +5861,8 @@ async fn main() {
                                         &cache,
                                         &lang,
                                         &menu,
+                                        &mut notice,
+                                        get_time() as f32,
                                     );
                                 }
                                 (Panel::Collections, Selection::Place(i)) => {
@@ -6401,6 +6415,71 @@ fn window_conf() -> Conf {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+
+    #[test]
+    fn offline_menu_actions_and_back() {
+        let cache = Path::new("/dev/null");
+        let mut menu = menu::Menu::new(cache);
+        menu.topics.push(("A".into(), "B".into()));
+        let mut lang = HashMap::from([
+            ("MainNoInternetConnection".into(), "X".into()),
+            ("MessageItemIsLocked".into(), "Y".into()),
+        ]);
+        for fiche in [3, 10, 11, 6, 12, 13, 4] {
+            let mut panel = Some(Panel::Help);
+            let mut fade = Fade {
+                open: true,
+                ..Fade::default()
+            };
+            let mut reading = Reading::default();
+            let mut notice = None;
+            let sound = menu_action(
+                fiche,
+                &mut panel,
+                &mut fade,
+                &mut None,
+                &mut reading,
+                cache,
+                &lang,
+                &menu,
+                &mut notice,
+                1.,
+            );
+            if fiche != 4 {
+                assert_eq!(sound, Some("sfx_ui_denied"));
+                assert_eq!(panel, Some(Panel::Help));
+                let expected = if matches!(fiche, 3 | 10) { "Y" } else { "X" };
+                assert_eq!(notice, Some((expected.into(), 3.5)));
+                assert!(reading.reader.current().is_none());
+                continue;
+            }
+            assert_eq!(sound, Some("sfx_ui_select"));
+            assert_eq!(reading.body, "B");
+            assert_eq!(panel, Some(Panel::Guide));
+            lang.insert("Android_IAPL_GameloftPolicy_Pub".into(), "C".into());
+            assert_eq!(
+                menu_action(
+                    11,
+                    &mut panel,
+                    &mut fade,
+                    &mut None,
+                    &mut reading,
+                    cache,
+                    &lang,
+                    &menu,
+                    &mut notice,
+                    1.
+                ),
+                None
+            );
+            assert!(reading.reader.back());
+            assert_eq!(reading.reader.current(), None);
+            fade.elapsed_ms = Transition::PANEL.duration_ms;
+            assert!(ui_menu::back(&mut panel, &mut fade, &mut None));
+            assert_eq!(panel, Some(Panel::Help));
+            assert_eq!(ui_menu::BACK_SOUND, "sfx_ui_back");
+        }
+    }
 
     #[test]
     fn menu_back_close_and_exit() {
