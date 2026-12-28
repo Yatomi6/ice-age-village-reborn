@@ -22,7 +22,7 @@ Corriger le défaut établi dans le périmètre et ajouter un test de régressio
 
 Prouver la liaison avant affichage. Tester zéro, grande valeur et donnée inconnue sans empiéter sur les soldes.
 
-Pour chaque constat, consigner entrée, appelant, fonction, origine de la donnée, état attendu, résultat mesuré et confiance. Ne pas employer de captures pour comparer, mesurer ou trancher. Une source absente laisse le point ouvert. Ne pas copier de code tiers, données, images, texte du jeu, profils ou traces dans Git.
+Pour chaque constat, consigner entrée, appelant, fonction, origine de la donnée, état attendu, résultat mesuré et confiance. Pour tout changement visible, appliquer la [recette hors écran](../../validation/visuel.md). Une source absente laisse le point ouvert. Ne pas copier de code tiers, données, images, texte du jeu, profils ou traces dans Git.
 
 ## Vérification et remise
 

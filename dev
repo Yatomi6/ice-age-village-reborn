@@ -29,6 +29,7 @@ case "$cmd" in
     esac ;;
   doctor|docs|changelog|run|bench) exec python3 tools/infra/project.py "$cmd" "$@" ;;
   build|test) exec cargo "$cmd" --workspace --locked "$@" ;;
+  visual) cargo build --locked -p reborn-app; exec bash tools/infra/visual.sh "$@" ;;
   check) exec bash tools/check.sh ;;
   smoke) exec bash tools/infra/smoke.sh "$@" ;;
   guard) exec python3 tools/infra/guard.py ;;

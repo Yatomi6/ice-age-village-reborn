@@ -20,7 +20,7 @@ Corriger le défaut établi dans le périmètre et ajouter un test de régressio
 
 Vérifier transitions vide, verrouillé, occupé et prêt. Identifier les symboles génériques qui restent sans correspondance.
 
-Pour chaque constat, consigner entrée, appelant, fonction, origine de la donnée, état attendu, résultat mesuré et confiance. Ne pas employer de captures pour comparer, mesurer ou trancher. Une source absente laisse le point ouvert. Ne pas copier de code tiers, données, images, texte du jeu, profils ou traces dans Git.
+Pour chaque constat, consigner entrée, appelant, fonction, origine de la donnée, état attendu, résultat mesuré et confiance. Pour tout changement visible, appliquer la [recette hors écran](../../validation/visuel.md). Une source absente laisse le point ouvert. Ne pas copier de code tiers, données, images, texte du jeu, profils ou traces dans Git.
 
 ## Vérification et remise
 

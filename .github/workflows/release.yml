@@ -30,14 +30,15 @@ jobs:
           distribution: temurin
           java-version: '27'
       - uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
       - name: Install host dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev \
+          sudo apt-get install -y python3-evdev libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev \
             libgl1-mesa-dri xvfb xauth
       - name: Prepare Android SDK
         run: |
-          yes | sdkmanager --sdk_root="$ANDROID_HOME" --licenses >/dev/null
           ./dev setup android
       - name: Run repository checks
         run: ./dev check
