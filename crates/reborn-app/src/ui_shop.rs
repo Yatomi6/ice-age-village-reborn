@@ -1096,6 +1096,39 @@ pub(super) fn inventory_content_hits(
     hits
 }
 
+/// Zones cliquables de l'onglet Inventaire avec l'état de pose de chaque
+/// entrée : chaque carte visible (`Row`) puis, seulement si la grille du cœur
+/// peut l'accueillir, son bouton de pose (`Place`). Même ordre d'empilement
+/// que `inventory_content_hits` (la pose reste au-dessus de la carte).
+pub(super) fn inventory_page_hits(
+    layout: &InventoryLayout,
+    placeable: &[bool],
+    inv_sel: usize,
+) -> Vec<(Bounds, Selection)> {
+    let window = inventory_window(placeable.len(), inv_sel, layout.cards.len());
+    let mut hits = Vec::new();
+    for (slot, cell) in layout.cards.iter().enumerate() {
+        let index = window.start + slot;
+        if !window.contains(&index) {
+            break;
+        }
+        let card = InventoryCardLayout::from_cell(*cell);
+        hits.push((card.card, Selection::Row(index)));
+        if placeable.get(index).copied().unwrap_or(false) {
+            hits.push((card.place, Selection::Place(index)));
+        }
+    }
+    hits
+}
+
+/// Bouton de pose d'une carte d'inventaire (INV02, SRC06 C7) : actif
+/// seulement si la grille du cœur offre un emplacement pour l'empreinte de
+/// l'élément (`placement_capacity`, règle V1). Une empreinte inconnue laisse
+/// la main au cœur, qui refusera la pose (même règle que `purchase_summary`).
+pub(super) fn inventory_place_enabled(grid: &Grid, footprint: Option<(u16, u16)>) -> bool {
+    placement_capacity(grid, footprint) != Some(false)
+}
+
 /// Zones cliquables de l'onglet Collections : lignes visibles (`Row`).
 pub(super) fn collection_content_hits(
     layout: &CollectionsLayout,
@@ -1158,6 +1191,116 @@ impl InventoryLayout {
     }
 }
 
+/// État de découverte d'un emplacement de collection (`IceAgeCollections`,
+/// quatre `u32` par collection, `research/14-collections.md` et
+/// `FUN_00830dcc`/`FUN_00830d64`).
+///
+/// - `0` : emplacement vide, membre pas encore découvert ;
+/// - `4` (`SLOT_COMPLETE_STATE`) : emplacement complet (décoration ou animal
+///   évolutif arrivé au dernier stade) ;
+/// - toute autre valeur positive : stade d'un animal évolutif, donc membre
+///   déjà découvert mais collection encore incomplète.
+///
+/// Confiance élevée sur la table et les valeurs ; le marqueur visuel d'un
+/// emplacement intermédiaire n'a aucune source de dessin (aucun indice dans
+/// `research/14` ni `research/31`) : il reste sans cadenas ni coche.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CollectionMemberState {
+    Missing,
+    Discovered,
+    Complete,
+}
+
+/// État de la récompense d'une collection pour la galerie, dérivé du cœur
+/// (`CollectionLog::is_complete` et `CollectionLog::rewards`).
+///
+/// - `InProgress` : collection incomplète, aucune récompense due ;
+/// - `Due` : collection complète, la récompense est encore en file dans le
+///   cœur (`CollectionLog::rewards`), donc pas encore attribuée par le client ;
+/// - `Received` : collection complète dont la file du cœur ne porte plus la
+///   récompense : elle a été créditée puis retirée (`take_rewards`). Le cœur
+///   ignorant désormais toute collection complète (`on_event`), aucune
+///   nouvelle remise n'est possible, même après un aller-retour dans la vue.
+///
+/// Différence assumée avec `ui_completion::reward_status`, qui répond `Due`
+/// après `take_rewards` (le cœur ne garde aucun marqueur « déjà vue ») : la
+/// galerie a besoin d'un état stable après retour.
+///
+/// Limite connue : une collection complète dont le crédit est bloqué par un
+/// drapeau monde (`CollectionLog::on_event`) n'émet jamais de récompense et
+/// apparaît donc `Received` alors qu'elle n'a rien versé (confiance moyenne).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CollectionRewardState {
+    InProgress,
+    Due,
+    Received,
+}
+
+/// État de la récompense de la collection `name`, strictement relu dans le
+/// cœur. `None` si la collection est inconnue du journal.
+pub(super) fn collection_reward_state(
+    log: &CollectionLog,
+    name: &str,
+) -> Option<CollectionRewardState> {
+    if log.def(name).is_none() {
+        return None;
+    }
+    if !log.is_complete(name) {
+        return Some(CollectionRewardState::InProgress);
+    }
+    if log.rewards().iter().any(|r| r.collection == name) {
+        Some(CollectionRewardState::Due)
+    } else {
+        Some(CollectionRewardState::Received)
+    }
+}
+
+/// Fraction de progression de la barre : `present / total` borné à `[0, 1]`.
+/// Une collection sans emplacement requis (`total == 0`) reste à zéro et la
+/// barre ne dépasse jamais sa largeur, même si la sauvegarde contient plus
+/// d'emplacements complets que prévu.
+pub(super) fn collection_fraction(present: usize, total: usize) -> f32 {
+    if total == 0 {
+        0.0
+    } else {
+        (present as f32 / total as f32).clamp(0.0, 1.0)
+    }
+}
+
+/// État de découverte de l'emplacement `slot` (0..4). `None` (sauvegarde
+/// absente) ou un index hors bornes valent emplacement manquant.
+pub(super) fn collection_member_state(
+    states: Option<[u32; 4]>,
+    slot: usize,
+) -> CollectionMemberState {
+    let Some(state) = states.and_then(|s| s.get(slot).copied()) else {
+        return CollectionMemberState::Missing;
+    };
+    if state == reborn_formats::collections::SLOT_COMPLETE_STATE {
+        CollectionMemberState::Complete
+    } else if state != 0 {
+        CollectionMemberState::Discovered
+    } else {
+        CollectionMemberState::Missing
+    }
+}
+
+/// Vignettes de membres d'une collection : chaque carte reçoit l'identifiant
+/// de son propre emplacement (`21_012`, quatre emplacements) et l'état de
+/// découverte du **même** index. Les emplacements au-delà de quatre ou vides
+/// de la table ne produisent aucune carte.
+pub(super) fn collection_member_cards<'a>(
+    animals: &'a [String],
+    states: Option<[u32; 4]>,
+) -> Vec<(usize, &'a str, CollectionMemberState)> {
+    animals
+        .iter()
+        .enumerate()
+        .take(4)
+        .map(|(slot, name)| (slot, name.as_str(), collection_member_state(states, slot)))
+        .collect()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct CollectionCardLayout {
     pub card: Bounds,
@@ -1191,6 +1334,8 @@ pub(super) struct CollectionsLayout {
     pub reward_label: Bounds,
     pub reward_coins: Bounds,
     pub reward_acorns: Bounds,
+    /// Marqueur « récompense déjà reçue », à droite des deux montants.
+    pub reward_check: Bounds,
 }
 
 impl CollectionsLayout {
@@ -1219,6 +1364,9 @@ impl CollectionsLayout {
         let reward_label = relative(reward_bar, 0.02, 0.15, 0.2, 0.7);
         let reward_coins = relative(reward_bar, 0.24, 0.15, 0.3, 0.7);
         let reward_acorns = relative(reward_bar, 0.56, 0.15, 0.3, 0.7);
+        // COL04 : coche « déjà reçue » hors des deux montants (les glands
+        // s'arrêtent à 0,86 de la barre).
+        let reward_check = relative(reward_bar, 0.87, 0.2, 0.1, 0.6);
         Self {
             frame,
             panel,
@@ -1234,6 +1382,7 @@ impl CollectionsLayout {
             reward_label,
             reward_coins,
             reward_acorns,
+            reward_check,
         }
     }
 }
@@ -1500,6 +1649,79 @@ pub(super) fn preview_content(
     (anim < animations).then_some(PreviewContent::Animation(anim))
 }
 
+/// Vrai si le frame `index` du BSPRITE produit au moins une commande de
+/// dessin : même règle que `reborn_render` (module `Image` dans les bornes de
+/// l'atlas, largeur et hauteur non nulles). Un frame sans module, un module
+/// marqueur ou un indice hors bornes ne dessine rien.
+pub(super) fn frame_drawable(header: &BspriteHeader, index: usize) -> bool {
+    let Some(frame) = header.frames.get(index) else {
+        return false;
+    };
+    let start = usize::from(frame.first_fmodule);
+    let Some(end) = start.checked_add(usize::from(frame.fmodule_count)) else {
+        return false;
+    };
+    let Some(modules) = header.fmodules.get(start..end) else {
+        return false;
+    };
+    modules.iter().any(|fm| {
+        let packed = reborn_core::anim::packed_index(fm.module, fm.flags);
+        let Some(&reborn_formats::bsprite::Module::Image { x, y, w, h }) =
+            header.modules.get(packed)
+        else {
+            return false;
+        };
+        x >= 0
+            && y >= 0
+            && w > 0
+            && h > 0
+            && i32::from(x) + i32::from(w) <= i32::from(header.width)
+            && i32::from(y) + i32::from(h) <= i32::from(header.height)
+    })
+}
+
+/// Pose retenue pour la vignette de vente (FAU04). La vignette reste **fixe**
+/// (aucun temps de jeu : `elapsed_ms` vaut 0 pour une séquence valide au rang
+/// 0), mais une première pose **vide** glisse vers la première pose non vide
+/// de la **même** séquence : le repli appartient toujours à la séquence
+/// demandée, jamais à une autre animation ni à un autre élément. Une feuille
+/// sans animation n'a pas de séquence de repli : sa frame 0 vide rend `None`
+/// et `card_preview` affiche le pictogramme client.
+///
+/// `None` aussi pour une référence invalide (animation ou frame hors bornes,
+/// séquence vide ou à durée nulle : `Timeline::new` refuse alors la séquence,
+/// SRC07 C5, propriétaire ANI01).
+pub(super) fn preview_pose(
+    header: &BspriteHeader,
+    content: PreviewContent,
+) -> Option<(PreviewContent, u64)> {
+    match content {
+        PreviewContent::Frame(index) => frame_drawable(header, index).then_some((content, 0)),
+        PreviewContent::Animation(index) => {
+            let anim = *header.anims.get(index)?;
+            // Même validation que le lecteur de rendu.
+            reborn_core::anim::Timeline::new(
+                anim,
+                &header.aframes,
+                header.frames.len(),
+                WORLD_TICK_MS,
+            )?;
+            let start = usize::try_from(anim.first_aframe as i16).ok()?;
+            let count = usize::from(anim.aframe_count as u8);
+            let steps = header.aframes.get(start..start.checked_add(count)?)?;
+            let mut elapsed = 0u64;
+            for step in steps {
+                let frame = reborn_core::anim::packed_index(step.frame, step.flags);
+                if frame_drawable(header, frame) {
+                    return Some((content, elapsed));
+                }
+                elapsed += u64::from(step.time) * u64::from(WORLD_TICK_MS);
+            }
+            None
+        }
+    }
+}
+
 /// Ajuste les commandes d'aperçu dans `dst` : la pose entière est centrée et
 /// son ratio conservé, quelles que soient les origines négatives. `None` si
 /// aucune commande n'est produite ou si la zone d'accueil est dégénérée.
@@ -1569,16 +1791,23 @@ fn preview(ui: &Ui<'_, '_>, world: &mut World, name: &str, area: Bounds, fx: Eff
     // Un élément sans animation (feuille sans animation) garde son aperçu :
     // frame 0 statique, comme la visionneuse. Une variante hors bornes reste
     // un repli (SRC03 F4).
-    let content = match preview_content(sprite.anim, header.anims.len(), header.frames.len()) {
-        Some(PreviewContent::Animation(index)) => Content::Animation {
+    // FAU04 : pose fixe, au rang 0 si sa pose dessine quelque chose ; sinon
+    // première pose non vide de la même séquence (jamais une autre).
+    let Some((content, elapsed_ms)) =
+        preview_content(sprite.anim, header.anims.len(), header.frames.len())
+            .and_then(|content| preview_pose(header, content))
+    else {
+        return false;
+    };
+    let content = match content {
+        PreviewContent::Animation(index) => Content::Animation {
             atlas,
             index,
-            elapsed_ms: 0,
+            elapsed_ms,
             tick_ms: WORLD_TICK_MS,
             plays: 0,
         },
-        Some(PreviewContent::Frame(index)) => Content::Frame(atlas, index),
-        None => return false,
+        PreviewContent::Frame(index) => Content::Frame(atlas, index),
     };
     let item = Item::new(content, [0., 0.]);
     let mut draws = compose(ui.view, &[item]);
@@ -2111,6 +2340,7 @@ pub(super) fn draw_collections(
                 with_alpha(ui_reborn::SHOP, a),
                 with_alpha(rgba(14, 18, 18, 120), a),
             );
+            let grid = sess.simulation().grid();
             let items = inventory_items(sess.simulation(), catalog);
             if items.is_empty() {
                 // INV01 / SRC06 C6 : même libellé localisé de liste vide que
@@ -2122,7 +2352,22 @@ pub(super) fn draw_collections(
             let window = inventory_window(items.len(), inv_sel, page);
             let start = window.start;
             let place_label = ui_reborn::localized(ui.lang, "MainLottery_Button_Place");
-            for (bounds, selection) in inventory_content_hits(&layout, items.len(), inv_sel) {
+            // INV02 / SRC06 C7 : le bouton de pose n'est actif que si la grille
+            // du cœur peut accueillir l'empreinte de l'élément ; sans place,
+            // aucune zone de touche `Place` n'est enregistrée.
+            let placeable: Vec<bool> = items
+                .iter()
+                .map(|(name, _)| {
+                    inventory_place_enabled(
+                        grid,
+                        catalog
+                            .elements
+                            .get(name.as_str())
+                            .map(|e| (e.width, e.height)),
+                    )
+                })
+                .collect();
+            for (bounds, selection) in inventory_page_hits(&layout, &placeable, inv_sel) {
                 hits.add(bounds.rect(), selection);
             }
             for (slot, cell) in layout.cards.iter().enumerate() {
@@ -2150,7 +2395,8 @@ pub(super) fn draw_collections(
                 card_preview(ui, world, name, card.art, fx);
                 let qty = format!("x{count}");
                 text_in(ui, card.qty, &qty, 0.62, dark, Align::Center, fx);
-                draw_button(ui, card.place, place_label.as_deref(), true, true, fx);
+                let enabled = placeable.get(index).copied().unwrap_or(false);
+                draw_button(ui, card.place, place_label.as_deref(), true, enabled, fx);
             }
             if debug {
                 let line = format!("[C10] inventaire {} objet(s) sel={}", items.len(), inv_sel);
@@ -2255,37 +2501,35 @@ pub(super) fn draw_collections(
                     layout.progress_bar.rect(),
                     with_alpha(rgba(14, 72, 130, 180), a),
                 );
-                let fraction = if total == 0 {
-                    0.0
-                } else {
-                    present as f32 / total as f32
-                };
+                // COL04 : fraction bornée, la barre ne déborde jamais.
+                let fraction = collection_fraction(present, total);
                 let fill = Bounds {
                     x: layout.progress_bar.x,
                     y: layout.progress_bar.y,
-                    w: layout.progress_bar.w * fraction.clamp(0.0, 1.0),
+                    w: layout.progress_bar.w * fraction,
                     h: layout.progress_bar.h,
                 };
                 ui.rectangle(fill.rect(), with_alpha(ui_reborn::GREEN, a));
-                let complete_state = reborn_formats::collections::SLOT_COMPLETE_STATE;
-                for (slot, animal) in def.animals.iter().enumerate().take(4) {
+                for (slot, animal, discovery) in collection_member_cards(&def.animals, states) {
                     let cell = layout.animal_cards[slot];
                     let card = CollectionCardLayout::from_cell(cell);
                     ui.rectangle(card.card.rect(), with_alpha(ui_reborn::CARD, a));
                     ui.outline(card.card.rect(), 1.5, with_alpha(rgba(14, 18, 18, 80), a));
                     let loc = element_label(ui.lang, Some(catalog), animal);
                     text_in(ui, card.name, &loc, 0.55, dark, Align::Center, fx);
-                    let done = states.map(|s| s[slot] == complete_state).unwrap_or(false);
                     let art = relative(cell, 0.07, 0.34, 0.86, 0.6);
                     let status = if preview(ui, world, animal, art, fx) {
                         relative(cell, 0.7, 0.65, 0.28, 0.32)
                     } else {
                         card.status
                     };
-                    if done {
-                        draw_check(ui, status, fx);
-                    } else {
-                        draw_lock(ui, status, fx);
+                    // COL03 : la coche ne marque que l'emplacement complet,
+                    // le cadenas que l'emplacement vide. Un membre découvert
+                    // à un stade intermédiaire n'affiche plus de cadenas.
+                    match discovery {
+                        CollectionMemberState::Complete => draw_check(ui, status, fx),
+                        CollectionMemberState::Missing => draw_lock(ui, status, fx),
+                        CollectionMemberState::Discovered => {}
                     }
                 }
                 if let Some(reward_label) =
@@ -2305,8 +2549,33 @@ pub(super) fn draw_collections(
                 }
                 let coins = scene_ui::counter(def.reward);
                 let acorns = scene_ui::counter(def.acorns());
-                draw_currency(ui, layout.reward_coins, false, &coins, ui_reborn::INK, fx);
-                draw_currency(ui, layout.reward_acorns, true, &acorns, ui_reborn::INK, fx);
+                // Récompense déjà reçue : montants atténués et coche, sans
+                // nouvelle clé `.LANG` (aucune clé « déjà reçue » prouvée).
+                let received = collection_reward_state(sess.collections(), &def.name)
+                    == Some(CollectionRewardState::Received);
+                let reward_fx = Effect {
+                    alpha: if received { a * 0.55 } else { a },
+                    ..fx
+                };
+                draw_currency(
+                    ui,
+                    layout.reward_coins,
+                    false,
+                    &coins,
+                    ui_reborn::INK,
+                    reward_fx,
+                );
+                draw_currency(
+                    ui,
+                    layout.reward_acorns,
+                    true,
+                    &acorns,
+                    ui_reborn::INK,
+                    reward_fx,
+                );
+                if received {
+                    draw_check(ui, layout.reward_check, fx);
+                }
             }
             if debug {
                 let line = format!(
@@ -2434,6 +2703,161 @@ mod tests {
         // Feuille sans frame ou variante hors bornes : repli explicite.
         assert_eq!(preview_content(0, 0, 0), None);
         assert_eq!(preview_content(6, 6, 8), None);
+    }
+
+    /// En-tête BSPRITE synthétique : un module image valide, trois frames
+    /// (vide, module valide, module hors bornes) et une animation à trois
+    /// poses. Aucun fichier de cache n'est lu.
+    fn preview_header() -> BspriteHeader {
+        use reborn_formats::bsprite::{AFrame, Anim, FModule, Frame, Module};
+        let frame = |first, count| Frame {
+            first_fmodule: first,
+            fmodule_count: count,
+            rect_count: 0,
+            bounds: None,
+            collision: None,
+        };
+        BspriteHeader {
+            flags: 0,
+            modules: vec![Module::Image {
+                x: 0,
+                y: 0,
+                w: 8,
+                h: 8,
+            }],
+            fmodules: vec![FModule {
+                module: 0,
+                x: -4,
+                y: -8,
+                flags: 0,
+            }],
+            rects: vec![],
+            // frame 0 : aucun module ; frame 2 : module hors bornes.
+            frames: vec![frame(0, 0), frame(0, 1), frame(0, 1)],
+            aframes: vec![
+                AFrame {
+                    frame: 0,
+                    time: 3,
+                    x: 0,
+                    y: 0,
+                    flags: 0,
+                },
+                AFrame {
+                    frame: 2,
+                    time: 2,
+                    x: 0,
+                    y: 0,
+                    flags: 0,
+                },
+                AFrame {
+                    frame: 1,
+                    time: 1,
+                    x: 0,
+                    y: 0,
+                    flags: 0,
+                },
+            ],
+            anims: vec![Anim {
+                first_aframe: 0,
+                aframe_count: 3,
+            }],
+            width: 16,
+            height: 16,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        }
+    }
+
+    #[test]
+    fn preview_pose_skips_empty_poses_inside_the_same_sequence_only() {
+        // FAU04 : vignette fixe, première pose vide, séquence valide,
+        // référence invalide. La pose de repli appartient à la séquence.
+        use reborn_formats::bsprite::{Anim, FModule, Module};
+        let mut header = preview_header();
+        // La frame 2 pointe un module inexistant (indice 5).
+        header.fmodules.push(FModule {
+            module: 5,
+            x: 0,
+            y: 0,
+            flags: 0,
+        });
+        header.frames[2].first_fmodule = 1;
+        assert!(!frame_drawable(&header, 0));
+        assert!(frame_drawable(&header, 1));
+        assert!(!frame_drawable(&header, 2));
+        // Séquence valide : rang 0 vide, rang 1 hors bornes, rang 2 dessinable.
+        let content = PreviewContent::Animation(0);
+        let (picked, elapsed) = preview_pose(&header, content).unwrap();
+        assert_eq!(picked, content, "le repli reste dans la même séquence");
+        assert_eq!(elapsed, 5);
+        // Le lecteur de rendu échantillonne bien le rang 2 (frame 1) à cet
+        // instant, et la vignette ne bouge pas : le même appel redonne 5.
+        let timeline = reborn_core::anim::Timeline::new(
+            header.anims[0],
+            &header.aframes,
+            header.frames.len(),
+            WORLD_TICK_MS,
+        )
+        .unwrap();
+        let pose = timeline.sample(elapsed, 0);
+        assert_eq!(pose.rank, 2);
+        assert_eq!(pose.frame, Some(1));
+        assert_eq!(preview_pose(&header, content), Some((content, elapsed)));
+        // Première pose valide (frame 1 en rang 0) : rien à décaler.
+        let mut ready = preview_header();
+        ready.aframes[0].frame = 1;
+        assert_eq!(
+            preview_pose(&ready, content),
+            Some((content, 0)),
+            "une séquence valide au rang 0 reste fixe"
+        );
+        // Séquence entièrement vide : aucun repli, pictogramme client.
+        let mut empty = preview_header();
+        for step in &mut empty.aframes {
+            step.frame = 0;
+        }
+        assert_eq!(preview_pose(&empty, content), None);
+        // Référence invalide : animation hors bornes, frame hors bornes.
+        assert_eq!(preview_pose(&header, PreviewContent::Animation(9)), None);
+        assert_eq!(preview_pose(&header, PreviewContent::Frame(99)), None);
+        // Feuille sans animation : seule la frame 0 est candidate.
+        let still = BspriteHeader {
+            anims: vec![],
+            ..preview_header()
+        };
+        assert_eq!(
+            preview_pose(&still, PreviewContent::Frame(0)),
+            None,
+            "frame 0 vide sans séquence : pas de repli inventé"
+        );
+        assert_eq!(
+            preview_pose(&still, PreviewContent::Frame(1)),
+            Some((PreviewContent::Frame(1), 0))
+        );
+        // Durée nulle : le lecteur refuse la séquence (SRC07 C5), la vignette
+        // ne choisit donc aucune pose.
+        let mut zero = preview_header();
+        zero.aframes[1].time = 0;
+        zero.anims = vec![Anim {
+            first_aframe: 0,
+            aframe_count: 3,
+        }];
+        assert_eq!(preview_pose(&zero, content), None);
+        // Module dans les bornes mais de taille nulle : jamais dessinable.
+        let mut degenerate = preview_header();
+        degenerate.modules = vec![Module::Image {
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 8,
+        }];
+        assert!(!frame_drawable(&degenerate, 1));
+        assert_eq!(
+            preview_pose(&degenerate, PreviewContent::Animation(0)),
+            None
+        );
     }
 
     #[test]
@@ -4379,6 +4803,332 @@ mod tests {
                 assert!(!bounds.overlaps(layout.detail));
             }
         }
+    }
+
+    /// Table `21_012` synthétique à emplacements explicites (4 par
+    /// collection), pour vérifier l'appariement membre ↔ état.
+    fn collection_slot_table(rows: &[(&str, [&str; 4])]) -> Vec<u8> {
+        fn push_string(out: &mut Vec<u8>, value: &str) {
+            out.extend_from_slice(&(value.len() as u16).to_le_bytes());
+            out.extend_from_slice(value.as_bytes());
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+        for (index, (name, slots)) in rows.iter().enumerate() {
+            push_string(&mut out, name);
+            push_string(&mut out, &format!("Collection_{index}_Name"));
+            push_string(&mut out, &format!("Collection_{index}_Desc"));
+            for slot in slots {
+                push_string(&mut out, slot);
+            }
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.extend_from_slice(&(5_000u32 * (index as u32 + 1)).to_le_bytes());
+            push_string(&mut out, "");
+            out.extend_from_slice(&(20_587u32 + index as u32).to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn collection_member_cards_bind_each_slot_to_its_own_member_and_discovery_state() {
+        // COL03 : la galerie lit sa propre source (`21_012` + sauvegarde
+        // `IceAgeCollections`). Deux membres proches, un inconnu du
+        // catalogue, un emplacement vide ; l'état de découverte vient de la
+        // sauvegarde du cœur, pas du nom ni de l'ordre d'affichage.
+        let table = collection_slot_table(&[(
+            "collect_01",
+            ["deco_alpha", "deco_beta", "ani_inconnu", ""],
+        )]);
+        let mut log = CollectionLog::from_table(&table).unwrap();
+        let def = log.defs().first().unwrap().clone();
+        // La table conserve les quatre emplacements dans l'ordre ; le
+        // dernier (vide) est retiré du modèle, donc jamais listé.
+        let names: Vec<&str> = def.animals.iter().map(String::as_str).collect();
+        assert_eq!(names, vec!["deco_alpha", "deco_beta", "ani_inconnu"]);
+        // Sauvegarde absente (table seule) : tous les emplacements à 0.
+        let states = log.slot_states(&def.name);
+        assert_eq!(states, Some([0, 0, 0, 0]));
+        let cards = collection_member_cards(&def.animals, states);
+        assert_eq!(cards.len(), 3);
+        assert!(cards
+            .iter()
+            .all(|(_, _, state)| *state == CollectionMemberState::Missing));
+        // Chaque carte porte l'identifiant de son propre emplacement.
+        assert_eq!(cards[0].0, 0);
+        assert_eq!(cards[0].1, "deco_alpha");
+        assert_eq!(cards[1].0, 1);
+        assert_eq!(cards[1].1, "deco_beta");
+        assert_eq!(cards[2].1, "ani_inconnu");
+        // Les deux membres proches restent distincts (nom localisé et
+        // identifiant), sans confusion avec l'inconnu.
+        let catalog = inventory_catalog();
+        let lang: HashMap<String, String> = HashMap::from([
+            ("deco_alpha".to_string(), "Souche".to_string()),
+            ("deco_beta".to_string(), "Souche longue".to_string()),
+            ("MessageQuestionMark".to_string(), "?".to_string()),
+        ]);
+        assert_eq!(element_label(&lang, Some(&catalog), "deco_alpha"), "Souche");
+        assert_eq!(
+            element_label(&lang, Some(&catalog), "deco_beta"),
+            "Souche longue"
+        );
+        assert_eq!(element_label(&lang, Some(&catalog), "ani_inconnu"), "?");
+        // Découverte puis complétion par événements du cœur : les états des
+        // emplacements suivent la sauvegarde, index par index.
+        log.on_event("deco_alpha", 0, 2, CollWorld::Ice); // stade 2
+        let states = log.slot_states(&def.name);
+        assert_eq!(states, Some([2, 0, 0, 0]));
+        let cards = collection_member_cards(&def.animals, states);
+        assert_eq!(cards[0].2, CollectionMemberState::Discovered);
+        assert_eq!(cards[1].2, CollectionMemberState::Missing);
+        assert_eq!(cards[2].2, CollectionMemberState::Missing);
+        // Le premier membre repasse au stade supérieur sans toucher les autres.
+        log.on_event("deco_beta", 0, 1, CollWorld::Ice);
+        let cards = collection_member_cards(&def.animals, log.slot_states(&def.name));
+        assert_eq!(cards[0].2, CollectionMemberState::Discovered);
+        assert_eq!(cards[1].2, CollectionMemberState::Discovered);
+        assert_eq!(cards[2].2, CollectionMemberState::Missing);
+        // Complétion : `4` (`SLOT_COMPLETE_STATE`) vaut coché.
+        log.on_event("deco_alpha", 1, 0, CollWorld::Ice);
+        log.on_event("deco_beta", 1, 0, CollWorld::Ice);
+        let states = log.slot_states(&def.name);
+        assert_eq!(states, Some([4, 4, 0, 0]));
+        let cards = collection_member_cards(&def.animals, states);
+        assert_eq!(cards[0].2, CollectionMemberState::Complete);
+        assert_eq!(cards[1].2, CollectionMemberState::Complete);
+        assert_eq!(cards[2].2, CollectionMemberState::Missing);
+        // Emplacement hors bornes : jamais un état inventé.
+        assert_eq!(
+            collection_member_state(Some([4, 4, 0, 0]), 4),
+            CollectionMemberState::Missing
+        );
+        assert_eq!(
+            collection_member_state(None, 0),
+            CollectionMemberState::Missing
+        );
+    }
+
+    #[test]
+    fn collection_progress_bar_reward_and_received_state_follow_the_core() {
+        // COL04 : barre, fraction, montants et état « déjà reçue » relus dans
+        // le cœur (`CollectionLog` / 21_012), jamais codés en dur.
+        let table = collection_slot_table(&[("collect_01", ["deco_alpha", "deco_beta", "", ""])]);
+        let mut log = CollectionLog::from_table(&table).unwrap();
+        let def = log.defs().first().unwrap().clone();
+        assert_eq!(def.animals.len(), 2);
+        // Les montants affichés sont ceux de la table.
+        assert_eq!((def.reward, def.acorns()), (5_000, 1));
+        let progress = |log: &CollectionLog| {
+            let states = log.slot_states(&def.name);
+            let (present, total) = collection_progress(states, def.animals.len());
+            (
+                present,
+                total,
+                collection_fraction(present, total),
+                collection_reward_state(log, &def.name),
+            )
+        };
+        // 1. Vide / en cours : aucune récompense due, barre à zéro.
+        assert_eq!(
+            progress(&log),
+            (0, 2, 0.0, Some(CollectionRewardState::InProgress))
+        );
+        log.on_event("deco_alpha", 0, 2, CollWorld::Ice);
+        assert_eq!(
+            progress(&log),
+            (0, 2, 0.0, Some(CollectionRewardState::InProgress))
+        );
+        // Un emplacement complet sur deux : fraction 0,5, toujours incomplète.
+        log.on_event("deco_alpha", 1, 0, CollWorld::Ice);
+        assert_eq!(
+            progress(&log),
+            (1, 2, 0.5, Some(CollectionRewardState::InProgress))
+        );
+        // 2. Complète : la récompense est due, encore dans la file du cœur.
+        log.on_event("deco_beta", 1, 0, CollWorld::Ice);
+        assert_eq!(
+            progress(&log),
+            (2, 2, 1.0, Some(CollectionRewardState::Due))
+        );
+        assert_eq!(log.rewards().len(), 1);
+        assert_eq!(log.rewards()[0].collection, def.name);
+        assert_eq!(
+            (log.rewards()[0].coins, log.rewards()[0].acorns),
+            (def.reward, def.acorns())
+        );
+        // 3. Déjà remise : après le retour (acquittement du client), la file
+        // du cœur est vide, l'état reste stable et la barre pleine.
+        let drained = log.take_rewards();
+        assert_eq!(drained.len(), 1);
+        assert!(log.rewards().is_empty());
+        assert_eq!(
+            progress(&log),
+            (2, 2, 1.0, Some(CollectionRewardState::Received))
+        );
+        // Aucune nouvelle remise : rejouer un événement sur une collection
+        // complète ne produit ni récompense ni changement d'état.
+        assert!(log.on_event("deco_alpha", 1, 0, CollWorld::Ice).is_empty());
+        assert!(log.take_rewards().is_empty());
+        assert_eq!(log.slot_states(&def.name), Some([4, 4, 0, 0]));
+        assert_eq!(
+            progress(&log),
+            (2, 2, 1.0, Some(CollectionRewardState::Received))
+        );
+        // Collection inconnue : aucun état inventé.
+        assert_eq!(collection_reward_state(&log, "collect_99"), None);
+        // 4. Barre bornée : jamais au-delà de la largeur ni sous zéro.
+        assert_eq!(collection_fraction(0, 4), 0.0);
+        assert_eq!(collection_fraction(3, 4), 0.75);
+        assert_eq!(collection_fraction(4, 4), 1.0);
+        assert_eq!(collection_fraction(9, 4), 1.0);
+        assert_eq!(collection_fraction(0, 0), 0.0);
+        assert_eq!(collection_fraction(3, 0), 0.0);
+        // 5. Le marqueur « déjà reçue » reste dans la barre et hors des deux
+        // montants, aux quatre tailles utiles (langue longue comprise).
+        let long = "Sammlungsverwaltung und Sonderangebote ".repeat(3);
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = CollectionsLayout::new(width, height);
+            within(layout.reward_check, width, height);
+            inside(layout.reward_check, layout.reward_bar);
+            assert!(!layout.reward_check.overlaps(layout.reward_coins));
+            assert!(!layout.reward_check.overlaps(layout.reward_acorns));
+            assert!(!layout.reward_check.overlaps(layout.reward_label));
+            let fill = layout.progress_bar.w * collection_fraction(9, 4);
+            assert!(fill <= layout.progress_bar.w + 0.01);
+            // Le libellé de récompense reste borné par sa zone, même en
+            // langue longue (plancher C37 puis ellipse).
+            let width_of = |text: &str| text.chars().count() as f32 * 14.;
+            let (scale, shown) = ui_reborn::fit_label(
+                &long,
+                (layout.reward_label.w - 4.0).max(1.0),
+                0.62,
+                ui_reborn::MIN_LABEL_SCALE,
+                &width_of,
+            );
+            assert!(scale >= ui_reborn::MIN_LABEL_SCALE);
+            assert!(width_of(&shown) * scale <= layout.reward_label.w + 0.01);
+            assert!(shown.ends_with("..."));
+        }
+    }
+
+    #[test]
+    fn inventory_cards_cover_two_pages_and_keep_the_last_item_across_languages() {
+        // INV02 : deux pages synthétiques, dernier objet sélectionné, puis
+        // changement de langue : la sélection ne glisse pas sur un autre
+        // article. Le bouton de pose suit la capacité de la grille.
+        let mut catalog = inventory_catalog();
+        for index in 0..12 {
+            let name = format!("deco_item_{index:02}");
+            let element = shop_element(&name, 2, 25);
+            catalog.elements.insert(element.name.clone(), element);
+        }
+        let mut sim = inventory_simulation(&catalog);
+        let items: Vec<(String, u32)> = (0..12)
+            .map(|index| (format!("deco_item_{index:02}"), 1 + index as u32))
+            .collect();
+        for (name, count) in &items {
+            sim.add_stock(name, *count).unwrap();
+        }
+        // Ordre déterministe par identifiant, quantités exactes.
+        let listed = inventory_items(&sim, &catalog);
+        assert_eq!(listed.len(), items.len());
+        assert_eq!(listed, items);
+        // Page 1 : les 8 premiers articles, sélection sur le premier.
+        assert_eq!(inventory_window(listed.len(), 0, 8), 0..8);
+        // Deuxième page : dernier objet sélectionné (index 11), la fenêtre
+        // s'ancre sur la fin sans page vide (4..12).
+        let last = listed.len() - 1;
+        assert_eq!(inventory_window(listed.len(), last, 8), 4..12);
+        let layout = InventoryLayout::new(938., 522.);
+        let placeable = vec![true; listed.len()];
+        let hits = inventory_page_hits(&layout, &placeable, last);
+        assert_eq!(hits.len(), 16);
+        let rows: Vec<usize> = hits
+            .iter()
+            .filter_map(|(_, s)| match s {
+                Selection::Row(index) => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows, (4..12).collect::<Vec<_>>());
+        let places: Vec<usize> = hits
+            .iter()
+            .filter_map(|(_, s)| match s {
+                Selection::Place(index) => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(places, (4..12).collect::<Vec<_>>());
+        // Chaque carte visible porte son nom, son aperçu, sa quantité et son
+        // bouton de pose, tous dans la carte et disjoints entre eux.
+        for cell in layout.cards {
+            let card = InventoryCardLayout::from_cell(cell);
+            for part in [card.name, card.art, card.qty, card.place] {
+                inside(part, card.card);
+            }
+            assert!(!card.name.overlaps(card.art));
+            assert!(!card.art.overlaps(card.qty));
+            assert!(!card.qty.overlaps(card.place));
+        }
+        // La sélection mémorise l'identifiant ; changer de langue change les
+        // libellés mais ni l'ordre ni l'article sélectionné.
+        let entries = inventory_entries(&sim, &catalog);
+        let mut selection = InventorySelection::new();
+        selection.select(&entries, last).unwrap();
+        assert_eq!(selection.name(), Some("deco_item_11"));
+        let short: HashMap<String, String> = entries
+            .iter()
+            .map(|e| (e.name.clone(), format!("Court {}", e.name)))
+            .collect();
+        let long: HashMap<String, String> = entries
+            .iter()
+            .map(|e| {
+                (
+                    e.name.clone(),
+                    format!("{} (langue longue)", "Sammlungsverwaltung ".repeat(3)),
+                )
+            })
+            .collect();
+        let before = element_label(&short, Some(&catalog), "deco_item_11");
+        let after = element_label(&long, Some(&catalog), "deco_item_11");
+        assert_ne!(before, after);
+        let index = selection.reconcile(&entries).unwrap();
+        assert_eq!(index, last);
+        assert_eq!(selection.selected(&entries).unwrap().name, "deco_item_11");
+        assert_eq!(selection.selected(&entries).unwrap().available, 12);
+        // Le libellé long reste borné par la zone de nom de la carte.
+        let width_of = |text: &str| text.chars().count() as f32 * 14.;
+        let card = InventoryCardLayout::from_cell(layout.cards[0]);
+        let (scale, shown) = ui_reborn::fit_label(
+            &after,
+            (card.name.w - 4.0).max(1.0),
+            0.6,
+            ui_reborn::MIN_LABEL_SCALE,
+            &width_of,
+        );
+        assert!(scale >= ui_reborn::MIN_LABEL_SCALE);
+        assert!(width_of(&shown) * scale <= card.name.w + 0.01);
+        assert!(shown.ends_with("..."));
+        // Bouton de pose : actif tant que la grille a une place, inactif
+        // quand elle est pleine (empreinte 1×1). Sans place, aucune zone
+        // `Place` n'est enregistrée pour les cartes.
+        let free = Grid::new(2, 1, vec![1, 1]).unwrap();
+        assert!(inventory_place_enabled(&free, Some((1, 1))));
+        // Cellules bloquantes (`COMMON_BLOCKERS` = 0x606, `research/26`).
+        let full = Grid::new(2, 1, vec![0x606, 0x606]).unwrap();
+        assert!(!inventory_place_enabled(&full, Some((1, 1))));
+        assert!(!inventory_place_enabled(&full, Some((2, 1))));
+        // Empreinte inconnue : le cœur reste seul juge (pas de blocage).
+        assert!(inventory_place_enabled(&full, None));
+        let blocked = vec![false; listed.len()];
+        let hits = inventory_page_hits(&layout, &blocked, last);
+        assert_eq!(hits.len(), 8);
+        assert!(hits.iter().all(|(_, s)| matches!(s, Selection::Row(_))));
     }
 
     #[test]

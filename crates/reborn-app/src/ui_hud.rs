@@ -110,8 +110,25 @@ impl HudState {
     }
 }
 
+/// Pas de décroissance du fondu : `UI[a00] = UI[a00] − UI[cc0]` à chaque
+/// passe (`5c3df0`, élevée, `research/68` §5). Le client transmet ici un delta
+/// en secondes et retient une unité par milliseconde.
+///
+/// **Hypothèse isolée** : la valeur de `UI[cc0]` pour un delta donné n'est pas
+/// prouvée (`research/68` §5 : le pas reste à confirmer, propriétaire RG1).
+/// Toute la temporisation du fondu passe par cette seule constante ; un tick
+/// différent n'affecte ni les bornes `name_alpha`/`xp_alpha` ni les seuils.
+pub(super) const FLASH_DECAY_PER_SECOND: f32 = 1000.0;
+
+/// Durée supposée d'un fondu complet, de `FADE_SPAN` (500) à `FADE_INIT`
+/// (−500) : `600 / 1000` = 1,0 s. Le nom ne redevient pleinement visible
+/// qu'à la fin (voir `name_alpha`), la barre XP disparaît dès la moitié.
+pub(super) const FLASH_DURATION_S: f32 = (FADE_SPAN - FADE_INIT) / FLASH_DECAY_PER_SECOND;
+
 // Horloge du client en millisecondes. Le pas original reste à confirmer (RG1).
 // Un gain relance le fondu, y compris si le niveau change et que l’XP repart à zéro.
+// Le temps est injecté (`seconds`), comme pour le reste du cœur : le client ne
+// lit pas l'horloge ici.
 #[derive(Default)]
 pub(super) struct ProgressFlash(Option<(u32, u64)>);
 impl ProgressFlash {
@@ -119,7 +136,11 @@ impl ProgressFlash {
         if self.0.replace(progress).is_some_and(|last| progress > last) {
             state.a00 = FADE_SPAN;
         } else {
-            state.a00 = (state.a00 - seconds.max(0.) * 1000.).max(FADE_INIT);
+            // `f32::max` renvoie l'autre opérande sur NaN : un delta non
+            // numérique ne fait pas avancer le fondu. Un delta infini le
+            // termine (`FADE_INIT`).
+            let step = seconds.max(0.) * FLASH_DECAY_PER_SECOND;
+            state.a00 = (state.a00 - step).max(FADE_INIT);
         }
     }
 }
@@ -1797,6 +1818,116 @@ mod tests {
         assert_eq!(hud.a00, FADE_SPAN);
         clock.tick(&mut hud, (4, 0), 2.);
         assert_eq!(hud.a00, FADE_INIT);
+    }
+
+    #[test]
+    fn progress_flash_handles_two_gains_level_up_pause_and_maximum() {
+        // HUD07 : horloge injectée (`seconds`), deux gains, montée de niveau,
+        // pause (aucun tick) et maximum. Aucune durée n'est codée ailleurs que
+        // dans `FLASH_DECAY_PER_SECOND`.
+        let mut clock = ProgressFlash::default();
+        let mut hud = HudState::default();
+        // Premier tick : pas de gain, le nom reste pleinement visible.
+        clock.tick(&mut hud, (3, 10), 1. / 60.);
+        assert_eq!(hud.a00, FADE_INIT);
+        assert_eq!(name_alpha(hud.a00), FADE_LEVEL);
+        assert_eq!(xp_alpha(hud.a00), 0.);
+        // Premier gain : le fondu repart de 500 (nom masqué, barre XP pleine).
+        clock.tick(&mut hud, (3, 12), 1. / 60.);
+        assert_eq!(hud.a00, FADE_SPAN);
+        assert_eq!(name_alpha(hud.a00), 0.);
+        assert_eq!(xp_alpha(hud.a00), FADE_LEVEL);
+        // Décroissance : une seconde de ticks à 60 i/s ramène le nom, la
+        // barre XP disparaît dès la moitié.
+        let before = hud.a00;
+        clock.tick(&mut hud, (3, 12), 0.25);
+        assert_eq!(hud.a00, before - 250.);
+        assert_eq!(xp_alpha(hud.a00), 127.5);
+        assert_eq!(name_alpha(hud.a00), 0.);
+        for _ in 0..45 {
+            clock.tick(&mut hud, (3, 12), 1. / 60.);
+        }
+        assert!(
+            (hud.a00 - FADE_INIT).abs() < 0.01,
+            "accumulation flottante : {}",
+            hud.a00
+        );
+        // Un dernier pas plus long borne exactement à `FADE_INIT`.
+        clock.tick(&mut hud, (3, 12), 5.);
+        assert_eq!(hud.a00, FADE_INIT);
+        assert_eq!(name_alpha(hud.a00), FADE_LEVEL);
+        assert_eq!(xp_alpha(hud.a00), 0.);
+        // Deuxième gain pendant la décroissance : le fondu est relancé, pas
+        // cumulé (jamais au-delà de `FADE_SPAN`).
+        clock.tick(&mut hud, (3, 14), 0.);
+        clock.tick(&mut hud, (3, 14), 0.3);
+        assert_eq!(hud.a00, 200.);
+        clock.tick(&mut hud, (3, 15), 0.3);
+        assert_eq!(hud.a00, FADE_SPAN);
+        // Montée de niveau : (4, 0) > (3, 15) malgré la remise à zéro de
+        // l'XP, donc nouveau fondu.
+        clock.tick(&mut hud, (3, 15), 0.1);
+        assert_eq!(hud.a00, 400.);
+        clock.tick(&mut hud, (4, 0), 0.1);
+        assert_eq!(hud.a00, FADE_SPAN);
+        // Pause : le client n'appelle plus `tick` ; l'état reste figé.
+        let frozen = hud.a00;
+        clock.tick(&mut hud, (4, 0), 0.2);
+        let paused = hud.a00;
+        assert_eq!(paused, frozen - 200.);
+        // Reprise : la décroissance repart de la valeur figée (pas de saut)
+        // et un gain survenu pendant la pause déclenche le fondu à la reprise.
+        clock.tick(&mut hud, (4, 0), 0.05);
+        assert_eq!(hud.a00, paused - 50.);
+        clock.tick(&mut hud, (4, 3), 0.05);
+        assert_eq!(hud.a00, FADE_SPAN);
+        for _ in 0..60 {
+            clock.tick(&mut hud, (4, 3), 1. / 60.);
+        }
+        assert!((hud.a00 - FADE_INIT).abs() < 0.01, "{}", hud.a00);
+        clock.tick(&mut hud, (4, 3), 5.);
+        assert_eq!(hud.a00, FADE_INIT);
+        // Maximum : progression figée ou nulle ne relance rien, le nom reste
+        // visible, la barre XP n'est plus dessinée (fraction absente côté HUD).
+        for _ in 0..10 {
+            clock.tick(&mut hud, (4, 3), 0.5);
+        }
+        assert_eq!(hud.a00, FADE_INIT);
+        assert_eq!(name_alpha(hud.a00), FADE_LEVEL);
+        let layout = HudLayout::new(1280., 720.);
+        // Fraction maximale : remplissage complet, 100 %, jamais au-delà.
+        let (fill, percent, _) = xp_geometry(&layout, 147, 1.0);
+        assert_eq!(fill.w, layout.xp_zone.w.trunc());
+        assert_eq!(percent, Some(100));
+        // Deltas dégénérés : négatif ou NaN ne font pas avancer le fondu,
+        // un delta infini le termine.
+        clock.tick(&mut hud, (4, 3), -1.0);
+        assert_eq!(hud.a00, FADE_INIT);
+        clock.tick(&mut hud, (4, 4), 0.5);
+        assert_eq!(hud.a00, FADE_SPAN);
+        clock.tick(&mut hud, (4, 4), f32::NAN);
+        assert_eq!(hud.a00, FADE_SPAN);
+        clock.tick(&mut hud, (4, 4), f32::INFINITY);
+        assert_eq!(hud.a00, FADE_INIT);
+        // Géométrie XP aux quatre tailles utiles : remplissage borné à la
+        // zone utile, pourcentage plafonné à 100, stylo dans la zone.
+        for (w, h) in [(938., 522.), (1168., 730.), (1280., 720.), (1024., 768.)] {
+            let layout = HudLayout::new(w, h);
+            let zone = layout.xp_zone;
+            for ratio in [0., 0.379, 1.0] {
+                let (fill, percent, pen) = xp_geometry(&layout, 5, ratio);
+                assert!(fill.x >= zone.x - 0.01, "{w}x{h}");
+                assert!(fill.x + fill.w <= zone.x + zone.w + 0.01, "{w}x{h}");
+                assert!(percent.unwrap_or(0) <= 100, "{w}x{h}");
+                assert!(
+                    pen[0] >= zone.x && pen[0] <= zone.x + zone.w + 5.01,
+                    "{w}x{h}"
+                );
+            }
+        }
+        // Durée supposée isolée : 500 unités à 1000 unités par seconde.
+        assert_eq!(FLASH_DECAY_PER_SECOND, 1000.);
+        assert_eq!(FLASH_DURATION_S, 1.0);
     }
 
     #[test]
