@@ -334,6 +334,23 @@ l'APK ; une capture de l'original ne sert qu'à confirmer le rendu final, pas à
 
 Journal des découvertes et impasses : [`77-journal-decouvertes.md`](77-journal-decouvertes.md).
 
+### 2.15 Choix de l'astuce de chargement
+
+- `FUN_004a5bb0` (cas 0, démarrage) lit `FUN_0067cd78(FUN_00643000(), 0x34f)` :
+  la table `21_000` (clé 847) vaut **23.0** dans le cache livré.
+- `FUN_0072ac9c((int)23.0)` initialise un MT19937 (graine `time(NULL)`,
+  init `69069 * état`, torsion `0x9908b0df`, masques standards) et retourne
+  `valeur % 23` (0..22) ; le résultat est stocké dans `UI+0x11ec4`.
+- `FUN_00493a74(ui, dst, index)` construit `"MessageLoadingScreenHint"` +
+  `(index + 1)` (`FUN_00657b20` formate l'entier) puis résout le texte ; le
+  préfixe est `MessageLoadingScreenHintTip` (section 555).
+- `FUN_0061db0c` transmet le préfixe et le texte séparément à
+  `FUN_00746018` (pont `showLoadingScreen` côté Java) ; `FUN_00746020` fait
+  de même avec `FUN_0045e224` (méthode 0x538 = nouvelle chaîne JNI).
+- `loading.rs` porte ce MT19937, lit la clé 847 de `21_000` et choisit
+  `MessageLoadingScreenHint<index+1>`. La police exacte de la ligne d'astuce
+  dans la couche Java reste à confirmer (U024).
+
 ### 2.14 Pages de récit `MainLoadingN` : dessin et couleur
 
 - Bloc `0x49b484` (atteint depuis `0x480ca8` dans `arm_561ab0`), chargé de

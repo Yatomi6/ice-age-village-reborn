@@ -17,16 +17,24 @@
 //! (`0x51a`, slot `UI+0x1cf8+0x28d0`, atlas `1_000`) est donc celle qui
 //! correspond à l'écran validé par le propriétaire (jalon 2).
 //!
-//! Le choix de l'astuce (aléatoire dans le jeu) n'est pas encore décodé : la
-//! première astuce est utilisée pour ce jalon de comparaison visuelle.
+//! Choix de l'astuce : au démarrage, `FUN_004a5bb0` (cas 0) lit le nombre
+//! `FUN_0067cd78(engine, 0x34f)` dans la table `21_000` (clé 847 = 23.0),
+//! tire un entier `FUN_0072ac9c(n)` (MT19937, graine `time(NULL)`, modulo n)
+//! et le stocke dans `UI+0x11ec4`. `FUN_00493a74` construit ensuite
+//! `MessageLoadingScreenHint<index + 1>` (FUN_00657b20 formate `param_3 + 1`).
+//! L'algorithme MT19937 est porté dans `MersenneTwister` ci-dessous.
 
 use macroquad::prelude::*;
 use reborn_formats::bsprite::BspriteHeader;
 use reborn_formats::lang::parse_lang;
 use reborn_render::{compose, Align, Atlas, Content, Draw, Effect, Font, Item, Viewport};
 use std::path::Path;
+use std::time::{SystemTime, UNIX_EPOCH};
 
 const REFERENCE_HEIGHT: f32 = 640.0;
+/// Clé `21_000` du nombre d'astuces : `FUN_0067cd78(engine, 0x34f)`
+/// (`0x4a5bb0` cas 0) → valeur 23.0 dans la table livrée.
+const HINT_COUNT_KEY: u32 = 0x34f;
 const BACKGROUND_ATLAS: &str = "30_003";
 const BACKGROUND_FRAME: usize = 0;
 const FONT_ATLAS: &str = "1_000";
@@ -145,10 +153,77 @@ fn load_header(cache: &Path, name: &str) -> Option<BspriteHeader> {
     reborn_formats::parse_bsprite_header(&data)
 }
 
-fn command_hint(lang: &LoadedLang) -> String {
-    let tip = lang.get("MessageLoadingScreenHintTip").unwrap_or("");
-    let body = lang.get("MessageLoadingScreenHint1").unwrap_or("");
-    format!("{tip} {body}")
+/// MT19937 d'origine (init `69069 * état`, torsion `0x9908b0df`, masques
+/// standards), porté depuis `FUN_0072ace8` / `FUN_0072ad68`.
+struct MersenneTwister {
+    state: [u32; 624],
+    index: usize,
+}
+
+impl MersenneTwister {
+    fn new(seed: u32) -> Self {
+        let mut state = [0u32; 624];
+        state[0] = seed;
+        for i in 1..624 {
+            state[i] = state[i - 1].wrapping_mul(69069);
+        }
+        Self { state, index: 624 }
+    }
+
+    fn twist(&mut self) {
+        for i in 0..624 {
+            let y = (self.state[i] & 0x8000_0000)
+                | (self.state[(i + 1) % 624] & 0x7fff_ffff);
+            self.state[i] = self.state[(i + 397) % 624]
+                ^ (y >> 1)
+                ^ if y & 1 != 0 { 0x9908_b0df } else { 0 };
+        }
+        self.index = 0;
+    }
+
+    /// `FUN_0072ac9c(limit)` : `FUN_0072ad68` retourne `valeur % limit`.
+    fn below(&mut self, limit: u32) -> u32 {
+        if limit == 0 {
+            return 0;
+        }
+        if self.index >= 624 {
+            self.twist();
+        }
+        let mut y = self.state[self.index];
+        self.index += 1;
+        y ^= y >> 11;
+        y ^= (y << 7) & 0x9d2c_5680;
+        y ^= (y << 15) & 0xefc6_0000;
+        y ^= y >> 18;
+        y % limit
+    }
+}
+
+/// `FUN_00493a74` : clé `"MessageLoadingScreenHint"` + `(param_3 + 1)` en
+/// décimal (`FUN_00657b20`), puis préfixe `MessageLoadingScreenHintTip`.
+fn command_hint(lang: &LoadedLang, index: u32) -> Option<String> {
+    let tip = lang.get("MessageLoadingScreenHintTip")?;
+    let key = format!("MessageLoadingScreenHint{}", index + 1);
+    let body = lang.get(&key)?;
+    Some(format!("{tip} {body}"))
+}
+
+fn hint_count(cache: &Path) -> Option<u32> {
+    let data = std::fs::read(cache.join("tables/21_000.bin")).ok()?;
+    let entries = reborn_formats::tables::parse_indexed_floats(&data)?;
+    let value = entries
+        .iter()
+        .find(|entry| entry.index == HINT_COUNT_KEY)?
+        .value;
+    (value >= 1.0).then_some(value as u32)
+}
+
+/// Graine `time(NULL)` de `FUN_0072ace8`.
+fn now_seed() -> u32 {
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_secs() as u32)
+        .unwrap_or(0)
 }
 
 /// Pages de récit référencées par `FUN_0061c87c` : `"MainLoading" + index`.
@@ -209,7 +284,9 @@ impl LoadingScreen {
         } else {
             // Index de langue 1 de l'APK = français (22.pak_001.bin).
             let lang = LoadedLang::load(&cache.join("lang/22.pak_001.bin"))?;
-            let hint = command_hint(&lang);
+            let count = hint_count(&cache)?;
+            let index = MersenneTwister::new(now_seed()).below(count);
+            let hint = command_hint(&lang, index)?;
             let story = story_pages(&lang);
             (None, hint, story)
         };
@@ -401,9 +478,25 @@ mod tests {
             entries: vec![
                 ("MessageLoadingScreenHintTip".into(), "Astuce :".into()),
                 ("MessageLoadingScreenHint1".into(), "Texte".into()),
+                ("MessageLoadingScreenHint23".into(), "Dernier".into()),
             ],
         };
-        assert_eq!(command_hint(&lang), "Astuce : Texte");
+        assert_eq!(command_hint(&lang, 0).as_deref(), Some("Astuce : Texte"));
+        assert_eq!(command_hint(&lang, 22).as_deref(), Some("Astuce : Dernier"));
+        assert_eq!(command_hint(&lang, 1), None);
+    }
+
+    #[test]
+    fn mt19937_matches_the_original_sequence() {
+        // Généré depuis FUN_0072ace8/FUN_0072ad68 (init 69069, MT19937).
+        let mut mt = MersenneTwister::new(1);
+        assert_eq!(mt.below(u32::MAX), 3_796_174_982);
+        assert_eq!(mt.below(u32::MAX), 4_182_529_786);
+        let mut mt = MersenneTwister::new(12345);
+        assert_eq!(mt.below(23), 9);
+        assert_eq!(mt.below(23), 5);
+        assert_eq!(mt.below(23), 22);
+        assert_eq!(MersenneTwister::new(7).below(0), 0);
     }
 
     #[test]

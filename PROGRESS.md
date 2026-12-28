@@ -82,3 +82,13 @@ Le déroulement à l’exécution reste à vérifier.
   « 00 » (repli) : sa source exacte reste dans U027.
 - Vérifié : `cargo test -p reborn-app`, `./dev check` ; rendu GPU non
   revérifié localement (xvfb absent).
+
+## 29 décembre 2026 — tirage de l'astuce de chargement
+
+- `FUN_004a5bb0` (cas 0) lit le nombre d'astuces dans `21_000` (clé 847 =
+  23.0), tire 0..22 avec MT19937 (`FUN_0072ac9c`, graine `time(NULL)`) et
+  `FUN_00493a74` construit `MessageLoadingScreenHint<index+1>`.
+- `loading.rs` porte le MT19937 et lit la table ; l'astuce fixe `Hint1` est
+  remplacée par ce tirage. Reste ouverte la police exacte de la ligne
+  d'astuce côté Java (U024).
+- Vérifié : `cargo test -p reborn-app` (16 tests), `./dev check`.

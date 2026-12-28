@@ -3,6 +3,8 @@
 **Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, `REBORN_P55_LANG=0 ./dev run <cache>` isole la première réplique anglaise. Contrôle visuel effectué. Fond et bulle retrouvés ; le portrait `/26` index 3 est maintenant rendu au facteur 4/3 (`DAT_0167278c`) conformément à la capture de référence, la queue `/24` reste à 1.0. U027 reste ouvert pour la sélection automatique/les interactions et la source exacte de la table de compagnon `/27`. Le parcours normal reste inchangé.
 
 
+**Mise à jour 29/12 — U024** : le choix de l'astuce est décodé et implémenté (`21_000` clé 847 = 23, MT19937 `FUN_0072ac9c` à graine `time(NULL)`, clé `MessageLoadingScreenHint<index+1>`). La police exacte de la ligne d'astuce côté Java reste à confirmer.
+
 > Fichier de passation. Si la session précédente s'est interrompue, lire ce
 > fichier en entier avant toute action. Dernière mise à jour : 29 décembre 2026.
 

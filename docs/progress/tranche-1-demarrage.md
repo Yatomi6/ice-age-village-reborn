@@ -101,6 +101,15 @@ propriétaire.
   Aides de dessin (`6e1844`, `78bccc`, `53f500`) et atlas candidats (`/30`,
   `/32`, `/34`…) relevés. Décodage en cours, voir `research/76-demarrage.md`.
 
+### Choix de l'astuce (29/12)
+
+`FUN_004a5bb0` (cas 0) lit le nombre d'astuces dans `21_000` (clé `0x34f` = 847,
+soit 23.0), tire un index 0..22 avec `FUN_0072ac9c` (MT19937, graine
+`time(NULL)`), puis `FUN_00493a74` résout `MessageLoadingScreenHint<index+1>`.
+`loading.rs` porte le MT19937 et lit la table ; l'astuce fixe `Hint1` est
+remplacée par un tirage réel. La police exacte de la ligne d'astuce reste
+ouverte (U024). Vérifié par `cargo test -p reborn-app` (16 tests).
+
 ### Contrôle isolé P55
 
 Voir [recherche 78](../../research/78-dialogue-p55.md). Après réimport dans un cache privé avec les polices et le logo, lancer `REBORN_P55_LANG=0 ./dev run <cache>` (anglais de la capture). Contrôle graphique à 955 × 522, fond corrigé, trois lignes et flèche présentes. Le portrait `/26` index 3 est maintenant rendu au facteur 4/3 (`DAT_0167278c`), comme la capture de référence ; la queue `/24` index 4 reste à 1.0. Diagnostic statique uniquement, sélection automatique et interactions ouvertes (U027).
