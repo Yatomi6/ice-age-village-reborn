@@ -2194,24 +2194,29 @@ fn collect_once(
 /// multipliés par `scale.max(0.5)` (valeur R6 d'origine).
 const WORLD_CLICK_RADIUS: f32 = 18.0;
 
-/// Objet du village dont l'ancre est la plus proche du clic dans le rayon
-/// `radius`, ou `None` si le clic tombe sur le sol vide (PC-06).
-fn nearest_object_hit(
+// A single painter order for all village objects, independent of selection.
+// Break coincident anchor ties by logical key, never by translated label.
+fn village_order(objects: &[reborn_core::PlacedObject]) -> Vec<usize> {
+    let mut order: Vec<_> = (0..objects.len()).collect();
+    order.sort_by_key(|&i| {
+        let o = &objects[i];
+        (i64::from(o.x) + i64::from(o.y), o.x, o.name.as_str())
+    });
+    order
+}
+
+fn front_object_hit(
     objects: &[reborn_core::PlacedObject],
     iso: impl Fn(i32, i32) -> (f32, f32),
     mx: f32,
     my: f32,
     radius: f32,
 ) -> Option<usize> {
-    let mut hit: Option<(usize, f32)> = None;
-    for (i, o) in objects.iter().enumerate() {
+    village_order(objects).into_iter().rev().find(|&i| {
+        let o = &objects[i];
         let (ax, ay) = iso(o.x, o.y);
-        let d = ((ax - mx).powi(2) + (ay - my).powi(2)).sqrt();
-        if d < radius && hit.map(|(_, bd)| d < bd).unwrap_or(true) {
-            hit = Some((i, d));
-        }
-    }
-    hit.map(|(i, _)| i)
+        (ax - mx).hypot(ay - my) < radius
+    })
 }
 
 /// Effet d'un clic sur le village (PC-06) : `Collect`/`Select` uniquement sur
@@ -5373,7 +5378,7 @@ async fn main() {
                 let moved = camera.replace(camera_now) != Some(camera_now);
                 let objects = &sess.simulation().game().objects;
                 let anchor_hit = |[x, y]: [f32; 2]| {
-                    nearest_object_hit(objects, iso, x, y, WORLD_CLICK_RADIUS * scale.max(0.5))
+                    front_object_hit(objects, iso, x, y, WORLD_CLICK_RADIUS * scale.max(0.5))
                 };
                 let allowed = world_input
                     && panel.is_none()
@@ -5453,14 +5458,10 @@ async fn main() {
                     (get_time() * 1000.0) as u64
                 };
                 let mut items: Vec<Item> = Vec::new();
-                let mut selected_items: Vec<Item> = Vec::new();
-                let mut order: Vec<usize> = (0..sess.simulation().game().objects.len()).collect();
-                order.sort_by_key(|&i| {
-                    let o = &sess.simulation().game().objects[i];
-                    (o.x + o.y, o.x)
-                });
+                let mut selected_slot = None;
+                let order = village_order(&sess.simulation().game().objects);
                 let sprites = w.occupant_sprites(&sess.simulation().game().objects);
-                for i in order {
+                for (rank, i) in order.into_iter().enumerate() {
                     let o = &sess.simulation().game().objects[i];
                     let (ax, ay) = iso(o.x, o.y);
                     let Some(sr) = sprites[i] else {
@@ -5485,9 +5486,7 @@ async fn main() {
                     };
                     let mut item = Item::new(content, [ax, ay]);
                     item.scale = [scale, scale];
-                    item.depth = (o.x.saturating_add(o.y))
-                        .saturating_mul(4096)
-                        .saturating_add(o.x);
+                    item.depth = rank as i32;
                     if monitor.bounds {
                         let mut probe = Item::new(content, [ax, ay]);
                         probe.scale = [scale, scale];
@@ -5508,17 +5507,20 @@ async fn main() {
                         draw_circle(ax, ay, 3., BLUE);
                     }
                     if selected == Some(i) {
-                        selected_items.push(item);
-                    } else {
-                        items.push(item);
+                        selected_slot = Some(items.len());
                     }
+                    items.push(item);
                 }
                 if let Some(view) = world_view {
-                    draw_items(&atlases, &w.extra, view, &items, WHITE);
-                    let sel_tint = extensions
-                        .selection
-                        .unwrap_or(Color::new(1.0, 1.0, 0.75, 1.0));
-                    draw_items(&atlases, &w.extra, view, &selected_items, sel_tint);
+                    let paint = |batch: &[Item], tint| draw_items(&atlases, &w.extra, view, batch, tint);
+                    if let Some(slot) = selected_slot {
+                        let tint = extensions.selection.unwrap_or(Color::new(1.0, 1.0, 0.75, 1.0));
+                        paint(&items[..slot], WHITE);
+                        paint(&items[slot..=slot], tint);
+                        paint(&items[slot + 1..], WHITE);
+                    } else {
+                        paint(&items, WHITE);
+                    }
                 }
                 let collectible_hovered = world::draw_bubbles(&skin, &bubbles, point);
                 let lbl_quests = ui_reborn::localized(&lang, "MessageHUD_Quest");
@@ -6921,25 +6923,41 @@ mod ui_tests {
     }
 
     #[test]
+    fn overlapping_anchors_pick_the_last_drawn_in_both_orders() {
+        use reborn_core::PlacedObject;
+        let iso = |x, y| ((x - y) as f32, (x + y) as f32);
+        for (x, y) in [(2, 1), (2, 2), (1, 2)] {
+            let mut objects = [PlacedObject::new("a", 1, 2), PlacedObject::new("b", x, y)];
+            for _ in 0..2 {
+                let order = village_order(&objects);
+                let hit = front_object_hit(&objects, iso, -1., 3., 3.).unwrap();
+                assert_eq!(hit, order[1]);
+                assert_eq!(objects[hit].name, "b");
+                objects.reverse();
+            }
+        }
+    }
+
+    #[test]
     fn empty_ground_click_has_no_effect() {
         // PC-06 : clic sur sol vide = aucun achat implicite, aucune collecte,
         // aucun déplacement du curseur de placement.
         let objects = vec![reborn_core::PlacedObject::new("ani_beaver", 3, 4)];
         let iso = |x: i32, y: i32| (x as f32 * 10.0, y as f32 * 10.0);
         assert_eq!(
-            nearest_object_hit(&objects, iso, 300.0, 300.0, WORLD_CLICK_RADIUS),
+            front_object_hit(&objects, iso, 300.0, 300.0, WORLD_CLICK_RADIUS),
             None
         );
         assert_eq!(world_click(None, |_| true), WorldClick::Nothing);
         // Un clic sur l'objet reste cible (collecte si pret, sinon selection).
         assert_eq!(
-            nearest_object_hit(&objects, iso, 31.0, 42.0, WORLD_CLICK_RADIUS),
+            front_object_hit(&objects, iso, 31.0, 42.0, WORLD_CLICK_RADIUS),
             Some(0)
         );
         assert_eq!(world_click(Some(0), |_| true), WorldClick::Collect(0));
         assert_eq!(world_click(Some(0), |_| false), WorldClick::Select(0));
         // Aucun objet : le clic ne cible rien, meme avec un rayon large.
-        assert_eq!(nearest_object_hit(&[], iso, 0.0, 0.0, 100.0), None);
+        assert_eq!(front_object_hit(&[], iso, 0.0, 0.0, 100.0), None);
     }
 
     #[test]
