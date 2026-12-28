@@ -113,6 +113,23 @@ fn load_texture(path: &Path) -> Option<Texture2D> {
     Some(Texture2D::from_file_with_format(&bytes, None))
 }
 
+/// Les atlas de glyphes BSPRITE `0x4444` gardent la clé magenta `(255, g, 255)`
+/// où `g` porte la couverture (`research/45` §4.1). On convertit cette clé en
+/// alpha avant l'envoi au GPU, sinon chaque glyphe traîne un contour rose.
+fn font_pixels(rgba: Vec<u8>, format: Option<u16>) -> Vec<u8> {
+    match format {
+        Some(0x4444) => reborn_formats::font::magenta_key_to_alpha(rgba),
+        _ => rgba,
+    }
+}
+
+fn load_font_texture(path: &Path, header: &BspriteHeader) -> Option<Texture2D> {
+    let bytes = std::fs::read(path).ok()?;
+    let mut image = Image::from_file_with_format(&bytes, None).ok()?;
+    image.bytes = font_pixels(image.bytes, header.pixel_format);
+    Some(Texture2D::from_image(&image))
+}
+
 fn load_header(cache: &Path, name: &str) -> Option<BspriteHeader> {
     let data = std::fs::read(cache.join("meta").join(format!("{name}.bin"))).ok()?;
     reborn_formats::parse_bsprite_header(&data)
@@ -154,8 +171,11 @@ impl LoadingScreen {
     pub fn load(cache: &Path) -> Option<Self> {
         let background = load_texture(&cache.join(format!("textures/{BACKGROUND_ATLAS}.png")))?;
         let background_header = load_header(cache, BACKGROUND_ATLAS)?;
-        let font_atlas = load_texture(&cache.join(format!("textures/{FONT_ATLAS}.png")))?;
         let font_header = load_header(cache, FONT_ATLAS)?;
+        let font_atlas = load_font_texture(
+            &cache.join(format!("textures/{FONT_ATLAS}.png")),
+            &font_header,
+        )?;
         let mapping = std::fs::read_to_string(cache.join("fonts/glyph-map.json"))
             .ok()
             .and_then(|json| glyph_mapping(&json, FONT_ATLAS));
@@ -285,6 +305,18 @@ impl LoadingScreen {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_keyed_fonts_use_green_as_coverage() {
+        let pixels = vec![255, 0, 255, 255, 255, 119, 255, 255, 0, 0, 0, 0];
+        for format in [None, Some(0x8888)] {
+            assert_eq!(font_pixels(pixels.clone(), format), pixels);
+        }
+        assert_eq!(
+            font_pixels(pixels, Some(0x4444)),
+            [255, 255, 255, 0, 255, 255, 255, 119, 0, 0, 0, 0]
+        );
+    }
 
     #[test]
     fn logical_size_matches_decoded_height() {
