@@ -28,22 +28,22 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [SRC06](tasks/ui-src06.md) | Ressources de boutique et collections | P0 | intégrée (FreePi-2, e532056) | — | `agent/ui-src06` |
 | [SRC03](tasks/ui-src03.md) | Chaîne des ressources animales | P0 | intégrée (FreeBuff, 840e8de) | — | `agent/ui-src03` |
 | [SRC07](tasks/ui-src07.md) | Catalogue des séquences du monde | P0 | intégrée (FreePi-2, e1728f1) | — | `agent/ui-src07` |
-| [SRC05](tasks/ui-src05.md) | Couverture des panneaux et variantes | P0 | attribuée (FreePi-1, worktree prêt) | — | `agent/ui-src05` |
+| [SRC05](tasks/ui-src05.md) | Couverture des panneaux et variantes | P0 | intégrée (FreePi-1, 2990f03) | — | `agent/ui-src05` |
 | [SRC02](tasks/ui-src02.md) | Inventaire des éléments de remplacement | P0 | attribuée (FreeBuff, worktree prêt) | — | `agent/ui-src02` |
-| [SRC08](tasks/ui-src08.md) | Sources des amis et des visites | P0 | disponible | — | — |
+| [SRC08](tasks/ui-src08.md) | Sources des amis et des visites | P0 | attribuée (FreePi-1, lot ui-lot-src08-geo01-qst01) | — | `agent/ui-lot-src08-geo01-qst01` |
 
 ### Vague 2 — 10 fiches
 
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
-| [GEO01](tasks/ui-geo01.md) | Repères de coordonnées | P0 | disponible | SRC01 | — |
-| [ART01](tasks/ui-art01.md) | Validation des index de modules | P0 | disponible | SRC03 | — |
+| [GEO01](tasks/ui-geo01.md) | Repères de coordonnées | P0 | attribuée (FreePi-1, lot ui-lot-src08-geo01-qst01) | SRC01 | `agent/ui-lot-src08-geo01-qst01` |
+| [ART01](tasks/ui-art01.md) | Validation des index de modules | P0 | attribuée (FreePi-2, lot ui-lot-art01-fau01) | SRC03 | `agent/ui-lot-art01-fau01` |
 | [ART02](tasks/ui-art02.md) | Transparence et bords d’atlas | P0 | en attente | SRC02 | — |
 | [ART05](tasks/ui-art05.md) | Mesure des glyphes | P0 | en attente | SRC02 | — |
-| [FAU01](tasks/ui-fau01.md) | Correspondance espèce, fiche et variante | P0 | en attente | SRC03 | — |
-| [ANI01](tasks/ui-ani01.md) | Horloge et durée des poses | P0 | attribuée (FreePi-2, worktree prêt) | SRC07 | `agent/ui-ani01` |
+| [FAU01](tasks/ui-fau01.md) | Correspondance espèce, fiche et variante | P0 | attribuée (FreePi-2, lot ui-lot-art01-fau01) | SRC03 | `agent/ui-lot-art01-fau01` |
+| [ANI01](tasks/ui-ani01.md) | Horloge et durée des poses | P0 | intégrée (FreePi-2, 307ca0e) | SRC07 | `agent/ui-ani01` |
 | [SOC01](tasks/ui-soc01.md) | Destination du bouton Amis | P0 | en attente | SRC08, SRC01 | — |
-| [QST01](tasks/ui-qst01.md) | Source des objectifs et du badge | P0 | disponible | SRC01 | — |
+| [QST01](tasks/ui-qst01.md) | Source des objectifs et du badge | P0 | attribuée (FreePi-1, lot ui-lot-src08-geo01-qst01) | SRC01 | `agent/ui-lot-src08-geo01-qst01` |
 | [EXT01](tasks/ui-ext01.md) | Titre et chargement | P1 | en attente | SRC05, C56 | — |
 | [EXT12](tasks/ui-ext12.md) | Fenêtres système et services indisponibles | P2 | en attente | SRC05, C59 | — |
 
