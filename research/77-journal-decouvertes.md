@@ -61,3 +61,13 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
 2. Décoder l'enchaînement exact : P=1 (astuce) → éventuelle variante `30_001`
    → pages `MainLoading1..4` → écran suivant (titre ou village).
 3. Implémenter uniquement ce qui sera confirmé, avec tests et jalon testable.
+
+### Police de l'astuce (U024)
+
+- `FUN_005e0050(UI, 0x51b, …)` désigne la police `0x51b` = offset
+  `UI+0x1cf8+0x28d8`, chargée par `FUN_004bfba0(UI, 1, …)` dans
+  l'initialisation des polices (`0x3c06ec`) : c'est **`1_001`**.
+- `fonts/glyph-map.json` n'a d'entrée que pour `1_000` (même famille, même
+  nombre de frames, 312) : ses index de frames sont réutilisés pour `1_001`.
+  `crates/reborn-app/src/loading.rs` charge désormais `1_001.png` avec la
+  table de `1_000`.

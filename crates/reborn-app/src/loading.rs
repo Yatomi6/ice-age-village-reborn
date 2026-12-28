@@ -10,9 +10,15 @@
 //! - Dimensions logiques : `FUN_00743f98` fixe la hauteur logique à 640 et
 //!   `largeur = largeur_écran * 640 / hauteur_écran`.
 //!
-//! Le choix de l'astuce (aléatoire dans le jeu) et la police exacte de cet
-//! écran ne sont pas encore décodés : la première astuce et la police
-//! `1_000` sont utilisées pour ce jalon de comparaison visuelle.
+//! Police : l'astuce est dessinée par `FUN_005e0050(UI, 0x51b, ...)` ; la
+//! police `0x51b` (offset `UI+0x1cf8+0x28d8`) est chargée par
+//! `FUN_004bfba0(UI, 1, ...)` dans l'initialisation des polices (`0x3c06ec`),
+//! soit la deuxième variante de la famille `1_xxx` : **`1_001`**. La table de
+//! glyphes du cache n'est exportée que pour `1_000` ; ses index de frames sont
+//! réutilisés pour `1_001` (même nombre de frames, 312).
+//!
+//! Le choix de l'astuce (aléatoire dans le jeu) n'est pas encore décodé : la
+//! première astuce est utilisée pour ce jalon de comparaison visuelle.
 
 use macroquad::prelude::*;
 use reborn_formats::bsprite::BspriteHeader;
@@ -23,7 +29,9 @@ use std::path::Path;
 const REFERENCE_HEIGHT: f32 = 640.0;
 const BACKGROUND_ATLAS: &str = "30_003";
 const BACKGROUND_FRAME: usize = 0;
-const FONT_ATLAS: &str = "1_000";
+const FONT_ATLAS: &str = "1_001";
+/// Atlas portant la table Unicode exportée (même ordre de frames que 1_001).
+const FONT_MAP_ATLAS: &str = "1_000";
 const HINT_Y_OFFSET: f32 = -40.0;
 
 pub struct LoadingScreen {
@@ -122,7 +130,7 @@ impl LoadingScreen {
         let font_header = load_header(cache, FONT_ATLAS)?;
         let mapping = std::fs::read_to_string(cache.join("fonts/glyph-map.json"))
             .ok()
-            .and_then(|json| glyph_mapping(&json, FONT_ATLAS));
+            .and_then(|json| glyph_mapping(&json, FONT_MAP_ATLAS));
         let (advances, gap) = font_metrics(&font_header);
         // Index de langue 1 de l'APK = français (22.pak_001.bin).
         let lang = LoadedLang::load(&cache.join("lang/22.pak_001.bin"))?;
