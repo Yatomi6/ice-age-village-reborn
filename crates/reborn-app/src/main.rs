@@ -3572,7 +3572,7 @@ async fn main() {
         .load_checked(&cache, french, supports)
         .or_else(|| menu.load_checked(&cache, !french, supports))
         .unwrap_or_default();
-    let mut tutorial = ui_tutorial::TutorialState::start_village(&lang);
+    let mut tutorial = ui_tutorial::TutorialState::first_session(&lang, base_save.is_some());
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
 

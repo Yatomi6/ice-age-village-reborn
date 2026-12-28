@@ -33,6 +33,7 @@ pub struct TutorialState {
     steps: Vec<TutorialStep>,
     step: usize,
     completed: bool,
+    press: Option<(TutorialAction, [u32; 2])>,
 }
 
 impl Default for TutorialState {
@@ -42,11 +43,20 @@ impl Default for TutorialState {
             steps: Vec::new(),
             step: 0,
             completed: false,
+            press: None,
         }
     }
 }
 
 impl TutorialState {
+    pub fn first_session(lang: &HashMap<String, String>, restored: bool) -> Self {
+        if restored {
+            Self::default()
+        } else {
+            Self::start_village(lang)
+        }
+    }
+
     pub fn start_village(lang: &HashMap<String, String>) -> Self {
         let step = TutorialStep {
             title_key: "TutorialsTutorial_1_Habitat_Intro_Title",
@@ -80,14 +90,15 @@ impl TutorialState {
     }
 
     fn with_step(kind: TutorialKind, step: TutorialStep, lang: &HashMap<String, String>) -> Self {
-        let available = lang.contains_key(step.title_key)
-            || step.body_keys.iter().any(|key| lang.contains_key(*key));
+        let available = localized(lang, step.title_key).is_some()
+            || step.body_keys.iter().any(|key| localized(lang, key).is_some());
         let steps = if available { vec![step] } else { Vec::new() };
         Self {
             kind: if steps.is_empty() { None } else { Some(kind) },
             steps,
             step: 0,
             completed: false,
+            press: None,
         }
     }
 
@@ -135,10 +146,22 @@ impl TutorialState {
             return;
         }
 
-        if is_mouse_button_pressed(MouseButton::Left) {
-            let (mx, my) = mouse_position();
-            if let Some(action) =
-                tutorial_action_from_mouse(screen_width(), screen_height(), mx, my)
+        let size = [screen_width(), screen_height()];
+        let (x, y) = mouse_position();
+        if touches().len() > 1 {
+            self.press = None;
+        } else if is_mouse_button_pressed(MouseButton::Left) {
+            self.press = tutorial_action_from_mouse(size[0], size[1], x, y)
+                .map(|a| (a, size.map(f32::to_bits)));
+        } else if is_mouse_button_released(MouseButton::Left) {
+            self.release(size, x, y);
+        }
+    }
+
+    fn release(&mut self, size: [f32; 2], x: f32, y: f32) {
+        if let Some((action, start)) = self.press.take() {
+            if size.map(f32::to_bits) == start
+                && tutorial_action_from_mouse(size[0], size[1], x, y) == Some(action)
             {
                 self.act(action);
             }
@@ -417,5 +440,23 @@ mod tests {
             Some(TutorialAction::Close)
         );
         assert_eq!(tutorial_action_from_mouse(1280.0, 720.0, 20.0, 20.0), None);
+    }
+
+    #[test]
+    fn restored_or_empty_intro_and_cancelled_press_do_not_advance() {
+        let key = "TutorialsTutorial_1_Habitat_Intro";
+        let mut source = lang(&[key]);
+        assert!(!TutorialState::first_session(&source, true).is_active());
+        let mut intro = TutorialState::first_session(&source, false);
+        source.insert(key.into(), " ".into());
+        assert!(!TutorialState::first_session(&source, false).is_active());
+        for size in [[938., 522.], [1280., 720.], [1920., 720.]] {
+            let p = next_button_rect(size[0], size[1]).center();
+            intro.press = Some((TutorialAction::Next, [800., 600.].map(f32::to_bits)));
+            intro.release(size, p.x, p.y);
+            intro.press = Some((TutorialAction::Next, size.map(f32::to_bits)));
+            intro.release(size, 0., 0.);
+            assert!(intro.is_active());
+        }
     }
 }
