@@ -327,7 +327,7 @@ impl LoadingScreen {
             let advanced = hud.release_at(size, point, hud_elapsed);
             if advanced {
                 eprintln!(
-                    "Tutoriel Habitat : étape {} (006faf54), UI+a27={} ; suite/Panneau 0x13 : U030.",
+                    "Tutoriel Habitat {:?} (006faf54), UI+a27={}. Panneau 0x13 en attente (U030).",
                     hud.step(),
                     u8::from(hud.drawer_open())
                 );

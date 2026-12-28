@@ -5,6 +5,7 @@
 //! les ajouter ici serait un écran inventé.
 use super::*;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
+use reborn_core::tutorial::Stage;
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
 // le pas 1 dirigé vers 0x57 utilise 3 → 50 (006f6d24, research 79).
@@ -35,7 +36,7 @@ pub(in crate::loading) struct Habitat {
     actions: Labels,
     messages: [String; 2],
     bubble_frames: [usize; 2],
-    step: usize,
+    step: Stage,
     drawer_open: bool,
     step_started: u64,
     line_height: f32,
@@ -147,18 +148,20 @@ fn text_layer(
     }
 }
 
-/// Filtre `006fb1b0` et transitions `004954b4` / `00494228`. Retourne le
-/// nouvel état `(compteur +100, UI+a27)` quand la cible est acceptée.
+// Les deux rappels P0 transmettent 0 et 1 à 006f7164.
 fn next_step(
-    step: usize,
+    step: Stage,
     drawer_open: bool,
     on_stuff: bool,
     on_shop: bool,
-) -> Option<(usize, bool)> {
-    match step {
-        0 if on_stuff && !drawer_open => Some((1, true)),
-        1 if drawer_open && on_shop => Some((2, false)),
-        _ => None,
+    now: u64,
+) -> Option<(Stage, bool)> {
+    if on_stuff && step.accepts_widget(0, 79, drawer_open) {
+        Some((step.notify(0, now)?, true))
+    } else if on_shop && drawer_open && step.accepts_widget(0, 87, drawer_open) {
+        Some((step.notify(1, now)?, false))
+    } else {
+        None
     }
 }
 
@@ -258,7 +261,7 @@ impl Habitat {
             labels,
             messages,
             bubble_frames,
-            step: 0,
+            step: Stage::Tools,
             drawer_open: false,
             step_started: 0,
             line_height,
@@ -329,12 +332,14 @@ impl Habitat {
         }
         // Cas 2 (006faf54) : 006f6830(manager, 0) masque la bulle ; le
         // panneau 0x13 ouvert par FUN_00494228 n'est pas encore décodé (U030).
-        if self.step >= 2 {
-            return;
-        }
+        let step = match self.step {
+            Stage::Tools => 0,
+            Stage::Shop => 1,
+            _ => return,
+        };
         self.portrait.draw(frame(107), pos(107) * unit, unit);
         self.bubble
-            .draw(self.bubble_frames[self.step], pos(109) * unit, unit * HD);
+            .draw(self.bubble_frames[step], pos(109) * unit, unit * HD);
         self.buttons.draw(frame(110), pos(110) * unit, unit);
         let font = Font::new(
             Atlas {
@@ -346,7 +351,7 @@ impl Habitat {
             self.space,
             self.line_height,
         );
-        let message = &self.messages[self.step];
+        let message = &self.messages[step];
         let origin = center(113) + vec2(0., baseline(&screen.font_header, 1.))
             - vec2(
                 0.,
@@ -354,7 +359,7 @@ impl Habitat {
             );
         text_layer(screen, view, &screen.font_atlas, &font, message, origin, 1.);
         let h = &self.buttons.header;
-        let pointer = POINTERS[self.step];
+        let pointer = POINTERS[step];
         if let Some(t) = Timeline::new(
             h.anims[pointer],
             &h.aframes,
@@ -363,7 +368,7 @@ impl Habitat {
         ) {
             let pose = t.sample(elapsed.saturating_sub(self.step_started), 0);
             // Pas 0 : (X79, Y79−50) ; pas 1 : (X87−50, Y87) (006f8860/006faf54).
-            let source = if self.step == 0 {
+            let source = if step == 0 {
                 pos(79) - vec2(0., 50.)
             } else {
                 pos(87) - vec2(50., 0.)
@@ -376,7 +381,7 @@ impl Habitat {
         }
     }
 
-    pub(in crate::loading) fn step(&self) -> usize {
+    pub(in crate::loading) fn step(&self) -> Stage {
         self.step
     }
 
@@ -413,7 +418,8 @@ impl Habitat {
         };
         let on_stuff = inside(STUFF_BOX);
         let on_shop = inside(SHOP_BOX);
-        if let Some((step, drawer_open)) = next_step(self.step, self.drawer_open, on_stuff, on_shop)
+        if let Some((step, drawer_open)) =
+            next_step(self.step, self.drawer_open, on_stuff, on_shop, elapsed)
         {
             self.step = step;
             self.drawer_open = drawer_open;
@@ -466,13 +472,19 @@ mod tests {
         assert_eq!(position(&rows, 79, 1138).x, 899. + 178.);
         assert_eq!(position(&rows, 87, 1138).x, 899. + 178.);
         // Pas 0 : STUFF (0x4f) seulement si UI+a27 est nul.
-        assert_eq!(next_step(0, false, true, false), Some((1, true)));
-        assert_eq!(next_step(0, true, true, false), None);
-        assert_eq!(next_step(0, false, false, true), None);
+        assert_eq!(
+            next_step(Stage::Tools, false, true, false, 0),
+            Some((Stage::Shop, true))
+        );
+        assert_eq!(next_step(Stage::Tools, true, true, false, 0), None);
+        assert_eq!(next_step(Stage::Tools, false, false, true, 0), None);
         // Pas 1 : seul Shop (0x57) est accepté.
-        assert_eq!(next_step(1, true, true, true), Some((2, false)));
-        assert_eq!(next_step(1, true, false, false), None);
+        assert_eq!(
+            next_step(Stage::Shop, true, true, true, 0),
+            Some((Stage::Market, false))
+        );
+        assert_eq!(next_step(Stage::Shop, true, false, false, 0), None);
         // Cas 2 : bulle masquée, aucune transition supplémentaire ici.
-        assert_eq!(next_step(2, true, true, true), None);
+        assert_eq!(next_step(Stage::Market, true, true, true, 0), None);
     }
 }

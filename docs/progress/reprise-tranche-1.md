@@ -1,5 +1,14 @@
 # Reprise immédiate — tranche 1 « Démarrage »
 
+## Reprise Boutique (U030)
+
+[Note 80](../../research/80-tutoriel-habitat.md). Le client atteint
+`Stage::Market` et ferme le tiroir. Reprendre 006aea64, 006afecc,
+006b2064 et les états de première ouverture avant de composer P19.
+Le moteur attend une confirmation de 004d5a1c pour avancer.
+Les tests injectent les événements jusqu'à la fin des deux entrées.
+Le parcours jouable s'arrête au clic sur Boutique.
+
 ## Essai du parcours : lancement → P55 → village → consigne
 
 **Parcours normal** (logo → P55 → village → consigne) : avec un cache
@@ -28,7 +37,7 @@ Même parcours. `REBORN_HUD_PREVIEW=start` n'est plus nécessaire ; il reste
 accepté. Ensuite, relâcher sur `MENU` (bouton 79) : la bulle passe à
 `TutorialsTutorial_1_Habitat_Shop` et la flèche vise Shop (P0/87, animation
 50 tournée). Relâcher sur Shop masque la bulle (cas 2). Vérifié à l'écran ;
-le tiroir animé et le panneau 0x13 ne sont pas encore rendus (U030). Langue 0
+le tiroir standard est animé et légendé. Le panneau 0x13 manque (U030). Langue 0
 pour l'anglais. `REBORN_HUD_PREVIEW=1` isole la consigne.
 
 **Pourquoi le HUD complet n'apparaît pas** : cet état est le cas 0 de

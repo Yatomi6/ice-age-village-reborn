@@ -233,3 +233,15 @@ le tri, les variantes et la couche de terrain accessible restent à tracer
 - Flèche P55 animée (animation 0 de `28_000`), flèches P0 52/50 bouclées avec
   remise à zéro du temps à chaque pas.
 - Vérifié à l'écran (955 × 522) et par journal : étapes 1 puis 2 journalisées.
+
+## 29 décembre — ouverture du tiroir
+
+Vérification Linux en 1280 × 720, langues 1 et 0 avec le cache de la
+fiche de reprise. Six relâchements puis ouverture du tiroir. Cinq icônes
+et libellés, flèche vers la première. Le clic ferme la colonne et la bulle.
+Les captures privées 10, 10b, 11, 13 et 16 de r16 montrent encore le
+tiroir fermé. La comparaison du tiroir ouvert reste à faire.
+[Note 80](../../research/80-tutoriel-habitat.md) pour le filtrage et les
+deux entrées du moteur. La vérification hors écran injecte les événements
+de marché, du monde et de P6. Le client ne les produit pas encore.
+U030 et essai propriétaire ouverts.
