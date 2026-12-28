@@ -102,3 +102,16 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
 - Prochaine étape : décoder le panneau P=1/P=62 et l'ouverture des panneaux
   pendant l'écran 3, puis les pages `MainLoading1..4` (fond `26_002`, police
   `0x520`, position) pour enchaîner après l'astuce.
+
+## 29 décembre 2026 — pages de récit du chargement
+
+- `FUN_0061ca5c(ui, anim, progression)` (reconfirmé sur la décompilation) :
+  `pas = 100 / pages_disponibles` (4 pages → 25), page = `progression / pas`,
+  bornée à la dernière page ; en village (`+0xd0c == 7`) la page est 0.
+- Le bloc de dessin du récit charge `/26` id 2, prend la police `0x520`
+  (→ `1_000` en français, table `0x155b810`) puis trace la page via
+  `FUN_0053f500` centrée (`align = 3`).
+- Textes français inchangés (`MainLoading1..4`, une seule ligne chacun).
+- `loading.rs` affiche la page issue de la progression (0 = `MainLoading1`)
+  en plus de l'astuce ; la progression est prête à être branchée sur le
+  chargeur réel.

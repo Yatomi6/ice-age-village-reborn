@@ -42,6 +42,10 @@ pub struct LoadingScreen {
     gap: f32,
     line_height: f32,
     hint: String,
+    /// Pages de récit `MainLoading1..4` (section `.LANG`).
+    story: Vec<String>,
+    /// Progression de chargement 0..100 (sélectionne la page de récit).
+    progress: u32,
 }
 
 struct LoadedLang {
@@ -120,6 +124,32 @@ fn command_hint(lang: &LoadedLang) -> String {
     format!("{tip} {body}")
 }
 
+/// Pages de récit référencées par `FUN_0061c87c` : `"MainLoading" + index`.
+fn story_pages(lang: &LoadedLang) -> Vec<String> {
+    (1..=4)
+        .map(|i| {
+            lang.get(&format!("MainLoading{i}"))
+                .unwrap_or("")
+                .to_owned()
+        })
+        .filter(|text| !text.is_empty())
+        .collect()
+}
+
+/// Sélection de la page de récit par la progression (`FUN_0061ca5c`) :
+/// `pas = 100 / pages`, page = `progression / pas`, bornée à la dernière
+/// page. Chaque page « disponible » (bit 0x20 des frames) est comptée.
+fn story_page_index(pages: usize, progress: u32) -> usize {
+    if pages == 0 {
+        return 0;
+    }
+    let step = 100 / pages as u32;
+    if step == 0 {
+        return 0;
+    }
+    ((progress / step) as usize).min(pages - 1)
+}
+
 impl LoadingScreen {
     pub fn load(cache: &Path) -> Option<Self> {
         let background = load_texture(&cache.join(format!("textures/{BACKGROUND_ATLAS}.png")))?;
@@ -133,6 +163,7 @@ impl LoadingScreen {
         // Index de langue 1 de l'APK = français (22.pak_001.bin).
         let lang = LoadedLang::load(&cache.join("lang/22.pak_001.bin"))?;
         let hint = command_hint(&lang);
+        let story = story_pages(&lang);
         Some(Self {
             background,
             background_header,
@@ -143,6 +174,8 @@ impl LoadingScreen {
             gap,
             line_height: 24.0,
             hint,
+            story,
+            progress: 0,
         })
     }
 
@@ -203,7 +236,19 @@ impl LoadingScreen {
         // pour qu'il soit dessiné après le fond (et non recouvert par lui).
         hint.layer = 1;
 
-        let draws = compose(viewport, &[background, hint]);
+        // Page de récit affichée pendant le chargement (hors village) :
+        // texte centré, police 0x520 → atlas 1_000 en français.
+        let mut items = vec![background, hint];
+        if let Some(page) = self.story.get(story_page_index(self.story.len(), self.progress)) {
+            let mut story = Item::new(
+                Content::Text(&font, page, Align::Center),
+                [(logical_w / 2.0).round(), (REFERENCE_HEIGHT / 2.0).round()],
+            );
+            story.effect = Effect::VISIBLE;
+            story.layer = 1;
+            items.push(story);
+        }
+        let draws = compose(viewport, &items);
         clear_background(BLACK);
         self.render(&draws);
     }
@@ -286,5 +331,28 @@ mod tests {
             ],
         };
         assert_eq!(command_hint(&lang), "Astuce : Texte");
+    }
+
+    #[test]
+    fn story_pages_use_mainloading_keys() {
+        let lang = LoadedLang {
+            entries: vec![
+                ("MainLoading1".into(), "Un".into()),
+                ("MainLoading2".into(), "Deux".into()),
+                ("MainLoading4".into(), "Quatre".into()),
+            ],
+        };
+        assert_eq!(story_pages(&lang), vec!["Un", "Deux", "Quatre"]);
+    }
+
+    #[test]
+    fn story_page_follows_loading_progress() {
+        // `FUN_0061ca5c` : pas = 100 / 4 = 25 par page.
+        assert_eq!(story_page_index(4, 0), 0);
+        assert_eq!(story_page_index(4, 24), 0);
+        assert_eq!(story_page_index(4, 25), 1);
+        assert_eq!(story_page_index(4, 50), 2);
+        assert_eq!(story_page_index(4, 100), 3);
+        assert_eq!(story_page_index(0, 100), 0);
     }
 }
