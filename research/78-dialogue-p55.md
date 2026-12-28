@@ -53,3 +53,19 @@ La frame 60 contient le disque vide. 00497ab0–00497ac8 crée UI+0x1758 quand d
   relier au chargement du profil : `UI+0xa33`, `UI+0xa30` et les branches de
   `FUN_00499b44` sont des indices, pas encore une preuve de l'état réel du
   fichier de sauvegarde.
+
+## Portrait droit de la file initiale
+
+Dans 00504e98, les couples d’arguments 14 et 16 de 006f36cc alternent
+(0, 1) et (1, 0). 006f4858 les reçoit aux rangs 12 et 14 et écrit +0x84
+et +0x91. Le premier sélectionne via UI+0xb1c la frame du widget 1
+(005e1844, cas 55, 0165b5e0 = 8, 0165b5e4 = 9).
+Quand +0x91 vaut zéro, 006f4ae8 écrit 1 au mot 14 du widget 1 et
+copie le mot 2 du widget 6 au mot 2 du widget 1. 00498b50 écrit le mot
+demandé et 004db290 lit X sans correction pour le mot 2. Le widget 6
+fournit donc X uniquement. Sa frame 10 ne sert pas au dessin du portrait.
+0054313c transmet le mot 14 au dessin. Pour le miroir horizontal,
+0078c64c place le module en −x−largeur et 0078c7f0 combine les orientations
+par XOR (voir [32](32-rendu-animations.md)). Le mot 28 du portrait vaut
+zéro. La comparaison paysage révèle un portrait gauche trop petit et
+ne suffit pas à établir un multiplicateur supplémentaire.

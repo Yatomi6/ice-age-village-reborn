@@ -55,21 +55,15 @@ python3 tools/glyph_mapping.py --cache /tmp/reborn-cache --out /tmp/reborn-cache
 ./dev run /tmp/reborn-cache
 ```
 
-Avec le cache déjà préparé `~/iav-cache`, la commande reste :
+Le cache historique ~/iav-cache est incomplet (panneaux et blobs absents).
+Pour le contrôle anglais avec le cache privé préparé sur cette machine, lancer
 
 ```bash
-./dev run ~/iav-cache
+REBORN_P55_LANG=0 ./dev run /tmp/reborn-p55-cache
 ```
 
-Pour reproduire la langue anglaise de la capture originale :
-
-```bash
-REBORN_P55_LANG=0 ./dev run ~/iav-cache
-```
-
-Attendu : écran bleu + logo le temps du préchargement, puis P55 avec le
-portrait de Scrat et la première réplique. Cliquer sur la flèche pour avancer
-dans la file. `Échap` quitte.
+Après le logo, cliquer cinq fois sur la flèche en suivant ses déplacements.
+Le client conserve la sixième réplique. Échap quitte.
 
 ## 4. Environnement de décodage (déjà prêt)
 

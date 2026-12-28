@@ -99,25 +99,38 @@ impl Sprite {
     }
 
     fn draw(&self, index: usize, pos: Vec2, scale: Vec2) {
+        self.draw_oriented(index, pos, scale, false);
+    }
+
+    fn draw_oriented(&self, index: usize, pos: Vec2, scale: Vec2, mirror: bool) {
         let frame = &self.header.frames[index];
         let start = frame.first_fmodule as usize;
         for fm in &self.header.fmodules[start..start + frame.fmodule_count as usize] {
-            let p = pos + scale * vec2(fm.x as f32, fm.y as f32);
+            // 0078c64c réfléchit le rectangle autour de l’origine du sprite.
+            let position = |width: u16| {
+                let x = if mirror {
+                    -f32::from(fm.x) - f32::from(width)
+                } else {
+                    f32::from(fm.x)
+                };
+                pos + scale * vec2(x, f32::from(fm.y))
+            };
             match self.header.modules[fmodule_index(fm)] {
                 Module::Image { x, y, w, h } => draw_texture_ex(
                     &self.texture,
-                    p.x,
-                    p.y,
+                    position(w).x,
+                    position(w).y,
                     WHITE,
                     DrawTextureParams {
                         source: Some(Rect::new(x as f32, y as f32, w as f32, h as f32)),
                         dest_size: Some(scale * vec2(w as f32, h as f32)),
-                        flip_x: fm.flags & 1 != 0,
+                        flip_x: mirror ^ (fm.flags & 1 != 0),
                         flip_y: fm.flags & 2 != 0,
                         ..Default::default()
                     },
                 ),
                 Module::FillRect { color, w, h } => {
+                    let p = position(w);
                     let [a, r, g, b] = color.to_be_bytes();
                     draw_rectangle(
                         p.x,
@@ -151,6 +164,9 @@ struct DialogueLine {
     text: String,
     side: usize,
 }
+
+// 005e1844 cas 55, mots de 32 bits à 0165b5e0 et 0165b5e4.
+const PORTRAIT_FRAMES: [usize; 2] = [8, 9];
 
 const INTRO_LINES: [(&str, usize); 6] = [
     ("Dialog_NewStoryDialog_1_1", 0),
@@ -197,7 +213,10 @@ impl Dialogue {
             || rows[5][0] != 7
             || rows[0][5..7] != [303, 0]
             || rows[0][28] != 3
-            || rows[1][6] != 8
+            || rows[1][6] as usize != PORTRAIT_FRAMES[0]
+            || rows[1][14] != 0
+            || rows[6][0] != 1
+            || rows[6][27] != rows[0][1]
             || rows[2][5] != 202
             || rows[4][5] != 200
             || rows[4][27] != rows[0][1]
@@ -269,11 +288,7 @@ impl Dialogue {
                 return None;
             }
         }
-        let portrait = Sprite::load(
-            cache,
-            rows[1][5],
-            &[rows[1][6] as usize, rows[6][6] as usize],
-        )?;
+        let portrait = Sprite::load(cache, rows[1][5], &PORTRAIT_FRAMES)?;
         let portrait_ratio = companion_ratio(&std::fs::read(cache.join("blobs/27_003.bin")).ok()?)?;
         Some(Self {
             space,
@@ -322,7 +337,7 @@ impl Dialogue {
         // `FUN_004a5bb0` active DAT_019ac290 sous 321 px; dans ce profil le
         // chargeur applique 0,5, sinon `FUN_007933ac` laisse l'échelle à 1.
         let current = &self.lines[self.line_index];
-        let (portrait, bubble_row, tail, arrow_row, text_row) = if current.side == 0 {
+        let (portrait_anchor, bubble_row, tail, arrow_row, text_row) = if current.side == 0 {
             (
                 &self.rows[1],
                 &self.rows[2],
@@ -345,8 +360,14 @@ impl Dialogue {
             self.portrait.header.flags,
             self.portrait.extra_flags,
         );
-        self.portrait
-            .draw(portrait[6] as usize, pos(portrait) * unit, unit * scale);
+        // 006f4ae8 conserve le widget 1 et ne remplace que X et le miroir.
+        let portrait_pos = vec2(pos(portrait_anchor).x, pos(&self.rows[1]).y);
+        self.portrait.draw_oriented(
+            PORTRAIT_FRAMES[current.side],
+            portrait_pos * unit,
+            unit * scale,
+            current.side == 1,
+        );
         self.tail.draw(tail[6] as usize, pos(tail) * unit, unit);
 
         // 00619f8c, un bloc de texte court sans titre.

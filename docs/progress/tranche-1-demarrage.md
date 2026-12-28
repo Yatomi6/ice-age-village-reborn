@@ -122,7 +122,7 @@ ajouté au dépôt.
 ### Correction après comparaison de la capture (28 décembre 2026)
 
 - Le bon état de première ouverture visible dans la capture originale est
-  P55 : Scrat et `Dialog_NewStoryDialog_1_1`. L'ancien rendu local visible à
+  P55 : le portrait gauche et `Dialog_NewStoryDialog_1_1`. L'ancien rendu local visible à
   gauche était P=1, avec récit et astuce. Ils ne sont pas le même état.
 - Le client démarre désormais sur P55; l'ancien rendu de secours P=1 a été
   supprimé de `loading.rs` pour qu'il ne puisse pas se présenter comme
@@ -134,3 +134,12 @@ ajouté au dépôt.
 - Le callback final `FUN_004c888c` appelle `FUN_004e6714`, qui met à jour les
   badges de nouvelles. Il ne prouve pas l'entrée dans le village. Le client
   conserve donc le dernier dialogue jusqu'au décodage de cette transition.
+
+### Contrôle paysage de P55
+
+La comparaison en 955 × 522 montre un portrait gauche trop petit. Le facteur
+au chargement ne suffit pas à expliquer la taille finale. Le portrait droit
+utilise désormais la frame 9 en miroir selon la [recherche 78](../../research/78-dialogue-p55.md).
+En 1280 × 720, cinq clics X11 sur les flèches ont fait défiler les six
+répliques en anglais. La cible native et la transition finale restent ouvertes.
+Commande utilisée : `REBORN_P55_LANG=0 ./dev run /tmp/reborn-p55-cache`.
