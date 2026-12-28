@@ -5500,8 +5500,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_close", 0.6);
                             }
-                        }
-                        if is_key_pressed(KeyCode::Left)
+                        } else if is_key_pressed(KeyCode::Left)
                             || is_key_pressed(KeyCode::Right)
                             || is_key_pressed(KeyCode::Up)
                             || is_key_pressed(KeyCode::Down)
@@ -5512,8 +5511,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_select", 0.6);
                             }
-                        }
-                        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                        } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
                             let game =
                                 ui_minigames::GAMES[arcade_sel.min(ui_minigames::GAMES.len() - 1)];
                             if start_minigame_practice(
@@ -6506,16 +6504,14 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                                     arcade_focus = false;
                                 }
                                 Selection::MinigamePractice(i) => {
-                                    let game =
-                                        ui_minigames::GAMES[i.min(ui_minigames::GAMES.len() - 1)];
-                                    if start_minigame_practice(
-                                        sess,
-                                        unlock_rules.as_ref(),
-                                        game,
-                                        &mut audio,
-                                        now,
-                                    ) {
-                                        arcade_focus = false;
+                                    if let Some(game) = ui_minigames::practice_card(i, &mut arcade_sel) {
+                                        arcade_focus = !start_minigame_practice(
+                                            sess,
+                                            unlock_rules.as_ref(),
+                                            game,
+                                            &mut audio,
+                                            now,
+                                        );
                                     }
                                 }
                                 Selection::MinigamePlay(_) => {
@@ -8406,6 +8402,29 @@ mod ui_tests {
             1000,
         )
         .unwrap();
+        let rules = parse_unlock_rules(&unlock_table(&[
+            ("KUNG_FU_SCRAT", 1),
+            ("SID_DIVING_MINIGAME", 1),
+            ("DINO_WORLD", 1),
+            ("DINO_WORLD_UNLOCK", 1),
+        ]))
+        .unwrap();
+        for game in ui_minigames::GAMES {
+            let wallet = |session: &Session| {
+                let g = session.simulation().game();
+                (g.coins, g.acorns)
+            };
+            let before = wallet(&sess);
+            assert!(!start_minigame_practice(&mut sess, None, game, &mut None, 1000));
+            let start = |session: &mut Session| {
+                start_minigame_practice(session, Some(&rules), game, &mut None, 1000)
+            };
+            assert!(start(&mut sess));
+            assert!(!start(&mut sess));
+            abort_minigame_run(&mut sess, &mut None, 1000);
+            assert!(sess.run().is_none());
+            assert_eq!(wallet(&sess), before);
+        }
         let mut world = World {
             objects: vec![],
             sprites: HashMap::new(),
