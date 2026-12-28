@@ -2481,6 +2481,27 @@ mod tests {
     }
 
     #[test]
+    fn ext12_unavailable_menu_services_leave_a_working_exit() {
+        use ui_menu::{MenuOutcome, MenuTarget};
+        for (id, target) in [(5, MenuTarget::Consent), (7, MenuTarget::Dlc)] {
+            assert_eq!(ui_menu::outcome(id), Some(MenuOutcome::Unavailable(target)));
+            let mut panel = Some(Panel::Help);
+            let mut fade = Fade {
+                elapsed_ms: Transition::PANEL.duration_ms,
+                open: true,
+            };
+            for _ in 0..2 {
+                ui_menu::activate(id, &mut panel, &mut fade, &mut None);
+                assert_eq!(panel, Some(Panel::Help));
+                assert!(!ui_menu::transition_locked(&fade));
+            }
+            ui_menu::activate(0, &mut panel, &mut fade, &mut None);
+            assert_eq!(panel, None);
+            assert!(!fade.open);
+        }
+    }
+
+    #[test]
     fn alerts_keep_their_own_details_and_require_release() {
         let mut keys = ResponseKeys::default();
         let mut nav = Navigation::new();
