@@ -100,3 +100,7 @@ propriétaire.
   (`FUN_0061c87c`). Entrée native et ponts JNI de chargement identifiés.
   Aides de dessin (`6e1844`, `78bccc`, `53f500`) et atlas candidats (`/30`,
   `/32`, `/34`…) relevés. Décodage en cours, voir `research/76-demarrage.md`.
+
+### Contrôle isolé P55
+
+Voir [recherche 78](../../research/78-dialogue-p55.md). Après réimport dans un cache privé avec les polices et le logo, lancer `REBORN_P55_LANG=0 ./dev run <cache>` (anglais de la capture). Contrôle graphique sous Xvfb à 955 × 522, fond corrigé, trois lignes et flèche présentes. Portrait trop petit. Diagnostic statique uniquement, sélection automatique et interactions ouvertes (U027).

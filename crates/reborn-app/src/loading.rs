@@ -38,7 +38,11 @@ const HINT_Y_OFFSET: f32 = -40.0;
 /// `DAT_01658724` = 0.325 (B), R = 0.
 const STORY_COLOR: [f32; 3] = [0.0, 0.208, 0.325];
 
+#[path = "loading/intro.rs"]
+mod intro;
+
 pub struct LoadingScreen {
+    intro: Option<intro::Dialogue>,
     background: Texture2D,
     background_header: BspriteHeader,
     font_atlas: Texture2D,
@@ -193,11 +197,24 @@ impl LoadingScreen {
             .ok()
             .and_then(|json| glyph_mapping(&json, FONT_ATLAS));
         let (advances, gap) = font_metrics(&font_header);
-        // Index de langue 1 de l'APK = français (22.pak_001.bin).
-        let lang = LoadedLang::load(&cache.join("lang/22.pak_001.bin"))?;
-        let hint = command_hint(&lang);
-        let story = story_pages(&lang);
+        // Sélection explicite de la branche pour comparaison (research/78, U027).
+        let preview = std::env::var_os("REBORN_P55_LANG");
+        let (intro, hint, story) = if let Some(index) = preview {
+            let index = index.to_str()?.parse::<u8>().ok()?;
+            let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
+            let dialogue = intro::Dialogue::load(
+                cache, &lang, &font_header, mapping.as_deref()?, &advances,
+            )?;
+            (Some(dialogue), String::new(), Vec::new())
+        } else {
+            // Index de langue 1 de l'APK = français (22.pak_001.bin).
+            let lang = LoadedLang::load(&cache.join("lang/22.pak_001.bin"))?;
+            let hint = command_hint(&lang);
+            let story = story_pages(&lang);
+            (None, hint, story)
+        };
         Some(Self {
+            intro,
             background,
             background_header,
             font_atlas,
@@ -227,6 +244,10 @@ impl LoadingScreen {
 
     pub fn draw(&self) {
         let screen = [screen_width().max(1.0) as u32, screen_height().max(1.0) as u32];
+        if let Some(dialogue) = &self.intro {
+            dialogue.draw(self, screen);
+            return;
+        }
         let logical_w = Self::logical_width(screen[0] as f32, screen[1] as f32);
         let viewport = match Viewport::new([logical_w.round() as u32, 640], screen) {
             Some(v) => v,

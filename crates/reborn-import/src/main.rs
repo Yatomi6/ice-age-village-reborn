@@ -334,6 +334,10 @@ fn convert(files: Vec<PathBuf>, cache: &Path, strict: bool) -> Result<()> {
         }
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let data = fs::read(path)?;
+        if name == "19_055.bin" {
+            publish(&subdir(cache, "panels")?.join(&name), &data)?;
+            continue;
+        }
         let is_bsprite = data.len() >= 2 && data[0] == 0xdf && data[1] == 0x05;
         let is_table = name.starts_with("21_");
 
