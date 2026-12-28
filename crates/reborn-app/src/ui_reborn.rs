@@ -77,12 +77,18 @@ pub(super) const CARD: Color = Color::from_rgba(241, 241, 241, 255);
 pub(super) const INK: Color = Color::from_rgba(14, 72, 130, 255);
 pub(super) const TARGET: f32 = 44.;
 
+/// Coin haut-droit child (fermeture) ancré dans le parent. Un parent plus
+/// petit que `TARGET` réduit le coin au lieu de le faire déborder.
 pub(super) fn corner(panel: Bounds) -> Bounds {
+    let pw = panel.w.max(0.);
+    let ph = panel.h.max(0.);
+    let w = TARGET.min(pw);
+    let h = TARGET.min(ph);
     Bounds {
-        x: panel.x + panel.w - TARGET,
+        x: panel.x + pw - w,
         y: panel.y,
-        w: TARGET,
-        h: TARGET,
+        w,
+        h,
     }
 }
 
@@ -272,14 +278,29 @@ pub(super) fn grid(bounds: Rect, columns: usize, rows: usize, gap: f32) -> Vec<R
     if columns == 0 || rows == 0 {
         return Vec::new();
     }
-    let cell_w = (bounds.w - gap * (columns.saturating_sub(1) as f32)) / columns as f32;
-    let cell_h = (bounds.h - gap * (rows.saturating_sub(1) as f32)) / rows as f32;
+    // Un intervalle plus grand que le parent est réduit pour garder toutes
+    // les cellules non négatives et à l'intérieur du parent.
+    let gap = gap.max(0.);
+    let max_gap_x = if columns > 1 {
+        bounds.w.max(0.) / (columns - 1) as f32
+    } else {
+        f32::INFINITY
+    };
+    let max_gap_y = if rows > 1 {
+        bounds.h.max(0.) / (rows - 1) as f32
+    } else {
+        f32::INFINITY
+    };
+    let gap_x = gap.min(max_gap_x);
+    let gap_y = gap.min(max_gap_y);
+    let cell_w = ((bounds.w.max(0.) - gap_x * (columns - 1) as f32) / columns as f32).max(0.);
+    let cell_h = ((bounds.h.max(0.) - gap_y * (rows - 1) as f32) / rows as f32).max(0.);
     (0..rows)
         .flat_map(|row| {
             (0..columns).map(move |col| {
                 Rect::new(
-                    bounds.x + col as f32 * (cell_w + gap),
-                    bounds.y + row as f32 * (cell_h + gap),
+                    bounds.x + col as f32 * (cell_w + gap_x),
+                    bounds.y + row as f32 * (cell_h + gap_y),
                     cell_w,
                     cell_h,
                 )
@@ -1796,5 +1817,86 @@ mod tests {
         assert_eq!(surface_metrics(400., 300.), (16., 4.));
         // Taille nulle : aucune dimension négative.
         assert_eq!(surface_metrics(0., 0.), (0., 0.));
+    }
+
+    fn fits_inside(child: Bounds, parent: Bounds) -> bool {
+        child.x >= parent.x - 0.001
+            && child.y >= parent.y - 0.001
+            && child.x + child.w <= parent.x + parent.w + 0.001
+            && child.y + child.h <= parent.y + parent.h + 0.001
+    }
+
+    #[test]
+    fn corner_stays_inside_narrow_and_short_parents() {
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let parent = Bounds {
+                x: 40.,
+                y: 60.,
+                w: 260.,
+                h: 120.,
+            };
+            let close = corner(parent);
+            assert_eq!(close.w, TARGET);
+            assert_eq!(close.h, TARGET);
+            assert_eq!(close.x + close.w, parent.x + parent.w);
+            assert_eq!(close.y, parent.y);
+            assert!(fits_inside(close, parent), "{window:?} coin hors parent");
+        }
+        // Parent étroit et bas : le coin se réduit au lieu de déborder.
+        for (w, h) in [(20., 20.), (8., 60.), (60., 8.), (0., 0.)] {
+            let parent = Bounds {
+                x: 10.,
+                y: 20.,
+                w,
+                h,
+            };
+            let close = corner(parent);
+            assert!(close.w >= 0. && close.h >= 0.);
+            assert!(fits_inside(close, parent), "{w}×{h} coin hors parent");
+        }
+    }
+
+    #[test]
+    fn grid_cells_stay_inside_narrow_parent_with_large_gap() {
+        let parent = Bounds::percent(938., 522., [25., 20., 50., 60.]).rect();
+        for (columns, rows, gap) in [(3, 2, 6.), (2, 2, 5000.), (1, 3, 40.), (4, 5, 30.)] {
+            let cells = grid(parent, columns, rows, gap);
+            assert_eq!(cells.len(), columns * rows);
+            for cell in cells {
+                assert!(cell.w >= 0. && cell.h >= 0.);
+                assert!(cell.x >= parent.x - 0.001);
+                assert!(cell.y >= parent.y - 0.001);
+                assert!(cell.right() <= parent.right() + 0.001);
+                assert!(cell.bottom() <= parent.bottom() + 0.001);
+            }
+        }
+    }
+
+    #[test]
+    fn long_language_labels_fit_child_width_at_useful_sizes() {
+        // Largeur synthétique proportionnelle à la longueur du libellé ; le
+        // libellé long (allemand) doit se replier dans la largeur du parent.
+        let width_of = |text: &str| text.chars().count() as f32 * 9.5;
+        let label = "Freundesbesuchsverwaltungs Uebersichtsseite fuer Besuche";
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let map = ScreenMap::new(window).unwrap();
+            let parent = Bounds::percent(938., 522., [10., 20., 40., 12.]);
+            let child = corner(parent);
+            assert!(fits_inside(child, parent));
+            // Le libellé replié reste dans la largeur du parent.
+            let max_px = parent.w - 16.;
+            let lines = wrap_label(label, max_px, 1., &width_of);
+            assert!(!lines.is_empty());
+            assert!(lines
+                .iter()
+                .all(|line| width_of(line) <= max_px || line == label));
+            let (scale, fitted) = fit_label(label, max_px, 0.75, MIN_LABEL_SCALE, &width_of);
+            assert!(width_of(&fitted) * scale <= max_px + 0.001);
+            // Les coins du parent restent cliquables après projection.
+            let rect = parent.render_rect();
+            let physical = map.screen(rect);
+            assert!(map.hits(rect, [physical.x + 1., physical.y + 1.]));
+            assert!(map.hits(rect, [physical.right() - 1., physical.bottom() - 1.]));
+        }
     }
 }
