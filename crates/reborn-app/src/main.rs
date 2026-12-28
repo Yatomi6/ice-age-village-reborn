@@ -338,6 +338,97 @@ struct SpriteRef {
     anim: usize,
 }
 
+#[derive(Default)]
+struct ResidentPlayback {
+    elapsed: u64,
+    action: Option<(usize, u64)>,
+}
+
+impl ResidentPlayback {
+    // Only explicit, playable sequences interrupt the current phase.
+    fn start(&mut self, sequence: Option<usize>, header: &BspriteHeader) {
+        let Some(index) = sequence else { return };
+        let Some(timeline) = header.anims.get(index).and_then(|anim| {
+            reborn_core::anim::Timeline::new(
+                *anim,
+                &header.aframes,
+                header.frames.len(),
+                WORLD_TICK_MS,
+            )
+        }) else {
+            return;
+        };
+        self.action = Some((index, timeline.cycle_ms()));
+        self.elapsed = 0;
+    }
+
+    fn advance(&mut self, delta: u64) {
+        self.elapsed = self.elapsed.saturating_add(delta);
+        if let Some((_, duration)) = self.action {
+            if self.elapsed >= duration {
+                self.elapsed -= duration;
+                self.action = None;
+            }
+        }
+    }
+
+    fn sample(&self, idle: usize) -> (usize, u64, u32) {
+        match self.action {
+            Some((index, _)) => (index, self.elapsed, 1),
+            None => (idle, self.elapsed, 0),
+        }
+    }
+}
+
+#[derive(Default)]
+struct VillageClocks {
+    last_ms: Option<u64>,
+    paused: bool,
+    // Preserve phases when removal shifts vector indices. Rebuild the
+    // identity lookup only when the ordered list of placements changes.
+    tracks: Vec<((String, i32, i32), ResidentPlayback)>,
+}
+
+impl VillageClocks {
+    fn sync(&mut self, objects: &[reborn_core::PlacedObject], now_ms: u64, paused: bool) {
+        let delta = if self.paused {
+            0
+        } else {
+            now_ms.saturating_sub(self.last_ms.unwrap_or(now_ms))
+        };
+        self.last_ms = Some(now_ms);
+        self.paused = paused;
+        for (_, playback) in &mut self.tracks {
+            playback.advance(delta);
+        }
+        if objects.len() == self.tracks.len()
+            && objects
+                .iter()
+                .zip(&self.tracks)
+                .all(|(o, ((name, x, y), _))| o.name == *name && o.x == *x && o.y == *y)
+        {
+            return;
+        }
+        let mut previous = HashMap::new();
+        for (key, playback) in self.tracks.drain(..).rev() {
+            previous.entry(key).or_insert_with(Vec::new).push(playback);
+        }
+        self.tracks.extend(objects.iter().map(|o| {
+            let key = (o.name.clone(), o.x, o.y);
+            let playback = previous
+                .get_mut(&key)
+                .and_then(Vec::pop)
+                .unwrap_or_default();
+            (key, playback)
+        }));
+    }
+
+    #[cfg(test)]
+    fn elapsed(&self, index: usize) -> u64 {
+        self.tracks[index].1.elapsed
+    }
+}
+
 struct WorldObj {
     name: String,
     x: i32,
@@ -369,6 +460,12 @@ fn blob_name(stem: &str) -> String {
 }
 
 impl World {
+    // One slot per placement, even when several occupants share a variant.
+    // Resolve current keys before borrowing the extra atlases for the draw pass.
+    fn occupant_sprites(&mut self, objects: &[reborn_core::PlacedObject]) -> Vec<Option<SpriteRef>> {
+        objects.iter().map(|o| self.resolve(&o.name)).collect()
+    }
+
     /// Resolve the sprite of any element on demand (animals bought from the
     /// shop, objects coming from a save, ...).
     fn resolve(&mut self, name: &str) -> Option<SpriteRef> {
@@ -2188,24 +2285,29 @@ fn collect_once(
 /// multipliés par `scale.max(0.5)` (valeur R6 d'origine).
 const WORLD_CLICK_RADIUS: f32 = 18.0;
 
-/// Objet du village dont l'ancre est la plus proche du clic dans le rayon
-/// `radius`, ou `None` si le clic tombe sur le sol vide (PC-06).
-fn nearest_object_hit(
+// A single painter order for all village objects, independent of selection.
+// Break coincident anchor ties by logical key, never by translated label.
+fn village_order(objects: &[reborn_core::PlacedObject]) -> Vec<usize> {
+    let mut order: Vec<_> = (0..objects.len()).collect();
+    order.sort_by_key(|&i| {
+        let o = &objects[i];
+        (i64::from(o.x) + i64::from(o.y), o.x, o.name.as_str())
+    });
+    order
+}
+
+fn front_object_hit(
     objects: &[reborn_core::PlacedObject],
     iso: impl Fn(i32, i32) -> (f32, f32),
     mx: f32,
     my: f32,
     radius: f32,
 ) -> Option<usize> {
-    let mut hit: Option<(usize, f32)> = None;
-    for (i, o) in objects.iter().enumerate() {
+    village_order(objects).into_iter().rev().find(|&i| {
+        let o = &objects[i];
         let (ax, ay) = iso(o.x, o.y);
-        let d = ((ax - mx).powi(2) + (ay - my).powi(2)).sqrt();
-        if d < radius && hit.map(|(_, bd)| d < bd).unwrap_or(true) {
-            hit = Some((i, d));
-        }
-    }
-    hit.map(|(i, _)| i)
+        (ax - mx).hypot(ay - my) < radius
+    })
 }
 
 /// Effet d'un clic sur le village (PC-06) : `Collect`/`Select` uniquement sur
@@ -3714,6 +3816,7 @@ async fn main() {
     let mut anim_idx = 0usize;
     let mut frame_idx = 0usize;
     let mut paused = false;
+    let mut village_clocks = VillageClocks::default();
     let mut anim_clock = 0.0f32;
     let mut zoom = 1.0f32;
     let mut native_zoom = 1.0f32;
@@ -4089,6 +4192,7 @@ async fn main() {
                         || (panel == Some(Panel::Vip) && vip_screen.iap_pack.is_some()),
                     shop_confirm.pending().is_some(),
                 );
+                let mut collected = Vec::new();
                 let world_input = nav.world_receives() && viewer_input;
                 let locked = !popup
                     && !quest_modal
@@ -5008,7 +5112,9 @@ async fn main() {
                                 .map(|(i, _)| i)
                                 .collect();
                             for i in ready {
-                                collect_once(sess, cat, &mut audio, i);
+                                if collect_once(sess, cat, &mut audio, i) {
+                                    collected.push(i);
+                                }
                             }
                         }
                         if is_key_pressed(KeyCode::S) {
@@ -5367,7 +5473,7 @@ async fn main() {
                 let moved = camera.replace(camera_now) != Some(camera_now);
                 let objects = &sess.simulation().game().objects;
                 let anchor_hit = |[x, y]: [f32; 2]| {
-                    nearest_object_hit(objects, iso, x, y, WORLD_CLICK_RADIUS * scale.max(0.5))
+                    front_object_hit(objects, iso, x, y, WORLD_CLICK_RADIUS * scale.max(0.5))
                 };
                 let allowed = world_input
                     && panel.is_none()
@@ -5395,6 +5501,7 @@ async fn main() {
                 }
                 if let PointerOutcome::Activate(i) = bubble {
                     if collect_once(sess, cat, &mut audio, i) {
+                        collected.push(i);
                         bubbles = world::bubbles(sess.simulation().game(), scale, project);
                     }
                 } else if let Some(origin) = click.filter(|p| {
@@ -5414,6 +5521,7 @@ async fn main() {
                         }) {
                             WorldClick::Collect(i) => {
                                 if collect_once(sess, cat, &mut audio, i) {
+                                    collected.push(i);
                                     bubbles =
                                         world::bubbles(sess.simulation().game(), scale, project);
                                 }
@@ -5441,22 +5549,28 @@ async fn main() {
                 // `reborn_render::compose`. Layers: 0 for world sprites, depth
                 // from the pre-projection village key (x + y, then x), as R1.
                 let world_view = screen_view(screen_width(), screen_height());
-                let anim_ms = if paused {
-                    0
-                } else {
-                    (get_time() * 1000.0) as u64
-                };
+                village_clocks.sync(
+                    &sess.simulation().game().objects,
+                    (get_time() * 1000.0) as u64,
+                    paused,
+                );
                 let mut items: Vec<Item> = Vec::new();
-                let mut selected_items: Vec<Item> = Vec::new();
-                let mut order: Vec<usize> = (0..sess.simulation().game().objects.len()).collect();
-                order.sort_by_key(|&i| {
-                    let o = &sess.simulation().game().objects[i];
-                    (o.x + o.y, o.x)
-                });
-                for i in order {
+                let mut selected_slot = None;
+                let order = village_order(&sess.simulation().game().objects);
+                let sprites = w.occupant_sprites(&sess.simulation().game().objects);
+                // Client convention: replay the declared variant once after
+                // a successful harvest. No separate action ID in 21_001.
+                for i in collected {
+                    if let Some(sr) = sprites.get(i).copied().flatten() {
+                        if let Some(atlas) = render_atlas(&atlases, &w.extra, sr.sheet) {
+                            village_clocks.tracks[i].1.start(Some(sr.anim), atlas.header);
+                        }
+                    }
+                }
+                for (rank, i) in order.into_iter().enumerate() {
                     let o = &sess.simulation().game().objects[i];
                     let (ax, ay) = iso(o.x, o.y);
-                    let Some(sr) = w.sprites.get(&o.name).copied().flatten() else {
+                    let Some(sr) = sprites[i] else {
                         draw_rectangle(
                             ax - 2.0,
                             ay - 2.0,
@@ -5469,18 +5583,17 @@ async fn main() {
                     let Some(ra) = render_atlas(&atlases, &w.extra, sr.sheet) else {
                         continue;
                     };
+                    let (index, elapsed_ms, plays) = village_clocks.tracks[i].1.sample(sr.anim);
                     let content = Content::Animation {
                         atlas: ra,
-                        index: sr.anim,
-                        elapsed_ms: anim_ms,
+                        index,
+                        elapsed_ms,
                         tick_ms: WORLD_TICK_MS,
-                        plays: 0,
+                        plays,
                     };
                     let mut item = Item::new(content, [ax, ay]);
                     item.scale = [scale, scale];
-                    item.depth = (o.x.saturating_add(o.y))
-                        .saturating_mul(4096)
-                        .saturating_add(o.x);
+                    item.depth = rank as i32;
                     if monitor.bounds {
                         let mut probe = Item::new(content, [ax, ay]);
                         probe.scale = [scale, scale];
@@ -5501,17 +5614,20 @@ async fn main() {
                         draw_circle(ax, ay, 3., BLUE);
                     }
                     if selected == Some(i) {
-                        selected_items.push(item);
-                    } else {
-                        items.push(item);
+                        selected_slot = Some(items.len());
                     }
+                    items.push(item);
                 }
                 if let Some(view) = world_view {
-                    draw_items(&atlases, &w.extra, view, &items, WHITE);
-                    let sel_tint = extensions
-                        .selection
-                        .unwrap_or(Color::new(1.0, 1.0, 0.75, 1.0));
-                    draw_items(&atlases, &w.extra, view, &selected_items, sel_tint);
+                    let paint = |batch: &[Item], tint| draw_items(&atlases, &w.extra, view, batch, tint);
+                    if let Some(slot) = selected_slot {
+                        let tint = extensions.selection.unwrap_or(Color::new(1.0, 1.0, 0.75, 1.0));
+                        paint(&items[..slot], WHITE);
+                        paint(&items[slot..=slot], tint);
+                        paint(&items[slot + 1..], WHITE);
+                    } else {
+                        paint(&items, WHITE);
+                    }
                 }
                 let collectible_hovered = world::draw_bubbles(&skin, &bubbles, point);
                 let lbl_quests = ui_reborn::localized(&lang, "MessageHUD_Quest");
@@ -6914,25 +7030,169 @@ mod ui_tests {
     }
 
     #[test]
+    fn resident_actions_interrupt_ignore_unknown_and_resume_idle() {
+        use reborn_formats::bsprite::{AFrame, Anim, Frame};
+        let frame = Frame {
+            first_fmodule: 0,
+            fmodule_count: 0,
+            rect_count: 0,
+            bounds: None,
+            collision: None,
+        };
+        let step = AFrame {
+            frame: 0,
+            time: 3,
+            x: 1,
+            y: 0,
+            flags: 0,
+        };
+        let header = BspriteHeader {
+            flags: 0,
+            modules: vec![],
+            fmodules: vec![],
+            rects: vec![],
+            frames: vec![frame, frame],
+            aframes: vec![
+                step,
+                AFrame {
+                    frame: 1,
+                    x: 4,
+                    flags: 1,
+                    ..step
+                },
+                AFrame { time: 0, ..step },
+            ],
+            anims: (0..3)
+                .map(|first_aframe| Anim {
+                    first_aframe,
+                    aframe_count: 1,
+                })
+                .collect(),
+            width: 1,
+            height: 1,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        let mut player = ResidentPlayback::default();
+        let tick = u64::from(WORLD_TICK_MS);
+        player.advance(tick);
+        player.start(Some(1), &header);
+        player.advance(tick);
+        for unknown in [None, Some(99), Some(2)] {
+            player.start(unknown, &header);
+            assert_eq!(player.sample(0), (1, tick, 1));
+        }
+        let (index, elapsed, plays) = player.sample(0);
+        let timeline = reborn_core::anim::Timeline::new(
+            header.anims[index],
+            &header.aframes,
+            2,
+            WORLD_TICK_MS,
+        )
+        .unwrap();
+        let pose = timeline.sample(elapsed, plays);
+        assert_eq!((pose.frame, pose.finished), (Some(1), false));
+        assert_eq!(pose.placement([0.; 2], [1.; 2], 1., 0), ([4., 0.], 1));
+        player.start(Some(0), &header);
+        assert_eq!(player.sample(0), (0, 0, 1));
+        player.advance(3 * tick);
+        assert_eq!(player.sample(0), (0, 0, 0));
+        player.start(Some(1), &header);
+        player.advance(4 * tick);
+        assert_eq!(player.sample(0), (0, tick, 0));
+        assert!(timeline.sample(3 * tick, 1).finished);
+    }
+
+    #[test]
+    fn resident_phases_survive_camera_pause_and_removal() {
+        use reborn_core::{anim::Timeline, PlacedObject};
+        use reborn_formats::bsprite::{AFrame, Anim};
+        let steps = [
+            AFrame {
+                frame: 0,
+                time: 4,
+                x: 0,
+                y: 0,
+                flags: 0,
+            },
+            AFrame {
+                frame: 1,
+                time: 4,
+                x: 2,
+                y: -1,
+                flags: 1,
+            },
+        ];
+        let timeline = Timeline::new(
+            Anim {
+                first_aframe: 0,
+                aframe_count: 2,
+            },
+            &steps,
+            2,
+            1,
+        )
+        .unwrap();
+        let mut objects = vec![PlacedObject::new("same", 1, 1)];
+        let mut clocks = VillageClocks::default();
+        clocks.sync(&objects, 100, false);
+        objects.push(PlacedObject::new("same", 2, 1));
+        clocks.sync(&objects, 105, false);
+        assert_eq!((clocks.elapsed(0), clocks.elapsed(1)), (5, 0));
+        clocks.sync(&objects, 109, true);
+        let pose = timeline.sample(clocks.elapsed(1), 0);
+        assert_eq!((pose.frame, pose.finished), (Some(1), false));
+        assert_eq!(pose.placement([0.; 2], [1.; 2], 1., 0), ([2., -1.], 1));
+        objects.remove(0);
+        clocks.sync(&objects, 300, false);
+        assert_eq!(clocks.elapsed(0), 4);
+        let moved = timeline.sample(clocks.elapsed(0), 0);
+        assert_eq!(moved.placement([8.; 2], [2.; 2], 1., 0), ([12., 6.], 1));
+        clocks.sync(&objects, 304, false);
+        assert_eq!(timeline.sample(clocks.elapsed(0), 0).rank, 0);
+        clocks.sync(&[], 305, false);
+        clocks.sync(&objects, 306, false);
+        assert_eq!(clocks.elapsed(0), 0);
+    }
+
+    #[test]
+    fn overlapping_anchors_pick_the_last_drawn_in_both_orders() {
+        use reborn_core::PlacedObject;
+        let iso = |x, y| ((x - y) as f32, (x + y) as f32);
+        for (x, y) in [(2, 1), (2, 2), (1, 2)] {
+            let mut objects = [PlacedObject::new("a", 1, 2), PlacedObject::new("b", x, y)];
+            for _ in 0..2 {
+                let order = village_order(&objects);
+                let hit = front_object_hit(&objects, iso, -1., 3., 3.).unwrap();
+                assert_eq!(hit, order[1]);
+                assert_eq!(objects[hit].name, "b");
+                objects.reverse();
+            }
+        }
+    }
+
+    #[test]
     fn empty_ground_click_has_no_effect() {
         // PC-06 : clic sur sol vide = aucun achat implicite, aucune collecte,
         // aucun déplacement du curseur de placement.
         let objects = vec![reborn_core::PlacedObject::new("ani_beaver", 3, 4)];
         let iso = |x: i32, y: i32| (x as f32 * 10.0, y as f32 * 10.0);
         assert_eq!(
-            nearest_object_hit(&objects, iso, 300.0, 300.0, WORLD_CLICK_RADIUS),
+            front_object_hit(&objects, iso, 300.0, 300.0, WORLD_CLICK_RADIUS),
             None
         );
         assert_eq!(world_click(None, |_| true), WorldClick::Nothing);
         // Un clic sur l'objet reste cible (collecte si pret, sinon selection).
         assert_eq!(
-            nearest_object_hit(&objects, iso, 31.0, 42.0, WORLD_CLICK_RADIUS),
+            front_object_hit(&objects, iso, 31.0, 42.0, WORLD_CLICK_RADIUS),
             Some(0)
         );
         assert_eq!(world_click(Some(0), |_| true), WorldClick::Collect(0));
         assert_eq!(world_click(Some(0), |_| false), WorldClick::Select(0));
         // Aucun objet : le clic ne cible rien, meme avec un rayon large.
-        assert_eq!(nearest_object_hit(&[], iso, 0.0, 0.0, 100.0), None);
+        assert_eq!(front_object_hit(&[], iso, 0.0, 0.0, 100.0), None);
     }
 
     #[test]
@@ -7264,6 +7524,49 @@ mod ui_tests {
             d.extend_from_slice(&element_record(name, *ty, *w, *h));
         }
         d
+    }
+
+    #[test]
+    fn occupant_variants_follow_current_keys_and_survive_restore() {
+        use reborn_core::PlacedObject;
+        let mut elements = parse_elements(&element_table(&[
+            ("young", 0, 1, 1),
+            ("grown", 0, 1, 1),
+        ])).unwrap();
+        elements[0].anim = 2;
+        elements[1].anim = 5;
+        let ids = reborn_formats::tables::element_identities(&elements);
+        let mut world = World {
+            objects: vec![],
+            sprites: HashMap::new(),
+            unresolved: 0,
+            cache_index: HashMap::from([(sprite_archive(ids[0].variant.0).unwrap(), 0)]),
+            elems: elements.into_iter().map(|e| (e.name.clone(), e)).collect(),
+            extra: vec![],
+            cache_len: 1,
+            extracted: PathBuf::new(),
+        };
+        let mut game = Game::new(&Village {
+            bounds: [0, 0, 10, 10],
+            plots: vec![],
+            objects: vec![],
+        });
+        let mut variants = |g: &Game| {
+            world.occupant_sprites(&g.objects).into_iter()
+                .map(|s| s.map(|r| (r.sheet, r.anim))).collect::<Vec<_>>()
+        };
+        let young = Some((0, 2));
+        let grown = Some((0, 5));
+        game.objects.push(PlacedObject::new("young", 1, 1));
+        assert_eq!(variants(&game), [young]);
+        game.objects[0].name = "grown".into();
+        assert_eq!(variants(&game), [grown]);
+        game.objects.push(PlacedObject::new("grown", 2, 1));
+        assert_eq!(variants(&game), [grown, grown]);
+        game.objects.push(PlacedObject::new("missing", 3, 1));
+        game.objects.push(PlacedObject::new("young", 4, 1));
+        let restored = Game::from_save(&game.to_save(None));
+        assert_eq!(variants(&restored), [grown, grown, None, young]);
     }
 
     fn collection_table() -> Vec<u8> {
