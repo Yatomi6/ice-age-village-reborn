@@ -208,7 +208,9 @@ pub(super) struct ShopCardLayout {
 impl ShopCardLayout {
     pub(super) fn from_cell(cell: Bounds) -> Self {
         let name = relative(cell, 0.05, 0.04, 0.9, 0.16);
-        let art = relative(cell, 0.06, 0.22, 0.68, 0.49);
+        // L'aperçu s'arrête avant le bouton info (colonne droite) : la largeur
+        // 0,68 recouvrait le bouton de 1 px à 938×522.
+        let art = relative(cell, 0.06, 0.22, 0.66, 0.49);
         let price = relative(cell, 0.02, 0.74, 0.96, 0.25);
         let side = ui_reborn::TARGET;
         let info = Bounds {
@@ -346,6 +348,28 @@ pub(super) fn entry_status(
         locked,
         reason,
     }
+}
+
+/// Variante de `entry_status` qui intègre la capacité de placement (famille /
+/// grille) : une entrée dont la place manque est désactivée avec le même
+/// motif localisé que le résumé d'achat, pour que la carte, l'icône et la
+/// disponibilité ne se contredisent pas. `placeable == None` (empreinte
+/// inconnue) ne bloque pas.
+#[allow(clippy::too_many_arguments)]
+pub(super) fn entry_status_with_capacity(
+    lang: &HashMap<String, String>,
+    ql: Option<&QuestLog>,
+    refusal: Option<&UnlockRefusal>,
+    quote: Option<u64>,
+    listed: Option<u32>,
+    placeable: Option<bool>,
+) -> ShopEntryStatus {
+    let mut status = entry_status(lang, ql, refusal, quote, listed);
+    if !status.locked && placeable == Some(false) {
+        status.locked = true;
+        status.reason = Some(capacity_label(lang, false));
+    }
+    status
 }
 
 /// Emplacement de portefeuille d'une entrée `21_002` sans devis, d'après
@@ -1033,13 +1057,21 @@ pub(super) fn inventory_window(
     shop_page_window(items_len, start_row * 4, page)
 }
 
+/// Index actif de la galerie : dernière ligne si la sélection dépasse la
+/// liste, `None` si la galerie est vide (l'en-tête du détail et la ligne
+/// surlignée lisent tous deux cet index).
+pub(super) fn active_collection(defs_len: usize, coll_sel: usize) -> Option<usize> {
+    (defs_len > 0).then(|| coll_sel.min(defs_len - 1))
+}
+
 /// Fenêtre visible de la galerie : 5 lignes autour de la sélection.
 pub(super) fn collection_window(
     defs_len: usize,
     coll_sel: usize,
     page: usize,
 ) -> std::ops::Range<usize> {
-    let start = scroll_to_show(0, coll_sel, defs_len, page);
+    let selected = active_collection(defs_len, coll_sel).unwrap_or(0);
+    let start = scroll_to_show(0, selected, defs_len, page);
     shop_page_window(defs_len, start, page)
 }
 
@@ -1731,7 +1763,18 @@ pub(super) fn draw_shop(
         let quote_pair = item_cost(sess.simulation(), name);
         let quote = quote_pair.map(|(_, amount)| amount);
         let listed = shop_prices.get(name).copied();
-        let status = entry_status(ui.lang, Some(ql), refusal.as_ref(), quote, listed);
+        let placeable = placement_capacity(
+            sess.simulation().grid(),
+            catalog.elements.get(name).map(|e| (e.width, e.height)),
+        );
+        let status = entry_status_with_capacity(
+            ui.lang,
+            Some(ql),
+            refusal.as_ref(),
+            quote,
+            listed,
+            placeable,
+        );
         ui_reborn::action(
             ui,
             card.price,
@@ -2070,9 +2113,10 @@ pub(super) fn draw_collections(
             );
             let items = inventory_items(sess.simulation(), catalog);
             if items.is_empty() {
-                let text = ui_reborn::localized(ui.lang, "MessageInventory_Title")
-                    .map_or_else(|| "0".to_owned(), |title| format!("{title} (0)"));
-                ui.paragraph(layout.panel, &text, 0.9, white, Align::Center, fx);
+                // INV01 / SRC06 C6 : même libellé localisé de liste vide que
+                // la boutique, jamais un titre suivi d'un compteur « (0) ».
+                let text = empty_list_label(ui.lang);
+                text_in(ui, layout.panel, &text, 0.9, white, Align::Center, fx);
             }
             let page = layout.cards.len();
             let window = inventory_window(items.len(), inv_sel, page);
@@ -2142,11 +2186,11 @@ pub(super) fn draw_collections(
                 with_alpha(rgba(14, 18, 18, 100), a),
             );
             let defs = sess.collections().defs();
-            let selected = coll_sel.min(defs.len().saturating_sub(1));
+            let selected = active_collection(defs.len(), coll_sel).unwrap_or(0);
             let page = layout.list_rows.len();
-            let window = collection_window(defs.len(), coll_sel, page);
+            let window = collection_window(defs.len(), selected, page);
             let start = window.start;
-            for (bounds, selection) in collection_content_hits(&layout, defs.len(), coll_sel) {
+            for (bounds, selection) in collection_content_hits(&layout, defs.len(), selected) {
                 hits.add(bounds.rect(), selection);
             }
             for (slot, row_bounds) in layout.list_rows.iter().enumerate() {
@@ -2339,6 +2383,12 @@ mod tests {
         }
     }
 
+    fn preview_draw_flipped(texture: u32, x: f32, y: f32, w: f32, h: f32) -> RenderDraw {
+        let mut draw = preview_draw(texture, x, y, w, h);
+        draw.flags = 1;
+        draw
+    }
+
     fn drawn_bounds(draws: &[RenderDraw]) -> Rect {
         draws
             .iter()
@@ -2384,6 +2434,121 @@ mod tests {
         // Feuille sans frame ou variante hors bornes : repli explicite.
         assert_eq!(preview_content(0, 0, 0), None);
         assert_eq!(preview_content(6, 6, 8), None);
+    }
+
+    #[test]
+    fn preview_fits_tall_wide_flipped_and_negative_origin_animals_without_covering_controls() {
+        // FAU03 : cadrage depuis les commandes de rendu et la zone réservée.
+        // Quatre poses synthétiques : haute, large, retournée (flags) et
+        // origine négative, dans les quatre tailles utiles.
+        let make_poses = || {
+            vec![
+                // (draws, haut/large, retourné)
+                (vec![preview_draw(1, -25., -180., 50., 360.)], true, false),
+                (vec![preview_draw(2, -160., -15., 320., 30.)], false, false),
+                (
+                    vec![preview_draw_flipped(3, -60., -40., 120., 80.)],
+                    false,
+                    true,
+                ),
+                (
+                    vec![
+                        preview_draw(4, -90., -70., 120., 60.),
+                        preview_draw(4, -20., -10., 110., 80.),
+                    ],
+                    false,
+                    false,
+                ),
+            ]
+        };
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = ShopLayout::new(width, height);
+            let card = ShopCardLayout::from_cell(layout.grid[0]);
+            // Le nom, le prix et le bouton info restent dégagés de l'aperçu.
+            assert!(!card.art.overlaps(card.name), "{width}x{height}");
+            assert!(!card.art.overlaps(card.price), "{width}x{height}");
+            assert!(!card.art.overlaps(card.info), "{width}x{height}");
+            assert!(!card.name.overlaps(card.info), "{width}x{height}");
+            assert!(!card.price.overlaps(card.info), "{width}x{height}");
+            inside(card.art, card.card);
+            inside(card.info, card.card);
+            for (draws, tall, flipped) in make_poses() {
+                let mut fitted: Vec<RenderDraw> = draws
+                    .iter()
+                    .map(|d| RenderDraw {
+                        texture: d.texture,
+                        source: RenderRect {
+                            origin: d.source.origin,
+                            size: d.source.size,
+                        },
+                        destination: RenderRect {
+                            origin: d.destination.origin,
+                            size: d.destination.size,
+                        },
+                        flags: d.flags,
+                        alpha: d.alpha,
+                    })
+                    .collect();
+                let original = drawn_bounds(&fitted);
+                let original_ratio = original.w / original.h;
+                let original_flags: Vec<u8> = draws.iter().map(|d| d.flags).collect();
+                let (_, scale) = fit_preview(&mut fitted, card.art.rect()).unwrap();
+                assert!(scale > 0., "{width}x{height}");
+                let bounds = drawn_bounds(&fitted);
+                // Proportions conservées (haut/large inchangés).
+                assert!(
+                    (bounds.w / bounds.h - original_ratio).abs() < 1e-4,
+                    "{width}x{height} tall={tall} ratio"
+                );
+                if tall {
+                    assert!(bounds.h > bounds.w);
+                }
+                if !tall && !flipped && original.w > original.h {
+                    assert!(bounds.w > bounds.h);
+                }
+                // Pose centrée dans la zone et contenue dedans.
+                let zone = card.art;
+                assert!((bounds.center().x - zone.rect().center().x).abs() < 0.01);
+                assert!((bounds.center().y - zone.rect().center().y).abs() < 0.01);
+                assert!(bounds.w <= zone.w + 0.01);
+                assert!(bounds.h <= zone.h + 0.01);
+                assert!(bounds.x >= zone.x - 0.01 && bounds.y >= zone.y - 0.01);
+                assert!(bounds.x + bounds.w <= zone.x + zone.w + 0.01);
+                assert!(bounds.y + bounds.h <= zone.y + zone.h + 0.01);
+                // Aucun recouvrement du nom, du prix ni du bouton info.
+                for control in [card.name, card.price, card.info] {
+                    let r = control.rect();
+                    assert!(
+                        bounds.x + bounds.w <= r.x + 0.01
+                            || r.x + r.w <= bounds.x + 0.01
+                            || bounds.y + bounds.h <= r.y + 0.01
+                            || r.y + r.h <= bounds.y + 0.01,
+                        "{width}x{height} aperçu sur contrôle {control:?}"
+                    );
+                }
+                // Le retournement (flags) est porté par la commande, jamais
+                // perdu ni transformé en taille négative.
+                assert_eq!(
+                    fitted.iter().map(|d| d.flags).collect::<Vec<_>>(),
+                    original_flags
+                );
+                assert!(fitted
+                    .iter()
+                    .all(|d| d.destination.size[0] >= 0. && d.destination.size[1] >= 0.));
+            }
+            // Origine entièrement négative : union centrée, jamais rognée.
+            let mut negative = vec![preview_draw(5, -500., -400., 40., 30.)];
+            let fit = fit_preview(&mut negative, card.art.rect()).unwrap();
+            assert!(fit.1 > 0.);
+            let bounds = drawn_bounds(&negative);
+            assert!((bounds.center().x - card.art.center()[0]).abs() < 0.01);
+            assert!((bounds.center().y - card.art.center()[1]).abs() < 0.01);
+        }
     }
 
     #[test]
@@ -2968,6 +3133,83 @@ mod tests {
         assert_eq!(scroll_by(0, 1, 20, SHOP_PAGE, SHOP_COLUMNS), 3);
         assert_eq!(scroll_by(15, 1, 20, SHOP_PAGE, SHOP_COLUMNS), 14);
         assert_eq!(scroll_by(15, -1, 20, SHOP_PAGE, SHOP_COLUMNS), 12);
+    }
+
+    #[test]
+    fn shop_grid_handles_zero_one_six_seven_and_catalogue_end_without_ghost_cards() {
+        // BOUT03 : 0, 1, 6, 7 éléments et fin de catalogue, sans carte fantôme
+        // ni sélection hors page.
+        assert!(shop_page_window(0, 0, SHOP_PAGE).is_empty());
+        assert!(shop_page_window(0, 99, SHOP_PAGE).is_empty());
+        assert_eq!(shop_page_window(1, 0, SHOP_PAGE), 0..1);
+        assert_eq!(shop_page_window(1, 99, SHOP_PAGE), 0..1);
+        assert_eq!(shop_page_window(6, 0, SHOP_PAGE), 0..6);
+        assert_eq!(shop_page_window(6, 99, SHOP_PAGE), 0..6);
+        // 7 éléments : première page pleine, dernière page ancrée 1..7.
+        assert_eq!(shop_page_window(7, 0, SHOP_PAGE), 0..6);
+        assert_eq!(shop_page_window(7, 1, SHOP_PAGE), 1..7);
+        assert_eq!(shop_page_window(7, 99, SHOP_PAGE), 1..7);
+        assert_eq!(shop_page_window(13, 99, SHOP_PAGE), 7..13);
+
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = ShopLayout::new(width, height);
+            for total in [0usize, 1, 6, 7, 13] {
+                for scroll in [0usize, 1, 5, 6, 99] {
+                    let window = shop_page_window(total, scroll, SHOP_PAGE);
+                    assert!(window.len() <= SHOP_PAGE, "{width}x{height}");
+                    assert!(window.end <= total, "{width}x{height}");
+                    let expected_len = total.min(SHOP_PAGE);
+                    assert_eq!(window.len(), expected_len, "{width}x{height}");
+                    if total == 0 {
+                        assert!(window.is_empty());
+                    }
+                    let mut slots = 0usize;
+                    for (slot, cell) in layout.grid.iter().enumerate() {
+                        let index = window.start + slot;
+                        if !window.contains(&index) {
+                            // Aucune carte fantôme au-delà de la dernière
+                            // entrée ou de la dernière cellule utile.
+                            assert!(index >= window.end);
+                            break;
+                        }
+                        let card = ShopCardLayout::from_cell(*cell);
+                        inside(card.card, layout.panel);
+                        assert!(!card.card.overlaps(layout.close));
+                        assert!(!card.info.overlaps(card.price));
+                        assert!(!card.badge.overlaps(card.name));
+                        slots += 1;
+                    }
+                    assert_eq!(slots, expected_len, "{width}x{height} {window:?}");
+                    // Les zones de touche ne portent que les index de la
+                    // fenêtre visible (aucune carte fantôme).
+                    let hits: Vec<Selection> = (window.start..window.start + slots)
+                        .map(Selection::Row)
+                        .collect();
+                    assert_eq!(hits.len(), expected_len);
+                    assert!(hits.iter().all(|selection| match selection {
+                        Selection::Row(index) => window.contains(index),
+                        _ => false,
+                    }));
+                }
+            }
+        }
+        // Toute sélection reste sur la page calculée, y compris la dernière
+        // ligne d'un catalogue de 7 ou 13 entrées.
+        for total in 1..=15usize {
+            for selected in 0..total {
+                let start = scroll_to_show(0, selected, total, SHOP_PAGE);
+                let window = shop_page_window(total, start, SHOP_PAGE);
+                assert!(
+                    window.contains(&selected),
+                    "total={total} selected={selected} window={window:?}"
+                );
+            }
+        }
     }
 
     fn sample_shop() -> Vec<String> {
@@ -3783,6 +4025,120 @@ mod tests {
     }
 
     #[test]
+    fn animal_purchase_status_links_family_capacity_discount_and_lock() {
+        // FAU05 : achat possible, famille/grille pleine, réduction et verrou
+        // portent le même motif sur la carte, l'icône et le résumé d'achat.
+        let lang = purchase_lang();
+        let level = UnlockRefusal::LevelTooLow {
+            required: 7,
+            current: 1,
+        };
+        // Achat possible : devis du cœur, place disponible.
+        let ready =
+            entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), Some(true));
+        assert_eq!(ready.price, "1,000");
+        assert!(!ready.locked);
+        assert_eq!(ready.reason, None);
+        let ready_summary = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 1_000)),
+            Some(5_000),
+            Some(true),
+            Some(1_200),
+        );
+        assert!(ready_summary.can_buy);
+        assert_eq!(ready_summary.reason, None);
+        // Réduction (remise membre/VIP) : le devis réduit fait foi sur le
+        // tarif indicatif, libellé et disponibilité restent cohérents.
+        let reduced =
+            entry_status_with_capacity(&lang, None, None, Some(850), Some(1_000), Some(true));
+        assert_eq!(reduced.price, "850");
+        assert!(!reduced.locked);
+        assert_eq!(reduced.reason, None);
+        let reduced_summary = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 850)),
+            Some(1_000),
+            Some(true),
+            Some(1_000),
+        );
+        assert!(reduced_summary.can_buy);
+        assert_eq!(reduced_summary.cost, "850");
+        // Famille/grille pleine : carte et résumé désactivés avec le même
+        // libellé localisé de capacité.
+        let full =
+            entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), Some(false));
+        assert!(full.locked);
+        assert_eq!(full.price, "1,000");
+        assert_eq!(full.reason.as_deref(), Some("Not enough space"));
+        let full_summary = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 1_000)),
+            Some(5_000),
+            Some(false),
+            Some(1_200),
+        );
+        assert!(!full_summary.can_buy);
+        assert_eq!(full_summary.reason, full.reason);
+        assert_eq!(full_summary.capacity.as_deref(), Some("Not enough space"));
+        // Place inconnue (empreinte absente) : pas de faux verrou, le devis
+        // garde la main.
+        let unknown = entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), None);
+        assert!(!unknown.locked);
+        assert_eq!(unknown.reason, None);
+        // Verrou de niveau : refus prioritaire, prix indicatif lisible, aucun
+        // achat ni icône de monnaie incohérente.
+        let locked =
+            entry_status_with_capacity(&lang, None, Some(&level), None, Some(1_200), Some(true));
+        assert!(locked.locked);
+        assert_eq!(locked.reason.as_deref(), Some("Level 7"));
+        assert_eq!(locked.price, "1,200");
+        let locked_summary = purchase_summary(
+            &lang,
+            None,
+            Some(&level),
+            None,
+            Some(5_000),
+            Some(true),
+            Some(1_200),
+        );
+        assert!(!locked_summary.can_buy);
+        assert_eq!(locked_summary.reason, locked.reason);
+        // Icône de devise sur l'entrée verrouillée sans devis : le drapeau
+        // `21_002` garde l'icône de gland et le libellé de devise associé.
+        let entry = |name: &str, flags: u8| ShopEntry {
+            tag: 0,
+            name: name.to_string(),
+            price: 1_200,
+            flags,
+            price2: 0,
+            category: 7,
+            field_44: 0,
+            id: 1,
+            field_5c: 0,
+            field_48: 0,
+            field_4c: 0,
+        };
+        let tables = ProgressionTables {
+            shop: HashMap::from([("ani_locked".to_string(), entry("ani_locked", 1))]),
+            ..Default::default()
+        };
+        assert_eq!(entry_currency_slot(None, &tables, "ani_locked"), Some(1));
+        assert!(currency_is_acorn(entry_currency_slot(
+            None,
+            &tables,
+            "ani_locked"
+        )));
+        assert_eq!(currency_label(&lang, 1).as_deref(), Some("Buy with Acorns"));
+    }
+
+    #[test]
     fn placement_capacity_follows_the_core_grid() {
         let free = Grid::new(2, 2, vec![1; 4]).unwrap();
         assert_eq!(placement_capacity(&free, Some((1, 1))), Some(true));
@@ -3909,6 +4265,122 @@ mod tests {
         }
     }
 
+    fn collection_test_table(names: &[&str]) -> Vec<u8> {
+        fn push_string(out: &mut Vec<u8>, value: &str) {
+            out.extend_from_slice(&(value.len() as u16).to_le_bytes());
+            out.extend_from_slice(value.as_bytes());
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(&(names.len() as u32).to_le_bytes());
+        for (index, name) in names.iter().enumerate() {
+            push_string(&mut out, name);
+            push_string(&mut out, &format!("Collection_{index}_Name"));
+            push_string(&mut out, &format!("Collection_{index}_Desc"));
+            for slot in 0..4 {
+                let animal = if slot == 0 {
+                    format!("ani_{index}")
+                } else {
+                    String::new()
+                };
+                push_string(&mut out, &animal);
+            }
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.extend_from_slice(&(5_000u32 * (index as u32 + 1)).to_le_bytes());
+            push_string(&mut out, "");
+            out.extend_from_slice(&(20_587u32 + index as u32).to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn collection_list_handles_empty_short_long_and_last_row_with_matching_header() {
+        // COL02 : la galerie lit sa propre source (`CollectionLog` / 21_012),
+        // pas P=30. Noms, ordre, marqueurs verrouillés et dernière ligne.
+        let names: Vec<String> = (1..=7).map(|i| format!("collect_{i:02}")).collect();
+        let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let log = CollectionLog::from_table(&collection_test_table(&name_refs)).unwrap();
+        assert_eq!(
+            log.defs()
+                .iter()
+                .map(|d| d.name.as_str())
+                .collect::<Vec<_>>(),
+            name_refs
+        );
+        let lang: HashMap<String, String> = (0..7)
+            .map(|i| {
+                (
+                    format!("Collection_{i}_Name"),
+                    format!("Collection {}", i + 1),
+                )
+            })
+            .collect();
+        for (index, def) in log.defs().iter().enumerate() {
+            assert_eq!(
+                collection_label(&lang, &def.loc_name),
+                format!("Collection {}", index + 1)
+            );
+            // Sauvegarde absente : toutes les lignes sont verrouillées (pas
+            // encore complètes), aucun marqueur coché inventé.
+            assert!(!log.is_complete(&def.name));
+        }
+        // Clé absente : repli générique localisé, jamais `collect_*`.
+        assert_eq!(
+            collection_label(
+                &HashMap::from([("MessageQuestionMark".into(), "?".into())]),
+                "missing"
+            ),
+            "?"
+        );
+
+        // Galerie vide : aucune ligne active, fenêtre vide.
+        assert_eq!(active_collection(0, 0), None);
+        assert_eq!(collection_window(0, 0, 5), 0..0);
+        assert!(collection_content_hits(&CollectionsLayout::new(938., 522.), 0, 0).is_empty());
+        // Liste courte (3 < 5) : toutes les lignes tiennent, dernière incluse.
+        assert_eq!(active_collection(3, 99), Some(2));
+        assert_eq!(collection_window(3, 2, 5), 0..3);
+        let hit_rows = collection_content_hits(&CollectionsLayout::new(938., 522.), 3, 2);
+        assert_eq!(hit_rows.len(), 3);
+        assert!(hit_rows.iter().any(|(_, s)| *s == Selection::Row(2)));
+        // Liste longue (7) : dernière ligne sélectionnée, page ancrée 2..7.
+        let last = active_collection(7, 6).unwrap();
+        assert_eq!(last, 6);
+        assert_eq!(collection_window(7, 6, 5), 2..7);
+        let hit_rows = collection_content_hits(&CollectionsLayout::new(938., 522.), 7, 6);
+        assert_eq!(hit_rows.len(), 5);
+        assert!(hit_rows
+            .iter()
+            .filter_map(|(_, s)| match s {
+                Selection::Row(index) => Some(*index),
+                _ => None,
+            })
+            .eq(2..7));
+        // L'en-tête du détail lit la même ligne active que la ligne surlignée.
+        let def = &log.defs()[last];
+        assert_eq!(def.name, "collect_07");
+        assert_eq!(collection_label(&lang, &def.loc_name), "Collection 7");
+        // Sélection hors liste : repli sur la dernière ligne et sa page.
+        assert_eq!(active_collection(7, 999), Some(6));
+        assert!(collection_window(7, 999, 5).contains(&6));
+        // Dernière page incomplète : total 12, dernière ligne 11 → 7..12.
+        assert_eq!(collection_window(12, 11, 5), 7..12);
+        // Quatre tailles utiles : les 5 lignes et leur cible restent dans le
+        // panneau et disjointes du détail.
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = CollectionsLayout::new(width, height);
+            for (bounds, selection) in collection_content_hits(&layout, 7, 6) {
+                assert!(matches!(selection, Selection::Row(_)));
+                inside(bounds, layout.panel);
+                assert!(!bounds.overlaps(layout.detail));
+            }
+        }
+    }
+
     #[test]
     fn inventory_tabs_are_distinct_and_labelled() {
         assert_eq!(StoreTab::Inventory.toggled(), StoreTab::Collections);
@@ -3986,6 +4458,79 @@ mod tests {
         let alpha = entries.iter().find(|e| e.name == "deco_alpha").unwrap();
         assert_eq!(alpha.available, 2);
         assert_eq!(alpha.placed, 0);
+    }
+
+    #[test]
+    fn inventory_handles_empty_single_multiple_and_last_withdrawal_without_locked_confusion() {
+        let catalog = inventory_catalog();
+        let mut sim = inventory_simulation(&catalog);
+        // Vide : aucune entrée, libellé localisé de liste vide (jamais un
+        // titre suivi de « (0) »), distinct d'une entrée verrouillée.
+        assert!(inventory_items(&sim, &catalog).is_empty());
+        let lang = HashMap::from([
+            (
+                "MessageCollectionItemLocked".to_string(),
+                "Bientot disponible".to_string(),
+            ),
+            (
+                "MessageInventory_Title".to_string(),
+                "INVENTAIRE".to_string(),
+            ),
+        ]);
+        assert_eq!(empty_list_label(&lang), "Bientot disponible");
+        assert!(!empty_list_label(&lang).contains("(0)"));
+        assert_ne!(empty_list_label(&lang), "INVENTAIRE");
+        // Objets présents au catalogue mais sans stock : jamais listés comme
+        // quantité zéro (pas confondus avec un état vide ou verrouillé).
+        assert!(inventory_items(&sim, &catalog).iter().all(|(_, n)| *n > 0));
+        // Quantité 1 : une seule entrée, quantité exacte.
+        sim.add_stock("deco_alpha", 1).unwrap();
+        assert_eq!(
+            inventory_items(&sim, &catalog),
+            vec![("deco_alpha".to_string(), 1)]
+        );
+        // Plusieurs exemplaires : un seul identifiant, compteur cumulé.
+        sim.add_stock("deco_alpha", 2).unwrap();
+        sim.add_stock("deco_beta", 1).unwrap();
+        assert_eq!(
+            inventory_items(&sim, &catalog),
+            vec![("deco_alpha".to_string(), 3), ("deco_beta".to_string(), 1)]
+        );
+        // Dernier retrait (pose de l'unique exemplaire) : beta sort du stock
+        // affiché, alpha garde 3 ; l'objet placé reste connu du modèle
+        // `inventory_entries`, sans devenir une carte d'inventaire fantôme.
+        let placed = sim.place_from_stock("deco_beta", place_at(0)).unwrap();
+        assert_eq!(
+            inventory_items(&sim, &catalog),
+            vec![("deco_alpha".to_string(), 3)]
+        );
+        let entries = inventory_entries(&sim, &catalog);
+        let beta = entries.iter().find(|e| e.name == "deco_beta").unwrap();
+        assert_eq!((beta.available, beta.placed, beta.sellable), (0, 1, true));
+        assert_eq!(
+            sale_offer(&sim, &catalog, placed).unwrap().name,
+            "deco_beta"
+        );
+        // Dernier exemplaire de tout le stock : inventaire vide, sélection
+        // réconciliée à vide, jamais un objet verrouillé ou synthétisé.
+        for _ in 0..3 {
+            let x = sim.game().objects.len() as i16;
+            sim.place_from_stock("deco_alpha", place_at(x)).unwrap();
+        }
+        assert!(inventory_items(&sim, &catalog).is_empty());
+        let mut selection = InventorySelection::new();
+        assert_eq!(selection.reconcile(&[]), None);
+        assert!(selection.selected(&[]).is_none());
+        // Un élément sans valeur de vente n'est pas « vide » : il garde sa
+        // quantité et sa marque non vendable.
+        sim.add_stock("deco_gift", 1).unwrap();
+        assert_eq!(
+            inventory_items(&sim, &catalog),
+            vec![("deco_gift".to_string(), 1)]
+        );
+        let entries = inventory_entries(&sim, &catalog);
+        let gift = entries.iter().find(|e| e.name == "deco_gift").unwrap();
+        assert_eq!((gift.available, gift.sellable), (1, false));
     }
 
     #[test]
