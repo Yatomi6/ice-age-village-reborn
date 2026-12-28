@@ -115,3 +115,19 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
 - `loading.rs` affiche la page issue de la progression (0 = `MainLoading1`)
   en plus de l'astuce ; la progression est prête à être branchée sur le
   chargeur réel.
+
+## 29 décembre 2026 — clé magenta des polices et couleur du récit
+
+- **Contour rose corrigé** (E2) : les atlas de glyphes BSPRITE `0x4444`
+  stockent la couverture dans le canal vert sur fond magenta `(255, g, 255)`
+  (`research/45` §4.1). `loading.rs` convertit désormais cette clé en alpha
+  avant l'envoi au GPU, uniquement pour les atlas dont l'en-tête vaut `0x4444`
+  (`font_pixels` + test), les autres formats restent inchangés.
+- **Couleur des pages `MainLoadingN`** : le bloc de dessin du récit
+  (`0x49b484`, atteint depuis `0x480ca8`) appelle
+  `FUN_0053f910(ui, 0x520, 2)`. En français (`UI+0x11e84` hors 5..15, branche
+  par défaut) la variante 2 donne R = 0, G = `DAT_01658728` = 0.208,
+  B = `DAT_01658724` = 0.325 (soit RGB 0/53/83, bleu sarcelle foncé) ;
+  `FUN_0078e550(R,V,B,police)` applique la teinte. Le texte est tracé une
+  seule fois par `FUN_0053f500` (pas d'ombre). Constante `STORY_COLOR` dans
+  `loading.rs`, l'astuce reste en blanc.

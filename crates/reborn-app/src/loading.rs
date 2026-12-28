@@ -31,6 +31,12 @@ const BACKGROUND_ATLAS: &str = "30_003";
 const BACKGROUND_FRAME: usize = 0;
 const FONT_ATLAS: &str = "1_000";
 const HINT_Y_OFFSET: f32 = -40.0;
+/// Couleur des pages de récit `MainLoadingN` : `FUN_0053f910(ui, 0x520, 2)`
+/// (`0x49b484`) branche par défaut (français : `UI+0x11e84` hors 5..15),
+/// appliquée par `FUN_0078e550(R, V, B, police)` (`0x78e550`).
+/// Constantes lues dans le binaire : `DAT_01658728` = 0.208 (G),
+/// `DAT_01658724` = 0.325 (B), R = 0.
+const STORY_COLOR: [f32; 3] = [0.0, 0.208, 0.325];
 
 pub struct LoadingScreen {
     background: Texture2D,
@@ -259,22 +265,24 @@ impl LoadingScreen {
             [(logical_w / 2.0).round(), REFERENCE_HEIGHT + HINT_Y_OFFSET],
         );
 
+        let draws = compose(viewport, &[background, hint]);
+        clear_background(BLACK);
+        self.render(&draws, [1.0, 1.0, 1.0]);
         // Page de récit affichée pendant le chargement (hors village) :
-        // texte centré, police 0x520 → atlas 1_000 en français.
-        let mut items = vec![background, hint];
+        // texte centré, police 0x520 → atlas 1_000 en français, couleur
+        // `FUN_0053f910(ui, 0x520, 2)`.
         if let Some(page) = self.story.get(story_page_index(self.story.len(), self.progress)) {
-            items.push(loading_text(
+            let story = loading_text(
                 &font,
                 page,
                 [(logical_w / 2.0).round(), (REFERENCE_HEIGHT / 2.0).round()],
-            ));
+            );
+            let story_draws = compose(viewport, &[story]);
+            self.render(&story_draws, STORY_COLOR);
         }
-        let draws = compose(viewport, &items);
-        clear_background(BLACK);
-        self.render(&draws);
     }
 
-    fn render(&self, draws: &[Draw]) {
+    fn render(&self, draws: &[Draw], tint: [f32; 3]) {
         for draw in draws {
             let texture = match draw.texture {
                 1 => &self.background,
@@ -292,7 +300,7 @@ impl LoadingScreen {
                 texture,
                 draw.destination.origin[0],
                 draw.destination.origin[1],
-                Color::new(1.0, 1.0, 1.0, draw.alpha),
+                Color::new(tint[0], tint[1], tint[2], draw.alpha),
                 DrawTextureParams {
                     dest_size: Some(dest),
                     source: Some(src),
