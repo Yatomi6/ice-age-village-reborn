@@ -62,12 +62,24 @@ pub enum Module {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FModule {
-    /// Module index. `255` with `flags == 0xC0`/`0xC1` is a sentinel (hyper frame
-    /// / placeholder) whose exact meaning is still to be confirmed.
+    /// Low byte of the module reference. Bits 6 and 7 of `flags` become bits
+    /// 8 and 9 of the compact index (see `fmodule_index`).
     pub module: u8,
     pub x: i16,
     pub y: i16,
     pub flags: u8,
+}
+
+/// Compact FModule reference as read by the client (`research/05`, `research/32`):
+/// the low byte is stored in `module` and `flags` bits 6-7 become bits 8-9.
+/// Bits 4-5 of `flags` do not participate.
+pub fn fmodule_index(fm: &FModule) -> usize {
+    usize::from(fm.module) | (usize::from(fm.flags >> 6) << 8)
+}
+
+/// Compact AFrame reference, same rule as `fmodule_index`.
+pub fn aframe_index(af: &AFrame) -> usize {
+    usize::from(af.frame) | (usize::from(af.flags >> 6) << 8)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -277,8 +289,10 @@ pub fn parse_bsprite_header(data: &[u8]) -> Option<BspriteHeader> {
         let nf = r.u16()? as usize;
         frames.reserve(nf);
         for _ in 0..nf {
+            // The on-disk count occupies two bytes but the client keeps only
+            // the low byte (0x78a524, research/32).
             let fmodule_count = if flags & BS_NFM_SHORT != 0 {
-                r.u16()?
+                r.u16()? as u8 as u16
             } else {
                 r.u8()? as u16
             };
@@ -341,8 +355,9 @@ pub fn parse_bsprite_header(data: &[u8]) -> Option<BspriteHeader> {
         let na = r.u16()? as usize;
         anims.reserve(na);
         for _ in 0..na {
+            // Same low-byte rule for the animation prefix (0x78ad74).
             let aframe_count = if flags & BS_NAF_SHORT != 0 {
-                r.u16()?
+                r.u16()? as u8 as u16
             } else {
                 r.u8()? as u16
             };
@@ -492,27 +507,35 @@ pub fn compose_frame(img: &BspriteImage, frame_idx: usize) -> Option<(i32, i32, 
     }
     let mut out = vec![0u8; (bw as usize) * (bh as usize) * 4];
     for k in 0..f.fmodule_count as usize {
-        let fm = match img.header.fmodules.get(f.first_fmodule as usize + k) {
+        let fm = match img
+            .header
+            .fmodules
+            .get((f.first_fmodule as usize).saturating_add(k))
+        {
             Some(fm) => fm,
             None => continue,
         };
         // Bitmap fonts store an advance marker followed by one image. The
         // packed index wraps every 1024 images (research/25-glyph-mapping.md).
-        let packed = usize::from(fm.module) | (usize::from(fm.flags >> 6) << 8);
+        // Elsewhere the compact index includes the flag high bits; byte 255
+        // is an ordinary index, not a sentinel (research/05, research/32).
+        let packed = fmodule_index(fm);
         let index = if k == 1
             && f.fmodule_count == 2
             && frame_idx >= 2
             && img.header.flags & BS_FM_INDEX_SHORT == 0
             && img.header.modules.len() + 1 == img.header.frames.len()
             && matches!(img.header.modules.first(), Some(Module::Marker { .. }))
-            && img.header.fmodules[usize::from(f.first_fmodule)].module == 0
+            && img
+                .header
+                .fmodules
+                .get(f.first_fmodule as usize)
+                .is_some_and(|first| first.module == 0)
             && packed == (frame_idx - 1) % 1024
         {
             frame_idx - 1
-        } else if fm.module == 255 {
-            continue;
         } else {
-            usize::from(fm.module)
+            packed
         };
         if let Some(Module::Image { x, y, w, h }) = img.header.modules.get(index) {
             for row in 0..*h as i32 {
@@ -544,8 +567,11 @@ pub fn compose_frame(img: &BspriteImage, frame_idx: usize) -> Option<(i32, i32, 
 pub fn anim_first_frame(img: &BspriteImage, anim_idx: usize) -> Option<(i32, i32, u32, u32, Vec<u8>)> {
     let anim = img.header.anims.get(anim_idx)?;
     for k in 0..anim.aframe_count as usize {
-        let af = img.header.aframes.get(anim.first_aframe as usize + k)?;
-        if let Some(r) = compose_frame(img, af.frame as usize) {
+        let af = img
+            .header
+            .aframes
+            .get((anim.first_aframe as usize).saturating_add(k))?;
+        if let Some(r) = compose_frame(img, aframe_index(af)) {
             return Some(r);
         }
     }
@@ -581,5 +607,162 @@ mod glyph_tests {
         }
         // Unrelated frame with a different packed reference stays untouched.
         assert_eq!(compose_frame(&img, 1025).unwrap().4, [0; 4]);
+    }
+}
+
+#[cfg(test)]
+mod index_tests {
+    use super::*;
+
+    fn header_bytes(flags: u32) -> Vec<u8> {
+        let mut b = vec![0xdf, 0x05];
+        b.extend_from_slice(&flags.to_le_bytes());
+        b
+    }
+
+    fn image_with(modules: Vec<Module>, fmodules: Vec<FModule>, frames: Vec<Frame>) -> BspriteImage {
+        BspriteImage {
+            width: 2,
+            height: 1,
+            header_len: 0,
+            rgba: vec![200, 0, 0, 255, 0, 0, 200, 255],
+            header: BspriteHeader {
+                flags: BS_MODULE_IMAGES_TC_BMP,
+                modules,
+                fmodules,
+                rects: vec![],
+                frames,
+                aframes: vec![],
+                anims: vec![],
+                width: 2,
+                height: 1,
+                image_size: 8,
+                tail_meta: 0,
+                pixel_format: Some(0x8888),
+                header_len: 0,
+            },
+        }
+    }
+
+    #[test]
+    fn compact_references_keep_high_bits_and_check_bounds() {
+        let mut modules = vec![Module::Marker { w: 0, h: 0 }; 1024];
+        modules[255] = Module::Image { x: 0, y: 0, w: 1, h: 1 };
+        modules[1023] = Module::Image { x: 1, y: 0, w: 1, h: 1 };
+        let bounds = Some(Rect { x: 0, y: 0, w: 1, h: 1 });
+        let frame = Frame {
+            fmodule_count: 1,
+            first_fmodule: 0,
+            rect_count: 0,
+            bounds,
+            collision: None,
+        };
+        let mut img = image_with(
+            modules,
+            vec![FModule { module: 255, x: 0, y: 0, flags: 0xC0 }],
+            vec![frame],
+        );
+        // 255 with flags 0xC0 is index 1023 (real entry), not a sentinel.
+        assert_eq!(fmodule_index(&img.header.fmodules[0]), 1023);
+        assert_eq!(compose_frame(&img, 0).unwrap().4, [0, 0, 200, 255]);
+        // 255 without high bits is index 255.
+        img.header.fmodules[0].flags = 0;
+        assert_eq!(fmodule_index(&img.header.fmodules[0]), 255);
+        assert_eq!(compose_frame(&img, 0).unwrap().4, [200, 0, 0, 255]);
+        // A reference beyond the module list is ignored safely.
+        img.header.fmodules[0].module = 255;
+        img.header.fmodules[0].flags = 0xC0;
+        img.header.modules.truncate(4);
+        assert_eq!(compose_frame(&img, 0).unwrap().4, [0, 0, 0, 0]);
+        // Empty module list and empty FModule list stay transparent.
+        img.header.modules.clear();
+        assert_eq!(compose_frame(&img, 0).unwrap().4, [0, 0, 0, 0]);
+        let mut no_fmodule = image_with(
+            vec![Module::Image { x: 0, y: 0, w: 1, h: 1 }],
+            vec![],
+            vec![frame],
+        );
+        assert_eq!(compose_frame(&no_fmodule, 0).unwrap().4, [0, 0, 0, 0]);
+        no_fmodule.header.frames[0].fmodule_count = 0;
+        assert_eq!(compose_frame(&no_fmodule, 0).unwrap().4, [0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn anim_compact_frame_reference_uses_high_bits() {
+        let mut modules = vec![Module::Marker { w: 0, h: 0 }; 2];
+        modules[0] = Module::Image { x: 0, y: 0, w: 1, h: 1 };
+        modules[1] = Module::Image { x: 1, y: 0, w: 1, h: 1 };
+        let bounds = Some(Rect { x: 0, y: 0, w: 1, h: 1 });
+        let frame = Frame {
+            fmodule_count: 1,
+            first_fmodule: 0,
+            rect_count: 0,
+            bounds,
+            collision: None,
+        };
+        let mut frames = vec![frame; 256];
+        frames.push(frame);
+        let mut img = image_with(
+            modules,
+            vec![FModule { module: 0, x: 0, y: 0, flags: 0 }],
+            frames,
+        );
+        img.header.aframes = vec![AFrame { frame: 255, time: 1, x: 0, y: 0, flags: 0 }];
+        img.header.anims = vec![Anim { aframe_count: 1, first_aframe: 0 }];
+        assert_eq!(aframe_index(&img.header.aframes[0]), 255);
+        assert_eq!(anim_first_frame(&img, 0).unwrap().4, [200, 0, 0, 255]);
+        // Complete the 1024-frame high-bit path with an index-bounded table.
+        img.header.aframes[0].flags = 0xC0;
+        img.header.frames.resize(1024, frame);
+        img.header.frames[1023] = frame;
+        img.header.fmodules[0].module = 1;
+        assert_eq!(aframe_index(&img.header.aframes[0]), 1023);
+        assert_eq!(anim_first_frame(&img, 0).unwrap().4, [0, 0, 200, 255]);
+        // Out-of-range frame reference yields no composed frame.
+        img.header.frames.truncate(4);
+        assert!(anim_first_frame(&img, 0).is_none());
+    }
+
+    #[test]
+    fn parses_low_byte_counts_and_rejects_truncated_sections() {
+        let flags = BS_FRAMES | BS_NFM_SHORT | BS_SKIP_FRAME_RC;
+        let mut b = header_bytes(flags);
+        b.extend_from_slice(&0u16.to_le_bytes()); // tnfm
+        b.extend_from_slice(&1u16.to_le_bytes()); // nf
+        b.extend_from_slice(&0x0102u16.to_le_bytes()); // count: low byte 2
+        b.extend_from_slice(&5u16.to_le_bytes()); // first_fmodule
+        let h = parse_bsprite_header(&b).unwrap();
+        assert_eq!(h.frames.len(), 1);
+        assert_eq!(h.frames[0].fmodule_count, 2);
+        assert_eq!(h.frames[0].first_fmodule, 5);
+        assert!(parse_bsprite_header(&b[..b.len() - 1]).is_none());
+
+        let flags = BS_ANIMS | BS_NAF_SHORT | BS_NO_AF_START;
+        let mut a = header_bytes(flags);
+        a.extend_from_slice(&0u16.to_le_bytes()); // tnaf
+        a.extend_from_slice(&1u16.to_le_bytes()); // na
+        a.extend_from_slice(&0x0203u16.to_le_bytes()); // count: low byte 3
+        let h = parse_bsprite_header(&a).unwrap();
+        assert_eq!(h.anims[0].aframe_count, 3);
+        assert_eq!(h.anims[0].first_aframe, 0);
+        assert!(parse_bsprite_header(&a[..a.len() - 1]).is_none());
+
+        let mut m = header_bytes(BS_MODULES);
+        m.extend_from_slice(&1u16.to_le_bytes());
+        m.push(0x00); // Image module, truncated after tag
+        m.extend_from_slice(&[0, 0]);
+        assert!(parse_bsprite_header(&m).is_none());
+
+        let flags = BS_SINGLE_IMAGE | BS_MODULE_IMAGES_TC_BMP;
+        let mut s = header_bytes(flags);
+        s.extend_from_slice(&0x4444u16.to_le_bytes());
+        s.extend_from_slice(&0u16.to_le_bytes());
+        s.push(1);
+        s.extend_from_slice(&1u16.to_le_bytes());
+        s.extend_from_slice(&1u16.to_le_bytes());
+        assert!(parse_bsprite_header(&s).is_some());
+        for cut in 0..s.len() {
+            assert!(parse_bsprite_header(&s[..cut]).is_none(), "cut {cut}");
+        }
     }
 }

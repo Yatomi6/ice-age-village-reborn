@@ -211,6 +211,83 @@ pub fn sprite_archive(sprite_id: u16) -> Option<String> {
     Some(format!("{archive}_{slot:03}.bin"))
 }
 
+/// Stable identity of one `21_001` record, independent of translated labels.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElementIdentity {
+    /// Logical element name (`21_001`), the join key with `21_002` entries.
+    pub key: String,
+    /// Record position in the table (keeps two records distinguishable even
+    /// when their logical names or translated `loc_key` collide).
+    pub record_index: usize,
+    /// `(sprite_id, anim)` variant carried by the template.
+    pub variant: (u16, u16),
+}
+
+/// Build one stable identity per parsed element record. Never derives identity
+/// from `loc_key` (a translated label key can be shared by several species).
+pub fn element_identities(elements: &[ElementDef]) -> Vec<ElementIdentity> {
+    elements
+        .iter()
+        .enumerate()
+        .map(|(record_index, e)| ElementIdentity {
+            key: e.name.clone(),
+            record_index,
+            variant: (e.sprite_id, e.anim),
+        })
+        .collect()
+}
+
+/// Link from one `21_002` shop card to its `21_001` element, preserving the
+/// card even when no element exists. The join key is the logical element name
+/// carried by both tables; `ShopEntry::id` is not reliable (duplicates and
+/// gaps in the shipped table) and `loc_key` is a translated label key.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ElementCardLink<'a> {
+    pub shop_index: usize,
+    pub key: &'a str,
+    pub element_index: Option<usize>,
+    pub element: Option<&'a ElementDef>,
+    pub shop: &'a ShopEntry,
+}
+
+/// Join every shop entry to the first element with the same logical name.
+/// Output order follows the shop table and never filters out unresolved cards.
+pub fn link_shop_cards<'a>(
+    elements: &'a [ElementDef],
+    shops: &'a [ShopEntry],
+) -> Vec<ElementCardLink<'a>> {
+    shops
+        .iter()
+        .enumerate()
+        .map(|(shop_index, shop)| {
+            let matched = elements
+                .iter()
+                .enumerate()
+                .find(|(_, element)| element.name == shop.name);
+            ElementCardLink {
+                shop_index,
+                key: &shop.name,
+                element_index: matched.map(|(index, _)| index),
+                element: matched.map(|(_, element)| element),
+                shop,
+            }
+        })
+        .collect()
+}
+
+/// Resolve an animal level tier by its numeric inclusive bounds only. The
+/// tier's translated `name` (e.g. an `ANIMAL_LEVEL_Tier_Name*` label) is never
+/// used to infer a species or a level. Malformed ranges (`min > max`) and
+/// absent levels return `None`.
+pub fn animal_tier_for_level(
+    tiers: &[crate::animal_levels::AnimalTierDef],
+    level: u32,
+) -> Option<&crate::animal_levels::AnimalTierDef> {
+    tiers.iter().find(|tier| {
+        tier.level_min <= tier.level_max && level >= tier.level_min && level <= tier.level_max
+    })
+}
+
 /// `21_001` — element templates (768 records).
 pub fn parse_elements(data: &[u8]) -> Option<Vec<ElementDef>> {
     let mut r = Reader::new(data);
@@ -880,5 +957,150 @@ mod economy_tests {
         // Boosts: +25% on 200 -> 250.
         assert_eq!(vip_adjust_percent(200, 25), 250);
         assert_eq!(vip_adjust_percent(500, 0), 500);
+    }
+}
+
+
+#[cfg(test)]
+mod identity_tests {
+    use super::*;
+    use crate::animal_levels::AnimalTierDef;
+
+    fn element(name: &str, loc_key: &str, sprite_id: u16, anim: u16) -> ElementDef {
+        ElementDef {
+            name: name.into(),
+            type_: 0,
+            subtype: 0,
+            loc_key: loc_key.into(),
+            sprite_id,
+            anim,
+            v12c: 0,
+            v12e: 0,
+            v130: 0,
+            v132: 0,
+            v134: 0,
+            v136: 0,
+            a0: String::new(),
+            ints: [0; 8],
+            width: 1,
+            height: 1,
+            v144: 0,
+            v110: 0,
+            flags_a: [0; 4],
+            b64: 0,
+            list_a: Vec::new(),
+            flag142: 0,
+            list_strings: Vec::new(),
+            v108: 0,
+            v10c: 0,
+            b60: 0,
+            holiday: String::new(),
+            v138: 0,
+            flag143: 0,
+            v114: 0,
+            v118: 0,
+            extra: [0; 2],
+            v128: 0,
+        }
+    }
+
+    fn shop(name: &str, id: u32) -> ShopEntry {
+        ShopEntry {
+            tag: 0,
+            name: name.into(),
+            price: 10,
+            flags: 0,
+            price2: 0,
+            category: 0,
+            field_44: 0,
+            id,
+            field_5c: 0,
+            field_48: 0,
+            field_4c: 0,
+        }
+    }
+
+    fn tier(id: u32, name: &str, min: u32, max: u32) -> AnimalTierDef {
+        AnimalTierDef {
+            id,
+            name: name.into(),
+            level_min: min,
+            level_max: max,
+            next_min: 0,
+            next_max: 0,
+            ids_a: Vec::new(),
+            ids_b: Vec::new(),
+            ids_c: Vec::new(),
+            pair_a: [0; 2],
+            pair_b: [0; 2],
+            floats: [0.0; 3],
+            tail: [0; 6],
+        }
+    }
+
+    #[test]
+    fn homonyms_baby_and_adult_keep_one_stable_identity_per_record() {
+        // Same translated label for three different records (homonym risk),
+        // same shop id for two cards (id collision risk).
+        let elements = vec![
+            element("ani_a", "Label_Same", 1001, 2),
+            element("ani_b", "Label_Same", 1002, 5),
+            element("ani_a_baby", "Label_Same", 1001, 2),
+        ];
+        let shops = vec![
+            shop("ani_a", 900),
+            shop("ani_b", 900),
+            shop("ani_a_baby", 1),
+            shop("ani_missing", 2),
+        ];
+        let identities = element_identities(&elements);
+        assert_eq!(identities.len(), 3);
+        assert_eq!(
+            identities
+                .iter()
+                .map(|i| (i.key.as_str(), i.record_index, i.variant))
+                .collect::<Vec<_>>(),
+            vec![
+                ("ani_a", 0, (1001, 2)),
+                ("ani_b", 1, (1002, 5)),
+                ("ani_a_baby", 2, (1001, 2)),
+            ]
+        );
+        let links = link_shop_cards(&elements, &shops);
+        assert_eq!(links.len(), 4);
+        assert_eq!(
+            links
+                .iter()
+                .map(|l| (l.shop_index, l.key, l.element_index, l.shop.id))
+                .collect::<Vec<_>>(),
+            vec![
+                (0, "ani_a", Some(0), 900),
+                (1, "ani_b", Some(1), 900),
+                (2, "ani_a_baby", Some(2), 1),
+                (3, "ani_missing", None, 2),
+            ]
+        );
+        assert_eq!(links[0].element.unwrap().sprite_id, 1001);
+        assert_eq!(links[1].element.unwrap().sprite_id, 1002);
+        assert_eq!(links[2].element.unwrap().sprite_id, 1001);
+        assert!(links[3].element.is_none());
+    }
+
+    #[test]
+    fn animal_tiers_resolve_by_level_and_missing_level_is_none() {
+        let tiers = vec![
+            tier(1, "ANIMAL_LEVEL_Tier_Name1", 1, 10),
+            tier(2, "ANIMAL_LEVEL_Tier_Name1", 21, 30),
+            tier(9, "Malformed", 40, 35),
+        ];
+        assert_eq!(animal_tier_for_level(&tiers, 1).map(|t| t.id), Some(1));
+        assert_eq!(animal_tier_for_level(&tiers, 10).map(|t| t.id), Some(1));
+        assert_eq!(animal_tier_for_level(&tiers, 15).map(|t| t.id), None);
+        assert_eq!(animal_tier_for_level(&tiers, 21).map(|t| t.id), Some(2));
+        assert_eq!(animal_tier_for_level(&tiers, 30).map(|t| t.id), Some(2));
+        assert_eq!(animal_tier_for_level(&tiers, 0).map(|t| t.id), None);
+        assert_eq!(animal_tier_for_level(&tiers, 36).map(|t| t.id), None);
+        // A malformed range is never selected, even inside its endpoints.
+        assert_eq!(animal_tier_for_level(&tiers, 37).map(|t| t.id), None);
     }
 }
