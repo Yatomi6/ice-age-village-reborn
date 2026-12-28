@@ -1033,13 +1033,21 @@ pub(super) fn inventory_window(
     shop_page_window(items_len, start_row * 4, page)
 }
 
+/// Index actif de la galerie : dernière ligne si la sélection dépasse la
+/// liste, `None` si la galerie est vide (l'en-tête du détail et la ligne
+/// surlignée lisent tous deux cet index).
+pub(super) fn active_collection(defs_len: usize, coll_sel: usize) -> Option<usize> {
+    (defs_len > 0).then(|| coll_sel.min(defs_len - 1))
+}
+
 /// Fenêtre visible de la galerie : 5 lignes autour de la sélection.
 pub(super) fn collection_window(
     defs_len: usize,
     coll_sel: usize,
     page: usize,
 ) -> std::ops::Range<usize> {
-    let start = scroll_to_show(0, coll_sel, defs_len, page);
+    let selected = active_collection(defs_len, coll_sel).unwrap_or(0);
+    let start = scroll_to_show(0, selected, defs_len, page);
     shop_page_window(defs_len, start, page)
 }
 
@@ -2143,11 +2151,11 @@ pub(super) fn draw_collections(
                 with_alpha(rgba(14, 18, 18, 100), a),
             );
             let defs = sess.collections().defs();
-            let selected = coll_sel.min(defs.len().saturating_sub(1));
+            let selected = active_collection(defs.len(), coll_sel).unwrap_or(0);
             let page = layout.list_rows.len();
-            let window = collection_window(defs.len(), coll_sel, page);
+            let window = collection_window(defs.len(), selected, page);
             let start = window.start;
-            for (bounds, selection) in collection_content_hits(&layout, defs.len(), coll_sel) {
+            for (bounds, selection) in collection_content_hits(&layout, defs.len(), selected) {
                 hits.add(bounds.rect(), selection);
             }
             for (slot, row_bounds) in layout.list_rows.iter().enumerate() {
@@ -3984,6 +3992,119 @@ mod tests {
             placed,
             refund,
             sellable: refund > 0,
+        }
+    }
+
+    fn collection_test_table(names: &[&str]) -> Vec<u8> {
+        fn push_string(out: &mut Vec<u8>, value: &str) {
+            out.extend_from_slice(&(value.len() as u16).to_le_bytes());
+            out.extend_from_slice(value.as_bytes());
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(&(names.len() as u32).to_le_bytes());
+        for (index, name) in names.iter().enumerate() {
+            push_string(&mut out, name);
+            push_string(&mut out, &format!("Collection_{index}_Name"));
+            push_string(&mut out, &format!("Collection_{index}_Desc"));
+            for slot in 0..4 {
+                let animal = if slot == 0 {
+                    format!("ani_{index}")
+                } else {
+                    String::new()
+                };
+                push_string(&mut out, &animal);
+            }
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.extend_from_slice(&(5_000u32 * (index as u32 + 1)).to_le_bytes());
+            push_string(&mut out, "");
+            out.extend_from_slice(&(20_587u32 + index as u32).to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn collection_list_handles_empty_short_long_and_last_row_with_matching_header() {
+        // COL02 : la galerie lit sa propre source (`CollectionLog` / 21_012),
+        // pas P=30. Noms, ordre, marqueurs verrouillés et dernière ligne.
+        let names: Vec<String> = (1..=7).map(|i| format!("collect_{i:02}")).collect();
+        let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let log = CollectionLog::from_table(&collection_test_table(&name_refs)).unwrap();
+        assert_eq!(
+            log.defs().iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
+            name_refs
+        );
+        let lang: HashMap<String, String> = (0..7)
+            .map(|i| {
+                (
+                    format!("Collection_{i}_Name"),
+                    format!("Collection {}", i + 1),
+                )
+            })
+            .collect();
+        for (index, def) in log.defs().iter().enumerate() {
+            assert_eq!(
+                collection_label(&lang, &def.loc_name),
+                format!("Collection {}", index + 1)
+            );
+            // Sauvegarde absente : toutes les lignes sont verrouillées (pas
+            // encore complètes), aucun marqueur coché inventé.
+            assert!(!log.is_complete(&def.name));
+        }
+        // Clé absente : repli générique localisé, jamais `collect_*`.
+        assert_eq!(
+            collection_label(&HashMap::from([("MessageQuestionMark".into(), "?".into())]), "missing"),
+            "?"
+        );
+
+        // Galerie vide : aucune ligne active, fenêtre vide.
+        assert_eq!(active_collection(0, 0), None);
+        assert_eq!(collection_window(0, 0, 5), 0..0);
+        assert!(collection_content_hits(&CollectionsLayout::new(938., 522.), 0, 0).is_empty());
+        // Liste courte (3 < 5) : toutes les lignes tiennent, dernière incluse.
+        assert_eq!(active_collection(3, 99), Some(2));
+        assert_eq!(collection_window(3, 2, 5), 0..3);
+        let hit_rows = collection_content_hits(&CollectionsLayout::new(938., 522.), 3, 2);
+        assert_eq!(hit_rows.len(), 3);
+        assert!(hit_rows.iter().any(|(_, s)| *s == Selection::Row(2)));
+        // Liste longue (7) : dernière ligne sélectionnée, page ancrée 2..7.
+        let last = active_collection(7, 6).unwrap();
+        assert_eq!(last, 6);
+        assert_eq!(collection_window(7, 6, 5), 2..7);
+        let hit_rows = collection_content_hits(&CollectionsLayout::new(938., 522.), 7, 6);
+        assert_eq!(hit_rows.len(), 5);
+        assert!(hit_rows
+            .iter()
+            .filter_map(|(_, s)| match s {
+                Selection::Row(index) => Some(*index),
+                _ => None,
+            })
+            .eq(2..7));
+        // L'en-tête du détail lit la même ligne active que la ligne surlignée.
+        let def = &log.defs()[last];
+        assert_eq!(def.name, "collect_07");
+        assert_eq!(
+            collection_label(&lang, &def.loc_name),
+            "Collection 7"
+        );
+        // Sélection hors liste : repli sur la dernière ligne et sa page.
+        assert_eq!(active_collection(7, 999), Some(6));
+        assert!(collection_window(7, 999, 5).contains(&6));
+        // Dernière page incomplète : total 12, dernière ligne 11 → 7..12.
+        assert_eq!(collection_window(12, 11, 5), 7..12);
+        // Quatre tailles utiles : les 5 lignes et leur cible restent dans le
+        // panneau et disjointes du détail.
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = CollectionsLayout::new(width, height);
+            for (bounds, selection) in collection_content_hits(&layout, 7, 6) {
+                assert!(matches!(selection, Selection::Row(_)));
+                inside(bounds, layout.panel);
+                assert!(!bounds.overlaps(layout.detail));
+            }
         }
     }
 
