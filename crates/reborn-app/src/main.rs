@@ -3389,8 +3389,6 @@ fn draw_recovery(labels: &[String; 3]) -> [Rect; 2] {
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    let mut monitor = diagnostics::Monitor::new();
-    let mut extensions = mods::Mods::load();
     let args: Vec<String> = std::env::args().collect();
     let cache = args
         .get(1)
@@ -3400,11 +3398,7 @@ async fn main() {
     let save_path = std::env::var("REBORN_SAVE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
-    let atlases = loop {
-        let loaded = load_atlases(&cache).await;
-        if !needs_recovery(loaded.len()) {
-            break loaded;
-        }
+    while run_client(cache.clone(), save_path.clone()).await.is_err() {
         let french = Preferences::restore(&save_path).map_or(true, |p| p.french);
         let labels = recovery_labels(&cache, french);
         loop {
@@ -3423,7 +3417,17 @@ async fn main() {
                 None => {}
             }
         }
-    };
+    }
+}
+
+// Release textures and the profile lock before retrying the whole local load.
+async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
+    let mut monitor = diagnostics::Monitor::new();
+    let mut extensions = mods::Mods::load();
+    let atlases = load_atlases(&cache).await;
+    if needs_recovery(atlases.len()) {
+        return Err(());
+    }
     let skin = textures::Skin::new(&atlases);
 
     // Optional village map (start.data from amz cache), shown in mode 2.
@@ -3489,11 +3493,22 @@ async fn main() {
         Ok(session) => session,
         Err(e) => {
             event!(1, "cannot lock or recover save directory: {e}");
-            return;
+            return Err(());
         }
     };
-    let map_bytes = std::fs::read(&save_path).ok();
+    let map_bytes = match std::fs::read(&save_path) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            event!(1, "map read failed: {e}");
+            return Err(());
+        }
+    };
     let base_save = map_bytes.as_deref().and_then(SaveFile::decode);
+    if map_bytes.is_some() && base_save.is_none() {
+        event!(1, "map decode failed");
+        return Err(());
+    }
     if let Some(saved) = &base_save {
         event!(
             3,
@@ -3749,6 +3764,15 @@ async fn main() {
             );
         }
     }
+    let viewer = std::env::var("REBORN_MODE")
+        .ok()
+        .and_then(|v| v.parse::<u8>().ok())
+        .is_some()
+        || std::env::var_os("REBORN_BENCH_FRAMES").is_some();
+    if !scene_ui::startup_ready(viewer, world.is_some(), game_session.is_some()) {
+        event!(1, "local village unavailable");
+        return Err(());
+    }
     if let Some(sess) = &game_session {
         let lvl = sess.simulation().game().level;
         if let Some(p) = level_progress.iter().find(|p| p.level == lvl) {
@@ -3916,7 +3940,7 @@ async fn main() {
         .ok()
         .and_then(|v| v.parse().ok());
     let mut mode = env_mode.unwrap_or(2u8);
-    let mut started = env_mode.is_some() || std::env::var_os("REBORN_BENCH_FRAMES").is_some();
+    let mut started = viewer;
     let mut index = std::env::var("REBORN_INDEX")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -6779,6 +6803,7 @@ async fn main() {
         }
         next_frame().await;
     }
+    Ok(())
 }
 
 fn window_conf() -> Conf {

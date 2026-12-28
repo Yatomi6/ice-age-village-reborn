@@ -56,6 +56,11 @@ fn caption<'a>(
         .map_or(fallback, String::as_str)
 }
 
+/// The atlas viewer and benchmark do not require a playable village.
+pub(super) fn startup_ready(viewer: bool, world: bool, session: bool) -> bool {
+    viewer || (world && session)
+}
+
 pub fn intro(loading: bool) -> Scene {
     let (screen, key, next) = if loading {
         (Screen::Loading, "MainMiscTapToCont", Screen::Title)
@@ -887,6 +892,15 @@ mod tests {
         ]);
         assert_eq!(localized_event_names(&events, &lang), ["Winter"]);
         assert!(localized_event_names(&events, &HashMap::new()).is_empty());
+    }
+
+    #[test]
+    fn partial_startup_retries_until_world_and_session_are_ready() {
+        for (world, session) in [(false, false), (true, false), (false, true)] {
+            assert!(!startup_ready(false, world, session));
+            assert!(startup_ready(true, world, session));
+        }
+        assert!(startup_ready(false, true, true));
     }
 
     #[test]
