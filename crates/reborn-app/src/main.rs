@@ -3851,6 +3851,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
     let mut shop_scroll = 0usize;
     let mut shop_detail = false;
     let mut sale = SaleState::default();
+    let mut response_keys = ui_reborn::ResponseKeys::default();
     let mut shop_confirm = PurchaseState::default();
     let mut collections = CollectionsState::new();
     let mut inventory = ui_shop::InventorySelection::new();
@@ -3982,6 +3983,11 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
     }
 
     loop {
+        let fresh_response = response_keys.sample(
+            [KeyCode::Enter, KeyCode::Space, KeyCode::Escape]
+                .into_iter()
+                .any(is_key_down),
+        );
         if is_quit_requested() {
             exit.request();
         }
@@ -4485,7 +4491,13 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                 // Exactly one scene action per frame. Enter on a focused link must
                 // never also confirm the destination's selected row.
                 let panel_active = panel.is_some();
+                let response_modal = popup || quest_modal || nav.detail() == Some(Detail::Confirm);
                 let pressed = |key| {
+                    if response_modal && matches!(key, KeyCode::Enter | KeyCode::Space | KeyCode::Escape)
+                        && !fresh_response
+                    {
+                        return false;
+                    }
                     !locked
                         && match &action {
                             Some(a) => scene_ui::key(a) == Some(key),
@@ -4505,7 +4517,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                 // Échap ferme ou annule la confirmation de destination).
                 if let Some(flow) = quest_flow
                     .clone()
-                    .filter(|_| !popup && completion.is_empty())
+                    .filter(|_| fresh_response && !popup && completion.is_empty())
                 {
                     use ui_quests::{FlowInput, QuestFlow};
                     let input = if is_key_pressed(KeyCode::Escape) {
