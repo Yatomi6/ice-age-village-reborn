@@ -187,6 +187,26 @@ La scène de jeu réelle (menu, chargement, village) est créée via `NewApp` et
 pilotée par cette boucle ; c'est le prochain point à décoder pour établir
 l'enchaînement après le logo.
 
+### 2.9 Application `glf` et état immédiatement après le logo
+
+- `NewApp` (`0x45bd18`) construit un `glf::Application` (taille `0x3b0`).
+- `glf::Application::SecondaryInit` (`0x45bee0`) règle les dimensions via
+  `PackageUtils::GetWidth/GetHeight`, appelle `PackageUtils::ShowLogo(&0)` puis
+  `FUN_00743948`.
+- `glf::Application::Update` (`0x45be98`) → `FUN_00744114` (`0x744114`) :
+  rendu de la vue racine (`PTR_DAT_01982398`) et gestion des événements.
+- `FUN_004a5bb0` (initialisation de l'état de jeu, console de debug
+  `ADDHOUR`, `TOLEVEL`, etc.) met le marqueur `UI+0xd80 = 0x517` puis appelle
+  `hideloading` (`FUN_0074534c`) : la fermeture du logo est donc liée à
+  l'initialisation de l'état de jeu.
+- `FUN_005f4b2c` (`0x5f4b2c`) traite ce marqueur `0x517` et dessine l'image
+  centrale associée (table `UI+0x1cf8`), puis gère les messages de mise à jour
+  (`MessageUpdateCheck`, `MessageSpacePrompt`, `MessageConnectionPrompt`).
+
+Point à trancher : le marqueur `0x517` correspond à l'écran de chargement
+interne ou directement à la première image du village ; le décodage de
+`NewApp` / des vues `glf` et de `FUN_00744114` doit le confirmer.
+
 ### 2.8 Musique
 
 - `m_title.wav` présent dans `~/iav-cache/audio/`.
