@@ -2977,7 +2977,7 @@ impl Ui<'_, '_> {
 fn quest_panel_action(
     sess: &mut Session,
     lang: &HashMap<String, String>,
-    quest_sel: usize,
+    quests: &mut ui_quests::QuestSelection,
     audio: &mut Option<AudioEngine>,
     notice: &mut Option<(String, f32)>,
     panel: &mut Option<Panel>,
@@ -2990,7 +2990,7 @@ fn quest_panel_action(
     let level = sess.simulation().game().level;
     let (def, action, dest) = {
         let ql = sess.simulation().quests();
-        let Some(def) = ql.defs.get(quest_sel).cloned() else {
+        let Some(def) = ql.defs.get(quests.selected()).cloned() else {
             return;
         };
         (
@@ -3016,6 +3016,7 @@ fn quest_panel_action(
             }
         }
         ui_quests::QuestAction::Guide => {
+            quests.leave_for_village();
             event!(3, "quest guide: {}", def.name);
             *quest_flow = Some(ui_quests::QuestFlow::Objective {
                 quest: def.name.clone(),
@@ -3058,6 +3059,7 @@ fn apply_quest_flow_input(
     audio: &mut Option<AudioEngine>,
     selected: &mut Option<usize>,
     quest_flow: &mut Option<ui_quests::QuestFlow>,
+    quests: &mut ui_quests::QuestSelection,
     flow: &ui_quests::QuestFlow,
     input: ui_quests::FlowInput,
 ) {
@@ -3079,6 +3081,7 @@ fn apply_quest_flow_input(
     }
     if let QuestFlow::Destination { quest, dest } = flow {
         if input == FlowInput::Confirm {
+            quests.leave_for_village();
             event!(3, "quest goto: {} -> {:?}", quest, *dest);
             let ql = sess.simulation().quests();
             if let Some(def) = ql.def(quest) {
@@ -3779,7 +3782,7 @@ async fn main() {
     // C24 : état du panneau P=12 Menu/pause décodé (`ui_menu`).
     let mut menu_state = ui_menu::MenuState::default();
     menu_state.sync_language(&lang);
-    let mut quest_sel = 0usize;
+    let mut quests = ui_quests::QuestSelection::new();
     let mut quest_flow: Option<ui_quests::QuestFlow> = None;
     let mut quest_completed_queue: std::collections::VecDeque<String> =
         std::collections::VecDeque::new();
@@ -4415,6 +4418,7 @@ async fn main() {
                             &mut audio,
                             &mut selected,
                             &mut quest_flow,
+                            &mut quests,
                             &flow,
                             input,
                         );
@@ -4486,14 +4490,6 @@ async fn main() {
                     if let Some(target) =
                         scene_ui::panel_target(pressed).filter(|_| nav.detail().is_none())
                     {
-                        if target == Panel::Quests && panel != Some(target) {
-                            let ql = sess.simulation().quests();
-                            quest_sel = ql
-                                .active
-                                .as_deref()
-                                .and_then(|n| ql.defs.iter().position(|d| d.name == n))
-                                .unwrap_or(0);
-                        }
                         if target != Panel::Nursery {
                             nursery_detail = false;
                         }
@@ -4703,15 +4699,16 @@ async fn main() {
                                 }
                             }
                             Some(Panel::Quests) => {
-                                let n = sess.simulation().quests().defs.len();
+                                let ql = sess.simulation().quests();
+                                let n = ql.defs.len();
                                 if n > 0 && pressed(KeyCode::Up) {
-                                    quest_sel = (quest_sel + n - 1) % n;
+                                    quests.select(ql, (quests.selected() + n - 1) % n);
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
                                 if n > 0 && pressed(KeyCode::Down) {
-                                    quest_sel = (quest_sel + 1) % n;
+                                    quests.select(ql, (quests.selected() + 1) % n);
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
@@ -4720,7 +4717,7 @@ async fn main() {
                                     quest_panel_action(
                                         sess,
                                         &lang,
-                                        quest_sel,
+                                        &mut quests,
                                         &mut audio,
                                         &mut notice,
                                         &mut panel,
@@ -5482,6 +5479,9 @@ async fn main() {
                         Color::from_rgba(120, 200, 255, 180),
                     );
                 }
+                if panel == Some(Panel::Quests) && panel_shown != panel {
+                    quests.open(sess.simulation().quests());
+                }
                 controls.sync(panel, arcade_open);
                 if panel.is_some() {
                     panel_shown = panel;
@@ -5843,7 +5843,7 @@ async fn main() {
                                 &mut hits,
                                 &ui,
                                 sess,
-                                quest_sel,
+                                quests.selected(),
                                 controls.keyboard_focused(),
                                 fx,
                                 show_debug_hud,
@@ -6089,13 +6089,15 @@ async fn main() {
                                     shop_confirm.cancel();
                                     shop_detail = false;
                                 }
-                                (Panel::Quests, Selection::Row(i)) => quest_sel = i,
+                                (Panel::Quests, Selection::Row(i)) => {
+                                    quests.select(sess.simulation().quests(), i);
+                                }
                                 (Panel::Quests, Selection::QuestAccept)
                                 | (Panel::Quests, Selection::QuestGuide) => {
                                     quest_panel_action(
                                         sess,
                                         &lang,
-                                        quest_sel,
+                                        &mut quests,
                                         &mut audio,
                                         &mut notice,
                                         &mut panel,
@@ -6250,6 +6252,7 @@ async fn main() {
                                     &mut audio,
                                     &mut selected,
                                     &mut quest_flow,
+                                    &mut quests,
                                     &flow,
                                     input,
                                 );
@@ -8030,14 +8033,70 @@ mod ui_tests {
         assert_eq!(collection_event_args(&catalog, "deco_a"), (1, 4));
     }
 
+    fn check_quest_round_trip(sess: &mut Session) {
+        let mut quests = ui_quests::QuestSelection::new();
+        let log = sess.simulation().quests();
+        quests.open(log);
+        assert_eq!(quests.selected(), 0);
+        quests.select(log, 1);
+        let mut panel = Some(Panel::Quests);
+        let mut shown = panel;
+        let mut flow = None;
+        quest_panel_action(
+            sess,
+            &HashMap::new(),
+            &mut quests,
+            &mut None,
+            &mut None,
+            &mut panel,
+            &mut Fade::default(),
+            &mut shown,
+            &mut flow,
+            1000,
+            0.,
+        );
+        assert_eq!((panel, shown), (None, None));
+        let mut selected = None;
+        for click in [Selection::QuestGo, Selection::QuestConfirmYes] {
+            let current = flow.take().unwrap();
+            let input = ui_quests::flow_click(&current, click).unwrap();
+            apply_quest_flow_input(
+                sess,
+                &mut None,
+                &mut selected,
+                &mut flow,
+                &mut quests,
+                &current,
+                input,
+            );
+        }
+        assert!(flow.is_none());
+        assert_eq!(selected, Some(0));
+        quests.open(sess.simulation().quests());
+        assert_eq!(quests.selected(), 1);
+    }
+
     #[test]
     fn purchase_and_harvest_publish_once_after_durable_save() {
         let dir = std::env::temp_dir().join(format!("ic1-{}-{}", std::process::id(), now_ms()));
         std::fs::create_dir(&dir).unwrap();
         std::fs::create_dir(dir.join("tables")).unwrap();
-        for file in ["21_003.bin", "21_004.bin"] {
-            std::fs::write(dir.join("tables").join(file), [0; 4]).unwrap();
+        let mut defs = 2u32.to_le_bytes().to_vec();
+        for quest in ["first", "second"] {
+            put_str(&mut defs, quest);
+            defs.extend([0; 24]); // a, b, no prerequisites/tasks, three rewards
+            put_str(&mut defs, "producer");
+            put_str(&mut defs, "");
+            defs.extend([0; 4]); // intro flag
+            for _ in 0..3 {
+                put_str(&mut defs, "");
+            }
+            defs.extend([0; 4]); // quest id
+            put_str(&mut defs, "");
+            defs.extend([0; 26]); // flags, empty extra list, tail
         }
+        std::fs::write(dir.join("tables/21_003.bin"), defs).unwrap();
+        std::fs::write(dir.join("tables/21_004.bin"), [0; 4]).unwrap();
         let path = dir.join("IceAgeMap");
         let tx = transaction::Session::open(&path).unwrap();
         let ct = collection_table();
@@ -8087,7 +8146,10 @@ mod ui_tests {
         let mut sess = Session::load(
             Blocks {
                 map: &default_map_plain(None),
-                statuses: &encode_quests(&[]),
+                statuses: &encode_quests(&[
+                    reborn_formats::save::QuestStatus::new("first", 1, 0, 0),
+                    reborn_formats::save::QuestStatus::new("second", 1, 0, 0),
+                ]),
                 nursery: &default_nursery(),
                 collections: &CollectionLog::from_table(&ct).unwrap().to_plaintext(),
                 achievements: &AchievementLog::from_table(&at).unwrap().to_plaintext(),
@@ -8171,6 +8233,7 @@ mod ui_tests {
                 .len(),
             1
         );
+        check_quest_round_trip(&mut sess);
         sess.tick(2000);
         assert!(collect_once(&mut sess, &catalog, &mut None, 0));
         assert!(!collect_once(&mut sess, &catalog, &mut None, 0));
