@@ -124,35 +124,65 @@ struct Slice {
     dest: Rect,
 }
 
+/// Découpe en neuf tranches : coins à l’échelle, bords étirés, centre
+/// rempli. Les marges ne dépassent jamais la moitié de la source ni de la
+/// destination. Une source ou une destination nulle, négative ou non finie
+/// ne produit ni taille négative ni coordonnée non finie : les tranches
+/// correspondantes ont une taille nulle.
 fn nine_slice_parts(source: Rect, dest: Rect, inset: f32) -> [Slice; 9] {
-    let inset_x = inset.clamp(0.0, source.w * 0.5);
-    let inset_y = inset.clamp(0.0, source.h * 0.5);
-    let scale = (dest.w / source.w).min(dest.h / source.h).max(0.0);
-    let dest_inset_x = (inset_x * scale).min(dest.w * 0.5);
-    let dest_inset_y = (inset_y * scale).min(dest.h * 0.5);
+    let src_w = if source.w.is_finite() {
+        source.w.max(0.)
+    } else {
+        0.
+    };
+    let src_h = if source.h.is_finite() {
+        source.h.max(0.)
+    } else {
+        0.
+    };
+    let dest_w = if dest.w.is_finite() {
+        dest.w.max(0.)
+    } else {
+        0.
+    };
+    let dest_h = if dest.h.is_finite() {
+        dest.h.max(0.)
+    } else {
+        0.
+    };
+    let inset = if inset.is_finite() { inset.max(0.) } else { 0. };
+    let inset_x = inset.min(src_w * 0.5);
+    let inset_y = inset.min(src_h * 0.5);
+    let scale = if src_w > 0. && src_h > 0. {
+        (dest_w / src_w).min(dest_h / src_h).max(0.)
+    } else {
+        0.
+    };
+    let dest_inset_x = (inset_x * scale).min(dest_w * 0.5);
+    let dest_inset_y = (inset_y * scale).min(dest_h * 0.5);
     let sx = [
         source.x,
         source.x + inset_x,
-        source.right() - inset_x,
-        source.right(),
+        source.x + src_w - inset_x,
+        source.x + src_w,
     ];
     let sy = [
         source.y,
         source.y + inset_y,
-        source.bottom() - inset_y,
-        source.bottom(),
+        source.y + src_h - inset_y,
+        source.y + src_h,
     ];
     let dx = [
         dest.x,
         dest.x + dest_inset_x,
-        dest.right() - dest_inset_x,
-        dest.right(),
+        dest.x + dest_w - dest_inset_x,
+        dest.x + dest_w,
     ];
     let dy = [
         dest.y,
         dest.y + dest_inset_y,
-        dest.bottom() - dest_inset_y,
-        dest.bottom(),
+        dest.y + dest_h - dest_inset_y,
+        dest.y + dest_h,
     ];
     std::array::from_fn(|i| {
         let col = i % 3;
@@ -943,6 +973,94 @@ mod tests {
                 area += slice.dest.w * slice.dest.h;
             }
             assert!((area - w * h).abs() < 0.001, "{w}×{h} : aire {area}");
+        }
+    }
+
+    // ---------------------------------------------------------------
+    // ART04 — cadres extensibles : destination plus petite que les marges,
+    // rectangles négatifs ou invalides, coins, jointures et teinte.
+    // ---------------------------------------------------------------
+
+    #[test]
+    fn nine_slice_joins_touch_and_never_go_negative() {
+        let source = Rect::new(10., 20., 40., 30.);
+        // Marges plus grandes que la destination et rectangles négatifs :
+        // aucune tranche négative, aire conservée, aucun trou ni chevauchement.
+        for (w, h) in [
+            (4., 3.),
+            (1., 1.),
+            (0., 0.),
+            (-10., 5.),
+            (5., -10.),
+            (-3., -4.),
+            (37.4, 19.6),
+        ] {
+            let dest = Rect::new(7., 9., w, h);
+            let slices = nine_slice_parts(source, dest, 20.);
+            let mut area = 0.;
+            for slice in slices {
+                assert!(
+                    slice.dest.w >= 0. && slice.dest.h >= 0.,
+                    "{w}×{h} : {:?}",
+                    slice.dest
+                );
+                assert!(slice.source.w >= 0. && slice.source.h >= 0.);
+                assert!(slice.dest.x >= dest.x - 0.001);
+                assert!(slice.dest.x + slice.dest.w <= dest.x + w.max(0.) + 0.001);
+                area += slice.dest.w * slice.dest.h;
+            }
+            assert!(
+                (area - w.max(0.) * h.max(0.)).abs() < 0.001,
+                "{w}×{h} : aire {area}"
+            );
+            // Jointures : chaque bord droit bas rejoint le bord gauche voisin.
+            for row in 0..3 {
+                for col in 0..2 {
+                    let left = slices[row * 3 + col].dest;
+                    let right = slices[row * 3 + col + 1].dest;
+                    assert!((left.x + left.w - right.x).abs() < 0.001);
+                    assert!((left.y - right.y).abs() < 0.001);
+                    assert!((left.h - right.h).abs() < 0.001);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn nine_slice_rejects_empty_or_non_finite_inputs() {
+        let dest = Rect::new(0., 0., 20., 20.);
+        for (source, inset) in [
+            (Rect::new(0., 0., 0., 10.), 4.),
+            (Rect::new(0., 0., -5., 10.), 4.),
+            (Rect::new(0., 0., 10., 10.), f32::NAN),
+            (Rect::new(0., 0., 10., 10.), f32::INFINITY),
+            (Rect::new(0., 0., f32::NAN, 10.), 4.),
+        ] {
+            for slice in nine_slice_parts(source, dest, inset) {
+                for v in [
+                    slice.dest.x,
+                    slice.dest.y,
+                    slice.dest.w,
+                    slice.dest.h,
+                    slice.source.x,
+                    slice.source.y,
+                    slice.source.w,
+                    slice.source.h,
+                ] {
+                    assert!(v.is_finite(), "{source:?} marge {inset} : {v}");
+                }
+                assert!(slice.dest.w >= 0. && slice.dest.h >= 0.);
+                assert!(slice.source.w >= 0. && slice.source.h >= 0.);
+            }
+        }
+        // Destination non finie : même règle.
+        for bad in [
+            Rect::new(0., 0., f32::NAN, 20.),
+            Rect::new(0., 0., 20., f32::INFINITY),
+        ] {
+            for slice in nine_slice_parts(Rect::new(0., 0., 10., 10.), bad, 3.) {
+                assert!(slice.dest.w.is_finite() && slice.dest.h >= 0.);
+            }
         }
     }
 
