@@ -167,6 +167,26 @@ Reste à établir : l'état/stade affiché juste après la fermeture du logo
 (écran de chargement interne ou village), et la durée/condition exacte de
 fermeture.
 
+### 2.8 Boucle principale native
+
+- `GL2JNILib.NativeInit` (Ghidra `0x45f834`) → `Internal::Init` puis
+  `FUN_010c41fc` (`0x10c41fc`) qui crée un thread `pthread_create` sur
+  `FUN_010c4158`.
+- `FUN_010c4158` appelle `NewApp(0, "")` (fabrique d'application) puis entre
+  dans la boucle `FUN_010c7750` (`0x10c7750`) : machine à états
+  `param_1+0x130` (états 0..3 : attente surface, rendu, arrêt) avec
+  `eglSwapBuffers`, et appels de rendu via le vtable de l'application
+  (`**(code**)(**(long**)(app+8) + 0x50)`).
+- `NativeSurfaceChanged` (`0x45f8b4`) transmet la surface et ses dimensions au
+  moteur ; `NativeOnTouch` (`0x45f930`) route les événements tactiles vers
+  `FUN_00744280`.
+- `NativeOnPause` / `NativeOnResume` (`0x45f888` / `0x45f85c`) passent par
+  `Internal::PreGamePause/Resume` et `FUN_010c4268` / `FUN_010c42e0`.
+
+La scène de jeu réelle (menu, chargement, village) est créée via `NewApp` et
+pilotée par cette boucle ; c'est le prochain point à décoder pour établir
+l'enchaînement après le logo.
+
 ### 2.8 Musique
 
 - `m_title.wav` présent dans `~/iav-cache/audio/`.
