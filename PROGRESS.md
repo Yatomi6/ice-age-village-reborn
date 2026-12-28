@@ -43,3 +43,8 @@ Décision : [docs/decisions/2026-12-28-purge-et-reconstruction.md](docs/decision
 chargement et l'écran titre, puis les implémenter avec leurs assets et textes
 d'origine. Voir [docs/progress/board.md](docs/progress/board.md) et les
 inconnues U014–U015.
+
+## 29 décembre 2026 — passation tranche 1
+
+- Passage automatique logo → écran de chargement (`SPLASH_DURATION_S = 2.0` s, provisoire U026).
+- Fiche de reprise complète : [`docs/progress/reprise-tranche-1.md`](docs/progress/reprise-tranche-1.md).

@@ -25,6 +25,11 @@ use std::path::{Path, PathBuf};
 
 const NOTICE: &str = "Interface inventée retirée. Reconstruction à partir des fonctions décodées.";
 
+/// Durée d'affichage du logo avant l'écran de chargement interne.
+/// La durée exacte reste inconnue (U026) ; le passage est rendu automatique
+/// comme dans le jeu original.
+const SPLASH_DURATION_S: f64 = 2.0;
+
 /// Fond de l'écran de démarrage, extrait de `res/drawable/logo_background_color.xml`
 /// (APK) par `reborn-import --splash`. Aucune valeur n'est choisie par le client.
 #[derive(Deserialize)]
@@ -172,6 +177,7 @@ async fn main() {
     }
     let mut loading: Option<loading::LoadingScreen> = None;
     let mut show_loading = false;
+    let splash_start = get_time();
     loop {
         if !show_loading {
             if let Some(splash) = &splash {
@@ -183,10 +189,9 @@ async fn main() {
                 if is_key_pressed(KeyCode::Escape) {
                     break;
                 }
-                // Contrôle de test : passage manuel à l'écran de chargement
-                // décodé (la condition temporelle du logo n'est pas encore
-                // établie par le code).
-                if is_key_pressed(KeyCode::Space) {
+                // Passage automatique vers l'écran de chargement décodé.
+                // La durée exacte du logo reste à confirmer (U026).
+                if get_time() - splash_start >= SPLASH_DURATION_S {
                     if loading.is_none() {
                         loading = loading::LoadingScreen::load(&cache);
                         if loading.is_none() {

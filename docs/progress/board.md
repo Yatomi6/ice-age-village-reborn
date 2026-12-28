@@ -18,7 +18,7 @@ Légende d'état : `à décoder`, `spec prête`, `implémenté`, `vérifié visu
 | Tranche | Parcours | État | Blocages / inconnues |
 |---|---|---|---|
 | 0 | Purge de l'interface inventée, réorganisation documentaire, registre des inconnues | terminée | — |
-| 1 | **Démarrage** : lancement → écran(s) de chargement → écran titre → entrée dans le village | jalon 1 : écran bleu + logo Gameloft implémenté, à tester ; suite en décodage | U014, U015 |
+| 1 | **Démarrage** (passation : [`reprise-tranche-1.md`](reprise-tranche-1.md)) : lancement → écran(s) de chargement → écran titre → entrée dans le village | jalon 1 : écran bleu + logo Gameloft implémenté, à tester ; suite en décodage | U014, U015 |
 | 2 | **Village à l'image** : terrain accessible/inaccessible, caméra initiale, HUD (barre XP, statue, VIP, badge quêtes) | à décoder | U003, U005, U006 |
 | 3 | **Interactions du monde** : glisser/zoom, clic sur entité → fiche, petits animaux, indicateurs de collecte | à décoder | U001, U002, U004 |
 | 4 | **Quêtes** : compteur exact, dépliage de l'onglet, dialogues | à décoder | U006 |

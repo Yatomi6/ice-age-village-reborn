@@ -11,6 +11,8 @@ Reproduire à l'identique ce que voit le joueur en ouvrant le jeu :
 3. écran titre / menu d'accueil ;
 4. passage vers le village (dernière étape décodée de cette tranche).
 
+Fiche de passation immédiate : [`reprise-tranche-1.md`](reprise-tranche-1.md).
+
 Aucun élément non sourcé ne sera implémenté. Toute absence de preuve devient
 une entrée de [`UNKNOWNS.md`](../../UNKNOWNS.md) (U014, U015, etc.).
 
