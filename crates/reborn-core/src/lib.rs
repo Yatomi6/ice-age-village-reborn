@@ -20,6 +20,7 @@ pub mod minigames;
 pub mod progression;
 pub mod quests;
 pub mod simulation;
+pub mod tutorial;
 pub mod village;
 pub mod vip;
 pub use quests::QuestLog;

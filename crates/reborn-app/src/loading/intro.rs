@@ -85,7 +85,7 @@ impl Sprite {
                 if fm.flags & 0x3c != 0
                     || !matches!(
                         header.modules.get(fmodule_index(fm))?,
-                        Module::Image { .. } | Module::FillRect { .. }
+                        Module::Image { .. } | Module::FillRect { .. } | Module::Marker { .. }
                     )
                 {
                     return None;
@@ -167,6 +167,7 @@ impl Sprite {
                         Color::from_rgba(r, g, b, a),
                     );
                 }
+                Module::Marker { .. } => {}
                 _ => unreachable!("modules validés au chargement"),
             }
         }

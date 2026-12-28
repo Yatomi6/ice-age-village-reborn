@@ -1,13 +1,22 @@
-//! Couche P0 seule, cas 0 de 006faf54. Voir research/79-hud-habitat.md.
-//! Seules les fiches 52, 58, 79, 82, 107, 109, 110 et 113 sont dessinées.
+//! Couche P0 Habitat, voir research/79 et 80.
+//! Tiroir standard hors événement, branche de 004954b4.
 //! La barre supérieure et la colonne d'actions du HUD complet dépendent de
 //! `FUN_005e0850` et `FUN_005540c4` (état de sauvegarde non décodé, U005/U029) :
 //! les ajouter ici serait un écran inventé.
 use super::*;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
+use reborn_core::tutorial::Stage;
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
 // le pas 1 dirigé vers 0x57 utilise 3 → 50 (006f6d24, research 79).
+const DRAWER: usize = 0x72; // 004954b4, UI+11fe8 nul
+const ACTIONS: [(usize, &str); 5] = [
+    (90, "MessageHUD_Tools_Shop"),
+    (86, "MessageHUD_Tools_Breeding"),
+    (84, "MessageHUD_Tools_Collection"),
+    (100, "MessageHUD_Tools_Social"),
+    (98, "MessageHUD_Tools_Menu"),
+];
 const POINTERS: [usize; 2] = [52, 50];
 const MESSAGES: [&str; 2] = [
     "TutorialsTutorial_1_Habitat_Tools",
@@ -24,9 +33,10 @@ pub(in crate::loading) struct Habitat {
     portrait: Sprite,
     bubble: Sprite,
     labels: Labels,
+    actions: Labels,
     messages: [String; 2],
     bubble_frames: [usize; 2],
-    step: usize,
+    step: Stage,
     drawer_open: bool,
     step_started: u64,
     line_height: f32,
@@ -37,7 +47,7 @@ struct Labels {
     header: BspriteHeader,
     texture: Texture2D,
     advances: Vec<f32>,
-    texts: [String; 2],
+    texts: Vec<String>,
 }
 
 fn check_panel(rows: &[Vec<i16>]) -> Option<()> {
@@ -47,11 +57,15 @@ fn check_panel(rows: &[Vec<i16>]) -> Option<()> {
             return None;
         }
     }
-    for i in [58, 82, 113] {
+    for i in [58, 82, 113, 90, 86, 84, 100, 98] {
         let row = rows.get(i)?;
         if row.first() != Some(&7) || row.len() != 16 || row[5] <= 0 || row[6] <= 0 {
             return None;
         }
+    }
+    let base = rows.get(78)?;
+    if base.len() != 30 || base[0] != 1 || base[5] != 4 || base[27] != rows[79][1] {
+        return None;
     }
     (rows[52][26] == 8
         && rows[79][26] == 10
@@ -75,7 +89,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let x = i32::from(rows[107][2]);
     let dx = match i {
         52 | 58 => 0,
-        79 | 82 | 87 => width - 960,
+        78 | 79 | 82 | 87 | 90 | 86 | 84 | 100 | 98 => width - 960,
         _ => x * width / 960 - x,
     };
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
@@ -134,18 +148,20 @@ fn text_layer(
     }
 }
 
-/// Filtre `006fb1b0` et transitions `004954b4` / `00494228`. Retourne le
-/// nouvel état `(compteur +100, UI+a27)` quand la cible est acceptée.
+// Les deux rappels P0 transmettent 0 et 1 à 006f7164.
 fn next_step(
-    step: usize,
+    step: Stage,
     drawer_open: bool,
     on_stuff: bool,
     on_shop: bool,
-) -> Option<(usize, bool)> {
-    match step {
-        0 if on_stuff && !drawer_open => Some((1, true)),
-        1 if on_shop => Some((2, drawer_open)),
-        _ => None,
+    now: u64,
+) -> Option<(Stage, bool)> {
+    if on_stuff && step.accepts_widget(0, 79, drawer_open) {
+        Some((step.notify(0, now)?, true))
+    } else if on_shop && drawer_open && step.accepts_widget(0, 87, drawer_open) {
+        Some((step.notify(1, now)?, false))
+    } else {
+        None
     }
 }
 
@@ -184,7 +200,7 @@ impl Habitat {
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
-        for &pointer in &POINTERS {
+        for pointer in POINTERS.into_iter().chain([DRAWER]) {
             let anim = *hud.anims.get(pointer)?;
             Timeline::new(anim, &hud.aframes, hud.frames.len(), DEFAULT_TICK_MS)?;
             let start = anim.first_aframe as usize;
@@ -202,7 +218,7 @@ impl Habitat {
         let header = load_header(cache, "1_005")?;
         let texture = load_font_texture(&cache.join("textures/1_005.png"), &header)?;
         let (advances, _) = font_metrics(&header);
-        let texts = [
+        let texts = vec![
             lang.get("MessageHUD_Quest")?.to_owned(),
             lang.get("MessageHUD_Tools")?.to_owned(),
         ];
@@ -219,7 +235,25 @@ impl Habitat {
             }
             validate(text, &font, &labels.header)?;
         }
+        let header = load_header(cache, "1_004")?;
+        let texture = load_font_texture(&cache.join("textures/1_004.png"), &header)?;
+        let (advances, _) = font_metrics(&header);
+        let texts = ACTIONS
+            .iter()
+            .map(|(_, key)| lang.get(key).map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?;
+        let actions = Labels {
+            header,
+            texture,
+            advances,
+            texts,
+        };
+        let font = actions.font()?;
+        for text in &actions.texts {
+            validate(text, &font, &actions.header)?;
+        }
         Some(Self {
+            actions,
             rows,
             buttons,
             portrait,
@@ -227,7 +261,7 @@ impl Habitat {
             labels,
             messages,
             bubble_frames,
-            step: 0,
+            step: Stage::Tools,
             drawer_open: false,
             step_started: 0,
             line_height,
@@ -251,8 +285,40 @@ impl Habitat {
         let Some(labels) = self.labels.font() else {
             return;
         };
+        if self.drawer_open {
+            let h = &self.buttons.header;
+            let Some(t) =
+                Timeline::new(h.anims[DRAWER], &h.aframes, h.frames.len(), DEFAULT_TICK_MS)
+            else {
+                return;
+            };
+            let pose = t.sample(elapsed.saturating_sub(self.step_started), 1);
+            let (origin, flags) = pose.placement(pos(78).to_array(), [1.; 2], 1., 0);
+            if let Some(frame) = pose.frame {
+                self.buttons
+                    .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+            }
+            if pose.finished && size[1] >= 540 {
+                let Some(font) = self.actions.font() else {
+                    return;
+                };
+                for ((i, _), text) in ACTIONS.iter().zip(&self.actions.texts) {
+                    text_layer(
+                        screen,
+                        view,
+                        &self.actions.texture,
+                        &font,
+                        text,
+                        center(*i) + vec2(0., baseline(&self.actions.header, 1.)),
+                        1.,
+                    );
+                }
+            }
+        }
         for ((button, label), text) in [(52, 58), (79, 82)].into_iter().zip(&self.labels.texts) {
-            self.buttons.draw(frame(button), pos(button) * unit, unit);
+            if button != 79 || !self.drawer_open {
+                self.buttons.draw(frame(button), pos(button) * unit, unit);
+            }
             let scale = (self.rows[label][5] as f32 / labels.line_width(text)).min(1.);
             text_layer(
                 screen,
@@ -266,12 +332,14 @@ impl Habitat {
         }
         // Cas 2 (006faf54) : 006f6830(manager, 0) masque la bulle ; le
         // panneau 0x13 ouvert par FUN_00494228 n'est pas encore décodé (U030).
-        if self.step >= 2 {
-            return;
-        }
+        let step = match self.step {
+            Stage::Tools => 0,
+            Stage::Shop => 1,
+            _ => return,
+        };
         self.portrait.draw(frame(107), pos(107) * unit, unit);
         self.bubble
-            .draw(self.bubble_frames[self.step], pos(109) * unit, unit * HD);
+            .draw(self.bubble_frames[step], pos(109) * unit, unit * HD);
         self.buttons.draw(frame(110), pos(110) * unit, unit);
         let font = Font::new(
             Atlas {
@@ -283,7 +351,7 @@ impl Habitat {
             self.space,
             self.line_height,
         );
-        let message = &self.messages[self.step];
+        let message = &self.messages[step];
         let origin = center(113) + vec2(0., baseline(&screen.font_header, 1.))
             - vec2(
                 0.,
@@ -291,7 +359,7 @@ impl Habitat {
             );
         text_layer(screen, view, &screen.font_atlas, &font, message, origin, 1.);
         let h = &self.buttons.header;
-        let pointer = POINTERS[self.step];
+        let pointer = POINTERS[step];
         if let Some(t) = Timeline::new(
             h.anims[pointer],
             &h.aframes,
@@ -300,7 +368,7 @@ impl Habitat {
         ) {
             let pose = t.sample(elapsed.saturating_sub(self.step_started), 0);
             // Pas 0 : (X79, Y79−50) ; pas 1 : (X87−50, Y87) (006f8860/006faf54).
-            let source = if self.step == 0 {
+            let source = if step == 0 {
                 pos(79) - vec2(0., 50.)
             } else {
                 pos(87) - vec2(50., 0.)
@@ -313,7 +381,7 @@ impl Habitat {
         }
     }
 
-    pub(in crate::loading) fn step(&self) -> usize {
+    pub(in crate::loading) fn step(&self) -> Stage {
         self.step
     }
 
@@ -350,7 +418,8 @@ impl Habitat {
         };
         let on_stuff = inside(STUFF_BOX);
         let on_shop = inside(SHOP_BOX);
-        if let Some((step, drawer_open)) = next_step(self.step, self.drawer_open, on_stuff, on_shop)
+        if let Some((step, drawer_open)) =
+            next_step(self.step, self.drawer_open, on_stuff, on_shop, elapsed)
         {
             self.step = step;
             self.drawer_open = drawer_open;
@@ -403,13 +472,19 @@ mod tests {
         assert_eq!(position(&rows, 79, 1138).x, 899. + 178.);
         assert_eq!(position(&rows, 87, 1138).x, 899. + 178.);
         // Pas 0 : STUFF (0x4f) seulement si UI+a27 est nul.
-        assert_eq!(next_step(0, false, true, false), Some((1, true)));
-        assert_eq!(next_step(0, true, true, false), None);
-        assert_eq!(next_step(0, false, false, true), None);
+        assert_eq!(
+            next_step(Stage::Tools, false, true, false, 0),
+            Some((Stage::Shop, true))
+        );
+        assert_eq!(next_step(Stage::Tools, true, true, false, 0), None);
+        assert_eq!(next_step(Stage::Tools, false, false, true, 0), None);
         // Pas 1 : seul Shop (0x57) est accepté.
-        assert_eq!(next_step(1, true, true, true), Some((2, true)));
-        assert_eq!(next_step(1, true, false, false), None);
+        assert_eq!(
+            next_step(Stage::Shop, true, true, true, 0),
+            Some((Stage::Market, false))
+        );
+        assert_eq!(next_step(Stage::Shop, true, false, false, 0), None);
         // Cas 2 : bulle masquée, aucune transition supplémentaire ici.
-        assert_eq!(next_step(2, true, true, true), None);
+        assert_eq!(next_step(Stage::Market, true, true, true, 0), None);
     }
 }
