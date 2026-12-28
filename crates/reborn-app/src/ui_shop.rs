@@ -208,7 +208,9 @@ pub(super) struct ShopCardLayout {
 impl ShopCardLayout {
     pub(super) fn from_cell(cell: Bounds) -> Self {
         let name = relative(cell, 0.05, 0.04, 0.9, 0.16);
-        let art = relative(cell, 0.06, 0.22, 0.68, 0.49);
+        // L'aperçu s'arrête avant le bouton info (colonne droite) : la largeur
+        // 0,68 recouvrait le bouton de 1 px à 938×522.
+        let art = relative(cell, 0.06, 0.22, 0.66, 0.49);
         let price = relative(cell, 0.02, 0.74, 0.96, 0.25);
         let side = ui_reborn::TARGET;
         let info = Bounds {
@@ -2348,6 +2350,12 @@ mod tests {
         }
     }
 
+    fn preview_draw_flipped(texture: u32, x: f32, y: f32, w: f32, h: f32) -> RenderDraw {
+        let mut draw = preview_draw(texture, x, y, w, h);
+        draw.flags = 1;
+        draw
+    }
+
     fn drawn_bounds(draws: &[RenderDraw]) -> Rect {
         draws
             .iter()
@@ -2393,6 +2401,129 @@ mod tests {
         // Feuille sans frame ou variante hors bornes : repli explicite.
         assert_eq!(preview_content(0, 0, 0), None);
         assert_eq!(preview_content(6, 6, 8), None);
+    }
+
+    #[test]
+    fn preview_fits_tall_wide_flipped_and_negative_origin_animals_without_covering_controls() {
+        // FAU03 : cadrage depuis les commandes de rendu et la zone réservée.
+        // Quatre poses synthétiques : haute, large, retournée (flags) et
+        // origine négative, dans les quatre tailles utiles.
+        let make_poses = || {
+            vec![
+                // (draws, haut/large, retourné)
+                (
+                    vec![preview_draw(1, -25., -180., 50., 360.)],
+                    true,
+                    false,
+                ),
+                (
+                    vec![preview_draw(2, -160., -15., 320., 30.)],
+                    false,
+                    false,
+                ),
+                (
+                    vec![preview_draw_flipped(3, -60., -40., 120., 80.)],
+                    false,
+                    true,
+                ),
+                (
+                    vec![
+                        preview_draw(4, -90., -70., 120., 60.),
+                        preview_draw(4, -20., -10., 110., 80.),
+                    ],
+                    false,
+                    false,
+                ),
+            ]
+        };
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = ShopLayout::new(width, height);
+            let card = ShopCardLayout::from_cell(layout.grid[0]);
+            // Le nom, le prix et le bouton info restent dégagés de l'aperçu.
+            assert!(!card.art.overlaps(card.name), "{width}x{height}");
+            assert!(!card.art.overlaps(card.price), "{width}x{height}");
+            assert!(!card.art.overlaps(card.info), "{width}x{height}");
+            assert!(!card.name.overlaps(card.info), "{width}x{height}");
+            assert!(!card.price.overlaps(card.info), "{width}x{height}");
+            inside(card.art, card.card);
+            inside(card.info, card.card);
+            for (draws, tall, flipped) in make_poses() {
+                let mut fitted: Vec<RenderDraw> = draws
+                    .iter()
+                    .map(|d| RenderDraw {
+                        texture: d.texture,
+                        source: RenderRect {
+                            origin: d.source.origin,
+                            size: d.source.size,
+                        },
+                        destination: RenderRect {
+                            origin: d.destination.origin,
+                            size: d.destination.size,
+                        },
+                        flags: d.flags,
+                        alpha: d.alpha,
+                    })
+                    .collect();
+                let original = drawn_bounds(&fitted);
+                let original_ratio = original.w / original.h;
+                let original_flags: Vec<u8> = draws.iter().map(|d| d.flags).collect();
+                let (_, scale) = fit_preview(&mut fitted, card.art.rect()).unwrap();
+                assert!(scale > 0., "{width}x{height}");
+                let bounds = drawn_bounds(&fitted);
+                // Proportions conservées (haut/large inchangés).
+                assert!(
+                    (bounds.w / bounds.h - original_ratio).abs() < 1e-4,
+                    "{width}x{height} tall={tall} ratio"
+                );
+                if tall {
+                    assert!(bounds.h > bounds.w);
+                }
+                if !tall && !flipped && original.w > original.h {
+                    assert!(bounds.w > bounds.h);
+                }
+                // Pose centrée dans la zone et contenue dedans.
+                let zone = card.art;
+                assert!((bounds.center().x - zone.rect().center().x).abs() < 0.01);
+                assert!((bounds.center().y - zone.rect().center().y).abs() < 0.01);
+                assert!(bounds.w <= zone.w + 0.01);
+                assert!(bounds.h <= zone.h + 0.01);
+                assert!(bounds.x >= zone.x - 0.01 && bounds.y >= zone.y - 0.01);
+                assert!(bounds.x + bounds.w <= zone.x + zone.w + 0.01);
+                assert!(bounds.y + bounds.h <= zone.y + zone.h + 0.01);
+                // Aucun recouvrement du nom, du prix ni du bouton info.
+                for control in [card.name, card.price, card.info] {
+                    let r = control.rect();
+                    assert!(
+                        bounds.x + bounds.w <= r.x + 0.01
+                            || r.x + r.w <= bounds.x + 0.01
+                            || bounds.y + bounds.h <= r.y + 0.01
+                            || r.y + r.h <= bounds.y + 0.01,
+                        "{width}x{height} aperçu sur contrôle {control:?}"
+                    );
+                }
+                // Le retournement (flags) est porté par la commande, jamais
+                // perdu ni transformé en taille négative.
+                assert_eq!(
+                    fitted.iter().map(|d| d.flags).collect::<Vec<_>>(),
+                    original_flags
+                );
+                assert!(fitted
+                    .iter()
+                    .all(|d| d.destination.size[0] >= 0. && d.destination.size[1] >= 0.));
+            }
+            // Origine entièrement négative : union centrée, jamais rognée.
+            let mut negative = vec![preview_draw(5, -500., -400., 40., 30.)];
+            let fit = fit_preview(&mut negative, card.art.rect()).unwrap();
+            assert!(fit.1 > 0.);
+            let bounds = drawn_bounds(&negative);
+            assert!((bounds.center().x - card.art.center()[0]).abs() < 0.01);
+            assert!((bounds.center().y - card.art.center()[1]).abs() < 0.01);
+        }
     }
 
     #[test]
