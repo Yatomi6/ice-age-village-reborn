@@ -46,8 +46,8 @@
 ./dev run ~/iav-cache
 ```
 
-Attendu : écran bleu + logo pendant ~2 s, puis écran de chargement (fond
-enneigé `30_003` + ligne d'astuce française). `Échap` quitte.
+Attendu : écran bleu + logo le temps du préchargement, puis écran de
+chargement (fond enneigé `30_003` + ligne d'astuce française). `Échap` quitte.
 
 ## 4. Environnement de décodage (déjà prêt)
 
