@@ -1,5 +1,17 @@
 # Tranche 1 — Démarrage
 
+## Essai du passage P55 → village → consigne Habitat
+
+Avec un cache complet produit par `./dev prepare`, en paysage 1280 × 720,
+lancer `REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`.
+Avancer six fois avec la flèche. Vérifier la neige et les placements,
+l'attente, le zoom puis la bulle et la flèche du menu. Langue 0 pour
+l'anglais. `REBORN_HUD_PREVIEW=1` isole la consigne.
+
+[Sources et limites](../../research/79-hud-habitat.md). Le parcours de
+contrôle sélectionne explicitement la branche de première ouverture.
+Le lancement normal reste à P55. Essai propriétaire en attente.
+
 Statut : **en cours (implémentation et vérification)** · ouverte le 28 décembre 2026.
 
 ## Objectif
@@ -161,3 +173,15 @@ monde et la réouverture conditionnelle de P0 restent à établir (U027).
 Contrôle local en anglais à 1280 × 720 avec le cache APK préparé.
 Sept clics X11 (dont deux sur la dernière flèche) donnent une seule
 notification de fermeture. La dernière composition reste visible.
+
+### Contrôle privé du 28 décembre 2026
+
+Six activations dans le client Linux en 1280 × 720 puis contrôle du
+rapprochement et du premier HUD. Comparaison anglaise avec la séquence
+originale de [59](../../research/59-captures-animations.md), contrôle
+français des libellés. 759 placements chargés depuis le cache complet.
+La neige est trop uniforme, la route est discontinue, une surface
+rectangulaire d'eau apparaît à droite avant le zoom. Les acteurs mobiles
+et la pièce au-dessus de l'habitat manquent. Les conditions de sauvegarde,
+le tri, les variantes et la couche de terrain accessible restent à tracer
+(U027, U003, U005, U006). Les boutons du HUD ne sont pas interactifs.

@@ -1,5 +1,17 @@
 # Reprise immédiate — tranche 1 « Démarrage »
 
+## Essai du passage P55 → village → consigne Habitat
+
+Avec un cache complet produit par `./dev prepare`, en paysage 1280 × 720,
+lancer `REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`.
+Avancer six fois avec la flèche. Vérifier la neige et les placements,
+l'attente, le zoom puis la bulle et la flèche du menu. Langue 0 pour
+l'anglais. `REBORN_HUD_PREVIEW=1` isole la consigne.
+
+[Sources et limites](../../research/79-hud-habitat.md). Le parcours de
+contrôle sélectionne explicitement la branche de première ouverture.
+Le lancement normal reste à P55. Essai propriétaire en attente.
+
 **Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Le chemin de première ouverture chargé par le client est P55, avec la langue `FUN_004b71c0`, le facteur de portrait décodé et les six répliques sourcées. L'ancienne capture comparait le panneau de chargement P=1 (récit + astuce) au dialogue P55 de l'original : ce ne sont pas le même état. Pour contrôler le P55 actuel, lancer `./dev run <cache>` sur une fenêtre paysage 16:9. U027 reste ouvert pour la cible tactile, le placement précis du texte, la condition de sauvegarde et l'état après le callback final.
 
 

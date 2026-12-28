@@ -1,0 +1,262 @@
+//! Projection de contrôle de start.data. Profil et limites dans research/79.
+use super::*;
+use reborn_core::anim::{screen, IsoGrid, Timeline, DEFAULT_TICK_MS};
+use reborn_formats::{
+    tables::{parse_elements, sprite_archive},
+    village::parse_village,
+};
+use std::collections::BTreeMap;
+
+// 0052f40c, 0065bfd0, 0065c000, profil standard.
+const GRID: IsoGrid = IsoGrid {
+    half: [24, 12],
+    full: [48, 24],
+};
+const CENTER: [f32; 2] = [-56., 147.]; // 004c51dc et 01658680
+const WAIT: u64 = 1000; // 00504e98, 006f62c8
+const MOVE: u64 = 1000; // 008699fc, 0167da40 et 0165b9d0
+#[cfg(test)]
+const AFTER: u64 = 1500; // 00504e98, nœud suivant le callback
+
+#[derive(Default)]
+pub(super) struct Passage {
+    start: Option<u64>,
+    last_zoom: std::cell::Cell<Option<f32>>,
+}
+
+impl Passage {
+    pub(super) fn begin(&mut self, now: u64) {
+        if self.start.is_none() {
+            self.start = Some(now);
+            self.last_zoom.set(Some(1.)); // 003c9e58
+        }
+    }
+
+    fn sample(&self, now: u64) -> Option<(u64, f32, Option<u64>)> {
+        let elapsed = now.checked_sub(self.start?)?;
+        // 007367f0. La mise à jour terminale ne réécrit pas le zoom.
+        let step = elapsed.saturating_sub(WAIT);
+        if step < MOVE {
+            let t = (step as f64 / MOVE as f64) as f32;
+            self.last_zoom.set(Some(2.2 * t + (1. - t)));
+        }
+        let hud = elapsed.checked_sub(WAIT + MOVE);
+        Some((elapsed, self.last_zoom.get()?, hud))
+    }
+}
+
+struct Sheet {
+    texture: Texture2D,
+    header: BspriteHeader,
+    factor: f32,
+}
+
+struct Placement {
+    sheet: u16,
+    animation: usize,
+    world: [f32; 2],
+}
+
+pub(super) struct Projection {
+    snow: Sheet,
+    sheets: BTreeMap<u16, Sheet>,
+    objects: Vec<Placement>,
+    pub(super) passage: Passage,
+}
+
+impl Sheet {
+    fn load(cache: &Path, id: u16) -> Option<Self> {
+        // 006e21f8, profil 01986044 = 1. Les autres groupes restent à vérifier.
+        let factor = match id {
+            2 => 1.,
+            200 | 600 | 1001 => 1.33,
+            606 => 2.,
+            _ => return None,
+        };
+        let file = sprite_archive(id)?;
+        let stem = file.strip_suffix(".bin")?;
+        let name = if cache.join("meta").join(&file).is_file() {
+            stem.to_owned()
+        } else {
+            stem.replacen('_', ".pak_", 1)
+        };
+        Some(Self {
+            header: load_header(cache, &name)?,
+            texture: load_texture(&cache.join(format!("textures/{name}.png")))?,
+            factor,
+        })
+    }
+}
+
+const SNOW_FRAME: usize = 5;
+const GROUND: u32 = u16::MAX as u32 + 1; // identifiant interne hors des modèles
+
+// 00662980 et 0066338c, carte standard.
+fn tile_world(row: i32, col: i32) -> [f32; 2] {
+    GRID.project([
+        (-48 + 7 * (row + col)) as f32,
+        (18 + 7 * (row - col)) as f32,
+    ])
+    .map(|v| v as f32)
+}
+
+impl Projection {
+    pub(super) fn load(cache: &Path) -> Option<Self> {
+        let map =
+            parse_village(&std::fs::read_to_string(cache.join("amz/start.data")).ok()?).ok()?;
+        let elements = parse_elements(&std::fs::read(cache.join("tables/21_001.bin")).ok()?)?;
+        let mut sheets = BTreeMap::new();
+        let mut objects = Vec::new();
+        for object in map.objects {
+            let model = elements.iter().find(|e| e.name == object.name)?;
+            let id = model.sprite_id;
+            let sheet = match sheets.entry(id) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(Sheet::load(cache, id)?)
+                }
+                std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
+            };
+            let h = &sheet.header;
+            let animation = usize::from(model.anim);
+            let anim = *h.anims.get(animation)?;
+            Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)?;
+            let start = usize::from(anim.first_aframe);
+            for af in h
+                .aframes
+                .get(start..start + usize::from(anim.aframe_count))?
+            {
+                let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
+                let first = usize::from(frame.first_fmodule);
+                if af.flags & 0x3c != 0
+                    || h.fmodules
+                        .get(first..first + usize::from(frame.fmodule_count))?
+                        .iter()
+                        .any(|m| m.flags & 0x3c != 0)
+                {
+                    return None;
+                }
+            }
+            // 0073c23c et 0073d134, orientation +f1 nulle.
+            let world = GRID
+                .project([
+                    f32::from(i16::try_from(object.x).ok()?) + f32::from(model.height),
+                    f32::from(i16::try_from(object.y).ok()?) + f32::from(model.width),
+                ])
+                .map(|v| v as f32);
+            objects.push(Placement {
+                sheet: id,
+                animation,
+                world,
+            });
+        }
+        // 004bd030 et 00661f74, grille de 00662544.
+        let snow = Sheet {
+            texture: load_texture(&cache.join("textures/17_000.png"))?,
+            header: load_header(cache, "17_000")?,
+            factor: 1.,
+        };
+        snow.header.frames.get(SNOW_FRAME)?;
+        eprintln!(
+            "Projection de contrôle de start.data, {} placements. Acteurs non composés.",
+            objects.len()
+        );
+        Some(Self {
+            snow,
+            sheets,
+            objects,
+            passage: Passage::default(),
+        })
+    }
+
+    pub(super) fn draw(&self, size: [u32; 2], now: u64) -> Option<Option<u64>> {
+        let (elapsed, zoom, hud) = self.passage.sample(now)?;
+        let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+        let view = Viewport::new([width, 640], size)?;
+        let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
+        let mut items = Vec::with_capacity(self.objects.len());
+        let ground = Atlas {
+            id: GROUND,
+            header: &self.snow.header,
+        };
+        for row in 0..14 {
+            for col in 0..14 {
+                let pivot = screen(tile_world(row, col), CENTER, zoom, anchor);
+                let mut item = Item::new(Content::Frame(ground, SNOW_FRAME), pivot);
+                item.scale = [zoom * 0.5; 2]; // 00662680, profil 004c78b8
+                items.push(item);
+            }
+        }
+        for obj in &self.objects {
+            let sheet = &self.sheets[&obj.sheet];
+            let pivot = screen(obj.world, CENTER, zoom, anchor);
+            let atlas = Atlas {
+                id: u32::from(obj.sheet),
+                header: &sheet.header,
+            };
+            let mut item = Item::new(
+                Content::Animation {
+                    atlas,
+                    index: obj.animation,
+                    elapsed_ms: elapsed,
+                    tick_ms: DEFAULT_TICK_MS,
+                    plays: 0,
+                },
+                pivot,
+            );
+            item.scale = [zoom * 0.5 * sheet.factor; 2]; // 004c78b8, 0073c094
+            items.push(item);
+        }
+        // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
+        items.reverse();
+        for d in compose(view, &items) {
+            let [x, y] = d.destination.origin;
+            let [w, h] = d.destination.size;
+            if x + w < 0. || y + h < 0. || x >= size[0] as f32 || y >= size[1] as f32 {
+                continue;
+            }
+            let [sx, sy] = d.source.origin;
+            let [sw, sh] = d.source.size;
+            draw_texture_ex(
+                if d.texture == GROUND {
+                    &self.snow.texture
+                } else {
+                    &self.sheets[&(d.texture as u16)].texture
+                },
+                x,
+                y,
+                WHITE,
+                DrawTextureParams {
+                    source: Some(Rect::new(sx, sy, sw, sh)),
+                    dest_size: Some(vec2(w, h)),
+                    flip_x: d.flags & 1 != 0,
+                    flip_y: d.flags & 2 != 0,
+                    ..Default::default()
+                },
+            );
+        }
+        Some(hud)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn ground_steps_match_half_scale_tile() {
+        let [x, y] = tile_world(0, 0);
+        assert_eq!(tile_world(0, 1), [x + 336., y]);
+        assert_eq!(tile_world(1, 0), [x, y + 168.]);
+    }
+
+    #[test]
+    fn tutorial_starts_at_camera_callback_before_last_wait() {
+        let mut p = Passage::default();
+        assert_eq!(p.sample(0), None);
+        p.begin(100);
+        assert_eq!(p.sample(1100), Some((1000, 1., None)));
+        p.begin(1200);
+        assert_eq!(p.sample(1600), Some((1500, 1.6, None)));
+        assert_eq!(p.sample(2100), Some((2000, 1.6, Some(0))));
+        assert_eq!(p.sample(2100 + AFTER), Some((3500, 1.6, Some(1500))));
+    }
+}

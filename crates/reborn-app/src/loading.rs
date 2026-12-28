@@ -15,9 +15,13 @@ const FONT_ATLAS: &str = "1_000";
 
 #[path = "loading/intro.rs"]
 mod intro;
+#[path = "loading/village.rs"]
+mod village;
 
 pub struct LoadingScreen {
     intro: Option<intro::Dialogue>,
+    projection: Option<village::Projection>,
+    preview: Option<intro::hud::Habitat>,
     background: Texture2D,
     background_header: BspriteHeader,
     font_atlas: Texture2D,
@@ -184,7 +188,28 @@ impl LoadingScreen {
         let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
         let dialogue =
             intro::Dialogue::load(cache, &lang, &font_header, mapping.as_deref()?, &advances)?;
+        let mode = std::env::var("REBORN_HUD_PREVIEW");
+        let projection = if mode.as_deref() == Ok("start") {
+            Some(village::Projection::load(cache)?)
+        } else {
+            None
+        };
+        let preview = if projection.is_some() || mode.as_deref() == Ok("1") {
+            eprintln!("Diagnostic P0 Habitat, sans interactions du HUD.");
+            Some(intro::hud::Habitat::load(
+                cache,
+                index,
+                &lang,
+                &font_header,
+                mapping.as_deref()?,
+                &advances,
+            )?)
+        } else {
+            None
+        };
         Some(Self {
+            projection,
+            preview,
             intro: Some(dialogue),
             background,
             background_header,
@@ -200,22 +225,52 @@ impl LoadingScreen {
             screen_width().max(1.0) as u32,
             screen_height().max(1.0) as u32,
         ];
+        let now = (get_time() * 1000.) as u64;
+        if let Some(hud) = &self.preview {
+            if let Some(scene) = &self.projection {
+                if let Some(age) = scene.draw(screen, now) {
+                    if let Some(ms) = age {
+                        hud.draw(self, screen, ms);
+                    }
+                    return;
+                }
+            } else {
+                hud.draw(self, screen, now);
+                return;
+            }
+        }
         if let Some(dialogue) = &self.intro {
             dialogue.draw(self, screen);
         }
     }
 
     pub fn advance_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
-        self.intro
-            .as_mut()
-            .is_some_and(|dialogue| dialogue.advance_at(size, point))
+        if self.preview.is_some() && self.projection.is_none() {
+            return false;
+        }
+        let Some(dialogue) = &mut self.intro else {
+            return false;
+        };
+        let advanced = dialogue.advance_at(size, point);
+        if advanced && dialogue.closed() {
+            if let Some(scene) = &mut self.projection {
+                scene.passage.begin((get_time() * 1000.) as u64);
+            } else {
+                eprintln!("P55 fermé. Projection du village disponible en diagnostic (U027).");
+            }
+        }
+        advanced
     }
 
     fn render(&self, draws: &[Draw], tint: [f32; 3]) {
+        self.paint(draws, tint, &self.font_atlas);
+    }
+
+    fn paint(&self, draws: &[Draw], tint: [f32; 3], font: &Texture2D) {
         for draw in draws {
             let texture = match draw.texture {
                 1 => &self.background,
-                2 => &self.font_atlas,
+                2 => font,
                 _ => continue,
             };
             let src = Rect::new(
