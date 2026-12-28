@@ -177,6 +177,36 @@ impl Community {
     }
 }
 
+/// Projection hors ligne pour C65. Aucun statut en ligne déduit du cache.
+#[allow(dead_code)]
+pub(super) mod friends {
+    use std::num::NonZeroUsize;
+
+    #[derive(Debug, Default, PartialEq, Eq)]
+    pub(crate) struct Profile<'a> {
+        pub name: Option<&'a str>,
+        pub rank: Option<u32>,
+        pub avatar: Option<&'a str>,
+        pub last_known_online: Option<bool>,
+    }
+
+    pub(crate) fn page<'a, 'p>(
+        profiles: &'a [Profile<'p>],
+        index: usize,
+        capacity: NonZeroUsize,
+    ) -> &'a [Profile<'p>] {
+        let start = index.saturating_mul(capacity.get()).min(profiles.len());
+        &profiles[start..start.saturating_add(capacity.get()).min(profiles.len())]
+    }
+
+    impl Profile<'_> {
+        pub(crate) fn label(&self, fallback: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> String {
+            let name = self.name.map(str::trim).filter(|s| !s.is_empty()).unwrap_or(fallback);
+            super::fit_text(name, width, 1., measure)
+        }
+    }
+}
+
 // SOC01 : la route sociale décodée (`493de0`, note 64 §4) n'est pas établie
 // et aucun écran ni service social n'existe côté client (SRC08). La 4e entrée
 // ne présente donc plus « Amis » pour ouvrir les succès : elle devient une
@@ -967,6 +997,30 @@ mod tests {
     }
 
     #[test]
+    fn ext01_retry_then_enter_only_after_complete_startup() {
+        for [w, h] in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let buttons = recovery_buttons(w as f32, h as f32);
+            assert!(!buttons[0].overlaps(&buttons[1]));
+            for (atlases, world, session) in [(0, true, true), (1, false, true), (1, true, false)] {
+                assert!(needs_recovery(atlases) || !startup_ready(false, world, session));
+                assert_eq!(
+                    recovery_action(false, false, Some(buttons[0].center()), buttons),
+                    Some(Recovery::Retry)
+                );
+                assert_eq!(recovery_action(true, true, None, buttons), Some(Recovery::Exit));
+            }
+            assert!(!needs_recovery(1) && startup_ready(false, true, true));
+            let view = Viewport::hud([w, h]).unwrap();
+            let point = view.unproject([w as f32 * 0.5, h as f32 * 0.58]).unwrap();
+            assert_eq!(intro(true).activate(), Some(&Action::Open(Screen::Title)));
+            assert_eq!(
+                intro(false).click(point, Scene::REFERENCE),
+                Some(&Action::Open(Screen::Village))
+            );
+        }
+    }
+
+    #[test]
     fn intro_accepts_taps_and_confirmation() {
         for (loading, next) in [(true, Screen::Title), (false, Screen::Village)] {
             let mut scene = intro(loading);
@@ -1070,6 +1124,34 @@ mod tests {
         assert_eq!(map.update(Some(&profiles), Some(1), true), None);
         assert!(!map.active());
         assert_eq!(profiles, [None, Some("fixture")]);
+    }
+
+    #[test]
+    fn soc02_offline_pages_keep_missing_fields_and_bound_long_names() {
+        use friends::{page, Profile};
+        let capacity = std::num::NonZeroUsize::new(2).unwrap();
+        assert!(page(&[], 0, capacity).is_empty());
+        let long = "Schneeflockenüberraschung".repeat(12);
+        let profiles = [
+            Profile {
+                name: Some(&long),
+                rank: Some(7),
+                avatar: Some("synthetic"),
+                last_known_online: Some(false),
+            },
+            Profile::default(),
+            Profile { name: Some("Zig-03"), ..Default::default() },
+        ];
+        let first = page(&profiles, 0, capacity);
+        assert_eq!(first, &profiles[..2]);
+        assert_eq!(page(&profiles, 1, capacity), &profiles[2..]);
+        assert!(page(&profiles, usize::MAX, capacity).is_empty());
+        let measure = |s: &str| s.chars().count() as f32 * 8.;
+        assert_eq!(first[1].label("?", 80., &measure), "?");
+        assert_eq!(first[1].last_known_online, None);
+        let label = first[0].label("?", 80., &measure);
+        assert!(!label.is_empty() && measure(&label) <= 80.);
+        assert_eq!(first[0].name, Some(long.as_str()));
     }
 
     #[test]

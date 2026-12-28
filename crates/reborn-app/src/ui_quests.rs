@@ -187,10 +187,11 @@ pub(super) fn active_index(ql: &QuestLog) -> usize {
 /// (`leave_for_village`) puis une réouverture (`open`) restaure la ligne
 /// choisie ; sinon la quête active est sélectionnée (0 si liste vide).
 #[allow(dead_code)] // branché dans main.rs au lot d'intégration
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(super) struct QuestSelection {
     selected: usize,
-    return_to: Option<usize>,
+    name: Option<String>,
+    returning: bool,
 }
 
 #[allow(dead_code)] // branché dans main.rs au lot d'intégration
@@ -206,28 +207,26 @@ impl QuestSelection {
     /// À l'ouverture du panneau : restaure la sélection mémorisée si elle
     /// existe encore, sinon la quête active. Liste vide : 0.
     pub(super) fn open(&mut self, ql: &QuestLog) {
-        let count = ql.defs.len();
-        if count == 0 {
-            self.selected = 0;
-            self.return_to = None;
-            return;
-        }
-        match self.return_to.take() {
-            Some(index) if index < count => self.selected = index,
-            _ => self.selected = active_index(ql).min(count - 1),
-        }
+        let saved = self.name.as_deref().filter(|_| self.returning);
+        let index = saved
+            .and_then(|name| ql.defs.iter().position(|def| def.name == name))
+            .unwrap_or_else(|| active_index(ql));
+        self.returning = false;
+        self.selected = index;
+        self.name = ql.defs.get(index).map(|def| def.name.clone());
     }
 
     /// Sélectionne une ligne existante (ignore un index hors liste).
     pub(super) fn select(&mut self, ql: &QuestLog, index: usize) {
-        if index < ql.defs.len() {
+        if let Some(def) = ql.defs.get(index) {
+            self.name = Some(def.name.clone());
             self.selected = index;
         }
     }
 
     /// Mémorise la ligne courante avant un départ vers le village.
     pub(super) fn leave_for_village(&mut self) {
-        self.return_to = Some(self.selected);
+        self.returning = true;
     }
 }
 
@@ -1824,6 +1823,35 @@ mod tests {
         sel.leave_for_village();
         sel.open(&ql);
         assert_eq!(sel.selected(), 0);
+    }
+
+    #[test]
+    fn qst02_return_tracks_last_quest_by_name_after_progress_and_reorder() {
+        use reborn_formats::save::QuestStatus;
+        let mut log = QuestLog::from_data(
+            &multi_quest_table(&[("Test1", &["Test1_Task1"]), ("Test2", &["Test2_Task1"])]),
+            &task_table(&[("Test1_Task1", 2, 0), ("Test2_Task1", 2, 0)]),
+        )
+        .unwrap()
+        .with_statuses(vec![QuestStatus::new("Test1", 1, 0, 0)]);
+        let mut selection = QuestSelection::new();
+        selection.open(&log);
+        selection.select(&log, 1);
+        selection.leave_for_village();
+        log.defs.swap(0, 1);
+        log = log.with_statuses(vec![
+            QuestStatus::new("Test1", 1, 0, 0),
+            QuestStatus::new("Test2", 1, 0, 0),
+        ]);
+        selection.open(&log);
+        let current = &log.defs[selection.selected()];
+        assert_eq!(current.name, "Test2");
+        assert_eq!(quest_status(&log, current, 1), IconState::Active);
+        selection.leave_for_village();
+        log.defs[0].name = "Replacement".into();
+        log.active = Some("Test1".into());
+        selection.open(&log);
+        assert_eq!(selection.selected(), 1);
     }
 
     #[test]
