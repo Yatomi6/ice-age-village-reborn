@@ -7,7 +7,7 @@ Seul intervalle donné dans les deux espaces ici, FDE ELF
 `[0x45e820,0x4de9fc[` → Ghidra `[0x55e820,0x5de9fc[` ([30 §2](30-interface-1to1.md)).
 Toutes les adresses et tous les offsets ci-dessous sont hexadécimaux, les
 indices de contrôles et les dimensions sont décimaux sauf préfixe 0x.
-Version et commandes dans [la transmission](../docs/progress/decodage-hud.md).
+Version et commandes dans [la transmission](../docs/archive/progress/decodage-hud.md).
 
 **Confiance élevée** pour les lectures statiques de chaque paragraphe ou ligne
 avec son adresse, sauf mention M (moyenne, interprétation) ou B (basse, piste).
@@ -268,7 +268,7 @@ en hexadécimal, à traiter comme variantes et non comme IDs de fichiers :
 3. **Comparaison visuelle.** [30 §5](30-interface-1to1.md), capture
    938×522, confiance M ±2 px, donne barre (83,0)–(777,44), VIP
    (282,7)–(400,37), GOALS (14,442)–(83,511), badge (65,439)–(96,469)
-   et icône STUFF (854,458)–(923,508). Vérifier sur [R20](../docs/design/ui-reborn-controle-captures.md)
+   et icône STUFF (854,458)–(923,508). Vérifier sur [R20](../docs/archive/design/ui-reborn-controle-captures.md)
    #1, #5 et #21, puis tiroirs ouverts et fermés, avec une quête ajoutée.
    Six callbacks ne prouvent pas six icônes visibles simultanément.
    Les [références 58](58-references-originales.md) restent en tutoriel.

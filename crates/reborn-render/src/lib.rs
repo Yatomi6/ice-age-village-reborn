@@ -1,6 +1,5 @@
 //! Pure screen composition in reference pixels. See research/37-reborn-render.md.
 mod layout;
-pub mod scenes;
 pub use layout::*;
 mod svg;
 pub use svg::*;

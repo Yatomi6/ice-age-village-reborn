@@ -1,50 +1,73 @@
 # Développer et tester sous Linux
 
-## Deux tâches en parallèle
+## Prérequis et isolation
 
-Utiliser Git, Bash, Python 3.10+ et Rust stable récent (1.89+ pour le verrouillage de fichiers). Sous Ubuntu, installer libasound2-dev, libx11-dev, libxi-dev et libgl1-mesa-dev. Le contrôle automatisé fonctionne sans écran ni ressources locales.
+Utiliser Git, Bash, Python 3.10+ et Rust stable récent. Sous Ubuntu :
+libasound2-dev, libx11-dev, libxi-dev, libgl1-mesa-dev. Le contrôle automatisé
+fonctionne sans écran ni ressources locales.
 
 ```bash
 rustup component add clippy rustfmt
 bash tools/check.sh
 base=$(git rev-parse HEAD)
-bash tools/agent.sh start interface "$base"
-bash tools/agent.sh start stockage "$base"
+bash tools/agent.sh start <tranche> "$base"
 bash tools/agent.sh list
 ```
 
-Ouvrir chaque agent dans le chemin affiché. Dans son répertoire, lancer par exemple
+Ouvrir chaque agent dans le chemin affiché. Dans son répertoire :
 
 ```bash
 bash tools/agent.sh env cargo run -p reborn-app -- "$HOME/iav-cache"
 ```
 
-Chaque tâche a sa branche, son répertoire de compilation et un profil persistant sous `$XDG_STATE_HOME/reborn/agent/<tache>` (par défaut `~/.local/state/reborn/agent/<tache>`). Réutiliser un nom reprend son profil. Le préfixe env ne s’applique qu’à la commande lancée. Le cache reste partagé, à traiter en lecture seule. La protection des chemins entre agents relève du [protocole de coordination](../AGENTS.md). Les worktrees ne verrouillent pas les sources.
+Chaque tâche a sa branche, son répertoire de compilation et un profil
+persistant sous `$XDG_STATE_HOME/reborn/agent/<tache>`. Le cache reste partagé,
+en lecture seule ; les tests d'écriture utilisent des dossiers temporaires
+privés.
 
 ## Contrôles et livrables
 
-`bash tools/check.sh` contrôle les chemins Git usuels des données privées, le format des modules techniques neufs, le build et les tests Rust verrouillés, Clippy et les tests Python. La liste de chemins ne détecte pas tout contenu propriétaire. Relire le diff avant commit. Les avertissements Clippy existants restent visibles et non bloquants.
+`bash tools/check.sh` contrôle les chemins Git interdits, les liens Markdown
+locaux, le format de certains modules, le build et les tests Rust verrouillés,
+Clippy et les tests Python. Relire le diff avant commit. GitHub Actions
+exécute les contrôles sur push et pull request ; un tag `v*` publie une release
+sur le dépôt public.
 
-GitHub Actions exécute les contrôles sur push et pull request. Le [guide de reprise](developpement.md) détaille les artefacts Linux et Android. Un push de tag `v*` publie automatiquement une release sur le dépôt public. Après téléchargement, rétablir si nécessaire le droit d’exécution avec `chmod +x reborn-app`.
+## Client actuel (étape 0)
 
-## Diagnostiquer une session
+Le client est une **coquille de diagnostic**. Il n'affiche aucun écran de jeu
+inventé. Il :
 
-- `REBORN_LOG=debug` règle le filtre. Valeurs off, error, warn, info (défaut), debug et trace. Sortie stderr horodatée en millisecondes Unix. `REBORN_LOG_FILE` ajoute un fichier dans un dossier existant avec rotation vers .1 à 2 Mo. Réserver ce chemin au client. Les journaux peuvent contenir des chemins locaux.
-- F3 après l’accueil affiche les temps d’image sur 60 images, le nombre d’objets, la caméra et la sélection. `REBORN_DEBUG=1` l’active dès le départ. F4 affiche les rectangles et les ancrages des sprites en mode village.
-- Les tests de mutation utilisent des entrées synthétiques reproductibles pour les manifestes de mods et les journaux de transaction. Chaque cible traite 4 096 cas par défaut. Pour augmenter la durée, lancer `REBORN_FUZZ_RUNS=100000 cargo test -p reborn-app fuzz_`. La campagne est déterministe, sans guidage par couverture.
+- journalise le contenu du cache local (nombre de textures, tables, langues) ;
+- charge les mods déclaratifs (`REBORN_MODS`) ;
+- accepte `REBORN_BENCH_FRAMES` pour le banc de mesure et imprime le résumé.
 
-### Mesurer une régression
+Les options F3/F4/F5 et les modes de rendu de l'ancien client ont été retirés
+avec l'interface inventée.
+
+### Diagnostiquer
+
+- `REBORN_LOG=debug` règle le filtre (off, error, warn, info, debug, trace).
+  Sortie stderr horodatée ; `REBORN_LOG_FILE` ajoute un fichier dans un dossier
+  existant, avec rotation vers `.1` à 2 Mo.
+- Les tests de mutation utilisent des entrées synthétiques reproductibles.
+  `REBORN_FUZZ_RUNS=100000 cargo test -p reborn-app fuzz_` augmente la durée.
+
+### Mesurer
 
 ```bash
 cargo build --release --locked -p reborn-app
-python3 tools/bench.py "$HOME/iav-cache" --mode 0 --frames 600
+python3 tools/bench.py "$HOME/iav-cache" --frames 600
 ```
 
-Utiliser le préfixe agent pour isoler le profil. Le client nécessite un affichage. Modes 0 atlas, 1 sprite, 2 village. Conserver les mêmes données, le mode, la résolution, la synchronisation verticale et les extensions entre essais. Vérifier que la scène attendue est chargée. Les FPS, moyenne et 95e percentile excluent 30 images de chauffe. Temps CPU cumulé, temps écoulé et pic mémoire en Kio incluent le chargement. Le processus se termine seul. Délai maximal de 300 secondes.
+Le processus se termine seul. Conserver les mêmes conditions entre essais.
+Les FPS, moyenne et 95e percentile excluent 30 images de chauffe ; le temps CPU
+et le pic mémoire incluent le chargement.
 
 ## Cache local
 
-Créer une référence depuis un cache déjà vérifié, hors Git, sans import concurrent. Prévoir une copie complète sur disque.
+Créer une référence depuis un cache déjà vérifié, hors Git. Prévoir une copie
+complète sur disque.
 
 ```bash
 python3 tools/cachectl.py snapshot ~/iav-cache ~/iav-reference-v1 --version v1
@@ -52,13 +75,16 @@ python3 tools/cachectl.py verify ~/iav-cache ~/iav-reference-v1 --version v1
 python3 tools/cachectl.py restore ~/iav-repare ~/iav-reference-v1 --version v1
 ```
 
-La comparaison signale ajouts, absences et différences de taille ou SHA-256. La version est choisie par l’opérateur. Une restauration vérifie les fichiers copiés avant de publier le répertoire neuf. Le cache actif reste intact. Relancer le client avec le nouveau chemin. Garder la référence privée.
+La comparaison signale ajouts, absences et différences de taille ou SHA-256.
+Garder la référence privée.
 
 ## Sauvegardes
 
-Utiliser un dossier dédié par profil sur un système Linux local avec verrouillage et liens physiques. Le client réserve le dossier parent de REBORN_SAVE pour la session. À chaque sauvegarde S, il synchronise les fichiers préparés puis publie .reborn-pending. Au démarrage, il valide les CRC et termine les renommages restants avant lecture. En cas de journal endommagé, il refuse l’ouverture. Conserver alors une copie du dossier complet avant intervention. Les lecteurs externes ignorant le verrou peuvent observer un état intermédiaire.
-
-Le dossier .reborn-backup conserve la génération précédente des fichiers concernés. Pour revenir en arrière, fermer le client, travailler sur une copie du profil sans transaction en attente et lire journal.json. Pour chaque entrée d’indice i à partir de zéro, remplacer le fichier name de la copie par old-i si previous vaut true, sinon écarter ce fichier de la copie. Tester la copie avec REBORN_SAVE. Ne jamais modifier les fichiers de secours en place.
+Les formats originaux `IceAge*` restent la référence. Le module
+`transaction.rs` conserve le dossier de sauvegarde à écrivain unique, le
+journal et la génération précédente de secours. L'ancien complément local
+`<carte>.reborn.json` (inventé) a été retiré ; il est suivi dans `UNKNOWNS.md`
+(U019).
 
 ## Extensions visuelles v1
 
@@ -66,4 +92,8 @@ Le dossier .reborn-backup conserve la génération précédente des fichiers con
 REBORN_MODS=docs/mod-example.json cargo run -p reborn-app
 ```
 
-Après l’accueil, F5 recharge les fichiers. Séparer les chemins par deux-points sous Linux. Maximum 16 manifestes de 16 Kio chacun. Un manifeste contient schema égal à 1, id unique (1 à 48 caractères alphanumériques ASCII, tiret ou souligné) et enabled booléen. Champs facultatifs background, ground et selection en RGB de 0 à 255, banner sur 64 octets UTF-8 maximum. Les bannières s’ajoutent et la dernière couleur définie prévaut. Les manifestes invalides sont ignorés avec avertissement. Aucun script ni changement de progression.
+Séparer les chemins par deux-points sous Linux. Maximum 16 manifestes de 16 Kio
+chacun. Un manifeste contient `schema` égal à 1, `id` unique (1 à 48 caractères
+alphanumériques ASCII, tiret ou souligné) et `enabled` booléen. Champs
+facultatifs `background`, `ground`, `selection` (RGB 0–255) et `banner`
+(64 octets UTF-8 max). Aucun script ni changement de progression.

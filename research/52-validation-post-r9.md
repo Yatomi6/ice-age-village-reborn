@@ -4,7 +4,7 @@ Note V11 du 26 décembre 2026, branche `agent/validation-post-r9`, base
 `78735779bde2a950e7c53c760317dd647467b6ae` (« Intègre V10/R9, attribue R10
 (visuels 1:1) et V11 (validation post-R9) »), qui contient V10 (`ba99ed6`) et
 la fusion R9 (`86624ba` : `85839c6`). Rapport priorisé :
-[docs/validation/rapport-v11.md](../docs/validation/rapport-v11.md).
+[docs/validation/rapport-v11.md](../docs/archive/validation/rapport-v11.md).
 Aucun asset, sauvegarde, texte `.LANG`, son ni capture n'entre dans le dépôt :
 captures et journaux restent locaux dans `~/iav-validation/post-r9/`.
 

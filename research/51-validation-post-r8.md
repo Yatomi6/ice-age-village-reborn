@@ -7,7 +7,7 @@ avancée en fast-forward sur `main` à
 (release Linux) »), qui contient R8 (`909a8e5` : `903337c`, `93a836a`,
 `6a20145`, `b42fa73`), R7 et R6 (`ad82ef2`). R8 était la dépendance de la
 tâche ; sans cette avance la vérification aurait porté sur l'ancien client.
-Rapport priorisé : [docs/validation/rapport-v10.md](../docs/validation/rapport-v10.md).
+Rapport priorisé : [docs/validation/rapport-v10.md](../docs/archive/validation/rapport-v10.md).
 Aucun asset, sauvegarde, texte `.LANG`, son ni capture n'entre dans le dépôt :
 captures et journaux restent locaux dans `~/iav-validation/post-r8/`.
 

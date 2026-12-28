@@ -21,8 +21,8 @@ profils.
 | `reborn-formats` | Parseurs/encodeurs des formats Gameloft : AuroraX (LZMA), BSPRITE/ETC1, `.LANG`, XTEA (« XOR32 »), AMZ, cartes de village, tables `21_0xx`, sauvegardes `IceAge*`, audio, polices/glyphes | opérationnel |
 | `reborn-import` | CLI : APK possédé ou dossier extrait → cache local (blobs, textures PNG, métadonnées, tables, langues, AMZ, index) avec reprise et verrouillage | opérationnel |
 | `reborn-core` | Moteur de jeu pur, déterministe (temps injecté), sans I/O ni rendu : village, économie, commerce, élevage, quêtes, collections, événements, mini-jeux, progression, audio, animation | opérationnel |
-| `reborn-render` | Composition graphique déterministe en pixels de référence : calques, glyphes, HUD, transitions, export SVG, catalogue de scènes déclaratif | opérationnel ; scènes pas encore toutes branchées dans le client |
-| `reborn-app` | Client Linux (macroquad 0.4) et base Android : écrans, rendu, audio, sauvegardes, diagnostics, mods | opérationnel ; validation 1:1 en cours |
+| `reborn-render` | Primitives de composition graphique déterministe : calques, glyphes, export SVG | primitives seules (scènes, repères HUD et transitions retirés à l'étape 0) |
+| `reborn-app` | Coquille de diagnostic Linux (macroquad 0.4) : chargement du cache, journal, mods, banc de mesure | minimal ; aucun écran de jeu inventé |
 
 ## Modules par crate
 
@@ -77,34 +77,30 @@ temps (`now_ms` ou `tick`) en paramètre.
 
 - `lib.rs` : composition pure en pixels de référence (`compose`, `Item`, `Draw`,
   calques, profondeur signée, effets, transformations).
-- `layout.rs` : `Viewport`, `Rect`, `Hud`, `Transition`, repères mesurés.
+- `layout.rs` : `Rect`, `Viewport`, `Effect` (primitives).
 - `text.rs` : texte Unicode à partir des atlas de glyphes et des métriques.
 - `svg.rs` : export SVG déterministe des scènes composées.
-- `scenes/` : catalogue déclaratif de 13 vues, arbre de nœuds, navigation,
-  focus, clics et aperçu SVG. Ce module est une bibliothèque de contrôle ; son
-  branchement complet dans le client reste un chantier à part.
+
+Le catalogue de scènes déclaratif, les repères HUD fixes et les transitions
+provisoires ont été retirés à l'étape 0 (28 décembre 2026).
 
 ### `crates/reborn-app`
 
-Client graphique Linux (`macroquad` 0.4, feature `audio`), réutilisé par le
-packaging Android.
+Coquille de développement Linux (`macroquad` 0.4, feature `audio`), réutilisée
+par le packaging Android. **Aucun écran de jeu n'y est implémenté** depuis
+l'étape 0 : l'interface inventée a été supprimée.
 
-- `main.rs` : boucle de jeu, chargement du cache, écrans titre/chargement,
-  village, boutique, quêtes, nurserie, collections/succès/déblocages, mini-jeux,
-  audio, sauvegarde et entrées.
-- `textures.rs` : atlas locaux, conversion de la couverture des PNG `0x4444`
-  (clé magenta) et habillage R7.
-- `progress.rs` : progression locale (solde, XP, tâches, récoltes) et
-  synchronisation avec la carte.
+- `main.rs` : boucle minimale, chargement du cache, affichage d'un message de
+  reconstruction, banc de mesure (`REBORN_BENCH_FRAMES`).
+- `diagnostics.rs` : journalisation `REBORN_LOG` / `REBORN_LOG_FILE`, mesures.
+- `mods.rs` : extensions visuelles déclaratives v1 (`REBORN_MODS`).
 - `transaction.rs` : dossier de sauvegarde à écrivain unique, journal,
   synchronisation des fichiers et génération précédente de secours.
-- `diagnostics.rs` : journalisation `REBORN_LOG` / `REBORN_LOG_FILE`, F3/F4.
-- `mods.rs` : extensions visuelles déclaratives v1 (`REBORN_MODS`, F5).
 - `mutations.rs` : tests de mutation déterministes des lecteurs JSON.
 
-Les variables d'environnement (`REBORN_SAVE`, `REBORN_EXTRACTED`,
-`REBORN_MODE`, `REBORN_LOG`, `REBORN_MODS`, etc.) et les touches sont décrites
-dans [docs/linux.md](linux.md) et [docs/infrastructure.md](infrastructure.md).
+Les écrans décodés seront réintroduits tranche par tranche, avec leurs sources
+documentées et leurs ressources d'origine. Voir
+[`docs/progress/board.md`](progress/board.md).
 
 ### `crates/reborn-import`
 
@@ -166,23 +162,20 @@ ne doit pas être présentée comme une règle de jeu validée.
 
 ## Rendu, interface et validation
 
-- `reborn-render` fournit la composition déterministe, les glyphes, le HUD, les
-  transitions et l'export SVG ([37-reborn-render](../research/37-reborn-render.md),
-  [42-rendu-svg](../research/42-rendu-svg.md), [46-scenes-render](../research/46-scenes-render.md)).
-- Le client R6 dispose des panneaux titre/chargement, HUD, boutique (onglets,
-  fiche, achat/vente), quêtes, nurserie, collections et succès/déblocages, avec
-  les sons et libellés `.LANG` locaux. R7 a remplacé les textures de
-  remplacement par les atlas originaux et corrigé la clé magenta.
-- La validation comparative utilise `tools/compare_captures.py` et
-  `tools/playthrough_scenarios.py` avec les checklists
-  [docs/validation/](validation/README.md). La passe V9 (avant R6) obtient
-  13 scénarios `pass` sur 20, sans conformité pixel à pixel ; les écrans
-  absents et les écarts restants sont listés dans
-  [rapport-v9](validation/rapport-v9.md) et
-  [50-validation-post-r7](../research/50-validation-post-r7.md).
-- Les sauvegardes robustes (S3) font l'objet de
-  [47-sauvegardes-robustesse](../research/47-sauvegardes-robustesse.md) et de
-  tests de mutation dédiés.
+- `reborn-render` fournit les primitives déterministes (composition, glyphes,
+  export SVG) décrites dans
+  [37-reborn-render](../research/37-reborn-render.md) et
+  [42-rendu-svg](../research/42-rendu-svg.md).
+- **Étape 0 (28 décembre 2026)** : toute l'interface non sourcée (base UI
+  Reborn, panneaux, HUD, scènes, transitions provisoires) a été supprimée. Le
+  client ne présente aucun écran de jeu. Les raisons et la méthode sont dans
+  [la décision](decisions/2026-12-28-purge-et-reconstruction.md).
+- La reconstruction suit le parcours joueur par tranches verticales
+  ([tableau](progress/board.md)) : chaque élément doit être sourcé et comparé
+  à l'original ; les absences de preuve sont inscrites dans
+  [`UNKNOWNS.md`](../UNKNOWNS.md).
+- Les anciennes campagnes de validation (V/R/C) sont archivées sous
+  `docs/archive/` et ne constituent plus des preuves.
 
 ## Packaging et CI
 
@@ -216,11 +209,9 @@ ne doit pas être présentée comme une règle de jeu validée.
 - Les nouvelles règles et données doivent rester **data-driven** : tables
   originales dans le cache, provenance et niveau de confiance dans `research/`.
 - Les commandes de jeu (quêtes, boutique, nurserie) disposent d'une API dans
-  `reborn-core` ; le client peut ne pas encore exposer toutes les actions
-  (par exemple accepter/passer une quête ou élever un bébé faute de tables
-  familiales décodées).
-- Les scènes déclaratives `reborn-render::scenes` sont prêtes côté
-  bibliothèque ; leur branchement complet et la validation 1:1 des écrans
-  restent à finaliser.
+  `reborn-core` ; le client ne les expose plus tant que les écrans
+  correspondants ne sont pas décodés.
+- Les écrans de jeu sont à reconstruire à partir des fonctions décodées ; voir
+  le tableau de bord et `UNKNOWNS.md`.
 - Le multijoueur, le cloud et les événements serveur restent hors périmètre ;
   l'état de jeu est sérialisable et déterministe.

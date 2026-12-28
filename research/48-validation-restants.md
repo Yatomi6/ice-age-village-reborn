@@ -3,11 +3,11 @@
 Note V8 du 26 décembre 2026, branche `agent/validation-restants`, base
 `57107330e01237a6614f8dec79c1e7f8c7744b02` (« Intègre P4/V6/S3, attribue
 R7/H4/V8 »). Elle exécute la checklist V4
-([docs/validation/README.md](../docs/validation/README.md),
+([docs/validation/README.md](../docs/archive/validation/README.md),
 [44-checklist-ecrans.md](44-checklist-ecrans.md)) sur les écrans non couverts
 par V5 : succès, menu/aide, VIP/IAP/événements, statut/nom du village et
 social, mini-jeux/Dino World/loterie. Rapport priorisé :
-[docs/validation/rapport-v8.md](../docs/validation/rapport-v8.md).
+[docs/validation/rapport-v8.md](../docs/archive/validation/rapport-v8.md).
 
 Rappel d'état : R6 (`agent/ecrans-client`) et R7
 (`agent/textures-originales`) sont attribuées, non intégrées dans cette base.

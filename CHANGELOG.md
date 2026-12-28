@@ -7,7 +7,7 @@ comportements présents dans le code et vérifiés par les commandes citées.
 `./dev changelog [base]` génère une liste brute des commits depuis le dernier
 tag dans `dist/CHANGELOG.md` (hors Git). Ne pas confondre les deux fichiers.
 Le détail de la prochaine release est dans
-[docs/notes-version.md](docs/notes-version.md).
+[docs/notes-version.md](docs/archive/notes-version.md).
 
 ## [0.2.0] — release à venir (non publiée)
 
@@ -16,6 +16,20 @@ dépôt sur `main` ; la version `0.2.0` est celle des paquets Linux générés p
 `packaging/linux/package.sh` (issue de `Cargo.toml`). L'APK Android déclare
 `versionName="1.0"` / `versionCode="1"` dans
 `packaging/android/AndroidManifest.xml`.
+
+### Étape 0 — purge de l'interface inventée (28 décembre 2026)
+
+- Suppression de tous les modules d'interface non sourcés du client (base UI
+  Reborn, HUD, boutique, quêtes, nurserie, collections, succès, déblocages,
+  niveau, mini-jeux, tutoriel, VIP, boutique en ligne, textes, menus, scènes,
+  transitions) et de leurs outils de contrôle.
+- `reborn-render` réduit à ses primitives (composition, glyphes, SVG).
+- Le client devient une coquille de diagnostic ; plus aucun écran de jeu
+  inventé n'est affiché.
+- Création de `UNKNOWNS.md` (registre des éléments non décodés), réécriture de
+  README, ROADMAP, PROGRESS, AGENTS, CONTRIBUTING et du tableau de bord par
+  parcours ; archives regroupées sous `docs/archive/`.
+- Décision : `docs/decisions/2026-12-28-purge-et-reconstruction.md`.
 
 ### Ajouté — socle Rust et formats
 
@@ -79,7 +93,7 @@ dépôt sur `main` ; la version `0.2.0` est celle des paquets Linux générés p
   Release. Un `workflow_dispatch` construit et vérifie sans publier.
 - Documentation : guide joueur, FAQ, guides Linux et Android, guide de
   développement, architecture, politique d'assets et guide de release
-  ([docs/joueur.md](docs/joueur.md), [docs/faq.md](docs/faq.md),
+  ([docs/joueur.md](docs/archive/joueur.md), [docs/faq.md](docs/archive/faq.md),
   [docs/linux.md](docs/linux.md), [docs/android.md](docs/android.md),
   [docs/release.md](docs/release.md)).
 

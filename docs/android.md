@@ -6,6 +6,11 @@ Il cible Android 8 (API 26) ou ultérieur, ABI `arm64-v8a`, SDK cible 33.
 Les contrôles sur Linux couvrent le paquet et la conversion locale. Le lancement
 sur appareil reste à valider.
 
+**Étape 0 (28 décembre 2026)** : le client embarqué est la coquille de
+diagnostic, sans écran de jeu inventé. Les modes et écrans décrits plus bas
+datent de l'ancien client et seront réintroduits après reconstruction sourcée
+et validation Linux.
+
 ## Construire et vérifier
 
 Sur Linux x86_64, prévoir JDK 17 ou supérieur, Python 3, zip, realpath, Rust
@@ -156,4 +161,4 @@ lance le Launcher et vérifie que le processus reste actif cinq secondes.
 L’import du cache depuis l’APK possédé et l’affichage du village restent des
 étapes interactives décrites ci-dessus ; le smoke test ne les automatise pas.
 Le résultat détaillé est dans
-[`docs/progress/android-reel.md`](progress/android-reel.md).
+[`docs/progress/android-reel.md`](archive/progress/android-reel.md).

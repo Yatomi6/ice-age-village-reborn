@@ -1,0 +1,44 @@
+# Registre des inconnues
+
+**Règle d'or : on n'invente rien.** Quand une fonction, une valeur, un texte ou
+un asset du jeu original n'est pas retrouvé avec preuve (fonction décompilée,
+table `21_0xx`, clé `.LANG`, asset de l'APK), on l'inscrit ici au lieu de
+l'approximer dans le code.
+
+Chaque entrée indique : identifiant, domaine, question précise, impact, preuve
+nécessaire pour la lever, état (`ouvert`, `en cours`, `levé`). Une entrée levée
+conserve sa date et la référence de la preuve.
+
+Statut initial : **28 décembre 2026**, après l'étape 0 (purge de l'interface
+inventée). Voir la décision
+[`docs/decisions/2026-12-28-purge-et-reconstruction.md`](docs/decisions/2026-12-28-purge-et-reconstruction.md).
+
+| ID | Domaine | Question / élément introuvable | Preuve nécessaire | État |
+|---|---|---|---|---|
+| U001 | Caméra village | Entrées de déplacement (glisser) et de zoom, formules et bornes exactes | Fonctions de `libiceage.so` appelées par les entrées tactiles/souris ; test en jeu | ouvert |
+| U002 | Village / picking | Comment un clic sur un animal, une attraction ou une décoration ouvre sa fiche, et quelle fiche | Graphe d'appels depuis la zone cliquable ; ressource et panneau associés | ouvert |
+| U003 | Terrain | Rendu exact des tuiles accessibles/inaccessibles, raccords et zones hors limites | Tables de carte + fonction de dessin des tuiles | ouvert |
+| U004 | Village / faune | Petits animaux qui se baladent : source des entités, apparition, déplacement, fréquence | Table ou fonction d'ambiance du village | ouvert |
+| U005 | HUD | Barre XP (géométrie, remplissage, pourcentage), bouton statue du village, bouton VIP | Fonctions HUD décodées et constantes vérifiées ; captures de référence | ouvert |
+| U006 | Quêtes | Nombre exact de quêtes en cours affiché dans l'onglet et comportement de dépliage au clic (pas de menu de quêtes séparé dans l'original) | Fonction du bouton quête et de la liste dépliée | ouvert |
+| U007 | Boutique | Correspondance catégorie → éléments (le client déduisait par préfixe de nom), contenu réel des listes animaux/attractions, pagination | Table de catégories ou fonction de filtrage décodée | ouvert |
+| U008 | Boutique / attractions | Nombre réel d'attractions listées et ordre d'affichage | Données de la table boutique et fonction de liste | ouvert |
+| U009 | Collections / Inventaire | Contenu, mise en page et navigation d'origine (retirés avec l'interface inventée) | Dossiers décodés et captures de référence | ouvert |
+| U010 | Nurserie | Contenu et mise en page d'origine (retirés avec l'interface inventée) | Dossier décodé et captures de référence | ouvert |
+| U011 | Succès / Déblocages / Complétion | Panneaux d'origine et leurs conditions d'accès | Dossier décodé et captures de référence | ouvert |
+| U012 | VIP / IAP | Écrans d'origine, offres et actions réelles | Dossier décodé et captures de référence | ouvert |
+| U013 | Paramètres / langues | Contenu et disposition de l'écran d'options d'origine | Dossier décodé et captures de référence | ouvert |
+| U014 | Démarrage | Séquence de lancement, écran(s) de chargement, écran titre : images, textes, durées, transitions | Fonctions de démarrage et ressources associées | ouvert |
+| U015 | Transitions | Durées, glissements et sons des ouvertures/fermetures de panneaux (les valeurs D2 provisoires ont été retirées) | Fonctions de transition décodées | ouvert |
+| U016 | Sons d'interface | Déclencheurs exacts des sons de boutons, achats et panneaux | Banques XML + appels décodés | ouvert |
+| U017 | Textes | Comportement quand une clé `.LANG` manque (aucun repli anglais ni texte inventé n'est autorisé) | Règle du moteur original | ouvert |
+| U018 | Polices / glyphes | Glyphes non mappés (accents, symboles) et métriques de ligne exactes | Mapping complet + métriques décodées | ouvert |
+| U019 | Progression locale | L'ancien complément `<carte>.reborn.json` (inventé) a été retiré ; définir ce qui est écrit hors format original | Fonctions de sauvegarde originales | ouvert |
+| U020 | Gameplay | Valeurs encore en confiance moyenne (barèmes mini-jeux/Dino/loterie, multiplicateurs `21_015`, etc.) | Décompilation ou test en jeu | ouvert |
+
+## Convention dans le code
+
+- Aucun écran, texte, couleur, position ou constante sans source ne doit être
+  écrit « en attendant ».
+- Un blocage se manifeste par une entrée dans ce registre, référencée dans la
+  note de travail (`UNKNOWN Uxxx`), jamais par une valeur par défaut.

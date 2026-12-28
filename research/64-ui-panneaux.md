@@ -8,7 +8,7 @@ Analyse statique du 27 décembre 2026 (tâche C21). Projet Ghidra **privé**
 SHA-256 `4b3b342b8ac7350ce78d8792362a09612e9d563811ea0a4fa003cbbe7f94d037`,
 base d'image `0x100000`. Les journaux et sorties brutes restent hors dépôt
 (`/home/yatomi/tmp/c21/`). Commandes et vérifications :
-[transmission](../docs/progress/cartographie-ui.md).
+[transmission](../docs/archive/progress/cartographie-ui.md).
 
 **Adresse Ghidra = vaddr ELF + 0x100000**. Toutes les adresses et offsets
 sont hexadécimaux, les identifiants de panneau `P` et les tailles de corps

@@ -134,6 +134,7 @@ Chaque table ou valeur extraite est consignée avec sa source (table, adresse ou
 fonction Ghidra, capture) et son niveau de confiance dans `research/`, puis
 consommée par `reborn-core`. Les documents de synthèse sont
 [docs/GAME_DESIGN.md](GAME_DESIGN.md), [docs/ARCHITECTURE.md](ARCHITECTURE.md)
-et les checklists [docs/validation/](validation/README.md). Une valeur non
+et le [tableau de bord](progress/board.md) (les anciennes checklists sont
+archivées sous `docs/archive/validation/`). Une valeur non
 confirmée reste marquée comme telle ; les hypothèses de confiance basse ne
 doivent pas être transformées en règles de jeu.

@@ -1,108 +1,87 @@
 # Feuille de route — Ice Age Village: Reborn (Rust)
 
-Objectif : **rejouer le vrai jeu** — mêmes comportements, mêmes chiffres, mêmes
-sauvegardes, mêmes assets et sons — en Rust. Cibles : application **Linux**, puis
-**APK Android**.
+Objectif : rejouer le vrai jeu — mêmes comportements, mêmes chiffres, mêmes
+sauvegardes, mêmes assets et sons — en Rust. Cibles : application **Linux**,
+puis **APK Android**. Dépôt public depuis le 26 décembre 2026 : aucun contenu
+propriétaire versionné.
 
-Le code et les données de jeu sont écrits par nous. Les **assets originaux**
-(textures, sons, polices, textes, tables) sont chargés à l'exécution depuis un
-cache local alimenté par l'APK possédé par l'utilisateur. Le dépôt GitHub est
-**public** depuis le 26 décembre 2026 : **aucun contenu propriétaire** (APK,
-assets extraits, tables, textes `.LANG`, sons, sauvegardes, secrets) n'est
-versionné ; tout reste hors Git (`.gitignore`, `tools/infra/guard.py`).
+## Stratégie courante — 28 décembre 2026
 
-## Stratégie au 27 décembre 2026 — 1:1 par fonctions décodées, UI d'abord
+L'interface « inventée » (base UI Reborn et panneaux non prouvés) a été
+retirée. La reconstruction repart des **fonctions décodées** et des **données
+de l'APK**, sans rien inventer.
 
-La direction « UI Reborn » du 26 décembre est **remplacée**. L'interface
-reste notre propre code Rust, mais elle ne sert plus de source de vérité :
-chaque écran et chaque comportement visé par le 1:1 doit venir d'une fonction
-ou d'une donnée décodée du jeu original.
+Règles :
 
-- **Priorité : HUD et interface.** On commence par les panneaux UI, car c'est
-  la priorité du propriétaire et la partie la plus difficile (bloc de code
-  fusionné, callbacks indirects). Si la méthode fonctionne pour l'UI, elle
-  sera réutilisée pour le reste du jeu.
-- **Chaîne de décodage** : un opérateur Ghidra prépare des dossiers par
-  fonction ou par panneau, hors dépôt (`~/iav-reverse/`). Les agents Rust
-  lisent ces dossiers et réimplémentent la logique dans notre code. Aucun
-  pseudocode brut ni contenu propriétaire n'entre dans Git.
-- **Cibler d'abord les fonctions UI** : gestionnaire de panneaux, branches de
-  dessin, textes et clips, boutons et callbacks, zones cliquables, transitions.
-  On ignore pour l'instant le moteur de rendu, l'audio, le réseau, la
-  plateforme et les bibliothèques standard. Les 58 000 fonctions ne sont pas
-  toutes utiles : on part des actions du joueur et du graphe d'appels.
-- **Valeurs data-driven** : les tables `21_0xx` restent la source des valeurs
-  (prix, quêtes, niveaux, animaux). Ghidra donne la logique et les constantes
-  d'interface. Chaque valeur reprise garde sa provenance et sa confiance.
-- **Organisation à deux agents** : FreePi est l'opérateur Ghidra UI (tâches
-  bornées, sans Rust). FreeBuff implémente l'UI et intègre. Les fichiers
-  communs (`main.rs`, `Cargo.*`, `PROGRESS.md`, board, CI) restent à
-  l'intégrateur. Si FreePi est trop lent sur Ghidra, les rôles s'inversent
-  pour un lot.
-- **Validation** : le propriétaire teste lui-même le 1:1 en essayant le jeu.
-  Les tests automatiques et les captures locales hors dépôt restent utilisés
-  pour éviter les régressions et comparer avant/après.
+- **Rien n'est codé sans source** : fonction décodée (adresse Ghidra), table
+  `21_0xx`, clé `.LANG`, asset de l'APK.
+- **Une absence de preuve est signalée** dans [`UNKNOWNS.md`](UNKNOWNS.md) ;
+  aucune valeur par défaut, aucun repli, aucun texte inventé.
+- **Tranches verticales** : on suit le parcours joueur, une seule tranche
+  active à la fois.
+- **Preuve visuelle** : comparaison capture/capture avec l'original et essai
+  du propriétaire avant de déclarer une tranche terminée.
 
-Suivi détaillé : [docs/progress/board.md](docs/progress/board.md),
-[PROGRESS.md](PROGRESS.md). Ancienne direction UI Reborn conservée comme
-historique dans [docs/design/ui-reborn.md](docs/design/ui-reborn.md) et les
-lots C5..C17.
+Suivi : [docs/progress/board.md](docs/progress/board.md) ·
+Décision : [docs/decisions/2026-12-28-purge-et-reconstruction.md](docs/decisions/2026-12-28-purge-et-reconstruction.md).
 
-### Feuille de route UI 1:1
+### Ordre des chantiers
 
-La [file de travail C34–C80](docs/progress/tasks/ui/README.md) couvre les parcours client et la validation. Le [coordinateur](docs/progress/tasks/ui/COORDINATION.md) tient les affectations et les preuves de recette.
+1. **Démarrage** (tranche 1) : lancement, écran(s) de chargement, écran titre,
+   entrée dans le village. Décoder les fonctions et ressources réelles.
+2. **Village à l'image** (tranche 2) : terrain accessible/inaccessible, caméra
+   initiale, HUD (barre XP, statue du village, VIP, badge quêtes).
+3. **Interactions du monde** (tranche 3) : glisser/zoom, clic sur un animal,
+   une attraction ou une décoration → fiche réelle ; petits animaux ; collecte.
+4. **Quêtes** (tranche 4) : compteur exact et dépliage de l'onglet.
+5. **Panneaux** dans l'ordre du joueur : boutique, inventaire et collections,
+   nurserie, succès/déblocages, VIP/événements, paramètres.
+6. **Boucle de jeu** : économie, production, timers et sauvegarde, uniquement
+   adossées aux écrans et tables déjà sourcés.
+7. **Android** : reporter les écrans validés dans l'APK après validation Linux.
 
-1. **Socle intégré** — cartographie C21 et conventions C22.
-2. **Client Linux** — HUD et menu intégrés. La validation visuelle complète reste ouverte.
-3. **Suivi des panneaux** — dossiers Boutique et Collections intégrés.
-   Consulter le [tableau de bord](docs/progress/board.md) pour les affectations.
-4. **Ensuite seulement** : étendre la même méthode aux logiques de jeu
-   (économie, quêtes, élevage, sauvegarde) et à Android.
+## Acquis conservés
 
-## Phase 0 — Socle Rust ✅
-- [x] Workspace `reborn-formats`, `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app` ; build, tests et Clippy verts en CI Linux.
-- [x] Dépôt public : garde-fous `.gitignore` + `tools/infra/guard.py`, aucun contenu propriétaire versionné.
-- [x] Outillage : `./dev` (check, package, Android, agent), CI Linux (comparaison incluse), Android et Release.
-- [x] Ancien prototype TypeScript supprimé.
+### Phase 0 — Socle Rust ✅
+- Workspace : `reborn-formats`, `reborn-import`, `reborn-core`, `reborn-render`, `reborn-app`.
+- Dépôt public avec garde-fous `.gitignore` + `tools/infra/guard.py`.
+- Outillage `./dev` (check, package, Android, agent) et CI Linux/Android/Release.
 
-## Phase 1 — Formats ✅
-- [x] Extraction complète et vérifiée : 741 blobs AuroraX, 149 textures, 31 tables `21_0xx`, 16 langues, 381 WAV, 146 entrées `.amz`.
-- [x] Formats décodés : AuroraX, BSPRITE/ETC1, `.LANG`, XTEA (« XOR32 »), AMZ, cartes de village, audio `.mpc`, tables `21_0xx`, sauvegardes `IceAge*`.
-- [x] Polices et mapping glyphe → Unicode (F1, F2, C3 : accents français et apostrophe).
-- [x] Import automatique APK → cache local (`reborn-import`, I2/I3) et importeur Android.
+### Phase 1 — Formats ✅
+- Extraction vérifiée : 741 blobs AuroraX, 149 textures, 31 tables `21_0xx`,
+  16 langues, 381 WAV, 146 entrées `.amz`.
+- Formats décodés : AuroraX, BSPRITE/ETC1, `.LANG`, XTEA, AMZ, cartes de
+  village, audio `.mpc`, tables `21_0xx`, sauvegardes `IceAge*`.
+- Polices et mapping glyphe → Unicode, import automatique APK → cache local.
 
-## Phase 2 — Données de jeu ✅ (large couverture)
-- [x] 31/31 tables `21_0xx` couvertes par des parseurs ; 27 ré-encodées à l'identique (round-trip octet pour octet, E5/E6).
-- [x] Sauvegardes originales `IceAge*` lues et écrites (XTEA), robustesse et compatibilité (S1, S3).
-- [x] Valeurs documentées avec provenance et confiance dans `research/` et `docs/design/`.
-- [ ] Confirmer en jeu les valeurs encore en confiance moyenne (ex. `reward_b`, barèmes mini-jeux/Dino : C4).
+### Phase 2 — Données de jeu ✅ (large couverture)
+- 31/31 tables couvertes par des parseurs ; 27 ré-encodées à l'identique.
+- Sauvegardes originales `IceAge*` lues et écrites (XTEA), robustesse testée.
+- Valeurs documentées avec provenance et confiance dans `research/`.
+- Points en confiance moyenne à confirmer en jeu (voir `UNKNOWNS.md` U020).
 
-## Phase 3 — Moteur déterministe (`reborn-core`) ✅
-- [x] Village, grille, collisions et placement ; économie, boutique, inventaire, production (E1, V1, B2, E3).
-- [x] Quêtes, récompenses, dialogues ; niveaux, XP, déblocages (Q1, T2, L2, G2).
-- [x] Élevage, familles, nurserie ; collections, succès, événements ; mini-jeux et Dino World (G1, A1, A2, K1, T1, M1, W1).
-- [x] Audio déterministe à temps injecté (N1, N2) ; façade de jeu et sauvegarde unifiée (G2).
-- [ ] Finaliser les barèmes de récompenses mini-jeux/Dino/loterie (C4, Ghidra).
+### Phase 3 — Moteur déterministe (`reborn-core`) ✅ (conservé)
+- Village, économie, boutique, inventaire, production ; quêtes, récompenses,
+  dialogues ; niveaux, XP, déblocages ; élevage et familles ; collections,
+  succès, événements ; mini-jeux ; audio déterministe.
+- À réutiliser derrière les écrans décodés ; ne pas s'en servir pour justifier
+  une interface non sourcée.
 
-## Phase 4 — Client Linux (`reborn-render`, `reborn-app`) 🟡
-- [x] Écran titre, village isométrique avec textures originales, panneaux (boutique, quêtes, nurserie, collections, succès, mini-jeux, déblocages), scènes R9 et audio (R7, R8, R9, R10b, R11, N4, L3).
-- [x] Sauvegarde/reprise au format original ; packaging Linux (AppImage, archive, PKGBUILD) et workflow Release.
-- [ ] **UI 1:1 décodée (priorité)** : voir la feuille de route UI ci-dessus et le tableau de bord.
-- [ ] Les écrans UI Reborn existants (C5..C17) restent une base de travail temporaire, à remplacer panneau par panneau par les versions décodées.
-- [ ] Correctifs client et références originales : à reprendre dans le flux UI 1:1.
+### Phase 4 — Client (`reborn-render`, `reborn-app`) 🚧 en reconstruction
+- Étape 0 : interface inventée supprimée, coquille de diagnostic, registre des
+  inconnues.
+- Primitives de rendu conservées (composition, glyphes, export SVG).
+- Prochaine étape : tranche 1 (démarrage).
 
-## Phase 5 — Validation 🟡
-- [x] Référentiel de 11 écrans, harnais de comparaison (H1), scénarios (H2/V6), campagnes V5 → V11 et CI comparaison.
-- [x] Comparaison des chiffres et scénarios de jeu (coûts, durées, récompenses, déblocages).
-- [ ] Validation manuelle 1:1 par le propriétaire : il essaie le jeu et signale les écarts.
-- [ ] Comparaison avec l'original : valeurs, sauvegardes, captures et écrans, avec l'aide du harnais local hors dépôt.
-- [ ] L'ancienne validation « UI Reborn » (V13) est remplacée par la validation 1:1 des panneaux décodés.
+### Phase 5 — Validation 🔧 à refaire
+- Les anciennes campagnes (fiches V/R/C) sont archivées et ne valent plus
+  preuve pour la nouvelle interface.
+- Recette visuelle à recréer par tranche, avec références privées hors dépôt.
 
-## Phase 6 — Android 🟡
-- [x] APK ARM64 `org.reborn.app` (API 26+, cible 33) construit et vérifié statiquement (alignement, signature, DEX, JNI) ; import local d'un APK possédé dans le stockage privé ; CI Android.
-- [x] Test réel sur appareil ou émulateur effectué (P7) ; limites matérielles documentées (`docs/android.md`).
-- [ ] Reporter les panneaux UI 1:1 validés dans l'APK après validation Linux.
+### Phase 6 — Android 🟡
+- APK ARM64 `org.reborn.app` construit et vérifié statiquement, import local
+  d'un APK possédé ; test matériel effectué (limites dans `docs/android.md`).
+- Le client Android sera mis à jour après validation Linux des tranches.
 
-## Phase 7 — En ligne ⏸️ (reporté)
-- [ ] Fonctions en ligne (amis, visites de villages, classements, événements serveur) — `server/` vide, plus tard.
-- [ ] Extensions de contenu au-delà de l'original.
+### Phase 7 — En ligne ⏸️ (reporté)
+- Amis, visites de villages, classements, événements serveur : `server/` vide.

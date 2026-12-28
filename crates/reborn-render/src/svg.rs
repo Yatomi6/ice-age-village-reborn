@@ -438,7 +438,7 @@ mod tests {
         );
         text.layer = 2;
         text.depth = -1;
-        text.effect = crate::Transition::PANEL.sample(110, true);
+        text.effect = crate::Effect { alpha: 0.75, offset: [0., 10.] };
         let frame = Item::new(Content::Frame(atlas(&h), 0), [20., 30.]);
         let mut animated = Item::new(
             Content::Animation {
@@ -456,7 +456,7 @@ mod tests {
             background: Some([10, 20, 30]),
             textures: &[],
         };
-        let view = Viewport::hud([938, 522]).unwrap();
+        let view = Viewport::new([938, 522], [938, 522]).unwrap();
         let first = scene_to_svg(view, &[text, frame, animated], options);
         let second = scene_to_svg(view, &[text, frame, animated], options);
         assert_eq!(first, second);
@@ -490,7 +490,7 @@ mod tests {
             [10., 10.],
         );
         let svg = scene_to_svg(
-            Viewport::hud([938, 522]).unwrap(),
+            Viewport::new([938, 522], [938, 522]).unwrap(),
             &[text],
             SvgOptions::new([938, 522]),
         );
@@ -509,7 +509,7 @@ mod tests {
             alpha: 0.5,
             offset: [0., 0.],
         };
-        let view = Viewport::hud([938, 522]).unwrap();
+        let view = Viewport::new([938, 522], [938, 522]).unwrap();
         let textures = [SvgTexture {
             id: 7,
             href: "textures/7 & co.png",
@@ -597,7 +597,7 @@ mod tests {
             ..Item::new(Content::Frame(Atlas { id, header: &h }, 0), [0., 0.])
         };
         let draws = crate::compose(
-            Viewport::hud([938, 522]).unwrap(),
+            Viewport::new([938, 522], [938, 522]).unwrap(),
             &[item(1, 1), item(2, 0)],
         );
         let svg = draws_to_svg(&draws, SvgOptions::new([938, 522]));

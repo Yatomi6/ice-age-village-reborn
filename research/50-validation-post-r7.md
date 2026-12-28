@@ -7,7 +7,7 @@ commits `0eb6793`, `a94ad54`) et V8 (`agent/validation-restants`). R6
 (`agent/ecrans-client`) n'est pas intégrée. Elle rejoue la passe V5/V8 sur le
 client avec les textures originales, mesure l'amélioration H2, vérifie les
 P0 (glyphes magenta, menu mini-jeux, prix boutique à 0) et produit un rapport
-priorisé : [docs/validation/rapport-v9.md](../docs/validation/rapport-v9.md).
+priorisé : [docs/validation/rapport-v9.md](../docs/archive/validation/rapport-v9.md).
 Aucun asset, sauvegarde, texte `.LANG`, son ni capture n'entre dans le dépôt :
 captures, manifeste, rapport et journaux restent locaux dans
 `~/iav-validation/post-r7/`.

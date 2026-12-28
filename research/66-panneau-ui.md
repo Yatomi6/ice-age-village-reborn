@@ -6,7 +6,7 @@ Analyse statique du 27 décembre 2026 (tâche C23). Projet Ghidra **privé**
 SHA-256 `4b3b342b8ac7350ce78d8792362a09612e9d563811ea0a4fa003cbbe7f94d037`,
 base d'image `0x100000`. Les sorties brutes (pseudocode, listings, tables)
 restent hors dépôt dans `/home/yatomi/tmp/c23/`. Commandes et vérifications :
-[transmission](../docs/progress/dossier-panneau-ui.md).
+[transmission](../docs/archive/progress/dossier-panneau-ui.md).
 
 **Adresse Ghidra = vaddr ELF + 0x100000.** Toutes les adresses, offsets et
 tailles sont hexadécimaux ; les indices de fiche `i` et les identifiants de

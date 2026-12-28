@@ -7,7 +7,7 @@ SHA-256 `4b3b342b8ac7350ce78d8792362a09612e9d563811ea0a4fa003cbbe7f94d037`,
 base d'image `0x100000`. Les sorties brutes (pseudocode, listings, tables,
 extraction et relevé des 60 fiches) restent hors dépôt dans
 `/home/yatomi/tmp/c31/`. Commandes et vérifications :
-[transmission](../docs/progress/dossier-p13.md).
+[transmission](../docs/archive/progress/dossier-p13.md).
 
 **Adresse Ghidra = vaddr ELF + 0x100000.** Toutes les adresses, offsets et
 tailles sont hexadécimaux ; les indices de fiche `i`, les identifiants de
@@ -311,7 +311,7 @@ relues, à valider par capture).
 ### 7.1 Création et géométrie
 
 - Les boutons sont créés par `55e1c8(UI,13)` (fiches de type 1 avec
-  `fiche[0x12] > 0`, rang écrit en `+0x2e`) : [63](../research/63-hud-code.md)
+  `fiche[0x12] > 0`, rang écrit en `+0x2e`) : [63](63-hud-code.md)
   §« Zones d'entrée ». Rect = **`[a−2, a+w+2] × [b−2, b+h+2]`** (marges
   5,5 de `6642c0`, test `663d7c`), bornes incluses.
 - Ici les bras **recentrent** le rect à chaque passe :
@@ -365,7 +365,7 @@ Confiance moyenne.
 
 `bouton+0x5c` : 0/1 imposé par `4cbf70` / `4e3c54` (masqué/visible),
 3 = survol/focus, 4 = maintien intérieur, 5/6 = relâchement (délégué
-`+0xc0`) — mécanisme [63](../research/63-hud-code.md) §« Zones d'entrée ».
+`+0xc0`) — mécanisme [63](63-hud-code.md) §« Zones d'entrée ».
 Les bras i=10+3k lisent `664c70` (==3) et `664c94` (==4) pour passer
 l'état appuyé à `61cda4` (variante de frame 59 de l'image article).
 

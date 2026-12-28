@@ -10,7 +10,7 @@ référentiel de validation par écran, utilisable après R3.
 
 Livrables :
 
-- [docs/validation/README.md](../docs/validation/README.md) : méthode,
+- [docs/validation/README.md](../docs/archive/validation/README.md) : méthode,
   statut des écrans, protocole H2, nommage local, règles de conformité ;
 - onze checklists par écran dans `docs/validation/` :
   `01-titre-chargement.md`, `02-hud-village.md`, `03-boutique.md`,

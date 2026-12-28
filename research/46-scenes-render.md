@@ -1,7 +1,7 @@
 # R5 — Scènes déclaratives et contrôle du rendu
 
 Le module public `reborn_render::scenes` produit un plan de dessin en mémoire.
-Le catalogue couvre 13 vues pour les 11 [fiches V4](../docs/validation/README.md).
+Le catalogue couvre 13 vues pour les 11 [fiches V4](../docs/archive/validation/README.md).
 Le titre et le chargement sont séparés, comme les vues VIP et événements.
 Le village inclut le HUD.
 

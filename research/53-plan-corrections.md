@@ -3,7 +3,7 @@
 Note V12 du 26 décembre 2026, branche `agent/plan-corrections`, worktree
 `agent/plan-corrections`. Elle consolide et déduplique les écarts restants des
 passes V9, V10 et V11 en un plan unique priorisé et actionnable. Livrable
-principal : [docs/validation/plan-corrections-1to1.md](../docs/validation/plan-corrections-1to1.md).
+principal : [docs/validation/plan-corrections-1to1.md](../docs/archive/validation/plan-corrections-1to1.md).
 Aucun code n'est modifié ; aucune capture, sauvegarde, table, `.LANG`, son ni
 secret n'entre dans le dépôt.
 
@@ -14,10 +14,10 @@ secret n'entre dans le dépôt.
 | [45-validation-ecrans.md](45-validation-ecrans.md) | Note V5 (première passe, H2, causes) | V5 |
 | [50-validation-post-r7.md](50-validation-post-r7.md) | Note V9 (textures originales, H2 avant/après) | V9 |
 | [52-validation-post-r9.md](52-validation-post-r9.md) | Note V11 (scènes R9, clic réel, focus, transitions, sons) | V11 |
-| [rapport-v9.md](../docs/validation/rapport-v9.md) | Rapport priorisé après R7 | V9 |
-| [rapport-v10.md](../docs/validation/rapport-v10.md) | Rapport priorisé après R8 | V10 |
-| [rapport-v11.md](../docs/validation/rapport-v11.md) | Rapport priorisé après R9 | V11 |
-| [checklists 01–11](../docs/validation/README.md) | Référentiel des écrans et clés `.LANG` | V4/V8/V9/V10/V11 |
+| [rapport-v9.md](../docs/archive/validation/rapport-v9.md) | Rapport priorisé après R7 | V9 |
+| [rapport-v10.md](../docs/archive/validation/rapport-v10.md) | Rapport priorisé après R8 | V10 |
+| [rapport-v11.md](../docs/archive/validation/rapport-v11.md) | Rapport priorisé après R9 | V11 |
+| [checklists 01–11](../docs/archive/validation/README.md) | Référentiel des écrans et clés `.LANG` | V4/V8/V9/V10/V11 |
 
 Note : la note V10 ([research/51-validation-post-r8.md](51-validation-post-r8.md))
 n'était pas demandée dans la liste de lecture ; ses faits sont repris via le

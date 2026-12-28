@@ -76,22 +76,22 @@ data-driven et séparé du rendu dans `reborn-core`.
 | Mini-jeux et Dino World | `reborn-core::minigames` : Kung Fu Scrat, Sid's Egg Rescue, progression Dino World ([28-mini-jeux-dino](../research/28-mini-jeux-dino.md)) | réglages de score et échelles de récompense fournis par l'appelant, valeurs distantes/non décodées |
 | Audio | `reborn-core::audio` et banques `.mpc` converties ; événements, musiques, ambiances et SFX ([13-audio](../research/13-audio.md), [34-audio-jeu](../research/34-audio-jeu.md), [41-audio-banques](../research/41-audio-banques.md)) | couverture vérifiée par outil ; absence de certains `.mpc` dans l'APK |
 | Sauvegardes | `reborn-formats::save`, `breeding`, `collections`, `shop` : Map, QuestStatuses, PlayerVO, Collections, NewAchievements, Breeding, DTData, Inventory ([11-save-format](../research/11-save-format.md), [27-saves-fields](../research/27-saves-fields.md), [47-sauvegardes-robustesse](../research/47-sauvegardes-robustesse.md)) | contrôles structurels Reborn ; acceptation en jeu original non validée ; champs opaques conservés |
-| Rendu et écrans | `reborn-render` : composition, texte, SVG, 13 scènes déclaratives ([37-reborn-render](../research/37-reborn-render.md), [42-rendu-svg](../research/42-rendu-svg.md), [46-scenes-render](../research/46-scenes-render.md)) ; client : écrans R6 et textures R7 | pas encore de conformité pixel à pixel ; scènes déclaratives pas toutes branchées dans le client |
+| Rendu et écrans | `reborn-render` : primitives de composition, texte et SVG ([37-reborn-render](../research/37-reborn-render.md), [42-rendu-svg](../research/42-rendu-svg.md)) ; client réduit à une coquille de diagnostic depuis l'étape 0 | interface inventée retirée ; reconstruction par tranches sourcées (voir `docs/progress/board.md`) |
 
 ## Interface et validation
 
-- Le client propose l'écran titre/chargement, le HUD village, la boutique
-  (9 onglets, fiche, achat/vente), les quêtes, la nurserie, les collections,
-  les succès, les déblocages et les mini-jeux. Les écrans sont décrits par
-  famille dans [docs/validation/](validation/README.md).
-- R7 charge les textures originales et corrige la clé magenta ; R8 corrige les
-  correctifs bloquants du client (entrée mini-jeux, prix de boutique, HUD,
-  libellés).
-- La première campagne comparative V9, antérieure à R6, obtient 13 scénarios
-  `pass` sur 20 sans atteindre le 1:1. Les écarts prioritaires et les écrans
-  encore absents sont listés dans
-  [rapport-v9](validation/rapport-v9.md) et
-  [50-validation-post-r7](../research/50-validation-post-r7.md).
+- **Étape 0 (28 décembre 2026)** : toute l'interface non sourcée (base UI
+  Reborn, panneaux, HUD, scènes, transitions provisoires) a été retirée. Le
+  client n'affiche plus de jeu fonctionnel ; il reste une coquille de
+  diagnostic. Voir
+  [la décision](decisions/2026-12-28-purge-et-reconstruction.md) et le
+  [tableau de bord](progress/board.md).
+- La reconstruction suit le parcours joueur, une tranche à la fois : chaque
+  élément visible doit venir d'une fonction décodée, d'une table, d'une clé
+  `.LANG` ou d'un asset. Les absences de preuve sont inscrites dans
+  [`UNKNOWNS.md`](../UNKNOWNS.md).
+- Les anciennes campagnes de validation (V/R/C) sont archivées sous
+  `docs/archive/` et ne valent plus preuve.
 
 ## Hors périmètre immédiat
 

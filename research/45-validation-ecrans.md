@@ -2,7 +2,7 @@
 
 Note V5 du 26 décembre 2026, branche `agent/validation-ecrans`, base
 `52de9a960cb59da842a73621e9b37bcf09f34a4d` (intègre R3/N4/V4/P3). Elle exécute
-la checklist V4 ([docs/validation/README.md](../docs/validation/README.md),
+la checklist V4 ([docs/validation/README.md](../docs/archive/validation/README.md),
 [44-checklist-ecrans.md](44-checklist-ecrans.md)) sur le client courant et
 compare les captures avec les seules références originales disponibles via le
 harnais H2 ([35-validation-1to1.md](35-validation-1to1.md),

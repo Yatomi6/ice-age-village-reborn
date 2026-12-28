@@ -2,8 +2,8 @@
 
 Analyse statique du 27 décembre 2026 (tâche C27, branche `agent/hud-1to1`).
 Complète [63](63-hud-code.md) (décodage C19) et
-[integration-hud](../docs/progress/integration-hud.md) (C20).
-Méthode, commandes et vérifications : [hud-1to1](../docs/progress/hud-1to1.md).
+[integration-hud](../docs/archive/progress/integration-hud.md) (C20).
+Méthode, commandes et vérifications : [hud-1to1](../docs/archive/progress/hud-1to1.md).
 Sorties brutes (listings, pseudocode, scripts, table brute des 137 fiches) :
 `/home/yatomi/tmp/c27/` — **hors dépôt**.
 

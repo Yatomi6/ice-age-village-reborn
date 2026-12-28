@@ -50,7 +50,7 @@ fn atlas(header: &BspriteHeader) -> Atlas<'_> {
     Atlas { id: 1, header }
 }
 fn view() -> Viewport {
-    Viewport::hud([938, 522]).unwrap()
+    Viewport::new([938, 522], [938, 522]).unwrap()
 }
 
 #[test]
@@ -163,12 +163,15 @@ fn slide_before_projection_and_rotation() {
     let mut h = sprite();
     h.fmodules[0].flags = 4;
     let mut item = Item::new(Content::Frame(atlas(&h), 0), [0.; 2]);
-    item.effect = Transition::PANEL.sample(110, true);
-    let draws = compose(Viewport::hud([938, 1044]).unwrap(), &[item]);
+    item.effect = Effect {
+        alpha: 0.75,
+        offset: [0., 10.],
+    };
+    let draws = compose(Viewport::new([938, 522], [938, 522]).unwrap(), &[item]);
     assert_eq!(
         draws[0].destination,
         Rect {
-            origin: [1., 270.],
+            origin: [1., 9.],
             size: [7., 5.]
         }
     );

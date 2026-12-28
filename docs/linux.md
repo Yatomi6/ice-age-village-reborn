@@ -114,8 +114,10 @@ Contrôle de complétude (chemins par défaut) : `python3 tools/verify_extractio
 ./target/release/reborn-app "$CACHE"
 ```
 
-Sans argument, le client utilise `~/iav-cache`. Au premier lancement, l'écran
-d'accueil s'affiche ; `Entrée` ou `Espace` passe dans le village.
+Sans argument, le client utilise `~/iav-cache`. Depuis l'étape 0
+(28 décembre 2026), le client est une **coquille de diagnostic** : il affiche
+l'état du cache et rappelle qu'aucun écran de jeu n'est encore décodé. `Échap`
+ferme la fenêtre.
 
 Variables utiles :
 
@@ -123,14 +125,14 @@ Variables utiles :
 |---|---|---|
 | `REBORN_SAVE` | Fichier de carte sauvegardé (dossier réservé par le client) | `~/iav-save/IceAgeMap` |
 | `REBORN_EXTRACTED` | Blobs extraits lus pour les polices et les sprites | `~/iav-extracted` |
-| `REBORN_MODE` | `0` atlas, `1` sprite, `2` village | `2` |
 | `REBORN_LOG` | Niveau de journal (`off` à `trace`) | `info` |
 | `REBORN_LOG_FILE` | Ajoute un fichier de log dans un dossier existant | aucun |
 | `REBORN_MODS` | Manifestes d'extensions visuelles (voir `docs/mod-example.json`) | aucun |
 
 `./dev run [cache]` compile en mode debug, lance le client et isole le profil
-pour les branches `agent/*`. Les touches et les diagnostics (F3, F4, F5) sont
-décrits dans [docs/infrastructure.md](infrastructure.md).
+pour les branches `agent/*`. Les diagnostics et le banc de mesure sont décrits
+dans [docs/infrastructure.md](infrastructure.md). Les anciens écrans et les
+touches F3/F4/F5 ont été retirés avec l'interface inventée.
 
 ## 5. Paquets et archives
 
@@ -216,9 +218,9 @@ avec un chemin absolu dans `Exec=`. La classe de fenêtre réelle est
 ### Vérification dans un environnement propre
 
 Ces commandes n'utilisent ni le profil ni le cache de l'utilisateur : dossier
-temporaire et `HOME` isolé. Sans cache importé, le client affiche l'écran
-« no textures found » et reste ouvert ; c'est le résultat attendu. `timeout`
-sort avec le code 124 quand le client tourne toujours au bout du délai.
+temporaire et `HOME` isolé. Sans cache importé, le client affiche la coquille
+de diagnostic et reste ouvert ; c'est le résultat attendu. `timeout` sort avec
+le code 124 quand le client tourne toujours au bout du délai.
 
 ```sh
 DIST="$HOME/iav-dist"
@@ -260,8 +262,8 @@ Pendant le lancement, la fenêtre doit apparaître avec la classe
 - Le client ne fonctionne que sur Linux x86_64 ; la glibc de la machine doit
   être au moins aussi récente que celle du build.
 - Le dépôt et les artefacts ne contiennent aucun asset original : sans cache
-  local importé depuis un APK possédé, le client n'affiche qu'un écran
-  « no textures found ».
+  local importé depuis un APK possédé, le client n'affiche que la coquille de
+  diagnostic.
 - L'import des assets est encore une suite de scripts de recherche, pas un
   importateur unique automatique (tâche I2).
 - Les paquets ne sont pas signés et aucune publication automatique de release
