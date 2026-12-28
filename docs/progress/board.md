@@ -37,10 +37,10 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
 | [GEO01](tasks/ui-geo01.md) | Repères de coordonnées | P0 | attribuée (FreePi-1, lot ui-lot-src08-geo01-qst01) | SRC01 | `agent/ui-lot-src08-geo01-qst01` |
-| [ART01](tasks/ui-art01.md) | Validation des index de modules | P0 | attribuée (FreePi-2, lot ui-lot-art01-fau01) | SRC03 | `agent/ui-lot-art01-fau01` |
+| [ART01](tasks/ui-art01.md) | Validation des index de modules | P0 | intégrée (FreePi-2, 3f6b751) | SRC03 | `agent/ui-lot-art01-fau01` |
 | [ART02](tasks/ui-art02.md) | Transparence et bords d’atlas | P0 | en attente | SRC02 | — |
 | [ART05](tasks/ui-art05.md) | Mesure des glyphes | P0 | en attente | SRC02 | — |
-| [FAU01](tasks/ui-fau01.md) | Correspondance espèce, fiche et variante | P0 | attribuée (FreePi-2, lot ui-lot-art01-fau01) | SRC03 | `agent/ui-lot-art01-fau01` |
+| [FAU01](tasks/ui-fau01.md) | Correspondance espèce, fiche et variante | P0 | intégrée (FreePi-2, 3f6b751) | SRC03 | `agent/ui-lot-art01-fau01` |
 | [ANI01](tasks/ui-ani01.md) | Horloge et durée des poses | P0 | intégrée (FreePi-2, 307ca0e) | SRC07 | `agent/ui-ani01` |
 | [SOC01](tasks/ui-soc01.md) | Destination du bouton Amis | P0 | en attente | SRC08, SRC01 | — |
 | [QST01](tasks/ui-qst01.md) | Source des objectifs et du badge | P0 | attribuée (FreePi-1, lot ui-lot-src08-geo01-qst01) | SRC01 | `agent/ui-lot-src08-geo01-qst01` |
@@ -52,10 +52,10 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
 | [GEO02](tasks/ui-geo02.md) | Ancrages et dimensions utiles | P0 | en attente | GEO01 | — |
-| [ART03](tasks/ui-art03.md) | Pivots, rotations et symétries | P0 | en attente | ART01 | — |
+| [ART03](tasks/ui-art03.md) | Pivots, rotations et symétries | P0 | attribuée (FreePi-2, lot ui-lot-art03-vil01) | ART01 | `agent/ui-lot-art03-vil01` |
 | [ART07](tasks/ui-art07.md) | Traductions et paramètres dynamiques | P0 | en attente | ART05 | — |
 | [ART08](tasks/ui-art08.md) | Images absentes et diagnostic | P0 | en attente | ART01, ART02 | — |
-| [VIL01](tasks/ui-vil01.md) | Chargement des habitants | P0 | en attente | SRC03, ART01 | — |
+| [VIL01](tasks/ui-vil01.md) | Chargement des habitants | P0 | attribuée (FreePi-2, lot ui-lot-art03-vil01) | SRC03, ART01 | `agent/ui-lot-art03-vil01` |
 | [ART04](tasks/ui-art04.md) | Cadres et fonds extensibles | P1 | en attente | ART02 | — |
 | [VIL07](tasks/ui-vil07.md) | Terrain et raccords de tuiles | P1 | en attente | ART02 | — |
 | [SOC02](tasks/ui-soc02.md) | Liste des amis | P1 | en attente | SOC01, C65 | — |
