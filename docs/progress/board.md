@@ -113,7 +113,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [QST07](tasks/ui-qst07.md) | Tutoriel de première session | P1 | en attente | ART06, C55 | — |
 | [EXT02](tasks/ui-ext02.md) | Pause, aide et crédits | P1 | en attente | ART07, GEO08 | — |
 | [EXT04](tasks/ui-ext04.md) | Profil, avatar et statut | P1 | en attente | HUD02, ART06 | — |
-| [EXT06](tasks/ui-ext06.md) | Montée de niveau | P1 | attribuée (Codex, lot ui-lot-ext06-ani04) | SRC05, GEO08 | `agent/ui-lot-ext06-ani04` |
+| [EXT06](tasks/ui-ext06.md) | Montée de niveau | P1 | intégrée (Codex, 5e79ea7) | SRC05, GEO08 | `agent/ui-lot-ext06-ani04` |
 | [EXT08](tasks/ui-ext08.md) | VIP et avantages | P1 | en attente | HUD04, ART06 | — |
 
 ### Vague 6 — 16 fiches
@@ -124,7 +124,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [BOUT03](tasks/ui-bout03.md) | Grille du catalogue et pagination | P0 | en attente | BOUT02, GEO06 | — |
 | [GEO07](tasks/ui-geo07.md) | Échelle et transitions des panneaux | P1 | en attente | GEO04, GEO05, C75 | — |
 | [HUD07](tasks/ui-hud07.md) | Jauge XP et temporisation | P1 | en attente | HUD05, SRC04 | — |
-| [ANI04](tasks/ui-ani04.md) | Déplacement, orientation et trajectoire | P1 | attribuée (Codex, lot ui-lot-ext06-ani04) | ANI03, VIL04 | `agent/ui-lot-ext06-ani04` |
+| [ANI04](tasks/ui-ani04.md) | Déplacement, orientation et trajectoire | P1 | intégrée (Codex, 5e79ea7) | ANI03, VIL04 | `agent/ui-lot-ext06-ani04` |
 | [ANI05](tasks/ui-ani05.md) | Éclosion et évolution familiale | P1 | en attente | ANI03, VIL03, C47 | — |
 | [ANI06](tasks/ui-ani06.md) | Collecte et retour des compteurs | P1 | en attente | VIL06, ANI01 | — |
 | [NUR02](tasks/ui-nur02.md) | Nids, œufs et verrous | P1 | en attente | NUR01, ART08 | — |
@@ -199,6 +199,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [RG1](tasks/ui/RG1.md) | Ghidra · questions résiduelles HUD | P1 | historique, repris dans la file active | constat non résolu | `agent/ui-correctifs` (38a5763) |
 | O1 | Orchestration (board, prompts, lanceur) | P0 | intégrée | — | `main` |
 | IC1 | Câblage client : intégrer les modules UI livrés dans main.rs | P0 | intégrée (Codex-2, 60e4ba0) | C36–C45, C48–C52, C57–C64 | `agent/ui-integration-1` |
+| IC2 | Câblage complémentaire : C42 (vente/inventaire), C46 (nurserie), C53 (sélection quêtes) dans main.rs | P0 | attribuée (Codex, worktree prêt) | C42, C46, C53 | `agent/ui-integration-2` |
 | G1 | Élevage / familles / nurserie (`IceAgeBreeding`) | P0 | intégrée | Ghidra exclusif | `agent/elevage` |
 | Q1 | Quêtes : `state`, `reward_a/b/c`, 52 `TaskKinds` | P0 | intégrée | Ghidra exclusif | `agent/quetes-recompenses` |
 | F1 | Mapping glyphe → codepoint Unicode | P1 | intégrée | cache local | `agent/glyphes` |
