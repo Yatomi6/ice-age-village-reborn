@@ -545,6 +545,34 @@ fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
     ((a[0] - b[0]).powi(2) + (a[1] - b[1]).powi(2)).sqrt()
 }
 
+/// Keep the sub-millisecond remainder across frames, including high refresh rates.
+#[derive(Default)]
+pub(super) struct FrameClock(f64);
+
+impl FrameClock {
+    pub(super) fn advance(&mut self, seconds: f32) -> u64 {
+        if !seconds.is_finite() || seconds <= 0. {
+            return 0;
+        }
+        let ms = self.0 + f64::from(seconds) * 1000.;
+        let whole = ms.round();
+        self.0 = ms - whole;
+        whole as u64
+    }
+}
+
+/// A held response must not carry into a newly exposed dialog.
+#[derive(Default)]
+pub(super) struct ResponseKeys(bool);
+
+impl ResponseKeys {
+    pub(super) fn sample(&mut self, down: bool) -> bool {
+        let fresh = down && !self.0;
+        self.0 = down;
+        fresh
+    }
+}
+
 /// Pile de fenêtres, focus, capture du pointeur et priorité modale.
 ///
 /// Remplace `panel: Option<Panel>` et les gardes dispersées de main.rs :
@@ -554,7 +582,7 @@ fn distance(a: [f32; 2], b: [f32; 2]) -> f32 {
 #[derive(Default)]
 pub(super) struct Navigation {
     windows: Vec<Window>,
-    details: Vec<Detail>,
+    details: Vec<(Window, Detail)>,
     focus: Option<usize>,
     press: Option<Press>,
 }
@@ -574,7 +602,10 @@ impl Navigation {
     }
 
     pub(super) fn detail(&self) -> Option<Detail> {
-        self.details.last().copied()
+        let top = self.top()?;
+        self.details.iter().rev().find_map(|&(owner, detail)| {
+            (owner == top).then_some(detail)
+        })
     }
 
     pub(super) fn is_open(&self) -> bool {
@@ -610,6 +641,7 @@ impl Navigation {
     pub(super) fn toggle(&mut self, window: Window) -> bool {
         if self.windows.last() == Some(&window) {
             self.windows.pop();
+            self.details.retain(|(owner, _)| *owner != window);
             self.reset_input();
             false
         } else {
@@ -626,19 +658,20 @@ impl Navigation {
         if self.windows.len() == before {
             return false;
         }
-        if self.windows.is_empty() {
-            self.details.clear();
-        }
+        self.details.retain(|(owner, _)| *owner != window);
         self.reset_input();
         true
     }
 
     /// Ouvre un sous-niveau de la fenêtre supérieure (fiche, confirmation).
     pub(super) fn open_detail(&mut self, detail: Detail) -> bool {
-        if self.windows.is_empty() {
+        let Some(owner) = self.top() else {
+            return false;
+        };
+        if self.detail() == Some(detail) {
             return false;
         }
-        self.details.push(detail);
+        self.details.push((owner, detail));
         self.reset_input();
         true
     }
@@ -648,7 +681,9 @@ impl Navigation {
     /// village : deux niveaux ouverts demandent deux retours avant le village.
     pub(super) fn back(&mut self) -> Back {
         self.reset_input();
-        if let Some(detail) = self.details.pop() {
+        let top = self.top();
+        if let Some(i) = self.details.iter().rposition(|(owner, _)| Some(*owner) == top) {
+            let (_, detail) = self.details.remove(i);
             return Back::Detail(detail);
         }
         match self.windows.pop() {
@@ -2411,5 +2446,78 @@ mod tests {
             assert!(map.hits(rect, [physical.x + 1., physical.y + 1.]));
             assert!(map.hits(rect, [physical.right() - 1., physical.bottom() - 1.]));
         }
+    }
+
+    #[test]
+    fn alerts_keep_their_own_details_and_require_release() {
+        let mut keys = ResponseKeys::default();
+        let mut nav = Navigation::new();
+        nav.open(Window::Quest);
+        assert!(nav.open_detail(Detail::Confirm));
+        assert!(!nav.open_detail(Detail::Confirm));
+        nav.open(Window::Popup);
+        assert_eq!(nav.activate_focus(), None);
+        assert_eq!(nav.detail(), None);
+        assert!(keys.sample(true));
+        assert_eq!(nav.back(), Back::Window(Window::Popup));
+        assert!(!keys.sample(true));
+        assert_eq!(nav.detail(), Some(Detail::Confirm));
+        assert!(!keys.sample(false));
+        assert!(keys.sample(true));
+        assert_eq!(nav.back(), Back::Detail(Detail::Confirm));
+        assert_eq!(nav.top(), Some(Window::Quest));
+    }
+
+    #[test]
+    fn fade_is_continuous_on_reversal_and_independent_of_refresh() {
+        for hz in [30, 60, 120, 144, 2000] {
+            let mut clock = FrameClock::default();
+            let mut fade = Fade::default();
+            fade.set(true);
+            assert!(ui_menu::transition_locked(&fade));
+            assert_eq!(fade.progress(), 0.);
+            let mut total = 0;
+            for frame in 0..hz {
+                let ms = clock.advance(1. / hz as f32);
+                total += ms;
+                fade.update(ms);
+                if frame == hz / 10 {
+                    let alpha = fade.progress();
+                    assert!(alpha > 0. && alpha < 1.);
+                    fade.set(false);
+                    assert!((fade.progress() - alpha).abs() < 1e-6);
+                    fade.update(clock.advance(0.));
+                    fade.set(true);
+                    assert!((fade.progress() - alpha).abs() < 1e-6);
+                }
+            }
+            assert_eq!(total, 1000);
+            assert_eq!(fade.progress(), 1.);
+            assert!(!ui_menu::transition_locked(&fade));
+            fade.set(false);
+            fade.update(u64::MAX);
+            assert!(!fade.visible());
+        }
+    }
+
+    #[test]
+    fn closing_twice_only_requests_one_feedback_and_cancels_the_press() {
+        let mut panel = Some(Panel::Nursery);
+        let mut fade = Fade {
+            open: true,
+            ..Fade::default()
+        };
+        let mut gesture = Gesture::default();
+        let top = panel.map(Window::Panel);
+        let point = [10., 10.];
+        assert!(gesture.read(top, PointerEvent::Down { pointer: 0, point }, 1.).is_none());
+        for expected in [true, false] {
+            assert_eq!(close_panel(&mut panel, &mut fade, &mut None, "test"), expected);
+        }
+        assert!(fade.visible());
+        gesture.read(top, PointerEvent::Cancel { pointer: 0 }, 1.);
+        fade.update(Transition::PANEL.duration_ms);
+        assert!(gesture.read(None, PointerEvent::Up { pointer: 0, point }, 1.).is_none());
+        assert!(!fade.visible());
     }
 }

@@ -56,6 +56,11 @@ fn caption<'a>(
         .map_or(fallback, String::as_str)
 }
 
+/// The atlas viewer and benchmark do not require a playable village.
+pub(super) fn startup_ready(viewer: bool, world: bool, session: bool) -> bool {
+    viewer || (world && session)
+}
+
 pub fn intro(loading: bool) -> Scene {
     let (screen, key, next) = if loading {
         (Screen::Loading, "MainMiscTapToCont", Screen::Title)
@@ -109,6 +114,69 @@ fn page_close() -> RenderRect {
 
 // research/63-hud-code.md, 619cb0/5e0850 (clés et callbacks élevés,
 // association M). Ordre de la capture #5.
+/// Borrowed local snapshots only. No account, session or write capability.
+#[derive(Default)]
+pub(super) struct Community {
+    open: bool,
+    visiting: Option<usize>,
+}
+
+impl Community {
+    pub(super) fn active(&self) -> bool {
+        self.open
+    }
+
+    pub(super) fn open(&mut self) {
+        self.open = true;
+        self.visiting = None;
+    }
+
+    fn update<'a>(
+        &mut self,
+        neighbors: Option<&[Option<&'a str>]>,
+        visit: Option<usize>,
+        back: bool,
+    ) -> Option<&'a str> {
+        if !self.open {
+            return None;
+        }
+        if back || (neighbors.is_none() && self.visiting.is_some()) {
+            *self = Self::default();
+            return None;
+        }
+        let index = visit.or(self.visiting)?;
+        let name = neighbors?.get(index).copied().flatten()?;
+        self.visiting = Some(index);
+        Some(name)
+    }
+
+    pub(super) fn draw(&mut self, lang: &HashMap<String, String>) {
+        let (w, h) = (screen_width(), screen_height());
+        let panel = Rect::new(w * 0.2, h * 0.3, w * 0.6, h * 0.4);
+        let side = (panel.h * 0.24).min(panel.w * 0.2);
+        let close = Rect::new(panel.right() - side, panel.y, side, side);
+        draw_rectangle(0., 0., w, h, Color::new(0., 0., 0., 0.6));
+        ui_reborn::surface(panel, ui_reborn::INK, WHITE);
+        ui_reborn::close_disc(close, 1.);
+        let back = is_key_pressed(KeyCode::Escape)
+            || (is_mouse_button_pressed(MouseButton::Left) && close.contains(mouse_position().into()));
+        // No neighbor provider yet. Do not invent a timeout or a profile.
+        self.update(None, None, back);
+        for (key, y) in [("Network_WorldMap_Title", 0.4), ("MessageItemIsLocked", 0.6)] {
+            let text = banner_label(lang, key);
+            let width = measure_text(&text, None, 32, 1.).width.max(1.);
+            let scale = (panel.w * 0.8 / width).min(panel.h / 240.);
+            draw_text(
+                &text,
+                (w - width * scale) * 0.5,
+                panel.y + panel.h * y,
+                32. * scale,
+                WHITE,
+            );
+        }
+    }
+}
+
 // SOC01 : la route sociale décodée (`493de0`, note 64 §4) n'est pas établie
 // et aucun écran ni service social n'existe côté client (SRC08). La 4e entrée
 // ne présente donc plus « Amis » pour ouvrir les succès : elle devient une
@@ -890,6 +958,15 @@ mod tests {
     }
 
     #[test]
+    fn partial_startup_retries_until_world_and_session_are_ready() {
+        for (world, session) in [(false, false), (true, false), (false, true)] {
+            assert!(!startup_ready(false, world, session));
+            assert!(startup_ready(true, world, session));
+        }
+        assert!(startup_ready(false, true, true));
+    }
+
+    #[test]
     fn intro_accepts_taps_and_confirmation() {
         for (loading, next) in [(true, Screen::Title), (false, Screen::Village)] {
             let mut scene = intro(loading);
@@ -977,6 +1054,22 @@ mod tests {
             let panel = panel_target(|candidate| candidate == key).expect("panneau HUD");
             assert_eq!(panel.screen(), target);
         }
+    }
+
+    #[test]
+    fn community_visits_are_read_only_and_disconnect_returns_home() {
+        let profiles = [None, Some("fixture")];
+        let mut map = Community::default();
+        map.open();
+        assert_eq!(map.update(Some(&[]), Some(0), false), None);
+        assert_eq!(map.update(Some(&profiles), Some(0), false), None);
+        assert_eq!(map.update(Some(&profiles), Some(1), false), Some("fixture"));
+        assert_eq!(map.update(None, None, false), None);
+        assert!(!map.active());
+        map.open();
+        assert_eq!(map.update(Some(&profiles), Some(1), true), None);
+        assert!(!map.active());
+        assert_eq!(profiles, [None, Some("fixture")]);
     }
 
     #[test]

@@ -698,7 +698,8 @@ impl Fade {
     fn set(&mut self, open: bool) {
         if open != self.open {
             self.open = open;
-            self.elapsed_ms = 0;
+            // PANEL samples the same curve in reverse when closing.
+            self.elapsed_ms = Transition::PANEL.duration_ms.saturating_sub(self.elapsed_ms);
         }
     }
 
@@ -706,8 +707,8 @@ impl Fade {
         self.open || self.elapsed_ms < Transition::PANEL.duration_ms
     }
 
-    fn update(&mut self, dt: f32) {
-        let elapsed = self.elapsed_ms + (dt.max(0.0) * 1000.0) as u64;
+    fn update(&mut self, delta_ms: u64) {
+        let elapsed = self.elapsed_ms.saturating_add(delta_ms);
         self.elapsed_ms = elapsed.min(Transition::PANEL.duration_ms);
     }
 
@@ -3119,6 +3120,9 @@ fn apply_quest_flow_input(
     input: ui_quests::FlowInput,
 ) {
     use ui_quests::{FlowInput, QuestFlow};
+    if quest_flow.as_ref() != Some(flow) {
+        return;
+    }
     let sound = match (flow, input) {
         (QuestFlow::Intro { .. }, FlowInput::Advance) => Some("sfx_ui_confirm"),
         (QuestFlow::Intro { .. }, _) => Some("sfx_ui_close"),
@@ -3188,7 +3192,7 @@ fn nursery_activate(
     audio: &mut Option<AudioEngine>,
     notice: &mut Option<(String, f32)>,
     now_time: f32,
-) {
+) -> bool {
     let nursery = sess.simulation().nursery();
     let families = ui_nursery::available_family_count(Some(catalog));
     if let Some((text, sound)) =
@@ -3199,6 +3203,10 @@ fn nursery_activate(
             a.play_label(sound, 0.6);
         }
     }
+    nursery.slot(index).is_some_and(|slot| {
+        ui_nursery::slot_action_status(slot, nursery.now_ms(), None, families, None, None)
+            .opens_placement()
+    })
 }
 
 /// Information de détail uniquement. Aucun abandon ni soin implicite.
@@ -3382,8 +3390,6 @@ fn draw_recovery(labels: &[String; 3]) -> [Rect; 2] {
 
 #[macroquad::main(window_conf)]
 async fn main() {
-    let mut monitor = diagnostics::Monitor::new();
-    let mut extensions = mods::Mods::load();
     let args: Vec<String> = std::env::args().collect();
     let cache = args
         .get(1)
@@ -3393,11 +3399,7 @@ async fn main() {
     let save_path = std::env::var("REBORN_SAVE")
         .map(PathBuf::from)
         .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
-    let atlases = loop {
-        let loaded = load_atlases(&cache).await;
-        if !needs_recovery(loaded.len()) {
-            break loaded;
-        }
+    while run_client(cache.clone(), save_path.clone()).await.is_err() {
         let french = Preferences::restore(&save_path).map_or(true, |p| p.french);
         let labels = recovery_labels(&cache, french);
         loop {
@@ -3416,7 +3418,17 @@ async fn main() {
                 None => {}
             }
         }
-    };
+    }
+}
+
+// Release textures and the profile lock before retrying the whole local load.
+async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
+    let mut monitor = diagnostics::Monitor::new();
+    let mut extensions = mods::Mods::load();
+    let atlases = load_atlases(&cache).await;
+    if needs_recovery(atlases.len()) {
+        return Err(());
+    }
     let skin = textures::Skin::new(&atlases);
 
     // Optional village map (start.data from amz cache), shown in mode 2.
@@ -3482,11 +3494,22 @@ async fn main() {
         Ok(session) => session,
         Err(e) => {
             event!(1, "cannot lock or recover save directory: {e}");
-            return;
+            return Err(());
         }
     };
-    let map_bytes = std::fs::read(&save_path).ok();
+    let map_bytes = match std::fs::read(&save_path) {
+        Ok(bytes) => Some(bytes),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+        Err(e) => {
+            event!(1, "map read failed: {e}");
+            return Err(());
+        }
+    };
     let base_save = map_bytes.as_deref().and_then(SaveFile::decode);
+    if map_bytes.is_some() && base_save.is_none() {
+        event!(1, "map decode failed");
+        return Err(());
+    }
     if let Some(saved) = &base_save {
         event!(
             3,
@@ -3565,7 +3588,7 @@ async fn main() {
         .load_checked(&cache, french, supports)
         .or_else(|| menu.load_checked(&cache, !french, supports))
         .unwrap_or_default();
-    let mut tutorial = ui_tutorial::TutorialState::start_village(&lang);
+    let mut tutorial = ui_tutorial::TutorialState::first_session(&lang, base_save.is_some());
     let lbl_continue = label(&lang, "MainContinue", "CONTINUE");
     let lbl_title = label(&lang, "SNS_Game_Title", "Ice Age Village");
 
@@ -3742,6 +3765,15 @@ async fn main() {
             );
         }
     }
+    let viewer = std::env::var("REBORN_MODE")
+        .ok()
+        .and_then(|v| v.parse::<u8>().ok())
+        .is_some()
+        || std::env::var_os("REBORN_BENCH_FRAMES").is_some();
+    if !scene_ui::startup_ready(viewer, world.is_some(), game_session.is_some()) {
+        event!(1, "local village unavailable");
+        return Err(());
+    }
     if let Some(sess) = &game_session {
         let lvl = sess.simulation().game().level;
         if let Some(p) = level_progress.iter().find(|p| p.level == lvl) {
@@ -3780,6 +3812,7 @@ async fn main() {
     let mut audio_title_started = false;
     let mut kungfu_punch_turn = false;
     // Fade-in from the title screen to the village (Transition::PANEL).
+    let mut frame_clock = ui_reborn::FrameClock::default();
     let mut enter_fade = Fade {
         elapsed_ms: Transition::PANEL.duration_ms,
         open: true,
@@ -3820,6 +3853,8 @@ async fn main() {
     let mut shop_scroll = 0usize;
     let mut shop_detail = false;
     let mut sale = SaleState::default();
+    let mut community = scene_ui::Community::default();
+    let mut response_keys = ui_reborn::ResponseKeys::default();
     let mut shop_confirm = PurchaseState::default();
     let mut collections = CollectionsState::new();
     let mut inventory = ui_shop::InventorySelection::new();
@@ -3871,13 +3906,8 @@ async fn main() {
     let mut quest_completed_seen: std::collections::HashSet<String> = game_session
         .as_ref()
         .map(|session| {
-            session
-                .simulation()
-                .quests()
-                .statuses
-                .iter()
-                .filter(|st| u32::from_le_bytes([st.raw[4], st.raw[5], st.raw[6], st.raw[7]]) != 0)
-                .map(|st| st.name.clone())
+            ui_quests::completed_names(session.simulation().quests())
+                .map(str::to_owned)
                 .collect()
         })
         .unwrap_or_default();
@@ -3914,7 +3944,7 @@ async fn main() {
         .ok()
         .and_then(|v| v.parse().ok());
     let mut mode = env_mode.unwrap_or(2u8);
-    let mut started = env_mode.is_some() || std::env::var_os("REBORN_BENCH_FRAMES").is_some();
+    let mut started = viewer;
     let mut index = std::env::var("REBORN_INDEX")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -3956,6 +3986,11 @@ async fn main() {
     }
 
     loop {
+        let fresh_response = response_keys.sample(
+            [KeyCode::Enter, KeyCode::Space, KeyCode::Escape]
+                .into_iter()
+                .any(|key| is_key_down(key) || is_key_pressed(key)),
+        );
         if is_quit_requested() {
             exit.request();
         }
@@ -4125,7 +4160,12 @@ async fn main() {
         }
         // Les touches du panneau et la molette ne doivent pas déplacer
         // la caméra ni ouvrir la visionneuse derrière une modale.
-        let viewer_input = !tutorial.is_active()
+        let entering = ui_menu::transition_locked(&enter_fade);
+        // Closing a higher layer must not also answer the overlay it reveals.
+        let overlay_input = !entering && completion.is_empty() && quest_flow.is_none();
+        let viewer_input = !entering
+            && !community.active()
+            && !tutorial.is_active()
             && ui_menu::world_receives_input(panel.or(panel_shown))
             && !arcade_open
             && completion.is_empty()
@@ -4217,7 +4257,7 @@ async fn main() {
                 let th = 32.0f32;
                 let now = now_ms();
                 sess.tick(now);
-                let dt = get_frame_time();
+                let dt = frame_clock.advance(get_frame_time());
                 enter_fade.update(dt);
                 panel_fade.update(dt);
                 if !panel_fade.visible() {
@@ -4271,17 +4311,10 @@ async fn main() {
                 // (état `IceAgeQuestStatuses`, aucune valeur inventée).
                 {
                     let ql = sess.simulation().quests();
-                    let now_completed: Vec<String> = ql
-                        .statuses
-                        .iter()
-                        .filter(|st| {
-                            u32::from_le_bytes([st.raw[4], st.raw[5], st.raw[6], st.raw[7]]) != 0
-                        })
-                        .map(|st| st.name.clone())
-                        .collect();
-                    for name in now_completed {
-                        if quest_completed_seen.insert(name.clone()) {
-                            quest_completed_queue.push_back(name);
+                    for name in ui_quests::completed_names(ql) {
+                        if !quest_completed_seen.contains(name) {
+                            quest_completed_seen.insert(name.to_owned());
+                            quest_completed_queue.push_back(name.to_owned());
                         }
                     }
                 }
@@ -4308,13 +4341,19 @@ async fn main() {
                     shop_confirm.pending().is_some(),
                 );
                 let mut collected = Vec::new();
-                let world_input = nav.world_receives() && viewer_input;
-                let locked = !popup
-                    && !quest_modal
-                    && !arcade_open
-                    && (tutorial.is_active()
-                        || ui_menu::transition_locked(&panel_fade)
-                        || panel != panel_shown);
+                if viewer_input && nav.world_receives() && is_key_pressed(KeyCode::U) {
+                    community.open();
+                    sale.cancel();
+                }
+                let world_input = nav.world_receives() && viewer_input && !community.active();
+                let locked = entering
+                    || (!popup
+                        && !quest_modal
+                        && !arcade_open
+                        && (community.active()
+                            || tutorial.is_active()
+                            || ui_menu::transition_locked(&panel_fade)
+                            || panel != panel_shown));
                 let point = mouse_position().into();
                 let event = if locked || touches().len() > 1 {
                     PointerEvent::Cancel { pointer: 0 }
@@ -4466,7 +4505,14 @@ async fn main() {
                 // Exactly one scene action per frame. Enter on a focused link must
                 // never also confirm the destination's selected row.
                 let panel_active = panel.is_some();
+                let response_modal = popup || quest_modal || nav.detail() == Some(Detail::Confirm);
                 let pressed = |key| {
+                    if response_modal
+                        && matches!(key, KeyCode::Enter | KeyCode::Space | KeyCode::Escape)
+                        && !fresh_response
+                    {
+                        return false;
+                    }
                     !locked
                         && match &action {
                             Some(a) => scene_ui::key(a) == Some(key),
@@ -4486,7 +4532,7 @@ async fn main() {
                 // Échap ferme ou annule la confirmation de destination).
                 if let Some(flow) = quest_flow
                     .clone()
-                    .filter(|_| !popup && completion.is_empty())
+                    .filter(|_| !entering && fresh_response && !popup && completion.is_empty())
                 {
                     use ui_quests::{FlowInput, QuestFlow};
                     let input = if is_key_pressed(KeyCode::Escape) {
@@ -4827,20 +4873,20 @@ async fn main() {
                                 }
                             }
                             Some(Panel::Nursery) => {
-                                if pressed(KeyCode::Left) {
+                                if !nursery_detail && pressed(KeyCode::Left) {
                                     nursery_sel = (nursery_sel + 2) % 3;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if pressed(KeyCode::Right) {
+                                if !nursery_detail && pressed(KeyCode::Right) {
                                     nursery_sel = (nursery_sel + 1) % 3;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
                                 if pressed(KeyCode::Enter) {
-                                    nursery_activate(
+                                    nursery_detail |= nursery_activate(
                                         nursery_sel,
                                         sess,
                                         cat,
@@ -5462,8 +5508,7 @@ async fn main() {
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_close", 0.6);
                             }
-                        }
-                        if is_key_pressed(KeyCode::Left)
+                        } else if is_key_pressed(KeyCode::Left)
                             || is_key_pressed(KeyCode::Right)
                             || is_key_pressed(KeyCode::Up)
                             || is_key_pressed(KeyCode::Down)
@@ -5474,8 +5519,7 @@ async fn main() {
                             if let Some(a) = audio.as_mut() {
                                 a.play_label("sfx_ui_select", 0.6);
                             }
-                        }
-                        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
+                        } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::Space) {
                             let game =
                                 ui_minigames::GAMES[arcade_sel.min(ui_minigames::GAMES.len() - 1)];
                             if start_minigame_practice(
@@ -6204,7 +6248,7 @@ async fn main() {
                                 }
                                 (Panel::Nursery, Selection::NurseryAction(i)) => {
                                     nursery_sel = i;
-                                    nursery_activate(
+                                    nursery_detail |= nursery_activate(
                                         i, sess, cat, &lang, &mut audio, &mut notice,
                                         get_time() as f32,
                                     );
@@ -6468,16 +6512,14 @@ async fn main() {
                                     arcade_focus = false;
                                 }
                                 Selection::MinigamePractice(i) => {
-                                    let game =
-                                        ui_minigames::GAMES[i.min(ui_minigames::GAMES.len() - 1)];
-                                    if start_minigame_practice(
-                                        sess,
-                                        unlock_rules.as_ref(),
-                                        game,
-                                        &mut audio,
-                                        now,
-                                    ) {
-                                        arcade_focus = false;
+                                    if let Some(game) = ui_minigames::practice_card(i, &mut arcade_sel) {
+                                        arcade_focus = !start_minigame_practice(
+                                            sess,
+                                            unlock_rules.as_ref(),
+                                            game,
+                                            &mut audio,
+                                            now,
+                                        );
                                     }
                                 }
                                 Selection::MinigamePlay(_) => {
@@ -6768,6 +6810,9 @@ async fn main() {
             }
         }
         extensions.draw();
+        if overlay_input && community.active() && completion.is_empty() && quest_flow.is_none() {
+            community.draw(&lang);
+        }
         if started
             && mode == 2
             && completion.is_empty()
@@ -6775,7 +6820,9 @@ async fn main() {
             && panel_shown.is_none()
             && !arcade_open
         {
-            tutorial.handle_input();
+            if overlay_input {
+                tutorial.handle_input();
+            }
             tutorial.draw(&lang, &atlases, ui_font.as_ref());
         }
         let diag_game = game_session.as_ref().map(|s| s.simulation().game());
@@ -6784,6 +6831,7 @@ async fn main() {
         }
         next_frame().await;
     }
+    Ok(())
 }
 
 fn window_conf() -> Conf {
@@ -7595,13 +7643,13 @@ mod ui_tests {
         assert!(!f.visible());
         f.set(true);
         assert!(f.visible());
-        f.update(Transition::PANEL.duration_ms as f32 / 2000.0);
+        f.update(Transition::PANEL.duration_ms / 2);
         assert!((f.progress() - 0.75).abs() < 1e-6);
         assert_eq!(f.effect().offset, [0.0, 10.0]);
-        f.update(Transition::PANEL.duration_ms as f32 / 1000.0);
+        f.update(Transition::PANEL.duration_ms);
         assert_eq!(f.progress(), 1.0);
         f.set(false);
-        f.update(Transition::PANEL.duration_ms as f32 / 500.0);
+        f.update(Transition::PANEL.duration_ms * 2);
         assert_eq!(f.progress(), 0.0);
         assert!(!f.visible());
     }
@@ -8241,17 +8289,19 @@ mod ui_tests {
         assert_eq!((panel, shown), (None, None));
         let mut selected = None;
         for click in [Selection::QuestGo, Selection::QuestConfirmYes] {
-            let current = flow.take().unwrap();
+            let current = flow.clone().unwrap();
             let input = ui_quests::flow_click(&current, click).unwrap();
-            apply_quest_flow_input(
-                sess,
-                &mut None,
-                &mut selected,
-                &mut flow,
-                &mut quests,
-                &current,
-                input,
-            );
+            for _ in 0..2 {
+                apply_quest_flow_input(
+                    sess,
+                    &mut None,
+                    &mut selected,
+                    &mut flow,
+                    &mut quests,
+                    &current,
+                    input,
+                );
+            }
         }
         assert!(flow.is_none());
         assert_eq!(selected, Some(0));
@@ -8362,6 +8412,29 @@ mod ui_tests {
             1000,
         )
         .unwrap();
+        let rules = parse_unlock_rules(&unlock_table(&[
+            ("KUNG_FU_SCRAT", 1),
+            ("SID_DIVING_MINIGAME", 1),
+            ("DINO_WORLD", 1),
+            ("DINO_WORLD_UNLOCK", 1),
+        ]))
+        .unwrap();
+        for game in ui_minigames::GAMES {
+            let wallet = |session: &Session| {
+                let g = session.simulation().game();
+                (g.coins, g.acorns)
+            };
+            let before = wallet(&sess);
+            assert!(!start_minigame_practice(&mut sess, None, game, &mut None, 1000));
+            let start = |session: &mut Session| {
+                start_minigame_practice(session, Some(&rules), game, &mut None, 1000)
+            };
+            assert!(start(&mut sess));
+            assert!(!start(&mut sess));
+            abort_minigame_run(&mut sess, &mut None, 1000);
+            assert!(sess.run().is_none());
+            assert_eq!(wallet(&sess), before);
+        }
         let mut world = World {
             objects: vec![],
             sprites: HashMap::new(),

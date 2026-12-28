@@ -38,6 +38,12 @@ pub(super) const UNDECODED_VALUE: &str = "?";
 /// inactif : seul `Practice` lance une partie (aucune récompense).
 pub(super) const ENTRY_COST_DECODED: bool = false;
 
+pub(super) fn practice_card(index: usize, selected: &mut usize) -> Option<MiniGame> {
+    let game = *GAMES.get(index)?;
+    *selected = index;
+    Some(game)
+}
+
 fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
     Color::from_rgba(r, g, b, a)
 }
@@ -969,7 +975,7 @@ pub(super) fn draw_menu(
             play_label.as_deref(),
             true,
             play_enabled,
-            keyboard_focus && is_selected,
+            false,
             fx,
         );
         if play_enabled {
@@ -982,7 +988,7 @@ pub(super) fn draw_menu(
             practice_label.as_deref(),
             false,
             unlocked,
-            false,
+            keyboard_focus && is_selected && unlocked,
             fx,
         );
         if unlocked {
@@ -1683,6 +1689,16 @@ mod tests {
             );
             assert!(!key.contains('[') && !key.contains(']'), "{key}");
             assert!(!key.contains("game1") && !key.contains("game2"), "{key}");
+        }
+    }
+
+    #[test]
+    fn practice_keeps_its_card_on_return_and_rejects_stale_indices() {
+        let mut selected = 0;
+        for (i, game) in GAMES.into_iter().enumerate() {
+            assert_eq!(practice_card(i, &mut selected), Some(game));
+            assert_eq!(practice_card(GAMES.len(), &mut selected), None);
+            assert_eq!(selected, i);
         }
     }
 }
