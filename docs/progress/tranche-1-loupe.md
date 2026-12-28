@@ -17,7 +17,7 @@ Vérifié en 1280 × 720 sous Xvfb avec rendu logiciel. Le contrôle détecte la
 régression de `365d65c`. En chargeant à la compilation le module de travail
 de main qui convertit la clé magenta avant l'envoi au GPU, il passe.
 La conversion est documentée dans [la recherche 45](../../research/$(basename "$(ls research/45* | head -1)")) au §4.1.
-Le correctif de l'autre agent reste dans son répertoire de travail.
+Le correctif intégré dans `42aaf06` limite cette conversion au format `0x4444`.
 Le test ne valide ni le choix de police ni la position du texte.
 La recette visuelle reste à faire avec `./dev run ~/iav-cache`.
 

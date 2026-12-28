@@ -48,3 +48,11 @@ inconnues U014–U015.
 
 - Passage automatique logo → écran de chargement lié au préchargement, sans délai arbitraire (condition réelle U026).
 - Fiche de reprise complète : [`docs/progress/reprise-tranche-1.md`](docs/progress/reprise-tranche-1.md).
+
+## Tranche 1 — texte du chargement
+
+Le passage du logo au chargement est automatique (U026 résolu). Le correctif
+de transparence des polices `0x4444` passe le [contrôle sur fond noir](docs/progress/tranche-1-loupe.md).
+Le test de composition vérifie aussi l’ordre de dessin sur deux éléments
+superposés. La progression reste fixe. L’essai visuel du propriétaire est
+attendu avec `./dev run ~/iav-cache`.

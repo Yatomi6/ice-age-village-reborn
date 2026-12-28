@@ -25,21 +25,13 @@
 
 ## 2. État courant
 
-- Branche : `main`, synchronisée avec `origin/main`.
-- Dernier commit de référence : voir `git log --oneline -5` (la présente fiche
-  et le passage automatique logo → chargement sont dans le commit le plus
-  récent).
-- Jalon 1 validé : écran de démarrage bleu + logo Gameloft (`9bc3e2a`).
-- Jalon 2 en cours : écran de chargement `30_003` + astuce `.LANG`.
-  Le passage logo → chargement est **automatique** : le logo reste affiché
-  pendant le préchargement puis s'efface dès que l'écran suivant est prêt
-  (aucune durée arbitraire ; la condition réelle de `CloseLogo` reste U026).
-  Le propriétaire a confirmé que l'écran ressemble à l'original et a demandé
-  d'enchaîner jusqu'à la fin des écrans de chargement.
-- `crates/reborn-app/src/loading.rs` : `LoadingScreen` charge
-  `textures/30_003.png`, `fonts/1_000.png`, `fonts/glyph-map.json`, le français
-  `lang/22.pak_001.bin`, affiche « Astuce : » + `MessageLoadingScreenHint1`.
-- Tests : `cargo test -p reborn-app` (10 tests) et `./dev check` passent.
+- Le propriétaire a validé le logo. La fermeture est liée au chargement
+  effectif (U026 résolu, recherche 76 §2.12).
+- La transition vers le chargement est automatique. Le client affiche
+  l’astuce et une page de récit, avec une progression fixe à zéro.
+- Le contrôle de transparence passe sur le rendu logiciel à 1280 × 720.
+  Le choix de la police de l’astuce reste ouvert. Voir les
+  [commandes de contrôle et de recherche](tranche-1-loupe.md).
 
 ## 3. Commande de test propriétaire
 
@@ -48,7 +40,7 @@
 ```
 
 Attendu : écran bleu + logo le temps du préchargement, puis écran de
-chargement (fond enneigé `30_003` + ligne d'astuce française). `Échap` quitte.
+chargement (fond, astuce et première page du récit). `Échap` quitte.
 
 ## 4. Environnement de décodage (déjà prêt)
 
@@ -111,24 +103,11 @@ chargement (fond enneigé `30_003` + ligne d'astuce française). `Échap` quitte
 
 ## 6. Prochaines étapes, dans l'ordre
 
-1. **Trancher la condition réelle de fermeture du logo** (U026) : identifier
-   comment `FUN_005f4b2c` passe `param_1+0xd0c` à `3` puis appelle
-   `PackageUtils::CloseLogo()` (champs `0xd0c`, `0xd70`, `0xd98`), et relier
-   le passage à l'état de chargement plutôt qu'à un délai.
-2. **Enchaînement des écrans de chargement** :
-   - identifier dans quel ordre apparaissent le panneau P=1 (astuce), le
-     panneau P=62 (`MainMiscLoading`) et les pages `MainLoading1..4` ;
-   - décoder le déclencheur de fin de chargement (état `0x517`, `0xd0c == 3`,
-     `FUN_0074534c`) et ce qui s'affiche ensuite (village ou pages narratives).
-3. **Pages narratives `MainLoading1..4`** : décoder le bloc `0x59b480`
-   (fond/asset utilisé, position du texte, police `0x520`, passage de page) ;
-   les pages sont dans `22.pak_001.bin` (clés 1..4) et les illustrations
-   candidates dans `30_001`/`30_003`/`30_008`/`30_009` du cache.
-4. **Reproduction des écrans restants** dans `reborn-app` (assets du cache
-   local, textes français), avec tests unitaires sans dépendance au cache.
-5. Mettre à jour `research/76-demarrage.md`, `UNKNOWNS.md`, cette fiche,
-   `docs/progress/tranche-1-demarrage.md` puis annoncer le jalon testable avec
-   `./dev run ~/iav-cache`.
+1. Confirmer l’ordre visuel des panneaux (U014) et les transitions (U015).
+2. Vérifier la source de progression. Le calcul de page existe déjà dans
+   `loading.rs`, mais la valeur fournie ne change pas.
+3. Vérifier le choix de l’astuce, sa police et la sélection de langue.
+4. Comparer avec l’original et demander un essai du propriétaire.
 
 ## 7. Inconnues ouvertes liées au démarrage
 
@@ -136,7 +115,6 @@ chargement (fond enneigé `30_003` + ligne d'astuce française). `Échap` quitte
 - `U015` : transitions (durées, glissements, sons).
 - `U024` : choix de l'astuce affichée et police exacte de l'astuce.
 - `U025` : sélection de langue au lancement.
-- `U026` : durée exacte d'affichage du logo avant l'écran de chargement.
 
 ## 8. Vérifications avant de rendre la main
 

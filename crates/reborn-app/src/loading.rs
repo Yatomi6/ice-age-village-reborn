@@ -167,6 +167,13 @@ fn story_page_index(pages: usize, progress: u32) -> usize {
     ((progress / step) as usize).min(pages - 1)
 }
 
+fn loading_text<'a>(font: &'a Font<'a>, text: &'a str, origin: [f32; 2]) -> Item<'a> {
+    let mut item = Item::new(Content::Text(font, text, Align::Center), origin);
+    // À couche égale, compose dessine le premier élément (le fond) en dernier.
+    item.layer = 1;
+    item
+}
+
 impl LoadingScreen {
     pub fn load(cache: &Path) -> Option<Self> {
         let background = load_texture(&cache.join(format!("textures/{BACKGROUND_ATLAS}.png")))?;
@@ -246,27 +253,21 @@ impl LoadingScreen {
             self.gap,
             self.line_height,
         );
-        let mut hint = Item::new(
-            Content::Text(&font, &self.hint, Align::Center),
+        let hint = loading_text(
+            &font,
+            &self.hint,
             [(logical_w / 2.0).round(), REFERENCE_HEIGHT + HINT_Y_OFFSET],
         );
-        hint.effect = Effect::VISIBLE;
-        // `compose` trie par (layer, depth) : à clé égale, l'élément le plus
-        // ancien passe au-dessus. On donne donc une couche supérieure au texte
-        // pour qu'il soit dessiné après le fond (et non recouvert par lui).
-        hint.layer = 1;
 
         // Page de récit affichée pendant le chargement (hors village) :
         // texte centré, police 0x520 → atlas 1_000 en français.
         let mut items = vec![background, hint];
         if let Some(page) = self.story.get(story_page_index(self.story.len(), self.progress)) {
-            let mut story = Item::new(
-                Content::Text(&font, page, Align::Center),
+            items.push(loading_text(
+                &font,
+                page,
                 [(logical_w / 2.0).round(), (REFERENCE_HEIGHT / 2.0).round()],
-            );
-            story.effect = Effect::VISIBLE;
-            story.layer = 1;
-            items.push(story);
+            ));
         }
         let draws = compose(viewport, &items);
         clear_background(BLACK);
@@ -326,8 +327,15 @@ mod tests {
 
     #[test]
     fn text_layer_stays_above_background() {
-        // Vérifie la convention de `compose` utilisée pour l'astuce : un
-        // élément de couche supérieure est rendu après le fond.
+        use reborn_formats::bsprite::{FModule, Frame, Module};
+
+        let frame = Frame {
+            first_fmodule: 0,
+            fmodule_count: 1,
+            rect_count: 0,
+            bounds: None,
+            collision: None,
+        };
         let h = BspriteHeader {
             flags: 0,
             width: 2,
@@ -337,21 +345,25 @@ mod tests {
             pixel_format: None,
             header_len: 0,
             rects: vec![],
-            modules: vec![],
-            fmodules: vec![],
-            frames: vec![],
+            modules: vec![Module::Image { x: 0, y: 0, w: 2, h: 2 }],
+            fmodules: vec![FModule { module: 0, x: 0, y: 0, flags: 0 }],
+            frames: vec![frame; 3],
             aframes: vec![],
             anims: vec![],
         };
-        let atlas = Atlas { id: 1, header: &h };
-        let font = Font::new(atlas, None, &[], 0.0, 24.0);
-        let bg = Item::new(Content::Frame(atlas, 0), [0.0, 0.0]);
-        let mut tx = Item::new(Content::Text(&font, "x", Align::Left), [0.0, 0.0]);
-        tx.layer = 1;
-        let draws = compose(Viewport::new([10, 10], [10, 10]).unwrap(), &[bg, tx]);
-        // Aucun module dans l'atlas : on vérifie seulement que la composition
-        // ne panique pas et que la couche texte est prise en compte.
-        assert!(draws.is_empty());
+        let font = Font::new(
+            Atlas { id: 2, header: &h },
+            Some(&[None, None, Some('x' as u32)]),
+            &[0., 0., 2.],
+            0.,
+            2.,
+        );
+        let bg = Item::new(Content::Frame(Atlas { id: 1, header: &h }, 0), [0., 0.]);
+        let text = loading_text(&font, "x", [1., 0.]);
+        let draws = compose(Viewport::new([2, 2], [2, 2]).unwrap(), &[bg, text]);
+        assert_eq!(draws.len(), 2);
+        assert_eq!([draws[0].texture, draws[1].texture], [1, 2]);
+        assert_eq!(draws[0].destination, draws[1].destination);
     }
 
     #[test]

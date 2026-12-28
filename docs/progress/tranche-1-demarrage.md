@@ -82,17 +82,16 @@ propriétaire.
 
 - **Jalon 1 — écran de démarrage bleu + logo Gameloft** (28 décembre 2026).
   Validé par le propriétaire (« oui, c'est le bon logo »), commit `9bc3e2a`.
-- **Jalon 2 — écran de chargement (fond `30_003` + astuce `.LANG`)** en cours
-  de validation visuelle : touche **Espace** depuis le logo pour afficher
-  l'écran décodé (`crates/reborn-app/src/loading.rs`). Choix de l'astuce et
-  police exacte encore en `U024`/`U025`.
-  L'écran est extrait des ressources de l'APK (`res/layout/gi_layout_logo.xml`,
-  `res/drawable/logo_background_color.xml`,
-  `res/drawable/data_downloader_spash_logo.png`) et affiché par le client.
-  Commande de test :
-  `./dev run ~/iav-cache` (quitter avec `Échap`). Limite : la suite
-  (chargement, village) n'est pas encore décodée, l'écran reste donc affiché.
-  **Validé par le propriétaire le 28 décembre 2026.**
+- **Jalon 2 — chargement**. Le passage depuis le logo est automatique
+  (U026 résolu). L’astuce et la première page sont affichées ensemble.
+  La progression reste à zéro. L’ordre visuel reste à confirmer (U014),
+  ainsi que le choix de l’astuce et de sa police (U024) et la langue (U025).
+- **Contrôle du texte**. La conversion de la clé magenta est limitée au
+  format de police `0x4444`. Le test de composition vérifie que le glyphe et
+  le fond se superposent et que le glyphe est dessiné en dernier.
+  Le [contrôle graphique](tranche-1-loupe.md) est passé sous Xvfb.
+  L’essai propriétaire du correctif reste à faire avec `./dev run ~/iav-cache`
+  (quitter avec Échap).
 
 ## Journal
 
