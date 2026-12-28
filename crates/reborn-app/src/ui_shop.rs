@@ -960,13 +960,92 @@ pub(super) struct StoreFrame {
 impl StoreFrame {
     pub(super) fn new(width: f32, height: f32) -> Self {
         let area = |values| Bounds::percent(width, height, values);
+        let outer = area([6.0, 3.2, 86.8, 91.0]);
         Self {
             inventory_tab: area([7.4, 4.1, 36.0, 11.0]),
             collections_tab: area([44.5, 4.1, 37.3, 11.0]),
-            outer: area([6.0, 3.2, 86.8, 91.0]),
-            close: area([89.0, 7.5, 6.5, 10.3]),
+            // Coin haut-droit contenu dans le conteneur partagé (GEO02) :
+            // l'ancien rectangle [89.0, 7.5, 6.5, 10.3] dépassait `outer` à
+            // droite (95,5 % contre 92,8 %).
+            close: ui_reborn::corner(outer),
+            outer,
         }
     }
+}
+
+/// Zones cliquables du cadre partagé, dans l'ordre d'empilement du dessin :
+/// les deux onglets restent toujours visibles, puis la fermeture.
+pub(super) fn store_frame_hits(frame: StoreFrame) -> [(Bounds, Selection); 3] {
+    [
+        (frame.inventory_tab, Selection::InventoryTab),
+        (frame.collections_tab, Selection::CollectionsTab),
+        (frame.close, Selection::Close),
+    ]
+}
+
+/// Fenêtre de pagination de l'inventaire : 8 cartes (4×2), la rangée suit la
+/// sélection courante sans jamais produire de page vide.
+pub(super) fn inventory_window(
+    items_len: usize,
+    inv_sel: usize,
+    page: usize,
+) -> std::ops::Range<usize> {
+    let row = inv_sel / 4;
+    let start_row = if items_len > page {
+        row.saturating_sub(1)
+    } else {
+        0
+    };
+    shop_page_window(items_len, start_row * 4, page)
+}
+
+/// Fenêtre visible de la galerie : 5 lignes autour de la sélection.
+pub(super) fn collection_window(
+    defs_len: usize,
+    coll_sel: usize,
+    page: usize,
+) -> std::ops::Range<usize> {
+    let start = scroll_to_show(0, coll_sel, defs_len, page);
+    shop_page_window(defs_len, start, page)
+}
+
+/// Zones cliquables de l'onglet Inventaire : cartes visibles (`Row`) puis
+/// bouton de pose (`Place`). Rien n'est enregistré pour l'onglet masqué.
+pub(super) fn inventory_content_hits(
+    layout: &InventoryLayout,
+    items_len: usize,
+    inv_sel: usize,
+) -> Vec<(Bounds, Selection)> {
+    let window = inventory_window(items_len, inv_sel, layout.cards.len());
+    let mut hits = Vec::new();
+    for (slot, cell) in layout.cards.iter().enumerate() {
+        let index = window.start + slot;
+        if !window.contains(&index) {
+            break;
+        }
+        let card = InventoryCardLayout::from_cell(*cell);
+        hits.push((card.card, Selection::Row(index)));
+        hits.push((card.place, Selection::Place(index)));
+    }
+    hits
+}
+
+/// Zones cliquables de l'onglet Collections : lignes visibles (`Row`).
+pub(super) fn collection_content_hits(
+    layout: &CollectionsLayout,
+    defs_len: usize,
+    coll_sel: usize,
+) -> Vec<(Bounds, Selection)> {
+    let window = collection_window(defs_len, coll_sel, layout.list_rows.len());
+    let mut hits = Vec::new();
+    for (slot, row) in layout.list_rows.iter().enumerate() {
+        let index = window.start + slot;
+        if !window.contains(&index) {
+            break;
+        }
+        hits.push((*row, Selection::Row(index)));
+    }
+    hits
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1907,13 +1986,10 @@ fn draw_store_tabs(
         if let Some(label) = ui_reborn::localized(ui.lang, key) {
             text_in(ui, bounds, &label, 0.82, dark, Align::Center, fx);
         }
-        let selection = match tab {
-            StoreTab::Inventory => Selection::InventoryTab,
-            StoreTab::Collections => Selection::CollectionsTab,
-        };
+    }
+    for (bounds, selection) in store_frame_hits(frame) {
         hits.add(bounds.rect(), selection);
     }
-    hits.add(frame.close.rect(), Selection::Close);
     draw_close(ui, frame.close, fx);
 }
 
@@ -1955,15 +2031,12 @@ pub(super) fn draw_collections(
                 ui.paragraph(layout.panel, &text, 0.9, white, Align::Center, fx);
             }
             let page = layout.cards.len();
-            let row = inv_sel / 4;
-            let start_row = if items.len() > page {
-                row.saturating_sub(1)
-            } else {
-                0
-            };
-            let window = shop_page_window(items.len(), start_row * 4, page);
+            let window = inventory_window(items.len(), inv_sel, page);
             let start = window.start;
             let place_label = ui_reborn::localized(ui.lang, "MainLottery_Button_Place");
+            for (bounds, selection) in inventory_content_hits(&layout, items.len(), inv_sel) {
+                hits.add(bounds.rect(), selection);
+            }
             for (slot, cell) in layout.cards.iter().enumerate() {
                 let index = start + slot;
                 if !window.contains(&index) {
@@ -1974,7 +2047,6 @@ pub(super) fn draw_collections(
                 };
                 let card = InventoryCardLayout::from_cell(*cell);
                 let selected = index == inv_sel;
-                hits.add(card.card.rect(), Selection::Row(index));
                 ui.rectangle(card.card.rect(), with_alpha(ui_reborn::CARD, a));
                 ui.outline(
                     card.card.rect(),
@@ -1991,7 +2063,6 @@ pub(super) fn draw_collections(
                 let qty = format!("x{count}");
                 text_in(ui, card.qty, &qty, 0.62, dark, Align::Center, fx);
                 draw_button(ui, card.place, place_label.as_deref(), true, true, fx);
-                hits.add(card.place.rect(), Selection::Place(index));
             }
             if debug {
                 let line = format!("[C10] inventaire {} objet(s) sel={}", items.len(), inv_sel);
@@ -2029,14 +2100,20 @@ pub(super) fn draw_collections(
             let defs = sess.collections().defs();
             let selected = coll_sel.min(defs.len().saturating_sub(1));
             let page = layout.list_rows.len();
-            let start = scroll_to_show(0, selected, defs.len(), page);
+            let window = collection_window(defs.len(), coll_sel, page);
+            let start = window.start;
+            for (bounds, selection) in collection_content_hits(&layout, defs.len(), coll_sel) {
+                hits.add(bounds.rect(), selection);
+            }
             for (slot, row_bounds) in layout.list_rows.iter().enumerate() {
                 let index = start + slot;
+                if !window.contains(&index) {
+                    break;
+                }
                 let Some(def) = defs.get(index) else {
                     break;
                 };
                 let is_selected = index == selected;
-                hits.add(row_bounds.rect(), Selection::Row(index));
                 if is_selected {
                     ui.rectangle(row_bounds.rect(), with_alpha(rgba(255, 214, 90, 220), a));
                 }
@@ -2504,7 +2581,12 @@ mod tests {
 
     #[test]
     fn store_layout_fits_reference_and_window_sizes() {
-        for (width, height) in [(938.0, 522.0), (1280.0, 720.0)] {
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
             let inventory = InventoryLayout::new(width, height);
             for bounds in [
                 inventory.frame.inventory_tab,
@@ -2519,6 +2601,25 @@ mod tests {
                 .frame
                 .inventory_tab
                 .overlaps(inventory.frame.collections_tab));
+            // Le bouton de fermeture reste dans le conteneur partagé et hors
+            // des onglets (ancien débordement : 95,5 % contre 92,8 %).
+            inside(inventory.frame.close, inventory.frame.outer);
+            inside(inventory.frame.inventory_tab, inventory.frame.outer);
+            inside(inventory.frame.collections_tab, inventory.frame.outer);
+            assert!(!inventory
+                .frame
+                .close
+                .overlaps(inventory.frame.inventory_tab));
+            assert!(!inventory
+                .frame
+                .close
+                .overlaps(inventory.frame.collections_tab));
+            assert!(inventory.frame.close.w >= ui_reborn::TARGET);
+            assert!(inventory.frame.close.h >= ui_reborn::TARGET);
+            assert_eq!(inventory.frame.close.w, inventory.frame.close.h);
+            for (bounds, _) in store_frame_hits(inventory.frame) {
+                inside(bounds, inventory.frame.outer);
+            }
             inside(inventory.panel, inventory.frame.outer);
             for (index, cell) in inventory.cards.iter().enumerate() {
                 inside(*cell, inventory.panel);
@@ -2542,6 +2643,11 @@ mod tests {
                 within(bounds, width, height);
             }
             inside(collections.panel, collections.frame.outer);
+            inside(collections.frame.close, collections.frame.outer);
+            assert!(!collections
+                .frame
+                .close
+                .overlaps(collections.frame.collections_tab));
             inside(collections.list, collections.panel);
             inside(collections.detail, collections.panel);
             assert!(!collections.list.overlaps(collections.detail));
@@ -2550,6 +2656,7 @@ mod tests {
                 assert!(row.h >= ui_reborn::TARGET);
                 inside(row, collections.list);
                 assert!(!row.overlaps(collections.detail));
+                assert!(!row.overlaps(collections.frame.close));
             }
             for (index, cell) in collections.animal_cards.iter().enumerate() {
                 inside(*cell, collections.detail);
@@ -2568,6 +2675,150 @@ mod tests {
             inside(collections.reward_coins, collections.reward_bar);
             inside(collections.reward_acorns, collections.reward_bar);
             assert!(!collections.reward_coins.overlaps(collections.reward_acorns));
+        }
+    }
+
+    #[test]
+    fn store_tabs_keep_selection_through_ten_switches_and_ignore_hidden_tab() {
+        // Dix bascules d'onglet : chaque onglet garde sa propre sélection.
+        let mut state = CollectionsState::new();
+        assert_eq!(state.tab(), CollectionsTab::Collections);
+        state.select_row(2);
+        state.toggle_tab();
+        assert_eq!(state.tab(), CollectionsTab::Inventory);
+        state.select_row(5);
+        for round in 0..10 {
+            let before = state.tab();
+            assert_eq!(state.toggle_tab(), before.toggled());
+            assert_eq!(state.tab(), before.toggled());
+            // Les sélections des deux onglets restent inchangées.
+            assert_eq!(
+                (state.inventory_selection(), state.collection_selection()),
+                (5, 2),
+                "bascule {round}"
+            );
+            assert_eq!(
+                state.row_selection(),
+                match state.tab() {
+                    CollectionsTab::Inventory => 5,
+                    CollectionsTab::Collections => 2,
+                }
+            );
+        }
+
+        // Clic sur le contenu de l'onglet masqué : jamais attribué à Place.
+        let window = [1280u32, 720];
+        let map = ui_reborn::ScreenMap::new(window).unwrap();
+        let inventory = InventoryLayout::new(938.0, 522.0);
+        let collections = CollectionsLayout::new(938.0, 522.0);
+        let center = |bounds: Bounds| {
+            let r = map.screen(bounds.render_rect());
+            [r.x + r.w * 0.5, r.y + r.h * 0.5]
+        };
+        let inventory_hits = inventory_content_hits(&inventory, 12, 5);
+        let collection_hits = collection_content_hits(&collections, 12, 2);
+        assert!(inventory_hits
+            .iter()
+            .any(|(_, s)| matches!(s, Selection::Place(_))));
+        assert!(collection_hits
+            .iter()
+            .all(|(_, s)| matches!(s, Selection::Row(_))));
+        assert!(!collection_hits.is_empty());
+
+        // Onglet Collections affiché : seuls le cadre et les lignes de la
+        // galerie répondent ; un clic sur un bouton Place masqué n'achète rien.
+        let mut hits: Vec<(Bounds, Selection)> = store_frame_hits(collections.frame).to_vec();
+        hits.extend(collection_hits.iter().copied());
+        let mut rows = Rows::new(true);
+        for (bounds, selection) in &hits {
+            rows.add(bounds.rect(), *selection);
+        }
+        for (bounds, selection) in &inventory_hits {
+            if !matches!(selection, Selection::Place(_)) {
+                continue;
+            }
+            let got = rows.hit(Panel::Collections, center(*bounds), window);
+            assert!(!matches!(got, Some(Selection::Place(_))), "{bounds:?}");
+        }
+        // Un clic sur une ligne visible sélectionne la galerie uniquement.
+        let (row_bounds, row_sel) = collection_hits[1];
+        let mut state = CollectionsState::new();
+        state.toggle_tab();
+        state.select_row(5);
+        state.toggle_tab();
+        assert_eq!(state.tab(), CollectionsTab::Collections);
+        assert_eq!(
+            rows.hit(Panel::Collections, center(row_bounds), window),
+            Some(row_sel)
+        );
+        if let Selection::Row(index) = row_sel {
+            state.select_row(index);
+        }
+        assert_eq!(state.inventory_selection(), 5);
+        assert_eq!(state.collection_selection(), 1);
+
+        // Onglet Inventaire affiché : la galerie est masquée, aucun Place
+        // n'est enregistré pour une ligne de collection.
+        let mut rows = Rows::new(true);
+        for (bounds, selection) in store_frame_hits(inventory.frame)
+            .into_iter()
+            .chain(inventory_hits.iter().copied())
+        {
+            rows.add(bounds.rect(), selection);
+        }
+        let (hidden_row, _) = collection_hits[4];
+        let got = rows.hit(Panel::Collections, center(hidden_row), window);
+        assert!(
+            !matches!(got, Some(Selection::Row(index)) if index >= inventory.cards.len()),
+            "ligne masquée hors grille: {got:?}"
+        );
+        // L'onglet actif reste toujours dessiné et cliquable (toujours visible).
+        assert_eq!(
+            rows.hit(
+                Panel::Collections,
+                center(inventory.frame.inventory_tab),
+                window
+            ),
+            Some(Selection::InventoryTab)
+        );
+        assert_eq!(
+            rows.hit(
+                Panel::Collections,
+                center(inventory.frame.collections_tab),
+                window
+            ),
+            Some(Selection::CollectionsTab)
+        );
+        assert_eq!(
+            rows.hit(Panel::Collections, center(inventory.frame.close), window),
+            Some(Selection::Close)
+        );
+    }
+
+    #[test]
+    fn store_tab_labels_fit_long_language_widths() {
+        let long: String = "Sammlungsverwaltung und Sonderangebote ".repeat(3);
+        let width_of = |text: &str| text.chars().count() as f32 * 14.;
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let frame = StoreFrame::new(width, height);
+            for bounds in [frame.inventory_tab, frame.collections_tab] {
+                let available = (bounds.w - 4.0).max(1.0);
+                let (scale, shown) = ui_reborn::fit_label(
+                    &long,
+                    available,
+                    0.82,
+                    ui_reborn::MIN_LABEL_SCALE,
+                    &width_of,
+                );
+                assert!(scale >= ui_reborn::MIN_LABEL_SCALE);
+                assert!(width_of(&shown) * scale <= available + 0.01);
+                assert!(shown.ends_with("..."));
+            }
         }
     }
 
