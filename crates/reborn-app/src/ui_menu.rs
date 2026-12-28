@@ -2661,3 +2661,222 @@ pub(super) mod consent {
         assert!(ui_reborn::localized(&lang, ACCEPT_CONTINUE_KEY).is_none());
     }
 }
+
+/// C69 — cinéma et contenus optionnels (P=56 théâtre de film, P=84 « Jouer ! »).
+///
+/// Aucun fournisseur publicitaire ni média réel : le contenu lu est une
+/// chaîne synthétique fournie par l'appelant, et l'indisponibilité du lecteur
+/// est simulée par un drapeau. La récompense n'est accordée qu'à la fin
+/// normale d'une lecture, une seule fois.
+#[allow(dead_code)]
+pub(super) mod cinema {
+    use super::*;
+
+    pub const THEATER_PANEL: u32 = 56;
+    pub const PLAY_NOW_PANEL: u32 = 84;
+
+    pub const INTRO_KEY: &str = "MessageMovieTheater_Intro";
+    pub const MOVIE_NAME_KEY: &str = "ElementName_Spe_Movie";
+    pub const PLAY_NOW_KEY: &str = "MessagePlayNow";
+
+    /// Étape visible du contenu optionnel.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Stage {
+        /// Offre affichée (P=84), rien n'est encore lu.
+        Offered,
+        /// Lecture en cours.
+        Playing,
+        /// Lecture terminée normalement (récompense accordée une fois).
+        Finished,
+        /// Lecture interrompue ou annulée : aucune récompense.
+        Cancelled,
+        /// Aucun lecteur disponible : l'offre est refusée.
+        Unavailable,
+    }
+
+    /// Refus de lancement.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum PlaybackError {
+        /// Lecteur absent ou service indisponible.
+        NoPlayer,
+        /// Aucune offre active (déjà terminée ou jamais offerte).
+        NotOffered,
+    }
+
+    /// Issue d'une notification de fin de lecture.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum End {
+        /// Fin normale : la récompense est accordée.
+        Rewarded,
+        /// Notification de fin reçue en double : ignorée, aucune récompense.
+        Duplicate,
+        /// Fin reçue hors lecture (annulée, jamais lancée).
+        NotPlaying,
+    }
+
+    /// Contenu optionnel et son état de lecture.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Cinema {
+        /// Contenu synthétique de test : jamais un média propriétaire.
+        pub clip: String,
+        pub reward_acorns: u64,
+        available: bool,
+        stage: Stage,
+        claimed: u64,
+    }
+
+    impl Cinema {
+        pub fn new(clip: &str, reward_acorns: u64, available: bool) -> Self {
+            Self {
+                clip: clip.to_string(),
+                reward_acorns,
+                available,
+                stage: if available {
+                    Stage::Offered
+                } else {
+                    Stage::Unavailable
+                },
+                claimed: 0,
+            }
+        }
+
+        pub fn stage(&self) -> Stage {
+            self.stage
+        }
+
+        /// Total des récompenses effectivement accordées (jamais négatif).
+        pub fn claimed(&self) -> u64 {
+            self.claimed
+        }
+
+        /// Lance la lecture. Refusé si aucun lecteur n'est disponible.
+        pub fn play(&mut self) -> Result<(), PlaybackError> {
+            match self.stage {
+                Stage::Offered => {
+                    self.stage = Stage::Playing;
+                    Ok(())
+                }
+                Stage::Unavailable => Err(PlaybackError::NoPlayer),
+                _ => Err(PlaybackError::NotOffered),
+            }
+        }
+
+        /// Interruption (retour, perte de focus, annulation) : aucune
+        /// récompense, l'état repasse par `Cancelled`.
+        pub fn interrupt(&mut self) {
+            if self.stage == Stage::Playing {
+                self.stage = Stage::Cancelled;
+            }
+        }
+
+        /// Notification de fin de lecture. La récompense n'est accordée qu'une
+        /// fois : une seconde notification est ignorée.
+        pub fn finish(&mut self) -> End {
+            match self.stage {
+                Stage::Playing => {
+                    self.stage = Stage::Finished;
+                    self.claimed = self.claimed.saturating_add(self.reward_acorns);
+                    End::Rewarded
+                }
+                Stage::Finished => End::Duplicate,
+                _ => End::NotPlaying,
+            }
+        }
+
+        /// Retour à l'écran précédent : l'état de lecture est effacé, le total
+        /// déjà accordé est conservé tel quel (aucune récompense ajoutée).
+        pub fn leave(&mut self) {
+            self.stage = if self.available {
+                Stage::Offered
+            } else {
+                Stage::Unavailable
+            };
+        }
+    }
+
+    #[test]
+    fn no_player_refuses_playback_and_grants_nothing() {
+        let mut cinema = Cinema::new("clip-de-test", 5, false);
+        assert_eq!(cinema.stage(), Stage::Unavailable);
+        assert_eq!(cinema.play(), Err(PlaybackError::NoPlayer));
+        assert_eq!(cinema.stage(), Stage::Unavailable);
+        assert_eq!(cinema.claimed(), 0);
+        // Une fin sans lecture n'accorde rien.
+        assert_eq!(cinema.finish(), End::NotPlaying);
+        assert_eq!(cinema.claimed(), 0);
+        // Retour : l'offre reste indisponible, rien n'est accordé.
+        cinema.leave();
+        assert_eq!(cinema.stage(), Stage::Unavailable);
+        assert_eq!(cinema.claimed(), 0);
+        // Un lecteur qui revient rend l'offre jouable.
+        let mut back = Cinema::new("clip-de-test", 5, true);
+        assert_eq!(back.stage(), Stage::Offered);
+        assert_eq!(back.play(), Ok(()));
+        assert_eq!(back.stage(), Stage::Playing);
+    }
+
+    #[test]
+    fn interruption_returns_without_reward() {
+        let mut cinema = Cinema::new("clip-de-test", 5, true);
+        assert_eq!(cinema.play(), Ok(()));
+        // Interruption en cours de lecture : annulation, aucune récompense.
+        cinema.interrupt();
+        assert_eq!(cinema.stage(), Stage::Cancelled);
+        assert_eq!(cinema.claimed(), 0);
+        // Une fin tardive après annulation ne crédite rien.
+        assert_eq!(cinema.finish(), End::NotPlaying);
+        assert_eq!(cinema.claimed(), 0);
+        // Retour : l'offre redevient disponible sans gain.
+        cinema.leave();
+        assert_eq!(cinema.stage(), Stage::Offered);
+        assert_eq!(cinema.claimed(), 0);
+        // Double interruption : sans effet.
+        cinema.interrupt();
+        assert_eq!(cinema.stage(), Stage::Offered);
+        assert_eq!(cinema.claimed(), 0);
+    }
+
+    #[test]
+    fn normal_end_rewards_once_and_duplicate_end_is_ignored() {
+        let mut cinema = Cinema::new("clip-de-test", 5, true);
+        assert_eq!(cinema.play(), Ok(()));
+        assert_eq!(cinema.finish(), End::Rewarded);
+        assert_eq!(cinema.stage(), Stage::Finished);
+        assert_eq!(cinema.claimed(), 5);
+        // Notification de fin reçue en double : ignorée.
+        assert_eq!(cinema.finish(), End::Duplicate);
+        assert_eq!(cinema.finish(), End::Duplicate);
+        assert_eq!(cinema.claimed(), 5);
+        // Retour : le total déjà accordé est conservé, aucune récompense en plus.
+        cinema.leave();
+        assert_eq!(cinema.stage(), Stage::Offered);
+        assert_eq!(cinema.claimed(), 5);
+        // Lancer à nouveau sans finir n'ajoute rien.
+        assert_eq!(cinema.play(), Ok(()));
+        assert_eq!(cinema.claimed(), 5);
+        cinema.interrupt();
+        assert_eq!(cinema.claimed(), 5);
+        // Une nouvelle lecture complète n'accorde qu'une seule récompense.
+        cinema.leave();
+        assert_eq!(cinema.play(), Ok(()));
+        assert_eq!(cinema.finish(), End::Rewarded);
+        assert_eq!(cinema.finish(), End::Duplicate);
+        assert_eq!(cinema.claimed(), 10);
+    }
+
+    #[test]
+    fn cinema_panels_reference_localized_lang_keys() {
+        assert_eq!([THEATER_PANEL, PLAY_NOW_PANEL], [56, 84]);
+        let lang: HashMap<String, String> = [INTRO_KEY, MOVIE_NAME_KEY, PLAY_NOW_KEY]
+            .into_iter()
+            .map(|key| (key.to_string(), "texte".to_string()))
+            .collect();
+        for key in [INTRO_KEY, MOVIE_NAME_KEY, PLAY_NOW_KEY] {
+            assert!(ui_reborn::localized(&lang, key).is_some(), "{key}");
+            assert!(
+                ui_reborn::localized(&HashMap::new(), key).is_none(),
+                "{key}"
+            );
+        }
+    }
+}
