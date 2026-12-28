@@ -3188,7 +3188,7 @@ fn nursery_activate(
     audio: &mut Option<AudioEngine>,
     notice: &mut Option<(String, f32)>,
     now_time: f32,
-) {
+) -> bool {
     let nursery = sess.simulation().nursery();
     let families = ui_nursery::available_family_count(Some(catalog));
     if let Some((text, sound)) =
@@ -3199,6 +3199,10 @@ fn nursery_activate(
             a.play_label(sound, 0.6);
         }
     }
+    nursery.slot(index).is_some_and(|slot| {
+        ui_nursery::slot_action_status(slot, nursery.now_ms(), None, families, None, None)
+            .opens_placement()
+    })
 }
 
 /// Information de détail uniquement. Aucun abandon ni soin implicite.
@@ -4827,20 +4831,20 @@ async fn main() {
                                 }
                             }
                             Some(Panel::Nursery) => {
-                                if pressed(KeyCode::Left) {
+                                if !nursery_detail && pressed(KeyCode::Left) {
                                     nursery_sel = (nursery_sel + 2) % 3;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
-                                if pressed(KeyCode::Right) {
+                                if !nursery_detail && pressed(KeyCode::Right) {
                                     nursery_sel = (nursery_sel + 1) % 3;
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
                                 if pressed(KeyCode::Enter) {
-                                    nursery_activate(
+                                    nursery_detail |= nursery_activate(
                                         nursery_sel,
                                         sess,
                                         cat,
@@ -6204,7 +6208,7 @@ async fn main() {
                                 }
                                 (Panel::Nursery, Selection::NurseryAction(i)) => {
                                     nursery_sel = i;
-                                    nursery_activate(
+                                    nursery_detail |= nursery_activate(
                                         i, sess, cat, &lang, &mut audio, &mut notice,
                                         get_time() as f32,
                                     );

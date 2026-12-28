@@ -275,6 +275,10 @@ pub(super) struct SlotActionStatus {
 }
 
 impl SlotActionStatus {
+    pub(super) fn opens_placement(self) -> bool {
+        self.enabled && self.action == SlotAction::Place
+    }
+
     fn ok(action: SlotAction) -> Self {
         Self {
             action,
@@ -1813,6 +1817,19 @@ mod tests {
             assert!(!key.contains(&marker));
             assert!(!key.contains(&open_marker));
             assert!(!key.is_empty());
+        }
+    }
+
+    #[test]
+    fn placement_reopens_only_for_a_ready_nest_with_family() {
+        let egg = slot(0, "test", 1);
+        let open = |now, families| {
+            slot_action_status(&egg, now, Some(10), families, None, None).opens_placement()
+        };
+        assert!(!open(9, 1));
+        assert!(!open(10, 0));
+        for now in [10, 10, 11] {
+            assert!(open(now, 1));
         }
     }
 }
