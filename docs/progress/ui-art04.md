@@ -79,3 +79,15 @@ traité par `sample_rect` (ART02). Aucun branchement `main.rs` n’est nécessai
 HUD04 (plaque et emblème VIP) et les écrans qui utilisent `Skin::panel` /
 `control` réutilisent `nine_slice_parts` ; l’intégrateur relance
 `cargo test --locked -p reborn-app`, `./dev build` et `./dev smoke`.
+
+## Vérification finale du lot (après les quatre fiches)
+
+- `bash tools/agent.sh env cargo test --locked -p reborn-app` →
+  **304 passed, 0 failed, 1 ignored**.
+- `bash tools/agent.sh env cargo clippy --locked -p reborn-app --all-targets`
+  → aucune erreur ; seul l’avertissement préexistant `plate` (`textures.rs:413`)
+  subsiste.
+- `./dev build` → OK (avertissements préexistants).
+- `./dev smoke` → 120 images, mode 0, sortie nulle.
+- `./dev agent check` → OK (build, tests workspace, Clippy, 143 tests Python).
+- `python3 tools/infra/links.py` et `./dev guard` → OK.

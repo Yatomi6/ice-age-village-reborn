@@ -92,3 +92,15 @@ Intégrateur : relancer `cargo test --locked -p reborn-app`, `./dev build` et
 `./dev smoke` ; brancher `Ui::paragraph_scrolled` là où un texte long peut
 déborder. ART07 (paramètres dynamiques) et les fiches de panneaux réutilisent
 `layout_paragraph`.
+
+## Vérification finale du lot (après les quatre fiches)
+
+- `bash tools/agent.sh env cargo test --locked -p reborn-app` →
+  **304 passed, 0 failed, 1 ignored**.
+- `bash tools/agent.sh env cargo clippy --locked -p reborn-app --all-targets`
+  → aucune erreur ; seul l’avertissement préexistant `plate` (`textures.rs:413`)
+  subsiste.
+- `./dev build` → OK (avertissements préexistants).
+- `./dev smoke` → 120 images, mode 0, sortie nulle.
+- `./dev agent check` → OK (build, tests workspace, Clippy, 143 tests Python).
+- `python3 tools/infra/links.py` et `./dev guard` → OK.
