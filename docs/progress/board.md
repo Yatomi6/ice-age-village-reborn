@@ -42,8 +42,8 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 |---|---|---|---|---|---|
 | [GEO01](tasks/ui-geo01.md) | Repères de coordonnées | P0 | intégrée (FreePi-1, 1c7f8a2) | SRC01 | `agent/ui-lot-src08-geo01-qst01` |
 | [ART01](tasks/ui-art01.md) | Validation des index de modules | P0 | intégrée (FreePi-2, 3f6b751) | SRC03 | `agent/ui-lot-art01-fau01` |
-| [ART02](tasks/ui-art02.md) | Transparence et bords d’atlas | P0 | attribuée (FreeBuff, lot ui-lot-art02-art05) | SRC02 | `agent/ui-lot-art02-art05` |
-| [ART05](tasks/ui-art05.md) | Mesure des glyphes | P0 | attribuée (FreeBuff, lot ui-lot-art02-art05) | SRC02 | `agent/ui-lot-art02-art05` |
+| [ART02](tasks/ui-art02.md) | Transparence et bords d’atlas | P0 | intégrée (FreeBuff, 73bfc17) | SRC02 | `agent/ui-lot-art02-art05` |
+| [ART05](tasks/ui-art05.md) | Mesure des glyphes | P0 | intégrée (FreeBuff, 73bfc17) | SRC02 | `agent/ui-lot-art02-art05` |
 | [FAU01](tasks/ui-fau01.md) | Correspondance espèce, fiche et variante | P0 | intégrée (FreePi-2, 3f6b751) | SRC03 | `agent/ui-lot-art01-fau01` |
 | [ANI01](tasks/ui-ani01.md) | Horloge et durée des poses | P0 | intégrée (FreePi-2, 307ca0e) | SRC07 | `agent/ui-ani01` |
 | [SOC01](tasks/ui-soc01.md) | Destination du bouton Amis | P0 | intégrée (FreePi-1, 124c0f8) | SRC08, SRC01 | `agent/ui-lot-geo02-soc01` |
@@ -57,11 +57,11 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 |---|---|---|---|---|---|
 | [GEO02](tasks/ui-geo02.md) | Ancrages et dimensions utiles | P0 | intégrée (FreePi-1, 124c0f8) | GEO01 | `agent/ui-lot-geo02-soc01` |
 | [ART03](tasks/ui-art03.md) | Pivots, rotations et symétries | P0 | intégrée (FreePi-2, 9ab68f5) | ART01 | `agent/ui-lot-art03-vil01` |
-| [ART07](tasks/ui-art07.md) | Traductions et paramètres dynamiques | P0 | en attente | ART05 | — |
-| [ART08](tasks/ui-art08.md) | Images absentes et diagnostic | P0 | en attente | ART01, ART02 | — |
+| [ART07](tasks/ui-art07.md) | Traductions et paramètres dynamiques | P0 | disponible (ui_reborn.rs occupé par GEO06) | ART05 | — |
+| [ART08](tasks/ui-art08.md) | Images absentes et diagnostic | P0 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART01, ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
 | [VIL01](tasks/ui-vil01.md) | Chargement des habitants | P0 | intégrée (FreePi-2, 9ab68f5) | SRC03, ART01 | `agent/ui-lot-art03-vil01` |
-| [ART04](tasks/ui-art04.md) | Cadres et fonds extensibles | P1 | en attente | ART02 | — |
-| [VIL07](tasks/ui-vil07.md) | Terrain et raccords de tuiles | P1 | en attente | ART02 | — |
+| [ART04](tasks/ui-art04.md) | Cadres et fonds extensibles | P1 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
+| [VIL07](tasks/ui-vil07.md) | Terrain et raccords de tuiles | P1 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
 | [SOC02](tasks/ui-soc02.md) | Liste des amis | P1 | en attente | SOC01, C65 | — |
 
 ### Vague 4 — 20 fiches
@@ -70,7 +70,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 |---|---|---|---|---|---|
 | [GEO03](tasks/ui-geo03.md) | Découpe des listes et panneaux imbriqués | P0 | intégrée (FreePi-1, b4c6cfa) | GEO02 | `agent/ui-lot-geo03-geo04-geo08` |
 | [GEO04](tasks/ui-geo04.md) | Correspondance entre dessin et clic | P0 | intégrée (FreePi-1, b4c6cfa) | GEO02, SRC01 | `agent/ui-lot-geo03-geo04-geo08` |
-| [ART06](tasks/ui-art06.md) | Longueur des paragraphes et interlignes | P0 | en attente | ART05, GEO02 | — |
+| [ART06](tasks/ui-art06.md) | Longueur des paragraphes et interlignes | P0 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART05, GEO02 | `agent/ui-lot-art04-art06-art08-vil07` |
 | [HUD01](tasks/ui-hud01.md) | Barre supérieure et marges | P0 | attribuée (FreePi-2, lot ui-lot-fau02-bout01-col01-hud01) | GEO02, SRC04 | `agent/ui-lot-fau02-bout01-col01-hud01` |
 | [HUD02](tasks/ui-hud02.md) | Portrait et médaillon | P0 | en attente | SRC04, ART08 | — |
 | [HUD04](tasks/ui-hud04.md) | Plaque et emblème VIP | P0 | en attente | SRC04, ART04 | — |
