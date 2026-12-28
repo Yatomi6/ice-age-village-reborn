@@ -482,11 +482,11 @@ impl Dialogue {
         if !rect.contains(point) {
             return false;
         }
-        let activated = self.cursor.activate(self.lines.len());
-        if activated && self.cursor == Cursor::Closed {
-            eprintln!("P55 fermé, file vide. Rendu du village en attente (U027).");
-        }
-        activated
+        self.cursor.activate(self.lines.len())
+    }
+
+    pub(super) fn closed(&self) -> bool {
+        self.cursor == Cursor::Closed
     }
 }
 

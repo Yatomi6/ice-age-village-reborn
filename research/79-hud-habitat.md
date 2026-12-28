@@ -45,9 +45,9 @@ Le slot 28d0 est 1_000. Pour les deux libellés, 004c0314 et
 
 ## Limites U027, U003, U005
 
-Le cas 0 est isolable pour comparaison. Il manque la chaîne d'activation
-depuis le retrait de P55, la caméra initiale et ses changements, les
-états de quêtes et le moment de réouverture de P0. Aucun délai déduit
+Le cas 0 est isolable pour comparaison. La section suivante précise la chaîne d’activation
+depuis le retrait de P55 et le mouvement de caméra. Les
+états de quêtes et les gardes de réouverture de P0 restent ouverts. Aucun délai déduit
 de la vidéo et aucun fond de substitution.
 
 Correction de [68](68-hud-1to1.md) pour le texte 82. En 00599db0,
@@ -117,7 +117,33 @@ pour reconstituer le tiroir.
   sans modifier le facteur initial 1.
 - Le diagnostic isole explicitement start.data, le profil 0,5 et les
   animations de base. Il conserve l'ordre du fichier. Aucun ajout pour
-  la neige, les acteurs ou les variantes. Sélection des fichiers
+  les acteurs ou les variantes. Sélection des fichiers
   start_update, conversion des coordonnées du fichier, ordre des
   couches et état des gardes au lancement encore ouverts. Cette
   projection ne doit pas servir de scène de jeu par défaut.
+
+### Pivot des bâtiments
+
+004c54f8 charge une liste sérialisée et appelle 0073c23c en 004c5834.
+Cette fonction conserve (x,y) en +e0/+e2 mais projette **(x + entier
++288, y + entier +28c)** en +240/+244, appels 0065bfe4 et 0065c014.
+Pour +f1 nul, 0073d134 et 00714350 utilisent les dimensions du modèle
++13c puis +13a dans cet ordre. Les demi-dimensions +248/+24c servent
+au tri. Le diagnostic utilise la branche sans retournement et les
+dimensions de 21_001. La liste sérialisée de 004c54f8 et le texte
+start.data ne sont pas interchangeables. Le chargement complet des
+variantes et des modifications de carte reste ouvert.
+
+### Sol du village standard
+
+004bd030 charge /17 (0165cec8), entrée 0 si UI+11fe8 nul, dans
+019afab0 via 01984a30. 0052adb0 appelle 0066338c en dessin direct
+(UI+1204f nul, UI+a10 hors 2,3,4). 00662980 fixe alors l'origine
+à (-48,18). Les 14 lignes avancent de (7,7), les colonnes de (7,-7).
+00662680 projette chaque origine puis applique zoom × UI+11e50.
+003cedbc initialise 019afad0 par 00661f74, dont la première insertion
+est 5 (00661f88–00661fa0). La grille nulle de 00662544 décrite en
+[26](26-village-rules.md) sélectionne donc la frame 5 de 17_000.
+006625bc écrit un vecteur de bits distinct des indices entiers.
+Le diagnostic couvre uniquement cette grille et le dessin direct.
+Les superpositions de 0052ba68 et le rendu en surface restent ouverts.
