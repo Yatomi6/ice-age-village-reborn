@@ -781,6 +781,7 @@ impl IssueJournal {
         Some(message)
     }
 
+    #[cfg(test)]
     fn len(&self) -> usize {
         self.entries.len()
     }
@@ -1354,7 +1355,16 @@ mod tests {
         // synthétiques reprises de la note sans lire le cache.
         let tile = [1020., 1212.];
         let screens = [[938., 522.], [1168., 730.], [1280., 720.], [1024., 768.]];
-        let scales = [0.137, 0.333, 0.777, 1.013, 1.7, 2.5, 3.14159, 7.3];
+        let scales = [
+            0.137,
+            0.333,
+            0.777,
+            1.013,
+            1.7,
+            2.5,
+            std::f32::consts::PI,
+            7.3,
+        ];
         let origins = [
             [0., 0.],
             [13.37, -7.71],
