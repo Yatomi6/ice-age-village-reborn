@@ -2,6 +2,7 @@
 use super::*;
 #[path = "hud.rs"]
 pub(super) mod hud;
+use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
 use reborn_formats::bsprite::{aframe_index, fmodule_index, Module};
 
 // Profil HD, 006e1c60 et 006e1ebc.
@@ -117,19 +118,44 @@ impl Sprite {
                 pos + scale * vec2(offset[0] as f32, offset[1] as f32)
             };
             match self.header.modules[fmodule_index(fm)] {
-                Module::Image { x, y, w, h } => draw_texture_ex(
-                    &self.texture,
-                    position(w, h).x,
-                    position(w, h).y,
-                    WHITE,
-                    DrawTextureParams {
-                        source: Some(Rect::new(x as f32, y as f32, w as f32, h as f32)),
-                        dest_size: Some(scale * vec2(w as f32, h as f32)),
-                        flip_x: (flags ^ fm.flags) & 1 != 0,
-                        flip_y: (flags ^ fm.flags) & 2 != 0,
-                        ..Default::default()
-                    },
-                ),
+                Module::Image { x, y, w, h } => {
+                    // 0078c64c : translation locale (miroirs X/Y), puis quart
+                    // de tour horaire autour de l'origine du sprite si le
+                    // masque 4 est présent. draw_texture_ex tourne autour du
+                    // pivot écran ; on lui passe donc le rectangle non tourné.
+                    let dx = if flags & 1 == 0 {
+                        i32::from(fm.x)
+                    } else {
+                        -i32::from(fm.x) - i32::from(w)
+                    };
+                    let dy = if flags & 2 == 0 {
+                        i32::from(fm.y)
+                    } else {
+                        -i32::from(fm.y) - i32::from(h)
+                    };
+                    let p = pos + scale * vec2(dx as f32, dy as f32);
+                    let combined = flags ^ fm.flags;
+                    let rotated = flags & 4 != 0;
+                    draw_texture_ex(
+                        &self.texture,
+                        p.x,
+                        p.y,
+                        WHITE,
+                        DrawTextureParams {
+                            source: Some(Rect::new(x as f32, y as f32, w as f32, h as f32)),
+                            dest_size: Some(scale * vec2(w as f32, h as f32)),
+                            flip_x: combined & 1 != 0,
+                            flip_y: combined & 2 != 0,
+                            rotation: if rotated {
+                                std::f32::consts::FRAC_PI_2
+                            } else {
+                                0.
+                            },
+                            pivot: rotated.then_some(pos),
+                            ..Default::default()
+                        },
+                    )
+                }
                 Module::FillRect { color, w, h } => {
                     let p = position(w, h);
                     let [a, r, g, b] = color.to_be_bytes();
@@ -159,6 +185,7 @@ pub(super) struct Dialogue {
     space: f32,
     height: i32,
     leading: i32,
+    opened_ms: u64,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -288,11 +315,31 @@ impl Dialogue {
             rows[4][5],
             &[rows[4][6] as usize, rows[9][6] as usize],
         )?;
-        let anim = arrow.header.anims.first()?;
+        let anim = *arrow.header.anims.first()?;
         let af = arrow.header.aframes.get(anim.first_aframe as usize)?;
         if anim.aframe_count == 0 || af.flags != 0 || aframe_index(af) != rows[4][6] as usize {
             return None;
         }
+        let start = usize::from(anim.first_aframe);
+        for step in arrow
+            .header
+            .aframes
+            .get(start..start + usize::from(anim.aframe_count))?
+        {
+            if step.flags & 0x38 != 0 {
+                return None;
+            }
+            let frame = arrow.header.frames.get(aframe_index(step))?;
+            if frame.bounds?.h == 0 {
+                return None;
+            }
+        }
+        let _ = Timeline::new(
+            anim,
+            &arrow.header.aframes,
+            arrow.header.frames.len(),
+            DEFAULT_TICK_MS,
+        )?;
         let bubble = Sprite::load(cache, rows[2][5], &[58, 59, 60])?;
         let height_fixed = [58, 60]
             .map(|i| (bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32)
@@ -328,10 +375,11 @@ impl Dialogue {
             cursor: Cursor::Line(0),
             height,
             leading,
+            opened_ms: (get_time() * 1000.) as u64,
         })
     }
 
-    pub(super) fn draw(&self, screen: &LoadingScreen, size: [u32; 2]) {
+    pub(super) fn draw(&self, screen: &LoadingScreen, size: [u32; 2], now: u64) {
         let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let Some(viewport) = Viewport::new([w, 640], size) else {
             return;
@@ -416,14 +464,25 @@ impl Dialogue {
             draw(59, top + h(58), extra as f32 / h(59) as f32);
         }
         draw(60, top + h(58) + extra, 1.);
-        // UI+0x1758, première image de l'animation 0 (005f1250).
-        let af = &self.arrow.header.aframes[self.arrow.header.anims[0].first_aframe as usize];
+        // UI+0x1758 : animation 0 jouée en boucle par 005f1250 /
+        // 0085664c(-1) et avancée de delta par 0049d4c8 via 008569e8.
+        let Some(&anim) = self.arrow.header.anims.first() else {
+            return;
+        };
         let origin = vec2(pos(arrow_row).x, (top + h(58) + extra + 46) as f32);
-        self.arrow.draw(
-            aframe_index(af),
-            (origin + vec2(af.x as f32, af.y as f32)) * unit,
-            unit,
-        );
+        if let Some(timeline) = Timeline::new(
+            anim,
+            &self.arrow.header.aframes,
+            self.arrow.header.frames.len(),
+            DEFAULT_TICK_MS,
+        ) {
+            let pose = timeline.sample(now.saturating_sub(self.opened_ms), 0);
+            let (origin, flags) = pose.placement(origin.to_array(), [1.; 2], 1., 0);
+            if let Some(frame) = pose.frame {
+                self.arrow
+                    .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+            }
+        }
         let center_text = pos(text_row) + vec2((text_row[5] / 2) as f32, (text_row[6] / 2) as f32);
         let font = Font::new(
             Atlas {

@@ -158,6 +158,27 @@ réplique, trois autres nœuds sont ajoutés par 006f39f4.
 3. 006f3c24 ajoute une attente de 1500 **après** le callback.
    Elle ne retarde pas le démarrage du tutoriel.
 
+**Implémentation et vérification (29/12)** : le parcours normal charge
+désormais la projection de contrôle et le HUD P0, exactement comme le
+diagnostic. Après la sixième réplique P55, `Passage::sample` applique
+l'attente 1000 ms, le zoom linéaire 1 → 2,2 autour de `(-56,147)`
+(`FUN_007367f0` est linéaire) sur 1000 ms, puis ouvre P0 : cas 0 à
+2000 ms. Le retrait de P55 remet `dialogue_open` à faux pour que les
+relâchements suivants atteignent le HUD : sans cela, tous les clics
+restaient avalés par le dialogue fermé. Vérifié à l'écran : six
+relâchements font défiler les répliques, le septième non ; après 2,5 s
+la scène zoome et le cas 0 apparaît. La flèche P55 est animée (research
+78) et les flèches P0 utilisent l'animation 52 (miroir Y, flags 2) puis
+50 (quart de tour horaire, flags 4, pris en charge dans `Sprite`). Le
+temps de flèche repart de zéro à chaque changement de cas.
+
+**Encore non rendu dans ce parcours** : acteurs et animations de
+personnages, variantes `start_update`, superpositions/ordre de rendu
+complets et découpe des tuiles d'eau (U003, U006, U027, U029), sons
+d'interface (`sfx_ui_select`/`sfx_ui_confirm` dans `0049c398`,
+`sfx_ui_expand`/`sfx_ui_retract` dans `004954b4`, U016), tiroir animé
+et panneau 0x13 (U030).
+
 004c5148 construit UI+3b8. Quand +a33 est actif, son slot +10
 (006f8930) reçoit 1. La première entrée de 01673130 mène à 006f8968
 puis 006f9fc8. Le premier objet de la file (006fae30) a la vtable

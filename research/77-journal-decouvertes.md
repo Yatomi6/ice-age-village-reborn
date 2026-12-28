@@ -232,3 +232,23 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   et appelle `006f7164(...,1)` → cas 2 (bulle masquée, `ani_sloth`).
 - Le client ajoute les deux étapes au relâchement ; le tiroir animé et le
   panneau `0x13` restent U030.
+
+## 29 décembre 2026 — blocages du parcours P55 → village → tutoriel
+
+- Le logo restait bloqué en mode diagnostic : `Habitat::load` refusait
+  `af.flags & 0x3c` ; or la flèche 50 (cas 1) porte `flags = 4`, un quart de
+  tour horaire. `Sprite::draw_flags` applique maintenant ce masque autour de
+  l'origine du sprite (`0078c64c`, recherche 32), et le chargement accepte
+  les bits 0–2 (miroirs + quart de tour) en refusant 0x38.
+- En parcours normal, la dernière réplique P55 restait affichée : la scène
+  et le HUD n'étaient chargés qu'en diagnostic et `dialogue_open` n'était
+  jamais remis à faux. La chaîne `00504e98` (attente 1000, zoom 1000 avec
+  callback `004975f8`, attente 1500) et le cas 0 `006faf54` s'exécutent
+  maintenant aussi dans le parcours normal ; les relâchements suivants
+  atteignent le HUD.
+- Animation oubliée : la flèche P55 utilise l'animation 0 de `28_000`, jouée
+  en boucle par `0049d4c8` / `008569e8`. Elle est désormais échantillonnée.
+- Vérifié à l'écran en 955 × 522 : P55 défilé en six relâchements, attente
+  puis zoom, cas 0 avec Objectifs/Menu, clic STUFF → cas 1 (bulle Shop,
+  flèche tournée), clic Shop → cas 2 (bulle masquée). Acteurs du village,
+  sons et panneau 0x13 restent hors de ce jalon (U003, U016, U027, U030).

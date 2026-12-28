@@ -2,31 +2,34 @@
 
 ## Essai du parcours : lancement → P55 → village → consigne
 
-**Parcours normal** (logo → P55, sans forcer le diagnostic) : avec un cache
-complet produit par `./dev prepare`, en paysage 1280 × 720 :
+**Parcours normal** (logo → P55 → village → consigne) : avec un cache
+complet, en paysage 16:9 :
 
 ```bash
-REBORN_P55_LANG=1 ./dev run <cache>
+REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
 ```
 
 Relâcher six fois le bouton gauche n'importe où sur l'écran (cible décodée
-`FUN_0072a8ac(0)` → `FUN_0049c398`, sans rectangle de flèche) ; la dernière
-image reste affichée (U027). Le client sélectionne explicitement la branche de
-première ouverture `FUN_0048c6b4` (`UI+a33=1, a34=0, a36=1`) et journalise
-U028 : le trajet automatique du boot vers cet appel n'est pas prouvé.
+`FUN_0072a8ac(0)` → `FUN_0049c398`, sans rectangle de flèche). Le client
+sélectionne explicitement la branche de première ouverture `FUN_0048c6b4`
+(`UI+a33=1, a34=0, a36=1`) et journalise U028 : le trajet automatique du boot
+vers cet appel n'est pas prouvé. Après la sixième réplique, le client
+applique la file `00504e98` : attente 1000 ms, zoom 1000 ms avec callback
+`004975f8`, puis consigne P0 cas 0. Vérifié à l'écran le 29/12 : P55 défilé,
+scène zoomée, `OBJECTIFS`/`MENU` et flèche.
 
 **Diagnostic jusqu'à la consigne Habitat** :
 
 ```bash
-REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>
+REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
 ```
 
-Relâcher six fois le bouton gauche n'importe où. Vérifier l'attente, le zoom
-puis Sid, sa bulle, `OBJECTIFS`/`MENU` et la flèche. Ensuite, relâcher sur
-`MENU` (bouton 79) : la bulle passe à `TutorialsTutorial_1_Habitat_Shop` et la
-flèche vise Shop (P0/87, animation 50). Relâcher sur Shop masque la bulle
-(cas 2). Le tiroir animé et le panneau 0x13 ne sont pas encore rendus (U030).
-Langue 0 pour l'anglais. `REBORN_HUD_PREVIEW=1` isole la consigne.
+Même parcours. `REBORN_HUD_PREVIEW=start` n'est plus nécessaire ; il reste
+accepté. Ensuite, relâcher sur `MENU` (bouton 79) : la bulle passe à
+`TutorialsTutorial_1_Habitat_Shop` et la flèche vise Shop (P0/87, animation
+50 tournée). Relâcher sur Shop masque la bulle (cas 2). Vérifié à l'écran ;
+le tiroir animé et le panneau 0x13 ne sont pas encore rendus (U030). Langue 0
+pour l'anglais. `REBORN_HUD_PREVIEW=1` isole la consigne.
 
 **Pourquoi le HUD complet n'apparaît pas** : cet état est le cas 0 de
 `006faf54`, la consigne Habitat de première ouverture. Les captures privées de
@@ -40,9 +43,10 @@ conditions d'affichage (visibilité recalculée par `FUN_005e0850` et
 les huit fiches du tutoriel.
 
 [Sources et limites](../../research/79-hud-habitat.md). Le lancement normal
-reste arrêté à la dernière image P55 (la scène du village n'est pas encore
-promue scène par défaut : U003, U005, U006, U027, U029). Essai propriétaire en
-attente.
+parcourt maintenant P55 → attente/zoom → HUD cas 0 → cas 1/2. La scène du
+village reste une projection partielle de `start.data` : acteurs animés,
+variantes, ordre complet et tuiles d'eau ne sont pas encore rendus (U003,
+U005, U006, U027, U029). Essai propriétaire en attente.
 
 **Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Le chemin de première ouverture chargé par le client est P55, avec la langue `FUN_004b71c0`, le facteur de portrait décodé et les six répliques sourcées. L'ancienne capture comparait le panneau de chargement P=1 (récit + astuce) au dialogue P55 de l'original : ce ne sont pas le même état. Pour contrôler le P55 actuel, lancer `./dev run <cache>` sur une fenêtre paysage 16:9. U027 reste ouvert pour la cible tactile, le placement précis du texte, la condition de sauvegarde et l'état après le callback final.
 

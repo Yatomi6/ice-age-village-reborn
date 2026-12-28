@@ -104,3 +104,17 @@ Le déroulement à l’exécution reste à vérifier.
 - Tutoriel Habitat : clic sur `MENU` (P0/79) → bulle `Shop` et flèche 50 vers
   Shop (P0/87) ; clic sur Shop → cas 2 (bulle masquée). Tiroir animé et
   panneau 0x13 : U030. Voir [recherche 80](research/80-tutoriel-habitat.md).
+
+## 29 décembre 2026 — parcours P55 → village → tutoriel réparé
+
+- Logo bloqué : la flèche 50 du tutoriel porte `flags = 4` (quart de tour
+  horaire) ; `Sprite::draw_flags` applique le masque 4 autour de l'origine
+  (`0078c64c`) et le chargement accepte les bits 0–2.
+- Dernière réplique P55 bloquée : le parcours normal charge la projection et
+  le HUD P0, et `dialogue_open` passe à faux à la fermeture de P55 ; la file
+  `00504e98` (attente 1000, zoom 1000, callback `004975f8`) s'exécute.
+- Flèche P55 animée (animation 0 de `28_000`, boucle `008569e8`) ; flèches
+  P0 52/50 bouclées, temps remis à zéro à chaque pas.
+- Vérifié à l'écran : six relâchements P55, zoom, cas 0, clic MENU → bulle
+  Shop + flèche tournée, clic Shop → bulle masquée. Acteurs du village, sons
+  et tiroir/panneau 0x13 restent U003/U016/U027/U030.

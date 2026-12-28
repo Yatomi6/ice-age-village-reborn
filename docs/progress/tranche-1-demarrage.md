@@ -2,19 +2,19 @@
 
 ## Essai du parcours : lancement → P55 → village → consigne
 
-**Parcours normal** (logo → P55) : en paysage 1280 × 720 avec un cache
-complet produit par `./dev prepare`, lancer `REBORN_P55_LANG=1 ./dev run <cache>`
-et cliquer six fois sur la flèche. Le client sélectionne explicitement les
-drapeaux de première ouverture `FUN_0048c6b4` et journalise U028 ; la dernière
-image reste affichée (U027).
+**Parcours normal** (logo → P55 → village → consigne) : en paysage 16:9 avec
+un cache complet, lancer `REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+et relâcher six fois le bouton gauche n'importe où. Le client sélectionne
+explicitement les drapeaux de première ouverture `FUN_0048c6b4` et journalise
+U028 ; après la sixième réplique, la file `00504e98` (attente 1000, zoom 1000,
+callback `004975f8`) ouvre le cas 0 du tutoriel. Vérifié à l'écran le 29/12 :
+P55 avec flèche animée, zoom, `OBJECTIFS`/`MENU`, puis clics `MENU` (cas 1,
+bulle Shop et flèche tournée) et Shop (cas 2, bulle masquée).
 
 **Diagnostic jusqu'à la consigne Habitat** :
-`REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`. Relâcher six
-fois le bouton gauche n'importe où. Vérifier l'attente, le zoom puis Sid, sa
-bulle, `OBJECTIFS`/`MENU` et la flèche. Relâcher ensuite sur `MENU` puis sur
-Shop (bouton 87) : bulle `Shop` puis masquage (cas 2) ; tiroir animé et
-panneau 0x13 restent U030. Langue 0 pour l'anglais.
-`REBORN_HUD_PREVIEW=1` isole la consigne.
+`REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+(ou `REBORN_HUD_PREVIEW=1` pour isoler la consigne). Même résultat ; tiroir
+animé et panneau 0x13 restent U030, acteurs du village et sons U003/U016/U027.
 
 **HUD complet** : il n'apparaît pas à cet état, et ne doit pas y apparaître.
 Le cas 0 de `006faf54` est la consigne Habitat ; les captures originales du
@@ -25,7 +25,8 @@ capture de profil niveau 2 (`iav_screen.png`). Ses conditions de visibilité
 (`FUN_005e0850`, `FUN_005540c4`) restent à décoder (U005, U029).
 
 [Sources et limites](../../research/79-hud-habitat.md). Le lancement normal
-reste à P55 tant que la scène du village n'est pas promue scène par défaut
+parcourt P55 → village (projection partielle `start.data`) → HUD cas 0 → cas
+1/2. Acteurs animés, variantes, ordre complet et tuiles d'eau restent à faire
 (U003, U005, U006, U027, U029). Essai propriétaire en attente.
 
 Statut : **en cours (implémentation et vérification)** · ouverte le 28 décembre 2026.
@@ -220,3 +221,15 @@ rectangulaire d'eau apparaît à droite avant le zoom. Les acteurs mobiles
 et la pièce au-dessus de l'habitat manquent. Les conditions de sauvegarde,
 le tri, les variantes et la couche de terrain accessible restent à tracer
 (U027, U003, U005, U006). Les boutons du HUD ne sont pas interactifs.
+
+### Correctif parcours P55 → tutoriel (29/12)
+
+- Logo bloqué en diagnostic : `Habitat::load` refusait le flag 4 (quart de tour)
+  de la flèche 50 ; `Sprite::draw_flags` gère maintenant les miroirs et le
+  quart de tour horaire autour de l'origine (`0078c64c`).
+- Dernière réplique P55 bloquée : le parcours normal charge désormais la
+  projection et le HUD, et `dialogue_open` repasse à faux à la fermeture de
+  P55 pour que les relâchements suivants atteignent `006fb1b0`.
+- Flèche P55 animée (animation 0 de `28_000`), flèches P0 52/50 bouclées avec
+  remise à zéro du temps à chaque pas.
+- Vérifié à l'écran (955 × 522) et par journal : étapes 1 puis 2 journalisées.

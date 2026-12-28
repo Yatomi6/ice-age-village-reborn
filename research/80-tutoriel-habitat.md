@@ -35,6 +35,22 @@ Sources ARM64, adresses Ghidra (ELF + 0x100000). Complète [79](79-hud-habitat.m
 - Cas 2 : `005250d4(UI,1)` pose `+0x11ff5 = 1`, `0049437c(UI,0,1,-1)`,
   `006f6830(UI+3b8, 0)` masque la bulle, `004951e8(UI, "ani_sloth", 1, 1)`.
 
+## Vérification des flèches et de l'enchaînement (29/12)
+
+- La flèche du cas 0 est l'animation 52 de `24_004` : son premier AFrame
+  porte `flags = 2` (miroir Y). La flèche du cas 1 est l'animation 50 : son
+  premier AFrame porte `flags = 4` (quart de tour horaire). Le rendu
+  `Sprite::draw_flags` applique maintenant le masque 4 autour de l'origine
+  du sprite (`0078c64c`) en plus des miroirs X/Y ; l'ancien chargement
+  refusait `flags & 0x3c` et bloquait donc tout le HUD sur l'écran de logo.
+- Les animations 52 et 50 bouclent (`0085664c(..., -1, 0)`). Le temps de la
+  flèche est remis à zéro à chaque transition de cas, comme un nouveau
+  lecteur créé par `006f6d24`.
+- `dialogue_open` est remis à faux quand P55 se ferme ; les relâchements
+  suivants sont alors filtrés par `006fb1b0`. Vérifié à l'écran : clic sur
+  STUFF → bulle `Shop` + flèche 50 tournée vers Shop ; clic sur Shop →
+  bulle, portrait et flèche masqués, `OBJECTIFS`/`MENU` restent.
+
 ## Limite U030
 
 Le client implémente pas 0 → pas 1 (sur relâchement de STUFF) et pas 1 → 2

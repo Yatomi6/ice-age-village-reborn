@@ -224,37 +224,35 @@ impl LoadingScreen {
         let dialogue =
             intro::Dialogue::load(cache, &lang, &font_header, mapping.as_deref()?, &advances)?;
         let mode = std::env::var("REBORN_HUD_PREVIEW").ok();
-        let diagnostic = matches!(mode.as_deref(), Some("start") | Some("1"));
+        let isolated = mode.as_deref() == Some("1");
         let mut first_open = FirstOpen::from_48c6b4();
         let dialogue_open = first_open.take_dialogue();
-        if diagnostic {
-            eprintln!("Diagnostic HUD/village : branche 0048c6b4 forcée par REBORN_HUD_PREVIEW.");
+        if isolated {
+            eprintln!("Diagnostic P0 Habitat isolé par REBORN_HUD_PREVIEW=1.");
         } else {
             eprintln!(
-                "Lancement normal : écrans 1→2→3→4→5, puis branche de première ouverture 0048c6b4 ; trajet automatique vers cette branche et mode plein HUD : U028."
+                "Lancement : logo puis branche de première ouverture 0048c6b4 (P55), attente 1000 ms, zoom 1000 ms avec callback 004975f8, consigne P0 cas 0 ; trajet automatique du boot vers 0048c6b4 : U028."
             );
         }
         if !dialogue_open {
             eprintln!("P55 non demandé : drapeaux de première ouverture incomplets (U028).");
         }
-        let projection = if mode.as_deref() == Some("start") {
+        // P55 → 00504e98 : attente 1000, zoom 1000 vers (-56,147,×2,2) avec
+        // callback 004975f8 (P0 cas 0), attente 1500. La scène et le HUD sont
+        // donc chargés pour le parcours normal comme pour le diagnostic.
+        let projection = if isolated {
+            None
+        } else {
             Some(village::Projection::load(cache)?)
-        } else {
-            None
         };
-        let preview = if projection.is_some() || mode.as_deref() == Some("1") {
-            eprintln!("Diagnostic P0 Habitat, sans interactions du HUD.");
-            Some(intro::hud::Habitat::load(
-                cache,
-                index,
-                &lang,
-                &font_header,
-                mapping.as_deref()?,
-                &advances,
-            )?)
-        } else {
-            None
-        };
+        let preview = Some(intro::hud::Habitat::load(
+            cache,
+            index,
+            &lang,
+            &font_header,
+            mapping.as_deref()?,
+            &advances,
+        )?);
         Some(Self {
             projection,
             preview,
@@ -290,7 +288,7 @@ impl LoadingScreen {
         }
         if self.dialogue_open {
             if let Some(dialogue) = &self.intro {
-                dialogue.draw(self, screen);
+                dialogue.draw(self, screen, now);
             }
         }
     }
@@ -307,24 +305,26 @@ impl LoadingScreen {
             };
             let advanced = dialogue.advance();
             if advanced && dialogue.closed() {
+                // 006f4180 / 004bcc38 retirent P55 : les relâchements
+                // suivants vont au HUD P0, plus au dialogue.
+                self.dialogue_open = false;
                 if let Some(scene) = &mut self.projection {
+                    // 00504e98 : attente 1000, zoom 1000 (callback 004975f8),
+                    // attente 1500. Le début de la scène est l'instant où la
+                    // dernière réplique P55 est validée.
                     scene.passage.begin((get_time() * 1000.) as u64);
                 } else {
-                    eprintln!("P55 fermé. Projection du village disponible en diagnostic (U027).");
+                    eprintln!("P55 fermé. Scène du village non chargée (U027).");
                 }
             }
             return advanced;
         }
         if let (Some(hud), Some(scene)) = (&mut self.preview, &self.projection) {
-            if scene
-                .passage
-                .sample((get_time() * 1000.) as u64)
-                .and_then(|(_, _, hud)| hud)
-                .is_none()
-            {
+            let now = (get_time() * 1000.) as u64;
+            let Some(hud_elapsed) = scene.passage.sample(now).and_then(|(_, _, hud)| hud) else {
                 return false;
-            }
-            let advanced = hud.release_at(size, point);
+            };
+            let advanced = hud.release_at(size, point, hud_elapsed);
             if advanced {
                 eprintln!(
                     "Tutoriel Habitat : étape {} (006faf54), UI+a27={} ; suite/Panneau 0x13 : U030.",

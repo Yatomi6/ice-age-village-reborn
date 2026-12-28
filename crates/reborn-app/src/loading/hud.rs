@@ -28,6 +28,7 @@ pub(in crate::loading) struct Habitat {
     bubble_frames: [usize; 2],
     step: usize,
     drawer_open: bool,
+    step_started: u64,
     line_height: f32,
     space: f32,
 }
@@ -188,7 +189,7 @@ impl Habitat {
             Timeline::new(anim, &hud.aframes, hud.frames.len(), DEFAULT_TICK_MS)?;
             let start = anim.first_aframe as usize;
             for af in hud.aframes.get(start..start + anim.aframe_count as usize)? {
-                if af.flags & 0x3c != 0 {
+                if af.flags & 0x38 != 0 {
                     return None;
                 }
                 frames.push(aframe_index(af));
@@ -228,6 +229,7 @@ impl Habitat {
             bubble_frames,
             step: 0,
             drawer_open: false,
+            step_started: 0,
             line_height,
             space,
         })
@@ -296,7 +298,7 @@ impl Habitat {
             h.frames.len(),
             DEFAULT_TICK_MS,
         ) {
-            let pose = t.sample(elapsed, 0);
+            let pose = t.sample(elapsed.saturating_sub(self.step_started), 0);
             // Pas 0 : (X79, Y79−50) ; pas 1 : (X87−50, Y87) (006f8860/006faf54).
             let source = if self.step == 0 {
                 pos(79) - vec2(0., 50.)
@@ -321,7 +323,14 @@ impl Habitat {
 
     /// Relâchement d'un bouton P0. Filtre 006fb1b0 : pas 0 → (0, 0x4f) si
     /// UI+a27 est nul ; pas 1 → (0, 0x57). Voir research 79 et 80.
-    pub(in crate::loading) fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
+    /// `elapsed` est le temps écoulé depuis l'ouverture de P0, pour que la
+    /// nouvelle animation de flèche reparte de son rang zéro à chaque cas.
+    pub(in crate::loading) fn release_at(
+        &mut self,
+        size: [u32; 2],
+        point: Vec2,
+        elapsed: u64,
+    ) -> bool {
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
             return false;
         }
@@ -345,6 +354,7 @@ impl Habitat {
         {
             self.step = step;
             self.drawer_open = drawer_open;
+            self.step_started = elapsed;
             true
         } else {
             false

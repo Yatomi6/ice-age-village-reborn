@@ -21,6 +21,8 @@ Sources locales ARM64, adresses Ghidra (ELF + 0x100000). La capture privée sert
 
 La frame 60 contient le disque vide. 00497ab0–00497ac8 crée UI+0x1758 quand dialogue+0x99 est nul. 005f1250 charge /28 index 0 et appelle 0085664c pour l'animation 0. 00569bec–00569bfc passe le X du widget 4. 00619f8c positionne l'animation au Y du bas de bulle augmenté de 016587ac (46), via 008565dc puis 00856964. L'instant initial se lit dans le premier AFrame de l'animation, sans supposer de cadence.
 
+**Animation (29/12)** : `0049d4c8` appelle `FUN_008569e8(UI+0x1758, delta)` à chaque image où P55 est visible. `005f1250` arme l'animation 0 avec `0085664c(..., 0, -1, 0)` : le compteur `-2` boucle sans fin. Le client échantillonne maintenant les 5 AFrames de l'animation 0 (`28_000`) avec `Timeline` et la cadence de tick 33 (`0167d230/238`), depuis l'instant d'ouverture de P55. Vérifié à l'écran : deux captures espacées de 180 ms montrent deux poses différentes.
+
 ## File et activation des répliques
 
 - `FUN_00504e98` met en file six `FUN_006f36cc`, dans cet ordre :
@@ -54,9 +56,13 @@ La frame 60 contient le disque vide. 00497ab0–00497ac8 crée UI+0x1758 quand d
   drapeaux de badge selon `InGameBrowser::GetUnreadNewsNumber()` et le type
   d'état à `+0x250`; elle ne sélectionne pas le village. Le dispatch P55
   `FUN_005e1844`, case `0x37`, appelle séparément `FUN_004e62dc` après la
-  sélection d'un layout. Ces fonctions ne suffisent donc pas à établir l'état
-  qui suit la file. Le client conserve la dernière réplique au lieu d'inventer
-  l'écran suivant.
+  sélection d'un layout. L'état qui suit la file n'est donc pas dans
+  `004c888c` : il vient des trois nœuds ajoutés après les six répliques dans
+  `00504e98` (attente 1000, zoom 1000 avec callback `004975f8`, attente
+  1500), décrits dans [79](79-hud-habitat.md). Le client exécute désormais
+  cette chaîne dans le parcours normal : à la validation de la sixième
+  réplique, `dialogue_open` passe à faux (P55 retiré) et la scène/consigne
+  démarrent.
 - Le lien avec la sauvegarde et la condition qui déclenche la file restent à
   relier au chargement du profil : `UI+0xa33`, `UI+0xa30` et les branches de
   `FUN_00499b44` sont des indices, pas encore une preuve de l'état réel du
