@@ -345,6 +345,9 @@ impl<'a> Skin<'a> {
     }
 
     pub(super) fn panel(&self, dst: Rect, tint: Color) -> bool {
+        if !valid_dest(dst) {
+            return false;
+        }
         let Some(sprite) = self.ui.and_then(|a| module(a, 471)) else {
             return false;
         };
@@ -465,6 +468,9 @@ impl<'a> Skin<'a> {
     /// `origin` est l'origine logique de la fiche (hauteur 640) ; `scale` vaut
     /// `H_écran / 640` (`74409c`). Les modules d'une frame sont placés à
     /// `origin + déplacement FModule` comme `reborn_render::compose`.
+    /// Retourne vrai seulement si au moins un module valide est dessiné ;
+    /// les cas absents, vides, ignorés ou partiels sont distincts dans
+    /// `FrameOutcome` et consignés dans un journal borné (`report_frame_issue`).
     pub(super) fn hud_frame(
         &self,
         frame: usize,
@@ -472,18 +478,26 @@ impl<'a> Skin<'a> {
         scale: f32,
         tint: Color,
     ) -> bool {
-        let Some(atlas) = self.ui else { return false };
+        let Some(atlas) = self.ui else {
+            report_frame_issue(FrameOutcome::MissingAtlas, frame, 0, 0);
+            return false;
+        };
         let Some(header) = atlas.header.as_ref() else {
+            report_frame_issue(FrameOutcome::MissingAtlas, frame, 0, 0);
             return false;
         };
         if [header.width as f32, header.height as f32] != [atlas.w, atlas.h] {
+            report_frame_issue(FrameOutcome::MissingAtlas, frame, 0, 0);
             return false;
         }
-        let parts = frame_parts(header, frame);
-        if parts.is_empty() {
+        let plan = frame_plan(header, frame, scale);
+        if plan.outcome != FrameOutcome::Rendered {
+            report_frame_issue(plan.outcome, frame, plan.total, plan.ignored);
+        }
+        if !plan.outcome.drawn() {
             return false;
         }
-        for part in parts {
+        for part in plan.parts {
             let x = (origin[0] + part.offset[0]) * scale;
             let y = (origin[1] + part.offset[1]) * scale;
             let w = part.size[0] * scale;
@@ -520,6 +534,10 @@ impl<'a> Skin<'a> {
     }
 }
 
+fn valid_dest(rect: Rect) -> bool {
+    rect.w.is_finite() && rect.h.is_finite() && rect.w > 0. && rect.h > 0.
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct FramePart {
     source: Rect,
@@ -529,23 +547,86 @@ struct FramePart {
     fill: Option<Color>,
 }
 
+/// État d'une frame HUD demandée, pour distinguer les causes d'absence ou
+/// de rendu incomplet sans aucun contenu de fichier dans le journal.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FrameOutcome {
+    /// Atlas `24_004` absent, sans en-tête ou de dimensions incohérentes.
+    MissingAtlas,
+    /// Index de frame hors de l'en-tête.
+    MissingFrame,
+    /// Frame présente mais sans module (`fmodule_count == 0`).
+    EmptyFrame,
+    /// Modules présents mais tous ignorés (index hors bornes, variante non
+    /// dessinée, image hors atlas ou de taille nulle).
+    IgnoredModules,
+    /// Certains modules ignorés, au moins un module valide dessiné.
+    Partial,
+    /// Tous les modules rendus, dessin valide.
+    Rendered,
+    /// Échelle non positive ou non finie : aucun dessin valide.
+    NoVisibleDraw,
+}
+
+impl FrameOutcome {
+    /// Vrai seulement si au moins un module valide est effectivement dessiné.
+    fn drawn(self) -> bool {
+        matches!(self, Self::Rendered | Self::Partial)
+    }
+
+    fn label(self) -> &'static str {
+        match self {
+            Self::MissingAtlas => "atlas absent",
+            Self::MissingFrame => "frame absente",
+            Self::EmptyFrame => "frame vide",
+            Self::IgnoredModules => "modules ignores",
+            Self::Partial => "rendu partiel",
+            Self::Rendered => "rendue",
+            Self::NoVisibleDraw => "echelle invalide",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct FramePlan {
+    parts: Vec<FramePart>,
+    total: usize,
+    ignored: usize,
+    outcome: FrameOutcome,
+}
+
 /// Modules image d'une frame BSPRITE, placement parent 0 (`module_placement`,
 /// `research/63 §Rendu`, élevée). Index emballé `module + (flags>>6)<<8`.
-fn frame_parts(header: &BspriteHeader, index: usize) -> Vec<FramePart> {
+/// Compte les modules ignorés et qualifie le résultat (`FrameOutcome`).
+fn frame_plan(header: &BspriteHeader, index: usize, scale: f32) -> FramePlan {
+    let invalid_scale = !scale.is_finite() || scale <= 0.;
+    let empty = |outcome: FrameOutcome, total: usize, ignored: usize| FramePlan {
+        parts: Vec::new(),
+        total,
+        ignored,
+        outcome,
+    };
     let Some(frame) = header.frames.get(index) else {
-        return Vec::new();
+        return empty(FrameOutcome::MissingFrame, 0, 0);
     };
     let start = usize::from(frame.first_fmodule);
-    let Some(fmodules) = header
-        .fmodules
-        .get(start..start + usize::from(frame.fmodule_count))
-    else {
-        return Vec::new();
+    let count = usize::from(frame.fmodule_count);
+    if count == 0 {
+        return empty(FrameOutcome::EmptyFrame, 0, 0);
+    }
+    let Some(fmodules) = header.fmodules.get(start..start.saturating_add(count)) else {
+        return empty(FrameOutcome::IgnoredModules, count, count);
     };
-    let mut parts = Vec::with_capacity(fmodules.len());
+    if fmodules.is_empty() {
+        return empty(FrameOutcome::EmptyFrame, 0, 0);
+    }
+    let total = fmodules.len();
+    let mut parts = Vec::with_capacity(total);
+    let mut ignored = 0;
     for &fm in fmodules {
         let packed = reborn_core::anim::packed_index(fm.module, fm.flags);
         let Some(module) = header.modules.get(packed) else {
+            ignored += 1;
             continue;
         };
         match *module {
@@ -557,6 +638,7 @@ fn frame_parts(header: &BspriteHeader, index: usize) -> Vec<FramePart> {
                     || x as i32 + w as i32 > header.width as i32
                     || y as i32 + h as i32 > header.height as i32
                 {
+                    ignored += 1;
                     continue;
                 }
                 let (offset, flags) = module_placement(fm, [w, h], 0);
@@ -570,6 +652,7 @@ fn frame_parts(header: &BspriteHeader, index: usize) -> Vec<FramePart> {
             }
             Module::FillRect { color, w, h } => {
                 if w == 0 || h == 0 {
+                    ignored += 1;
                     continue;
                 }
                 let (offset, flags) = module_placement(fm, [w, h], 0);
@@ -586,10 +669,93 @@ fn frame_parts(header: &BspriteHeader, index: usize) -> Vec<FramePart> {
                     )),
                 });
             }
-            _ => {}
+            _ => ignored += 1,
         }
     }
-    parts
+    let outcome = if invalid_scale {
+        FrameOutcome::NoVisibleDraw
+    } else if parts.is_empty() {
+        if ignored == 0 {
+            FrameOutcome::EmptyFrame
+        } else {
+            FrameOutcome::IgnoredModules
+        }
+    } else if ignored > 0 {
+        FrameOutcome::Partial
+    } else {
+        FrameOutcome::Rendered
+    };
+    FramePlan {
+        parts,
+        total,
+        ignored,
+        outcome,
+    }
+}
+
+/// Nombre maximal de lignes de diagnostic pour les frames HUD.
+const FRAME_ISSUE_LIMIT: usize = 8;
+
+/// Journal borné des problèmes de frame : un message au plus par `(cause,
+/// frame)` et au plus `limit` messages au total. Le texte ne contient que
+/// la cause, l'index de frame et le nombre de modules ignorés : ni nom de
+/// fichier, ni pixels, ni libellé du jeu.
+#[derive(Default)]
+struct IssueJournal {
+    limit: usize,
+    entries: Vec<(FrameOutcome, usize, String)>,
+}
+
+impl IssueJournal {
+    fn new(limit: usize) -> Self {
+        Self {
+            limit,
+            entries: Vec::new(),
+        }
+    }
+
+    fn record(
+        &mut self,
+        outcome: FrameOutcome,
+        frame: usize,
+        total: usize,
+        ignored: usize,
+    ) -> Option<String> {
+        if self.entries.len() >= self.limit
+            || self
+                .entries
+                .iter()
+                .any(|(seen, seen_frame, _)| *seen == outcome && *seen_frame == frame)
+        {
+            return None;
+        }
+        let message = format!(
+            "hud_frame {} frame {} ({}/{} ignore(s))",
+            outcome.label(),
+            frame,
+            ignored,
+            total
+        );
+        self.entries.push((outcome, frame, message.clone()));
+        Some(message)
+    }
+
+    fn len(&self) -> usize {
+        self.entries.len()
+    }
+}
+
+fn report_frame_issue(outcome: FrameOutcome, frame: usize, total: usize, ignored: usize) {
+    use std::sync::{Mutex, OnceLock};
+    static JOURNAL: OnceLock<Mutex<IssueJournal>> = OnceLock::new();
+    let journal = JOURNAL.get_or_init(|| Mutex::new(IssueJournal::new(FRAME_ISSUE_LIMIT)));
+    let message = journal
+        .lock()
+        .ok()
+        .and_then(|mut journal| journal.record(outcome, frame, total, ignored));
+    if let Some(message) = message {
+        crate::diagnostics::log(2, format_args!("{message}"));
+    }
 }
 
 /// Placement écran d'un module de frame BSPRITE : origine, taille locale,
@@ -675,6 +841,7 @@ fn centered(x: f32, y: f32, w: f32, h: f32) -> Rect {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reborn_formats::bsprite::{FModule, Frame};
     #[test]
     fn keyed_coverage_is_applied_once_only_to_4444() {
         let mut image = Image {
@@ -815,7 +982,6 @@ mod tests {
 
     #[test]
     fn hud_frame_parts_use_packed_module_index_and_bounds() {
-        use reborn_formats::bsprite::{FModule, Frame};
         let header = BspriteHeader {
             flags: 0,
             modules: vec![
@@ -864,13 +1030,212 @@ mod tests {
             pixel_format: None,
             header_len: 0,
         };
-        let parts = frame_parts(&header, 0);
-        assert_eq!(parts.len(), 1);
-        assert_eq!(parts[0].source, Rect::new(1., 2., 3., 4.));
-        assert_eq!(parts[0].offset, [-2., -3.]);
-        assert_eq!(parts[0].flags, 0);
-        assert!(parts[0].fill.is_none());
-        assert!(frame_parts(&header, 9).is_empty());
+        let plan = frame_plan(&header, 0, 1.);
+        assert_eq!(plan.parts.len(), 1);
+        assert_eq!(plan.parts[0].source, Rect::new(1., 2., 3., 4.));
+        assert_eq!(plan.parts[0].offset, [-2., -3.]);
+        assert_eq!(plan.parts[0].flags, 0);
+        assert!(plan.parts[0].fill.is_none());
+        assert_eq!(plan.total, 2);
+        assert_eq!(plan.ignored, 1);
+        assert_eq!(plan.outcome, FrameOutcome::Partial);
+        assert!(plan.outcome.drawn());
+        let missing = frame_plan(&header, 9, 1.);
+        assert!(missing.parts.is_empty());
+        assert_eq!(missing.outcome, FrameOutcome::MissingFrame);
+        assert!(!missing.outcome.drawn());
+        let invalid = frame_plan(&header, 0, 0.);
+        assert_eq!(invalid.outcome, FrameOutcome::NoVisibleDraw);
+        assert!(!invalid.outcome.drawn());
+    }
+
+    // ---------------------------------------------------------------
+    // ART08 — images absentes, modules ignorés, rendu partiel et journal.
+    // ---------------------------------------------------------------
+
+    fn frame_test(first_fmodule: u16, fmodule_count: u16) -> Frame {
+        Frame {
+            first_fmodule,
+            fmodule_count,
+            rect_count: 0,
+            bounds: None,
+            collision: None,
+        }
+    }
+
+    fn header_test(
+        modules: Vec<Module>,
+        fmodules: Vec<FModule>,
+        frames: Vec<Frame>,
+    ) -> BspriteHeader {
+        BspriteHeader {
+            flags: 0,
+            modules,
+            fmodules,
+            rects: vec![],
+            frames,
+            aframes: vec![],
+            anims: vec![],
+            width: 20,
+            height: 20,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        }
+    }
+
+    #[test]
+    fn hud_frame_classifies_missing_empty_ignored_partial_and_rendered() {
+        let fm = |module: u8, flags: u8| FModule {
+            module,
+            x: 0,
+            y: 0,
+            flags,
+        };
+        let ignored = header_test(
+            vec![
+                Module::Marker { w: 4, h: 4 },
+                Module::Image {
+                    x: 18,
+                    y: 0,
+                    w: 5,
+                    h: 5,
+                },
+                Module::Image {
+                    x: 0,
+                    y: 0,
+                    w: 0,
+                    h: 4,
+                },
+            ],
+            vec![fm(0, 0), fm(1, 0), fm(2, 0)],
+            vec![frame_test(0, 0), frame_test(0, 3)],
+        );
+        let missing = frame_plan(&ignored, 9, 1.);
+        assert_eq!(missing.outcome, FrameOutcome::MissingFrame);
+        assert!(!missing.outcome.drawn());
+        let empty = frame_plan(&ignored, 0, 1.);
+        assert_eq!(empty.outcome, FrameOutcome::EmptyFrame);
+        assert!(!empty.outcome.drawn());
+        let all_ignored = frame_plan(&ignored, 1, 1.);
+        assert_eq!(all_ignored.outcome, FrameOutcome::IgnoredModules);
+        assert_eq!(all_ignored.total, 3);
+        assert_eq!(all_ignored.ignored, 3);
+        assert!(all_ignored.parts.is_empty());
+        assert!(!all_ignored.outcome.drawn());
+
+        // Un module valide, un module FillRect nul, un index hors table :
+        // rendu partiel, le retour est un succès car un dessin valide existe.
+        let partial = header_test(
+            vec![
+                Module::Image {
+                    x: 1,
+                    y: 1,
+                    w: 2,
+                    h: 2,
+                },
+                Module::FillRect {
+                    color: 0x80ff_0000,
+                    w: 0,
+                    h: 3,
+                },
+            ],
+            vec![fm(0, 0), fm(1, 0), fm(2, 0)],
+            vec![frame_test(0, 3)],
+        );
+        let shared = frame_plan(&partial, 0, 1.);
+        assert_eq!(shared.outcome, FrameOutcome::Partial);
+        assert_eq!(shared.total, 3);
+        assert_eq!(shared.ignored, 2);
+        assert_eq!(shared.parts.len(), 1);
+        assert!(shared.outcome.drawn());
+
+        // Image et remplissage valides : rendu complet, aucun module ignoré.
+        let complete = header_test(
+            vec![
+                Module::Image {
+                    x: 1,
+                    y: 1,
+                    w: 2,
+                    h: 2,
+                },
+                Module::FillRect {
+                    color: 0x80ff_0000,
+                    w: 6,
+                    h: 4,
+                },
+            ],
+            vec![fm(0, 0), fm(1, 0)],
+            vec![frame_test(0, 2)],
+        );
+        let rendered = frame_plan(&complete, 0, 1.);
+        assert_eq!(rendered.outcome, FrameOutcome::Rendered);
+        assert_eq!(rendered.ignored, 0);
+        assert_eq!(rendered.parts.len(), 2);
+        assert!(rendered.outcome.drawn());
+
+        // Échelle nulle, négative, NaN ou infinie : aucun dessin valide.
+        for scale in [0., -1., f32::NAN, f32::INFINITY] {
+            let plan = frame_plan(&complete, 0, scale);
+            assert_eq!(plan.outcome, FrameOutcome::NoVisibleDraw);
+            assert!(!plan.outcome.drawn());
+        }
+
+        // Référence de fmodules hors bornes : aucun panique, modules ignorés.
+        let truncated = header_test(
+            vec![Module::Image {
+                x: 1,
+                y: 1,
+                w: 2,
+                h: 2,
+            }],
+            vec![fm(0, 0)],
+            vec![frame_test(5, 2)],
+        );
+        let out = frame_plan(&truncated, 0, 1.);
+        assert_eq!(out.outcome, FrameOutcome::IgnoredModules);
+        assert_eq!(out.ignored, 2);
+        assert!(out.parts.is_empty());
+    }
+
+    #[test]
+    fn issue_journal_is_bounded_and_carries_no_content() {
+        let mut journal = IssueJournal::new(3);
+        let first = journal.record(FrameOutcome::MissingFrame, 12, 0, 0);
+        assert!(first.is_some());
+        // Même cause et même frame : une seule ligne.
+        assert!(journal
+            .record(FrameOutcome::MissingFrame, 12, 0, 0)
+            .is_none());
+        let second = journal.record(FrameOutcome::Partial, 12, 4, 1).unwrap();
+        assert!(second.contains("rendu partiel"));
+        assert!(second.contains("frame 12"));
+        assert!(second.contains("1/4"));
+        // Aucun nom de fichier, aucune donnée de pixels ou de texte du jeu.
+        assert!(!second.contains("24_004"));
+        assert!(!second.contains(".bin") && !second.contains(".png"));
+        assert!(journal.record(FrameOutcome::EmptyFrame, 3, 0, 0).is_some());
+        assert_eq!(journal.len(), 3);
+        // Plafond atteint : plus aucune ligne, même pour une cause distincte.
+        assert!(journal
+            .record(FrameOutcome::IgnoredModules, 4, 2, 2)
+            .is_none());
+        assert_eq!(journal.len(), 3);
+        let mut none = IssueJournal::new(0);
+        assert!(none.record(FrameOutcome::MissingAtlas, 1, 0, 0).is_none());
+        assert_eq!(none.len(), 0);
+    }
+
+    #[test]
+    fn hud_frame_reports_missing_atlas_without_drawing() {
+        let skin = Skin::new(&[]);
+        // Cache partiel sans GPU : atlas absent, aucun succès.
+        assert!(!skin.hud_frame(1, [0., 0.], 1., WHITE));
+        assert!(!skin.panel(Rect::new(0., 0., 0., 10.), WHITE));
+        assert!(!skin.panel(Rect::new(0., 0., -5., 10.), WHITE));
+        assert!(!valid_dest(Rect::new(0., 0., f32::NAN, 1.)));
+        assert!(valid_dest(Rect::new(0., 0., 1., 1.)));
     }
 
     #[test]
