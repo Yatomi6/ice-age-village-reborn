@@ -43,10 +43,11 @@ use reborn_render::scenes::Screen;
 use scene_ui::world;
 use scene_ui::{Rows, Selection};
 use ui_completion::{CollectionsState, CollectionsTab, Completion, CompletionQueue, RewardStatus};
+#[cfg(test)]
+use ui_menu::MenuOutcome;
 use ui_menu::{
     identity,
     reading::{Page, Reader},
-    MenuOutcome, MenuTarget,
 };
 use ui_reborn::{Back, Detail, Navigation, PointerEvent, PointerOutcome, Window};
 use ui_shop::{PurchaseOffer, PurchaseOutcome, PurchaseRefusal, PurchaseState};
@@ -1667,16 +1668,33 @@ impl Reading {
     ) -> bool {
         let topic = menu.topics.get(menu.topic).map(|(_, body)| body.as_str());
         let Some(body) = page.content(cache, lang, topic) else {
+            event!(3, "Reading::open {:?}: missing content", page);
             return false;
         };
         self.reader.open(page);
         if self.reader.current() != Some(page) {
+            event!(3, "Reading::open {:?}: pending", page);
             return false;
         }
         self.body = body;
         self.delta = 0;
         true
     }
+    // Lecture dans le panneau déjà ouvert. Une source manquante conserve la page courante.
+    fn open_from_reader(
+        &mut self,
+        page: Page,
+        cache: &Path,
+        lang: &HashMap<String, String>,
+        menu: &menu::Menu,
+        notice: &mut Option<(String, f32)>,
+        now: f32,
+    ) {
+        if !self.open(page, cache, lang, menu) {
+            *notice = Some((banner_label(lang, "MessageItemIsLocked"), now + BANNER_SECONDS));
+        }
+    }
+
     fn draw(&mut self, ui: &Ui, menu: &menu::Menu, fx: Effect) {
         let title = if self.reader.current() == Some(Page::Guide) {
             menu.topics.get(menu.topic).map(|(s, _)| s)
@@ -1723,29 +1741,36 @@ fn menu_action(
     cache: &Path,
     lang: &HashMap<String, String>,
     menu: &menu::Menu,
-) {
+    notice: &mut Option<(String, f32)>,
+    now: f32,
+) -> Option<&'static str> {
     if ui_menu::transition_locked(fade) {
-        return;
+        return None;
     }
-    let page = match ui_menu::outcome(fiche) {
-        Some(MenuOutcome::OpenSubpage(Panel::Guide)) => Some(Page::Guide),
-        Some(MenuOutcome::Unavailable(MenuTarget::Credits)) => Some(Page::Credits),
-        Some(MenuOutcome::Unavailable(MenuTarget::Contact)) => Some(Page::Contact),
-        Some(MenuOutcome::Unavailable(MenuTarget::Privacy)) => Some(Page::Policy),
-        _ => None,
-    };
-    if let Some(page) = page {
-        if reading.open(page, cache, lang, menu) {
-            *panel = Some(Panel::Guide);
-            fade.set(true);
-            fade.elapsed_ms = 0;
-            if let (Some(a), Some(sound)) = (audio, ui_menu::callback_sound(fiche)) {
-                a.play_label(sound, 0.6);
-            }
-        }
-    } else {
+    let page = ui_menu::reading::local_page(fiche);
+    if page.is_none() && !ui_menu::is_web_page(fiche) {
         ui_menu::activate(fiche, panel, fade, audio);
+        return None;
     }
+    let sound = if page.is_some_and(|p| reading.open(p, cache, lang, menu)) {
+        *panel = Some(Panel::Guide);
+        fade.set(true);
+        fade.elapsed_ms = 0;
+        *notice = None;
+        ui_menu::callback_sound(fiche)?
+    } else {
+        let key = if ui_menu::is_web_page(fiche) {
+            "MainNoInternetConnection"
+        } else {
+            "MessageItemIsLocked"
+        };
+        *notice = Some((banner_label(lang, key), now + BANNER_SECONDS));
+        ui_menu::WEB_FAILURE_SOUND
+    };
+    if let Some(a) = audio {
+        a.play_label(sound, 0.6);
+    }
+    Some(sound)
 }
 
 #[derive(Default)]
@@ -1873,7 +1898,7 @@ fn confirm_shop_purchase<'a>(
             let msg = summary
                 .reason
                 .unwrap_or_else(|| ui_shop::unavailable_label(lang));
-            *notice = Some((msg, now_time + 2.5));
+            *notice = Some((msg, now_time + BANNER_SECONDS));
             if reason == PurchaseRefusal::Locked {
                 "sfx_shop_object_locked"
             } else {
@@ -1886,10 +1911,80 @@ fn confirm_shop_purchase<'a>(
     }
 }
 
+// Convention du client (SRC05 §5). Les échéances continuent sous une modale.
+const BANNER_SECONDS: f32 = 2.5;
+
+fn banner_label(lang: &HashMap<String, String>, key: &str) -> String {
+    [key, "MessageQuestionMark"]
+        .into_iter()
+        .find_map(|k| ui_reborn::localized(lang, k).filter(|s| s != k && !s.contains(['[', ']'])))
+        .unwrap_or_else(|| "?".into())
+}
+
+#[derive(Debug, PartialEq)]
+enum Banner<'a> {
+    SaveFailed,
+    Notice(&'a str),
+    Saved,
+}
+
+fn visible_banner(
+    notice: Option<&(String, f32)>,
+    save: Option<(bool, f32)>,
+    now: f32,
+    modal: bool,
+) -> Option<Banner<'_>> {
+    if modal {
+        return None;
+    }
+    let save = save.filter(|(_, until)| now < *until);
+    if matches!(save, Some((false, _))) {
+        return Some(Banner::SaveFailed);
+    }
+    if let Some((msg, _)) = notice.filter(|(_, until)| now < *until) {
+        return Some(Banner::Notice(msg));
+    }
+    save.map(|_| Banner::Saved)
+}
+
+impl Banner<'_> {
+    fn draw(&self, ui: &Ui) {
+        let (msg, y, color) = match self {
+            Self::Notice(msg) => (
+                (*msg).to_owned(),
+                ui.h * 0.62,
+                Color::from_rgba(255, 214, 90, 255),
+            ),
+            Self::Saved => (
+                banner_label(ui.lang, "MainOKLabel"),
+                42.,
+                Color::from_rgba(120, 255, 140, 255),
+            ),
+            Self::SaveFailed => (
+                banner_label(ui.lang, "MessageQuestionMark"),
+                42.,
+                Color::from_rgba(255, 120, 120, 255),
+            ),
+        };
+        let msg = renderable(&msg, ui.font, ui.lang);
+        let scale = 0.7 * fit_scale(ui.font.line_width(&msg) * 0.7, ui.w * 0.9);
+        ui.text(
+            &msg,
+            ui.w * 0.5,
+            y,
+            scale,
+            color,
+            Align::Center,
+            Effect::VISIBLE,
+        );
+    }
+}
+
 /// Pose un objet depuis l'inventaire au curseur de placement (`IceAgeInventory`
 /// → `Simulation::place_from_stock`, quantités consommées par le noyau E3).
 #[allow(clippy::too_many_arguments)]
 fn place_inventory_item(
+    lang: &HashMap<String, String>,
     name: &str,
     catalog: &Catalog,
     sess: &mut Session,
@@ -1930,7 +2025,7 @@ fn place_inventory_item(
         }
         Err(e) => {
             event!(3, "inventory place refused: {e:?}");
-            *notice = Some(("Placement impossible".to_string(), now_time + 2.5));
+            *notice = Some((banner_label(lang, "MessageQuestionMark"), now_time + BANNER_SECONDS));
             if let Some(a) = audio.as_mut() {
                 a.play_label("sfx_ui_denied", 0.6);
             }
@@ -2790,7 +2885,7 @@ fn quest_panel_action(
                 })
                 .unwrap_or_else(|| label(lang, "MessageQuestionMark", "?"));
                 event!(3, "quest locked: {} ({})", def.name, reason);
-                *notice = Some((reason, now_time + 2.5));
+                *notice = Some((reason, now_time + BANNER_SECONDS));
             }
             if let Some(a) = audio.as_mut() {
                 a.play_label("sfx_ui_denied", 0.6);
@@ -2899,7 +2994,7 @@ fn nursery_activate(
                         "MessageBreedingMenu_NoFamilies",
                         "Aucune famille disponible",
                     ),
-                    get_time() as f32 + 2.5,
+                    get_time() as f32 + BANNER_SECONDS,
                 ));
                 if let Some(a) = audio.as_mut() {
                     a.play_label("sfx_ui_denied", 0.6);
@@ -2988,6 +3083,97 @@ fn draw_title_backdrop(atlases: &[Atlas], world: &World, w: f32, h: f32) {
     );
 }
 
+// Un cache partiel reste utilisable dès le premier atlas décodé.
+fn needs_recovery(atlases: usize) -> bool {
+    atlases == 0
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Recovery {
+    Retry,
+    Exit,
+}
+
+fn recovery_action(
+    escape: bool,
+    enter: bool,
+    click: Option<Vec2>,
+    buttons: [Rect; 2],
+) -> Option<Recovery> {
+    if escape {
+        Some(Recovery::Exit)
+    } else if enter {
+        Some(Recovery::Retry)
+    } else {
+        let point = click?;
+        if buttons[0].contains(point) {
+            Some(Recovery::Retry)
+        } else if buttons[1].contains(point) {
+            Some(Recovery::Exit)
+        } else {
+            None
+        }
+    }
+}
+
+fn recovery_labels(cache: &Path, french: bool) -> [String; 3] {
+    let mut menu = menu::Menu::new(cache);
+    let lang = menu
+        .load_checked(cache, french, |_| true)
+        .or_else(|| menu.load_checked(cache, !french, |_| true))
+        .unwrap_or_default();
+    ["MessageQuestionMark", "MainRetry", "MainQuit"]
+        .map(|key| ui_completion::localized_or_generic(&lang, key))
+}
+
+fn recovery_buttons(w: f32, h: f32) -> [Rect; 2] {
+    [0.42, 0.72].map(|y| Rect::new(w * 0.1, h * y, w * 0.8, h * 0.16))
+}
+
+fn fit_scale(width: f32, available: f32) -> f32 {
+    (available / width.max(1.)).min(1.)
+}
+
+fn draw_recovery(labels: &[String; 3]) -> [Rect; 2] {
+    let (w, h) = (screen_width(), screen_height());
+    let buttons = recovery_buttons(w, h);
+    let text = |value: &str, x: f32, y: f32, width: f32| {
+        let size = measure_text(value, None, 32, 1.);
+        let scale = fit_scale(size.width, width).min(h / 400.);
+        draw_text_ex(
+            value,
+            x - size.width * scale * 0.5,
+            y + size.height * scale * 0.5,
+            TextParams {
+                font_size: 32,
+                font_scale: scale,
+                color: WHITE,
+                ..Default::default()
+            },
+        );
+    };
+    text(&labels[0], w * 0.5, h * 0.23, w * 0.8);
+    for (i, r) in buttons.iter().enumerate() {
+        let color = if i == 0 { GREEN } else { RED };
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 2., color);
+        let x = r.x + r.w * 0.1;
+        let y = r.y + r.h * 0.5;
+        let d = (r.h * 0.22).min(r.w * 0.05);
+        // Flèche de retour et croix restent lisibles même sans table de langue.
+        if i == 0 {
+            draw_line(x + d, y - d, x + d, y, 3., color);
+            draw_line(x + d, y, x - d, y, 3., color);
+            draw_line(x - d, y, x, y - d, 3., color);
+            draw_line(x - d, y, x, y + d, 3., color);
+        } else {
+            draw_line(x - d, y - d, x + d, y + d, 3., color);
+            draw_line(x - d, y + d, x + d, y - d, 3., color);
+        }
+        text(&labels[i + 1], r.x + r.w * 0.55, y, r.w * 0.7);
+    }
+    buttons
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut monitor = diagnostics::Monitor::new();
@@ -2998,34 +3184,30 @@ async fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join("iav-cache"));
 
+    let save_path = std::env::var("REBORN_SAVE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
     let atlases = loop {
         let loaded = load_atlases(&cache).await;
-        if !loaded.is_empty() {
+        if !needs_recovery(loaded.len()) {
             break loaded;
         }
-        let mut retry = Screen::Loading.scene();
+        let french = Preferences::restore(&save_path).map_or(true, |p| p.french);
+        let labels = recovery_labels(&cache, french);
         loop {
-            if is_key_pressed(KeyCode::Escape) {
-                return;
-            }
             clear_background(DARKGRAY);
-            draw_text(
-                format!("no textures found in {}", cache.join("textures").display()),
-                40.0,
-                80.0,
-                28.0,
-                WHITE,
-            );
-            draw_text(
-                "Entree ou clic ici pour reessayer",
-                40.,
-                screen_height() * 0.8,
-                24.,
-                WHITE,
-            );
+            let buttons = draw_recovery(&labels);
             next_frame().await;
-            if is_key_pressed(KeyCode::Enter) || scene_ui::pointer(&mut retry).is_some() {
-                break;
+            let click = is_mouse_button_pressed(MouseButton::Left).then(|| mouse_position().into());
+            match recovery_action(
+                is_key_pressed(KeyCode::Escape),
+                is_key_pressed(KeyCode::Enter),
+                click,
+                buttons,
+            ) {
+                Some(Recovery::Exit) => return,
+                Some(Recovery::Retry) => break,
+                None => {}
             }
         }
     };
@@ -3090,9 +3272,6 @@ async fn main() {
             f.brackets.len()
         );
     }
-    let save_path = std::env::var("REBORN_SAVE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
     let save_tx = match transaction::Session::open(&save_path) {
         Ok(session) => session,
         Err(e) => {
@@ -3448,8 +3627,7 @@ async fn main() {
     let mut pressed_object = None;
     let mut exit = ui_menu::ExitRequest::default();
     prevent_quit();
-    let mut save_flash_until = 0.0f32;
-    let mut save_flash_ok = false;
+    let mut save_flash = None;
     // R6 : panneau plein écran courant, dernier panneau dessiné (fermeture
     // animée) et curseurs propres à chaque panneau.
     let mut controls = scene_ui::Controls::new();
@@ -3839,7 +4017,7 @@ async fn main() {
                     if let Some(a) = audio.as_mut() {
                         a.play_label("sfx_ui_level_up", 0.7);
                     }
-                    notice = Some((msg, get_time() as f32 + 3.0));
+                    notice = Some((msg, get_time() as f32 + BANNER_SECONDS));
                 }
                 last_level = cur_level;
                 if let Some(a) = audio.as_mut() {
@@ -3957,7 +4135,9 @@ async fn main() {
                     if panel != Some(Panel::Guide) {
                         reading = Reading::default();
                     } else if reading.reader.current().is_none() {
-                        reading.open(Page::Guide, &cache, &lang, &menu);
+                        reading.open_from_reader(
+                            Page::Guide, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                        );
                     }
                     menu_state.focus_lost();
                     if panel != Some(Panel::Shop) {
@@ -4002,7 +4182,7 @@ async fn main() {
                         // No verified byte limit or name writer. Keep the draft locally on refusal.
                         if name_input.submit(None).is_none() {
                             notice =
-                                Some((ui_shop::unavailable_label(&lang), get_time() as f32 + 2.5));
+                                Some((ui_shop::unavailable_label(&lang), get_time() as f32 + BANNER_SECONDS));
                         }
                     }
                 }
@@ -4224,7 +4404,12 @@ async fn main() {
                             && reading.reader.current().is_some()
                         {
                             if let Some(previous) = reading.reader.current() {
-                                reading.open(previous, &cache, &lang, &menu);
+                                reading.open_from_reader(
+                                    previous, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                                );
+                                if let Some(a) = audio.as_mut() {
+                                    a.play_label(ui_menu::BACK_SOUND, 0.6);
+                                }
                             }
                         } else if panel == Some(Panel::Vip)
                             && vip_screen.benefit_action(Selection::Close)
@@ -4503,6 +4688,7 @@ async fn main() {
                                                 .map(|(name, _)| name.clone());
                                             if let Some(name) = name {
                                                 place_inventory_item(
+                                                    &lang,
                                                     &name,
                                                     cat,
                                                     sess,
@@ -4561,7 +4747,7 @@ async fn main() {
                                                             row.acorns
                                                         )
                                                     };
-                                                    notice = Some((msg, get_time() as f32 + 2.5));
+                                                    notice = Some((msg, get_time() as f32 + BANNER_SECONDS));
                                                     if let Some(a) = audio.as_mut() {
                                                         a.play_label("sfx_ui_confirm", 0.6);
                                                     }
@@ -4572,7 +4758,7 @@ async fn main() {
                                                             "MessageCollectionItemLocked",
                                                             "Item non debloque",
                                                         ),
-                                                        get_time() as f32 + 2.5,
+                                                        get_time() as f32 + BANNER_SECONDS,
                                                     ));
                                                     if let Some(a) = audio.as_mut() {
                                                         a.play_label("sfx_ui_denied", 0.6);
@@ -4606,6 +4792,8 @@ async fn main() {
                                             &cache,
                                             &lang,
                                             &menu,
+                                            &mut notice,
+                                            get_time() as f32,
                                         );
                                     }
                                 }
@@ -4697,11 +4885,19 @@ async fn main() {
                                 if pressed(KeyCode::Left) || pressed(KeyCode::Right) {
                                     let count = menu.topics.len();
                                     if current == Some(Page::Guide) && count > 0 {
+                                        let previous_topic = menu.topic;
                                         menu.topic = (menu.topic
                                             + if pressed(KeyCode::Left) { count - 1 } else { 1 })
                                             % count;
-                                        reading = Reading::default();
-                                        reading.open(Page::Guide, &cache, &lang, &menu);
+                                        let mut next = Reading::default();
+                                        next.open_from_reader(
+                                            Page::Guide, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                                        );
+                                        if next.reader.current().is_some() {
+                                            reading = next;
+                                        } else {
+                                            menu.topic = previous_topic;
+                                        }
                                     } else if matches!(
                                         current,
                                         Some(Page::Contact | Page::ContactAlternate)
@@ -4711,12 +4907,16 @@ async fn main() {
                                         } else {
                                             Page::Contact
                                         };
-                                        reading.open(next, &cache, &lang, &menu);
+                                        reading.open_from_reader(
+                                            next, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                                        );
                                     }
                                 }
                                 if pressed(KeyCode::Enter) {
                                     if current == Some(Page::Guide) {
-                                        reading.open(Page::Credits, &cache, &lang, &menu);
+                                        reading.open_from_reader(
+                                            Page::Credits, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                                        );
                                     } else if reading.reader.confirm().is_none()
                                         && reading.reader.request_link(matches!(
                                             current,
@@ -4732,7 +4932,7 @@ async fn main() {
                                                 &lang,
                                                 "MessageCoppa_Confirm",
                                             ),
-                                            get_time() as f32 + 2.5,
+                                            get_time() as f32 + BANNER_SECONDS,
                                         ));
                                     }
                                 }
@@ -4814,11 +5014,11 @@ async fn main() {
                         if is_key_pressed(KeyCode::S) {
                             // G2 snapshot -> original files (XTEA) + sidecar.
                             let result = persist_snapshot(sess, &save_path, &save_tx);
-                            save_flash_ok = result.is_ok();
+                            let save_flash_ok = result.is_ok();
                             if let Err(e) = result {
                                 event!(1, "save error: {e}");
                             }
-                            save_flash_until = get_time() as f32 + 2.5;
+                            save_flash = Some((save_flash_ok, get_time() as f32 + BANNER_SECONDS));
                             if save_flash_ok {
                                 let g = sess.simulation().game();
                                 event!(
@@ -5849,6 +6049,8 @@ async fn main() {
                                         &cache,
                                         &lang,
                                         &menu,
+                                        &mut notice,
+                                        get_time() as f32,
                                     );
                                 }
                                 (Panel::Collections, Selection::Place(i)) => {
@@ -5858,6 +6060,7 @@ async fn main() {
                                         .map(|(name, _)| name.clone());
                                     if let Some(name) = name {
                                         place_inventory_item(
+                                            &lang,
                                             &name,
                                             cat,
                                             sess,
@@ -5936,40 +6139,15 @@ async fn main() {
                             world::Target::select(&sess.simulation().game().objects, i, true)
                         });
                     }
-                    if let Some((msg, until)) = &notice {
-                        if (get_time() as f32) < *until && completion.is_empty() && !quest_modal {
-                            let fit = ui.fit(msg, ui.w * 0.6, 0.7);
-                            ui.text(
-                                &fit,
-                                ui.w * 0.5,
-                                ui.h * 0.62,
-                                0.7,
-                                Color::from_rgba(255, 214, 90, 255),
-                                Align::Center,
-                                Effect::VISIBLE,
-                            );
-                        }
-                    }
-                    if (get_time() as f32) < save_flash_until {
-                        let msg = if save_flash_ok {
-                            "Sauvegarde OK"
-                        } else {
-                            "Echec sauvegarde"
-                        };
-                        let col = if save_flash_ok {
-                            Color::from_rgba(120, 255, 140, 255)
-                        } else {
-                            Color::from_rgba(255, 120, 120, 255)
-                        };
-                        ui.text(
-                            msg,
-                            ui.w * 0.5,
-                            42.0,
-                            0.7,
-                            col,
-                            Align::Center,
-                            Effect::VISIBLE,
-                        );
+                    let modal = popup || !completion.is_empty()
+                        || quest_modal || quest_flow.is_some()
+                        || arcade_open || tutorial.is_active()
+                        || shop_confirm.pending().is_some()
+                        || (panel == Some(Panel::Vip) && vip_screen.iap_pack.is_some());
+                    if let Some(banner) = visible_banner(
+                        notice.as_ref(), save_flash, get_time() as f32, modal,
+                    ) {
+                        banner.draw(&ui);
                     }
                     if show_debug_hud {
                         let info = format!(
@@ -6401,6 +6579,169 @@ fn window_conf() -> Conf {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+
+    #[test]
+    fn missing_notice_keeps_caller_and_reports_failure() {
+        let cache = Path::new("/dev/null");
+        let mut menu = menu::Menu::new(cache);
+        menu.topics.push(("A".into(), "B".into()));
+        let mut lang = HashMap::from([("MessageQuestionMark".into(), "Q".into())]);
+        let mut reading = Reading::default();
+        assert!(reading.open(Page::Guide, cache, &lang, &menu));
+        for (page, key) in [
+            (Page::Notice, "notice.content.notice"),
+            (Page::Disclaimer, "MessageDisclaimer_Text3"),
+        ] {
+            let mut notice = None;
+            reading.open_from_reader(page, cache, &lang, &menu, &mut notice, 0.);
+            assert_eq!(notice, Some(("Q".into(), BANNER_SECONDS)));
+            assert_eq!(reading.reader.current(), Some(Page::Guide));
+            assert_eq!(reading.body, "B");
+            lang.insert(key.into(), "C".into());
+            assert!(reading.open(page, cache, &lang, &menu));
+            assert_eq!(reading.body, "C");
+            assert!(reading.reader.back());
+            assert_eq!(reading.reader.current(), Some(Page::Guide));
+            assert!(reading.open(Page::Guide, cache, &lang, &menu));
+        }
+    }
+
+    #[test]
+    fn banner_priority_deadline_and_modal() {
+        let notice = ("Z".into(), BANNER_SECONDS);
+        let saved = Some((true, BANNER_SECONDS));
+        let failed = Some((false, BANNER_SECONDS));
+        assert_eq!(visible_banner(None, saved, 0., false), Some(Banner::Saved));
+        assert_eq!(
+            visible_banner(Some(&notice), saved, 0., false),
+            Some(Banner::Notice("Z"))
+        );
+        assert_eq!(
+            visible_banner(Some(&notice), failed, 0., false),
+            Some(Banner::SaveFailed)
+        );
+        for save in [None, saved, failed] {
+            assert_eq!(visible_banner(Some(&notice), save, 0., true), None);
+            assert_eq!(
+                visible_banner(Some(&notice), save, BANNER_SECONDS, false),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn banner_localized_without_markers_or_truncation() {
+        let long = "W".repeat(300);
+        let mut lang = HashMap::from([
+            ("MainOKLabel".into(), long.clone()),
+            ("MessageQuestionMark".into(), "Q".into()),
+        ]);
+        assert_eq!(banner_label(&lang, "MessageQuestionMark"), "Q");
+        let text = banner_label(&lang, "MainOKLabel");
+        assert_eq!(text, long);
+        let width = text.len() as f32 * 12.;
+        assert!(width * fit_scale(width, 200.) <= 200.);
+        for invalid in ["[X]", "MainOKLabel", "%s", " "] {
+            lang.insert("MainOKLabel".into(), invalid.into());
+            assert_eq!(banner_label(&lang, "MainOKLabel"), "Q");
+        }
+    }
+
+    #[test]
+    fn recovery_empty_partial_ready_and_input() {
+        assert!(needs_recovery(0));
+        assert!(!needs_recovery(1));
+        assert!(!needs_recovery(2));
+        assert_eq!(
+            recovery_labels(Path::new("/dev/null"), true),
+            ["?", "?", "?"]
+        );
+        let buttons = recovery_buttons(320., 180.);
+        assert!(!buttons[0].overlaps(&buttons[1]));
+        assert_eq!(recovery_action(false, false, None, buttons), None);
+        assert_eq!(
+            recovery_action(false, true, None, buttons),
+            Some(Recovery::Retry)
+        );
+        assert_eq!(
+            recovery_action(true, true, None, buttons),
+            Some(Recovery::Exit)
+        );
+        for (r, action) in buttons.into_iter().zip([Recovery::Retry, Recovery::Exit]) {
+            assert_eq!(
+                recovery_action(false, false, Some(r.center()), buttons),
+                Some(action)
+            );
+            let width = "W".repeat(200).len() as f32 * 32.;
+            let scale = fit_scale(width, r.w * 0.7);
+            assert!(scale > 0. && width * scale <= r.w * 0.7);
+        }
+    }
+
+    #[test]
+    fn offline_menu_actions_and_back() {
+        let cache = Path::new("/dev/null");
+        let mut menu = menu::Menu::new(cache);
+        menu.topics.push(("A".into(), "B".into()));
+        let mut lang = HashMap::from([
+            ("MainNoInternetConnection".into(), "X".into()),
+            ("MessageItemIsLocked".into(), "Y".into()),
+        ]);
+        for fiche in [3, 10, 11, 6, 12, 13, 4] {
+            let mut panel = Some(Panel::Help);
+            let mut fade = Fade {
+                open: true,
+                ..Fade::default()
+            };
+            let mut reading = Reading::default();
+            let mut notice = None;
+            let sound = menu_action(
+                fiche,
+                &mut panel,
+                &mut fade,
+                &mut None,
+                &mut reading,
+                cache,
+                &lang,
+                &menu,
+                &mut notice,
+                1.,
+            );
+            if fiche != 4 {
+                assert_eq!(sound, Some("sfx_ui_denied"));
+                assert_eq!(panel, Some(Panel::Help));
+                let expected = if matches!(fiche, 3 | 10) { "Y" } else { "X" };
+                assert_eq!(notice, Some((expected.into(), 3.5)));
+                assert!(reading.reader.current().is_none());
+                continue;
+            }
+            assert_eq!(sound, Some("sfx_ui_select"));
+            assert_eq!(reading.body, "B");
+            assert_eq!(panel, Some(Panel::Guide));
+            lang.insert("Android_IAPL_GameloftPolicy_Pub".into(), "C".into());
+            assert_eq!(
+                menu_action(
+                    11,
+                    &mut panel,
+                    &mut fade,
+                    &mut None,
+                    &mut reading,
+                    cache,
+                    &lang,
+                    &menu,
+                    &mut notice,
+                    1.
+                ),
+                None
+            );
+            assert!(reading.reader.back());
+            assert_eq!(reading.reader.current(), None);
+            fade.elapsed_ms = Transition::PANEL.duration_ms;
+            assert!(ui_menu::back(&mut panel, &mut fade, &mut None));
+            assert_eq!(panel, Some(Panel::Help));
+            assert_eq!(ui_menu::BACK_SOUND, "sfx_ui_back");
+        }
+    }
 
     #[test]
     fn menu_back_close_and_exit() {
@@ -7375,7 +7716,28 @@ mod ui_tests {
         assert!(state.pending().is_some());
         state.cancel();
         assert_eq!(sess.snapshot().unwrap(), before);
+        let mut notice = None;
+        assert!(!place_inventory_item(
+            &HashMap::from([("MessageQuestionMark".into(), "Q".into())]),
+            name,
+            &catalog,
+            &mut sess,
+            &mut world,
+            &mut None,
+            &mut notice,
+            &mut None,
+            &mut queue,
+            (0, 0),
+            0.,
+        ));
+        assert_eq!(notice, Some(("Q".into(), BANNER_SECONDS)));
         std::fs::create_dir(&path).unwrap();
+        let failed = persist_snapshot(&sess, &path, &tx);
+        assert!(failed.is_err());
+        assert_eq!(
+            visible_banner(notice.as_ref(), Some((failed.is_ok(), BANNER_SECONDS)), 0., false),
+            Some(Banner::SaveFailed)
+        );
         buy!();
         buy!();
         assert!(state.pending().is_none());
@@ -7395,6 +7757,11 @@ mod ui_tests {
         assert!(collect_once(&mut sess, &catalog, &mut None, 0));
         assert!(!collect_once(&mut sess, &catalog, &mut None, 0));
         assert_eq!(sess.simulation().game().coins, 157);
+        let saved = persist_snapshot(&sess, &path, &tx);
+        assert_eq!(
+            visible_banner(None, Some((saved.is_ok(), BANNER_SECONDS)), 0., false),
+            Some(Banner::Saved)
+        );
         drop(tx);
         std::fs::remove_dir_all(dir).unwrap();
     }
