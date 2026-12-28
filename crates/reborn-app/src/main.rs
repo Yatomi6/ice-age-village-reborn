@@ -2998,6 +2998,97 @@ fn draw_title_backdrop(atlases: &[Atlas], world: &World, w: f32, h: f32) {
     );
 }
 
+// Un cache partiel reste utilisable dès le premier atlas décodé.
+fn needs_recovery(atlases: usize) -> bool {
+    atlases == 0
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Recovery {
+    Retry,
+    Exit,
+}
+
+fn recovery_action(
+    escape: bool,
+    enter: bool,
+    click: Option<Vec2>,
+    buttons: [Rect; 2],
+) -> Option<Recovery> {
+    if escape {
+        Some(Recovery::Exit)
+    } else if enter {
+        Some(Recovery::Retry)
+    } else {
+        let point = click?;
+        if buttons[0].contains(point) {
+            Some(Recovery::Retry)
+        } else if buttons[1].contains(point) {
+            Some(Recovery::Exit)
+        } else {
+            None
+        }
+    }
+}
+
+fn recovery_labels(cache: &Path, french: bool) -> [String; 3] {
+    let mut menu = menu::Menu::new(cache);
+    let lang = menu
+        .load_checked(cache, french, |_| true)
+        .or_else(|| menu.load_checked(cache, !french, |_| true))
+        .unwrap_or_default();
+    ["MessageQuestionMark", "MainRetry", "MainQuit"]
+        .map(|key| ui_completion::localized_or_generic(&lang, key))
+}
+
+fn recovery_buttons(w: f32, h: f32) -> [Rect; 2] {
+    [0.42, 0.72].map(|y| Rect::new(w * 0.1, h * y, w * 0.8, h * 0.16))
+}
+
+fn fit_scale(width: f32, available: f32) -> f32 {
+    (available / width.max(1.)).min(1.)
+}
+
+fn draw_recovery(labels: &[String; 3]) -> [Rect; 2] {
+    let (w, h) = (screen_width(), screen_height());
+    let buttons = recovery_buttons(w, h);
+    let text = |value: &str, x: f32, y: f32, width: f32| {
+        let size = measure_text(value, None, 32, 1.);
+        let scale = fit_scale(size.width, width).min(h / 400.);
+        draw_text_ex(
+            value,
+            x - size.width * scale * 0.5,
+            y + size.height * scale * 0.5,
+            TextParams {
+                font_size: 32,
+                font_scale: scale,
+                color: WHITE,
+                ..Default::default()
+            },
+        );
+    };
+    text(&labels[0], w * 0.5, h * 0.23, w * 0.8);
+    for (i, r) in buttons.iter().enumerate() {
+        let color = if i == 0 { GREEN } else { RED };
+        draw_rectangle_lines(r.x, r.y, r.w, r.h, 2., color);
+        let x = r.x + r.w * 0.1;
+        let y = r.y + r.h * 0.5;
+        let d = (r.h * 0.22).min(r.w * 0.05);
+        // Flèche de retour et croix restent lisibles même sans table de langue.
+        if i == 0 {
+            draw_line(x + d, y - d, x + d, y, 3., color);
+            draw_line(x + d, y, x - d, y, 3., color);
+            draw_line(x - d, y, x, y - d, 3., color);
+            draw_line(x - d, y, x, y + d, 3., color);
+        } else {
+            draw_line(x - d, y - d, x + d, y + d, 3., color);
+            draw_line(x - d, y + d, x + d, y - d, 3., color);
+        }
+        text(&labels[i + 1], r.x + r.w * 0.55, y, r.w * 0.7);
+    }
+    buttons
+}
+
 #[macroquad::main(window_conf)]
 async fn main() {
     let mut monitor = diagnostics::Monitor::new();
@@ -3008,34 +3099,30 @@ async fn main() {
         .map(PathBuf::from)
         .unwrap_or_else(|| home().join("iav-cache"));
 
+    let save_path = std::env::var("REBORN_SAVE")
+        .map(PathBuf::from)
+        .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
     let atlases = loop {
         let loaded = load_atlases(&cache).await;
-        if !loaded.is_empty() {
+        if !needs_recovery(loaded.len()) {
             break loaded;
         }
-        let mut retry = Screen::Loading.scene();
+        let french = Preferences::restore(&save_path).map_or(true, |p| p.french);
+        let labels = recovery_labels(&cache, french);
         loop {
-            if is_key_pressed(KeyCode::Escape) {
-                return;
-            }
             clear_background(DARKGRAY);
-            draw_text(
-                format!("no textures found in {}", cache.join("textures").display()),
-                40.0,
-                80.0,
-                28.0,
-                WHITE,
-            );
-            draw_text(
-                "Entree ou clic ici pour reessayer",
-                40.,
-                screen_height() * 0.8,
-                24.,
-                WHITE,
-            );
+            let buttons = draw_recovery(&labels);
             next_frame().await;
-            if is_key_pressed(KeyCode::Enter) || scene_ui::pointer(&mut retry).is_some() {
-                break;
+            let click = is_mouse_button_pressed(MouseButton::Left).then(|| mouse_position().into());
+            match recovery_action(
+                is_key_pressed(KeyCode::Escape),
+                is_key_pressed(KeyCode::Enter),
+                click,
+                buttons,
+            ) {
+                Some(Recovery::Exit) => return,
+                Some(Recovery::Retry) => break,
+                None => {}
             }
         }
     };
@@ -3100,9 +3187,6 @@ async fn main() {
             f.brackets.len()
         );
     }
-    let save_path = std::env::var("REBORN_SAVE")
-        .map(PathBuf::from)
-        .unwrap_or_else(|_| home().join("iav-save").join("IceAgeMap"));
     let save_tx = match transaction::Session::open(&save_path) {
         Ok(session) => session,
         Err(e) => {
@@ -6415,6 +6499,37 @@ fn window_conf() -> Conf {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+
+    #[test]
+    fn recovery_empty_partial_ready_and_input() {
+        assert!(needs_recovery(0));
+        assert!(!needs_recovery(1));
+        assert!(!needs_recovery(2));
+        assert_eq!(
+            recovery_labels(Path::new("/dev/null"), true),
+            ["?", "?", "?"]
+        );
+        let buttons = recovery_buttons(320., 180.);
+        assert!(!buttons[0].overlaps(&buttons[1]));
+        assert_eq!(recovery_action(false, false, None, buttons), None);
+        assert_eq!(
+            recovery_action(false, true, None, buttons),
+            Some(Recovery::Retry)
+        );
+        assert_eq!(
+            recovery_action(true, true, None, buttons),
+            Some(Recovery::Exit)
+        );
+        for (r, action) in buttons.into_iter().zip([Recovery::Retry, Recovery::Exit]) {
+            assert_eq!(
+                recovery_action(false, false, Some(r.center()), buttons),
+                Some(action)
+            );
+            let width = "W".repeat(200).len() as f32 * 32.;
+            let scale = fit_scale(width, r.w * 0.7);
+            assert!(scale > 0. && width * scale <= r.w * 0.7);
+        }
+    }
 
     #[test]
     fn offline_menu_actions_and_back() {
