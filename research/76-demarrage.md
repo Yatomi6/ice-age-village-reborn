@@ -77,8 +77,9 @@ résout le texte localisé via `0x72ea74`. Le mécanisme est identique à celui 
 astuces (`FUN_00493a74`). Confiance élevée sur la construction de clé.
 
 Ses appelants directs sont des entrées de tables de données
-(`017870c4`, `017b84b8`, `01880a9b`, `0059b4c8`), donc des callbacks
-indirects : le gestionnaire de séquence reste à identifier.
+(`017870c4`, `017b84b8`, `01880a9b`) et un site d'appel direct à `0059b4c8`
+(dans le bloc UI, précédé d'un appel à `0061ca5c` qui calcule probablement
+l'index de page). Le gestionnaire de séquence complet reste à identifier.
 
 ### 2.4 Musique
 
@@ -102,5 +103,6 @@ indirects : le gestionnaire de séquence reste à identifier.
 - Conditions et durée d'affichage de `MainMiscTapToCont`, transitions.
 - Confirmer l'état `0x22` (écran titre) et son déclencheur.
 
-Ces points restent ouverts tant qu'ils ne sont pas prouvés par le code ou une
-capture de référence. Voir [`UNKNOWNS.md`](../UNKNOWNS.md) (U014, U015).
+Ces points restent ouverts tant qu'ils ne sont pas prouvés par le code de
+l'APK ; une capture de l'original ne sert qu'à confirmer le rendu final, pas à
+établir le comportement. Voir [`UNKNOWNS.md`](../UNKNOWNS.md) (U014, U015).

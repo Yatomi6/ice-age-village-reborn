@@ -34,6 +34,7 @@ Faire de **Ice Age Village: Reborn** une réimplémentation **1:1 en Rust** d'Ic
 - Tableau de bord : [`docs/progress/board.md`](docs/progress/board.md). Chaque tranche : décoder (spec sourcée) → implémenter → comparer à l'original (captures privées hors dépôt) → essai du propriétaire.
 - **Une tranche n'est terminée** que si : sources présentes, comparaison visuelle avec l'original, interactions vérifiées, et essai par le propriétaire. Les tests automatiques ne suffisent pas.
 - Mettre à jour `PROGRESS.md` et le tableau après chaque étape significative, et `UNKNOWNS.md` pour toute inconnue.
+- À chaque jalon que le propriétaire peut tester, lui indiquer le moment et la commande terminal exacte à lancer (ex. `./dev run ~/iav-cache`). L'APK et le cache local sont la source ; les captures de l'original ne sont qu'un contrôle visuel optionnel.
 - Toute découverte de format ou de fonction est documentée dans `research/` avant d'être codée.
 
 ## Commandes utiles

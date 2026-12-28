@@ -14,15 +14,22 @@ Reproduire à l'identique ce que voit le joueur en ouvrant le jeu :
 Aucun élément non sourcé ne sera implémenté. Toute absence de preuve devient
 une entrée de [`UNKNOWNS.md`](../../UNKNOWNS.md) (U014, U015, etc.).
 
+**Source unique : l'APK.** Les assets (textures, polices, `.LANG`, sons) et le
+comportement (fonctions décodées dans `libiceage.so`) sont contenus dans l'APK
+et le cache local. Aucune capture de l'original n'est nécessaire pour décoder
+ou implémenter. Les captures servent uniquement de contrôle visuel a posteriori
+lorsqu'elles sont disponibles ; sinon, la validation repose sur l'essai du
+propriétaire.
+
 ## Critères de sortie
 
 - [ ] Spec `research/76-demarrage.md` complète : fonctions, constantes, clés
       `.LANG`, ressources, durées, transitions, conditions de passage.
 - [ ] `UNKNOWNS.md` : U014 et U015 mis à jour (levés ou précisés).
 - [ ] Implémentation dans `reborn-app` strictement sourcée.
-- [ ] Captures originales de référence (hors dépôt) pour chaque état.
-- [ ] Comparaison capture/capture et vérification des interactions.
-- [ ] Essai et validation du propriétaire.
+- [ ] Vérification des interactions (attendre, cliquer, passer).
+- [ ] Essai et validation du propriétaire (commande fournie avec le jalon).
+- [ ] Comparaison aux captures de référence si le propriétaire en fournit.
 
 ## Ressources inventoriées (28 décembre 2026)
 
@@ -64,6 +71,11 @@ une entrée de [`UNKNOWNS.md`](../../UNKNOWNS.md) (U014, U015, etc.).
 5. Quel événement (clic, touche, fin de chargement) déclenche le passage au
    titre puis au village ?
 6. Quelles transitions et quels sons sont joués ?
+
+## Jalons testables
+
+Chaque jalon testable est annoncé avec la commande exacte à lancer par le
+propriétaire. Aucun jalon de ce type pour l'instant (décodage en cours).
 
 ## Journal
 
