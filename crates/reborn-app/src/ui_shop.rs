@@ -2070,9 +2070,10 @@ pub(super) fn draw_collections(
             );
             let items = inventory_items(sess.simulation(), catalog);
             if items.is_empty() {
-                let text = ui_reborn::localized(ui.lang, "MessageInventory_Title")
-                    .map_or_else(|| "0".to_owned(), |title| format!("{title} (0)"));
-                ui.paragraph(layout.panel, &text, 0.9, white, Align::Center, fx);
+                // INV01 / SRC06 C6 : même libellé localisé de liste vide que
+                // la boutique, jamais un titre suivi d'un compteur « (0) ».
+                let text = empty_list_label(ui.lang);
+                text_in(ui, layout.panel, &text, 0.9, white, Align::Center, fx);
             }
             let page = layout.cards.len();
             let window = inventory_window(items.len(), inv_sel, page);
@@ -4063,6 +4064,73 @@ mod tests {
         let alpha = entries.iter().find(|e| e.name == "deco_alpha").unwrap();
         assert_eq!(alpha.available, 2);
         assert_eq!(alpha.placed, 0);
+    }
+
+    #[test]
+    fn inventory_handles_empty_single_multiple_and_last_withdrawal_without_locked_confusion() {
+        let catalog = inventory_catalog();
+        let mut sim = inventory_simulation(&catalog);
+        // Vide : aucune entrée, libellé localisé de liste vide (jamais un
+        // titre suivi de « (0) »), distinct d'une entrée verrouillée.
+        assert!(inventory_items(&sim, &catalog).is_empty());
+        let lang = HashMap::from([
+            (
+                "MessageCollectionItemLocked".to_string(),
+                "Bientot disponible".to_string(),
+            ),
+            ("MessageInventory_Title".to_string(), "INVENTAIRE".to_string()),
+        ]);
+        assert_eq!(empty_list_label(&lang), "Bientot disponible");
+        assert!(!empty_list_label(&lang).contains("(0)"));
+        assert_ne!(empty_list_label(&lang), "INVENTAIRE");
+        // Objets présents au catalogue mais sans stock : jamais listés comme
+        // quantité zéro (pas confondus avec un état vide ou verrouillé).
+        assert!(inventory_items(&sim, &catalog).iter().all(|(_, n)| *n > 0));
+        // Quantité 1 : une seule entrée, quantité exacte.
+        sim.add_stock("deco_alpha", 1).unwrap();
+        assert_eq!(
+            inventory_items(&sim, &catalog),
+            vec![("deco_alpha".to_string(), 1)]
+        );
+        // Plusieurs exemplaires : un seul identifiant, compteur cumulé.
+        sim.add_stock("deco_alpha", 2).unwrap();
+        sim.add_stock("deco_beta", 1).unwrap();
+        assert_eq!(
+            inventory_items(&sim, &catalog),
+            vec![("deco_alpha".to_string(), 3), ("deco_beta".to_string(), 1)]
+        );
+        // Dernier retrait (pose de l'unique exemplaire) : beta sort du stock
+        // affiché, alpha garde 3 ; l'objet placé reste connu du modèle
+        // `inventory_entries`, sans devenir une carte d'inventaire fantôme.
+        let placed = sim.place_from_stock("deco_beta", place_at(0)).unwrap();
+        assert_eq!(
+            inventory_items(&sim, &catalog),
+            vec![("deco_alpha".to_string(), 3)]
+        );
+        let entries = inventory_entries(&sim, &catalog);
+        let beta = entries.iter().find(|e| e.name == "deco_beta").unwrap();
+        assert_eq!((beta.available, beta.placed, beta.sellable), (0, 1, true));
+        assert_eq!(sale_offer(&sim, &catalog, placed).unwrap().name, "deco_beta");
+        // Dernier exemplaire de tout le stock : inventaire vide, sélection
+        // réconciliée à vide, jamais un objet verrouillé ou synthétisé.
+        for _ in 0..3 {
+            let x = sim.game().objects.len() as i16;
+            sim.place_from_stock("deco_alpha", place_at(x)).unwrap();
+        }
+        assert!(inventory_items(&sim, &catalog).is_empty());
+        let mut selection = InventorySelection::new();
+        assert_eq!(selection.reconcile(&[]), None);
+        assert!(selection.selected(&[]).is_none());
+        // Un élément sans valeur de vente n'est pas « vide » : il garde sa
+        // quantité et sa marque non vendable.
+        sim.add_stock("deco_gift", 1).unwrap();
+        assert_eq!(
+            inventory_items(&sim, &catalog),
+            vec![("deco_gift".to_string(), 1)]
+        );
+        let entries = inventory_entries(&sim, &catalog);
+        let gift = entries.iter().find(|e| e.name == "deco_gift").unwrap();
+        assert_eq!((gift.available, gift.sellable), (1, false));
     }
 
     #[test]
