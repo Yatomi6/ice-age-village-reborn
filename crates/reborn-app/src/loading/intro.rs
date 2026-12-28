@@ -1,10 +1,45 @@
-//! Diagnostic statique de la première entrée de 00504e98. Voir research/78.
+//! Panneau de première ouverture P55, d'après le chemin 00504e98. Voir research/78.
 use super::*;
 use reborn_formats::bsprite::{aframe_index, fmodule_index, Module};
 
 // Profil HD, 006e1c60 et 006e1ebc.
 const HD: f32 = 1.33;
 const MARGIN: i32 = 30;
+const LOW_PROFILE_EDGE: u32 = 0x141;
+
+fn companion_ratio(bytes: &[u8]) -> Option<u32> {
+    let value = std::str::from_utf8(bytes).ok()?.trim();
+    let digits = value.as_bytes();
+    if digits.len() != 2 || !digits.iter().all(u8::is_ascii_digit) {
+        return None;
+    }
+    Some(u32::from(digits[1] - b'0') << 8 | u32::from(digits[0] - b'0'))
+}
+
+fn portrait_profile_scale(
+    size: [u32; 2],
+    table_ratio: u32,
+    sprite_flags: u32,
+    extra_flags: u32,
+) -> f32 {
+    let compact = size[0].min(size[1]) < LOW_PROFILE_EDGE;
+    let table_marker = table_ratio == 0 && compact;
+    let mut scale = if table_ratio > 0 && table_ratio != 0x101 {
+        (table_ratio >> 8) as f32 / (table_ratio & 0xff) as f32
+    } else {
+        1.0
+    };
+    if table_ratio == 0 && compact && ((extra_flags >> 8) & 3) != 0 {
+        scale = 0.5;
+    }
+    let sprite_scale_flag = sprite_flags & (1 << 26) != 0;
+    if !compact && sprite_scale_flag {
+        scale *= 2.0;
+    } else if compact && !table_marker && !sprite_scale_flag {
+        scale *= 0.5;
+    }
+    scale
+}
 
 fn records(mut bytes: &[u8]) -> Option<Vec<Vec<i16>>> {
     let mut rows = Vec::new();
@@ -27,6 +62,7 @@ fn records(mut bytes: &[u8]) -> Option<Vec<Vec<i16>>> {
 struct Sprite {
     texture: Texture2D,
     header: BspriteHeader,
+    extra_flags: u32,
 }
 
 impl Sprite {
@@ -56,6 +92,9 @@ impl Sprite {
         Some(Self {
             texture: load_texture(&cache.join(format!("textures/{name}.png")))?,
             header,
+            extra_flags: reborn_formats::bsprite::parse_bsprite_extra_flags(
+                &std::fs::read(cache.join("meta").join(format!("{name}.bin"))).ok()?,
+            )?,
         })
     }
 
@@ -97,6 +136,7 @@ impl Sprite {
 pub(super) struct Dialogue {
     rows: Vec<Vec<i16>>,
     portrait: Sprite,
+    portrait_ratio: u32,
     tail: Sprite,
     bubble: Sprite,
     arrow: Sprite,
@@ -199,10 +239,13 @@ impl Dialogue {
         {
             return None;
         }
+        let portrait = Sprite::load(cache, rows[1][5], &[rows[1][6] as usize])?;
+        let portrait_ratio = companion_ratio(&std::fs::read(cache.join("blobs/27_003.bin")).ok()?)?;
         Some(Self {
             space,
             arrow,
-            portrait: Sprite::load(cache, rows[1][5], &[rows[1][6] as usize])?,
+            portrait,
+            portrait_ratio,
             tail: Sprite::load(cache, rows[3][5], &[rows[3][6] as usize])?,
             bubble,
             rows,
@@ -236,15 +279,18 @@ impl Dialogue {
         bg.scale = [HD * w as f32 / 960., HD];
         clear_background(BLACK);
         screen.render(&compose(viewport, &[bg]), [1.; 3]);
-        // L'échelle effective de /26 dépend de /27_003, du profil
-        // DAT_019ac290 et des flags du sprite (`FUN_004bfba0`). Elle reste
-        // ouverte en U027; ne pas déduire un facteur de la capture.
+        // `FUN_004bfba0`: /27_003=0, flags /26_003 extraFlags=0x200.
+        // `FUN_004a5bb0` active DAT_019ac290 sous 321 px; dans ce profil le
+        // chargeur applique 0,5, sinon `FUN_007933ac` laisse l'échelle à 1.
         let portrait = &self.rows[1];
-        self.portrait.draw(
-            portrait[6] as usize,
-            pos(portrait) * unit,
-            unit,
+        let scale = portrait_profile_scale(
+            size,
+            self.portrait_ratio,
+            self.portrait.header.flags,
+            self.portrait.extra_flags,
         );
+        self.portrait
+            .draw(portrait[6] as usize, pos(portrait) * unit, unit * scale);
         let tail = &self.rows[3];
         self.tail.draw(tail[6] as usize, pos(tail) * unit, unit);
 
@@ -290,6 +336,23 @@ impl Dialogue {
         let y = center_text.y + (center - block / 2 + self.height) as f32 - anchor.y;
         let item = loading_text(&font, &self.text, [center_text.x, y]);
         screen.render(&compose(viewport, &[item]), [1.; 3]);
+    }
+}
+
+#[cfg(test)]
+mod profile_tests {
+    use super::*;
+
+    #[test]
+    fn portrait_profile_scale_uses_native_min_dimension_branch() {
+        assert_eq!(companion_ratio(b"00\r\n"), Some(0));
+        assert_eq!(companion_ratio(b"34\r\n"), Some(0x403));
+        assert_eq!(companion_ratio(b"bad"), None);
+        assert_eq!(portrait_profile_scale([320, 640], 0, 0x284d8d31, 0x200), 0.5);
+        assert_eq!(portrait_profile_scale([321, 640], 0, 0x284d8d31, 0x200), 1.0);
+        assert_eq!(portrait_profile_scale([960, 540], 0, 0x284d8d31, 0x200), 1.0);
+        assert_eq!(portrait_profile_scale([960, 540], 0, 1 << 26, 0), 2.0);
+        assert_eq!(portrait_profile_scale([320, 640], 0x403, 0x284d8d31, 0x200), 2.0 / 3.0);
     }
 }
 

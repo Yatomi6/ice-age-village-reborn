@@ -1,6 +1,6 @@
 # État d'avancement
 
-**Tranche 1 — [dialogue P55](research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, `REBORN_P55_LANG=0 ./dev run <cache>` isole la première réplique anglaise. Contrôle Xvfb effectué. Fond et bulle retrouvés, portrait trop petit. U027 reste ouvert. Le parcours normal reste inchangé.
+**Tranche 1 — [dialogue P55](research/78-dialogue-p55.md)**. Le lancement ouvre maintenant P55 et sélectionne sa langue via `FUN_004b71c0`. Le facteur du portrait suit le profil natif. La sauvegarde, le placement du texte et les interactions restent à vérifier; essai propriétaire du chemin normal en attente.
 
 
 _Mise à jour du 28 décembre 2026._
@@ -76,14 +76,14 @@ Le déroulement à l’exécution reste à vérifier.
 
 ## Vérification de la taille du portrait P55
 
-- `/27_003` est bien extrait : sa donnée est `00\r\n`. La fonction
-  `FUN_004bfba0` interprète cette valeur avec le profil runtime et les flags de
-  `/26_003`; le facteur effectif reste à établir. U027 reste ouvert.
+- `/27_003` est bien extrait : sa donnée est `00\r\n`. `FUN_004bfba0` laisse
+  le facteur à 1 en profil standard et le réduit à 0,5 en profil compact,
+  selon `DAT_019ac290` et les extraFlags `0x200` de `/26_003`.
 - `FUN_006e1844` applique 4/3 à `/30`, `/36` et `/28`, pas à `/26`.
   L'entrée P55 est sourcée via `UI+0xa36` → `FUN_00505dc8` → `FUN_00504e98`.
 - Le démarrage affiche maintenant P55; le choix de langue suit la table de
-  `FUN_004b71c0` et la locale Linux. La sélection liée à la sauvegarde, la
-  taille effective du portrait et les interactions restent à établir.
+  `FUN_004b71c0` et la locale Linux. La sélection liée à la sauvegarde,
+  l'interaction et la comparaison visuelle du rendu courant restent à établir.
 
 ## 29 décembre 2026 — tirage de l'astuce de chargement
 

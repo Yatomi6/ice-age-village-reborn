@@ -1,6 +1,6 @@
 # Reprise immédiate — tranche 1 « Démarrage »
 
-**Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, lancer `./dev run <cache>` pour le chemin d'ouverture P55. La langue suit le mapping natif `FUN_004b71c0` et la locale Linux. `/27_003` est extrait exactement à `00`; `FUN_004bfba0` choisit l'échelle selon le profil runtime et les flags du sprite. La relation avec la sauvegarde, le facteur effectif, le placement du texte et les interactions restent U027.
+**Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, lancer `./dev run <cache>` pour le chemin d'ouverture P55. La langue suit le mapping natif `FUN_004b71c0` et la locale Linux. `/27_003=00`; le portrait utilise l'échelle native (1 standard, 0,5 si le côté court est inférieur à 321 px). U027 reste ouvert pour la relation avec la sauvegarde, le placement du texte et les interactions.
 
 
 **Mise à jour 29/12 — U024** : le choix de l'astuce est décodé et implémenté (`21_000` clé 847 = 23, MT19937 `FUN_0072ac9c` à graine `time(NULL)`, clé `MessageLoadingScreenHint<index+1>`). La police exacte de la ligne d'astuce côté Java reste à confirmer.
@@ -39,6 +39,17 @@
   [commandes de contrôle et de recherche](tranche-1-loupe.md).
 
 ## 3. Commande de test propriétaire
+
+Si le cache vient d'un import neuf et n'a pas encore le mapping de glyphes,
+le produire d'abord à partir des `.LANG` du cache :
+
+```bash
+mkdir -p /tmp/reborn-cache/fonts
+python3 tools/glyph_mapping.py --cache /tmp/reborn-cache --out /tmp/reborn-cache/fonts/glyph-map.json
+./dev run /tmp/reborn-cache
+```
+
+Avec le cache déjà préparé `~/iav-cache`, la commande reste :
 
 ```bash
 ./dev run ~/iav-cache

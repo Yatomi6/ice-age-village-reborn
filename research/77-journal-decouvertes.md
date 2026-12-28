@@ -150,3 +150,12 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   est stockée à `UI+0x11e84`. Mapping relevé : EN 0, FR 1, DE 2, IT 3, ES 4,
   JP/JA 5, KR/KO 6, ZH 7 (TW 15), PT/BR 8, RU 9, TR 10, AR 11, TH 12,
   IN 13. Le client lit désormais l'indice à partir de la locale Linux.
+- Facteur portrait : `FUN_007933ac` met X/Y à 1. `FUN_00788b44` copie
+  l'en-tête `/26_003` à `+0x2c0` et ses extraFlags à `+0x2c4`. Avec `/27_003=0`,
+  `FUN_004bfba0` laisse le facteur à 1 quand `DAT_019ac290=0`; si ce profil
+  vaut 1, le masque `+0x2c5 & 3` (extraFlags `0x200`) le réduit à 0,5.
+  `FUN_004a5bb0` active ce profil sous 321 px de plus petite dimension. Le
+  client lit la valeur ASCII de `blobs/27_003.bin` conservée par l'importeur,
+  extrait les extraFlags via le lecteur BSprite, puis reproduit cette branche
+  dans P55. L'ancien cache de test n'a pas `blobs/`; le contrôle utilise un
+  cache reconstruit directement depuis l'APK.

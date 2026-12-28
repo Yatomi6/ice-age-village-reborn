@@ -422,6 +422,20 @@ pub fn parse_bsprite_header(data: &[u8]) -> Option<BspriteHeader> {
     })
 }
 
+/// Return the optional `u32` extra flags after the main flag word.
+/// BSprite v5 serializes this field only when `BS_EXTRA_FLAGS` is set.
+pub fn parse_bsprite_extra_flags(data: &[u8]) -> Option<u32> {
+    if data.len() < 6 || data[0] != 0xdf || data[1] != 0x05 {
+        return None;
+    }
+    let flags = u32::from_le_bytes(data.get(2..6)?.try_into().ok()?);
+    if flags & BS_EXTRA_FLAGS == 0 {
+        Some(0)
+    } else {
+        Some(u32::from_le_bytes(data.get(6..10)?.try_into().ok()?))
+    }
+}
+
 /// Decode a full BSPRITE blob: header + ETC1 colour/alpha planes.
 pub fn decode_bsprite(blob: &[u8]) -> Option<BspriteImage> {
     let header = parse_bsprite_header(blob)?;
@@ -507,6 +521,17 @@ mod tests {
     #[test]
     fn rejects_non_magic() {
         assert!(parse_bsprite_header(b"not a bsprite").is_none());
+    }
+
+    #[test]
+    fn reads_extra_flags_only_when_header_bit_is_present() {
+        let mut data = vec![0xdf, 0x05];
+        data.extend_from_slice(&BS_EXTRA_FLAGS.to_le_bytes());
+        data.extend_from_slice(&0x200u32.to_le_bytes());
+        assert_eq!(parse_bsprite_extra_flags(&data), Some(0x200));
+        data[2..6].copy_from_slice(&0u32.to_le_bytes());
+        assert_eq!(parse_bsprite_extra_flags(&data), Some(0));
+        assert_eq!(parse_bsprite_extra_flags(&data[..6]), Some(0));
     }
 
     #[test]
