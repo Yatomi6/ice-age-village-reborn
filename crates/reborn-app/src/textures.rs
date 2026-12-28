@@ -325,21 +325,17 @@ impl<'a> Skin<'a> {
     // Repeat a rectangular snow module, locked to the projected map origin.
     pub(super) fn ground(&self, x: f32, y: f32, scale: f32) -> bool {
         let Some(tile) = self.snow else { return false };
-        let w = (tile.1.w * scale).clamp(128., 2048.);
-        let h = (w * tile.1.h / tile.1.w).max(32.);
-        let mut ty = y.rem_euclid(h) - h;
-        while ty < screen_height() {
-            let mut tx = x.rem_euclid(w) - w;
-            while tx < screen_width() {
-                tile.draw(Rect::new(
-                    tx.round(),
-                    ty.round(),
-                    (tx + w).round() - tx.round(),
-                    (ty + h).round() - ty.round(),
-                ));
-                tx += w;
-            }
-            ty += h;
+        let rects = ground_rects(
+            [x, y],
+            [tile.1.w, tile.1.h],
+            scale,
+            [screen_width(), screen_height()],
+        );
+        if rects.is_empty() {
+            return false;
+        }
+        for rect in rects {
+            tile.draw(rect);
         }
         true
     }
@@ -536,6 +532,51 @@ impl<'a> Skin<'a> {
 
 fn valid_dest(rect: Rect) -> bool {
     rect.w.is_finite() && rect.h.is_finite() && rect.w > 0. && rect.h > 0.
+}
+
+/// Rectangles entiers couvrant l’écran par répétition du module de sol, calés
+/// sur l’origine projetée. Bornes client R7 : largeur `128..2048`, hauteur
+/// minimale 32 (`docs/progress/textures-originales.md`, confiance basse sur
+/// l’échelle). Chaque bord est arrondi au pixel et les tuiles voisines
+/// partagent exactement ce bord : ni trou ni chevauchement à un zoom
+/// fractionnaire. Entrée non finie, échelle ≤ 0 ou dimension nulle : aucun
+/// rectangle (l’appelant garde son repli).
+fn ground_rects(origin: [f32; 2], tile: [f32; 2], scale: f32, screen: [f32; 2]) -> Vec<Rect> {
+    if !(scale.is_finite() && scale > 0.)
+        || !origin[0].is_finite()
+        || !origin[1].is_finite()
+        || !tile[0].is_finite()
+        || !tile[1].is_finite()
+        || tile[0] <= 0.
+        || tile[1] <= 0.
+        || !screen[0].is_finite()
+        || !screen[1].is_finite()
+        || screen[0] <= 0.
+        || screen[1] <= 0.
+    {
+        return Vec::new();
+    }
+    let w = (tile[0] * scale).clamp(128., 2048.);
+    let h = (w * tile[1] / tile[0]).max(32.);
+    if !(w.is_finite() && h.is_finite() && w > 0. && h > 0.) {
+        return Vec::new();
+    }
+    let mut rects = Vec::new();
+    let mut ty = origin[1].rem_euclid(h) - h;
+    while ty < screen[1] {
+        let mut tx = origin[0].rem_euclid(w) - w;
+        while tx < screen[0] {
+            rects.push(Rect::new(
+                tx.round(),
+                ty.round(),
+                (tx + w).round() - tx.round(),
+                (ty + h).round() - ty.round(),
+            ));
+            tx += w;
+        }
+        ty += h;
+    }
+    rects
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1236,6 +1277,115 @@ mod tests {
         assert!(!skin.panel(Rect::new(0., 0., -5., 10.), WHITE));
         assert!(!valid_dest(Rect::new(0., 0., f32::NAN, 1.)));
         assert!(valid_dest(Rect::new(0., 0., 1., 1.)));
+    }
+
+    // ---------------------------------------------------------------
+    // VIL07 — terrain et raccords de tuiles sur zoom fractionnaire.
+    // ---------------------------------------------------------------
+
+    fn assert_ground_seams(rects: &[Rect], screen: [f32; 2], label: &str) {
+        assert!(!rects.is_empty(), "{label}");
+        for r in rects {
+            assert!(
+                r.x.fract() == 0. && r.y.fract() == 0. && r.w.fract() == 0. && r.h.fract() == 0.,
+                "{label} : arrondi {:?}",
+                r
+            );
+            assert!(r.w >= 1. && r.h >= 1., "{label} : {:?}", r);
+        }
+        // Jointures horizontales : chaque ligne de tuiles part exactement du
+        // bord de la suivante et couvre toute la largeur de l’écran.
+        let mut rows: Vec<(f32, f32)> = rects.iter().map(|r| (r.y, r.h)).collect();
+        rows.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        rows.dedup();
+        for (ry, rh) in &rows {
+            let mut cols: Vec<(f32, f32)> = rects
+                .iter()
+                .filter(|r| r.y == *ry && r.h == *rh)
+                .map(|r| (r.x, r.w))
+                .collect();
+            cols.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+            assert!(cols[0].0 <= 0., "{label} : bord gauche {}", cols[0].0);
+            let last = cols[cols.len() - 1];
+            assert!(
+                last.0 + last.1 >= screen[0],
+                "{label} : bord droit {}",
+                last.0 + last.1
+            );
+            for pair in cols.windows(2) {
+                assert_eq!(
+                    pair[0].0 + pair[0].1,
+                    pair[1].0,
+                    "{label} : trou ou chevauchement horizontal {pair:?}"
+                );
+            }
+        }
+        // Jointures verticales : même règle par colonne.
+        let mut cols: Vec<(f32, f32)> = rects.iter().map(|r| (r.x, r.w)).collect();
+        cols.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        cols.dedup();
+        for (rx, rw) in &cols {
+            let mut rows: Vec<(f32, f32)> = rects
+                .iter()
+                .filter(|r| r.x == *rx && r.w == *rw)
+                .map(|r| (r.y, r.h))
+                .collect();
+            rows.sort_by(|a, b| a.0.partial_cmp(&b.0).unwrap());
+            assert!(rows[0].0 <= 0., "{label} : bord haut {}", rows[0].0);
+            let last = rows[rows.len() - 1];
+            assert!(
+                last.0 + last.1 >= screen[1],
+                "{label} : bord bas {}",
+                last.0 + last.1
+            );
+            for pair in rows.windows(2) {
+                assert_eq!(
+                    pair[0].0 + pair[0].1,
+                    pair[1].0,
+                    "{label} : trou ou chevauchement vertical {pair:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn ground_tiles_touch_without_gap_or_overlap_at_fractional_zoom() {
+        // Module 12 de 17_000 : 1020×1212 (`research/05`), dimensions
+        // synthétiques reprises de la note sans lire le cache.
+        let tile = [1020., 1212.];
+        let screens = [[938., 522.], [1168., 730.], [1280., 720.], [1024., 768.]];
+        let scales = [0.137, 0.333, 0.777, 1.013, 1.7, 2.5, 3.14159, 7.3];
+        let origins = [
+            [0., 0.],
+            [13.37, -7.71],
+            [-123.456, 456.789],
+            [317.9, 211.3],
+        ];
+        for screen in screens {
+            for scale in scales {
+                for origin in origins {
+                    let rects = ground_rects(origin, tile, scale, screen);
+                    let label = format!("écran {screen:?} zoom {scale} origine {origin:?}");
+                    assert_ground_seams(&rects, screen, &label);
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn ground_rejects_invalid_zoom_without_false_success() {
+        let screen = [938., 522.];
+        let tile = [1020., 1212.];
+        for scale in [0., -1., f32::NAN, f32::INFINITY] {
+            assert!(ground_rects([0., 0.], tile, scale, screen).is_empty());
+        }
+        assert!(ground_rects([f32::NAN, 0.], tile, 1., screen).is_empty());
+        assert!(ground_rects([0., f32::INFINITY], tile, 1., screen).is_empty());
+        assert!(ground_rects([0., 0.], [0., 1212.], 1., screen).is_empty());
+        assert!(ground_rects([0., 0.], tile, 1., [0., 522.]).is_empty());
+        let skin = Skin::new(&[]);
+        // Module absent : repli du client (deux triangles, main.rs).
+        assert!(!skin.ground(0., 0., 1.));
     }
 
     #[test]
