@@ -23,10 +23,10 @@ use super::*;
 /// Hauteur logique de référence (`743f98`, `74409c`, élevée).
 pub(super) const LOGICAL_HEIGHT: f32 = 640.0; // 743f98/74409c, élevée
 
-/// Hauteur logique par résolution (`743f98`, élevée pour les cas cités dans
-/// `research/68 §1`) : 768 pour 1024×768 et 2048×1536, 720 pour 1024×720 et
-/// 1280×960, 640 ailleurs. La règle générale hors de ces résolutions n'est
-/// pas décodée (confiance M).
+/// Hauteur logique par résolution — table **prouvée** `743f98` (research/68 §1,
+/// élevée) : 768 pour 1024×768 et 2048×1536, 720 pour 1024×720 et 1280×960,
+/// 640 ailleurs. La correspondance se fait sur les pixels arrondis : convention
+/// du client, hors table toute autre taille retombe sur 640.
 pub(super) fn logical_height_for(width: f32, height: f32) -> f32 {
     match (width.round() as u32, height.round() as u32) {
         (1024, 768) | (2048, 1536) => 768.,
@@ -34,6 +34,28 @@ pub(super) fn logical_height_for(width: f32, height: f32) -> f32 {
         _ => LOGICAL_HEIGHT,
     }
 }
+
+/// **Adaptation du client** (fenêtre étroite, SRC04 « marges en fenêtre
+/// étroite »), absente de `743f98` : la hauteur logique est relevée pour que
+/// la largeur logique (`tronc(W × LH / H)`) ne descende pas sous la largeur
+/// de référence 960 et que la rangée ancrée à droite reste dans le cadre.
+fn narrow_window_floor(width: f32, height: f32) -> f32 {
+    (REFERENCE_LOGICAL_WIDTH * height / width.max(1.0)).ceil()
+}
+
+/// **Adaptation du client** (C29 §2.1, mesure unique 1168×730, confiance M) :
+/// la rangée haute est recentrée de la moitié du surplus `delta`. Les éléments
+/// ancrés à droite (menu, STUFF, colonne d'actions) gardent l'ancrage décodé
+/// `x_fiche + delta` (`4c135c`, research/68 §1, M).
+fn top_row_inset(delta: f32) -> f32 {
+    delta.max(0.) * 0.5
+}
+
+/// Ancrage à droite **décodé** (`4c135c` : `x_fiche + Δ`, research/68 §1, M).
+fn anchored_right(x: f32, delta: f32) -> f32 {
+    x + delta
+}
+
 /// Largeur logique de référence des ancrages (`4c135c`, élevée).
 pub(super) const REFERENCE_LOGICAL_WIDTH: f32 = 960.0; // 4c135c, élevée
 /// Bornes de fondu (`1658794` = 255.0, `1658798` = 500.0, élevée).
@@ -205,17 +227,19 @@ impl HudLayout {
     pub fn new(width: f32, height: f32) -> Self {
         let height = height.max(1.0);
         let width = width.max(1.0);
-        // En fenêtre étroite, garder les compteurs hors de la zone du menu.
-        let logical_height = logical_height_for(width, height)
-            .max((REFERENCE_LOGICAL_WIDTH * height / width).ceil());
+        // Constante prouvée `743f98`, puis plancher client en fenêtre étroite.
+        let logical_height =
+            logical_height_for(width, height).max(narrow_window_floor(width, height));
         let dy = logical_height - LOGICAL_HEIGHT;
         let scale = height / logical_height; // 74409c, élevée
                                              // 74409c : tronc(w_phys × hauteur_logique / h_phys), élevée.
         let logical_width = (width * logical_height / height).trunc();
-        // 4c135c : Δ = largeur_logique − 960 (ancrage droite, mesuré, M).
+        // 4c135c : Δ = largeur_logique − 960 (ancrage à droite, mesuré, M).
         let delta = logical_width - REFERENCE_LOGICAL_WIDTH;
-        // C29 §2.1, mesure 1168×730 (M). Centrer le groupe hors menu.
-        let inset = delta.max(0.) * 0.5;
+        // Adaptation client C29 §2.1 : la rangée haute est recentrée de
+        // `inset = Δ/2` ; le menu et les éléments ancrés à droite gardent
+        // l'ancrage décodé `x_fiche + Δ`. Les deux règles sont distinctes.
+        let inset = top_row_inset(delta);
         let top = |x: f32, y, w, h| Bounds {
             x: x + inset,
             y,
@@ -262,11 +286,11 @@ impl HudLayout {
             acorns: top(745., 18., 110., 20.),    // fiche 60, élevée
             acorns_plus: top(854., 11., 33., 34.), // fiche 11, élevée
             menu: Bounds {
-                x: 900. + delta,
+                x: anchored_right(900., delta),
                 y: 6.,
                 w: 58.,
                 h: 53.,
-            }, // fiche 74, élevée
+            }, // fiche 74, ancre droite décodée, élevée
             goals: bottom(10., 536., 100., 100.), // fiche 52, élevée
             goals_label: bottom(16., 606., 88., 19.), // fiche 58, élevée
             goals_badge: bottom(71., 530., 53., 53.), // fiche 55, élevée
@@ -1286,6 +1310,219 @@ mod tests {
         assert_eq!(xp_geometry(&l, 3, f32::INFINITY).0.w, 200.);
         assert_eq!(xp_geometry(&l, 3, -3.0).0.w, 0.);
         assert_eq!(xp_geometry(&l, 3, 3.0).0.w, 200.);
+    }
+
+    #[test]
+    fn hud_extreme_ratios_keep_the_menu_anchored_and_every_box_inside() {
+        let sizes = [
+            (3840.0, 1080.0), // 32:9
+            (2560.0, 1080.0), // 21:9
+            (3440.0, 1440.0),
+            (1920.0, 1200.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1024.0, 720.0),
+            (1280.0, 960.0),
+            (2048.0, 1536.0),
+            (800.0, 800.0),  // 1:1
+            (640.0, 480.0),  // 4:3 étroit
+            (600.0, 1000.0), // portrait
+            (400.0, 1200.0), // portrait extrême
+            (3000.0, 500.0), // bandeau extrême
+        ];
+        for (w, h) in sizes {
+            let l = HudLayout::new(w, h);
+            // Largeur logique = formule prouvée `74409c`, jamais sous 960.
+            assert_eq!(
+                l.logical_width,
+                (w * l.logical_height / h).trunc(),
+                "{w}x{h}"
+            );
+            assert!(l.logical_height >= LOGICAL_HEIGHT, "{w}x{h}");
+            assert!(l.logical_width >= REFERENCE_LOGICAL_WIDTH, "{w}x{h}");
+            assert_eq!(l.delta, l.logical_width - REFERENCE_LOGICAL_WIDTH);
+            assert!(l.delta >= 0., "{w}x{h}");
+            // Plancher fenêtre étroite (adaptation client) : la largeur tombe
+            // exactement à 960, sans delta négatif.
+            if l.logical_height > logical_height_for(w, h) {
+                assert_eq!(l.logical_width, REFERENCE_LOGICAL_WIDTH, "{w}x{h}");
+                assert_eq!(l.logical_height, narrow_window_floor(w, h), "{w}x{h}");
+            }
+            // Menu : ancrage droite décodé `x_fiche + Δ`, 2 unités de marge.
+            assert_eq!(l.menu.x, anchored_right(900., l.delta), "{w}x{h}");
+            assert_eq!(l.menu.x + l.menu.w, l.logical_width - 2., "{w}x{h}");
+            for neighbour in [
+                l.top_bar,
+                l.top_bar_right,
+                l.vip,
+                l.avatar,
+                l.acorns_plus,
+                l.coins_plus,
+            ] {
+                assert!(!l.menu.overlaps(neighbour), "{w}x{h} menu {neighbour:?}");
+            }
+            // Toutes les boîtes restent dans la zone logique. Seul l'avatar
+            // dépasse en haut (fiche 95 décodée à (416, −18), research/68 §4).
+            let boxes = [
+                l.top_bar,
+                l.top_bar_left,
+                l.top_bar_right,
+                l.xp_bar,
+                l.xp_zone,
+                l.player_name,
+                l.level_badge,
+                l.level,
+                l.vip,
+                l.vip_label,
+                l.coins,
+                l.coins_plus,
+                l.acorns,
+                l.acorns_plus,
+                l.menu,
+                l.goals,
+                l.goals_label,
+                l.goals_badge,
+                l.goals_badge_text,
+                l.stuff,
+                l.stuff_label,
+                l.actions_clip,
+            ];
+            for bounds in boxes.into_iter().chain(l.actions).chain(l.action_labels) {
+                assert!(
+                    bounds.x >= -0.01
+                        && bounds.y >= -0.01
+                        && bounds.x + bounds.w <= l.logical_width + 0.01
+                        && bounds.y + bounds.h <= l.logical_height + 0.01,
+                    "{w}x{h} {bounds:?}"
+                );
+            }
+            assert_eq!(l.avatar.y, -18., "{w}x{h}");
+            assert_eq!(l.avatar.x + l.avatar.w, 518. + top_row_inset(l.delta));
+            // Marges basses décodées : 4 (GOALS) et 8 (STUFF).
+            assert!((l.logical_height - l.goals.y - l.goals.h - 4.).abs() < 0.01);
+            assert!((l.logical_height - l.stuff.y - l.stuff.h - 8.).abs() < 0.01);
+            // Hitboxes bornées à la zone logique, tiroirs ouverts.
+            let state = HudState {
+                goals_open: true,
+                tools_open: true,
+                ..HudState::default()
+            };
+            for hit in l.controls(&state) {
+                assert!(hit.x >= 0. && hit.y >= 0., "{w}x{h} {hit:?}");
+                assert!(
+                    hit.x + hit.w <= l.logical_width + 0.01
+                        && hit.y + hit.h <= l.logical_height + 0.01,
+                    "{w}x{h} {hit:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn hud_resolution_exceptions_and_client_floors_are_explicit() {
+        // Table prouvée `743f98` (research/68 §1, élevée).
+        for (w, h, lh, lw, s, delta) in [
+            (1024., 768., 768., 1024., 1., 64.),
+            (2048., 1536., 768., 1024., 2., 64.),
+            (1024., 720., 720., 1024., 1., 64.),
+            (1280., 960., 720., 960., 960. / 720., 0.),
+        ] {
+            let l = HudLayout::new(w, h);
+            assert_eq!(
+                (l.logical_height, l.logical_width, l.delta),
+                (lh, lw, delta),
+                "{w}x{h}"
+            );
+            assert!((l.scale - s).abs() < 1e-6, "{w}x{h}");
+        }
+        // Hors table, le plancher client (adaptation) ramène la largeur à 960 :
+        // 1025×768 et 1152×864 (même 4:3) sautent à Δ = 0 par rapport aux
+        // exceptions décodées. Discontinuité assumée, pas une valeur 1:1.
+        for (w, h) in [(1025., 768.), (1152., 864.), (800., 600.), (640., 480.)] {
+            let l = HudLayout::new(w, h);
+            assert_eq!(l.logical_width, 960., "{w}x{h}");
+            assert_eq!(l.delta, 0., "{w}x{h}");
+            assert!(l.logical_height > logical_height_for(w, h), "{w}x{h}");
+            assert_eq!(l.menu.x, 900., "{w}x{h}");
+        }
+        // La seule exception décodée 4:3 (1024×768) garde Δ = 64.
+        assert_eq!(HudLayout::new(1024., 768.).menu.x, 964.);
+        // La formule prouvée `tronc(W × LH / H)` donne 1137 à 1280×720 ; la
+        // table de research/68 §1 écrit 1138 (arrondi de la note, la formule
+        // fait foi, `74409c`).
+        assert_eq!(HudLayout::new(1280., 720.).logical_width, 1137.);
+    }
+
+    #[test]
+    fn hud_top_row_anchor_separates_proven_delta_from_client_inset() {
+        for (w, h) in [
+            (1280., 960.),
+            (1024., 768.),
+            (938., 522.),
+            (1280., 720.),
+            (3440., 1440.),
+            (3840., 1080.),
+        ] {
+            let l = HudLayout::new(w, h);
+            // Ancrage décodé : menu, STUFF et colonne d'actions = x_fiche + Δ.
+            assert_eq!(l.menu.x, anchored_right(900., l.delta));
+            assert_eq!(l.stuff.x, anchored_right(850., l.delta));
+            assert_eq!(l.actions_clip.x, anchored_right(849., l.delta));
+            for action in l.actions {
+                assert_eq!(action.x, anchored_right(850., l.delta));
+            }
+            // Adaptation client : la rangée haute est décalée de Δ/2.
+            assert_eq!(l.top_bar.x, 7. + top_row_inset(l.delta));
+            assert_eq!(l.acorns_plus.x, 854. + top_row_inset(l.delta));
+            // Écart résultant entre le dernier `+` et le menu : il croît avec Δ
+            // et n'est pas une constante décodée.
+            let gap = l.menu.x - (l.acorns_plus.x + l.acorns_plus.w);
+            assert!(
+                (gap - (13. + 0.5 * l.delta)).abs() < 0.01,
+                "{w}x{h} gap={gap}"
+            );
+            if l.delta == 0. {
+                // À Δ = 0, la rangée est exactement la fiche 960 de référence.
+                assert_eq!(l.top_bar.x, 7.);
+                assert_eq!(l.menu.x, 900.);
+                assert_eq!(gap, 13.);
+            }
+        }
+        // Plancher étroit et inset sont des adaptations déclarées, pas 743f98.
+        assert_eq!(narrow_window_floor(600., 1000.), 1600.);
+        assert_eq!(top_row_inset(-40.), 0.);
+        assert_eq!(top_row_inset(190.), 95.);
+    }
+
+    #[test]
+    fn hud_long_labels_shrink_then_truncate_at_extreme_ratios() {
+        let width_of = |text: &str| text.chars().count() as f32 * 12.;
+        let long: String = "Sammlungsverwaltung und Sonderangebote ".repeat(4);
+        for (w, h) in [
+            (938., 522.),
+            (1024., 768.),
+            (1280., 720.),
+            (1168., 730.),
+            (600., 1000.),
+            (3840., 1080.),
+        ] {
+            let l = HudLayout::new(w, h);
+            for bounds in [
+                l.coins,
+                l.acorns,
+                l.player_name,
+                l.goals_label,
+                l.stuff_label,
+            ] {
+                let available = (bounds.w - 6.).max(1.);
+                let (scale, shown) = hud_text_layout(&long, available, 0.81, &width_of);
+                assert!(scale >= MIN_LABEL_SCALE, "{w}x{h}");
+                assert!(width_of(&shown) * scale <= available + 0.01, "{w}x{h}");
+                assert!(shown.ends_with("..."), "{w}x{h} {shown}");
+            }
+        }
     }
 
     #[test]
