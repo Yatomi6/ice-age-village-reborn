@@ -81,7 +81,35 @@ Ses appelants directs sont des entrées de tables de données
 (dans le bloc UI, précédé d'un appel à `0061ca5c` qui calcule probablement
 l'index de page). Le gestionnaire de séquence complet reste à identifier.
 
-### 2.4 Musique
+### 2.4 Chaînes non référencées (à ne pas utiliser)
+
+- `MainMiscTapToCont` : présente dans le cache `.LANG`, **aucune xréf** dans
+  `libiceage.so` (recherche `FindStr`). Elle ne doit pas servir à inventer un
+  écran « toucher pour continuer ».
+- `SNS_Game_Title` : xréfs uniquement dans du texte social/partage
+  (`FUN_00630cfc`, `FUN_007aadbc`), pas dans un écran titre.
+
+### 2.5 Entrée native et écrans de chargement Java
+
+- Export JNI `Java_com_gameloft_android_ANMP_GloftIAHM_GL2JNILib_init`
+  (ELF `0x6444a4`, Ghidra `0x7444a4`) : initialise les ponts JNI puis appelle
+  `FUN_007433b4` (Ghidra `0x7433b4`).
+- `FUN_007433b4` récupère des méthodes Java de `GL2JNILib` :
+  `showloading()`, `hideloading()`,
+  `showLoadingScreen(IIILjava/lang/String;Ljava/lang/String;Z)V`,
+  `hideLoadingScreen()`, `isShowingLoadingScreen()`, `hasEnoughFreeSpace()`,
+  `getZipFilePath(String)`. Confiance élevée (chaînes et signatures lues).
+  Il existe donc un **écran de chargement côté Java/Android** distinct des
+  panneaux UI internes (P=1, P=62).
+- Export `…GL2JNILib_stateChanged` (Ghidra `0x744964`) → `FUN_00743e38` :
+  bascule pause/reprise (arrêt et relance de l'interface), pas la séquence de
+  démarrage.
+- Exports liés au démarrage Android :
+  `…PackageUtils_JNIBridge_NativeSplashScreenFunc` (Ghidra `0x45fba0`) et
+  `…SplashScreenActivity_splashScreenFuncGLOT` (ELF `0x385470`, Ghidra
+  `0x485470`). Leur contenu reste à décompiler.
+
+### 2.6 Musique
 
 - `m_title.wav` présent dans `~/iav-cache/audio/`.
 - Lecture de `m_title` sur l'état d'écran `0x22` et arrêt avec fondu 300 ms

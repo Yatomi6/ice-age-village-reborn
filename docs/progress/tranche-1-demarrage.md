@@ -59,6 +59,9 @@ propriétaire.
 | Panneau P=62 (chargement) | corps `563304`, chaîne `MainMiscLoading` |
 | État d'écran `0x22` | musique `m_title` (note 34-audio-jeu) |
 | Pages `MainLoading1..4` | `FUN_0061c87c` (`0x61c87c`) construit la clé et lit le texte ; appelants indirects par tables |
+| Entrée native | `GL2JNILib_init` (Ghidra `0x7444a4`) → `FUN_007433b4` : ponts JNI et écran de chargement Java (`showLoadingScreen(...)`) |
+| `MainMiscTapToCont` | aucune xréf dans le binaire (ne pas l'utiliser) |
+| `SNS_Game_Title` | xréfs uniquement sociales/partage, pas un écran titre |
 
 ## Questions de décodage prioritaires
 
