@@ -1158,6 +1158,60 @@ impl InventoryLayout {
     }
 }
 
+/// État de découverte d'un emplacement de collection (`IceAgeCollections`,
+/// quatre `u32` par collection, `research/14-collections.md` et
+/// `FUN_00830dcc`/`FUN_00830d64`).
+///
+/// - `0` : emplacement vide, membre pas encore découvert ;
+/// - `4` (`SLOT_COMPLETE_STATE`) : emplacement complet (décoration ou animal
+///   évolutif arrivé au dernier stade) ;
+/// - toute autre valeur positive : stade d'un animal évolutif, donc membre
+///   déjà découvert mais collection encore incomplète.
+///
+/// Confiance élevée sur la table et les valeurs ; le marqueur visuel d'un
+/// emplacement intermédiaire n'a aucune source de dessin (aucun indice dans
+/// `research/14` ni `research/31`) : il reste sans cadenas ni coche.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CollectionMemberState {
+    Missing,
+    Discovered,
+    Complete,
+}
+
+/// État de découverte de l'emplacement `slot` (0..4). `None` (sauvegarde
+/// absente) ou un index hors bornes valent emplacement manquant.
+pub(super) fn collection_member_state(
+    states: Option<[u32; 4]>,
+    slot: usize,
+) -> CollectionMemberState {
+    let Some(state) = states.and_then(|s| s.get(slot).copied()) else {
+        return CollectionMemberState::Missing;
+    };
+    if state == reborn_formats::collections::SLOT_COMPLETE_STATE {
+        CollectionMemberState::Complete
+    } else if state != 0 {
+        CollectionMemberState::Discovered
+    } else {
+        CollectionMemberState::Missing
+    }
+}
+
+/// Vignettes de membres d'une collection : chaque carte reçoit l'identifiant
+/// de son propre emplacement (`21_012`, quatre emplacements) et l'état de
+/// découverte du **même** index. Les emplacements au-delà de quatre ou vides
+/// de la table ne produisent aucune carte.
+pub(super) fn collection_member_cards<'a>(
+    animals: &'a [String],
+    states: Option<[u32; 4]>,
+) -> Vec<(usize, &'a str, CollectionMemberState)> {
+    animals
+        .iter()
+        .enumerate()
+        .take(4)
+        .map(|(slot, name)| (slot, name.as_str(), collection_member_state(states, slot)))
+        .collect()
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct CollectionCardLayout {
     pub card: Bounds,
@@ -2267,25 +2321,26 @@ pub(super) fn draw_collections(
                     h: layout.progress_bar.h,
                 };
                 ui.rectangle(fill.rect(), with_alpha(ui_reborn::GREEN, a));
-                let complete_state = reborn_formats::collections::SLOT_COMPLETE_STATE;
-                for (slot, animal) in def.animals.iter().enumerate().take(4) {
+                for (slot, animal, discovery) in collection_member_cards(&def.animals, states) {
                     let cell = layout.animal_cards[slot];
                     let card = CollectionCardLayout::from_cell(cell);
                     ui.rectangle(card.card.rect(), with_alpha(ui_reborn::CARD, a));
                     ui.outline(card.card.rect(), 1.5, with_alpha(rgba(14, 18, 18, 80), a));
                     let loc = element_label(ui.lang, Some(catalog), animal);
                     text_in(ui, card.name, &loc, 0.55, dark, Align::Center, fx);
-                    let done = states.map(|s| s[slot] == complete_state).unwrap_or(false);
                     let art = relative(cell, 0.07, 0.34, 0.86, 0.6);
                     let status = if preview(ui, world, animal, art, fx) {
                         relative(cell, 0.7, 0.65, 0.28, 0.32)
                     } else {
                         card.status
                     };
-                    if done {
-                        draw_check(ui, status, fx);
-                    } else {
-                        draw_lock(ui, status, fx);
+                    // COL03 : la coche ne marque que l'emplacement complet,
+                    // le cadenas que l'emplacement vide. Un membre découvert
+                    // à un stade intermédiaire n'affiche plus de cadenas.
+                    match discovery {
+                        CollectionMemberState::Complete => draw_check(ui, status, fx),
+                        CollectionMemberState::Missing => draw_lock(ui, status, fx),
+                        CollectionMemberState::Discovered => {}
                     }
                 }
                 if let Some(reward_label) =
@@ -4379,6 +4434,109 @@ mod tests {
                 assert!(!bounds.overlaps(layout.detail));
             }
         }
+    }
+
+    /// Table `21_012` synthétique à emplacements explicites (4 par
+    /// collection), pour vérifier l'appariement membre ↔ état.
+    fn collection_slot_table(rows: &[(&str, [&str; 4])]) -> Vec<u8> {
+        fn push_string(out: &mut Vec<u8>, value: &str) {
+            out.extend_from_slice(&(value.len() as u16).to_le_bytes());
+            out.extend_from_slice(value.as_bytes());
+        }
+        let mut out = Vec::new();
+        out.extend_from_slice(&(rows.len() as u32).to_le_bytes());
+        for (index, (name, slots)) in rows.iter().enumerate() {
+            push_string(&mut out, name);
+            push_string(&mut out, &format!("Collection_{index}_Name"));
+            push_string(&mut out, &format!("Collection_{index}_Desc"));
+            for slot in slots {
+                push_string(&mut out, slot);
+            }
+            out.extend_from_slice(&1u32.to_le_bytes());
+            out.extend_from_slice(&(5_000u32 * (index as u32 + 1)).to_le_bytes());
+            push_string(&mut out, "");
+            out.extend_from_slice(&(20_587u32 + index as u32).to_le_bytes());
+        }
+        out
+    }
+
+    #[test]
+    fn collection_member_cards_bind_each_slot_to_its_own_member_and_discovery_state() {
+        // COL03 : la galerie lit sa propre source (`21_012` + sauvegarde
+        // `IceAgeCollections`). Deux membres proches, un inconnu du
+        // catalogue, un emplacement vide ; l'état de découverte vient de la
+        // sauvegarde du cœur, pas du nom ni de l'ordre d'affichage.
+        let table = collection_slot_table(&[(
+            "collect_01",
+            ["deco_alpha", "deco_beta", "ani_inconnu", ""],
+        )]);
+        let mut log = CollectionLog::from_table(&table).unwrap();
+        let def = log.defs().first().unwrap().clone();
+        // La table conserve les quatre emplacements dans l'ordre ; le
+        // dernier (vide) est retiré du modèle, donc jamais listé.
+        let names: Vec<&str> = def.animals.iter().map(String::as_str).collect();
+        assert_eq!(names, vec!["deco_alpha", "deco_beta", "ani_inconnu"]);
+        // Sauvegarde absente (table seule) : tous les emplacements à 0.
+        let states = log.slot_states(&def.name);
+        assert_eq!(states, Some([0, 0, 0, 0]));
+        let cards = collection_member_cards(&def.animals, states);
+        assert_eq!(cards.len(), 3);
+        assert!(cards
+            .iter()
+            .all(|(_, _, state)| *state == CollectionMemberState::Missing));
+        // Chaque carte porte l'identifiant de son propre emplacement.
+        assert_eq!(cards[0].0, 0);
+        assert_eq!(cards[0].1, "deco_alpha");
+        assert_eq!(cards[1].0, 1);
+        assert_eq!(cards[1].1, "deco_beta");
+        assert_eq!(cards[2].1, "ani_inconnu");
+        // Les deux membres proches restent distincts (nom localisé et
+        // identifiant), sans confusion avec l'inconnu.
+        let catalog = inventory_catalog();
+        let lang: HashMap<String, String> = HashMap::from([
+            ("deco_alpha".to_string(), "Souche".to_string()),
+            ("deco_beta".to_string(), "Souche longue".to_string()),
+            ("MessageQuestionMark".to_string(), "?".to_string()),
+        ]);
+        assert_eq!(element_label(&lang, Some(&catalog), "deco_alpha"), "Souche");
+        assert_eq!(
+            element_label(&lang, Some(&catalog), "deco_beta"),
+            "Souche longue"
+        );
+        assert_eq!(element_label(&lang, Some(&catalog), "ani_inconnu"), "?");
+        // Découverte puis complétion par événements du cœur : les états des
+        // emplacements suivent la sauvegarde, index par index.
+        log.on_event("deco_alpha", 0, 2, CollWorld::Ice); // stade 2
+        let states = log.slot_states(&def.name);
+        assert_eq!(states, Some([2, 0, 0, 0]));
+        let cards = collection_member_cards(&def.animals, states);
+        assert_eq!(cards[0].2, CollectionMemberState::Discovered);
+        assert_eq!(cards[1].2, CollectionMemberState::Missing);
+        assert_eq!(cards[2].2, CollectionMemberState::Missing);
+        // Le premier membre repasse au stade supérieur sans toucher les autres.
+        log.on_event("deco_beta", 0, 1, CollWorld::Ice);
+        let cards = collection_member_cards(&def.animals, log.slot_states(&def.name));
+        assert_eq!(cards[0].2, CollectionMemberState::Discovered);
+        assert_eq!(cards[1].2, CollectionMemberState::Discovered);
+        assert_eq!(cards[2].2, CollectionMemberState::Missing);
+        // Complétion : `4` (`SLOT_COMPLETE_STATE`) vaut coché.
+        log.on_event("deco_alpha", 1, 0, CollWorld::Ice);
+        log.on_event("deco_beta", 1, 0, CollWorld::Ice);
+        let states = log.slot_states(&def.name);
+        assert_eq!(states, Some([4, 4, 0, 0]));
+        let cards = collection_member_cards(&def.animals, states);
+        assert_eq!(cards[0].2, CollectionMemberState::Complete);
+        assert_eq!(cards[1].2, CollectionMemberState::Complete);
+        assert_eq!(cards[2].2, CollectionMemberState::Missing);
+        // Emplacement hors bornes : jamais un état inventé.
+        assert_eq!(
+            collection_member_state(Some([4, 4, 0, 0]), 4),
+            CollectionMemberState::Missing
+        );
+        assert_eq!(
+            collection_member_state(None, 0),
+            CollectionMemberState::Missing
+        );
     }
 
     #[test]
