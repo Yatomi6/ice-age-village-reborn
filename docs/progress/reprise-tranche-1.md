@@ -1,6 +1,6 @@
 # Reprise immédiate — tranche 1 « Démarrage »
 
-**Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, lancer `./dev run <cache>` pour le chemin d'ouverture P55. La langue suit le mapping natif `FUN_004b71c0`; le facteur portrait suit le profil natif. Les six répliques de la file alternent les layouts gauche/droite et la flèche fait avancer cette file. U027 reste ouvert pour vérifier la cible tactile, le placement du texte, la relation avec la sauvegarde et le callback final vers le village.
+**Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Le chemin de première ouverture chargé par le client est P55, avec la langue `FUN_004b71c0`, le facteur de portrait décodé et les six répliques sourcées. L'ancienne capture comparait le panneau de chargement P=1 (récit + astuce) au dialogue P55 de l'original : ce ne sont pas le même état. Pour contrôler le P55 actuel, lancer `./dev run <cache>` sur une fenêtre paysage 16:9. U027 reste ouvert pour la cible tactile, le placement précis du texte, la condition de sauvegarde et l'état après le callback final.
 
 
 **Mise à jour 29/12 — U024** : le choix de l'astuce est décodé et implémenté (`21_000` clé 847 = 23, MT19937 `FUN_0072ac9c` à graine `time(NULL)`, clé `MessageLoadingScreenHint<index+1>`). La police exacte de la ligne d'astuce côté Java reste à confirmer.
@@ -18,9 +18,11 @@
   entrée dans `UNKNOWNS.md`, pas de valeur par défaut ni de repli.
 - **Pas d'assets propriétaires dans Git** (dépôt public). Cache local
   `~/iav-cache` en lecture seule.
-- **Langue d'affichage : français** (`22.pak_001.bin` pour l'instant, U025).
+- **Langue d'affichage : locale système** via `FUN_004b71c0`; l'essai avec
+  l'original anglais peut forcer `REBORN_P55_LANG=0`.
 - Ne pas s'arrêter sans question réelle ou jalon testable. Avant de rendre la
-  main : tests, commit ciblé, `git push origin main`, commande de test.
+  main : vérifications, commit local ciblé et commande de test. Ne pas pousser
+  sans accord explicite du propriétaire.
 - Consigner aussi les impasses et corrections dans `research/77-journal-decouvertes.md`.
 - Mettre à jour `research/76-demarrage.md`, `UNKNOWNS.md`,
   `docs/progress/tranche-1-demarrage.md` et `PROGRESS.md` à chaque étape.
@@ -32,11 +34,15 @@
 
 - Le propriétaire a validé le logo. La fermeture est liée au chargement
   effectif (U026 résolu, recherche 76 §2.12).
-- La transition vers le chargement est automatique. Le client affiche
-  l’astuce et une page de récit, avec une progression fixe à zéro.
-- Le contrôle de transparence passe sur le rendu logiciel à 1280 × 720.
-  Le choix de la police de l’astuce reste ouvert. Voir les
-  [commandes de contrôle et de recherche](tranche-1-loupe.md).
+- Pour le chemin de première ouverture, le client affiche P55 et sa file de
+  six répliques. Le contrôle visuel joint à la conversation montre l'ancien
+  rendu P=1 à gauche et P55 à droite ; il ne valide donc ni le placement ni
+  la qualité du rendu P55 courant.
+- Le callback final `FUN_004c888c` nettoie les états de panneaux puis appelle
+  `FUN_004e6714`, qui ne fait que mettre à jour les badges des nouvelles. Il
+  ne prouve pas l'entrée dans le village. La transition native reste à relier.
+- Le choix de police de l'astuce P=1 n'est pas une preuve pour le texte P55.
+  Voir les [commandes de contrôle et de recherche](tranche-1-loupe.md).
 
 ## 3. Commande de test propriétaire
 
@@ -55,8 +61,15 @@ Avec le cache déjà préparé `~/iav-cache`, la commande reste :
 ./dev run ~/iav-cache
 ```
 
-Attendu : écran bleu + logo le temps du préchargement, puis écran de
-chargement (fond, astuce et première page du récit). `Échap` quitte.
+Pour reproduire la langue anglaise de la capture originale :
+
+```bash
+REBORN_P55_LANG=0 ./dev run ~/iav-cache
+```
+
+Attendu : écran bleu + logo le temps du préchargement, puis P55 avec le
+portrait de Scrat et la première réplique. Cliquer sur la flèche pour avancer
+dans la file. `Échap` quitte.
 
 ## 4. Environnement de décodage (déjà prêt)
 
@@ -128,11 +141,13 @@ Vérifier ensuite les branches citées dans les fichiers locaux.
 
 ## 6. Prochaines étapes, dans l'ordre
 
-1. Confirmer l’ordre visuel des panneaux (U014) et les transitions (U015).
-2. Vérifier la source de progression. Le calcul de page existe déjà dans
-   `loading.rs`, mais la valeur fournie ne change pas.
-3. Vérifier le choix de l’astuce, sa police et la sélection de langue.
-4. Comparer avec l’original et demander un essai du propriétaire.
+1. Comparer P55 au bon état original sur une fenêtre paysage 16:9 : fond,
+   portrait, texte et flèche (U027).
+2. Décoder la cible native de la flèche et l'état de sauvegarde qui choisit
+   cette file (U027).
+3. Relier le callback final à l'état qui suit P55 sans inventer cet écran.
+4. Continuer la séquence de démarrage (U014/U015), notamment le chargement
+   P=1 lorsqu'il est effectivement atteint.
 
 ## 7. Inconnues ouvertes liées au démarrage
 

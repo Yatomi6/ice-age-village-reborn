@@ -1,6 +1,6 @@
 # Tranche 1 — Démarrage
 
-Statut : **en cours (décodage)** · ouverte le 28 décembre 2026.
+Statut : **en cours (implémentation et vérification)** · ouverte le 28 décembre 2026.
 
 ## Objectif
 
@@ -82,10 +82,11 @@ propriétaire.
 
 - **Jalon 1 — écran de démarrage bleu + logo Gameloft** (28 décembre 2026).
   Validé par le propriétaire (« oui, c'est le bon logo »), commit `9bc3e2a`.
-- **Jalon 2 — chargement**. Le passage depuis le logo est automatique
-  (U026 résolu). L’astuce et la première page sont affichées ensemble.
-  La progression reste à zéro. L’ordre visuel reste à confirmer (U014),
-  ainsi que le choix de l’astuce et de sa police (U024) et la langue (U025).
+- **Jalon 2 — chargement P=1**. Le passage depuis le logo est automatique
+  (U026 résolu). P=1 et ses astuces/pages `MainLoadingN` sont des états de
+  chargement décodés, mais la capture antérieure comparait P=1 à gauche avec
+  le dialogue P55 de première ouverture à droite. Elle ne constitue pas une
+  comparaison visuelle valide.
 - **Contrôle du texte**. La conversion de la clé magenta est limitée au
   format de police `0x4444`. Le test de composition vérifie que le glyphe et
   le fond se superposent et que le glyphe est dessiné en dernier.
@@ -114,4 +115,22 @@ ouverte (U024). Vérifié par `cargo test -p reborn-app` (16 tests).
 
 Voir [recherche 78](../../research/78-dialogue-p55.md). Après réimport dans un cache privé avec les polices et le logo, lancer `./dev run <cache>` : le client choisit la langue selon `FUN_004b71c0`, applique le facteur portrait de `FUN_004bfba0` et rend les six répliques mises en file par `FUN_00504e98`, avec l'alternance gauche/droite. Le clic dans la zone dessinée de la flèche avance. Restent à vérifier au toucher la cible exacte, le placement des glyphes, le lien avec la sauvegarde, le callback final vers le village et la comparaison propriétaire.
 
-La mise à jour des fichiers partagés `UNKNOWNS.md`, `PROGRESS.md` et du tableau de bord est à faire par l'intégrateur lors de l'intégration : ce worktree reste limité au code et à la documentation de tranche/recherche.
+Les fichiers partagés `UNKNOWNS.md`, `PROGRESS.md` et le tableau de bord ont
+été mis à jour dans cette reprise solo. Aucun asset propriétaire n'a été
+ajouté au dépôt.
+
+### Correction après comparaison de la capture (28 décembre 2026)
+
+- Le bon état de première ouverture visible dans la capture originale est
+  P55 : Scrat et `Dialog_NewStoryDialog_1_1`. L'ancien rendu local visible à
+  gauche était P=1, avec récit et astuce. Ils ne sont pas le même état.
+- Le client démarre désormais sur P55; l'ancien rendu de secours P=1 a été
+  supprimé de `loading.rs` pour qu'il ne puisse pas se présenter comme
+  l'ouverture du jeu.
+- La capture de l'application actuelle sur cette machine s'est faite sur une
+  fenêtre haute et étroite; elle ne permet pas de trancher la netteté ni le
+  cadrage par rapport à la référence paysage. Aucune modification de zoom ou
+  de texture n'est justifiée sans cette comparaison dans le même format.
+- Le callback final `FUN_004c888c` appelle `FUN_004e6714`, qui met à jour les
+  badges de nouvelles. Il ne prouve pas l'entrée dans le village. Le client
+  conserve donc le dernier dialogue jusqu'au décodage de cette transition.

@@ -41,6 +41,15 @@ La frame 60 contient le disque vide. 00497ab0–00497ac8 crée UI+0x1758 quand d
   avance actuellement sur la zone dessinée de la flèche, calculée depuis sa
   frame BSprite et son placement; l'étendue exacte de la cible native reste à
   comparer au toucher propriétaire.
-- L'état après `FUN_004c888c` et le lien avec la sauvegarde restent à décoder;
-  le client conserve donc la dernière réplique au lieu d'inventer l'écran
-  suivant.
+- `FUN_004c888c` nettoie plusieurs états de panneaux puis appelle
+  `FUN_004e6714`. Cette dernière fonction ne fait que mettre à jour deux
+  drapeaux de badge selon `InGameBrowser::GetUnreadNewsNumber()` et le type
+  d'état à `+0x250`; elle ne sélectionne pas le village. Le dispatch P55
+  `FUN_005e1844`, case `0x37`, appelle séparément `FUN_004e62dc` après la
+  sélection d'un layout. Ces fonctions ne suffisent donc pas à établir l'état
+  qui suit la file. Le client conserve la dernière réplique au lieu d'inventer
+  l'écran suivant.
+- Le lien avec la sauvegarde et la condition qui déclenche la file restent à
+  relier au chargement du profil : `UI+0xa33`, `UI+0xa30` et les branches de
+  `FUN_00499b44` sont des indices, pas encore une preuve de l'état réel du
+  fichier de sauvegarde.

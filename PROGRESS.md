@@ -2,6 +2,8 @@
 
 **Tranche 1 — [dialogue P55](research/78-dialogue-p55.md)**. Le lancement ouvre P55; la file des six premières répliques, leur alternance de layout et l'activation par flèche sont implémentées depuis les fonctions natives. La cible tactile, le placement exact du texte, le callback final vers le village et la sélection selon sauvegarde restent à vérifier par comparaison et essai propriétaire.
 
+La capture comparée dans la conversation montrait P=1 (récit + astuce) dans le client à gauche et P55 (Scrat + dialogue) dans l'original à droite. Elle ne permet pas de mesurer la netteté du rendu P55. Sur cette machine, la fenêtre du client est haute et étroite; il faut l'essai propriétaire en paysage 16:9 pour valider fond, placement et interaction.
+
 
 _Mise à jour du 28 décembre 2026._
 

@@ -167,3 +167,25 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   ces six textes et choisit les rangées correspondantes de `19_055`; il fait
   avancer au clic dans les bornes dessinées de la flèche. La zone native de
   hit-test et l'état après le callback final restent à valider.
+
+## 28 décembre 2026 — capture de première ouverture et callback P55
+
+- La capture fournie mettait en regard deux états différents : le client
+  affichait P=1 (récit et astuce), l'original affichait P55 (Scrat et
+  `Dialog_NewStoryDialog_1_1`). La différence de cadrage et de netteté ne
+  pouvait pas être attribuée au même état de rendu.
+- Le client charge actuellement P55 par le chemin sourcé
+  `UI+0xa36` → `FUN_00505dc8` → `FUN_00504e98`. L'ancien rendu de secours
+  récit/astuce a été retiré de `loading.rs`, pour qu'il ne puisse pas se
+  substituer à cet état.
+- Décompilation directe des fonctions de fin : `FUN_004c888c` nettoie les
+  panneaux et appelle `FUN_004e6714`; cette dernière ne modifie que les
+  drapeaux des badges de nouvelles selon `GetUnreadNewsNumber()`. Elle ne
+  charge pas le village. La branche P55 `FUN_005e1844`, case `0x37`, appelle
+  `FUN_004e62dc`, qui ferme des panneaux UI (`0x4f`, `0x34`) et joue
+  `sfx_ui_retract` si ses drapeaux l'indiquent. Aucun de ces corps ne prouve
+  l'état qui suit la file.
+- Capture de notre binaire sur le bureau courant : la fenêtre est portrait
+  (955×1048), tandis que la référence fournie est paysage. Elle confirme que
+  P55 est rendu, mais ne permet pas de valider le cadrage/qualité contre la
+  capture. Aucun zoom ou remplacement de texture n'a été appliqué sans preuve.
