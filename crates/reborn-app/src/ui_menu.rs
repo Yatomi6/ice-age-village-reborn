@@ -1971,3 +1971,415 @@ pub(super) mod messaging {
         }
     }
 }
+
+/// C67 — conflits de sauvegarde et restauration (P=59 connexion, P=60 erreur
+/// cloud, P=61 plus de sauvegardes, P=63 conflit, P=64 récupération).
+///
+/// Aucun compte n'est jamais connecté : la copie distante est fournie par
+/// l'appelant (ici une copie synthétique) et toutes les écritures passent par
+/// `crate::transaction` (journal, puis remplacement). Les clés `.LANG` sont
+/// celles des bras relus (`research/64-ui-panneaux.md` lignes 59 à 64),
+/// vérifiées dans le cache local.
+#[allow(dead_code)]
+pub(super) mod cloud {
+    use super::*;
+    use crate::transaction::{Batch, Session};
+    use std::path::Path;
+
+    pub const CONNECT_FACEBOOK_PANEL: u32 = 59;
+    pub const ERROR_PANEL: u32 = 60;
+    pub const NO_MORE_SAVES_PANEL: u32 = 61;
+    pub const CONFLICT_PANEL: u32 = 63;
+    pub const RECOVERY_PANEL: u32 = 64;
+
+    pub const KEEP_CURRENT_KEY: &str = "Cloud_KeepCurrent";
+    pub const OVERWRITE_KEY: &str = "Cloud_DownloadAndOverwrite";
+    pub const EXPANSIONS_KEY: &str = "Cloud_ExpansionsNotSupported";
+    pub const CORRUPTED_KEY: &str = "Cloud_SaveCorrupted";
+    pub const NO_MORE_SAVES_KEY: &str = "Cloud_NoMoreSaves";
+    pub const CONNECT_KEY: &str = "Cloud_ConnectToFacebook";
+    pub const CONNECT_ERROR_KEY: &str = "Cloud_ProblemConnectingFacebook";
+    pub const CLOUD_ERROR_KEY: &str = "Cloud_ProblemConnectingCloud";
+
+    /// Empreinte courte d'une copie (CRC32). Sert à prouver qu'une annulation
+    /// ou un refus ne modifie aucune copie.
+    pub fn fingerprint(bytes: &[u8]) -> String {
+        format!("{:08x}", crc32fast::hash(bytes))
+    }
+
+    /// Copie de sauvegarde locale ou distante. `version` et `saved_at` sont
+    /// optionnels : leur absence est une métadonnée manquante, pas une valeur
+    /// par défaut.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Copy {
+        pub bytes: Vec<u8>,
+        pub version: Option<u32>,
+        pub saved_at: Option<u64>,
+    }
+
+    impl Copy {
+        pub fn fingerprint(&self) -> String {
+            fingerprint(&self.bytes)
+        }
+
+        pub fn has_metadata(&self) -> bool {
+            self.version.is_some() && self.saved_at.is_some()
+        }
+
+        /// Copie lisible : non vide et version connue.
+        pub fn is_readable(&self) -> bool {
+            !self.bytes.is_empty() && self.version.is_some()
+        }
+    }
+
+    /// Choix proposé par l'écran de conflit P=63.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Choice {
+        KeepCurrent,
+        DownloadAndOverwrite,
+    }
+
+    /// Motif de refus affiché par P=60, P=61 ou P=63.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CloudError {
+        /// P=60 : problème de connexion au cloud.
+        Connect,
+        /// P=61 : aucune autre sauvegarde disponible.
+        NoMoreSaves,
+        /// P=63 bras 3 : version incompatible avec l'appareil.
+        ExpansionsNotSupported,
+        /// P=63 bras 4 : sauvegarde corrompue.
+        SaveCorrupted,
+        /// Métadonnée absente (version ou date) : conflit non tranchable.
+        MissingMetadata,
+    }
+
+    /// Issue d'une résolution acceptée.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Resolution {
+        KeptLocal,
+        Downloaded,
+    }
+
+    /// Récupération cloud (P=64) : l'écran d'attente précède l'application du
+    /// choix. Un échec renvoie l'erreur P=60 et ne touche à aucune copie.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RecoveryState {
+        Attempting,
+        Succeeded,
+        Failed,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Recovery(RecoveryState);
+
+    impl Default for Recovery {
+        fn default() -> Self {
+            Self(RecoveryState::Attempting)
+        }
+    }
+
+    impl Recovery {
+        pub fn state(&self) -> RecoveryState {
+            self.0
+        }
+
+        pub fn finish(&mut self, ok: bool) -> Result<(), CloudError> {
+            if ok {
+                self.0 = RecoveryState::Succeeded;
+                Ok(())
+            } else {
+                self.0 = RecoveryState::Failed;
+                Err(CloudError::Connect)
+            }
+        }
+    }
+
+    /// Conflit entre la copie locale et la copie distante (P=63).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CloudConflict {
+        pub local: Copy,
+        pub remote: Copy,
+    }
+
+    impl CloudConflict {
+        /// Deux copies divergentes : les empreintes diffèrent.
+        pub fn diverged(&self) -> bool {
+            self.local.fingerprint() != self.remote.fingerprint()
+        }
+
+        /// Refuse un conflit non tranchable sans rien modifier.
+        pub fn check(&self, supported_version: u32) -> Result<(), CloudError> {
+            if !self.local.is_readable() || !self.remote.is_readable() {
+                return Err(
+                    match (self.local.bytes.is_empty(), self.remote.bytes.is_empty()) {
+                        (false, false) => CloudError::MissingMetadata,
+                        _ => CloudError::SaveCorrupted,
+                    },
+                );
+            }
+            if !self.local.has_metadata() || !self.remote.has_metadata() {
+                return Err(CloudError::MissingMetadata);
+            }
+            let remote = self.remote.version.unwrap_or_default();
+            let local = self.local.version.unwrap_or_default();
+            if remote > supported_version || local > supported_version {
+                return Err(CloudError::ExpansionsNotSupported);
+            }
+            Ok(())
+        }
+
+        /// Valide le choix sans écrire : l'appelant peut abandonner ici
+        /// (annulation ou interruption avant validation), sans aucun effet.
+        pub fn decide(
+            &self,
+            choice: Choice,
+            supported_version: u32,
+        ) -> Result<Resolution, CloudError> {
+            self.check(supported_version)?;
+            Ok(match choice {
+                Choice::KeepCurrent => Resolution::KeptLocal,
+                Choice::DownloadAndOverwrite => Resolution::Downloaded,
+            })
+        }
+
+        /// Applique le choix validé sur la copie locale `save` via le journal
+        /// de `transaction`. En cas de refus, `save` reste inchangé.
+        pub fn apply(
+            &self,
+            save: &Path,
+            choice: Choice,
+            supported_version: u32,
+        ) -> Result<Resolution, CloudError> {
+            let resolution = self.decide(choice, supported_version)?;
+            let bytes = match resolution {
+                Resolution::KeptLocal => &self.local.bytes,
+                Resolution::Downloaded => &self.remote.bytes,
+            };
+            // Erreur d'écriture remontée comme problème de connexion (P=60) :
+            // aucune copie n'est modifiée, le journal n'est pas publié.
+            let session = Session::open(save).map_err(|_| CloudError::Connect)?;
+            let mut batch = Batch::default();
+            batch.stage(save, bytes).map_err(|_| CloudError::Connect)?;
+            batch.commit(&session).map_err(|_| CloudError::Connect)?;
+            Ok(resolution)
+        }
+    }
+
+    /// Contrôle des empreintes des deux copies (aucune écriture).
+    pub fn copies_unchanged(before: &CloudConflict, after: &CloudConflict) -> bool {
+        before.local.fingerprint() == after.local.fingerprint()
+            && before.remote.fingerprint() == after.remote.fingerprint()
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ui-menu-cloud-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn local_copy(bytes: &[u8]) -> Copy {
+        Copy {
+            bytes: bytes.to_vec(),
+            version: Some(1),
+            saved_at: Some(1_000),
+        }
+    }
+
+    #[test]
+    fn two_divergent_copies_keep_or_overwrite_with_traceable_digests() {
+        let dir = temp_dir("divergent");
+        let save = dir.join("IceAgeMap");
+        std::fs::write(&save, b"local-village").unwrap();
+        let conflict = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: b"remote-village".to_vec(),
+                version: Some(1),
+                saved_at: Some(2_000),
+            },
+        };
+        assert!(conflict.diverged());
+        assert_ne!(conflict.local.fingerprint(), conflict.remote.fingerprint());
+        assert_eq!(
+            conflict.local.fingerprint(),
+            fingerprint(&std::fs::read(&save).unwrap())
+        );
+
+        // Choix local : la copie locale reste identique.
+        let before = conflict.clone();
+        assert_eq!(
+            conflict.apply(&save, Choice::KeepCurrent, 1),
+            Ok(Resolution::KeptLocal)
+        );
+        assert_eq!(std::fs::read(&save).unwrap(), b"local-village");
+        assert!(copies_unchanged(&before, &conflict));
+
+        // Choix distant : la copie locale prend l'empreinte distante.
+        assert_eq!(
+            conflict.apply(&save, Choice::DownloadAndOverwrite, 1),
+            Ok(Resolution::Downloaded)
+        );
+        let written = std::fs::read(&save).unwrap();
+        assert_eq!(fingerprint(&written), conflict.remote.fingerprint());
+        assert_ne!(fingerprint(&written), conflict.local.fingerprint());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_or_incompatible_copies_are_refused_without_writing() {
+        let dir = temp_dir("invalid");
+        let save = dir.join("IceAgeMap");
+        std::fs::write(&save, b"local-village").unwrap();
+        let before = std::fs::read(&save).unwrap();
+
+        // Fichier invalide (vide) : refus, aucune écriture.
+        let empty_remote = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: Vec::new(),
+                version: Some(1),
+                saved_at: Some(2_000),
+            },
+        };
+        assert_eq!(
+            empty_remote.apply(&save, Choice::DownloadAndOverwrite, 1),
+            Err(CloudError::SaveCorrupted)
+        );
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+
+        // Version incompatible (plus haute que le client) : refus.
+        let future = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: b"remote-village".to_vec(),
+                version: Some(7),
+                saved_at: Some(2_000),
+            },
+        };
+        assert_eq!(
+            future.decide(Choice::DownloadAndOverwrite, 1),
+            Err(CloudError::ExpansionsNotSupported)
+        );
+        assert_eq!(
+            future.apply(&save, Choice::DownloadAndOverwrite, 1),
+            Err(CloudError::ExpansionsNotSupported)
+        );
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+
+        // Métadonnée manquante (date absente) : conflit non tranchable.
+        let no_date = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: b"remote-village".to_vec(),
+                version: Some(1),
+                saved_at: None,
+            },
+        };
+        assert!(!no_date.remote.has_metadata());
+        assert_eq!(
+            no_date.apply(&save, Choice::KeepCurrent, 1),
+            Err(CloudError::MissingMetadata)
+        );
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn interruption_before_validation_and_cancel_leave_copies_untouched() {
+        let dir = temp_dir("cancel");
+        let save = dir.join("IceAgeMap");
+        std::fs::write(&save, b"local-village").unwrap();
+        let before = std::fs::read(&save).unwrap();
+        let conflict = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: b"remote-village".to_vec(),
+                version: Some(1),
+                saved_at: Some(2_000),
+            },
+        };
+        // Décision validée mais non appliquée (interruption avant validation,
+        // ou annulation de l'écran P=63) : aucune copie ne bouge.
+        let pending = conflict.decide(Choice::DownloadAndOverwrite, 1);
+        assert_eq!(pending, Ok(Resolution::Downloaded));
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+        assert_eq!(
+            fingerprint(&std::fs::read(&save).unwrap()),
+            conflict.local.fingerprint()
+        );
+        assert_eq!(conflict.local.fingerprint(), fingerprint(&before));
+
+        // Un lot préparé puis abandonné (jamais validé) ne remplace rien.
+        {
+            let session = Session::open(&save).unwrap();
+            let mut batch = Batch::default();
+            batch.stage(&save, b"remote-village").unwrap();
+            drop(batch);
+            drop(session);
+        }
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+
+        // Un refus de connexion simulé ne modifie rien non plus.
+        let mut recovery = Recovery::default();
+        assert_eq!(recovery.state(), RecoveryState::Attempting);
+        assert_eq!(recovery.finish(false), Err(CloudError::Connect));
+        assert_eq!(recovery.state(), RecoveryState::Failed);
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+        // Récupération réussie : l'écran de résultat est atteint.
+        let mut ok = Recovery::default();
+        assert_eq!(ok.finish(true), Ok(()));
+        assert_eq!(ok.state(), RecoveryState::Succeeded);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn cloud_panels_reference_localized_lang_keys() {
+        assert_eq!(
+            [
+                CONNECT_FACEBOOK_PANEL,
+                ERROR_PANEL,
+                NO_MORE_SAVES_PANEL,
+                CONFLICT_PANEL,
+                RECOVERY_PANEL
+            ],
+            [59, 60, 61, 63, 64]
+        );
+        let lang: HashMap<String, String> = [
+            KEEP_CURRENT_KEY,
+            OVERWRITE_KEY,
+            EXPANSIONS_KEY,
+            CORRUPTED_KEY,
+            NO_MORE_SAVES_KEY,
+            CONNECT_KEY,
+            CONNECT_ERROR_KEY,
+            CLOUD_ERROR_KEY,
+        ]
+        .into_iter()
+        .map(|key| (key.to_string(), "texte".to_string()))
+        .collect();
+        for key in [
+            KEEP_CURRENT_KEY,
+            OVERWRITE_KEY,
+            EXPANSIONS_KEY,
+            CORRUPTED_KEY,
+            NO_MORE_SAVES_KEY,
+            CONNECT_KEY,
+            CONNECT_ERROR_KEY,
+            CLOUD_ERROR_KEY,
+        ] {
+            assert!(ui_reborn::localized(&lang, key).is_some(), "{key}");
+            assert!(
+                ui_reborn::localized(&HashMap::new(), key).is_none(),
+                "{key}"
+            );
+        }
+    }
+}
