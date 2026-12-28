@@ -774,9 +774,18 @@ pub(super) fn on_wheel(
         screen.scroll = 0;
         return;
     }
+    screen.scroll = scroll_by(screen.scroll, delta, count);
+}
+
+/// Défilement borné des listes : repart de la position réellement affichée
+/// (`min(max_start)`) pour qu'une liste raccourcie ne bloque pas la molette.
+pub(super) fn scroll_by(scroll: usize, delta: isize, count: usize) -> usize {
+    if count == 0 {
+        return 0;
+    }
     let max_start = count.saturating_sub(VISIBLE_ROWS);
-    let next = screen.scroll as isize + delta;
-    screen.scroll = next.clamp(0, max_start as isize) as usize;
+    let start = scroll.min(max_start) as isize;
+    (start + delta).clamp(0, max_start as isize) as usize
 }
 
 /// Clic sur un élément de l'écran VIP/Événements. Aucune monnaie n'est
@@ -1896,7 +1905,13 @@ mod tests {
     }
     #[test]
     fn layout_respects_hitbox_and_stays_inside_panel() {
-        for (w, h) in [(938., 522.), (1280., 720.), (1920., 800.)] {
+        for (w, h) in [
+            (938., 522.),
+            (1168., 730.),
+            (1280., 720.),
+            (1024., 768.),
+            (1920., 800.),
+        ] {
             let layout = VipLayout::new(w, h);
             assert!(layout.close.w >= MIN_HITBOX && layout.close.h >= MIN_HITBOX);
             for tab in layout.tabs {
@@ -1927,6 +1942,58 @@ mod tests {
             assert!(daily.action.h >= MIN_HITBOX);
             assert!(daily.action.y + daily.action.h <= layout.body.y + layout.body.h);
         }
+    }
+
+    #[test]
+    fn wheel_scroll_clamps_from_the_displayed_start() {
+        // Liste raccourcie après changement de langue : la position affichée
+        // vaut max_start, la première molette remonte donc réellement d'une ligne.
+        assert_eq!(scroll_by(7, -1, 7), 1);
+        assert_eq!(scroll_by(7, 1, 7), 2);
+        assert_eq!(scroll_by(0, -1, 7), 0);
+        assert_eq!(scroll_by(2, 1, 7), 2);
+        assert_eq!(scroll_by(5, -1, 4), 0);
+        assert_eq!(scroll_by(3, 1, 0), 0);
+        // Langue longue : les titres restent entiers avant ajustement de police.
+        let mut data = sample_data();
+        data.events.push(EventDef {
+            name: "EASTER".into(),
+            a: 404,
+            b: 193,
+            c: 902,
+        });
+        let long = "Sonderangebot: Mammutschutzgebühr Übergangsrabatt für alle Bewohner";
+        let language = HashMap::from([
+            (
+                "MainLiveOpsSeasonalChristmasAll_Title".to_string(),
+                long.to_string(),
+            ),
+            (
+                "MainLiveOpsSeasonalCurrencyEaster_Title".to_string(),
+                "Pâques".to_string(),
+            ),
+        ]);
+        let rows = event_rows(&data, &language, None);
+        assert_eq!(rows.len(), 2);
+        assert!(matches!(&rows[0], EventDisplay::Theme { title, .. } if title == long));
+        assert_eq!(scroll_by(usize::MAX, 1, rows.len()), 0);
+    }
+
+    #[test]
+    fn daily_reward_is_claimable_once_and_not_lost_on_refusal() {
+        use reborn_core::vip::{day_index, MS_PER_DAY as D};
+        let day = 10 * D;
+        let mut state = DailyBonusState::default();
+        // Écriture refusée : l'état reste immuable et la récompense reste offerte.
+        assert!(save_claim(&mut state, day, |_| Err("refusé".into())).is_err());
+        assert_eq!(state, DailyBonusState::default());
+        assert_eq!(proposed_claim(&state, day).map(|p| p.1), Some(1));
+        assert_eq!(save_claim(&mut state, day, |_| Ok(())).unwrap(), Some(1));
+        // Même jour (y compris au bord de minuit) : aucune seconde présentation.
+        assert_eq!(proposed_claim(&state, day), None);
+        assert_eq!(proposed_claim(&state, day + D - 1), None);
+        assert_eq!(day_index(day + D), 11);
+        assert_eq!(proposed_claim(&state, day + D).map(|p| p.1), Some(2));
     }
 
     #[test]
