@@ -1,0 +1,305 @@
+//! Diagnostic statique de la première entrée de 00504e98. Voir research/78.
+use super::*;
+use reborn_formats::bsprite::{aframe_index, fmodule_index, Module};
+
+// Profil HD, 006e1c60 et 006e1ebc.
+const HD: f32 = 1.33;
+const MARGIN: i32 = 30;
+
+fn records(mut bytes: &[u8]) -> Option<Vec<Vec<i16>>> {
+    let mut rows = Vec::new();
+    while !bytes.is_empty() {
+        let n = usize::try_from(i16::from_le_bytes(bytes.get(8..10)?.try_into().ok()?)).ok()?;
+        let (row, rest) = bytes.split_at_checked(2 * (5 + n))?;
+        let words: Vec<_> = row
+            .chunks_exact(2)
+            .map(|p| i16::from_le_bytes([p[0], p[1]]))
+            .collect();
+        if !matches!((words[0], n), (1, 25) | (7, 11)) {
+            return None;
+        }
+        rows.push(words);
+        bytes = rest;
+    }
+    Some(rows)
+}
+
+struct Sprite {
+    texture: Texture2D,
+    header: BspriteHeader,
+}
+
+impl Sprite {
+    fn load(cache: &Path, id: i16, frames: &[usize]) -> Option<Self> {
+        let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
+        let header = load_header(cache, &name)?;
+        for &i in frames {
+            let frame = header.frames.get(i)?;
+            let start = frame.first_fmodule as usize;
+            if frame.bounds?.h == 0 {
+                return None;
+            }
+            for fm in header
+                .fmodules
+                .get(start..start + frame.fmodule_count as usize)?
+            {
+                if fm.flags & 0x3c != 0
+                    || !matches!(
+                        header.modules.get(fmodule_index(fm))?,
+                        Module::Image { .. } | Module::FillRect { .. }
+                    )
+                {
+                    return None;
+                }
+            }
+        }
+        Some(Self {
+            texture: load_texture(&cache.join(format!("textures/{name}.png")))?,
+            header,
+        })
+    }
+
+    fn draw(&self, index: usize, pos: Vec2, scale: Vec2) {
+        let frame = &self.header.frames[index];
+        let start = frame.first_fmodule as usize;
+        for fm in &self.header.fmodules[start..start + frame.fmodule_count as usize] {
+            let p = pos + scale * vec2(fm.x as f32, fm.y as f32);
+            match self.header.modules[fmodule_index(fm)] {
+                Module::Image { x, y, w, h } => draw_texture_ex(
+                    &self.texture,
+                    p.x,
+                    p.y,
+                    WHITE,
+                    DrawTextureParams {
+                        source: Some(Rect::new(x as f32, y as f32, w as f32, h as f32)),
+                        dest_size: Some(scale * vec2(w as f32, h as f32)),
+                        flip_x: fm.flags & 1 != 0,
+                        flip_y: fm.flags & 2 != 0,
+                        ..Default::default()
+                    },
+                ),
+                Module::FillRect { color, w, h } => {
+                    let [a, r, g, b] = color.to_be_bytes();
+                    draw_rectangle(
+                        p.x,
+                        p.y,
+                        scale.x * w as f32,
+                        scale.y * h as f32,
+                        Color::from_rgba(r, g, b, a),
+                    );
+                }
+                _ => unreachable!("modules validés au chargement"),
+            }
+        }
+    }
+}
+
+pub(super) struct Dialogue {
+    rows: Vec<Vec<i16>>,
+    portrait: Sprite,
+    tail: Sprite,
+    bubble: Sprite,
+    arrow: Sprite,
+    space: f32,
+    text: String,
+    height: i32,
+    leading: i32,
+}
+
+fn wrap(text: &str, width: f32, font: &Font<'_>) -> Option<String> {
+    let mut lines = Vec::new();
+    for paragraph in text.lines() {
+        let mut line = String::new();
+        for word in paragraph.split(' ') {
+            if font.line_width(word) > width {
+                return None;
+            }
+            if !line.is_empty() {
+                if font.line_width(&line) + font.line_width(" ") + font.line_width(word) > width {
+                    lines.push(std::mem::take(&mut line));
+                } else {
+                    line.push(' ');
+                }
+            }
+            line.push_str(word);
+        }
+        lines.push(line);
+    }
+    (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+impl Dialogue {
+    pub(super) fn load(
+        cache: &Path,
+        lang: &LoadedLang,
+        header: &BspriteHeader,
+        mapping: &[Option<u32>],
+        advances: &[f32],
+    ) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("panels/19_055.bin")).ok()?)?;
+        if rows.len() != 12
+            || rows[..5].iter().any(|r| r[0] != 1)
+            || rows[5][0] != 7
+            || rows[0][5..7] != [303, 0]
+            || rows[0][28] != 3
+            || rows[1][6] != 8
+            || rows[2][5] != 202
+            || rows[4][5] != 200
+            || rows[4][27] != rows[0][1]
+            || rows[3][5] != 4
+            || rows[1][5] != 103
+            || [0, 1, 3].iter().any(|&i: &usize| rows[i][10] != 1)
+            || [1, 2, 3].iter().any(|&i: &usize| rows[i][27] != rows[0][1])
+            || rows[5][11] != rows[0][1]
+            || rows[5][7] != 1
+        {
+            return None;
+        }
+        let start = header.frames.first()?.first_fmodule as usize;
+        if header.frames.first()?.fmodule_count < 3 {
+            return None;
+        }
+        let markers = header.fmodules.get(start..start + 3)?;
+        let height = i32::from(markers[1].y) - i32::from(markers[0].y);
+        let leading = i32::from(markers[2].y) - i32::from(markers[1].y);
+        let text = lang.get("Dialog_NewStoryDialog_1_1")?;
+        let space = *advances.get(mapping.iter().position(|&cp| cp == Some(' ' as u32))?)?;
+        let font = Font::new(
+            Atlas { id: 2, header },
+            Some(mapping),
+            advances,
+            space,
+            (height + leading) as f32,
+        );
+        for c in text.chars().chain([' ']).filter(|&c| c != '\n') {
+            let frame = header.frames.get(font.glyph(c)?)?;
+            if frame.fmodule_count == 0
+                || header.fmodules.get(frame.first_fmodule as usize)?.module != 0
+            {
+                return None;
+            }
+        }
+        let text = wrap(text, rows[5][5] as f32, &font)?;
+        let arrow = Sprite::load(cache, rows[4][5], &[rows[4][6] as usize])?;
+        let anim = arrow.header.anims.first()?;
+        let af = arrow.header.aframes.get(anim.first_aframe as usize)?;
+        if anim.aframe_count == 0 || af.flags != 0 || aframe_index(af) != rows[4][6] as usize {
+            return None;
+        }
+        let bubble = Sprite::load(cache, rows[2][5], &[58, 59, 60])?;
+        let height_fixed = [58, 60]
+            .map(|i| (bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32)
+            .iter()
+            .sum::<i32>();
+        let block = i32::try_from(text.lines().count())
+            .ok()?
+            .checked_mul(height + leading)?
+            .checked_sub(leading)?;
+        if height <= 0 || leading < 0 || block > 640 - 4 * MARGIN || height_fixed > 640 - 2 * MARGIN
+        {
+            return None;
+        }
+        Some(Self {
+            space,
+            arrow,
+            portrait: Sprite::load(cache, rows[1][5], &[rows[1][6] as usize])?,
+            tail: Sprite::load(cache, rows[3][5], &[rows[3][6] as usize])?,
+            bubble,
+            rows,
+            text,
+            height,
+            leading,
+        })
+    }
+
+    pub(super) fn draw(&self, screen: &LoadingScreen, size: [u32; 2]) {
+        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+        let Some(viewport) = Viewport::new([w, 640], size) else {
+            return;
+        };
+        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        let root = &self.rows[0];
+        let x = i64::from(root[2]) * i64::from(w) / 960;
+        let dx = x as f32 - root[2] as f32;
+        let pos = |r: &[i16]| vec2(r[2] as f32 + dx, r[3] as f32);
+
+        let mut bg = Item::new(
+            Content::Frame(
+                Atlas {
+                    id: 1,
+                    header: &screen.background_header,
+                },
+                root[6] as usize,
+            ),
+            pos(root).to_array(),
+        );
+        bg.scale = [HD * w as f32 / 960., HD];
+        clear_background(BLACK);
+        screen.render(&compose(viewport, &[bg]), [1.; 3]);
+        for (i, sprite) in [(1, &self.portrait), (3, &self.tail)] {
+            let row = &self.rows[i];
+            sprite.draw(row[6] as usize, pos(row) * unit, unit);
+        }
+
+        // 00619f8c, un bloc de texte court sans titre.
+        let anchor = pos(&self.rows[2]);
+        let line = self.height + self.leading;
+        let block = self.text.lines().count() as i32 * line - self.leading;
+        let h = |i: usize| (self.bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32;
+        let margin = MARGIN;
+        let extra = (block + 2 * margin - h(58) - h(60)).max(0);
+        let half = (h(58) + extra + h(60)) / 2;
+        let center = (anchor.y as i32).clamp(half + margin, 640 - half - margin);
+        let top = center - half;
+        let draw = |i, y: i32, sy| {
+            self.bubble
+                .draw(i, vec2(anchor.x, y as f32) * unit, unit * HD * vec2(1., sy))
+        };
+        draw(58, top, 1.);
+        if extra > 0 {
+            draw(59, top + h(58), extra as f32 / h(59) as f32);
+        }
+        draw(60, top + h(58) + extra, 1.);
+        // UI+0x1758, première image de l'animation 0 (005f1250).
+        let af = &self.arrow.header.aframes[self.arrow.header.anims[0].first_aframe as usize];
+        let origin = vec2(pos(&self.rows[4]).x, (top + h(58) + extra + 46) as f32);
+        self.arrow.draw(
+            aframe_index(af),
+            (origin + vec2(af.x as f32, af.y as f32)) * unit,
+            unit,
+        );
+        let row = &self.rows[5];
+        let center_text = pos(row) + vec2((row[5] / 2) as f32, (row[6] / 2) as f32);
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            self.space,
+            line as f32,
+        );
+        let y = center_text.y + (center - block / 2 + self.height) as f32 - anchor.y;
+        let item = loading_text(&font, &self.text, [center_text.x, y]);
+        screen.render(&compose(viewport, &[item]), [1.; 3]);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn rejects_partial_or_invalid_records() {
+        let mut row = [0u8; 32];
+        row[0] = 7;
+        row[8] = 11;
+        for n in 1..row.len() {
+            assert!(records(&row[..n]).is_none());
+        }
+        assert_eq!(records(&row).unwrap().len(), 1);
+        row[9] = 255;
+        assert!(records(&row).is_none());
+    }
+}
