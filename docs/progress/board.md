@@ -31,6 +31,10 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [SRC05](tasks/ui-src05.md) | Couverture des panneaux et variantes | P0 | intégrée (FreePi-1, 2990f03) | — | `agent/ui-src05` |
 | [SRC02](tasks/ui-src02.md) | Inventaire des éléments de remplacement | P0 | intégrée (FreeBuff, bc56b73) | — | `agent/ui-src02` |
 | [SRC08](tasks/ui-src08.md) | Sources des amis et des visites | P0 | intégrée (FreePi-1, 1c7f8a2) | — | `agent/ui-lot-src08-geo01-qst01` |
+| [SRC05-01](tasks/ui/suites/SRC05-01-pages-externes-p12.md) | Pages externes de P=12 et échec silencieux de Reading::open | P1 | attribuée (Codex, lot ui-lot-src05-suites) | SRC05 | `agent/ui-lot-src05-suites` |
+| [SRC05-02](tasks/ui/suites/SRC05-02-reprise-sans-textures.md) | Écran de reprise « aucune texture » (cache absent) | P1 | attribuée (Codex, lot ui-lot-src05-suites) | SRC05 | `agent/ui-lot-src05-suites` |
+| [SRC05-03](tasks/ui/suites/SRC05-03-bandeaux-notice-sauvegarde.md) | Bandeaux notice et flash de sauvegarde | P1 | attribuée (Codex, lot ui-lot-src05-suites) | SRC05 | `agent/ui-lot-src05-suites` |
+| [SRC05-04](tasks/ui/suites/SRC05-04-notices-sans-route.md) | Notices et disclaimers : pages déclarées sans route | P1 | attribuée (Codex, lot ui-lot-src05-suites) | SRC05 | `agent/ui-lot-src05-suites` |
 
 ### Vague 2 — 10 fiches
 
