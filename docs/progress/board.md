@@ -68,8 +68,8 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
-| [GEO03](tasks/ui-geo03.md) | Découpe des listes et panneaux imbriqués | P0 | attribuée (FreePi-1, lot ui-lot-geo03-geo04-geo08) | GEO02 | `agent/ui-lot-geo03-geo04-geo08` |
-| [GEO04](tasks/ui-geo04.md) | Correspondance entre dessin et clic | P0 | attribuée (FreePi-1, lot ui-lot-geo03-geo04-geo08) | GEO02, SRC01 | `agent/ui-lot-geo03-geo04-geo08` |
+| [GEO03](tasks/ui-geo03.md) | Découpe des listes et panneaux imbriqués | P0 | intégrée (FreePi-1, b4c6cfa) | GEO02 | `agent/ui-lot-geo03-geo04-geo08` |
+| [GEO04](tasks/ui-geo04.md) | Correspondance entre dessin et clic | P0 | intégrée (FreePi-1, b4c6cfa) | GEO02, SRC01 | `agent/ui-lot-geo03-geo04-geo08` |
 | [ART06](tasks/ui-art06.md) | Longueur des paragraphes et interlignes | P0 | en attente | ART05, GEO02 | — |
 | [HUD01](tasks/ui-hud01.md) | Barre supérieure et marges | P0 | attribuée (FreePi-2, lot ui-lot-fau02-bout01-col01-hud01) | GEO02, SRC04 | `agent/ui-lot-fau02-bout01-col01-hud01` |
 | [HUD02](tasks/ui-hud02.md) | Portrait et médaillon | P0 | en attente | SRC04, ART08 | — |
@@ -81,7 +81,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [VIL04](tasks/ui-vil04.md) | Position des pattes et pivot au sol | P0 | attribuée (Codex, lot ui-lot-vil03-vil04-vil05-ani02-ani03) | ART03, VIL01 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
 | [ANI02](tasks/ui-ani02.md) | Vies indépendantes des entités | P0 | attribuée (Codex, lot ui-lot-vil03-vil04-vil05-ani02-ani03) | ANI01, VIL01 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
 | [COL01](tasks/ui-col01.md) | Panneau et sélecteur commun | P0 | attribuée (FreePi-2, lot ui-lot-fau02-bout01-col01-hud01) | SRC06, GEO02 | `agent/ui-lot-fau02-bout01-col01-hud01` |
-| [GEO08](tasks/ui-geo08.md) | États et dimensions des boutons | P1 | attribuée (FreePi-1, lot ui-lot-geo03-geo04-geo08) | GEO02, SRC02 | `agent/ui-lot-geo03-geo04-geo08` |
+| [GEO08](tasks/ui-geo08.md) | États et dimensions des boutons | P1 | intégrée (FreePi-1, b4c6cfa) | GEO02, SRC02 | `agent/ui-lot-geo03-geo04-geo08` |
 | [VIL08](tasks/ui-vil08.md) | Caméra initiale et changement de monde | P1 | en attente | VIL01, C51 | — |
 | [ANI07](tasks/ui-ani07.md) | Animations du décor et des bâtiments | P1 | en attente | ANI01, VIL07 | — |
 | [SOC03](tasks/ui-soc03.md) | Carte et sélection de voisin | P1 | en attente | SOC02 | — |
@@ -93,7 +93,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
-| [GEO06](tasks/ui-geo06.md) | Grilles et dernières lignes | P0 | en attente | GEO03 | — |
+| [GEO06](tasks/ui-geo06.md) | Grilles et dernières lignes | P0 | attribuée (FreePi-1, worktree prêt) | GEO03 | `agent/ui-geo06` |
 | [HUD05](tasks/ui-hud05.md) | Nom, étoile et niveau | P0 | en attente | HUD01, ART07 | — |
 | [HUD06](tasks/ui-hud06.md) | Monnaies et boutons associés | P0 | en attente | HUD01, ART05 | — |
 | [HUD08](tasks/ui-hud08.md) | Objectifs et volet gauche | P0 | en attente | HUD01, QST01 | — |
