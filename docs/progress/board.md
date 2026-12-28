@@ -26,10 +26,10 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 |---|---|---|---|---|---|
 | [SRC01](tasks/ui-src01.md) | Carte des routes et des appelants | P0 | intégrée (FreePi-1, ea68442) | — | `agent/ui-src01` |
 | [SRC06](tasks/ui-src06.md) | Ressources de boutique et collections | P0 | intégrée (FreePi-2, e532056) | — | `agent/ui-src06` |
-| [SRC03](tasks/ui-src03.md) | Chaîne des ressources animales | P0 | attribuée (FreeBuff, worktree prêt) | — | `agent/ui-src03` |
+| [SRC03](tasks/ui-src03.md) | Chaîne des ressources animales | P0 | intégrée (FreeBuff, 840e8de) | — | `agent/ui-src03` |
 | [SRC07](tasks/ui-src07.md) | Catalogue des séquences du monde | P0 | attribuée (FreePi-2, worktree prêt) | — | `agent/ui-src07` |
 | [SRC05](tasks/ui-src05.md) | Couverture des panneaux et variantes | P0 | attribuée (FreePi-1, worktree prêt) | — | `agent/ui-src05` |
-| [SRC02](tasks/ui-src02.md) | Inventaire des éléments de remplacement | P0 | disponible | — | — |
+| [SRC02](tasks/ui-src02.md) | Inventaire des éléments de remplacement | P0 | attribuée (FreeBuff, worktree prêt) | — | `agent/ui-src02` |
 | [SRC08](tasks/ui-src08.md) | Sources des amis et des visites | P0 | disponible | — | — |
 
 ### Vague 2 — 10 fiches
