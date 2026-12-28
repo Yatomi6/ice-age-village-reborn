@@ -1616,6 +1616,79 @@ pub(super) fn preview_content(
     (anim < animations).then_some(PreviewContent::Animation(anim))
 }
 
+/// Vrai si le frame `index` du BSPRITE produit au moins une commande de
+/// dessin : même règle que `reborn_render` (module `Image` dans les bornes de
+/// l'atlas, largeur et hauteur non nulles). Un frame sans module, un module
+/// marqueur ou un indice hors bornes ne dessine rien.
+pub(super) fn frame_drawable(header: &BspriteHeader, index: usize) -> bool {
+    let Some(frame) = header.frames.get(index) else {
+        return false;
+    };
+    let start = usize::from(frame.first_fmodule);
+    let Some(end) = start.checked_add(usize::from(frame.fmodule_count)) else {
+        return false;
+    };
+    let Some(modules) = header.fmodules.get(start..end) else {
+        return false;
+    };
+    modules.iter().any(|fm| {
+        let packed = reborn_core::anim::packed_index(fm.module, fm.flags);
+        let Some(&reborn_formats::bsprite::Module::Image { x, y, w, h }) =
+            header.modules.get(packed)
+        else {
+            return false;
+        };
+        x >= 0
+            && y >= 0
+            && w > 0
+            && h > 0
+            && i32::from(x) + i32::from(w) <= i32::from(header.width)
+            && i32::from(y) + i32::from(h) <= i32::from(header.height)
+    })
+}
+
+/// Pose retenue pour la vignette de vente (FAU04). La vignette reste **fixe**
+/// (aucun temps de jeu : `elapsed_ms` vaut 0 pour une séquence valide au rang
+/// 0), mais une première pose **vide** glisse vers la première pose non vide
+/// de la **même** séquence : le repli appartient toujours à la séquence
+/// demandée, jamais à une autre animation ni à un autre élément. Une feuille
+/// sans animation n'a pas de séquence de repli : sa frame 0 vide rend `None`
+/// et `card_preview` affiche le pictogramme client.
+///
+/// `None` aussi pour une référence invalide (animation ou frame hors bornes,
+/// séquence vide ou à durée nulle : `Timeline::new` refuse alors la séquence,
+/// SRC07 C5, propriétaire ANI01).
+pub(super) fn preview_pose(
+    header: &BspriteHeader,
+    content: PreviewContent,
+) -> Option<(PreviewContent, u64)> {
+    match content {
+        PreviewContent::Frame(index) => frame_drawable(header, index).then_some((content, 0)),
+        PreviewContent::Animation(index) => {
+            let anim = *header.anims.get(index)?;
+            // Même validation que le lecteur de rendu.
+            reborn_core::anim::Timeline::new(
+                anim,
+                &header.aframes,
+                header.frames.len(),
+                WORLD_TICK_MS,
+            )?;
+            let start = usize::try_from(anim.first_aframe as i16).ok()?;
+            let count = usize::from(anim.aframe_count as u8);
+            let steps = header.aframes.get(start..start.checked_add(count)?)?;
+            let mut elapsed = 0u64;
+            for step in steps {
+                let frame = reborn_core::anim::packed_index(step.frame, step.flags);
+                if frame_drawable(header, frame) {
+                    return Some((content, elapsed));
+                }
+                elapsed += u64::from(step.time) * u64::from(WORLD_TICK_MS);
+            }
+            None
+        }
+    }
+}
+
 /// Ajuste les commandes d'aperçu dans `dst` : la pose entière est centrée et
 /// son ratio conservé, quelles que soient les origines négatives. `None` si
 /// aucune commande n'est produite ou si la zone d'accueil est dégénérée.
@@ -1685,16 +1758,23 @@ fn preview(ui: &Ui<'_, '_>, world: &mut World, name: &str, area: Bounds, fx: Eff
     // Un élément sans animation (feuille sans animation) garde son aperçu :
     // frame 0 statique, comme la visionneuse. Une variante hors bornes reste
     // un repli (SRC03 F4).
-    let content = match preview_content(sprite.anim, header.anims.len(), header.frames.len()) {
-        Some(PreviewContent::Animation(index)) => Content::Animation {
+    // FAU04 : pose fixe, au rang 0 si sa pose dessine quelque chose ; sinon
+    // première pose non vide de la même séquence (jamais une autre).
+    let Some((content, elapsed_ms)) =
+        preview_content(sprite.anim, header.anims.len(), header.frames.len())
+            .and_then(|content| preview_pose(header, content))
+    else {
+        return false;
+    };
+    let content = match content {
+        PreviewContent::Animation(index) => Content::Animation {
             atlas,
             index,
-            elapsed_ms: 0,
+            elapsed_ms,
             tick_ms: WORLD_TICK_MS,
             plays: 0,
         },
-        Some(PreviewContent::Frame(index)) => Content::Frame(atlas, index),
-        None => return false,
+        PreviewContent::Frame(index) => Content::Frame(atlas, index),
     };
     let item = Item::new(content, [0., 0.]);
     let mut draws = compose(ui.view, &[item]);
@@ -2573,6 +2653,161 @@ mod tests {
         // Feuille sans frame ou variante hors bornes : repli explicite.
         assert_eq!(preview_content(0, 0, 0), None);
         assert_eq!(preview_content(6, 6, 8), None);
+    }
+
+    /// En-tête BSPRITE synthétique : un module image valide, trois frames
+    /// (vide, module valide, module hors bornes) et une animation à trois
+    /// poses. Aucun fichier de cache n'est lu.
+    fn preview_header() -> BspriteHeader {
+        use reborn_formats::bsprite::{AFrame, Anim, FModule, Frame, Module};
+        let frame = |first, count| Frame {
+            first_fmodule: first,
+            fmodule_count: count,
+            rect_count: 0,
+            bounds: None,
+            collision: None,
+        };
+        BspriteHeader {
+            flags: 0,
+            modules: vec![Module::Image {
+                x: 0,
+                y: 0,
+                w: 8,
+                h: 8,
+            }],
+            fmodules: vec![FModule {
+                module: 0,
+                x: -4,
+                y: -8,
+                flags: 0,
+            }],
+            rects: vec![],
+            // frame 0 : aucun module ; frame 2 : module hors bornes.
+            frames: vec![frame(0, 0), frame(0, 1), frame(0, 1)],
+            aframes: vec![
+                AFrame {
+                    frame: 0,
+                    time: 3,
+                    x: 0,
+                    y: 0,
+                    flags: 0,
+                },
+                AFrame {
+                    frame: 2,
+                    time: 2,
+                    x: 0,
+                    y: 0,
+                    flags: 0,
+                },
+                AFrame {
+                    frame: 1,
+                    time: 1,
+                    x: 0,
+                    y: 0,
+                    flags: 0,
+                },
+            ],
+            anims: vec![Anim {
+                first_aframe: 0,
+                aframe_count: 3,
+            }],
+            width: 16,
+            height: 16,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        }
+    }
+
+    #[test]
+    fn preview_pose_skips_empty_poses_inside_the_same_sequence_only() {
+        // FAU04 : vignette fixe, première pose vide, séquence valide,
+        // référence invalide. La pose de repli appartient à la séquence.
+        use reborn_formats::bsprite::{Anim, FModule, Module};
+        let mut header = preview_header();
+        // La frame 2 pointe un module inexistant (indice 5).
+        header.fmodules.push(FModule {
+            module: 5,
+            x: 0,
+            y: 0,
+            flags: 0,
+        });
+        header.frames[2].first_fmodule = 1;
+        assert!(!frame_drawable(&header, 0));
+        assert!(frame_drawable(&header, 1));
+        assert!(!frame_drawable(&header, 2));
+        // Séquence valide : rang 0 vide, rang 1 hors bornes, rang 2 dessinable.
+        let content = PreviewContent::Animation(0);
+        let (picked, elapsed) = preview_pose(&header, content).unwrap();
+        assert_eq!(picked, content, "le repli reste dans la même séquence");
+        assert_eq!(elapsed, 5);
+        // Le lecteur de rendu échantillonne bien le rang 2 (frame 1) à cet
+        // instant, et la vignette ne bouge pas : le même appel redonne 5.
+        let timeline = reborn_core::anim::Timeline::new(
+            header.anims[0],
+            &header.aframes,
+            header.frames.len(),
+            WORLD_TICK_MS,
+        )
+        .unwrap();
+        let pose = timeline.sample(elapsed, 0);
+        assert_eq!(pose.rank, 2);
+        assert_eq!(pose.frame, Some(1));
+        assert_eq!(preview_pose(&header, content), Some((content, elapsed)));
+        // Première pose valide (frame 1 en rang 0) : rien à décaler.
+        let mut ready = preview_header();
+        ready.aframes[0].frame = 1;
+        assert_eq!(
+            preview_pose(&ready, content),
+            Some((content, 0)),
+            "une séquence valide au rang 0 reste fixe"
+        );
+        // Séquence entièrement vide : aucun repli, pictogramme client.
+        let mut empty = preview_header();
+        for step in &mut empty.aframes {
+            step.frame = 0;
+        }
+        assert_eq!(preview_pose(&empty, content), None);
+        // Référence invalide : animation hors bornes, frame hors bornes.
+        assert_eq!(preview_pose(&header, PreviewContent::Animation(9)), None);
+        assert_eq!(preview_pose(&header, PreviewContent::Frame(99)), None);
+        // Feuille sans animation : seule la frame 0 est candidate.
+        let still = BspriteHeader {
+            anims: vec![],
+            ..preview_header()
+        };
+        assert_eq!(
+            preview_pose(&still, PreviewContent::Frame(0)),
+            None,
+            "frame 0 vide sans séquence : pas de repli inventé"
+        );
+        assert_eq!(
+            preview_pose(&still, PreviewContent::Frame(1)),
+            Some((PreviewContent::Frame(1), 0))
+        );
+        // Durée nulle : le lecteur refuse la séquence (SRC07 C5), la vignette
+        // ne choisit donc aucune pose.
+        let mut zero = preview_header();
+        zero.aframes[1].time = 0;
+        zero.anims = vec![Anim {
+            first_aframe: 0,
+            aframe_count: 3,
+        }];
+        assert_eq!(preview_pose(&zero, content), None);
+        // Module dans les bornes mais de taille nulle : jamais dessinable.
+        let mut degenerate = preview_header();
+        degenerate.modules = vec![Module::Image {
+            x: 0,
+            y: 0,
+            w: 0,
+            h: 8,
+        }];
+        assert!(!frame_drawable(&degenerate, 1));
+        assert_eq!(
+            preview_pose(&degenerate, PreviewContent::Animation(0)),
+            None
+        );
     }
 
     #[test]
