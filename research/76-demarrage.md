@@ -333,3 +333,23 @@ l'APK ; une capture de l'original ne sert qu'à confirmer le rendu final, pas à
 établir le comportement. Voir [`UNKNOWNS.md`](../UNKNOWNS.md) (U014, U015).
 
 Journal des découvertes et impasses : [`77-journal-decouvertes.md`](77-journal-decouvertes.md).
+
+### 2.14 Pages de récit `MainLoadingN` : dessin et couleur
+
+- Bloc `0x49b484` (atteint depuis `0x480ca8` dans `arm_561ab0`), chargé de
+  dessiner le texte de la page de récit :
+  - `FUN_0053f910(ui, 0x520, 2)` règle la couleur de la police `0x520`
+    (variante 2).
+  - `FUN_0061ca5c(ui, &objet, progression)` choisit la page parmi les frames
+    visibles (`bit 0x20` de l'objet) : `pas = 100 / pages`,
+    `page = progression / pas` ; en village (`+0xd0c == 7`) la page vaut 0.
+  - `FUN_0061c87c(out, ...)` construit la clé `MainLoading<page>`.
+  - `FUN_0053f500(1.0, ui, police, texte, x, y, largeur, 3, 10000, 0xff, 0)`
+    trace le texte centré (alignement 3), sans ombre.
+- En français (`UI+0x11e84` hors `5..15`, branche par défaut de `53f910`
+  cas 2) : `R = 0`, `G = DAT_01658728 = 0.208`, `B = DAT_01658724 = 0.325`
+  (soit RGB 0/53/83, bleu sarcelle foncé), appliqué par
+  `FUN_0078e550(R, V, B, police)`.
+- `loading.rs` applique cette teinte (`STORY_COLOR`) aux pages de récit ;
+  l'astuce reste blanche (aucune couleur n'est posée dans la branche `0xb`
+  de P=1).

@@ -56,3 +56,10 @@ de transparence des polices `0x4444` passe le [contrôle sur fond noir](docs/pro
 Le test de composition vérifie aussi l’ordre de dessin sur deux éléments
 superposés. La progression reste fixe. L’essai visuel du propriétaire est
 attendu avec `./dev run ~/iav-cache`.
+
+## 29 décembre 2026 — clé magenta et couleur du récit
+
+- Polices `0x4444` : la clé magenta est convertie en alpha avant le rendu GPU
+  (plus de contour rose). Contrôle GPU ajouté.
+- Pages de récit `MainLoadingN` : teinte sourcée `FUN_0053f910(ui, 0x520, 2)`
+  → RGB 0/53/83 en français (`STORY_COLOR` dans `loading.rs`).
