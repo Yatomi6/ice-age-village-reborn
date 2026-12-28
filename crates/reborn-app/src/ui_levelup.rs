@@ -636,6 +636,21 @@ pub struct LevelUpScreen {
 }
 
 impl LevelUpScreen {
+    /// Un écran indépendant par événement fourni, sans déduire de bonus.
+    /// L'appelant avance uniquement sur Close.
+    pub fn from_events<'a>(
+        events: &'a [reborn_core::progression::LevelUp],
+        labels: &'a LevelUpLabels,
+    ) -> impl Iterator<Item = Self> + 'a {
+        events.iter().map(move |event| {
+            Self::new(LevelUpModel::new(
+                event.from_level,
+                event.to_level,
+                labels.clone(),
+            ))
+        })
+    }
+
     pub fn new(model: LevelUpModel) -> Self {
         Self {
             model,
@@ -707,7 +722,7 @@ impl LevelUpScreen {
     pub fn back(&mut self) -> PointerOutcome {
         self.pressed = None;
         self.down = None;
-        if self.finished {
+        if self.finished || self.suspended {
             return PointerOutcome {
                 consumed: true,
                 action: None,
@@ -833,6 +848,9 @@ impl LevelUpScreen {
     /// Produit les commandes de dessin du panneau. Sans données de déblocage,
     /// un avis de repli local est émis (jamais de clé brute).
     pub fn draw(&self, width: f32, height: f32) -> Vec<DrawCmd> {
+        if self.finished {
+            return Vec::new();
+        }
         let mut cmds = Vec::new();
         cmds.push(DrawCmd {
             kind: DrawKind::Panel,
@@ -1092,6 +1110,49 @@ mod tests {
 
     fn center(rect: RectF) -> (f32, f32) {
         (rect.x + rect.w * 0.5, rect.y + rect.h * 0.5)
+    }
+
+    #[test]
+    fn consecutive_levels_close_once_without_bonus() {
+        let tables = crate::ProgressionTables {
+            curve: Some(crate::LevelCurve::from_steps(vec![5, 10]).unwrap()),
+            ..Default::default()
+        };
+        let events = crate::level_up_events(&tables, 1, 3, 7000, 0);
+        assert!(crate::level_up_events(&tables, 3, 3, 7001, 0).is_empty());
+        for event in &events {
+            assert_eq!(event.at_ms, 7000);
+            assert!(event.reward.is_none());
+            assert!(!crate::level_up_message(event, &tables).contains("VIP"));
+        }
+        for (w, h) in [(938., 522.), (1168., 730.), (1280., 720.), (1024., 768.)] {
+            let mut labels = labels();
+            labels.level_template = LocalizedText::resolved("Neu erreichte Erfahrungsstufe %i");
+            let mut screens = LevelUpScreen::from_events(&events, &labels);
+            for level in [2, 3] {
+                let mut screen = screens.next().unwrap();
+                assert_eq!(screen.model().level_before, level - 1);
+                let heading = format!("Neu erreichte Erfahrungsstufe {level}");
+                let draws = screen.draw(w, h);
+                assert!(draws.iter().any(|d| d.text.as_ref() == Some(&heading)));
+                assert!(!draws.iter().any(|d| d.kind == DrawKind::Vip));
+                let (x, y) = center(button_rects(w, h).1);
+                assert_eq!(screen.pointer(PointerEvent::Up, x, y, w, h).action, None);
+                screen.suspend();
+                assert_eq!(screen.back().action, None);
+                screen.resume();
+                let close = if level == 2 {
+                    screen.pointer(PointerEvent::Down, x, y, w, h);
+                    screen.pointer(PointerEvent::Up, x, y, w, h)
+                } else {
+                    screen.back()
+                };
+                assert_eq!(close.action, Some(Action::Close));
+                assert!(screen.draw(w, h).is_empty());
+                assert_eq!(screen.back().action, None);
+            }
+            assert!(screens.next().is_none());
+        }
     }
 
     #[test]
