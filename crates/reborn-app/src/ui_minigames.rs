@@ -24,7 +24,8 @@
 use super::ui_reborn::{self, draw_close, draw_panel, Bounds, ButtonState};
 use super::*;
 use reborn_core::minigames::{
-    Currency, MiniGame, MiniGameRun, RewardBundle, RunResult, RunStats, UnlockRules,
+    Currency, MiniGame, MiniGameProgress, MiniGameRun, PlayMode, RewardBundle, RunResult, RunStats,
+    UnlockRules,
 };
 
 /// Ordre d'affichage des cartes du menu (même ordre que W1).
@@ -1356,6 +1357,101 @@ pub(super) fn draw_result(
     }
 }
 
+// =====================================================================
+// C71 — navigation clavier, reprise et rejeu (séparés du rendu)
+// =====================================================================
+
+/// État de navigation clavier d'un écran de mini-jeu (menu, pause, résultat).
+/// Séparé du rendu : `main.rs` détient un `Nav` par écran et le passe à
+/// `draw_menu`, `draw_pause` et `draw_result`. La perte de focus efface le
+/// drapeau pour qu'aucune activation différée ne se produise au retour dans
+/// la fenêtre ; `activate` n'accepte donc que si le focus est actif.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) struct Nav {
+    pub focus: bool,
+    pub selected: usize,
+}
+
+#[allow(dead_code)]
+impl Nav {
+    /// Fiche activable au clavier, ou `None` si le focus n'est pas actif.
+    pub(super) fn activate(&self) -> Option<usize> {
+        self.focus.then_some(self.selected)
+    }
+
+    /// Perte de focus (clic souris, sortie de fenêtre, interruption) : efface
+    /// le drapeau, la sélection résiduelle n'est plus activable.
+    pub(super) fn focus_lost(&mut self) {
+        self.focus = false;
+    }
+
+    /// Sélection directe (clic souris) : borne l'index, sans focus clavier.
+    pub(super) fn select(&mut self, index: usize, len: usize) -> usize {
+        self.selected = index.min(len.saturating_sub(1));
+        self.focus = false;
+        self.selected
+    }
+
+    /// Navigation suivante : repart de la première fiche sans focus actif.
+    pub(super) fn next(&mut self, len: usize) -> Option<usize> {
+        if len == 0 {
+            self.selected = 0;
+            self.focus = false;
+            return None;
+        }
+        let current = if self.focus && self.selected < len {
+            self.selected
+        } else {
+            len - 1
+        };
+        self.selected = (current + 1) % len;
+        self.focus = true;
+        Some(self.selected)
+    }
+
+    /// Navigation précédente : repart de la dernière fiche sans focus actif.
+    pub(super) fn prev(&mut self, len: usize) -> Option<usize> {
+        if len == 0 {
+            self.selected = 0;
+            self.focus = false;
+            return None;
+        }
+        let current = if self.focus && self.selected < len {
+            self.selected
+        } else {
+            0
+        };
+        self.selected = (current + len - 1) % len;
+        self.focus = true;
+        Some(self.selected)
+    }
+}
+
+/// Nouvelle partie depuis l'écran de résultat (P=52 « Rejoue ») : repart en
+/// entraînement, sans récompense possible, avec des compteurs neufs. Le gain
+/// de la partie précédente n'est jamais rejoué par le rendu : il est crédité
+/// une seule fois par l'appelant sur `RunResult::payout`.
+pub(super) fn replay(progress: &MiniGameProgress) -> MiniGameRun {
+    progress.start(PlayMode::Practice)
+}
+
+/// Vrai quand tous les compteurs de la partie sont à zéro (score, coups,
+/// combo, bulles, profondeur).
+pub(super) fn counters_are_zero(run: &MiniGameRun) -> bool {
+    run.score == 0
+        && match run.stats() {
+            RunStats::KungFuScrat {
+                hits,
+                misses,
+                max_combo,
+            } => *hits == 0 && *misses == 0 && *max_combo == 0,
+            RunStats::SidEggRescue {
+                bubbles,
+                deepest_distance,
+            } => *bubbles == 0 && deepest_distance.is_none(),
+        }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1700,5 +1796,217 @@ mod tests {
             assert_eq!(practice_card(GAMES.len(), &mut selected), None);
             assert_eq!(selected, i);
         }
+    }
+}
+
+#[cfg(test)]
+mod c71_tests {
+    use super::*;
+    use reborn_core::minigames::{MiniGameProgress, PlayMode, RewardAmount, RunError};
+
+    fn kung_fu_progress() -> MiniGameProgress {
+        MiniGameProgress::new(MiniGame::KungFuScrat)
+    }
+
+    /// Partie complète de Kung Fu Scrat avec un score injecté.
+    fn finished_run(
+        progress: &mut MiniGameProgress,
+        mode: PlayMode,
+        score: u64,
+        payout: Option<RewardBundle>,
+    ) -> RunResult {
+        let mut run = progress.start(mode);
+        run.start(0).unwrap();
+        run.kung_fu_begin_waves(0).unwrap();
+        run.kung_fu_hit(100, score, 1).unwrap();
+        run.kung_fu_show_results(200).unwrap();
+        run.finish(progress, 200, payout).unwrap()
+    }
+
+    #[test]
+    fn tie_is_not_a_new_record_and_a_higher_score_is_one() {
+        let mut progress = MiniGameProgress::new(MiniGame::SidEggRescue);
+        // Première partie : record établi à 20.
+        let mut run = progress.start(PlayMode::Free);
+        run.start(0).unwrap();
+        run.sid_bubble(100, 20).unwrap();
+        run.sid_show_results(100).unwrap();
+        let first = run.finish(&mut progress, 100, None).unwrap();
+        assert!(first.new_record);
+        assert_eq!(progress.high_score, Some(20));
+        assert_eq!(progress.completed_runs, 1);
+
+        // Égalité : même score, aucun nouveau record, record inchangé.
+        let mut tie = progress.start(PlayMode::Free);
+        tie.start(0).unwrap();
+        tie.sid_bubble(100, 20).unwrap();
+        tie.sid_show_results(100).unwrap();
+        let tied = tie.finish(&mut progress, 100, None).unwrap();
+        assert!(!tied.new_record);
+        assert_eq!(tied.score, 20);
+        assert_eq!(progress.high_score, Some(20));
+        assert_eq!(progress.completed_runs, 2);
+
+        // Score inférieur : jamais un record.
+        let mut lower = progress.start(PlayMode::Free);
+        lower.start(0).unwrap();
+        lower.sid_bubble(100, 19).unwrap();
+        lower.sid_show_results(100).unwrap();
+        let below = lower.finish(&mut progress, 100, None).unwrap();
+        assert!(!below.new_record);
+        assert_eq!(progress.high_score, Some(20));
+
+        // Score supérieur : nouveau record et record mis à jour.
+        let mut higher = progress.start(PlayMode::Free);
+        higher.start(0).unwrap();
+        higher.sid_bubble(100, 21).unwrap();
+        higher.sid_show_results(100).unwrap();
+        let record = higher.finish(&mut progress, 100, None).unwrap();
+        assert!(record.new_record);
+        assert_eq!(progress.high_score, Some(21));
+        assert_eq!(progress.completed_runs, 4);
+    }
+
+    #[test]
+    fn last_instant_hit_counts_and_later_hit_is_refused() {
+        let mut progress = kung_fu_progress();
+        let mut run = progress.start(PlayMode::Paid);
+        run.start(0).unwrap();
+        run.kung_fu_begin_waves(0).unwrap();
+        // Dernier instant de la fenêtre de jeu : le coup est compté.
+        run.kung_fu_hit(1_000, 7, 1).unwrap();
+        run.kung_fu_show_results(1_000).unwrap();
+        // Au-delà, la phase n'accepte plus aucun coup.
+        assert_eq!(run.kung_fu_hit(1_000, 7, 2), Err(RunError::InvalidState));
+        assert_eq!(run.kung_fu_miss(1_000), Err(RunError::InvalidState));
+        let result = run.finish(&mut progress, 1_000, None).unwrap();
+        assert_eq!(result.score, 7);
+        assert_eq!(result.elapsed_ms, 1_000);
+        assert_eq!(
+            result.stats,
+            RunStats::KungFuScrat {
+                hits: 1,
+                misses: 0,
+                max_combo: 1
+            }
+        );
+    }
+
+    #[test]
+    fn pause_and_resume_keep_the_chronometer_without_paused_time() {
+        let mut progress = kung_fu_progress();
+        let mut run = progress.start(PlayMode::Paid);
+        run.start(0).unwrap();
+        run.kung_fu_begin_waves(0).unwrap();
+        run.kung_fu_hit(100, 3, 1).unwrap();
+        // Pause au dernier instant, reprise plus tard : le temps en pause
+        // n'est pas compté dans le chronomètre.
+        run.pause(200).unwrap();
+        assert_eq!(run.state, RunState::Paused);
+        assert_eq!(run.kung_fu_hit(250, 1, 2), Err(RunError::InvalidState));
+        assert_eq!(run.resume(700), Ok(()));
+        assert_eq!(run.state, RunState::Running);
+        run.kung_fu_show_results(1_000).unwrap();
+        let result = run.finish(&mut progress, 1_000, None).unwrap();
+        assert_eq!(result.elapsed_ms, 500);
+        assert_eq!(result.score, 3);
+
+        // Une reprise sans pause est refusée (aucun double décompte).
+        let mut fresh = progress.start(PlayMode::Paid);
+        fresh.start(10).unwrap();
+        assert_eq!(fresh.resume(20), Err(RunError::InvalidState));
+    }
+
+    #[test]
+    fn focus_loss_blocks_deferred_activation_until_new_navigation() {
+        let mut nav = Nav::default();
+        assert_eq!(nav.activate(), None);
+        assert_eq!(nav.next(3), Some(0));
+        assert!(nav.focus);
+        assert_eq!(nav.activate(), Some(0));
+        assert_eq!(nav.next(3), Some(1));
+        assert_eq!(nav.prev(3), Some(0));
+
+        // Perte de focus : plus aucune activation possible.
+        nav.focus_lost();
+        assert!(!nav.focus);
+        assert_eq!(nav.activate(), None);
+        // Même une sélection résiduelle n'est pas activable sans focus.
+        nav.selected = 2;
+        assert_eq!(nav.activate(), None);
+
+        // Le clic souris borne l'index et ne rend pas le focus clavier.
+        assert_eq!(nav.select(9, 3), 2);
+        assert!(!nav.focus);
+        assert_eq!(nav.activate(), None);
+
+        // Une nouvelle navigation rend le focus et repart du début.
+        assert_eq!(nav.next(3), Some(0));
+        assert_eq!(nav.activate(), Some(0));
+        assert_eq!(nav.prev(3), Some(2));
+        assert_eq!(nav.activate(), Some(2));
+
+        // Liste vide : aucune fiche activable.
+        assert_eq!(nav.next(0), None);
+        assert_eq!(nav.activate(), None);
+    }
+
+    #[test]
+    fn replay_resets_counters_and_never_repeats_the_previous_gain() {
+        let mut progress = kung_fu_progress();
+        let payout = RewardBundle {
+            amounts: vec![RewardAmount {
+                currency: Currency::Coins,
+                amount: 12,
+            }],
+        };
+        // Première partie payante : le gain est accordé une seule fois.
+        let first = finished_run(&mut progress, PlayMode::Paid, 40, Some(payout.clone()));
+        let mut granted: u64 = 0;
+        if let Some(bundle) = &first.payout {
+            granted += bundle
+                .amounts
+                .iter()
+                .map(|amount| amount.amount)
+                .sum::<u64>();
+        }
+        assert_eq!(granted, 12);
+        assert_eq!(progress.high_score, Some(40));
+
+        // Rejouer (P=52) : nouvelle partie en entraînement, compteurs à zéro.
+        let mut again = replay(&progress);
+        assert_eq!(again.mode, PlayMode::Practice);
+        assert_eq!(again.state, RunState::Ready);
+        assert_eq!(again.score, 0);
+        assert!(counters_are_zero(&again));
+        assert!(!counters_are_zero(&replay_after_hit(&progress)));
+
+        again.start(1_000).unwrap();
+        again.kung_fu_begin_waves(1_000).unwrap();
+        again.kung_fu_hit(1_100, 5, 1).unwrap();
+        again.kung_fu_show_results(1_200).unwrap();
+        // Le gain précédent n'est jamais rejoué : un payout est refusé en
+        // entraînement, et la fin sans payout n'ajoute rien au total.
+        assert_eq!(
+            again.finish(&mut progress, 1_200, Some(payout)),
+            Err(RunError::PracticeReward)
+        );
+        let second = again.finish(&mut progress, 1_200, None).unwrap();
+        assert_eq!(second.payout, None);
+        assert_eq!(second.score, 5);
+        // Le record reste celui de la première partie (pas de cumul).
+        assert_eq!(progress.high_score, Some(40));
+        assert!(!second.new_record);
+        assert!(granted == 12);
+    }
+
+    /// Petite partie avec un coup, pour distinguer une partie neuve d'une
+    /// partie déjà jouée dans le test de rejeu.
+    fn replay_after_hit(progress: &MiniGameProgress) -> MiniGameRun {
+        let mut run = progress.start(PlayMode::Practice);
+        run.start(0).unwrap();
+        run.kung_fu_begin_waves(0).unwrap();
+        run.kung_fu_hit(10, 1, 1).unwrap();
+        run
     }
 }

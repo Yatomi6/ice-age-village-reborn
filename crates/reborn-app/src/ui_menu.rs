@@ -1071,7 +1071,10 @@ mod tests {
         state.sync_language(&lang);
         assert!(!button_visible(2, &state));
         assert_eq!(visible_rows(&state).len() + 1, rows.len());
-        assert_eq!(state.visible_actions(), vec![0, 5, 6, 3, 4, 7, 10, 11, 12, 13]);
+        assert_eq!(
+            state.visible_actions(),
+            vec![0, 5, 6, 3, 4, 7, 10, 11, 12, 13]
+        );
         // Restaurer la langue remet l'entrée à sa place visuelle.
         state.sync_language(&language());
         assert!(button_visible(2, &state));
@@ -1336,7 +1339,10 @@ pub(super) mod reading {
         let cache = Path::new("unused");
         let guide = local_page(4).unwrap();
         assert_eq!(guide.content(cache, &lang, Some("A")).as_deref(), Some("A"));
-        assert!(local_page(11).unwrap().content(cache, &lang, None).is_none());
+        assert!(local_page(11)
+            .unwrap()
+            .content(cache, &lang, None)
+            .is_none());
         for fiche in [6, 12, 13] {
             assert!(is_web_page(fiche) && local_page(fiche).is_none());
         }
@@ -1421,7 +1427,10 @@ pub(super) mod reading {
     #[test]
     fn notice_content_has_no_menu_route() {
         for fiche in 0..=u16::MAX {
-            assert!(!matches!(local_page(fiche), Some(Page::Notice | Page::Disclaimer)));
+            assert!(!matches!(
+                local_page(fiche),
+                Some(Page::Notice | Page::Disclaimer)
+            ));
         }
         let mut reader = Reader::default();
         reader.open(Page::Guide);
@@ -1613,6 +1622,1261 @@ pub(super) mod identity {
             let moved = actions(row, 100., h * 0.5).unwrap();
             assert!(moved.y + moved.h <= h * 0.5);
             assert!(actions(row, 100., 120.).is_none());
+        }
+    }
+}
+
+/// C66 — messagerie et connexion sociale (P=28 boîte de réception, P=45
+/// connexion SNS, P=82 confirmation de connexion, P=83 envoi de message).
+///
+/// Doublures locales uniquement : aucun identifiant, aucun appel réseau,
+/// aucun jeton n'est conservé. Les clés `.LANG` observées dans les bras
+/// (`MessageMessagesTitle`, `SNS_Login_Button_Text`, `MessageCashConfirmCancel`,
+/// `MessageConnect`, `MessageSend`) sont présentes dans le cache local
+/// (`research/64-ui-panneaux.md`, confiance élevée sur la présence).
+#[allow(dead_code)]
+pub(super) mod messaging {
+    use super::*;
+
+    /// Identifiants d'audit C21 des quatre panneaux couverts.
+    pub const INBOX_PANEL: u32 = 28;
+    pub const LOGIN_PANEL: u32 = 45;
+    pub const CONNECT_CONFIRM_PANEL: u32 = 82;
+    pub const SEND_PANEL: u32 = 83;
+
+    /// Clés `.LANG` lues dans chaque bras (P=28, 45, 82, 83).
+    pub const INBOX_TITLE_KEY: &str = "MessageMessagesTitle";
+    pub const LOGIN_BUTTON_KEY: &str = "SNS_Login_Button_Text";
+    pub const CANCEL_KEY: &str = "MessageCashConfirmCancel";
+    pub const CONNECT_KEY: &str = "MessageConnect";
+    pub const SEND_KEY: &str = "MessageSend";
+
+    /// État de la session sociale locale. Aucun identifiant n'est demandé ni
+    /// stocké : la connexion est une doublure de test.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SessionState {
+        Disconnected,
+        Connected,
+        Expired,
+    }
+
+    /// Refus d'envoi (P=83). Le brouillon reste intact dans tous les cas.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Refusal {
+        /// Message vide : rien à envoyer.
+        Empty,
+        /// Service non connecté : aucun envoi.
+        Disconnected,
+        /// Session expirée : reconnexion requise avant tout envoi.
+        SessionExpired,
+        /// Échec de transport simulé : brouillon conservé.
+        Transport,
+    }
+
+    /// Issue d'une demande d'annulation de composition : la perte du brouillon
+    /// n'a lieu que sur confirmation explicite.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Cancel {
+        /// Brouillon non vide : confirmation requise, rien n'est effacé.
+        NeedsConfirmation,
+        /// Confirmation donnée : brouillon effacé.
+        Discarded,
+        /// Aucun brouillon à perdre.
+        Empty,
+    }
+
+    /// Message local (doublure de la boîte de réception P=28).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Mail {
+        pub id: u32,
+        /// Clé `.LANG` du corps, jamais un texte propriétaire.
+        pub key: String,
+        pub read: bool,
+    }
+
+    /// Boîte de réception locale : compte les non-lus et ignore une
+    /// notification répétée (même identifiant) sans doubler le compteur.
+    #[derive(Default, Debug, PartialEq, Eq)]
+    pub struct Inbox {
+        mails: Vec<Mail>,
+    }
+
+    impl Inbox {
+        /// Enregistre une notification. Rend `true` si elle est nouvelle ; une
+        /// notification répétée est ignorée (aucun doublon, compteur inchangé).
+        pub fn receive(&mut self, id: u32, key: &str) -> bool {
+            if self.mails.iter().any(|mail| mail.id == id) {
+                return false;
+            }
+            self.mails.push(Mail {
+                id,
+                key: key.to_string(),
+                read: false,
+            });
+            true
+        }
+
+        pub fn len(&self) -> usize {
+            self.mails.len()
+        }
+
+        pub fn unread(&self) -> usize {
+            self.mails.iter().filter(|mail| !mail.read).count()
+        }
+
+        /// Ouvre un message (marque comme lu) et rend sa clé.
+        pub fn open(&mut self, id: u32) -> Option<&Mail> {
+            let mail = self.mails.iter_mut().find(|mail| mail.id == id)?;
+            mail.read = true;
+            Some(mail)
+        }
+
+        /// Efface tout (action « tout effacer » observée au bras `w25=0x16`).
+        pub fn dismiss_all(&mut self) {
+            self.mails.clear();
+        }
+    }
+
+    /// Composition d'un message (P=83). Le brouillon survit à une sortie, à un
+    /// refus et à une perte de session ; seule une annulation confirmée
+    /// l'efface.
+    #[derive(Default, Debug, PartialEq, Eq)]
+    pub struct Composer {
+        draft: String,
+    }
+
+    impl Composer {
+        pub fn edit(&mut self, text: &str) {
+            self.draft = text.to_string();
+        }
+
+        pub fn draft(&self) -> &str {
+            &self.draft
+        }
+
+        pub fn is_dirty(&self) -> bool {
+            self.draft.trim().len() > 0
+        }
+
+        /// Sortie de l'écran sans annulation : le brouillon est conservé pour
+        /// la prochaine ouverture (aucune perte de rédaction).
+        pub fn leave(&self) {}
+
+        /// Demande d'annulation. Sans confirmation, le brouillon reste intact.
+        pub fn cancel(&mut self, confirmed: bool) -> Cancel {
+            if !self.is_dirty() {
+                return Cancel::Empty;
+            }
+            if !confirmed {
+                return Cancel::NeedsConfirmation;
+            }
+            self.draft.clear();
+            Cancel::Discarded
+        }
+    }
+
+    /// Doublure locale du service social : session, boîte et composition.
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct Social {
+        state: SessionState,
+        pub inbox: Inbox,
+        pub composer: Composer,
+        sent: Vec<String>,
+    }
+
+    impl Default for Social {
+        fn default() -> Self {
+            Self {
+                state: SessionState::Disconnected,
+                inbox: Inbox::default(),
+                composer: Composer::default(),
+                sent: Vec::new(),
+            }
+        }
+    }
+
+    impl Social {
+        pub fn state(&self) -> SessionState {
+            self.state
+        }
+
+        /// Connexion locale (P=82 confirmé). Aucun identifiant transmis.
+        pub fn connect(&mut self) {
+            self.state = SessionState::Connected;
+        }
+
+        /// Déconnexion : la boîte et le brouillon sont conservés.
+        pub fn disconnect(&mut self) {
+            self.state = SessionState::Disconnected;
+        }
+
+        /// Expiration de session (retour au premier plan après délai).
+        pub fn expire(&mut self) {
+            if self.state == SessionState::Connected {
+                self.state = SessionState::Expired;
+            }
+        }
+
+        /// Nombre de messages envoyés par la doublure.
+        pub fn sent(&self) -> &[String] {
+            &self.sent
+        }
+
+        /// Envoi d'un message (P=83). `transport_ok` simule le réseau. En cas
+        /// de refus ou d'échec, le brouillon reste intact et rien n'est envoyé.
+        pub fn send(&mut self, transport_ok: bool) -> Result<&str, Refusal> {
+            if !self.composer.is_dirty() {
+                return Err(Refusal::Empty);
+            }
+            match self.state {
+                SessionState::Disconnected => return Err(Refusal::Disconnected),
+                SessionState::Expired => return Err(Refusal::SessionExpired),
+                SessionState::Connected => {}
+            }
+            if !transport_ok {
+                return Err(Refusal::Transport);
+            }
+            let text = self.composer.draft().trim().to_string();
+            self.sent.push(text);
+            self.composer.draft.clear();
+            Ok(self.sent.last().map(String::as_str).unwrap_or_default())
+        }
+    }
+
+    #[test]
+    fn inbox_counts_unread_and_ignores_repeated_notification() {
+        let mut inbox = Inbox::default();
+        assert_eq!(inbox.unread(), 0);
+        assert!(inbox.receive(1, INBOX_TITLE_KEY));
+        assert!(inbox.receive(2, CONNECT_KEY));
+        assert_eq!(inbox.len(), 2);
+        assert_eq!(inbox.unread(), 2);
+        // Notification répétée : aucun doublon, compteur inchangé.
+        assert!(!inbox.receive(2, CONNECT_KEY));
+        assert!(!inbox.receive(1, INBOX_TITLE_KEY));
+        assert_eq!(inbox.len(), 2);
+        assert_eq!(inbox.unread(), 2);
+        // Ouvrir marque comme lu et ne décrémente qu'une fois.
+        assert_eq!(
+            inbox.open(2).map(|mail| mail.key.as_str()),
+            Some(CONNECT_KEY)
+        );
+        assert_eq!(inbox.unread(), 1);
+        assert!(inbox.open(2).is_some());
+        assert_eq!(inbox.unread(), 1);
+        assert_eq!(inbox.open(99), None);
+        inbox.dismiss_all();
+        assert_eq!(inbox.len(), 0);
+        assert_eq!(inbox.unread(), 0);
+    }
+
+    #[test]
+    fn composition_never_loses_the_draft_without_confirmation() {
+        let mut composer = Composer::default();
+        assert!(!composer.is_dirty());
+        assert_eq!(composer.cancel(false), Cancel::Empty);
+        composer.edit("brouillon");
+        assert!(composer.is_dirty());
+        // Sortie en cours de rédaction : le brouillon reste disponible.
+        composer.leave();
+        assert_eq!(composer.draft(), "brouillon");
+        // Annulation non confirmée : refus, brouillon intact.
+        assert_eq!(composer.cancel(false), Cancel::NeedsConfirmation);
+        assert_eq!(composer.draft(), "brouillon");
+        // Annulation confirmée : seul cas d'effacement.
+        assert_eq!(composer.cancel(true), Cancel::Discarded);
+        assert_eq!(composer.draft(), "");
+        assert!(!composer.is_dirty());
+    }
+
+    #[test]
+    fn send_refuses_offline_expired_or_failed_transport_and_keeps_draft() {
+        let mut social = Social::default();
+        assert_eq!(social.state(), SessionState::Disconnected);
+        social.composer.edit("salut");
+        // Hors session : refus, brouillon conservé, aucun envoi.
+        assert_eq!(social.send(true), Err(Refusal::Disconnected));
+        assert_eq!(social.composer.draft(), "salut");
+        assert!(social.sent().is_empty());
+
+        social.connect();
+        assert_eq!(social.state(), SessionState::Connected);
+        // Échec de transport simulé : refus, brouillon conservé.
+        assert_eq!(social.send(false), Err(Refusal::Transport));
+        assert_eq!(social.composer.draft(), "salut");
+        assert!(social.sent().is_empty());
+
+        // Expiration de session : refus distinct, brouillon conservé.
+        social.expire();
+        assert_eq!(social.state(), SessionState::Expired);
+        assert_eq!(social.send(true), Err(Refusal::SessionExpired));
+        assert_eq!(social.composer.draft(), "salut");
+        // Message vide : refus, aucun envoi.
+        social.connect();
+        social.composer.edit("   ");
+        assert_eq!(social.send(true), Err(Refusal::Empty));
+        social.composer.edit("salut");
+        social.connect();
+        assert_eq!(social.send(true), Ok("salut"));
+        assert_eq!(social.sent().len(), 1);
+        assert_eq!(social.composer.draft(), "");
+        // Un second envoi sans nouvelle saisie est refusé.
+        assert_eq!(social.send(true), Err(Refusal::Empty));
+        assert_eq!(social.sent().len(), 1);
+    }
+
+    #[test]
+    fn disconnect_keeps_inbox_and_draft_and_blocks_sending() {
+        let mut social = Social::default();
+        social.inbox.receive(7, INBOX_TITLE_KEY);
+        social.composer.edit("en cours");
+        social.connect();
+        social.disconnect();
+        assert_eq!(social.state(), SessionState::Disconnected);
+        assert_eq!(social.inbox.unread(), 1);
+        assert_eq!(social.composer.draft(), "en cours");
+        assert_eq!(social.send(true), Err(Refusal::Disconnected));
+        assert_eq!(social.composer.draft(), "en cours");
+        // Reconnexion : le brouillon peut enfin partir, une seule fois.
+        social.connect();
+        assert_eq!(social.send(true), Ok("en cours"));
+        assert_eq!(social.sent(), ["en cours"]);
+    }
+
+    #[test]
+    fn social_panels_reference_localized_lang_keys() {
+        assert_eq!(
+            [INBOX_PANEL, LOGIN_PANEL, CONNECT_CONFIRM_PANEL, SEND_PANEL],
+            [28, 45, 82, 83]
+        );
+        let lang = HashMap::from([
+            (INBOX_TITLE_KEY.to_string(), "Boîte".to_string()),
+            (LOGIN_BUTTON_KEY.to_string(), "Connexion".to_string()),
+            (CANCEL_KEY.to_string(), "Plus tard".to_string()),
+            (CONNECT_KEY.to_string(), "Connexion".to_string()),
+            (SEND_KEY.to_string(), "Envoyer".to_string()),
+        ]);
+        for key in [
+            INBOX_TITLE_KEY,
+            LOGIN_BUTTON_KEY,
+            CANCEL_KEY,
+            CONNECT_KEY,
+            SEND_KEY,
+        ] {
+            assert!(ui_reborn::localized(&lang, key).is_some(), "{key}");
+            assert!(
+                ui_reborn::localized(&HashMap::new(), key).is_none(),
+                "{key}"
+            );
+        }
+    }
+}
+
+/// C67 — conflits de sauvegarde et restauration (P=59 connexion, P=60 erreur
+/// cloud, P=61 plus de sauvegardes, P=63 conflit, P=64 récupération).
+///
+/// Aucun compte n'est jamais connecté : la copie distante est fournie par
+/// l'appelant (ici une copie synthétique) et toutes les écritures passent par
+/// `crate::transaction` (journal, puis remplacement). Les clés `.LANG` sont
+/// celles des bras relus (`research/64-ui-panneaux.md` lignes 59 à 64),
+/// vérifiées dans le cache local.
+#[allow(dead_code)]
+pub(super) mod cloud {
+    use super::*;
+    use crate::transaction::{Batch, Session};
+    use std::path::Path;
+
+    pub const CONNECT_FACEBOOK_PANEL: u32 = 59;
+    pub const ERROR_PANEL: u32 = 60;
+    pub const NO_MORE_SAVES_PANEL: u32 = 61;
+    pub const CONFLICT_PANEL: u32 = 63;
+    pub const RECOVERY_PANEL: u32 = 64;
+
+    pub const KEEP_CURRENT_KEY: &str = "Cloud_KeepCurrent";
+    pub const OVERWRITE_KEY: &str = "Cloud_DownloadAndOverwrite";
+    pub const EXPANSIONS_KEY: &str = "Cloud_ExpansionsNotSupported";
+    pub const CORRUPTED_KEY: &str = "Cloud_SaveCorrupted";
+    pub const NO_MORE_SAVES_KEY: &str = "Cloud_NoMoreSaves";
+    pub const CONNECT_KEY: &str = "Cloud_ConnectToFacebook";
+    pub const CONNECT_ERROR_KEY: &str = "Cloud_ProblemConnectingFacebook";
+    pub const CLOUD_ERROR_KEY: &str = "Cloud_ProblemConnectingCloud";
+
+    /// Empreinte courte d'une copie (CRC32). Sert à prouver qu'une annulation
+    /// ou un refus ne modifie aucune copie.
+    pub fn fingerprint(bytes: &[u8]) -> String {
+        format!("{:08x}", crc32fast::hash(bytes))
+    }
+
+    /// Copie de sauvegarde locale ou distante. `version` et `saved_at` sont
+    /// optionnels : leur absence est une métadonnée manquante, pas une valeur
+    /// par défaut.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Copy {
+        pub bytes: Vec<u8>,
+        pub version: Option<u32>,
+        pub saved_at: Option<u64>,
+    }
+
+    impl Copy {
+        pub fn fingerprint(&self) -> String {
+            fingerprint(&self.bytes)
+        }
+
+        pub fn has_metadata(&self) -> bool {
+            self.version.is_some() && self.saved_at.is_some()
+        }
+
+        /// Copie lisible : non vide et version connue.
+        pub fn is_readable(&self) -> bool {
+            !self.bytes.is_empty() && self.version.is_some()
+        }
+    }
+
+    /// Choix proposé par l'écran de conflit P=63.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Choice {
+        KeepCurrent,
+        DownloadAndOverwrite,
+    }
+
+    /// Motif de refus affiché par P=60, P=61 ou P=63.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum CloudError {
+        /// P=60 : problème de connexion au cloud.
+        Connect,
+        /// P=61 : aucune autre sauvegarde disponible.
+        NoMoreSaves,
+        /// P=63 bras 3 : version incompatible avec l'appareil.
+        ExpansionsNotSupported,
+        /// P=63 bras 4 : sauvegarde corrompue.
+        SaveCorrupted,
+        /// Métadonnée absente (version ou date) : conflit non tranchable.
+        MissingMetadata,
+    }
+
+    /// Issue d'une résolution acceptée.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Resolution {
+        KeptLocal,
+        Downloaded,
+    }
+
+    /// Récupération cloud (P=64) : l'écran d'attente précède l'application du
+    /// choix. Un échec renvoie l'erreur P=60 et ne touche à aucune copie.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum RecoveryState {
+        Attempting,
+        Succeeded,
+        Failed,
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub struct Recovery(RecoveryState);
+
+    impl Default for Recovery {
+        fn default() -> Self {
+            Self(RecoveryState::Attempting)
+        }
+    }
+
+    impl Recovery {
+        pub fn state(&self) -> RecoveryState {
+            self.0
+        }
+
+        pub fn finish(&mut self, ok: bool) -> Result<(), CloudError> {
+            if ok {
+                self.0 = RecoveryState::Succeeded;
+                Ok(())
+            } else {
+                self.0 = RecoveryState::Failed;
+                Err(CloudError::Connect)
+            }
+        }
+    }
+
+    /// Conflit entre la copie locale et la copie distante (P=63).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct CloudConflict {
+        pub local: Copy,
+        pub remote: Copy,
+    }
+
+    impl CloudConflict {
+        /// Deux copies divergentes : les empreintes diffèrent.
+        pub fn diverged(&self) -> bool {
+            self.local.fingerprint() != self.remote.fingerprint()
+        }
+
+        /// Refuse un conflit non tranchable sans rien modifier.
+        pub fn check(&self, supported_version: u32) -> Result<(), CloudError> {
+            if !self.local.is_readable() || !self.remote.is_readable() {
+                return Err(
+                    match (self.local.bytes.is_empty(), self.remote.bytes.is_empty()) {
+                        (false, false) => CloudError::MissingMetadata,
+                        _ => CloudError::SaveCorrupted,
+                    },
+                );
+            }
+            if !self.local.has_metadata() || !self.remote.has_metadata() {
+                return Err(CloudError::MissingMetadata);
+            }
+            let remote = self.remote.version.unwrap_or_default();
+            let local = self.local.version.unwrap_or_default();
+            if remote > supported_version || local > supported_version {
+                return Err(CloudError::ExpansionsNotSupported);
+            }
+            Ok(())
+        }
+
+        /// Valide le choix sans écrire : l'appelant peut abandonner ici
+        /// (annulation ou interruption avant validation), sans aucun effet.
+        pub fn decide(
+            &self,
+            choice: Choice,
+            supported_version: u32,
+        ) -> Result<Resolution, CloudError> {
+            self.check(supported_version)?;
+            Ok(match choice {
+                Choice::KeepCurrent => Resolution::KeptLocal,
+                Choice::DownloadAndOverwrite => Resolution::Downloaded,
+            })
+        }
+
+        /// Applique le choix validé sur la copie locale `save` via le journal
+        /// de `transaction`. En cas de refus, `save` reste inchangé.
+        pub fn apply(
+            &self,
+            save: &Path,
+            choice: Choice,
+            supported_version: u32,
+        ) -> Result<Resolution, CloudError> {
+            let resolution = self.decide(choice, supported_version)?;
+            let bytes = match resolution {
+                Resolution::KeptLocal => &self.local.bytes,
+                Resolution::Downloaded => &self.remote.bytes,
+            };
+            // Erreur d'écriture remontée comme problème de connexion (P=60) :
+            // aucune copie n'est modifiée, le journal n'est pas publié.
+            let session = Session::open(save).map_err(|_| CloudError::Connect)?;
+            let mut batch = Batch::default();
+            batch.stage(save, bytes).map_err(|_| CloudError::Connect)?;
+            batch.commit(&session).map_err(|_| CloudError::Connect)?;
+            Ok(resolution)
+        }
+    }
+
+    /// Contrôle des empreintes des deux copies (aucune écriture).
+    pub fn copies_unchanged(before: &CloudConflict, after: &CloudConflict) -> bool {
+        before.local.fingerprint() == after.local.fingerprint()
+            && before.remote.fingerprint() == after.remote.fingerprint()
+    }
+
+    fn temp_dir(tag: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!(
+            "ui-menu-cloud-{tag}-{}-{}",
+            std::process::id(),
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map(|d| d.as_nanos())
+                .unwrap_or(0)
+        ));
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    fn local_copy(bytes: &[u8]) -> Copy {
+        Copy {
+            bytes: bytes.to_vec(),
+            version: Some(1),
+            saved_at: Some(1_000),
+        }
+    }
+
+    #[test]
+    fn two_divergent_copies_keep_or_overwrite_with_traceable_digests() {
+        let dir = temp_dir("divergent");
+        let save = dir.join("IceAgeMap");
+        std::fs::write(&save, b"local-village").unwrap();
+        let conflict = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: b"remote-village".to_vec(),
+                version: Some(1),
+                saved_at: Some(2_000),
+            },
+        };
+        assert!(conflict.diverged());
+        assert_ne!(conflict.local.fingerprint(), conflict.remote.fingerprint());
+        assert_eq!(
+            conflict.local.fingerprint(),
+            fingerprint(&std::fs::read(&save).unwrap())
+        );
+
+        // Choix local : la copie locale reste identique.
+        let before = conflict.clone();
+        assert_eq!(
+            conflict.apply(&save, Choice::KeepCurrent, 1),
+            Ok(Resolution::KeptLocal)
+        );
+        assert_eq!(std::fs::read(&save).unwrap(), b"local-village");
+        assert!(copies_unchanged(&before, &conflict));
+
+        // Choix distant : la copie locale prend l'empreinte distante.
+        assert_eq!(
+            conflict.apply(&save, Choice::DownloadAndOverwrite, 1),
+            Ok(Resolution::Downloaded)
+        );
+        let written = std::fs::read(&save).unwrap();
+        assert_eq!(fingerprint(&written), conflict.remote.fingerprint());
+        assert_ne!(fingerprint(&written), conflict.local.fingerprint());
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn invalid_or_incompatible_copies_are_refused_without_writing() {
+        let dir = temp_dir("invalid");
+        let save = dir.join("IceAgeMap");
+        std::fs::write(&save, b"local-village").unwrap();
+        let before = std::fs::read(&save).unwrap();
+
+        // Fichier invalide (vide) : refus, aucune écriture.
+        let empty_remote = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: Vec::new(),
+                version: Some(1),
+                saved_at: Some(2_000),
+            },
+        };
+        assert_eq!(
+            empty_remote.apply(&save, Choice::DownloadAndOverwrite, 1),
+            Err(CloudError::SaveCorrupted)
+        );
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+
+        // Version incompatible (plus haute que le client) : refus.
+        let future = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: b"remote-village".to_vec(),
+                version: Some(7),
+                saved_at: Some(2_000),
+            },
+        };
+        assert_eq!(
+            future.decide(Choice::DownloadAndOverwrite, 1),
+            Err(CloudError::ExpansionsNotSupported)
+        );
+        assert_eq!(
+            future.apply(&save, Choice::DownloadAndOverwrite, 1),
+            Err(CloudError::ExpansionsNotSupported)
+        );
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+
+        // Métadonnée manquante (date absente) : conflit non tranchable.
+        let no_date = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: b"remote-village".to_vec(),
+                version: Some(1),
+                saved_at: None,
+            },
+        };
+        assert!(!no_date.remote.has_metadata());
+        assert_eq!(
+            no_date.apply(&save, Choice::KeepCurrent, 1),
+            Err(CloudError::MissingMetadata)
+        );
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn interruption_before_validation_and_cancel_leave_copies_untouched() {
+        let dir = temp_dir("cancel");
+        let save = dir.join("IceAgeMap");
+        std::fs::write(&save, b"local-village").unwrap();
+        let before = std::fs::read(&save).unwrap();
+        let conflict = CloudConflict {
+            local: local_copy(b"local-village"),
+            remote: Copy {
+                bytes: b"remote-village".to_vec(),
+                version: Some(1),
+                saved_at: Some(2_000),
+            },
+        };
+        // Décision validée mais non appliquée (interruption avant validation,
+        // ou annulation de l'écran P=63) : aucune copie ne bouge.
+        let pending = conflict.decide(Choice::DownloadAndOverwrite, 1);
+        assert_eq!(pending, Ok(Resolution::Downloaded));
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+        assert_eq!(
+            fingerprint(&std::fs::read(&save).unwrap()),
+            conflict.local.fingerprint()
+        );
+        assert_eq!(conflict.local.fingerprint(), fingerprint(&before));
+
+        // Un lot préparé puis abandonné (jamais validé) ne remplace rien.
+        {
+            let session = Session::open(&save).unwrap();
+            let mut batch = Batch::default();
+            batch.stage(&save, b"remote-village").unwrap();
+            drop(batch);
+            drop(session);
+        }
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+
+        // Un refus de connexion simulé ne modifie rien non plus.
+        let mut recovery = Recovery::default();
+        assert_eq!(recovery.state(), RecoveryState::Attempting);
+        assert_eq!(recovery.finish(false), Err(CloudError::Connect));
+        assert_eq!(recovery.state(), RecoveryState::Failed);
+        assert_eq!(std::fs::read(&save).unwrap(), before);
+        // Récupération réussie : l'écran de résultat est atteint.
+        let mut ok = Recovery::default();
+        assert_eq!(ok.finish(true), Ok(()));
+        assert_eq!(ok.state(), RecoveryState::Succeeded);
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn cloud_panels_reference_localized_lang_keys() {
+        assert_eq!(
+            [
+                CONNECT_FACEBOOK_PANEL,
+                ERROR_PANEL,
+                NO_MORE_SAVES_PANEL,
+                CONFLICT_PANEL,
+                RECOVERY_PANEL
+            ],
+            [59, 60, 61, 63, 64]
+        );
+        let lang: HashMap<String, String> = [
+            KEEP_CURRENT_KEY,
+            OVERWRITE_KEY,
+            EXPANSIONS_KEY,
+            CORRUPTED_KEY,
+            NO_MORE_SAVES_KEY,
+            CONNECT_KEY,
+            CONNECT_ERROR_KEY,
+            CLOUD_ERROR_KEY,
+        ]
+        .into_iter()
+        .map(|key| (key.to_string(), "texte".to_string()))
+        .collect();
+        for key in [
+            KEEP_CURRENT_KEY,
+            OVERWRITE_KEY,
+            EXPANSIONS_KEY,
+            CORRUPTED_KEY,
+            NO_MORE_SAVES_KEY,
+            CONNECT_KEY,
+            CONNECT_ERROR_KEY,
+            CLOUD_ERROR_KEY,
+        ] {
+            assert!(ui_reborn::localized(&lang, key).is_some(), "{key}");
+            assert!(
+                ui_reborn::localized(&HashMap::new(), key).is_none(),
+                "{key}"
+            );
+        }
+    }
+}
+
+/// C68 — consentement et restrictions (P=14 COPPA invalide, P=98 mention
+/// Italie ANMP, P=99 mention/COPPA, P=113 mention « continuer »).
+///
+/// Aucun profil réel : les tests n'utilisent que des saisies fictives, sans
+/// donnée personnelle. L'absence de réponse (fermeture, abandon, expiration)
+/// ne vaut jamais accord : seul `answer(Some(true))` accorde le consentement.
+#[allow(dead_code)]
+pub(super) mod consent {
+    use super::*;
+
+    pub const COPPA_INVALID_PANEL: u32 = 14;
+    pub const ITALY_DISCLAIMER_PANEL: u32 = 98;
+    pub const DISCLAIMER_PANEL: u32 = 99;
+    pub const ACCEPT_CONTINUE_PANEL: u32 = 113;
+
+    pub const INVALID_AGE_KEY: &str = "MessageCoppa_invalid";
+    pub const AGE_PROMPT_KEY: &str = "MessageCoppa_Begin";
+    pub const ACCEPT_KEY: &str = "MessageDisclaimer_Accept";
+    pub const DISCLAIMER_TEXT_KEY: &str = "MessageDisclaimer_Text3";
+    pub const ITALY_KEY: &str = "Android_Italy_Disclaimer_ANMP";
+    pub const NOTICE_KEY: &str = "Android_Disclaimer_Text_ANMP";
+    /// Clé du bras `w25=4` de P=113. **Absente** des seize blocs `.LANG` du
+    /// cache local (contrôle en lecture seule) : aucun libellé n'est inventé.
+    pub const ACCEPT_CONTINUE_KEY: &str = "MessageDisclaimer_AcceptContinue";
+
+    /// État de consentement. `Undecided` n'autorise aucune action.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Consent {
+        Undecided,
+        Granted,
+        Refused,
+    }
+
+    /// Actions soumises au consentement et au service.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Action {
+        Play,
+        AccountDeletion,
+        OnlineFeatures,
+    }
+
+    /// Refus de saisie d'âge (P=14 `MessageCoppa_invalid`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum AgeError {
+        Empty,
+        NotANumber,
+        OutOfRange,
+    }
+
+    /// Saisie d'âge (P=99 `MessageCoppa_Begin`). Les bornes `min`/`max` sont
+    /// des **paramètres** : la règle réelle du jeu n'est pas décodée et reste
+    /// isolée pour revue (aucune valeur codée en dur).
+    pub fn parse_age(input: &str, min: u32, max: u32) -> Result<u32, AgeError> {
+        let text = input.trim();
+        if text.is_empty() {
+            return Err(AgeError::Empty);
+        }
+        if !text.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AgeError::NotANumber);
+        }
+        let age: u32 = text.parse().map_err(|_| AgeError::OutOfRange)?;
+        if age < min || age > max {
+            return Err(AgeError::OutOfRange);
+        }
+        Ok(age)
+    }
+
+    /// Portail de consentement : état, fenêtre en attente et service.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Gate {
+        consent: Consent,
+        service_enabled: bool,
+        pending: bool,
+    }
+
+    impl Gate {
+        pub fn new(service_enabled: bool) -> Self {
+            Self {
+                consent: Consent::Undecided,
+                service_enabled,
+                pending: false,
+            }
+        }
+
+        pub fn consent(&self) -> Consent {
+            self.consent
+        }
+
+        pub fn service_enabled(&self) -> bool {
+            self.service_enabled
+        }
+
+        /// La fenêtre est-elle ouverte sans réponse ?
+        pub fn pending(&self) -> bool {
+            self.pending
+        }
+
+        /// Ouvre (ou rouvre) la fenêtre de consentement P=99. N'accorde rien.
+        pub fn open_prompt(&mut self) {
+            self.pending = true;
+        }
+
+        /// Abandon ou fermeture sans réponse : l'état de consentement est
+        /// conservé tel quel (jamais promu à `Granted`).
+        pub fn abandon(&mut self) {
+            self.pending = false;
+        }
+
+        /// Réponse explicite. `None` représente l'absence de réponse (fenêtre
+        /// fermée, délai écoulé) : elle laisse l'état inchangé.
+        pub fn answer(&mut self, accepted: Option<bool>) -> Consent {
+            self.pending = false;
+            match accepted {
+                Some(true) => self.consent = Consent::Granted,
+                Some(false) => self.consent = Consent::Refused,
+                None => {}
+            }
+            self.consent
+        }
+
+        /// Le service peut être désactivé puis réactivé par le client.
+        pub fn set_service(&mut self, enabled: bool) {
+            self.service_enabled = enabled;
+        }
+
+        /// Action autorisée seulement si l'accord est donné **et** que le
+        /// service est actif. Tant que ce n'est pas le cas, elle reste bloquée.
+        pub fn allows(&self, action: Action) -> bool {
+            let _ = action;
+            self.consent == Consent::Granted && self.service_enabled
+        }
+    }
+
+    #[test]
+    fn absence_of_answer_never_grants_consent() {
+        let mut gate = Gate::new(true);
+        assert_eq!(gate.consent(), Consent::Undecided);
+        gate.open_prompt();
+        assert!(gate.pending());
+        // Fenêtre ouverte : aucune action n'est autorisée.
+        assert!(!gate.allows(Action::Play));
+        // Abandon : la fenêtre se ferme, le consentement reste indécis.
+        gate.abandon();
+        assert!(!gate.pending());
+        assert_eq!(gate.consent(), Consent::Undecided);
+        assert!(!gate.allows(Action::Play));
+        // Absence de réponse explicite (`None`) : toujours indécis.
+        gate.open_prompt();
+        assert_eq!(gate.answer(None), Consent::Undecided);
+        assert!(!gate.allows(Action::Play));
+        // Seule une réponse positive accorde.
+        gate.open_prompt();
+        assert_eq!(gate.answer(Some(true)), Consent::Granted);
+        assert!(gate.allows(Action::Play));
+        assert!(gate.allows(Action::AccountDeletion));
+        assert!(gate.allows(Action::OnlineFeatures));
+    }
+
+    #[test]
+    fn refusal_and_resume_keep_blocked_actions_blocked() {
+        let mut gate = Gate::new(true);
+        gate.open_prompt();
+        assert_eq!(gate.answer(Some(false)), Consent::Refused);
+        for action in [
+            Action::Play,
+            Action::AccountDeletion,
+            Action::OnlineFeatures,
+        ] {
+            assert!(!gate.allows(action), "{action:?}");
+        }
+        // Reprise : rouvrir la fenêtre ne change pas l'état refusé.
+        gate.open_prompt();
+        assert!(gate.pending());
+        assert_eq!(gate.consent(), Consent::Refused);
+        assert!(!gate.allows(Action::Play));
+        gate.abandon();
+        assert_eq!(gate.consent(), Consent::Refused);
+        assert!(!gate.allows(Action::Play));
+        // Un accord ultérieur explicite débloque les actions.
+        gate.open_prompt();
+        assert_eq!(gate.answer(Some(true)), Consent::Granted);
+        assert!(gate.allows(Action::Play));
+    }
+
+    #[test]
+    fn disabled_service_keeps_actions_blocked_even_when_granted() {
+        let mut gate = Gate::new(true);
+        gate.open_prompt();
+        gate.answer(Some(true));
+        assert!(gate.allows(Action::Play));
+        // Service désactivé : l'accord reste donné mais rien n'est autorisé.
+        gate.set_service(false);
+        assert_eq!(gate.consent(), Consent::Granted);
+        for action in [
+            Action::Play,
+            Action::AccountDeletion,
+            Action::OnlineFeatures,
+        ] {
+            assert!(!gate.allows(action), "{action:?}");
+        }
+        // Réactivation : les actions redeviennent disponibles.
+        gate.set_service(true);
+        assert!(gate.allows(Action::Play));
+        // Un portail né avec le service désactivé ne l'active pas.
+        let mut offline = Gate::new(false);
+        offline.open_prompt();
+        offline.answer(Some(true));
+        assert!(!offline.allows(Action::Play));
+    }
+
+    #[test]
+    fn invalid_age_is_rejected_and_never_grants_consent() {
+        // Bornes de test synthétiques : la règle réelle n'est pas décodée.
+        for input in ["", "   ", "abc", "-1", "12.5", "13a"] {
+            assert!(parse_age(input, 13, 120).is_err(), "{input:?}");
+        }
+        assert_eq!(parse_age("", 13, 120), Err(AgeError::Empty));
+        assert_eq!(parse_age("abc", 13, 120), Err(AgeError::NotANumber));
+        assert_eq!(parse_age("12", 13, 120), Err(AgeError::OutOfRange));
+        assert_eq!(parse_age("121", 13, 120), Err(AgeError::OutOfRange));
+        assert_eq!(parse_age(" 13 ", 13, 120), Ok(13));
+
+        let mut gate = Gate::new(true);
+        gate.open_prompt();
+        // Saisie invalide : la fenêtre reste ouverte, aucun accord n'est créé.
+        assert!(parse_age("12", 13, 120).is_err());
+        assert_eq!(gate.consent(), Consent::Undecided);
+        assert!(!gate.allows(Action::Play));
+        // Seule une saisie valide suivie d'une réponse positive accorde.
+        let age = parse_age("14", 13, 120).unwrap();
+        assert!(age >= 13);
+        gate.open_prompt();
+        assert_eq!(gate.answer(Some(true)), Consent::Granted);
+        assert!(gate.allows(Action::Play));
+    }
+
+    #[test]
+    fn consent_panels_reference_localized_lang_keys() {
+        assert_eq!(
+            [
+                COPPA_INVALID_PANEL,
+                ITALY_DISCLAIMER_PANEL,
+                DISCLAIMER_PANEL,
+                ACCEPT_CONTINUE_PANEL
+            ],
+            [14, 98, 99, 113]
+        );
+        let lang: HashMap<String, String> = [
+            INVALID_AGE_KEY,
+            AGE_PROMPT_KEY,
+            ACCEPT_KEY,
+            DISCLAIMER_TEXT_KEY,
+            ITALY_KEY,
+            NOTICE_KEY,
+        ]
+        .into_iter()
+        .map(|key| (key.to_string(), "texte".to_string()))
+        .collect();
+        for key in [
+            INVALID_AGE_KEY,
+            AGE_PROMPT_KEY,
+            ACCEPT_KEY,
+            DISCLAIMER_TEXT_KEY,
+            ITALY_KEY,
+            NOTICE_KEY,
+        ] {
+            assert!(ui_reborn::localized(&lang, key).is_some(), "{key}");
+            assert!(
+                ui_reborn::localized(&HashMap::new(), key).is_none(),
+                "{key}"
+            );
+        }
+        // La clé du bras P=113 n'a pas de traduction dans le cache local :
+        // aucun texte de repli n'est inventé ici.
+        assert!(ui_reborn::localized(&lang, ACCEPT_CONTINUE_KEY).is_none());
+    }
+}
+
+/// C69 — cinéma et contenus optionnels (P=56 théâtre de film, P=84 « Jouer ! »).
+///
+/// Aucun fournisseur publicitaire ni média réel : le contenu lu est une
+/// chaîne synthétique fournie par l'appelant, et l'indisponibilité du lecteur
+/// est simulée par un drapeau. La récompense n'est accordée qu'à la fin
+/// normale d'une lecture, une seule fois.
+#[allow(dead_code)]
+pub(super) mod cinema {
+    use super::*;
+
+    pub const THEATER_PANEL: u32 = 56;
+    pub const PLAY_NOW_PANEL: u32 = 84;
+
+    pub const INTRO_KEY: &str = "MessageMovieTheater_Intro";
+    pub const MOVIE_NAME_KEY: &str = "ElementName_Spe_Movie";
+    pub const PLAY_NOW_KEY: &str = "MessagePlayNow";
+
+    /// Étape visible du contenu optionnel.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Stage {
+        /// Offre affichée (P=84), rien n'est encore lu.
+        Offered,
+        /// Lecture en cours.
+        Playing,
+        /// Lecture terminée normalement (récompense accordée une fois).
+        Finished,
+        /// Lecture interrompue ou annulée : aucune récompense.
+        Cancelled,
+        /// Aucun lecteur disponible : l'offre est refusée.
+        Unavailable,
+    }
+
+    /// Refus de lancement.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum PlaybackError {
+        /// Lecteur absent ou service indisponible.
+        NoPlayer,
+        /// Aucune offre active (déjà terminée ou jamais offerte).
+        NotOffered,
+    }
+
+    /// Issue d'une notification de fin de lecture.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum End {
+        /// Fin normale : la récompense est accordée.
+        Rewarded,
+        /// Notification de fin reçue en double : ignorée, aucune récompense.
+        Duplicate,
+        /// Fin reçue hors lecture (annulée, jamais lancée).
+        NotPlaying,
+    }
+
+    /// Contenu optionnel et son état de lecture.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Cinema {
+        /// Contenu synthétique de test : jamais un média propriétaire.
+        pub clip: String,
+        pub reward_acorns: u64,
+        available: bool,
+        stage: Stage,
+        claimed: u64,
+    }
+
+    impl Cinema {
+        pub fn new(clip: &str, reward_acorns: u64, available: bool) -> Self {
+            Self {
+                clip: clip.to_string(),
+                reward_acorns,
+                available,
+                stage: if available {
+                    Stage::Offered
+                } else {
+                    Stage::Unavailable
+                },
+                claimed: 0,
+            }
+        }
+
+        pub fn stage(&self) -> Stage {
+            self.stage
+        }
+
+        /// Total des récompenses effectivement accordées (jamais négatif).
+        pub fn claimed(&self) -> u64 {
+            self.claimed
+        }
+
+        /// Lance la lecture. Refusé si aucun lecteur n'est disponible.
+        pub fn play(&mut self) -> Result<(), PlaybackError> {
+            match self.stage {
+                Stage::Offered => {
+                    self.stage = Stage::Playing;
+                    Ok(())
+                }
+                Stage::Unavailable => Err(PlaybackError::NoPlayer),
+                _ => Err(PlaybackError::NotOffered),
+            }
+        }
+
+        /// Interruption (retour, perte de focus, annulation) : aucune
+        /// récompense, l'état repasse par `Cancelled`.
+        pub fn interrupt(&mut self) {
+            if self.stage == Stage::Playing {
+                self.stage = Stage::Cancelled;
+            }
+        }
+
+        /// Notification de fin de lecture. La récompense n'est accordée qu'une
+        /// fois : une seconde notification est ignorée.
+        pub fn finish(&mut self) -> End {
+            match self.stage {
+                Stage::Playing => {
+                    self.stage = Stage::Finished;
+                    self.claimed = self.claimed.saturating_add(self.reward_acorns);
+                    End::Rewarded
+                }
+                Stage::Finished => End::Duplicate,
+                _ => End::NotPlaying,
+            }
+        }
+
+        /// Retour à l'écran précédent : l'état de lecture est effacé, le total
+        /// déjà accordé est conservé tel quel (aucune récompense ajoutée).
+        pub fn leave(&mut self) {
+            self.stage = if self.available {
+                Stage::Offered
+            } else {
+                Stage::Unavailable
+            };
+        }
+    }
+
+    #[test]
+    fn no_player_refuses_playback_and_grants_nothing() {
+        let mut cinema = Cinema::new("clip-de-test", 5, false);
+        assert_eq!(cinema.stage(), Stage::Unavailable);
+        assert_eq!(cinema.play(), Err(PlaybackError::NoPlayer));
+        assert_eq!(cinema.stage(), Stage::Unavailable);
+        assert_eq!(cinema.claimed(), 0);
+        // Une fin sans lecture n'accorde rien.
+        assert_eq!(cinema.finish(), End::NotPlaying);
+        assert_eq!(cinema.claimed(), 0);
+        // Retour : l'offre reste indisponible, rien n'est accordé.
+        cinema.leave();
+        assert_eq!(cinema.stage(), Stage::Unavailable);
+        assert_eq!(cinema.claimed(), 0);
+        // Un lecteur qui revient rend l'offre jouable.
+        let mut back = Cinema::new("clip-de-test", 5, true);
+        assert_eq!(back.stage(), Stage::Offered);
+        assert_eq!(back.play(), Ok(()));
+        assert_eq!(back.stage(), Stage::Playing);
+    }
+
+    #[test]
+    fn interruption_returns_without_reward() {
+        let mut cinema = Cinema::new("clip-de-test", 5, true);
+        assert_eq!(cinema.play(), Ok(()));
+        // Interruption en cours de lecture : annulation, aucune récompense.
+        cinema.interrupt();
+        assert_eq!(cinema.stage(), Stage::Cancelled);
+        assert_eq!(cinema.claimed(), 0);
+        // Une fin tardive après annulation ne crédite rien.
+        assert_eq!(cinema.finish(), End::NotPlaying);
+        assert_eq!(cinema.claimed(), 0);
+        // Retour : l'offre redevient disponible sans gain.
+        cinema.leave();
+        assert_eq!(cinema.stage(), Stage::Offered);
+        assert_eq!(cinema.claimed(), 0);
+        // Double interruption : sans effet.
+        cinema.interrupt();
+        assert_eq!(cinema.stage(), Stage::Offered);
+        assert_eq!(cinema.claimed(), 0);
+    }
+
+    #[test]
+    fn normal_end_rewards_once_and_duplicate_end_is_ignored() {
+        let mut cinema = Cinema::new("clip-de-test", 5, true);
+        assert_eq!(cinema.play(), Ok(()));
+        assert_eq!(cinema.finish(), End::Rewarded);
+        assert_eq!(cinema.stage(), Stage::Finished);
+        assert_eq!(cinema.claimed(), 5);
+        // Notification de fin reçue en double : ignorée.
+        assert_eq!(cinema.finish(), End::Duplicate);
+        assert_eq!(cinema.finish(), End::Duplicate);
+        assert_eq!(cinema.claimed(), 5);
+        // Retour : le total déjà accordé est conservé, aucune récompense en plus.
+        cinema.leave();
+        assert_eq!(cinema.stage(), Stage::Offered);
+        assert_eq!(cinema.claimed(), 5);
+        // Lancer à nouveau sans finir n'ajoute rien.
+        assert_eq!(cinema.play(), Ok(()));
+        assert_eq!(cinema.claimed(), 5);
+        cinema.interrupt();
+        assert_eq!(cinema.claimed(), 5);
+        // Une nouvelle lecture complète n'accorde qu'une seule récompense.
+        cinema.leave();
+        assert_eq!(cinema.play(), Ok(()));
+        assert_eq!(cinema.finish(), End::Rewarded);
+        assert_eq!(cinema.finish(), End::Duplicate);
+        assert_eq!(cinema.claimed(), 10);
+    }
+
+    #[test]
+    fn cinema_panels_reference_localized_lang_keys() {
+        assert_eq!([THEATER_PANEL, PLAY_NOW_PANEL], [56, 84]);
+        let lang: HashMap<String, String> = [INTRO_KEY, MOVIE_NAME_KEY, PLAY_NOW_KEY]
+            .into_iter()
+            .map(|key| (key.to_string(), "texte".to_string()))
+            .collect();
+        for key in [INTRO_KEY, MOVIE_NAME_KEY, PLAY_NOW_KEY] {
+            assert!(ui_reborn::localized(&lang, key).is_some(), "{key}");
+            assert!(
+                ui_reborn::localized(&HashMap::new(), key).is_none(),
+                "{key}"
+            );
         }
     }
 }
