@@ -1073,6 +1073,68 @@ mod tests {
     }
 
     #[test]
+    fn hud_name_and_level_fit_their_zones_without_arbitrary_cut() {
+        // HUD05 : nom (défaut localisé, accents, >7 unités décodées 646818 /
+        // 4663ec), niveau à plusieurs chiffres centré dans la fiche 16.
+        let lang = HashMap::from([("MessageHUD_Name".into(), "Village été".into())]);
+        assert_eq!(hud_name(None, &lang).as_deref(), Some("Village été"));
+        assert_eq!(hud_name(Some("   "), &lang).as_deref(), Some("Village été"));
+        assert_eq!(
+            hud_name(Some("Éléphan"), &lang).as_deref(),
+            Some("Éléphan")
+        );
+        assert_eq!(
+            hud_name(Some("Éléphant"), &lang).as_deref(),
+            Some("Éléphan...")
+        );
+        // Exactement 7 scalaires : conservé sans ellipse ; au-delà : 7 + `...`.
+        assert_eq!(
+            hud_name(Some("1234567"), &lang).as_deref(),
+            Some("1234567")
+        );
+        assert_eq!(
+            hud_name(Some("12345678"), &lang).as_deref(),
+            Some("1234567...")
+        );
+        let width_of = |text: &str| text.chars().count() as f32 * 8.;
+        for (w, h) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = HudLayout::new(w, h);
+            // Nom utile (7 scalaires + accents) : pas de seconde troncature.
+            let name = hud_name(Some("Éléphan"), &lang).unwrap();
+            let available = (layout.player_name.w - 10.).max(1.);
+            let (scale, shown) = hud_text_layout(&name, available, 0.7, &width_of);
+            assert!(scale >= MIN_LABEL_SCALE, "{w}x{h}");
+            assert!(!shown.contains("..."), "{w}x{h} {shown}");
+            assert!(width_of(&shown) * scale <= available + 0.01, "{w}x{h}");
+            // Libellé localisé long (langue longue) : borné puis tronqué.
+            let long = "Village des âges glaciaires et des mammouths";
+            let (scale, shown) = hud_text_layout(long, available, 0.7, &width_of);
+            assert!(scale >= MIN_LABEL_SCALE, "{w}x{h}");
+            assert!(width_of(&shown) * scale <= available + 0.01, "{w}x{h}");
+            // Niveau 1..147 : lisible sans troncature, centré sur la fiche 16.
+            for level in [1u32, 9, 12, 147] {
+                let text = level.to_string();
+                let available = (layout.level.w - 4.).max(1.);
+                let (scale, shown) = hud_text_layout(&text, available, 0.8, &width_of);
+                assert!(scale >= MIN_LABEL_SCALE, "{w}x{h} niveau {level}");
+                assert_eq!(shown, text, "{w}x{h} niveau {level}");
+                assert!(
+                    width_of(&shown) * scale <= available + 0.01,
+                    "{w}x{h} niveau {level}"
+                );
+                let pen = layout.level.pen(0.72);
+                assert!((pen[0] - layout.level.center()[0]).abs() < 0.01);
+                assert!(pen[0] >= layout.level.x && pen[0] <= layout.level.x + layout.level.w);
+            }
+        }
+    }
+
+    #[test]
     fn hud_xp_truncates_and_hides_early_percentages() {
         let layout = HudLayout::new(938., 522.);
         let (fill, percent, pen) = xp_geometry(&layout, 3, 0.379);
