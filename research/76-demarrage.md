@@ -141,8 +141,26 @@ les ressources de l'APK (aucune capture utilisée comme source) :
 
 Extraction : `reborn-import --splash <apk> [cache]` écrit `cache/splash/logo.png`
 et `cache/splash/background.json` (couleurs et angle lus dans le XML binaire).
-Confiance élevée (ressources APK lues). Restent inconnus : durée d'affichage
-et transition vers l'écran suivant.
+Confiance élevée (ressources APK lues). **Jalon 1 validé par le propriétaire**
+(le logo et le fond correspondent à l'original).
+
+Affichage et fermeture : c'est un plugin Android, pas un panneau du moteur :
+- `PackageUtils.LogoViewPlugin.ShowLogo(int, int, int)` (Java) gonfle
+  `gi_layout_logo` par-dessus l'activité ; le tirage par défaut est
+  `R$drawable.gameloft_logo` (`gi_layout_logo` référence
+  `data_downloader_spash_logo` pour l'ImageView).
+- `LogoViewPlugin.CloseLogo()` est appelé par `GL2JNILib.hideloading()`
+  (méthode Java) ; côté natif, `hideloading` correspond à `FUN_0074534c`
+  (Ghidra `0x74534c`), appelée notamment par `FUN_005f4b2c`
+  (`0x5f4b2c`) et `FUN_004a5bb0`.
+- `FUN_005f4b2c` joue `m_title` si inactif puis appelle `hideloading` à
+  l'issue du chargement initial ; elle traite aussi les messages de
+  vérification de mise à jour (`MessageUpdateCheck`, `MessageSpacePrompt`,
+  `MessageConnectionPrompt`, `MainHealth_Info`).
+
+Reste à établir : l'état/stade affiché juste après la fermeture du logo
+(écran de chargement interne ou village), et la durée/condition exacte de
+fermeture.
 
 ### 2.8 Musique
 

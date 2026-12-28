@@ -85,6 +85,7 @@ propriétaire.
   Commande de test :
   `./dev run ~/iav-cache` (quitter avec `Échap`). Limite : la suite
   (chargement, village) n'est pas encore décodée, l'écran reste donc affiché.
+  **Validé par le propriétaire le 28 décembre 2026.**
 
 ## Journal
 
