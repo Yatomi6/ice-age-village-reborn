@@ -9,9 +9,11 @@ drapeaux de première ouverture `FUN_0048c6b4` et journalise U028 ; la dernière
 image reste affichée (U027).
 
 **Diagnostic jusqu'à la consigne Habitat** :
-`REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`. Avancer six
-fois avec la flèche. Vérifier l'attente, le zoom puis Sid, sa bulle,
-`OBJECTIFS`/`MENU` et la flèche. Langue 0 pour l'anglais.
+`REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`. Relâcher six
+fois le bouton gauche n'importe où. Vérifier l'attente, le zoom puis Sid, sa
+bulle, `OBJECTIFS`/`MENU` et la flèche. Relâcher ensuite sur `MENU` puis sur
+Shop (bouton 87) : bulle `Shop` puis masquage (cas 2) ; tiroir animé et
+panneau 0x13 restent U030. Langue 0 pour l'anglais.
 `REBORN_HUD_PREVIEW=1` isole la consigne.
 
 **HUD complet** : il n'apparaît pas à cet état, et ne doit pas y apparaître.

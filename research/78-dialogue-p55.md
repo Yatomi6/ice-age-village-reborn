@@ -37,10 +37,18 @@ La frame 60 contient le disque vide. 00497ab0–00497ac8 crée UI+0x1758 quand d
 - L'activation virtuelle `FUN_006f56ac` appelle le callback stocké s'il y en a
   un, puis appelle `FUN_006f3618` (pose le marqueur de fermeture `+0x10=1`).
   Pour le dernier message, le callback `FUN_004c888c` nettoie l'état du
-  dialogue. Cela prouve l'ordre et le retrait sur activation. Le code Linux
-  avance actuellement sur la zone dessinée de la flèche, calculée depuis sa
-  frame BSprite et son placement; l'étendue exacte de la cible native reste à
-  comparer au toucher propriétaire.
+  dialogue. Cela prouve l'ordre et le retrait sur activation.
+- **Cible tactile (29/12)** : la zone de la flèche était inventée. Dans
+  `0049d4c8`, quand le panneau `0x37` (P55) est visible, la boucle appelle
+  `FUN_008569e8(UI+0x1758, delta)` pour l'animation puis
+  `FUN_0049c398(UI)` si `FUN_0072a8ac(0)` est vrai. `FUN_0072a8ac` teste le
+  geste enregistré à `DAT_019b4bd0[0]` : `+0x2d >= 2`, état `+0x28` dans
+  `{3,4}` et octet `+0x2c != 0` ; aucune coordonnée n'est lue. Java
+  `JNIBridge.NativeOnTouch` / `v.a.d(MotionEvent)` mappe DOWN(0)→type 1,
+  UP(1)→type 0 (état 3), MOVE(2)→type 2 ; `FUN_0072a2a4` écrit l'état brut et
+  `FUN_00729dec` copie le geste. L'état 3 est donc le **relâchement** du
+  doigt. Le client valide maintenant sur le relâchement du bouton gauche,
+  partout sur l'écran (`intro.rs::advance`, sans rectangle de flèche).
 - `FUN_004c888c` nettoie plusieurs états de panneaux puis appelle
   `FUN_004e6714`. Cette dernière fonction ne fait que mettre à jour deux
   drapeaux de badge selon `InGameBrowser::GetUnreadNewsNumber()` et le type

@@ -295,25 +295,46 @@ impl LoadingScreen {
         }
     }
 
-    pub fn advance_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
+    /// Relâchement du bouton gauche. P55 valide sur tout l'écran (research 78),
+    /// puis le tiroir P0 reçoit la cible sous le doigt (research 79).
+    pub fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
         if self.preview.is_some() && self.projection.is_none() {
             return false;
         }
-        if !self.dialogue_open {
-            return false;
-        }
-        let Some(dialogue) = &mut self.intro else {
-            return false;
-        };
-        let advanced = dialogue.advance_at(size, point);
-        if advanced && dialogue.closed() {
-            if let Some(scene) = &mut self.projection {
-                scene.passage.begin((get_time() * 1000.) as u64);
-            } else {
-                eprintln!("P55 fermé. Projection du village disponible en diagnostic (U027).");
+        if self.dialogue_open {
+            let Some(dialogue) = &mut self.intro else {
+                return false;
+            };
+            let advanced = dialogue.advance();
+            if advanced && dialogue.closed() {
+                if let Some(scene) = &mut self.projection {
+                    scene.passage.begin((get_time() * 1000.) as u64);
+                } else {
+                    eprintln!("P55 fermé. Projection du village disponible en diagnostic (U027).");
+                }
             }
+            return advanced;
         }
-        advanced
+        if let (Some(hud), Some(scene)) = (&mut self.preview, &self.projection) {
+            if scene
+                .passage
+                .sample((get_time() * 1000.) as u64)
+                .and_then(|(_, _, hud)| hud)
+                .is_none()
+            {
+                return false;
+            }
+            let advanced = hud.release_at(size, point);
+            if advanced {
+                eprintln!(
+                    "Tutoriel Habitat : étape {} (006faf54), UI+a27={} ; suite/Panneau 0x13 : U030.",
+                    hud.step(),
+                    u8::from(hud.drawer_open())
+                );
+            }
+            return advanced;
+        }
+        false
     }
 
     fn render(&self, draws: &[Draw], tint: [f32; 3]) {

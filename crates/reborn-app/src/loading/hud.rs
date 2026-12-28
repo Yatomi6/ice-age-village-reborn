@@ -6,8 +6,17 @@
 use super::*;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
 
-const POINTER: usize = 52; // 01673110[1], 006f6d24
-const MESSAGE: &str = "TutorialsTutorial_1_Habitat_Tools";
+// 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
+// le pas 1 dirigé vers 0x57 utilise 3 → 50 (006f6d24, research 79).
+const POINTERS: [usize; 2] = [52, 50];
+const MESSAGES: [&str; 2] = [
+    "TutorialsTutorial_1_Habitat_Tools",
+    "TutorialsTutorial_1_Habitat_Shop",
+];
+// 6642c0/663d7c : [a−2,a+w+2] × [b−2,b+h+2], élargi de 10 en X pour 79 et 87
+// quand *1982e88 est nul. Boîtes logiques dérivées des fiches (research 68 §4).
+const STUFF_BOX: (i32, i32, i32, i32) = (850, 532, 100, 100);
+const SHOP_BOX: (i32, i32, i32, i32) = (850, 93, 99, 91);
 
 pub(in crate::loading) struct Habitat {
     rows: Vec<Vec<i16>>,
@@ -15,8 +24,10 @@ pub(in crate::loading) struct Habitat {
     portrait: Sprite,
     bubble: Sprite,
     labels: Labels,
-    message: String,
-    bubble_frame: usize,
+    messages: [String; 2],
+    bubble_frames: [usize; 2],
+    step: usize,
+    drawer_open: bool,
     line_height: f32,
     space: f32,
 }
@@ -63,7 +74,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let x = i32::from(rows[107][2]);
     let dx = match i {
         52 | 58 => 0,
-        79 | 82 => width - 960,
+        79 | 82 | 87 => width - 960,
         _ => x * width / 960 - x,
     };
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
@@ -122,6 +133,21 @@ fn text_layer(
     }
 }
 
+/// Filtre `006fb1b0` et transitions `004954b4` / `00494228`. Retourne le
+/// nouvel état `(compteur +100, UI+a27)` quand la cible est acceptée.
+fn next_step(
+    step: usize,
+    drawer_open: bool,
+    on_stuff: bool,
+    on_shop: bool,
+) -> Option<(usize, bool)> {
+    match step {
+        0 if on_stuff && !drawer_open => Some((1, true)),
+        1 if on_shop => Some((2, drawer_open)),
+        _ => None,
+    }
+}
+
 impl Habitat {
     pub(in crate::loading) fn load(
         cache: &Path,
@@ -144,22 +170,29 @@ impl Habitat {
             space,
             line_height,
         );
-        let raw = lang.get(MESSAGE)?;
-        validate(raw, &font, header)?;
-        let message = wrap(raw, rows[113][5] as f32, &font)?;
-        let bubble_frame = if message.lines().count() < 2 { 99 } else { 98 };
+        let mut messages = [String::new(), String::new()];
+        let mut bubble_frames = [0usize; 2];
+        for (slot, &key) in MESSAGES.iter().enumerate() {
+            let raw = lang.get(key)?;
+            validate(raw, &font, header)?;
+            let text = wrap(raw, rows[113][5] as f32, &font)?;
+            bubble_frames[slot] = if text.lines().count() < 2 { 99 } else { 98 };
+            messages[slot] = text;
+        }
         let portrait = Sprite::load(cache, rows[107][5], &[usize::try_from(rows[107][6]).ok()?])?;
-        let bubble = Sprite::load(cache, rows[109][5], &[bubble_frame])?;
+        let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
-        let anim = *hud.anims.get(POINTER)?;
-        Timeline::new(anim, &hud.aframes, hud.frames.len(), DEFAULT_TICK_MS)?;
-        let start = anim.first_aframe as usize;
         let mut frames = Vec::new();
-        for af in hud.aframes.get(start..start + anim.aframe_count as usize)? {
-            if af.flags & 0x3c != 0 {
-                return None;
+        for &pointer in &POINTERS {
+            let anim = *hud.anims.get(pointer)?;
+            Timeline::new(anim, &hud.aframes, hud.frames.len(), DEFAULT_TICK_MS)?;
+            let start = anim.first_aframe as usize;
+            for af in hud.aframes.get(start..start + anim.aframe_count as usize)? {
+                if af.flags & 0x3c != 0 {
+                    return None;
+                }
+                frames.push(aframe_index(af));
             }
-            frames.push(aframe_index(af));
         }
         for i in [52, 79, 110] {
             frames.push(usize::try_from(rows[i][6]).ok()?);
@@ -191,8 +224,10 @@ impl Habitat {
             portrait,
             bubble,
             labels,
-            message,
-            bubble_frame,
+            messages,
+            bubble_frames,
+            step: 0,
+            drawer_open: false,
             line_height,
             space,
         })
@@ -227,9 +262,14 @@ impl Habitat {
                 scale,
             );
         }
+        // Cas 2 (006faf54) : 006f6830(manager, 0) masque la bulle ; le
+        // panneau 0x13 ouvert par FUN_00494228 n'est pas encore décodé (U030).
+        if self.step >= 2 {
+            return;
+        }
         self.portrait.draw(frame(107), pos(107) * unit, unit);
         self.bubble
-            .draw(self.bubble_frame, pos(109) * unit, unit * HD);
+            .draw(self.bubble_frames[self.step], pos(109) * unit, unit * HD);
         self.buttons.draw(frame(110), pos(110) * unit, unit);
         let font = Font::new(
             Atlas {
@@ -241,34 +281,73 @@ impl Habitat {
             self.space,
             self.line_height,
         );
+        let message = &self.messages[self.step];
         let origin = center(113) + vec2(0., baseline(&screen.font_header, 1.))
             - vec2(
                 0.,
-                (self.message.lines().count() - 1) as f32 * self.line_height / 2.,
+                (message.lines().count() - 1) as f32 * self.line_height / 2.,
             );
-        text_layer(
-            screen,
-            view,
-            &screen.font_atlas,
-            &font,
-            &self.message,
-            origin,
-            1.,
-        );
+        text_layer(screen, view, &screen.font_atlas, &font, message, origin, 1.);
         let h = &self.buttons.header;
+        let pointer = POINTERS[self.step];
         if let Some(t) = Timeline::new(
-            h.anims[POINTER],
+            h.anims[pointer],
             &h.aframes,
             h.frames.len(),
             DEFAULT_TICK_MS,
         ) {
             let pose = t.sample(elapsed, 0);
-            let (origin, flags) =
-                pose.placement((pos(79) - vec2(0., 50.)).to_array(), [1.; 2], 1., 0);
+            // Pas 0 : (X79, Y79−50) ; pas 1 : (X87−50, Y87) (006f8860/006faf54).
+            let source = if self.step == 0 {
+                pos(79) - vec2(0., 50.)
+            } else {
+                pos(87) - vec2(50., 0.)
+            };
+            let (origin, flags) = pose.placement(source.to_array(), [1.; 2], 1., 0);
             if let Some(frame) = pose.frame {
                 self.buttons
                     .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
+        }
+    }
+
+    pub(in crate::loading) fn step(&self) -> usize {
+        self.step
+    }
+
+    pub(in crate::loading) fn drawer_open(&self) -> bool {
+        self.drawer_open
+    }
+
+    /// Relâchement d'un bouton P0. Filtre 006fb1b0 : pas 0 → (0, 0x4f) si
+    /// UI+a27 est nul ; pas 1 → (0, 0x57). Voir research 79 et 80.
+    pub(in crate::loading) fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
+        if size[0].min(size[1]) < LOW_PROFILE_EDGE {
+            return false;
+        }
+        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1].max(1) as f32)) as i32;
+        if w == 0 {
+            return false;
+        }
+        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        let p = vec2(point.x / unit.x, point.y / unit.y);
+        let delta = w - 960;
+        let inside = |(x, y, bw, bh): (i32, i32, i32, i32)| {
+            let a = x + delta;
+            p.x >= (a - 12) as f32
+                && p.x <= (a + bw + 12) as f32
+                && p.y >= (y - 2) as f32
+                && p.y <= (y + bh + 2) as f32
+        };
+        let on_stuff = inside(STUFF_BOX);
+        let on_shop = inside(SHOP_BOX);
+        if let Some((step, drawer_open)) = next_step(self.step, self.drawer_open, on_stuff, on_shop)
+        {
+            self.step = step;
+            self.drawer_open = drawer_open;
+            true
+        } else {
+            false
         }
     }
 }
@@ -303,5 +382,24 @@ mod tests {
         assert_eq!(position(&rows, 109, 1200).x, 330.);
         assert!(check_panel(&rows).is_none());
         assert!(check_panel(&[]).is_none());
+    }
+
+    #[test]
+    fn hit_rules_follow_006fb1b0() {
+        let mut rows = vec![vec![0; 4]; 114];
+        rows[107][2] = 104;
+        rows[79][2] = 899;
+        rows[87][2] = 899;
+        assert_eq!(position(&rows, 79, 1138).x, 899. + 178.);
+        assert_eq!(position(&rows, 87, 1138).x, 899. + 178.);
+        // Pas 0 : STUFF (0x4f) seulement si UI+a27 est nul.
+        assert_eq!(next_step(0, false, true, false), Some((1, true)));
+        assert_eq!(next_step(0, true, true, false), None);
+        assert_eq!(next_step(0, false, false, true), None);
+        // Pas 1 : seul Shop (0x57) est accepté.
+        assert_eq!(next_step(1, true, true, true), Some((2, true)));
+        assert_eq!(next_step(1, true, false, false), None);
+        // Cas 2 : bulle masquée, aucune transition supplémentaire ici.
+        assert_eq!(next_step(2, true, true, true), None);
     }
 }

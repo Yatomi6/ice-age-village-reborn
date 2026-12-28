@@ -440,48 +440,9 @@ impl Dialogue {
         screen.render(&compose(viewport, &[item]), [1.; 3]);
     }
 
-    pub(super) fn advance_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
-        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1].max(1) as f32)) as u32;
-        if w == 0 {
-            return false;
-        }
-        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
-        let root = &self.rows[0];
-        let x = i64::from(root[2]) * i64::from(w) / 960;
-        let dx = x as f32 - root[2] as f32;
-        let pos = |r: &[i16]| vec2(r[2] as f32 + dx, r[3] as f32);
-        let Cursor::Line(index) = self.cursor else {
-            return false;
-        };
-        let side = self.lines[index].side;
-        let (bubble_row, arrow_row) = if side == 0 {
-            (&self.rows[2], &self.rows[4])
-        } else {
-            (&self.rows[7], &self.rows[9])
-        };
-        let block = self.lines[index].text.lines().count() as i32 * (self.height + self.leading)
-            - self.leading;
-        let h = |i: usize| (self.bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32;
-        let extra = (block + 2 * MARGIN - h(58) - h(60)).max(0);
-        let half = (h(58) + extra + h(60)) / 2;
-        let center = (pos(bubble_row).y as i32).clamp(half + MARGIN, 640 - half - MARGIN);
-        let top = center - half;
-        let af = &self.arrow.header.aframes[self.arrow.header.anims[0].first_aframe as usize];
-        let frame = &self.arrow.header.frames[aframe_index(af)];
-        let Some(bounds) = frame.bounds else {
-            return false;
-        };
-        let origin = vec2(pos(arrow_row).x, (top + h(58) + extra + 46) as f32)
-            + vec2(af.x as f32, af.y as f32);
-        let rect = Rect::new(
-            (origin.x + bounds.x as f32) * unit.x,
-            (origin.y + bounds.y as f32) * unit.y,
-            bounds.w as f32 * unit.x,
-            bounds.h as f32 * unit.y,
-        );
-        if !rect.contains(point) {
-            return false;
-        }
+    // FUN_0072a8ac(0) + FUN_0049c398 : le relâchement du doigt valide la
+    // réplique, sans test de coordonnées. Voir research/78 §« File et activation ».
+    pub(super) fn advance(&mut self) -> bool {
         self.cursor.activate(self.lines.len())
     }
 

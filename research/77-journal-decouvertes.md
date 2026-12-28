@@ -218,3 +218,17 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   (955×1048), tandis que la référence fournie est paysage. Elle confirme que
   P55 est rendu, mais ne permet pas de valider le cadrage/qualité contre la
   capture. Aucun zoom ou remplacement de texture n'a été appliqué sans preuve.
+
+## 29 décembre 2026 — cible P55 et suite du tutoriel Habitat
+
+- La cible de P55 n'est pas la flèche : `0049d4c8` appelle `0049c398` quand
+  `FUN_0072a8ac(0)` est vrai, c'est-à-dire au relâchement (état 3) sans
+  coordonnées. Java `v.a.d(MotionEvent)` mappe UP vers l'état 3 via
+  `FUN_00744280(0)` et `FUN_0072a2a4`. Le client avance donc sur
+  `is_mouse_button_released(Left)` partout (`release_at`).
+- Suite du tutoriel : `004954b4` (bouton 79 STUFF) bascule `UI+a27` et appelle
+  `006f7164(...,0)` → `006faf54` cas 1 (clé `TutorialsTutorial_1_Habitat_Shop`,
+  flèche 50 à `(X87-50,Y87)`). `00494228` (bouton 87) ouvre le panneau `0x13`
+  et appelle `006f7164(...,1)` → cas 2 (bulle masquée, `ani_sloth`).
+- Le client ajoute les deux étapes au relâchement ; le tiroir animé et le
+  panneau `0x13` restent U030.

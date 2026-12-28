@@ -32,7 +32,7 @@ impl Passage {
         }
     }
 
-    fn sample(&self, now: u64) -> Option<(u64, f32, Option<u64>)> {
+    pub(super) fn sample(&self, now: u64) -> Option<(u64, f32, Option<u64>)> {
         let elapsed = now.checked_sub(self.start?)?;
         // 007367f0. La mise à jour terminale ne réécrit pas le zoom.
         let step = elapsed.saturating_sub(WAIT);

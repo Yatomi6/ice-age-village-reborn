@@ -216,9 +216,9 @@ async fn main() {
             }
         } else if let Some(screen) = &mut loading {
             screen.draw();
-            if is_mouse_button_pressed(MouseButton::Left) {
+            if is_mouse_button_released(MouseButton::Left) {
                 let (x, y) = mouse_position();
-                screen.advance_at(
+                screen.release_at(
                     [
                         screen_width().max(1.0) as u32,
                         screen_height().max(1.0) as u32,

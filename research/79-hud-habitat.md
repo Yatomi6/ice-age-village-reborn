@@ -113,6 +113,12 @@ depuis le retrait de P55 et le mouvement de caméra. Les
 états de quêtes et les gardes de réouverture de P0 restent ouverts. Aucun délai déduit
 de la vidéo et aucun fond de substitution.
 
+Suite sourcée au 29/12 : voir [80](80-tutoriel-habitat.md). Le filtre
+`006fb1b0` accepte le clic sur le bouton STUFF (P0/79) à l'étape 1
+(`UI+a27` nul), puis sur Shop (P0/87) à l'étape 2. Le client déclenche ces
+cibles au relâchement ; il ne dessine pas encore le tiroir animé ni le
+panneau 0x13 (U030).
+
 Correction de [68](68-hud-1to1.md) pour le texte 82. En 00599db0,
 00792cb4 prend la largeur de la fiche et renvoie le rapport largeur
 disponible / largeur mesurée plafonné à 1. Le plafond supplémentaire ne

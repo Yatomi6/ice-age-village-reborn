@@ -96,3 +96,11 @@ Le déroulement à l’exécution reste à vérifier.
   remplacée par ce tirage. Reste ouverte la police exacte de la ligne
   d'astuce côté Java (U024).
 - Vérifié : `cargo test -p reborn-app` (16 tests), `./dev check`.
+
+## 29 décembre 2026 — cible P55 et suite du tutoriel
+
+- P55 valide au relâchement du bouton gauche n'importe où (`FUN_0072a8ac(0)`
+  → `FUN_0049c398`) ; le rectangle de flèche était inventé.
+- Tutoriel Habitat : clic sur `MENU` (P0/79) → bulle `Shop` et flèche 50 vers
+  Shop (P0/87) ; clic sur Shop → cas 2 (bulle masquée). Tiroir animé et
+  panneau 0x13 : U030. Voir [recherche 80](research/80-tutoriel-habitat.md).

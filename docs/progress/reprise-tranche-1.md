@@ -9,11 +9,11 @@ complet produit par `./dev prepare`, en paysage 1280 × 720 :
 REBORN_P55_LANG=1 ./dev run <cache>
 ```
 
-Cliquer six fois sur la flèche de P55 (elle alterne gauche/droite) ; la
-dernière image reste affichée (U027). Le client sélectionne explicitement la
-branche de première ouverture `FUN_0048c6b4` (`UI+a33=1, a34=0, a36=1`) et
-journalise U028 : le trajet automatique du boot vers cet appel n'est pas
-prouvé.
+Relâcher six fois le bouton gauche n'importe où sur l'écran (cible décodée
+`FUN_0072a8ac(0)` → `FUN_0049c398`, sans rectangle de flèche) ; la dernière
+image reste affichée (U027). Le client sélectionne explicitement la branche de
+première ouverture `FUN_0048c6b4` (`UI+a33=1, a34=0, a36=1`) et journalise
+U028 : le trajet automatique du boot vers cet appel n'est pas prouvé.
 
 **Diagnostic jusqu'à la consigne Habitat** :
 
@@ -21,9 +21,12 @@ prouvé.
 REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>
 ```
 
-Avancer six fois avec la flèche. Vérifier l'attente, le zoom puis Sid, sa
-bulle, `OBJECTIFS`/`MENU` et la flèche. Langue 0 pour l'anglais.
-`REBORN_HUD_PREVIEW=1` isole la consigne.
+Relâcher six fois le bouton gauche n'importe où. Vérifier l'attente, le zoom
+puis Sid, sa bulle, `OBJECTIFS`/`MENU` et la flèche. Ensuite, relâcher sur
+`MENU` (bouton 79) : la bulle passe à `TutorialsTutorial_1_Habitat_Shop` et la
+flèche vise Shop (P0/87, animation 50). Relâcher sur Shop masque la bulle
+(cas 2). Le tiroir animé et le panneau 0x13 ne sont pas encore rendus (U030).
+Langue 0 pour l'anglais. `REBORN_HUD_PREVIEW=1` isole la consigne.
 
 **Pourquoi le HUD complet n'apparaît pas** : cet état est le cas 0 de
 `006faf54`, la consigne Habitat de première ouverture. Les captures privées de
