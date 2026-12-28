@@ -18,6 +18,7 @@ mod intro;
 
 pub struct LoadingScreen {
     intro: Option<intro::Dialogue>,
+    preview: Option<intro::hud::Habitat>,
     background: Texture2D,
     background_header: BspriteHeader,
     font_atlas: Texture2D,
@@ -184,7 +185,21 @@ impl LoadingScreen {
         let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
         let dialogue =
             intro::Dialogue::load(cache, &lang, &font_header, mapping.as_deref()?, &advances)?;
+        let preview = if std::env::var("REBORN_HUD_PREVIEW").as_deref() == Ok("1") {
+            eprintln!("Diagnostic P0 Habitat isolé, sans monde ni interactions.");
+            Some(intro::hud::Habitat::load(
+                cache,
+                index,
+                &lang,
+                &font_header,
+                mapping.as_deref()?,
+                &advances,
+            )?)
+        } else {
+            None
+        };
         Some(Self {
+            preview,
             intro: Some(dialogue),
             background,
             background_header,
@@ -200,22 +215,30 @@ impl LoadingScreen {
             screen_width().max(1.0) as u32,
             screen_height().max(1.0) as u32,
         ];
-        if let Some(dialogue) = &self.intro {
+        if let Some(hud) = &self.preview {
+            hud.draw(self, screen, (get_time() * 1000.) as u64);
+        } else if let Some(dialogue) = &self.intro {
             dialogue.draw(self, screen);
         }
     }
 
     pub fn advance_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
-        self.intro
-            .as_mut()
-            .is_some_and(|dialogue| dialogue.advance_at(size, point))
+        self.preview.is_none()
+            && self
+                .intro
+                .as_mut()
+                .is_some_and(|dialogue| dialogue.advance_at(size, point))
     }
 
     fn render(&self, draws: &[Draw], tint: [f32; 3]) {
+        self.paint(draws, tint, &self.font_atlas);
+    }
+
+    fn paint(&self, draws: &[Draw], tint: [f32; 3], font: &Texture2D) {
         for draw in draws {
             let texture = match draw.texture {
                 1 => &self.background,
-                2 => &self.font_atlas,
+                2 => font,
                 _ => continue,
             };
             let src = Rect::new(

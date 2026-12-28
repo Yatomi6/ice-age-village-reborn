@@ -1,5 +1,7 @@
 //! Panneau de première ouverture P55, d'après le chemin 00504e98. Voir research/78.
 use super::*;
+#[path = "hud.rs"]
+pub(super) mod hud;
 use reborn_formats::bsprite::{aframe_index, fmodule_index, Module};
 
 // Profil HD, 006e1c60 et 006e1ebc.
@@ -103,34 +105,33 @@ impl Sprite {
     }
 
     fn draw_oriented(&self, index: usize, pos: Vec2, scale: Vec2, mirror: bool) {
+        self.draw_flags(index, pos, scale, u8::from(mirror));
+    }
+
+    fn draw_flags(&self, index: usize, pos: Vec2, scale: Vec2, flags: u8) {
         let frame = &self.header.frames[index];
         let start = frame.first_fmodule as usize;
         for fm in &self.header.fmodules[start..start + frame.fmodule_count as usize] {
-            // 0078c64c réfléchit le rectangle autour de l’origine du sprite.
-            let position = |width: u16| {
-                let x = if mirror {
-                    -f32::from(fm.x) - f32::from(width)
-                } else {
-                    f32::from(fm.x)
-                };
-                pos + scale * vec2(x, f32::from(fm.y))
+            let position = |w, h| {
+                let (offset, _) = reborn_core::anim::module_placement(*fm, [w, h], flags);
+                pos + scale * vec2(offset[0] as f32, offset[1] as f32)
             };
             match self.header.modules[fmodule_index(fm)] {
                 Module::Image { x, y, w, h } => draw_texture_ex(
                     &self.texture,
-                    position(w).x,
-                    position(w).y,
+                    position(w, h).x,
+                    position(w, h).y,
                     WHITE,
                     DrawTextureParams {
                         source: Some(Rect::new(x as f32, y as f32, w as f32, h as f32)),
                         dest_size: Some(scale * vec2(w as f32, h as f32)),
-                        flip_x: mirror ^ (fm.flags & 1 != 0),
-                        flip_y: fm.flags & 2 != 0,
+                        flip_x: (flags ^ fm.flags) & 1 != 0,
+                        flip_y: (flags ^ fm.flags) & 2 != 0,
                         ..Default::default()
                     },
                 ),
                 Module::FillRect { color, w, h } => {
-                    let p = position(w);
+                    let p = position(w, h);
                     let [a, r, g, b] = color.to_be_bytes();
                     draw_rectangle(
                         p.x,
