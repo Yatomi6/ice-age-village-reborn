@@ -1,6 +1,10 @@
 # État d'avancement
 
 _Mise à jour du 28 décembre 2026._
+### Contrôles CI et menus
+
+Les trois workflows installent evdev. Android et release demandent platform-tools dès la préparation. La commande ./dev visual contrôle localement un panneau sous Xvfb. Options présente des commandes sous le cadre. Aucune conformité visuelle déclarée.
+
 
 ### Audit Ghidra et nouvelle file UI
 
@@ -8,7 +12,7 @@ Les [16 projets vérifiés](research/75-audit-dossiers-ui.md) portent la même e
 
 ### Distribution initiale de la revue complète de l’interface
 
-[108 fiches réparties en 15 domaines](docs/progress/tasks/ui/README.md), dont huit enquêtes à l’ouverture de la file. [Consignes de distribution](docs/progress/tasks/ui/COORDINATION.md). Les fonctions appelées, les données locales et les tests instrumentés guident la revue. Les comparaisons de captures sont retirées des consignes actives. Les dix réservations existantes sont conservées. Voir [la remise](docs/progress/ui-file.md).
+[108 fiches réparties en 15 domaines](docs/progress/tasks/ui/README.md), dont huit enquêtes à l’ouverture de la file. [Consignes de distribution](docs/progress/tasks/ui/COORDINATION.md). Les fonctions appelées, les données locales et les tests instrumentés guident la revue. Les changements visibles suivent la [recette hors écran](docs/validation/visuel.md). Les dix réservations existantes sont conservées. Voir [la remise](docs/progress/ui-file.md).
 
 ### Corrections du HUD et des panneaux
 

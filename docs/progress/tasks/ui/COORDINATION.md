@@ -1,6 +1,6 @@
 # Distribution de la file UI
 
-Le [tableau](../../board.md) fait foi. Les [108 fiches](README.md) remplacent les consignes de comparaison visuelle des anciens lots pour toute intervention UI, y compris les reprises C et R. Aucun composant n’est présumé conforme. L’absence de capture ne bloque rien. Ne demander ni capture, ni comparaison d’images, ni estimation de coordonnées sur image.
+Le [tableau](../../board.md) suit les travaux techniques. Pour chaque changement visible, la [recette hors écran](../../../validation/visuel.md) prime sur les anciennes consignes des fiches et des reprises. Commencer par Options puis Boutique. Assigner un menu entier à un responsable et revoir les lots déjà intégrés sur ce parcours. Bloquer la clôture visuelle tant que les écarts persistent. Les enquêtes seules restent techniques.
 
 ## Ordre de démarrage
 
@@ -28,4 +28,4 @@ Un seul écrivain par chemin. Les mentions « lecture seule » ne réservent que
 
 ## Intégration
 
-Depuis le worktree isolé, exécuter les vérifications de la fiche et `./dev agent conflicts --mine`. Relire .gitignore et tools/infra/guard.py avant commit, ajouter uniquement les chemins réservés puis lancer `./dev agent finish`. Transmettre branche, SHA complet, note, limites et interfaces. Depuis main propre, l’intégrateur revoit chaque SHA puis lance `./dev agent integrate <nom> <SHA>` séparément. Reporter résultat et dépendants débloqués dans le tableau et PROGRESS.md. Les anciennes étapes C76–80 réutilisent les essais VAL et les preuves fonctionnelles, sans campagne de captures.
+Depuis le worktree isolé, exécuter les vérifications de la fiche et `./dev agent conflicts --mine`. Relire .gitignore et tools/infra/guard.py avant commit, ajouter uniquement les chemins réservés puis lancer `./dev agent finish`. Transmettre branche, SHA complet, note, limites et interfaces. Depuis main propre, l’intégrateur revoit chaque SHA puis lance `./dev agent integrate <nom> <SHA>` séparément. Reporter résultat et dépendants débloqués dans le tableau et PROGRESS.md. Les anciennes étapes C76–80 réutilisent les essais VAL et les preuves fonctionnelles, avec contrôle hors écran.

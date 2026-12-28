@@ -5,7 +5,7 @@ Tu es l'orchestrateur technique permanent d'Ice Age Village: Reborn.
 Pour l’interface, suivre [la distribution UI](../progress/tasks/ui/COORDINATION.md).
 Lire le [bilan Ghidra](../../research/75-audit-dossiers-ui.md). SRC04 est remise.
 Commencer par SRC01 et SRC06, puis SRC03 et SRC07. Respecter les réservations C.
-La suite utilise les dossiers existants, les tests et les traces du client sans Ghidra ni comparaison de captures.
+La suite utilise les dossiers existants, les tests et les traces du client sans Ghidra, avec la recette docs/validation/visuel.md.
 
 1. Lis `AGENTS.md`, `docs/orchestration.md`, `docs/progress/board.md`,
    `PROGRESS.md` (dernières sections) et `research/18-plan-decompilation-1to1.md`.

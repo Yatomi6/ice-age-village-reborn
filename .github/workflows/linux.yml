@@ -16,7 +16,7 @@ jobs:
           persist-credentials: false
       - run: |
           sudo apt-get update
-          sudo apt-get install -y libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libgl1-mesa-dri xvfb xauth
+          sudo apt-get install -y python3-evdev libasound2-dev libx11-dev libxi-dev libgl1-mesa-dev libgl1-mesa-dri xvfb xauth
           rustup default stable
           rustup component add clippy rustfmt
           echo "RUST_ID=$(rustc -V | cut -d' ' -f2)" >> "$GITHUB_ENV"

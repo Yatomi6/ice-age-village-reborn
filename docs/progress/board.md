@@ -1,4 +1,14 @@
 # Tableau de bord — orchestration
+## Recette des menus
+
+[Contrôle hors écran obligatoire](../validation/visuel.md). Suivre séparément les fiches techniques et les menus vérifiés.
+
+| Menu | Verdict Linux | Prochaine vérification |
+|---|---|---|
+| Options | À corriger | Commandes sous le cadre à 1280×720 |
+| Boutique | À corriger | Première vignette manquante à 1280×720 |
+| Autres menus | À vérifier | Une ligne par parcours à la reprise |
+
 
 Mis à jour par l'orchestrateur seul. Les agents ne modifient que les fiches
 `docs/progress/tasks/<id>.md` et leur note `docs/progress/<tache>.md`.
