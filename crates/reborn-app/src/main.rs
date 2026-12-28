@@ -452,6 +452,109 @@ impl VillageClocks {
     }
 }
 
+// Observe a committed placement only. Neither a timer nor a click creates a baby.
+// The declared occupant animation is a client fallback, not a known hatch ID.
+#[derive(Default)]
+enum NurseryArrival {
+    #[default]
+    Idle,
+    Watching {
+        nest: usize,
+        species: String,
+        previous: Vec<(i32, i32)>,
+    },
+    Playing {
+        nest: usize,
+        key: (String, i32, i32),
+    },
+}
+
+impl NurseryArrival {
+    /// Returns true once when the nursery detail can close.
+    fn update<'a>(
+        &mut self,
+        detail: Option<(usize, &NurserySlot)>,
+        clocks: &mut VillageClocks,
+        sequence: impl FnOnce(usize) -> Option<(usize, &'a BspriteHeader)>,
+    ) -> bool {
+        if let Self::Playing { nest, key } = self {
+            let current = detail.is_some_and(|(i, slot)| i == *nest && slot.is_free());
+            let track = clocks.tracks.iter_mut().find(|(id, _)| id == key);
+            if let Some((_, player)) = track {
+                if current && player.action.is_some() {
+                    return false;
+                }
+                if !current {
+                    player.action = None;
+                }
+            }
+            *self = Self::Idle;
+            return current;
+        }
+        let Some((index, slot)) = detail else {
+            *self = Self::Idle;
+            return false;
+        };
+        if slot.is_free() {
+            let Self::Watching {
+                nest,
+                species,
+                previous,
+            } = std::mem::take(self)
+            else {
+                return false;
+            };
+            if index != nest {
+                return false;
+            }
+            let family = clocks
+                .tracks
+                .iter()
+                .enumerate()
+                .filter(|(_, ((name, _, _), _))| *name == species);
+            if family.clone().count() != previous.len() + 1 {
+                return false;
+            }
+            let mut additions = family.filter(|(_, ((_, x, y), _))| !previous.contains(&(*x, *y)));
+            let Some((i, (key, _))) = additions.next() else {
+                return false;
+            };
+            if additions.next().is_some() {
+                return false;
+            }
+            let Some((anim, header)) = sequence(i) else {
+                return true;
+            };
+            let key = key.clone();
+            let player = &mut clocks.tracks[i].1;
+            player.start(Some(anim), header);
+            if player.action.is_none() {
+                return true;
+            }
+            *self = Self::Playing { nest, key };
+            return false;
+        }
+        if slot.species.is_empty() {
+            *self = Self::Idle;
+        } else if !matches!(self, Self::Watching { nest, species, .. }
+            if *nest == index && *species == slot.species)
+        {
+            let previous = clocks
+                .tracks
+                .iter()
+                .filter(|((name, _, _), _)| *name == slot.species)
+                .map(|((_, x, y), _)| (*x, *y))
+                .collect();
+            *self = Self::Watching {
+                nest: index,
+                species: slot.species.clone(),
+                previous,
+            };
+        }
+        false
+    }
+}
+
 struct WorldObj {
     name: String,
     x: i32,
@@ -3913,6 +4016,7 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
         .unwrap_or_default();
     let mut nursery_sel = 0usize;
     let mut nursery_detail = false;
+    let mut arrival = NurseryArrival::default();
 
     let mut completion = game_session
         .as_ref()
@@ -5713,6 +5817,26 @@ async fn run_client(cache: PathBuf, save_path: PathBuf) -> Result<(), ()> {
                 let mut selected_slot = None;
                 let order = village_order(&sess.simulation().game().objects);
                 let sprites = w.occupant_sprites(&sess.simulation().game().objects);
+                let nest = sess
+                    .simulation()
+                    .nursery()
+                    .slot(nursery_sel)
+                    .filter(|_| {
+                        panel == Some(Panel::Nursery)
+                            && nursery_detail
+                            && !popup
+                            && !quest_modal
+                            && !arcade_open
+                    })
+                    .map(|slot| (nursery_sel, slot));
+                if arrival.update(nest, &mut village_clocks, |i| {
+                    let sprite = sprites[i]?;
+                    let atlas = render_atlas(&atlases, &w.extra, sprite.sheet)?;
+                    Some((sprite.anim, atlas.header))
+                }) {
+                    nursery_detail = false;
+                    close_panel(&mut panel, &mut panel_fade, &mut audio, "sfx_ui_back");
+                }
                 // Client convention: replay the declared variant once after
                 // a successful harvest. No separate action ID in 21_001.
                 for i in collected {
@@ -7181,8 +7305,7 @@ mod ui_tests {
         assert_eq!(fit_text("abcdefgh", 40.0, 1.0, &width), "a...");
     }
 
-    #[test]
-    fn resident_actions_interrupt_ignore_unknown_and_resume_idle() {
+    fn synthetic_resident_header() -> BspriteHeader {
         use reborn_formats::bsprite::{AFrame, Anim, Frame};
         let frame = Frame {
             first_fmodule: 0,
@@ -7198,7 +7321,7 @@ mod ui_tests {
             y: 0,
             flags: 0,
         };
-        let header = BspriteHeader {
+        BspriteHeader {
             flags: 0,
             modules: vec![],
             fmodules: vec![],
@@ -7226,7 +7349,88 @@ mod ui_tests {
             tail_meta: 0,
             pixel_format: None,
             header_len: 0,
-        };
+        }
+    }
+
+    #[test]
+    fn ani05_releasing_a_nest_without_a_matching_addition_never_plays() {
+        let mut clocks = VillageClocks::default();
+        let mut slot = NurserySlot::empty();
+        slot.species = "cub".into();
+        slot.state = 2;
+        let mut arrival = NurseryArrival::default();
+        assert!(!arrival.update(Some((0, &slot)), &mut clocks, |_| unreachable!()));
+        slot.state = 1;
+        clocks.sync(&[reborn_core::PlacedObject::new("other", 1, 1)], 20, false);
+        assert!(!arrival.update(Some((0, &slot)), &mut clocks, |_| unreachable!()));
+        clocks.sync(&[reborn_core::PlacedObject::new("cub", 1, 1)], 40, false);
+        assert!(!arrival.update(Some((0, &slot)), &mut clocks, |_| unreachable!()));
+    }
+
+    #[test]
+    fn ani05_arrival_finishes_once_or_is_interrupted_without_replay() {
+        let header = synthetic_resident_header();
+        let tick = u64::from(WORLD_TICK_MS);
+        for interrupt in [false, true] {
+            let mut game = Game::new(&Village {
+                bounds: [0, 0, 10, 10],
+                plots: vec![],
+                objects: vec![],
+            });
+            game.objects
+                .push(reborn_core::PlacedObject::new("cub", 1, 1));
+            let mut slot = NurserySlot::empty();
+            slot.species = "cub".into();
+            slot.state = 2;
+            let mut clocks = VillageClocks::default();
+            let mut arrival = NurseryArrival::default();
+            clocks.sync(&game.objects, 0, false);
+            assert!(!arrival.update(Some((0, &slot)), &mut clocks, |_| unreachable!()));
+            slot = NurserySlot::empty();
+            slot.state = 1;
+            game.objects
+                .push(reborn_core::PlacedObject::new("cub", 2, 1));
+            clocks.sync(&game.objects, tick, false);
+            let nest = Some((0, &slot));
+            assert!(!arrival.update(nest, &mut clocks, |i| {
+                assert_eq!(i, 1);
+                Some((1, &header))
+            }));
+            clocks.sync(&game.objects, 2 * tick, false);
+            let player = &clocks.tracks[1].1;
+            assert_eq!(player.sample(0), (1, tick, 1));
+            let timeline = reborn_core::anim::Timeline::new(
+                header.anims[1],
+                &header.aframes,
+                2,
+                WORLD_TICK_MS,
+            )
+            .unwrap();
+            let pose = timeline.sample(player.elapsed, 1);
+            assert_eq!(pose.frame, Some(1));
+            assert_eq!(pose.placement([0.; 2], [1.; 2], 1., 0), ([4., 0.], 1));
+            let detail = if interrupt { None } else { nest };
+            assert!(!arrival.update(detail, &mut clocks, |_| unreachable!()));
+            assert_eq!(clocks.tracks[1].1.action.is_none(), interrupt);
+            clocks.sync(&game.objects, 4 * tick, false);
+            assert_eq!(
+                arrival.update(nest, &mut clocks, |_| unreachable!()),
+                !interrupt
+            );
+            assert!(!arrival.update(nest, &mut clocks, |_| unreachable!()));
+            assert_eq!(clocks.tracks[1].1.sample(0).2, 0);
+            let restored = Game::from_save(&game.to_save(None));
+            assert_eq!(restored.objects.len(), 2);
+            let mut fresh = VillageClocks::default();
+            fresh.sync(&restored.objects, 10 * tick, false);
+            assert!(!NurseryArrival::default().update(nest, &mut fresh, |_| unreachable!()));
+            assert_eq!(fresh.tracks[1].1.sample(0), (0, 0, 0));
+        }
+    }
+
+    #[test]
+    fn resident_actions_interrupt_ignore_unknown_and_resume_idle() {
+        let header = synthetic_resident_header();
         let mut player = ResidentPlayback::default();
         let tick = u64::from(WORLD_TICK_MS);
         player.advance(tick);
