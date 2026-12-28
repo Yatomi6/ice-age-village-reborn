@@ -50,6 +50,7 @@ use ui_menu::{
     reading::{Page, Reader},
 };
 use ui_reborn::{Back, Detail, Navigation, PointerEvent, PointerOutcome, Window};
+use ui_shop::{SaleOffer, SaleOutcome, SaleRefusal, SaleState};
 use ui_shop::{PurchaseOffer, PurchaseOutcome, PurchaseRefusal, PurchaseState};
 
 use macroquad::audio::{
@@ -1913,7 +1914,7 @@ impl NameInput {
         value
     }
 }
-struct PurchaseStorage<'a> {
+struct TradeStorage<'a> {
     cache: &'a Path,
     collections: &'a [u8],
     achievements: &'a [u8],
@@ -1921,9 +1922,61 @@ struct PurchaseStorage<'a> {
     tx: &'a transaction::Session,
 }
 
+impl<'a> TradeStorage<'a> {
+    /// Mutate a private session until the whole batch has been committed.
+    fn isolated(&self, sess: &Session, catalog: &'a Catalog) -> Result<Session<'a>, ()> {
+        let tables = Tables {
+            catalog,
+            quests: QuestLog::load(self.cache).map_err(|_| ())?,
+            collections: self.collections,
+            achievements: self.achievements,
+        };
+        sess.snapshot()
+            .and_then(|snap| snap.resume(tables, sess.simulation().game().now_ms))
+            .map_err(|_| ())
+    }
+}
+
+fn request_sale<'a>(
+    storage: &TradeStorage<'a>,
+    sess: &mut Session<'a>,
+    catalog: &'a Catalog,
+    state: &mut SaleState,
+    index: usize,
+) -> SaleOutcome {
+    let offer: Option<SaleOffer> = ui_shop::sale_offer(sess.simulation(), catalog, index);
+    // Compare with the armed identifier even if another object now occupies this index.
+    let name = state
+        .pending()
+        .map(|p| p.name.as_str())
+        .or_else(|| offer.as_ref().map(|o| o.name.as_str()))
+        .unwrap_or_default()
+        .to_owned();
+    state.request(&name, offer.clone(), || {
+        let quote = offer.ok_or(())?;
+        let mut next = storage.isolated(sess, catalog)?;
+        if ui_shop::sale_offer(next.simulation(), catalog, index).as_ref() != Some(&quote)
+            || next.sell(index).map_err(|_| ())? != u64::from(quote.refund)
+        {
+            return Err(());
+        }
+        persist_snapshot(&next, storage.path, storage.tx).map_err(|e| {
+            event!(1, "sale save failed: {e}");
+        })?;
+        *sess = next;
+        Ok(())
+    })
+}
+
+fn sale_prompt(lang: &HashMap<String, String>, refund: u32) -> String {
+    let action = ui_shop::sale_action_label(lang);
+    let confirm = ui_shop::sale_confirm_label(lang, refund).unwrap_or_else(|| refund.to_string());
+    format!("[X] {action} — {confirm}  [Esc]")
+}
+
 #[allow(clippy::too_many_arguments)]
 fn confirm_shop_purchase<'a>(
-    storage: &PurchaseStorage<'a>,
+    storage: &TradeStorage<'a>,
     name: &str,
     lang: &HashMap<String, String>,
     catalog: &'a Catalog,
@@ -1965,17 +2018,7 @@ fn confirm_shop_purchase<'a>(
             placeable: capacity == Some(true),
         });
     let result = shop_confirm.request(name, offer, || {
-        // Mutate an isolated session. Publish only after all save blocks commit.
-        let tables = Tables {
-            catalog,
-            quests: QuestLog::load(storage.cache).map_err(|_| ())?,
-            collections: storage.collections,
-            achievements: storage.achievements,
-        };
-        let mut next = sess
-            .snapshot()
-            .and_then(|snap| snap.resume(tables, sess.simulation().game().now_ms))
-            .map_err(|_| ())?;
+        let mut next = storage.isolated(sess, catalog)?;
         let placement = make_placement(catalog, name, place_cursor.0.max(0), place_cursor.1.max(0));
         if item_cost(next.simulation(), name) != quote {
             return Err(());
@@ -2097,6 +2140,18 @@ impl Banner<'_> {
             Effect::VISIBLE,
         );
     }
+}
+
+/// Keep exactly the stock-only order used by draw_collections.
+fn inventory_rows(
+    sess: &Session,
+    catalog: &Catalog,
+    selection: &mut ui_shop::InventorySelection,
+) -> Vec<ui_shop::InventoryEntry> {
+    let mut rows = ui_shop::inventory_entries(sess.simulation(), catalog);
+    rows.retain(|entry| entry.available > 0);
+    selection.reconcile(&rows);
+    rows
 }
 
 /// Pose un objet depuis l'inventaire au curseur de placement (`IceAgeInventory`
@@ -2977,7 +3032,7 @@ impl Ui<'_, '_> {
 fn quest_panel_action(
     sess: &mut Session,
     lang: &HashMap<String, String>,
-    quest_sel: usize,
+    quests: &mut ui_quests::QuestSelection,
     audio: &mut Option<AudioEngine>,
     notice: &mut Option<(String, f32)>,
     panel: &mut Option<Panel>,
@@ -2990,7 +3045,7 @@ fn quest_panel_action(
     let level = sess.simulation().game().level;
     let (def, action, dest) = {
         let ql = sess.simulation().quests();
-        let Some(def) = ql.defs.get(quest_sel).cloned() else {
+        let Some(def) = ql.defs.get(quests.selected()).cloned() else {
             return;
         };
         (
@@ -3016,6 +3071,7 @@ fn quest_panel_action(
             }
         }
         ui_quests::QuestAction::Guide => {
+            quests.leave_for_village();
             event!(3, "quest guide: {}", def.name);
             *quest_flow = Some(ui_quests::QuestFlow::Objective {
                 quest: def.name.clone(),
@@ -3058,6 +3114,7 @@ fn apply_quest_flow_input(
     audio: &mut Option<AudioEngine>,
     selected: &mut Option<usize>,
     quest_flow: &mut Option<ui_quests::QuestFlow>,
+    quests: &mut ui_quests::QuestSelection,
     flow: &ui_quests::QuestFlow,
     input: ui_quests::FlowInput,
 ) {
@@ -3079,6 +3136,7 @@ fn apply_quest_flow_input(
     }
     if let QuestFlow::Destination { quest, dest } = flow {
         if input == FlowInput::Confirm {
+            quests.leave_for_village();
             event!(3, "quest goto: {} -> {:?}", quest, *dest);
             let ql = sess.simulation().quests();
             if let Some(def) = ql.def(quest) {
@@ -3092,50 +3150,74 @@ fn apply_quest_flow_input(
     *quest_flow = ui_quests::next_flow(flow, input);
 }
 
-/// Action contextuelle d'un nid (Entrée clavier ou clic sur le bouton vert) :
-/// comportement existant R6 conservé, aucune nouvelle règle de jeu.
+/// Même source que draw_nursery. Le champ brut du nid ne donne pas
+/// d'échéance fiable et le cœur n'expose pas encore de tarif.
+fn nursery_feedback(
+    slots: &[NurserySlot],
+    index: usize,
+    now_ms: u64,
+    families: usize,
+    lang: &HashMap<String, String>,
+) -> Option<(String, &'static str)> {
+    use ui_nursery::{NurseryRefusal, SlotAction};
+    let slot = slots.get(index)?;
+    let status = ui_nursery::slot_action_status(slot, now_ms, None, families, None, None);
+    let refusal: Option<NurseryRefusal> = if status.action == SlotAction::Breed {
+        ui_nursery::breed_refusal(slots, families).or(status.refusal)
+    } else {
+        status.refusal
+    };
+    if let Some(reason) = refusal {
+        return Some((
+            ui_nursery::refusal_text(lang, reason)
+                .unwrap_or_else(|| banner_label(lang, "MessageQuestionMark")),
+            ui_nursery::refusal_sound(reason),
+        ));
+    }
+    let text = ui_nursery::p30_action_key(status.action.code())
+        .and_then(|key| ui_reborn::localized(lang, key))
+        .unwrap_or_else(|| banner_label(lang, "MessageQuestionMark"));
+    Some((text, "sfx_ui_select"))
+}
+
 fn nursery_activate(
     index: usize,
     sess: &Session,
+    catalog: &Catalog,
     lang: &HashMap<String, String>,
     audio: &mut Option<AudioEngine>,
     notice: &mut Option<(String, f32)>,
+    now_time: f32,
 ) {
-    let state = sess
-        .simulation()
-        .nursery()
-        .slots()
-        .get(index)
-        .map(nursery_slot_state);
-    if let Some(state) = state {
-        match state {
-            NurserySlotState::Free => {
-                // Aucune table de familles decodee : cf.
-                // MessageBreedingMenu_NoFamilies.
-                *notice = Some((
-                    label(
-                        lang,
-                        "MessageBreedingMenu_NoFamilies",
-                        "Aucune famille disponible",
-                    ),
-                    get_time() as f32 + BANNER_SECONDS,
-                ));
-                if let Some(a) = audio.as_mut() {
-                    a.play_label("sfx_ui_denied", 0.6);
-                }
-            }
-            NurserySlotState::Locked => {
-                if let Some(a) = audio.as_mut() {
-                    a.play_label("sfx_ui_denied", 0.6);
-                }
-            }
-            NurserySlotState::Egg | NurserySlotState::Sick => {
-                if let Some(a) = audio.as_mut() {
-                    a.play_label("sfx_ui_animal_heal", 0.6);
-                }
-            }
+    let nursery = sess.simulation().nursery();
+    let families = ui_nursery::available_family_count(Some(catalog));
+    if let Some((text, sound)) =
+        nursery_feedback(nursery.slots(), index, nursery.now_ms(), families, lang)
+    {
+        *notice = Some((text, now_time + BANNER_SECONDS));
+        if let Some(a) = audio.as_mut() {
+            a.play_label(sound, 0.6);
         }
     }
+}
+
+/// Information de détail uniquement. Aucun abandon ni soin implicite.
+fn nursery_detail_text(
+    slots: &[NurserySlot],
+    index: usize,
+    lang: &HashMap<String, String>,
+) -> Option<String> {
+    if nursery_slot_state(slots.get(index)?) != NurserySlotState::Sick {
+        return None;
+    }
+    let parts: Vec<_> = [
+        ui_nursery::sick_popup_text(lang),
+        ui_nursery::abandon_prompt_text(lang),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    (!parts.is_empty()).then(|| parts.join(" "))
 }
 
 /// Fond de l'écran titre : art d'origine du village (`amz/start.data` et atlas
@@ -3737,8 +3819,11 @@ async fn main() {
     let mut shop_idx = 0usize;
     let mut shop_scroll = 0usize;
     let mut shop_detail = false;
+    let mut sale = SaleState::default();
     let mut shop_confirm = PurchaseState::default();
     let mut collections = CollectionsState::new();
+    let mut inventory = ui_shop::InventorySelection::new();
+    let mut stock_rows = Vec::new();
 
     let mut selected: Option<usize> = None;
     let mut target: Option<world::Target> = None;
@@ -3779,7 +3864,7 @@ async fn main() {
     // C24 : état du panneau P=12 Menu/pause décodé (`ui_menu`).
     let mut menu_state = ui_menu::MenuState::default();
     menu_state.sync_language(&lang);
-    let mut quest_sel = 0usize;
+    let mut quests = ui_quests::QuestSelection::new();
     let mut quest_flow: Option<ui_quests::QuestFlow> = None;
     let mut quest_completed_queue: std::collections::VecDeque<String> =
         std::collections::VecDeque::new();
@@ -4046,6 +4131,7 @@ async fn main() {
             && completion.is_empty()
             && quest_flow.is_none();
         if viewer_input && is_key_pressed(KeyCode::Tab) {
+            sale.cancel();
             hud_state.close_drawers();
             mode = (mode + 1) % 3;
             zoom = 1.0;
@@ -4120,6 +4206,13 @@ async fn main() {
             if let (Some(w), Some(sess), Some(cat)) =
                 (world.as_mut(), game_session.as_mut(), catalog.as_ref())
             {
+                let trade_storage = TradeStorage {
+                    cache: &cache,
+                    collections: &collections_table,
+                    achievements: &achievements_table,
+                    path: &save_path,
+                    tx: &save_tx,
+                };
                 let tw = 64.0f32;
                 let th = 32.0f32;
                 let now = now_ms();
@@ -4415,10 +4508,22 @@ async fn main() {
                             &mut audio,
                             &mut selected,
                             &mut quest_flow,
+                            &mut quests,
                             &flow,
                             input,
                         );
                     }
+                }
+                // A pointer press or losing the original world target disarms X.
+                let sale_visible = ui_font.is_some()
+                    && hud_viewport(screen_width(), screen_height()).is_some();
+                if !world_input
+                    || !sale_visible
+                    || locked
+                    || matches!(event, PointerEvent::Down { .. })
+                    || sale.pending().is_some_and(|p| selected != Some(p.index))
+                {
+                    sale.cancel();
                 }
                 // ---- village input (suppressed while a modal is open)
                 if popup {
@@ -4486,14 +4591,6 @@ async fn main() {
                     if let Some(target) =
                         scene_ui::panel_target(pressed).filter(|_| nav.detail().is_none())
                     {
-                        if target == Panel::Quests && panel != Some(target) {
-                            let ql = sess.simulation().quests();
-                            quest_sel = ql
-                                .active
-                                .as_deref()
-                                .and_then(|n| ql.defs.iter().position(|d| d.name == n))
-                                .unwrap_or(0);
-                        }
                         if target != Panel::Nursery {
                             nursery_detail = false;
                         }
@@ -4518,7 +4615,9 @@ async fn main() {
                             a.stop_village_ambience(now);
                         }
                     }
-                    if pressed(KeyCode::Escape)
+                    if pressed(KeyCode::Escape) && sale.pending().is_some() {
+                        sale.cancel();
+                    } else if pressed(KeyCode::Escape)
                         && panel.is_none()
                         && (hud_state.goals_open || hud_state.tools_open)
                     {
@@ -4678,13 +4777,7 @@ async fn main() {
                                         .cloned();
                                     if let Some(name) = name {
                                         confirm_shop_purchase(
-                                            &PurchaseStorage {
-                                                cache: &cache,
-                                                collections: &collections_table,
-                                                achievements: &achievements_table,
-                                                path: &save_path,
-                                                tx: &save_tx,
-                                            },
+                                            &trade_storage,
                                             &name,
                                             &lang,
                                             cat,
@@ -4703,15 +4796,16 @@ async fn main() {
                                 }
                             }
                             Some(Panel::Quests) => {
-                                let n = sess.simulation().quests().defs.len();
+                                let ql = sess.simulation().quests();
+                                let n = ql.defs.len();
                                 if n > 0 && pressed(KeyCode::Up) {
-                                    quest_sel = (quest_sel + n - 1) % n;
+                                    quests.select(ql, (quests.selected() + n - 1) % n);
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
                                 }
                                 if n > 0 && pressed(KeyCode::Down) {
-                                    quest_sel = (quest_sel + 1) % n;
+                                    quests.select(ql, (quests.selected() + 1) % n);
                                     if let Some(a) = audio.as_mut() {
                                         a.play_label("sfx_ui_select", 0.6);
                                     }
@@ -4720,7 +4814,7 @@ async fn main() {
                                     quest_panel_action(
                                         sess,
                                         &lang,
-                                        quest_sel,
+                                        &mut quests,
                                         &mut audio,
                                         &mut notice,
                                         &mut panel,
@@ -4749,9 +4843,11 @@ async fn main() {
                                     nursery_activate(
                                         nursery_sel,
                                         sess,
+                                        cat,
                                         &lang,
                                         &mut audio,
                                         &mut notice,
+                                        get_time() as f32,
                                     );
                                 }
                             }
@@ -4764,58 +4860,30 @@ async fn main() {
                                 }
                                 match collections.tab() {
                                     CollectionsTab::Inventory => {
-                                        let inventory =
-                                            ui_shop::inventory_items(sess.simulation(), cat);
-                                        let n = inventory.len();
-                                        collections.select_row(
-                                            collections
-                                                .inventory_selection()
-                                                .min(n.saturating_sub(1)),
-                                        );
-                                        if n > 0 && pressed(KeyCode::Up) {
-                                            collections.select_row(
-                                                collections.inventory_selection().saturating_sub(4),
-                                            );
-                                            if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_select", 0.6);
-                                            }
-                                        }
-                                        if n > 0 && pressed(KeyCode::Down) {
-                                            collections.select_row(
-                                                (collections.inventory_selection() + 4).min(n - 1),
-                                            );
-                                            if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_select", 0.6);
-                                            }
-                                        }
-                                        if n > 0
-                                            && pressed(KeyCode::Left)
-                                            && collections.inventory_selection() > 0
-                                        {
-                                            collections
-                                                .select_row(collections.inventory_selection() - 1);
-                                            if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_select", 0.6);
-                                            }
-                                        }
-                                        if n > 0
-                                            && pressed(KeyCode::Right)
-                                            && collections.inventory_selection() + 1 < n
-                                        {
-                                            collections
-                                                .select_row(collections.inventory_selection() + 1);
+                                        let n = stock_rows.len();
+                                        let current = inventory.index();
+                                        let next = if pressed(KeyCode::Up) {
+                                            current.saturating_sub(4)
+                                        } else if pressed(KeyCode::Down) {
+                                            (current + 4).min(n.saturating_sub(1))
+                                        } else if pressed(KeyCode::Left) {
+                                            current.saturating_sub(1)
+                                        } else if pressed(KeyCode::Right) && current + 1 < n {
+                                            current + 1
+                                        } else {
+                                            current
+                                        };
+                                        if next != current {
+                                            inventory.select(&stock_rows, next);
                                             if let Some(a) = audio.as_mut() {
                                                 a.play_label("sfx_ui_select", 0.6);
                                             }
                                         }
                                         if pressed(KeyCode::Enter) {
-                                            let name = inventory
-                                                .get(collections.inventory_selection())
-                                                .map(|(name, _)| name.clone());
-                                            if let Some(name) = name {
+                                            if let Some(entry) = inventory.selected(&stock_rows) {
                                                 place_inventory_item(
                                                     &lang,
-                                                    &name,
+                                                    &entry.name,
                                                     cat,
                                                     sess,
                                                     w,
@@ -4826,6 +4894,7 @@ async fn main() {
                                                     place_cursor,
                                                     get_time() as f32,
                                                 );
+                                                stock_rows = inventory_rows(sess, cat, &mut inventory);
                                             }
                                         }
                                     }
@@ -5085,30 +5154,44 @@ async fn main() {
                         }
                     }
                     if world_input && !arcade_open && panel.is_none() && completion.is_empty() {
-                        if is_key_pressed(KeyCode::X) {
+                        if sale_visible && pressed(KeyCode::X) && !pressed(KeyCode::Escape) {
                             if let Some(si) = selected {
-                                match sess.sell(si) {
-                                    Ok(refund) => {
+                                let result = request_sale(&trade_storage, sess, cat, &mut sale, si);
+                                let sound = match result {
+                                    SaleOutcome::Armed(_) => {
+                                        notice = None;
+                                        "sfx_ui_select"
+                                    }
+                                    SaleOutcome::Committed { refund, .. } => {
                                         event!(3, "sold object {} for {} coins", si, refund);
-                                        if let Some(a) = audio.as_mut() {
-                                            a.play_label("sfx_ui_sell", 0.6);
-                                        }
+                                        selected = None;
+                                        target = None;
+                                        notice = None;
+                                        "sfx_ui_sell"
                                     }
-                                    Err(e) => {
-                                        event!(3, "sell refused: {e:?}");
-                                        if let Some(a) = audio.as_mut() {
-                                            a.play_label("sfx_ui_denied", 0.6);
+                                    SaleOutcome::Refused(reason) => {
+                                        event!(3, "sell refused: {reason:?}");
+                                        let until = get_time() as f32 + BANNER_SECONDS;
+                                        if reason == SaleRefusal::WriteFailed {
+                                            save_flash = Some((false, until));
+                                        } else {
+                                            notice = Some((ui_shop::unavailable_label(&lang), until));
                                         }
+                                        "sfx_ui_denied"
                                     }
+                                };
+                                if let Some(a) = audio.as_mut() {
+                                    a.play_label(sound, 0.6);
                                 }
-                                selected = None;
                             }
-                        }
-                        if is_key_pressed(KeyCode::Z) {
+                        } else if pressed(KeyCode::Z) {
+                            sale.cancel();
                             // Ranger l'objet selectionne (`sfx_put_away`).
                             if let Some(si) = selected {
                                 match sess.store(si, 1) {
                                     Ok(()) => {
+                                        selected = None;
+                                        target = None;
                                         event!(3, "stored object {}", si);
                                         if let Some(a) = audio.as_mut() {
                                             a.play_label("sfx_put_away", 0.6);
@@ -5139,7 +5222,7 @@ async fn main() {
                                 }
                             }
                         }
-                        if is_key_pressed(KeyCode::S) {
+                        if pressed(KeyCode::S) && !pressed(KeyCode::X) {
                             // G2 snapshot -> original files (XTEA) + sidecar.
                             let result = persist_snapshot(sess, &save_path, &save_tx);
                             let save_flash_ok = result.is_ok();
@@ -5481,6 +5564,12 @@ async fn main() {
                         1.5,
                         Color::from_rgba(120, 200, 255, 180),
                     );
+                }
+                if panel == Some(Panel::Collections) && panel_shown != panel {
+                    stock_rows = inventory_rows(sess, cat, &mut inventory);
+                }
+                if panel == Some(Panel::Quests) && panel_shown != panel {
+                    quests.open(sess.simulation().quests());
                 }
                 controls.sync(panel, arcade_open);
                 if panel.is_some() {
@@ -5843,7 +5932,7 @@ async fn main() {
                                 &mut hits,
                                 &ui,
                                 sess,
-                                quest_sel,
+                                quests.selected(),
                                 controls.keyboard_focused(),
                                 fx,
                                 show_debug_hud,
@@ -5870,7 +5959,7 @@ async fn main() {
                                     CollectionsTab::Collections => ui_shop::StoreTab::Collections,
                                 },
                                 collections.collection_selection(),
-                                collections.inventory_selection(),
+                                inventory.index(),
                                 fx,
                                 show_debug_hud,
                             ),
@@ -6009,13 +6098,7 @@ async fn main() {
                                         .cloned();
                                     if let Some(name) = name {
                                         confirm_shop_purchase(
-                                            &PurchaseStorage {
-                                                cache: &cache,
-                                                collections: &collections_table,
-                                                achievements: &achievements_table,
-                                                path: &save_path,
-                                                tx: &save_tx,
-                                            },
+                                            &trade_storage,
                                             &name,
                                             &lang,
                                             cat,
@@ -6062,13 +6145,7 @@ async fn main() {
                                         shop_confirm.pending().map(|p| p.name.clone())
                                     {
                                         confirm_shop_purchase(
-                                            &PurchaseStorage {
-                                                cache: &cache,
-                                                collections: &collections_table,
-                                                achievements: &achievements_table,
-                                                path: &save_path,
-                                                tx: &save_tx,
-                                            },
+                                            &trade_storage,
                                             &name,
                                             &lang,
                                             cat,
@@ -6089,13 +6166,15 @@ async fn main() {
                                     shop_confirm.cancel();
                                     shop_detail = false;
                                 }
-                                (Panel::Quests, Selection::Row(i)) => quest_sel = i,
+                                (Panel::Quests, Selection::Row(i)) => {
+                                    quests.select(sess.simulation().quests(), i);
+                                }
                                 (Panel::Quests, Selection::QuestAccept)
                                 | (Panel::Quests, Selection::QuestGuide) => {
                                     quest_panel_action(
                                         sess,
                                         &lang,
-                                        quest_sel,
+                                        &mut quests,
                                         &mut audio,
                                         &mut notice,
                                         &mut panel,
@@ -6118,10 +6197,17 @@ async fn main() {
                                 (Panel::Nursery, Selection::NurseryDetail(i)) => {
                                     nursery_sel = i;
                                     nursery_detail = true;
+                                    notice = nursery_detail_text(
+                                        sess.simulation().nursery().slots(), i, &lang,
+                                    )
+                                    .map(|text| (text, get_time() as f32 + BANNER_SECONDS));
                                 }
                                 (Panel::Nursery, Selection::NurseryAction(i)) => {
                                     nursery_sel = i;
-                                    nursery_activate(i, sess, &lang, &mut audio, &mut notice);
+                                    nursery_activate(
+                                        i, sess, cat, &lang, &mut audio, &mut notice,
+                                        get_time() as f32,
+                                    );
                                 }
                                 (Panel::Nursery, Selection::DetailClose) => nursery_detail = false,
                                 (Panel::Nursery, Selection::Close) => {
@@ -6148,7 +6234,11 @@ async fn main() {
                                     );
                                 }
                                 (Panel::Collections, Selection::Row(i)) => {
-                                    collections.select_row(i)
+                                    if collections.tab() == CollectionsTab::Inventory {
+                                        inventory.select(&stock_rows, i);
+                                    } else {
+                                        collections.select_row(i);
+                                    }
                                 }
                                 (Panel::Vip | Panel::Events, selection) => {
                                     ui_vip::on_click(
@@ -6181,14 +6271,10 @@ async fn main() {
                                     );
                                 }
                                 (Panel::Collections, Selection::Place(i)) => {
-                                    collections.select_row(i);
-                                    let name = ui_shop::inventory_items(sess.simulation(), cat)
-                                        .get(i)
-                                        .map(|(name, _)| name.clone());
-                                    if let Some(name) = name {
+                                    if let Some(entry) = inventory.select(&stock_rows, i) {
                                         place_inventory_item(
                                             &lang,
-                                            &name,
+                                            &entry.name,
                                             cat,
                                             sess,
                                             w,
@@ -6199,6 +6285,7 @@ async fn main() {
                                             place_cursor,
                                             get_time() as f32,
                                         );
+                                        stock_rows = inventory_rows(sess, cat, &mut inventory);
                                     }
                                 }
                                 _ => {}
@@ -6250,6 +6337,7 @@ async fn main() {
                                     &mut audio,
                                     &mut selected,
                                     &mut quest_flow,
+                                    &mut quests,
                                     &flow,
                                     input,
                                 );
@@ -6271,7 +6359,12 @@ async fn main() {
                         || arcade_open || tutorial.is_active()
                         || shop_confirm.pending().is_some()
                         || (panel == Some(Panel::Vip) && vip_screen.iap_pack.is_some());
-                    if let Some(banner) = visible_banner(
+                    if modal || panel.is_some() {
+                        sale.cancel();
+                    }
+                    if let Some(armed) = sale.pending() {
+                        Banner::Notice(&sale_prompt(&lang, armed.refund)).draw(&ui);
+                    } else if let Some(banner) = visible_banner(
                         notice.as_ref(), save_flash, get_time() as f32, modal,
                     ) {
                         banner.draw(&ui);
@@ -7974,6 +8067,32 @@ mod ui_tests {
     }
 
     #[test]
+    fn nursery_feedback_follows_the_touched_nest_and_prioritizes_refusals() {
+        let lang = HashMap::from([
+            ("MessageBreedingMenu_NoFamilies".into(), "empty".into()),
+            ("MessageBreedingMenu_NoFamily".into(), "missing".into()),
+            ("MessageBreedingMenu_GotSick2".into(), "sick".into()),
+            ("MessageBreedingMenu_Abandon".into(), "abandon".into()),
+            ("MessageBreedingMenu_Instant".into(), "instant".into()),
+        ]);
+        let mut file = BreedingFile::parse(&default_nursery()).unwrap();
+        file.slots[1].species = "test".into();
+        file.slots[2].species = "test".into();
+        file.slots[2].state = 2;
+        let slots = BreedingFile::parse(&file.encode()).unwrap().slots;
+        let activate = |i| nursery_feedback(&slots, i, 1000, 0, &lang);
+        assert_eq!(activate(0), Some(("empty".into(), "sfx_ui_denied")));
+        assert_eq!(activate(2), Some(("missing".into(), "sfx_ui_denied")));
+        assert_eq!(activate(1), Some(("instant".into(), "sfx_ui_select")));
+        assert_eq!(activate(3), None);
+        assert_eq!(nursery_detail_text(&slots, 1, &lang), None);
+        assert_eq!(
+            nursery_detail_text(&slots, 2, &lang).as_deref(),
+            Some("sick abandon")
+        );
+    }
+
+    #[test]
     fn default_nursery_matches_free_first_slot() {
         let file = BreedingFile::parse(&default_nursery()).unwrap();
         assert!(file.slots[0].is_free());
@@ -8030,19 +8149,142 @@ mod ui_tests {
         assert_eq!(collection_event_args(&catalog, "deco_a"), (1, 4));
     }
 
+    fn check_sale<'a>(storage: &TradeStorage<'a>, sess: &mut Session<'a>, catalog: &'a Catalog) {
+        let mut state = SaleState::default();
+        let before = sess.snapshot().unwrap();
+        let sell = |state: &mut SaleState, sess: &mut Session<'a>| {
+            request_sale(storage, sess, catalog, state, 0)
+        };
+        assert!(matches!(sell(&mut state, sess), SaleOutcome::Armed(_)));
+        state.cancel();
+        assert_eq!(sess.snapshot().unwrap(), before);
+        assert!(matches!(sell(&mut state, sess), SaleOutcome::Armed(_)));
+        assert_eq!(
+            request_sale(storage, sess, catalog, &mut state, 1),
+            SaleOutcome::Refused(SaleRefusal::Unavailable)
+        );
+        assert_eq!(sess.snapshot().unwrap(), before);
+
+        let mut stale = ui_shop::sale_offer(sess.simulation(), catalog, 0).unwrap();
+        stale.refund += 1;
+        assert!(matches!(
+            state.request("producer", Some(stale), || unreachable!()),
+            SaleOutcome::Armed(_)
+        ));
+        assert_eq!(
+            sell(&mut state, sess),
+            SaleOutcome::Refused(SaleRefusal::RefundChanged {
+                armed: 26,
+                current: 25
+            })
+        );
+        assert_eq!(sess.snapshot().unwrap(), before);
+
+        // A directory in place of the map forces a real failure before publication.
+        let path = storage.path;
+        let backup = path.with_extension("before");
+        std::fs::rename(path, &backup).unwrap();
+        std::fs::create_dir(path).unwrap();
+        assert!(matches!(sell(&mut state, sess), SaleOutcome::Armed(_)));
+        assert_eq!(
+            sell(&mut state, sess),
+            SaleOutcome::Refused(SaleRefusal::WriteFailed)
+        );
+        assert!(state.pending().is_none());
+        assert_eq!(sess.snapshot().unwrap(), before);
+        std::fs::remove_dir(path).unwrap();
+        std::fs::rename(backup, path).unwrap();
+
+        let coins = sess.simulation().game().coins;
+        assert!(matches!(sell(&mut state, sess), SaleOutcome::Armed(_)));
+        assert!(matches!(
+            sell(&mut state, sess),
+            SaleOutcome::Committed { refund: 25, .. }
+        ));
+        assert!(state.pending().is_none());
+        assert!(!matches!(
+            sell(&mut state, sess),
+            SaleOutcome::Committed { .. }
+        ));
+        assert_eq!(sess.simulation().game().coins, coins + 25);
+        let bytes = std::fs::read(path).unwrap();
+        let saved = SaveFile::decode(&bytes).unwrap();
+        let mut restored = Game::from_save(&saved);
+        progress::restore(path, &bytes, &mut restored, None).unwrap();
+        assert_eq!(restored.coins, coins + 25);
+        assert_eq!(restored.objects.len(), 1);
+        assert_eq!(restored.objects[0].name, "alpha");
+    }
+
+    fn check_quest_round_trip(sess: &mut Session) {
+        let mut quests = ui_quests::QuestSelection::new();
+        let log = sess.simulation().quests();
+        quests.open(log);
+        assert_eq!(quests.selected(), 0);
+        quests.select(log, 1);
+        let mut panel = Some(Panel::Quests);
+        let mut shown = panel;
+        let mut flow = None;
+        quest_panel_action(
+            sess,
+            &HashMap::new(),
+            &mut quests,
+            &mut None,
+            &mut None,
+            &mut panel,
+            &mut Fade::default(),
+            &mut shown,
+            &mut flow,
+            1000,
+            0.,
+        );
+        assert_eq!((panel, shown), (None, None));
+        let mut selected = None;
+        for click in [Selection::QuestGo, Selection::QuestConfirmYes] {
+            let current = flow.take().unwrap();
+            let input = ui_quests::flow_click(&current, click).unwrap();
+            apply_quest_flow_input(
+                sess,
+                &mut None,
+                &mut selected,
+                &mut flow,
+                &mut quests,
+                &current,
+                input,
+            );
+        }
+        assert!(flow.is_none());
+        assert_eq!(selected, Some(0));
+        quests.open(sess.simulation().quests());
+        assert_eq!(quests.selected(), 1);
+    }
+
     #[test]
-    fn purchase_and_harvest_publish_once_after_durable_save() {
+    fn purchase_and_harvest_then_guide_place_and_sell_once_after_durable_save() {
         let dir = std::env::temp_dir().join(format!("ic1-{}-{}", std::process::id(), now_ms()));
         std::fs::create_dir(&dir).unwrap();
         std::fs::create_dir(dir.join("tables")).unwrap();
-        for file in ["21_003.bin", "21_004.bin"] {
-            std::fs::write(dir.join("tables").join(file), [0; 4]).unwrap();
+        let mut defs = 2u32.to_le_bytes().to_vec();
+        for quest in ["first", "second"] {
+            put_str(&mut defs, quest);
+            defs.extend([0; 24]); // a, b, no prerequisites/tasks, three rewards
+            put_str(&mut defs, "producer");
+            put_str(&mut defs, "");
+            defs.extend([0; 4]); // intro flag
+            for _ in 0..3 {
+                put_str(&mut defs, "");
+            }
+            defs.extend([0; 4]); // quest id
+            put_str(&mut defs, "");
+            defs.extend([0; 26]); // flags, empty extra list, tail
         }
+        std::fs::write(dir.join("tables/21_003.bin"), defs).unwrap();
+        std::fs::write(dir.join("tables/21_004.bin"), [0; 4]).unwrap();
         let path = dir.join("IceAgeMap");
         let tx = transaction::Session::open(&path).unwrap();
         let ct = collection_table();
         let at = achievement_table();
-        let storage = PurchaseStorage {
+        let storage = TradeStorage {
             cache: &dir,
             path: &path,
             tx: &tx,
@@ -8050,8 +8292,13 @@ mod ui_tests {
             achievements: &at,
         };
         let name = "producer";
-        let mut catalog = Catalog::from_elements(&element_table(&[(name, 1, 1, 1)])).unwrap();
-        catalog.elements.get_mut(name).unwrap().ints = [1000, 0, 0, 0, 7, 0, 0, 0];
+        let mut catalog = Catalog::from_elements(&element_table(&[
+            (name, 1, 1, 1),
+            ("alpha", 2, 1, 1),
+            ("beta", 2, 1, 1),
+        ]))
+        .unwrap();
+        catalog.elements.get_mut(name).unwrap().ints = [1000, 0, 0, 25, 7, 0, 0, 0];
         let prog = progression_fixture();
         let mut base = prog.shop["deco_free"].clone();
         base.name = name.into();
@@ -8067,7 +8314,22 @@ mod ui_tests {
             flag_69: 0,
             visible: true,
         };
-        let commerce = Commerce::new(vec![offer], 100., &[], Vip::default()).unwrap();
+        let commerce = Commerce::new(vec![offer], 100., &[], Vip::default())
+            .unwrap()
+            .with_inventory(
+                &catalog,
+                &reborn_formats::shop::InventorySave {
+                    version: 1,
+                    items: ["alpha", "beta"]
+                        .map(|id| reborn_formats::shop::InventoryEntry {
+                            name: id.into(),
+                            count: 1,
+                        })
+                        .to_vec(),
+                    metadata: vec![],
+                },
+            )
+            .unwrap();
         let initial = Initial {
             commerce,
             grid: Grid::new(4, 1, vec![1; 4]).unwrap(),
@@ -8087,7 +8349,10 @@ mod ui_tests {
         let mut sess = Session::load(
             Blocks {
                 map: &default_map_plain(None),
-                statuses: &encode_quests(&[]),
+                statuses: &encode_quests(&[
+                    reborn_formats::save::QuestStatus::new("first", 1, 0, 0),
+                    reborn_formats::save::QuestStatus::new("second", 1, 0, 0),
+                ]),
                 nursery: &default_nursery(),
                 collections: &CollectionLog::from_table(&ct).unwrap().to_plaintext(),
                 achievements: &AchievementLog::from_table(&at).unwrap().to_plaintext(),
@@ -8130,6 +8395,17 @@ mod ui_tests {
             };
         }
         let before = sess.snapshot().unwrap();
+        let mut feedback = None;
+        nursery_activate(
+            0,
+            &sess,
+            &catalog,
+            &HashMap::from([("MessageBreedingMenu_NoFamilies".into(), "empty".into())]),
+            &mut None,
+            &mut feedback,
+            2.,
+        );
+        assert_eq!(feedback, Some(("empty".into(), 2. + BANNER_SECONDS)));
         buy!();
         assert!(state.pending().is_some());
         state.cancel();
@@ -8153,7 +8429,12 @@ mod ui_tests {
         let failed = persist_snapshot(&sess, &path, &tx);
         assert!(failed.is_err());
         assert_eq!(
-            visible_banner(notice.as_ref(), Some((failed.is_ok(), BANNER_SECONDS)), 0., false),
+            visible_banner(
+                notice.as_ref(),
+                Some((failed.is_ok(), BANNER_SECONDS)),
+                0.,
+                false
+            ),
             Some(Banner::SaveFailed)
         );
         buy!();
@@ -8171,6 +8452,7 @@ mod ui_tests {
                 .len(),
             1
         );
+        check_quest_round_trip(&mut sess);
         sess.tick(2000);
         assert!(collect_once(&mut sess, &catalog, &mut None, 0));
         assert!(!collect_once(&mut sess, &catalog, &mut None, 0));
@@ -8180,9 +8462,31 @@ mod ui_tests {
             visible_banner(None, Some((saved.is_ok(), BANNER_SECONDS)), 0., false),
             Some(Banner::Saved)
         );
+        let mut inventory = ui_shop::InventorySelection::new();
+        let rows = inventory_rows(&sess, &catalog, &mut inventory);
+        assert_eq!(inventory.select(&rows, 1).unwrap().name, "beta");
+        assert!(place_inventory_item(
+            &HashMap::new(),
+            "alpha",
+            &catalog,
+            &mut sess,
+            &mut world,
+            &mut None,
+            &mut None,
+            &mut None,
+            &mut queue,
+            (1, 0),
+            0.,
+        ));
+        let rows = inventory_rows(&sess, &catalog, &mut inventory);
+        assert_eq!(inventory.index(), 0);
+        assert_eq!(inventory.name(), Some("beta"));
+        assert_eq!(inventory.selected(&rows).unwrap().available, 1);
+        check_sale(&storage, &mut sess, &catalog);
         drop(tx);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
     #[test]
     fn staged_save_blocks_decode_in_original_formats() {
         let ct = collection_table();
