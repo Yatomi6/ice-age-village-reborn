@@ -1212,3 +1212,7 @@ coordination ne signale plus de chemin partagé.
 - **Lot prérequis C intégré** (Codex, `ef66934`, fusion `a1a33fc`) : C47, C54, C55, C56, C59, C65, C70, C75 (`main.rs`, `scene_ui.rs`, `ui_reborn.rs`, `ui_quests.rs`, `ui_tutorial.rs`, `ui_nursery.rs`, `ui_minigames.rs`) + 8 notes.
 - **Lot boutique/HUD intégré** (FreePi-2, `4ddbb4f`, fusion `26534fa`) : HUD05, BOUT03, INV01, COL02, FAU03, FAU05 (`ui_shop.rs`, `ui_hud.rs`) + 6 notes.
 - **Nouvelles attributions** : Codex `ui-lot-ecrans-monde` (EXT01, EXT12, SOC02, GEO05, QST02, ANI05) ; FreePi-1 `ui-lot-c60-c69` (C60, C66, C67, C68, C69, C71) ; FreePi-2 `ui-lot-shop-hud-2` (COL03, COL04, FAU04, INV02, HUD07).
+- **Lot Codex écrans/monde intégré** (`4f487b5`, fusion `3da478c`) : EXT01, EXT12, SOC02, GEO05, QST02, ANI05 (`scene_ui.rs`, `ui_reborn.rs`, `ui_quests.rs`, `main.rs`) + 6 notes. Codex n'est plus réattribué.
+- **Lot FreePi-1 C60/C66–C69/C71 intégré** (`5131b51`, fusion `e973929`) : `ui_menu.rs` (+1270), `ui_minigames.rs` (+310), rapport C60 + 3 fiches filles + 6 notes.
+- **Lot FreePi-2 boutique/HUD intégré** (`c376051`, fusion `848c91e`) : COL03, COL04, FAU04, INV02, HUD07 (`ui_shop.rs`, `ui_hud.rs`) + 5 notes.
+- **Nouvelles attributions** : FreePi-1 `ui-lot-mini-main` (EXT11, GEO07, FAU06 — `ui_minigames.rs`, `main.rs`) ; FreePi-2 `ui-lot-shop-scene` (INV04, C49, C51 — `ui_shop.rs`, `scene_ui.rs`).
