@@ -1,6 +1,6 @@
 //! Pure screen composition in reference pixels. See research/37-reborn-render.md.
-pub mod scenes;
 mod layout;
+pub mod scenes;
 pub use layout::*;
 mod svg;
 pub use svg::*;
@@ -175,6 +175,11 @@ impl Painter<'_, '_> {
             {
                 continue;
             }
+            // Parent × module composition (research/32 §Transformations): the
+            // offset comes from the parent masks placed before the module's own
+            // nibble is XORed in (0x78c64c then 0x78c7f0), and that XOR gives
+            // the draw orientation. The destination size follows the composed
+            // quarter turn (research/37: dimensions already swapped).
             let (delta, flags) = module_placement(fm, [w, h], parent);
             let source = Rect {
                 origin: [x as f32, y as f32],
@@ -207,3 +212,319 @@ impl Painter<'_, '_> {
 
 #[cfg(test)]
 mod tests;
+
+/// ART03 — parent and child transform composition. Synthetic atlases only.
+#[cfg(test)]
+mod transform_tests {
+    use super::*;
+    use reborn_formats::bsprite::{AFrame, Anim, Frame};
+
+    /// One frame, one FModule. The atlas module sits at (2, 3) with the given
+    /// size; the FModule offset is the local rect placed by the transforms.
+    fn sprite(offset: [i16; 2], size: [i16; 2], fmodule_flags: u8) -> BspriteHeader {
+        let [w, h] = size;
+        BspriteHeader {
+            flags: 0,
+            width: 64,
+            height: 64,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+            rects: vec![],
+            modules: vec![Module::Image {
+                x: 2,
+                y: 3,
+                w: w as u16,
+                h: h as u16,
+            }],
+            fmodules: vec![FModule {
+                module: 0,
+                x: offset[0],
+                y: offset[1],
+                flags: fmodule_flags,
+            }],
+            frames: vec![Frame {
+                first_fmodule: 0,
+                fmodule_count: 1,
+                rect_count: 0,
+                bounds: None,
+                collision: None,
+            }],
+            anims: vec![Anim {
+                first_aframe: 0,
+                aframe_count: 1,
+            }],
+            aframes: vec![AFrame {
+                frame: 0,
+                time: 1,
+                x: 0,
+                y: 0,
+                flags: 0,
+            }],
+        }
+    }
+
+    fn identity() -> Viewport {
+        Viewport::new([64, 64], [64, 64]).unwrap()
+    }
+
+    /// Independent reference of the documented composition (research/32
+    /// §Transformations, research/37): the local rect corners are reflected
+    /// about the pivot by the parent masks and turned clockwise by the parent's
+    /// quarter turn; the module's own low nibble is XORed into the draw flags
+    /// (0x78bec8, 0x78c7f0), so only its quarter turn can still swap the
+    /// destination dimensions. Scaling is per axis, then the origin translates.
+    fn reference_box(
+        origin: [f32; 2],
+        scale: [f32; 2],
+        rect: [f32; 4],
+        parent: u8,
+        module_flags: u8,
+    ) -> Rect {
+        let [x, y, w, h] = rect;
+        let mut min = [f32::MAX; 2];
+        let mut max = [f32::MIN; 2];
+        for [mut px, mut py] in [[x, y], [x + w, y], [x, y + h], [x + w, y + h]] {
+            if parent & 1 != 0 {
+                px = -px;
+            }
+            if parent & 2 != 0 {
+                py = -py;
+            }
+            if parent & 4 != 0 {
+                let step = px;
+                px = -py;
+                py = step;
+            }
+            for (axis, value) in [px, py].into_iter().enumerate() {
+                min[axis] = min[axis].min(value);
+                max[axis] = max[axis].max(value);
+            }
+        }
+        // The destination dimensions follow the composed quarter turn; the
+        // parent's own quarter turn has already entered the corners above.
+        let rotated = (parent ^ (module_flags & 15)) & 4 != 0;
+        let size = if rotated { [h, w] } else { [w, h] };
+        Rect {
+            origin: [origin[0] + min[0] * scale[0], origin[1] + min[1] * scale[1]],
+            size: [size[0] * scale[0], size[1] * scale[1]],
+        }
+    }
+
+    fn draws(item: Item<'_>) -> Vec<Draw> {
+        compose(identity(), &[item])
+    }
+
+    #[test]
+    fn draw_flags_are_the_xor_of_parent_and_module() {
+        let header = sprite([1, -1], [5, 7], 0);
+        for parent in 0..16u8 {
+            for low in 0..16u8 {
+                // Bits 4 and 5 of the FModule flags are ignored by the palette
+                // index but must not reach the draw orientation.
+                for noise in [0u8, 0x10, 0x20, 0x30] {
+                    let mut h = header.clone();
+                    h.fmodules[0].flags = low | noise;
+                    let mut item =
+                        Item::new(Content::Frame(Atlas { id: 1, header: &h }, 0), [0.; 2]);
+                    item.flags = parent;
+                    assert_eq!(
+                        draws(item)[0].flags,
+                        parent ^ low,
+                        "parent {parent:#x} module {low:#x} noise {noise:#x}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn destination_box_is_the_transformed_module_for_all_flag_pairs() {
+        // Non-square module, negative FModule offsets, negative item origin,
+        // non-unit per-axis scale.
+        let offset = [-6i16, -3];
+        let size = [5i16, 7];
+        let origin = [-13.5f32, -7.25];
+        let scale = [2.0f32, 0.5];
+        let local = [
+            offset[0] as f32,
+            offset[1] as f32,
+            size[0] as f32,
+            size[1] as f32,
+        ];
+        for parent in 0..16u8 {
+            for low in 0..16u8 {
+                let h = sprite(offset, size, low);
+                let mut item = Item::new(Content::Frame(Atlas { id: 1, header: &h }, 0), origin);
+                item.flags = parent;
+                item.scale = scale;
+                let output = draws(item);
+                assert_eq!(output.len(), 1, "parent {parent:#x} module {low:#x}");
+                let expected = reference_box(origin, scale, local, parent, low);
+                let got = output[0].destination;
+                for axis in 0..2 {
+                    assert!(
+                        (got.origin[axis] - expected.origin[axis]).abs() < 1e-4,
+                        "origin axis {axis}: parent {parent:#x} module {low:#x}: {got:?} != {expected:?}"
+                    );
+                    assert!(
+                        (got.size[axis] - expected.size[axis]).abs() < 1e-4,
+                        "size axis {axis}: parent {parent:#x} module {low:#x}: {got:?} != {expected:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn mirrored_and_rotated_boxes_keep_the_parent_pivot() {
+        // Parent reflections use the module's own width and height, so the
+        // mirrored box stays the exact image of the local rect; the parent
+        // quarter turn rotates it about the pivot.
+        let header = sprite([1, -1], [5, 7], 0);
+        let cases: [(u8, Rect); 6] = [
+            (
+                0,
+                Rect {
+                    origin: [1., -1.],
+                    size: [5., 7.],
+                },
+            ),
+            (
+                1,
+                Rect {
+                    origin: [-6., -1.],
+                    size: [5., 7.],
+                },
+            ),
+            (
+                2,
+                Rect {
+                    origin: [1., -6.],
+                    size: [5., 7.],
+                },
+            ),
+            (
+                3,
+                Rect {
+                    origin: [-6., -6.],
+                    size: [5., 7.],
+                },
+            ),
+            (
+                4,
+                Rect {
+                    origin: [-6., 1.],
+                    size: [7., 5.],
+                },
+            ),
+            (
+                5,
+                Rect {
+                    origin: [-6., -6.],
+                    size: [7., 5.],
+                },
+            ),
+        ];
+        for (parent, expected) in cases {
+            let mut item = Item::new(
+                Content::Frame(
+                    Atlas {
+                        id: 1,
+                        header: &header,
+                    },
+                    0,
+                ),
+                [0.; 2],
+            );
+            item.flags = parent;
+            let got = draws(item)[0].destination;
+            assert_eq!(got, expected, "parent {parent:#x}");
+        }
+    }
+
+    #[test]
+    fn module_quarter_turn_swaps_the_size_at_the_parent_anchor() {
+        // Client convention (0x78c64c before 0x78c7f0): a module carrying its
+        // own quarter turn keeps the anchor placed by the parent and only swaps
+        // its destination dimensions. Documented as an open point in the note:
+        // rotating the box about the pivot would give (-6, 1) instead.
+        let header = sprite([1, -1], [5, 7], 4);
+        let output = draws(Item::new(
+            Content::Frame(
+                Atlas {
+                    id: 1,
+                    header: &header,
+                },
+                0,
+            ),
+            [0.; 2],
+        ));
+        assert_eq!(output[0].flags, 4);
+        assert_eq!(
+            output[0].destination,
+            Rect {
+                origin: [1., -1.],
+                size: [7., 5.]
+            }
+        );
+        // Two quarter turns cancel in the client XOR rule: no rotation flag.
+        let mut item = Item::new(
+            Content::Frame(
+                Atlas {
+                    id: 1,
+                    header: &header,
+                },
+                0,
+            ),
+            [0.; 2],
+        );
+        item.flags = 4;
+        let output = draws(item);
+        assert_eq!(output[0].flags, 0);
+        assert_eq!(
+            output[0].destination,
+            Rect {
+                origin: [-6., 1.],
+                size: [5., 7.]
+            }
+        );
+    }
+
+    #[test]
+    fn animation_pose_and_module_transforms_compose() {
+        // The AFrame flags act as the parent of the frame's modules, after the
+        // item flags; the AFrame offset keeps the pivot and is reflected by the
+        // item masks before per-axis scaling.
+        let mut h = sprite([1, -1], [5, 7], 4);
+        h.aframes[0] = AFrame {
+            frame: 0,
+            time: 1,
+            x: -4,
+            y: 2,
+            flags: 1,
+        };
+        let mut item = Item::new(
+            Content::Animation {
+                atlas: Atlas { id: 1, header: &h },
+                index: 0,
+                elapsed_ms: 0,
+                tick_ms: 1,
+                plays: 0,
+            },
+            [-10., 5.],
+        );
+        item.flags = 2;
+        item.scale = [3., 1.];
+        let output = draws(item);
+        // Parent for the module: item 2 XOR AFrame 1 = 3 (both reflections).
+        // Module 4 XOR 3 = 7 -> quarter turn plus both reflections.
+        assert_eq!(output[0].flags, 7);
+        // AFrame offset: x -4 scaled by 3 with no X reflection, y +2 negated
+        // by the item's Y reflection.
+        let origin = [-10. - 4. * 3., 5. - 2.];
+        let expected = reference_box(origin, [3., 1.], [1., -1., 5., 7.], 3, 4);
+        assert_eq!(output[0].destination, expected);
+    }
+}
