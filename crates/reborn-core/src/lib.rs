@@ -173,7 +173,8 @@ impl Game {
     /// Start a new game with the original `start.data` village layout.
     pub fn new(start: &Village) -> Self {
         let mut g = Self {
-            coins: 500,
+            // Solde initial non décodé (UNKNOWN U021) : aucune valeur inventée.
+            coins: 0,
             acorns: 0,
             xp: 0,
             level: 1,
@@ -190,11 +191,12 @@ impl Game {
     }
 
     /// Load game state from a decrypted original `IceAgeMap` save.
-    /// The village layout comes from the save itself (coins/XP are not yet
-    /// decoded from the opaque header, so the new-game defaults are kept).
+    /// The village layout comes from the save itself. Coins, acorns, XP and
+    /// level in the opaque header are not decoded yet (UNKNOWN U021): ils
+    /// restent à zéro plutôt que d'inventer un solde.
     pub fn from_save(save: &SaveFile) -> Self {
         Self {
-            coins: 500,
+            coins: 0,
             acorns: 0,
             xp: 0,
             level: 1,
@@ -460,6 +462,7 @@ mod tests {
     fn buy_deducts_and_places() {
         let cat = tiny_catalog();
         let mut g = Game::new(&empty_village());
+        g.coins = 500;
         assert!(g.can_afford(&cat, "deco_test"));
         let idx = g.buy_and_place(&cat, "deco_test", 3, 4).unwrap();
         assert_eq!(g.coins, 200);
@@ -474,6 +477,7 @@ mod tests {
     fn remove_refunds() {
         let cat = tiny_catalog();
         let mut g = Game::new(&empty_village());
+        g.coins = 500;
         g.buy_and_place(&cat, "deco_test", 1, 1).unwrap();
         let removed = g.remove_object(&cat, 0).unwrap();
         assert_eq!(removed.name, "deco_test");
