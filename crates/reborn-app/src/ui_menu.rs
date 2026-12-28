@@ -2383,3 +2383,281 @@ pub(super) mod cloud {
         }
     }
 }
+
+/// C68 — consentement et restrictions (P=14 COPPA invalide, P=98 mention
+/// Italie ANMP, P=99 mention/COPPA, P=113 mention « continuer »).
+///
+/// Aucun profil réel : les tests n'utilisent que des saisies fictives, sans
+/// donnée personnelle. L'absence de réponse (fermeture, abandon, expiration)
+/// ne vaut jamais accord : seul `answer(Some(true))` accorde le consentement.
+#[allow(dead_code)]
+pub(super) mod consent {
+    use super::*;
+
+    pub const COPPA_INVALID_PANEL: u32 = 14;
+    pub const ITALY_DISCLAIMER_PANEL: u32 = 98;
+    pub const DISCLAIMER_PANEL: u32 = 99;
+    pub const ACCEPT_CONTINUE_PANEL: u32 = 113;
+
+    pub const INVALID_AGE_KEY: &str = "MessageCoppa_invalid";
+    pub const AGE_PROMPT_KEY: &str = "MessageCoppa_Begin";
+    pub const ACCEPT_KEY: &str = "MessageDisclaimer_Accept";
+    pub const DISCLAIMER_TEXT_KEY: &str = "MessageDisclaimer_Text3";
+    pub const ITALY_KEY: &str = "Android_Italy_Disclaimer_ANMP";
+    pub const NOTICE_KEY: &str = "Android_Disclaimer_Text_ANMP";
+    /// Clé du bras `w25=4` de P=113. **Absente** des seize blocs `.LANG` du
+    /// cache local (contrôle en lecture seule) : aucun libellé n'est inventé.
+    pub const ACCEPT_CONTINUE_KEY: &str = "MessageDisclaimer_AcceptContinue";
+
+    /// État de consentement. `Undecided` n'autorise aucune action.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Consent {
+        Undecided,
+        Granted,
+        Refused,
+    }
+
+    /// Actions soumises au consentement et au service.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Action {
+        Play,
+        AccountDeletion,
+        OnlineFeatures,
+    }
+
+    /// Refus de saisie d'âge (P=14 `MessageCoppa_invalid`).
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum AgeError {
+        Empty,
+        NotANumber,
+        OutOfRange,
+    }
+
+    /// Saisie d'âge (P=99 `MessageCoppa_Begin`). Les bornes `min`/`max` sont
+    /// des **paramètres** : la règle réelle du jeu n'est pas décodée et reste
+    /// isolée pour revue (aucune valeur codée en dur).
+    pub fn parse_age(input: &str, min: u32, max: u32) -> Result<u32, AgeError> {
+        let text = input.trim();
+        if text.is_empty() {
+            return Err(AgeError::Empty);
+        }
+        if !text.bytes().all(|b| b.is_ascii_digit()) {
+            return Err(AgeError::NotANumber);
+        }
+        let age: u32 = text.parse().map_err(|_| AgeError::OutOfRange)?;
+        if age < min || age > max {
+            return Err(AgeError::OutOfRange);
+        }
+        Ok(age)
+    }
+
+    /// Portail de consentement : état, fenêtre en attente et service.
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Gate {
+        consent: Consent,
+        service_enabled: bool,
+        pending: bool,
+    }
+
+    impl Gate {
+        pub fn new(service_enabled: bool) -> Self {
+            Self {
+                consent: Consent::Undecided,
+                service_enabled,
+                pending: false,
+            }
+        }
+
+        pub fn consent(&self) -> Consent {
+            self.consent
+        }
+
+        pub fn service_enabled(&self) -> bool {
+            self.service_enabled
+        }
+
+        /// La fenêtre est-elle ouverte sans réponse ?
+        pub fn pending(&self) -> bool {
+            self.pending
+        }
+
+        /// Ouvre (ou rouvre) la fenêtre de consentement P=99. N'accorde rien.
+        pub fn open_prompt(&mut self) {
+            self.pending = true;
+        }
+
+        /// Abandon ou fermeture sans réponse : l'état de consentement est
+        /// conservé tel quel (jamais promu à `Granted`).
+        pub fn abandon(&mut self) {
+            self.pending = false;
+        }
+
+        /// Réponse explicite. `None` représente l'absence de réponse (fenêtre
+        /// fermée, délai écoulé) : elle laisse l'état inchangé.
+        pub fn answer(&mut self, accepted: Option<bool>) -> Consent {
+            self.pending = false;
+            match accepted {
+                Some(true) => self.consent = Consent::Granted,
+                Some(false) => self.consent = Consent::Refused,
+                None => {}
+            }
+            self.consent
+        }
+
+        /// Le service peut être désactivé puis réactivé par le client.
+        pub fn set_service(&mut self, enabled: bool) {
+            self.service_enabled = enabled;
+        }
+
+        /// Action autorisée seulement si l'accord est donné **et** que le
+        /// service est actif. Tant que ce n'est pas le cas, elle reste bloquée.
+        pub fn allows(&self, action: Action) -> bool {
+            let _ = action;
+            self.consent == Consent::Granted && self.service_enabled
+        }
+    }
+
+    #[test]
+    fn absence_of_answer_never_grants_consent() {
+        let mut gate = Gate::new(true);
+        assert_eq!(gate.consent(), Consent::Undecided);
+        gate.open_prompt();
+        assert!(gate.pending());
+        // Fenêtre ouverte : aucune action n'est autorisée.
+        assert!(!gate.allows(Action::Play));
+        // Abandon : la fenêtre se ferme, le consentement reste indécis.
+        gate.abandon();
+        assert!(!gate.pending());
+        assert_eq!(gate.consent(), Consent::Undecided);
+        assert!(!gate.allows(Action::Play));
+        // Absence de réponse explicite (`None`) : toujours indécis.
+        gate.open_prompt();
+        assert_eq!(gate.answer(None), Consent::Undecided);
+        assert!(!gate.allows(Action::Play));
+        // Seule une réponse positive accorde.
+        gate.open_prompt();
+        assert_eq!(gate.answer(Some(true)), Consent::Granted);
+        assert!(gate.allows(Action::Play));
+        assert!(gate.allows(Action::AccountDeletion));
+        assert!(gate.allows(Action::OnlineFeatures));
+    }
+
+    #[test]
+    fn refusal_and_resume_keep_blocked_actions_blocked() {
+        let mut gate = Gate::new(true);
+        gate.open_prompt();
+        assert_eq!(gate.answer(Some(false)), Consent::Refused);
+        for action in [
+            Action::Play,
+            Action::AccountDeletion,
+            Action::OnlineFeatures,
+        ] {
+            assert!(!gate.allows(action), "{action:?}");
+        }
+        // Reprise : rouvrir la fenêtre ne change pas l'état refusé.
+        gate.open_prompt();
+        assert!(gate.pending());
+        assert_eq!(gate.consent(), Consent::Refused);
+        assert!(!gate.allows(Action::Play));
+        gate.abandon();
+        assert_eq!(gate.consent(), Consent::Refused);
+        assert!(!gate.allows(Action::Play));
+        // Un accord ultérieur explicite débloque les actions.
+        gate.open_prompt();
+        assert_eq!(gate.answer(Some(true)), Consent::Granted);
+        assert!(gate.allows(Action::Play));
+    }
+
+    #[test]
+    fn disabled_service_keeps_actions_blocked_even_when_granted() {
+        let mut gate = Gate::new(true);
+        gate.open_prompt();
+        gate.answer(Some(true));
+        assert!(gate.allows(Action::Play));
+        // Service désactivé : l'accord reste donné mais rien n'est autorisé.
+        gate.set_service(false);
+        assert_eq!(gate.consent(), Consent::Granted);
+        for action in [
+            Action::Play,
+            Action::AccountDeletion,
+            Action::OnlineFeatures,
+        ] {
+            assert!(!gate.allows(action), "{action:?}");
+        }
+        // Réactivation : les actions redeviennent disponibles.
+        gate.set_service(true);
+        assert!(gate.allows(Action::Play));
+        // Un portail né avec le service désactivé ne l'active pas.
+        let mut offline = Gate::new(false);
+        offline.open_prompt();
+        offline.answer(Some(true));
+        assert!(!offline.allows(Action::Play));
+    }
+
+    #[test]
+    fn invalid_age_is_rejected_and_never_grants_consent() {
+        // Bornes de test synthétiques : la règle réelle n'est pas décodée.
+        for input in ["", "   ", "abc", "-1", "12.5", "13a"] {
+            assert!(parse_age(input, 13, 120).is_err(), "{input:?}");
+        }
+        assert_eq!(parse_age("", 13, 120), Err(AgeError::Empty));
+        assert_eq!(parse_age("abc", 13, 120), Err(AgeError::NotANumber));
+        assert_eq!(parse_age("12", 13, 120), Err(AgeError::OutOfRange));
+        assert_eq!(parse_age("121", 13, 120), Err(AgeError::OutOfRange));
+        assert_eq!(parse_age(" 13 ", 13, 120), Ok(13));
+
+        let mut gate = Gate::new(true);
+        gate.open_prompt();
+        // Saisie invalide : la fenêtre reste ouverte, aucun accord n'est créé.
+        assert!(parse_age("12", 13, 120).is_err());
+        assert_eq!(gate.consent(), Consent::Undecided);
+        assert!(!gate.allows(Action::Play));
+        // Seule une saisie valide suivie d'une réponse positive accorde.
+        let age = parse_age("14", 13, 120).unwrap();
+        assert!(age >= 13);
+        gate.open_prompt();
+        assert_eq!(gate.answer(Some(true)), Consent::Granted);
+        assert!(gate.allows(Action::Play));
+    }
+
+    #[test]
+    fn consent_panels_reference_localized_lang_keys() {
+        assert_eq!(
+            [
+                COPPA_INVALID_PANEL,
+                ITALY_DISCLAIMER_PANEL,
+                DISCLAIMER_PANEL,
+                ACCEPT_CONTINUE_PANEL
+            ],
+            [14, 98, 99, 113]
+        );
+        let lang: HashMap<String, String> = [
+            INVALID_AGE_KEY,
+            AGE_PROMPT_KEY,
+            ACCEPT_KEY,
+            DISCLAIMER_TEXT_KEY,
+            ITALY_KEY,
+            NOTICE_KEY,
+        ]
+        .into_iter()
+        .map(|key| (key.to_string(), "texte".to_string()))
+        .collect();
+        for key in [
+            INVALID_AGE_KEY,
+            AGE_PROMPT_KEY,
+            ACCEPT_KEY,
+            DISCLAIMER_TEXT_KEY,
+            ITALY_KEY,
+            NOTICE_KEY,
+        ] {
+            assert!(ui_reborn::localized(&lang, key).is_some(), "{key}");
+            assert!(
+                ui_reborn::localized(&HashMap::new(), key).is_none(),
+                "{key}"
+            );
+        }
+        // La clé du bras P=113 n'a pas de traduction dans le cache local :
+        // aucun texte de repli n'est inventé ici.
+        assert!(ui_reborn::localized(&lang, ACCEPT_CONTINUE_KEY).is_none());
+    }
+}
