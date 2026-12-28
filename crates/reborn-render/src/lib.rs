@@ -265,6 +265,59 @@ mod transform_tests {
         }
     }
 
+    #[test]
+    fn ground_contact_tracks_pose_offset_once_at_each_zoom() {
+        // Bottom centre is the synthetic foot. Pose 1 compensates the
+        // new frame's local offset, pose 2 deliberately moves the foot.
+        let mut h = sprite([-2, -6], [4, 6], 0);
+        h.fmodules.push(FModule {
+            x: -5,
+            y: -8,
+            ..h.fmodules[0]
+        });
+        h.frames.push(Frame {
+            first_fmodule: 1,
+            ..h.frames[0]
+        });
+        h.anims[0].aframe_count = 3;
+        h.aframes.push(AFrame {
+            frame: 1,
+            x: 3,
+            y: 2,
+            ..h.aframes[0]
+        });
+        h.aframes.push(AFrame {
+            frame: 1,
+            x: 5,
+            y: 1,
+            ..h.aframes[0]
+        });
+        for zoom in [0.5, 1., 2.] {
+            for (flags, sign) in [(0, 1.), (1, -1.)] {
+                for (elapsed_ms, dx, dy) in [(0, 0., 0.), (1, 0., 0.), (2, 2., -1.)] {
+                    let content = Content::Animation {
+                        atlas: Atlas { id: 0, header: &h },
+                        index: 0,
+                        elapsed_ms,
+                        tick_ms: 1,
+                        plays: 0,
+                    };
+                    let mut item = Item::new(content, [32., 30.]);
+                    item.scale = [zoom; 2];
+                    item.flags = flags;
+                    let draws = compose(identity(), &[item]);
+                    assert_eq!(draws.len(), 1);
+                    let rect = &draws[0].destination;
+                    let foot = [
+                        rect.origin[0] + rect.size[0] / 2.,
+                        rect.origin[1] + rect.size[1],
+                    ];
+                    assert_eq!(foot, [32. + sign * zoom * dx, 30. + zoom * dy]);
+                }
+            }
+        }
+    }
+
     fn identity() -> Viewport {
         Viewport::new([64, 64], [64, 64]).unwrap()
     }
