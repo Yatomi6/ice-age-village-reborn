@@ -212,9 +212,6 @@ async fn main() {
             if is_key_pressed(KeyCode::Escape) {
                 break;
             }
-            if is_key_pressed(KeyCode::Space) {
-                show_loading = false;
-            }
             next_frame().await;
             continue;
         }
