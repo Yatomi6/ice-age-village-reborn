@@ -46,21 +46,9 @@
 
 ## 3. Commande de test propriétaire
 
-Si le cache vient d'un import neuf et n'a pas encore le mapping de glyphes,
-le produire d'abord à partir des `.LANG` du cache :
-
-```bash
-mkdir -p /tmp/reborn-cache/fonts
-python3 tools/glyph_mapping.py --cache /tmp/reborn-cache --out /tmp/reborn-cache/fonts/glyph-map.json
-./dev run /tmp/reborn-cache
-```
-
-Le cache historique ~/iav-cache est incomplet (panneaux et blobs absents).
-Pour le contrôle anglais avec le cache privé préparé sur cette machine, lancer
-
-```bash
-REBORN_P55_LANG=0 ./dev run /tmp/reborn-p55-cache
-```
+Le cache historique ~/iav-cache manque de panneaux et de blobs.
+Suivre le [guide de préparation](../import.md) pour créer un cache privé
+avec `./dev prepare <apk> <cache>`, puis lancer `REBORN_P55_LANG=0 ./dev run <cache>`.
 
 Après le logo, cliquer cinq fois sur la flèche en suivant ses déplacements.
 Le client conserve la sixième réplique. Échap quitte.

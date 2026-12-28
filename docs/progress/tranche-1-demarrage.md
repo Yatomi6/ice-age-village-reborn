@@ -143,3 +143,10 @@ utilise désormais la frame 9 en miroir selon la [recherche 78](../../research/7
 En 1280 × 720, cinq clics X11 sur les flèches ont fait défiler les six
 répliques en anglais. La cible native et la transition finale restent ouvertes.
 Commande utilisée : `REBORN_P55_LANG=0 ./dev run /tmp/reborn-p55-cache`.
+
+### Import de première ouverture
+
+`./dev prepare` regroupe import APK, génération des glyphes et vérification
+des fichiers P55. Import neuf et reprise sur le même cache privé effectués.
+Le logo laisse place au premier dialogue anglais. Le mode dossier conserve
+également 27_003.bin. Voir le [guide](../import.md).

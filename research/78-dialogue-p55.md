@@ -69,3 +69,12 @@ fournit donc X uniquement. Sa frame 10 ne sert pas au dessin du portrait.
 par XOR (voir [32](32-rendu-animations.md)). Le mot 28 du portrait vaut
 zéro. La comparaison paysage révèle un portrait gauche trop petit et
 ne suffit pas à établir un multiplicateur supplémentaire.
+
+## Import pour le démarrage
+
+004a00bc extrait le numéro de groupe du chemin dans UI+0xc60.
+004bfe7c sélectionne UI+0xe18 pour 26. 004c2448 alloue ce tableau
+en ouvrant /27 (004c3158). Le mode dossier extrait doit donc conserver
+27_003.bin comme le fait déjà le mode APK. Le client lit aussi 19_055
+et la correspondance de glyphes de [recherche 25](25-glyph-mapping.md).
+Le cache historique dépourvu de panels et blobs bloque au logo.

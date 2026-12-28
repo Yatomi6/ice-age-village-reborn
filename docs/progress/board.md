@@ -18,7 +18,7 @@ Légende d'état : `à décoder`, `spec prête`, `implémenté`, `vérifié visu
 | Tranche | Parcours | État | Blocages / inconnues |
 |---|---|---|---|
 | 0 | Purge de l'interface inventée, réorganisation documentaire, registre des inconnues | terminée | — |
-| 1 | **Démarrage** (passation : [`reprise-tranche-1.md`](reprise-tranche-1.md)) : lancement → écran(s) de chargement → écran titre → entrée dans le village | logo validé; P55, langue, facteur portrait, six répliques parcourues en 1280 × 720, portrait droit corrigé. Taille du portrait gauche, cible tactile, comparaison visuelle, sélection selon sauvegarde et callback final vers le village à vérifier | U014, U015, U024 (police), U025 (locales inconnues), U027 |
+| 1 | **Démarrage** (passation : [`reprise-tranche-1.md`](reprise-tranche-1.md)) : lancement → écran(s) de chargement → écran titre → entrée dans le village | [Import APK et reprise vérifiés](../import.md), logo validé, P55, langue, facteur portrait, six répliques parcourues en 1280 × 720, portrait droit corrigé. Taille du portrait gauche, cible tactile, comparaison visuelle, sélection selon sauvegarde et callback final vers le village à vérifier | U014, U015, U024 (police), U025 (locales inconnues), U027 |
 | 2 | **Village à l'image** : terrain accessible/inaccessible, caméra initiale, HUD (barre XP, statue, VIP, badge quêtes) | à décoder | U003, U005, U006 |
 | 3 | **Interactions du monde** : glisser/zoom, clic sur entité → fiche, petits animaux, indicateurs de collecte | à décoder | U001, U002, U004 |
 | 4 | **Quêtes** : compteur exact, dépliage de l'onglet, dialogues | à décoder | U006 |

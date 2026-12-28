@@ -334,6 +334,13 @@ fn convert(files: Vec<PathBuf>, cache: &Path, strict: bool) -> Result<()> {
         }
         let name = path.file_name().unwrap().to_string_lossy().into_owned();
         let data = fs::read(path)?;
+        // Le mode APK conserve déjà les blobs bruts. Voir recherche 78.
+        if name == "27_003.bin" {
+            if !strict {
+                publish(&subdir(cache, "blobs")?.join(&name), &data)?;
+            }
+            continue;
+        }
         if name == "19_055.bin" {
             publish(&subdir(cache, "panels")?.join(&name), &data)?;
             continue;

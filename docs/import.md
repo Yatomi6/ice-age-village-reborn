@@ -1,5 +1,22 @@
 # Import local depuis un APK
 
+## Préparer le client depuis la racine du dépôt
+
+La commande suivante importe l’APK dans un dossier privé, génère la
+correspondance des glyphes puis vérifie la présence des fichiers du logo et
+des atlas de P55. Conserver le chemin affiché par l’import pour les lancements
+suivants. La même commande accepte un cache de reprise issu du même APK.
+
+```bash
+cache_iav=$(mktemp -d /var/tmp/reborn-p55.XXXXXXXX)
+./dev prepare ~/apks/iav-offline.apk "$cache_iav"
+REBORN_P55_LANG=0 ./dev run "$cache_iav"
+```
+
+La variable de langue sert à reproduire le contrôle anglais. Pour la locale
+du système, lancer `./dev run "$cache_iav"`. La vérification de présence ne
+garantit pas la couverture de chaque langue par la police.
+
 ## Ressources de démarrage
 
 L'écran de démarrage (fond bleu + logo Gameloft) provient des ressources

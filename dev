@@ -38,11 +38,32 @@ case "$cmd" in
     exec target/tools/cargo-deny --locked check "$@" advisories licenses sources ;;
   deps) exec cargo update --dry-run "$@" ;;
   cache) exec python3 tools/cachectl.py "$@" ;;
+  prepare)
+    if [[ $# != 2 || ! -f $1 || $1 != *.apk || -z $2 ]]; then
+      echo 'Usage: ./dev prepare jeu.apk cache' >&2
+      exit 2
+    fi
+    cargo run --locked -p reborn-import -- "$1" "$2"
+    if [[ -L "$2/fonts" || -L "$2/fonts/glyph-map.json" || -e "$2/fonts/.git" ]]; then
+      echo "Destination de glyphes refusée : $2/fonts" >&2
+      exit 1
+    fi
+    python3 tools/glyph_mapping.py --cache "$2"
+    files=(splash/logo.png splash/background.json panels/19_055.bin blobs/27_003.bin fonts/glyph-map.json)
+    for atlas in 1_000 24_004 26_003 28_000 28_002 30_003; do
+      files+=("textures/$atlas.png" "meta/$atlas.bin")
+    done
+    for required in "${files[@]}"; do
+      if [[ ! -s "$2/$required" ]]; then
+        echo "Ressource de démarrage absente : $2/$required" >&2
+        exit 1
+      fi
+    done ;;
   android) exec bash packaging/android/build.sh ;;
   package) exec bash packaging/linux/package.sh "$@" ;;
   help|-h|--help)
     echo 'Usage: ./dev setup [android|hooks] | doctor | build | test | check | smoke | guard | audit | deps
-       ./dev run [cache] | bench [cache] [--frames N] | cache --help
+       ./dev prepare jeu.apk cache | run [cache] | bench [cache] [--frames N] | cache --help
        ./dev docs | changelog [base] | android | package [appimage|arch]
        ./dev agent start <task> [base] | list | status | conflicts [--mine] | check | finish | integrate <task> [sha]' ;;
   *) ./dev help >&2; exit 2 ;;
