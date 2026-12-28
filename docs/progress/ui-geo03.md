@@ -123,7 +123,9 @@ défilée → sélection ; clic dans la partie masquée → `None`.
 | `bash tools/agent.sh env cargo test --locked -p reborn-app ui_reborn::tests` | `24 passed; 0 failed` |
 | `bash tools/agent.sh env cargo test --locked -p reborn-app` | `270 passed; 0 failed; 1 ignored` |
 | `bash tools/agent.sh env rustfmt --edition 2021 --check crates/reborn-app/src/ui_reborn.rs` | formaté |
-| `./dev agent check` | voir la remise du lot |
+| `./dev agent check` | OK : 279 tests app, 90 core, 143 tests Python, clippy sans alerte sur ce fichier |
+| `./dev build` | OK (binaire debug reconstruit) |
+| `./dev smoke` | OK : mode 0, 120 images, `297.7 FPS`, `commit a13cf7be48342d4b847f83ca4d46a474eed0b733` |
 
 ---
 
