@@ -83,9 +83,9 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [COL01](tasks/ui-col01.md) | Panneau et sélecteur commun | P0 | intégrée (FreePi-2, 2b19063) | SRC06, GEO02 | `agent/ui-lot-fau02-bout01-col01-hud01` |
 | [GEO08](tasks/ui-geo08.md) | États et dimensions des boutons | P1 | intégrée (FreePi-1, b4c6cfa) | GEO02, SRC02 | `agent/ui-lot-geo03-geo04-geo08` |
 | [VIL08](tasks/ui-vil08.md) | Caméra initiale et changement de monde | P1 | en attente | VIL01, C51 | — |
-| [ANI07](tasks/ui-ani07.md) | Animations du décor et des bâtiments | P1 | en attente | ANI01, VIL07 | — |
-| [SOC03](tasks/ui-soc03.md) | Carte et sélection de voisin | P1 | en attente | SOC02 | — |
-| [SOC05](tasks/ui-soc05.md) | Invitations, cadeaux et messagerie | P1 | en attente | SOC02 | — |
+| [ANI07](tasks/ui-ani07.md) | Animations du décor et des bâtiments | P1 | attribuée (FreePi-1, lot ui-lot-mini-main) | ANI01, VIL07 | `agent/ui-lot-mini-main` |
+| [SOC03](tasks/ui-soc03.md) | Carte et sélection de voisin | P1 | attribuée (Codex, lot ui-lot-scene-soc) | SOC02 | `agent/ui-lot-scene-soc` |
+| [SOC05](tasks/ui-soc05.md) | Invitations, cadeaux et messagerie | P1 | attribuée (Codex, lot ui-lot-scene-soc) | SOC02 | `agent/ui-lot-scene-soc` |
 | [EXT03](tasks/ui-ext03.md) | Réglages et langues | P1 | intégrée (FreePi-1, 018ecb9) | ART07 | `agent/ui-lot-ext02-ext03-ext09` |
 | [EXT09](tasks/ui-ext09.md) | Événements et bonus journaliers | P2 | intégrée (FreePi-1, 018ecb9) | SRC05, ART07 | `agent/ui-lot-ext02-ext03-ext09` |
 
@@ -142,9 +142,9 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
 | [FAU04](tasks/ui-fau04.md) | Pose de boutique et animation éventuelle | P0 | intégrée (FreePi-2, c376051) | FAU03, SRC07 | `agent/ui-lot-shop-hud-2` |
-| [BOUT05](tasks/ui-bout05.md) | Aperçus des décorations et bâtiments | P0 | en attente | BOUT03, ART08 | — |
+| [BOUT05](tasks/ui-bout05.md) | Aperçus des décorations et bâtiments | P0 | attribuée (FreePi-2, lot ui-lot-shop-scene) | BOUT03, ART08 | `agent/ui-lot-shop-scene` |
 | [HUD10](tasks/ui-hud10.md) | États du HUD et fenêtres | P1 | en attente | HUD08, HUD09, GEO07 | — |
-| [BOUT06](tasks/ui-bout06.md) | Fenêtre de détail | P1 | en attente | BOUT03, ART06 | — |
+| [BOUT06](tasks/ui-bout06.md) | Fenêtre de détail | P1 | attribuée (FreePi-2, lot ui-lot-shop-scene) | BOUT03, ART06 | `agent/ui-lot-shop-scene` |
 | [ANI08](tasks/ui-ani08.md) | Pause, reprise et coût du rendu | P1 | en attente | ANI02, GEO07 | — |
 | [NUR04](tasks/ui-nur04.md) | Décompte et accélération | P1 | en attente | NUR02 | — |
 | [COL03](tasks/ui-col03.md) | Vignettes des membres | P1 | intégrée (FreePi-2, c376051) | COL02, FAU02 | `agent/ui-lot-shop-hud-2` |
@@ -304,9 +304,9 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | intégrée (FreeBuff, e977c98) | C37 | `agent/ui-c46` |
 | [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | intégrée (Codex, ef66934) | C46 | `agent/ui-lot-prerequis-c` |
 | [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | intégrée (Codex, cfb08c4) | C38 | `agent/ui-c48-c50-c52` |
-| [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | attribuée (FreePi-2, lot ui-lot-shop-scene) | C42, C48 | `agent/ui-lot-shop-scene` |
+| [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | attribuée (Codex, lot ui-lot-scene-soc) | C42, C48 | `agent/ui-lot-scene-soc` |
 | [C50](tasks/ui/C50.md) | Collecte et indicateurs du monde | P1 | intégrée (Codex, cfb08c4) | C48 | `agent/ui-c48-c50-c52` |
-| [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | attribuée (FreePi-2, lot ui-lot-shop-scene) | C38, C41 | `agent/ui-lot-shop-scene` |
+| [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | attribuée (Codex, lot ui-lot-scene-soc) | C38, C41 | `agent/ui-lot-scene-soc` |
 | [C52](tasks/ui/C52.md) | Arbre central, projets et bâtiments spéciaux | P1 | intégrée (Codex, cfb08c4) | C48 | `agent/ui-c48-c50-c52` |
 | [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | intégrée (FreePi-1, 0df5533) | C37 | `agent/ui-c53` |
 | [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | intégrée (Codex, ef66934) | C53 | `agent/ui-lot-prerequis-c` |

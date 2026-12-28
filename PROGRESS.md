@@ -1218,3 +1218,4 @@ coordination ne signale plus de chemin partagé.
 - **Nouvelles attributions** : FreePi-1 `ui-lot-mini-main` (EXT11, GEO07, FAU06 — `ui_minigames.rs`, `main.rs`) ; FreePi-2 `ui-lot-shop-scene` (INV04, C49, C51 — `ui_shop.rs`, `scene_ui.rs`).
 - **Lot FreeBuff ART04/ART06/ART08/VIL07 intégré** (`b564de3`, fusion `fbe3173`) : `textures.rs` (+743), `ui_text.rs` (+505), 4 notes.
 - **Nouvelle attribution FreeBuff** `ui-lot-hud-nursery-qst` : HUD02, HUD04 (`textures.rs`) ; NUR01, NUR02, NUR03 (`ui_nursery.rs`) ; QST03, QST04 (`ui_quests.rs`) ; QST07 (`ui_tutorial.rs`) ; EXT05 (`ui_achievements.rs`) ; EXT07 (`ui_unlocks.rs`).
+- **Rééquilibrage des lots** : FreePi-1 `ui-lot-mini-main` ajoute ANI07 (main.rs) ; FreePi-2 `ui-lot-shop-scene` passe à INV04+BOUT05+BOUT06 (ui_shop.rs) ; Codex `ui-lot-scene-soc` prend C49+C51+SOC03+SOC05 (scene_ui.rs).
