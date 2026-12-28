@@ -1,16 +1,30 @@
 # Tranche 1 — Démarrage
 
-## Essai du passage P55 → village → consigne Habitat
+## Essai du parcours : lancement → P55 → village → consigne
 
-Avec un cache complet produit par `./dev prepare`, en paysage 1280 × 720,
-lancer `REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`.
-Avancer six fois avec la flèche. Vérifier la neige et les placements,
-l'attente, le zoom puis la bulle et la flèche du menu. Langue 0 pour
-l'anglais. `REBORN_HUD_PREVIEW=1` isole la consigne.
+**Parcours normal** (logo → P55) : en paysage 1280 × 720 avec un cache
+complet produit par `./dev prepare`, lancer `REBORN_P55_LANG=1 ./dev run <cache>`
+et cliquer six fois sur la flèche. Le client sélectionne explicitement les
+drapeaux de première ouverture `FUN_0048c6b4` et journalise U028 ; la dernière
+image reste affichée (U027).
 
-[Sources et limites](../../research/79-hud-habitat.md). Le parcours de
-contrôle sélectionne explicitement la branche de première ouverture.
-Le lancement normal reste à P55. Essai propriétaire en attente.
+**Diagnostic jusqu'à la consigne Habitat** :
+`REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`. Avancer six
+fois avec la flèche. Vérifier l'attente, le zoom puis Sid, sa bulle,
+`OBJECTIFS`/`MENU` et la flèche. Langue 0 pour l'anglais.
+`REBORN_HUD_PREVIEW=1` isole la consigne.
+
+**HUD complet** : il n'apparaît pas à cet état, et ne doit pas y apparaître.
+Le cas 0 de `006faf54` est la consigne Habitat ; les captures originales du
+tutoriel (`08-village-apres-dialogue.png`,
+`original-village-tutoriel-1280x720.png`) montrent le même sous-ensemble sans
+barre supérieure ni colonne d'actions. Le HUD complet n'est visible que sur la
+capture de profil niveau 2 (`iav_screen.png`). Ses conditions de visibilité
+(`FUN_005e0850`, `FUN_005540c4`) restent à décoder (U005, U029).
+
+[Sources et limites](../../research/79-hud-habitat.md). Le lancement normal
+reste à P55 tant que la scène du village n'est pas promue scène par défaut
+(U003, U005, U006, U027, U029). Essai propriétaire en attente.
 
 Statut : **en cours (implémentation et vérification)** · ouverte le 28 décembre 2026.
 
@@ -113,6 +127,25 @@ propriétaire.
   (`FUN_0061c87c`). Entrée native et ponts JNI de chargement identifiés.
   Aides de dessin (`6e1844`, `78bccc`, `53f500`) et atlas candidats (`/30`,
   `/32`, `/34`…) relevés. Décodage en cours, voir `research/76-demarrage.md`.
+
+### HUD complet, lancement et P55 (29/12)
+
+- Le diagnostic `start` parcourt P55, l'attente 1000, le zoom 1000 et le cas 0
+de `006faf54` (Sid, bulle, OBJECTIFS/MENU, flèche). La barre supérieure et la
+colonne d'actions ne sont pas dessinées : `Habitat` ne charge que les fiches
+52/58/79/82/107/109/110/113, et la visibilité des autres est recalculée par
+`FUN_005e0850`/`FUN_005540c4` (U005, U029). Les captures originales du
+tutoriel confirment cet état ; le HUD complet est un état ultérieur (profil
+niveau 2).
+- Branche hors ligne : écran 5 → écran 3 avec `d78=7` → écran 7. Les seuls
+appels décodés à `FUN_0048c6b4` (drapeaux P55) sont `FUN_0050e170` (callback
+`MessageUpdatePrompt2`), `FUN_00525ff0` et les entrées des écrans 8/9 ; les
+écrans 8/9 sont demandés par des interactions. Trajet automatique : U028.
+- Code : `FirstOpen` explicite la consommation unique de `UI+a33/a34/a36`
+(`0082108c` → `00505dc8` → `00504e98`) ; le diagnostic reste forcé par
+`REBORN_HUD_PREVIEW`. Test unitaire ajouté.
+- Commandes : parcours normal `REBORN_P55_LANG=1 ./dev run <cache>` ;
+diagnostic `REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`.
 
 ### Choix de l'astuce (29/12)
 

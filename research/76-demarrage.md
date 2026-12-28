@@ -254,7 +254,7 @@ i32, ELF) :
 | 2 | `3a7ad4` / `4a7ad4` | Détection de langue (`GetDeviceLanguage`), `0xd74 = 0`, `0xd78 = 4` (langue supportée) ou 6, demande l'écran 3 |
 | 3 | `3a8088` / `4a8088` | Chargement `SYSTEM` (chargeur `0xd74`, voir ci-dessous) ; à la fin demande l'écran `0xd78` |
 | 4 | `3a8408` / `4a8408` | `FUN_0074534c()` (hideloading) puis demande l'écran 5 |
-| 5 | `3a8524` / `4a8524` | Vérifications mise à jour/connexion (sous-état `0xed4`) ; hors ligne : `0xd80 = 0` puis demande l'écran 7 |
+| 5 | `3a8524` / `4a8524` | Vérifications mise à jour/connexion (sous-état `0xed4`) ; hors ligne : `0xd80 = 0`, puis le cas `0xffffffff` recharge l'écran 3 avec `d78 = 7`, `d74 = 1` ; l'écran 3 demande ensuite 7 (`FUN_004bf8a0`) |
 | 6 | `3a9268` / `4a9268` | Langue non détectée : ouvre le panneau 0x1b, sinon demande l'écran 4 |
 | 7 | `3a9328` / `4a9328` | Village (HUD) |
 | 8 | `3b1308` / `4b1308` | Chargement gameplay (`-- LOADING GAMEPLAY : `, 7 étapes), overlay Java mode 2, puis demande l'écran 7 |
@@ -264,6 +264,12 @@ i32, ELF) :
 
 Chaque handler reçoit `param_2` : `0` = entrée, `1` = mise à jour, `2` = dessin,
 `3` = sortie.
+
+Le trajet automatique qui appelle `FUN_0048c6b4` (pose de `UI+0xa33/a34/a36`,
+ouverture de P55) depuis l'écran 7 n'est pas prouvé : ses seuls callers sont
+`FUN_0050e170`, `FUN_00525ff0` et les entrées des écrans 8/9, déclenchés par
+des interactions ou des callbacks (voir [79](79-hud-habitat.md)). Inconnue
+U028. Le client sélectionne explicitement cette branche de première ouverture.
 
 - `FUN_004a5b58(ui, id)` = **demande de changement d'écran** : écrit
   `+0xd10 = id`, `+0xd14 = 1`, appelle `FUN_00745f6c()` (sauf id == 3) et

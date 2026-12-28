@@ -21,6 +21,34 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
    journal, puis mettre à jour `76-demarrage.md`, `UNKNOWNS.md`,
    `docs/progress/tranche-1-demarrage.md` et la fiche de reprise.
 
+## 29 décembre 2026 — HUD complet et chaîne de lancement
+
+- Le diagnostic `REBORN_HUD_PREVIEW=start` montre bien la consigne Habitat
+  (cas 0 de `006faf54`) : GOALS/OBJECTIFS, STUFF/MENU, Sid, bulle et flèche.
+  C'est aussi tout ce que montrent les captures originales du tutoriel
+  (`08-village-apres-dialogue.png`, `original-village-tutoriel-1280x720.png`).
+  La barre supérieure et la colonne d'actions n'appartiennent pas à cet état ;
+  elles n'apparaissent que sur les captures de profil niveau 2
+  (`iav_screen.png`, `iav_screen_xp.png`).
+- `Habitat` ne charge et ne dessine que les fiches 52, 58, 79, 82, 107, 109,
+  110 et 113. La visibilité des autres fiches de `19_000.bin` est recalculée
+  par `FUN_005e0850` et `FUN_005540c4` ; les valeurs statiques `+0x14` ne
+  décrivent pas l'état affiché. Les ajouter ici serait un écran inventé
+  (U005, U029).
+- Chaîne de lancement hors ligne précisée : écran 5 (`FUN_004a8524`) → cas
+  `0xffffffff` : `d78=7, d74=1, d10=3, d14=1` recharge l'écran 3, dont
+  `FUN_004bf8a0` (`Ghidra 004a83a4`) demande 7. Les callers de
+  `FUN_0048c6b4` sont `FUN_0050e170` (callback `MessageUpdatePrompt2`),
+  `FUN_00525ff0` et les entrées des écrans 8/9 ; les demandes 8/9 viennent
+  d'interactions (`FUN_004d1da8`, `FUN_0053a504`). Le trajet automatique vers
+  `0048c6b4` reste U028.
+- Piste écartée : les ouvertures P=1 décodées (`FUN_00814f90`, confirmations)
+  ne sont pas des écrans de lancement. P=62 n'a pas non plus de preuve
+  d'ouverture au boot ; aucune page `MainLoadingN` n'est présentée avant P55.
+- Code : `FirstOpen` dans `loading.rs` explicite les drapeaux de `0048c6b4` et
+  leur consommation unique (`0082108c` → `00505dc8` → `00504e98`) ; le mode
+  diagnostic reste séparé et forcé par `REBORN_HUD_PREVIEW`. Test ajouté.
+
 ## 29 décembre 2026
 
 ### Ce qui a été exploré
@@ -34,6 +62,7 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
 | Écrans de chargement Java | `GL2JNILib.showloading/hideloading/showLoadingScreen/hideLoadingScreen` (dex), classe `d`, `res/layout/loading.xml` | Il existe un **overlay Java** (`LinearLayout` centré, fond `#551b73aa`, `TextView` 18sp blanc, `ProgressBar`) distinct des panneaux natifs. Son texte vient du natif via `showLoadingScreen`. Lien avec le démarrage à établir. |
 | Barre de progression / chargement | `FUN_00492a4c` | Compteur `+0xcc0`, accumulation `+0xcd0`, plafond `200` (déjà noté en `76` §2.2). |
 | `MainMiscTapToCont` | `FindStr` | Toujours **aucune xréf** : ne pas l'utiliser pour un écran « toucher pour continuer ». |
+| HUD complet au premier village | `19_000.bin`, `FUN_005e0850`, `FUN_005540c4`, captures originales 08/09 vs profil niveau 2 | Absent du tutoriel d'ouverture ; conditions de la barre supérieure et des actions non décodées (U029). |
 
 ### Découvertes qui ne convenaient pas / corrections
 

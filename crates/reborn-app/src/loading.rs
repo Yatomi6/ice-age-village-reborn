@@ -20,6 +20,7 @@ mod village;
 
 pub struct LoadingScreen {
     intro: Option<intro::Dialogue>,
+    dialogue_open: bool,
     projection: Option<village::Projection>,
     preview: Option<intro::hud::Habitat>,
     background: Texture2D,
@@ -28,6 +29,39 @@ pub struct LoadingScreen {
     font_header: BspriteHeader,
     mapping: Option<Vec<Option<u32>>>,
     advances: Vec<f32>,
+}
+
+/// Drapeaux de la branche de première ouverture posés par `FUN_0048c6b4` :
+/// `UI+0xa33 = 1`, `UI+0xa34 = 0`, `UI+0xa36 = 1` (research 78).
+/// `UndefinedFunction_0082108c` consomme `+0xa36`, puis `FUN_00505dc8` teste
+/// `+0xa33` et `FUN_00504e98` consomme `+0xa34` avant de mettre P55 en file.
+/// Le trajet automatique du lancement jusqu'à `FUN_0048c6b4` reste U028.
+struct FirstOpen {
+    a33: bool,
+    a34: bool,
+    a36: bool,
+}
+
+impl FirstOpen {
+    fn from_48c6b4() -> Self {
+        Self {
+            a33: true,
+            a34: false,
+            a36: true,
+        }
+    }
+
+    fn take_dialogue(&mut self) -> bool {
+        if !self.a36 {
+            return false;
+        }
+        self.a36 = false;
+        if !self.a33 || self.a34 {
+            return false;
+        }
+        self.a34 = true;
+        true
+    }
 }
 
 struct LoadedLang {
@@ -178,8 +212,9 @@ impl LoadingScreen {
             .ok()
             .and_then(|json| glyph_mapping(&json, FONT_ATLAS));
         let (advances, _) = font_metrics(&font_header);
-        // À la première ouverture, le natif consomme UI+0xa36 et ouvre
-        // Dialog_NewStoryDialog_1_1 (research/78). La langue suit
+        // Branche de première ouverture : 0048c6b4 pose UI+a33/a34/a36,
+        // 0082108c consomme +a36 puis 00505dc8/00504e98 ouvrent P55
+        // (Dialog_NewStoryDialog_1_1, research/78). La langue suit
         // FUN_004b71c0; l'env ne sert qu'à comparer explicitement une langue.
         let index = match std::env::var("REBORN_P55_LANG") {
             Ok(value) => value.parse::<u8>().ok()?,
@@ -188,13 +223,26 @@ impl LoadingScreen {
         let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
         let dialogue =
             intro::Dialogue::load(cache, &lang, &font_header, mapping.as_deref()?, &advances)?;
-        let mode = std::env::var("REBORN_HUD_PREVIEW");
-        let projection = if mode.as_deref() == Ok("start") {
+        let mode = std::env::var("REBORN_HUD_PREVIEW").ok();
+        let diagnostic = matches!(mode.as_deref(), Some("start") | Some("1"));
+        let mut first_open = FirstOpen::from_48c6b4();
+        let dialogue_open = first_open.take_dialogue();
+        if diagnostic {
+            eprintln!("Diagnostic HUD/village : branche 0048c6b4 forcée par REBORN_HUD_PREVIEW.");
+        } else {
+            eprintln!(
+                "Lancement normal : écrans 1→2→3→4→5, puis branche de première ouverture 0048c6b4 ; trajet automatique vers cette branche et mode plein HUD : U028."
+            );
+        }
+        if !dialogue_open {
+            eprintln!("P55 non demandé : drapeaux de première ouverture incomplets (U028).");
+        }
+        let projection = if mode.as_deref() == Some("start") {
             Some(village::Projection::load(cache)?)
         } else {
             None
         };
-        let preview = if projection.is_some() || mode.as_deref() == Ok("1") {
+        let preview = if projection.is_some() || mode.as_deref() == Some("1") {
             eprintln!("Diagnostic P0 Habitat, sans interactions du HUD.");
             Some(intro::hud::Habitat::load(
                 cache,
@@ -211,6 +259,7 @@ impl LoadingScreen {
             projection,
             preview,
             intro: Some(dialogue),
+            dialogue_open,
             background,
             background_header,
             font_atlas,
@@ -239,13 +288,18 @@ impl LoadingScreen {
                 return;
             }
         }
-        if let Some(dialogue) = &self.intro {
-            dialogue.draw(self, screen);
+        if self.dialogue_open {
+            if let Some(dialogue) = &self.intro {
+                dialogue.draw(self, screen);
+            }
         }
     }
 
     pub fn advance_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
         if self.preview.is_some() && self.projection.is_none() {
+            return false;
+        }
+        if !self.dialogue_open {
             return false;
         }
         let Some(dialogue) = &mut self.intro else {
@@ -360,6 +414,21 @@ mod tests {
         assert_eq!(draws.len(), 2);
         assert_eq!([draws[0].texture, draws[1].texture], [1, 2]);
         assert_eq!(draws[0].destination, draws[1].destination);
+    }
+
+    #[test]
+    fn first_open_flags_are_consumed_once() {
+        let mut flags = FirstOpen::from_48c6b4();
+        assert!(flags.take_dialogue());
+        assert!(!flags.take_dialogue());
+
+        let mut closed = FirstOpen::from_48c6b4();
+        closed.a33 = false;
+        assert!(!closed.take_dialogue());
+
+        let mut already = FirstOpen::from_48c6b4();
+        already.a34 = true;
+        assert!(!already.take_dialogue());
     }
 
     #[test]

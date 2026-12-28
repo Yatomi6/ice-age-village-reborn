@@ -1,16 +1,45 @@
 # Reprise immédiate — tranche 1 « Démarrage »
 
-## Essai du passage P55 → village → consigne Habitat
+## Essai du parcours : lancement → P55 → village → consigne
 
-Avec un cache complet produit par `./dev prepare`, en paysage 1280 × 720,
-lancer `REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`.
-Avancer six fois avec la flèche. Vérifier la neige et les placements,
-l'attente, le zoom puis la bulle et la flèche du menu. Langue 0 pour
-l'anglais. `REBORN_HUD_PREVIEW=1` isole la consigne.
+**Parcours normal** (logo → P55, sans forcer le diagnostic) : avec un cache
+complet produit par `./dev prepare`, en paysage 1280 × 720 :
 
-[Sources et limites](../../research/79-hud-habitat.md). Le parcours de
-contrôle sélectionne explicitement la branche de première ouverture.
-Le lancement normal reste à P55. Essai propriétaire en attente.
+```bash
+REBORN_P55_LANG=1 ./dev run <cache>
+```
+
+Cliquer six fois sur la flèche de P55 (elle alterne gauche/droite) ; la
+dernière image reste affichée (U027). Le client sélectionne explicitement la
+branche de première ouverture `FUN_0048c6b4` (`UI+a33=1, a34=0, a36=1`) et
+journalise U028 : le trajet automatique du boot vers cet appel n'est pas
+prouvé.
+
+**Diagnostic jusqu'à la consigne Habitat** :
+
+```bash
+REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>
+```
+
+Avancer six fois avec la flèche. Vérifier l'attente, le zoom puis Sid, sa
+bulle, `OBJECTIFS`/`MENU` et la flèche. Langue 0 pour l'anglais.
+`REBORN_HUD_PREVIEW=1` isole la consigne.
+
+**Pourquoi le HUD complet n'apparaît pas** : cet état est le cas 0 de
+`006faf54`, la consigne Habitat de première ouverture. Les captures privées de
+l'original au même état (`r16-20261227/08-village-apres-dialogue.png`,
+`original-village-tutoriel-1280x720.png`) montrent aussi seulement
+GOALS/STUFF, Sid, la bulle et la flèche, sans barre supérieure ni colonne
+d'actions. Le HUD complet (niveau/XP/nom/VIP/avatar/pièces, actions) n'est
+visible que sur une capture de profil niveau 2 (`iav_screen.png`). Ses
+conditions d'affichage (visibilité recalculée par `FUN_005e0850` et
+`FUN_005540c4`) restent non décodées (U005, U029). Le diagnostic ne charge que
+les huit fiches du tutoriel.
+
+[Sources et limites](../../research/79-hud-habitat.md). Le lancement normal
+reste arrêté à la dernière image P55 (la scène du village n'est pas encore
+promue scène par défaut : U003, U005, U006, U027, U029). Essai propriétaire en
+attente.
 
 **Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Le chemin de première ouverture chargé par le client est P55, avec la langue `FUN_004b71c0`, le facteur de portrait décodé et les six répliques sourcées. L'ancienne capture comparait le panneau de chargement P=1 (récit + astuce) au dialogue P55 de l'original : ce ne sont pas le même état. Pour contrôler le P55 actuel, lancer `./dev run <cache>` sur une fenêtre paysage 16:9. U027 reste ouvert pour la cible tactile, le placement précis du texte, la condition de sauvegarde et l'état après le callback final.
 
@@ -46,6 +75,15 @@ Le lancement normal reste à P55. Essai propriétaire en attente.
 
 - Le propriétaire a validé le logo. La fermeture est liée au chargement
   effectif (U026 résolu, recherche 76 §2.12).
+- **29/12 — HUD complet et lancement** : le diagnostic `start` parcourt P55 →
+  attente → zoom → cas 0 `006faf54` (Sid, bulle, OBJECTIFS/MENU, flèche).
+  C'est l'état de l'original au même moment : pas de barre supérieure ni de
+  colonne d'actions dans les captures du tutoriel. Le HUD complet appartient
+  à un état ultérieur (profil niveau 2, U005/U029). La branche hors ligne est
+  précisée : écran 5 → écran 3 (`d78=7`) → écran 7. Les seuls appels décodés à
+  `FUN_0048c6b4` (drapeaux P55) sont des callbacks ou les entrées des écrans
+  8/9 ; le trajet automatique reste U028. Le client rend `FirstOpen` explicite
+  et garde le diagnostic séparé.
 - Pour le chemin de première ouverture, le client affiche P55 et sa file de
   six répliques. Le contrôle visuel joint à la conversation montre l'ancien
   rendu P=1 à gauche et P55 à droite ; il ne valide donc ni le placement ni
@@ -65,6 +103,11 @@ avec `./dev prepare <apk> <cache>`, puis lancer `REBORN_P55_LANG=0 ./dev run <ca
 Après le logo, cliquer six fois sur la flèche en suivant ses déplacements.
 Le sixième clic doit signaler une seule fin de file dans le terminal.
 Le rendu conserve la dernière image (U027). Échap quitte.
+
+Pour contrôler le passage décodé jusqu'à la consigne Habitat (attente 1000,
+zoom 1000, P0 cas 0) sans modifier le parcours normal :
+`REBORN_HUD_PREVIEW=start REBORN_P55_LANG=1 ./dev run <cache>`. Le HUD complet
+(barre supérieure, actions) n'est pas attendu à cet état (U005, U029).
 
 ## 4. Environnement de décodage (déjà prêt)
 
@@ -152,6 +195,10 @@ Vérifier ensuite les branches citées dans les fichiers locaux.
 - `U015` : transitions (durées, glissements, sons).
 - `U024` : choix de l'astuce affichée et police exacte de l'astuce.
 - `U025` : sélection de langue au lancement.
+- `U028` : trajet automatique du boot vers `FUN_0048c6b4` (écrans 8/9 ou
+  callback de nouvelle partie) qui ouvre P55.
+- `U029` : conditions du premier HUD complet (barre supérieure, actions) et
+  transition tutoriel → HUD complet.
 
 ## 8. Vérifications avant de rendre la main
 

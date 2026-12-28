@@ -43,9 +43,72 @@ Le slot 28d0 est 1_000. Pour les deux libellés, 004c0314 et
 004c0630–004c077c sélectionnent 1_005 pour 28f8 en anglais et français
 (indice inférieur à 5). Le facteur /28 est décrit en [78](78-dialogue-p55.md).
 
+## Pourquoi le HUD complet n'apparaît pas au premier passage
+
+- Le diagnostic `REBORN_HUD_PREVIEW=start` rejoue uniquement le **cas 0**
+de `006faf54` : la consigne Habitat de première ouverture. La capture
+originale privée `r16-20261227/08-village-apres-dialogue.png` et
+`references/original-village-tutoriel-1280x720.png` montrent le même
+sous-ensemble : `GOALS`/`OBJECTIFS`, `STUFF`/`MENU`, Sid, sa bulle et la
+flèche. La barre supérieure (niveau, XP, nom, VIP, avatar, pièces) et la
+colonne d'actions n'y sont pas. Le HUD complet n'apparaît que sur les
+captures de profil `iav_screen.png` et `iav_screen_xp.png` (niveau 2).
+- Le rendu du client est limité aux fiches 52, 58, 79, 82, 107, 109, 110 et
+113 (`Habitat::load` / `Habitat::draw`). Le blob `19_000.bin` contient 137
+fiches ; celles de la barre supérieure et des actions ne sont ni chargées ni
+parcourues par ce module. Les valeurs statiques `+0x14` de ces fiches ne
+suffisent pas : la visibilité native est recalculée par `FUN_005e0850`
+(`fn5e1844.log`) et `FUN_005540c4` (`hudTut.log`), selon l'état de sauvegarde,
+du tutoriel et des quêtes (`UI+0xa33`, `UI+0xa36`, voir U005, U027).
+- Ajouter la barre supérieure à cet état serait donc un écran inventé. Le
+premier HUD complet relève d'un état ultérieur (progression du tutoriel ou
+profil sauvegardé) dont les conditions ne sont pas décodées (U029).
+
+## Chaîne de lancement et arrivée sur Sid
+
+- Route hors ligne vérifiée dans les gestionnaires : `FUN_004a5bb0` (écran 1)
+demande l'écran 2 (`Ghidra 004a6450`) ; `FUN_004a7ad4` (écran 2) choisit
+`+d78 = 4` si la langue est supportée, sinon 6, et demande 3 ; `FUN_004a8088`
+(écran 3) appelle `FUN_004bf8a0` (`Ghidra 004a83a4`), qui demande l'écran
+`+d78` (4 ou 7). L'écran 4 demande 5.
+- `FUN_004a8524` (écran 5) : hors ligne (`DAT_019ac502 == 0`), la sortie pose
+`+d80 = 0` ; le sous-état `+ed4` termine à `-1` (`switchD_004a8604_caseD_5`),
+puis le cas `0xffffffff` écrit `+d78 = 7`, `+d74 = 1`, `+d10 = 3`,
+`+d14 = 1` : **l'écran 3 est rechargé avec `d78 = 7`**, puis demande
+l'écran 7. La table de `76` §2.11 indiquait « demande l'écran 7 » ; le
+détail exact est 5 → 3 (d78=7) → 7.
+- L'écran 7 (`FUN_004a9328`) consomme `UI+0xa36` dans `0082108c`, appelle
+`FUN_00505dc8`, puis `FUN_00504e98` met en file les six répliques P55 si
+`UI+0xa33` est actif (research 78). Les seuls callers décodés de
+`FUN_0048c6b4`, qui pose `UI+0xa33=1, +0xa34=0, +0xa36=1`, sont :
+  - `FUN_0050e170` (appel `Ghidra 0050e458`), callback du dialogue
+    `MessageUpdatePrompt2` dans l'écran 7 ;
+  - `FUN_00525ff0` (appel `Ghidra 005262d0`), callback de sélection
+    `FUN_00525f28` ;
+  - les entrées des écrans 8 (`Ghidra 004b13a4`) et 9 (`004b1b28`).
+- Les demandes des écrans 8 et 9 ne sont pas un enchaînement de lancement
+prouvé : `FUN_004d1da8` demande 8 (`Ghidra 004d5420`) mais n'est appelé
+(`Ghidra 004db3dc`) que sur une zone tactile (`+0x10000+0x1ebc`, `+0x84c == 0`) ;
+`FUN_0053a504` demande 9 (`Ghidra 0053a654`) après fermeture d'une interface
+selon `UI+0x11fea`. Le trajet automatique du boot vers `0048c6b4` reste donc
+non prouvé : **U028**.
+- Le client sélectionne explicitement la branche de première ouverture
+(`FirstOpen::from_48c6b4` dans `loading.rs`) pour afficher P55 en mode normal
+et inscrit U028 dans le journal ; le diagnostic `REBORN_HUD_PREVIEW` force la
+même branche. Aucun écran intermédiaire (P=1, P=62, pages `MainLoadingN`) n'est
+présenté comme le lancement : les ouvertures P=1 décodées appartiennent à des
+confirmations ou récompenses (`FUN_00814f90`, `panel1open2.log`), pas à
+l'ouverture.
+- Depuis Sid : après P55, `00504e98` ajoute l'attente 1000, le mouvement/zoom
+1000 avec callback `004975f8` (demande P0 si `UI+17a0` nul, puis `006f690c`),
+puis l'attente 1500. Le diagnostic parcourt ces étapes et P0 cas 0 ; le
+parcours normal s'arrête à la dernière image P55 tant que la scène du village
+n'est pas promue (U003, U005, U006, U027, U029).
+
 ## Limites U027, U003, U005
 
-Le cas 0 est isolable pour comparaison. La section suivante précise la chaîne d’activation
+Le cas 0 est isolable pour comparaison. La barre supérieure et la colonne
+d'actions du HUD complet ne sont pas dessinées ici (U005, U029). La section suivante précise la chaîne d’activation
 depuis le retrait de P55 et le mouvement de caméra. Les
 états de quêtes et les gardes de réouverture de P0 restent ouverts. Aucun délai déduit
 de la vidéo et aucun fond de substitution.

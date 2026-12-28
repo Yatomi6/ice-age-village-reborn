@@ -1,4 +1,8 @@
 //! Couche P0 seule, cas 0 de 006faf54. Voir research/79-hud-habitat.md.
+//! Seules les fiches 52, 58, 79, 82, 107, 109, 110 et 113 sont dessinées.
+//! La barre supérieure et la colonne d'actions du HUD complet dépendent de
+//! `FUN_005e0850` et `FUN_005540c4` (état de sauvegarde non décodé, U005/U029) :
+//! les ajouter ici serait un écran inventé.
 use super::*;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
 
