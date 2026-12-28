@@ -1,5 +1,8 @@
 # État d'avancement
 
+**Tranche 1 — [dialogue P55](research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, `REBORN_P55_LANG=0 ./dev run <cache>` isole la première réplique anglaise. Contrôle Xvfb effectué. Fond et bulle retrouvés, portrait trop petit. U027 reste ouvert. Le parcours normal reste inchangé.
+
+
 _Mise à jour du 28 décembre 2026._
 
 ## Étape 0 — purge de l'interface inventée (terminée)
