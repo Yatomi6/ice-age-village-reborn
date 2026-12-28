@@ -372,6 +372,28 @@ impl ResidentPlayback {
         }
     }
 
+    // The simulation supplies a fixed tile. Only compose applies the
+    // AFrame displacement and orientation, relative to this projected pivot.
+    fn item<'a>(
+        &self,
+        atlas: RenderAtlas<'a>,
+        idle: usize,
+        pivot: [f32; 2],
+        scale: f32,
+    ) -> Item<'a> {
+        let (index, elapsed_ms, plays) = self.sample(idle);
+        let content = Content::Animation {
+            atlas,
+            index,
+            elapsed_ms,
+            tick_ms: WORLD_TICK_MS,
+            plays,
+        };
+        let mut item = Item::new(content, pivot);
+        item.scale = [scale; 2];
+        item
+    }
+
     fn sample(&self, idle: usize) -> (usize, u64, u32) {
         match self.action {
             Some((index, _)) => (index, self.elapsed, 1),
@@ -5583,22 +5605,11 @@ async fn main() {
                     let Some(ra) = render_atlas(&atlases, &w.extra, sr.sheet) else {
                         continue;
                     };
-                    let (index, elapsed_ms, plays) = village_clocks.tracks[i].1.sample(sr.anim);
-                    let content = Content::Animation {
-                        atlas: ra,
-                        index,
-                        elapsed_ms,
-                        tick_ms: WORLD_TICK_MS,
-                        plays,
-                    };
-                    let mut item = Item::new(content, [ax, ay]);
-                    item.scale = [scale, scale];
+                    let mut item = village_clocks.tracks[i].1.item(ra, sr.anim, [ax, ay], scale);
                     item.depth = rank as i32;
                     if monitor.bounds {
-                        let mut probe = Item::new(content, [ax, ay]);
-                        probe.scale = [scale, scale];
                         if let Some(view) = world_view {
-                            let draws = compose(view, &[probe]);
+                            let draws = compose(view, &[item]);
                             if !draws.is_empty() {
                                 let (mut x0, mut y0) = (f32::MAX, f32::MAX);
                                 let (mut x1, mut y1) = (f32::MIN, f32::MIN);
@@ -7103,6 +7114,110 @@ mod ui_tests {
         player.advance(4 * tick);
         assert_eq!(player.sample(0), (0, tick, 0));
         assert!(timeline.sample(3 * tick, 1).finished);
+    }
+
+    #[test]
+    fn resident_turn_pause_and_resume_keep_habitat_fixed() {
+        use reborn_formats::bsprite::{AFrame, Anim, FModule, Frame, Module};
+
+        // The turning pose changes only the facing. A separate stationary
+        // sequence represents the habitat, with the same synthetic footprint.
+        let header = BspriteHeader {
+            flags: 0,
+            modules: vec![Module::Image {
+                x: 0,
+                y: 0,
+                w: 4,
+                h: 6,
+            }],
+            fmodules: vec![FModule {
+                module: 0,
+                x: -2,
+                y: -6,
+                flags: 0,
+            }],
+            rects: vec![],
+            frames: vec![Frame {
+                first_fmodule: 0,
+                fmodule_count: 1,
+                rect_count: 0,
+                bounds: None,
+                collision: None,
+            }],
+            aframes: [(0, 0), (2, 0), (2, 1), (0, 1)]
+                .into_iter()
+                .map(|(x, flags)| AFrame {
+                    frame: 0,
+                    x,
+                    y: 0,
+                    time: 1,
+                    flags,
+                })
+                .collect(),
+            anims: vec![
+                Anim {
+                    first_aframe: 0,
+                    aframe_count: 4,
+                },
+                Anim {
+                    first_aframe: 0,
+                    aframe_count: 1,
+                },
+            ],
+            width: 4,
+            height: 6,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        let atlas = RenderAtlas {
+            id: 0,
+            header: &header,
+        };
+        let view = screen_view(128., 128.).unwrap();
+        let objects = [
+            reborn_core::PlacedObject::new("resident", 1, 1),
+            reborn_core::PlacedObject::new("habitat", 2, 1),
+        ];
+        let tick = u64::from(WORLD_TICK_MS);
+        let timeline =
+            reborn_core::anim::Timeline::new(header.anims[0], &header.aframes, 1, WORLD_TICK_MS)
+                .unwrap();
+        let mut clocks = VillageClocks::default();
+        for (now, paused, age, rank, dx, flags) in [
+            (0, false, 0, 0, 0., 0),
+            (1, false, 1, 1, 2., 0),
+            (2, true, 2, 2, 2., 1),
+            (50, true, 2, 2, 2., 1),
+            (90, false, 2, 2, 2., 1),
+            (91, false, 3, 3, 0., 1),
+            (92, false, 4, 0, 0., 0),
+        ] {
+            clocks.sync(&objects, now * tick, paused);
+            let player = &clocks.tracks[0].1;
+            assert_eq!(player.sample(0), (0, age * tick, 0));
+            assert_eq!(timeline.sample(player.elapsed, 0).rank, rank);
+            for zoom in [0.5, 1., 2.] {
+                let pivot = [32., 40.];
+                let mut actor = player.item(atlas, 0, pivot, zoom);
+                actor.depth = 1;
+                let home = clocks.tracks[1].1.item(atlas, 1, [80., 64.], zoom);
+                assert_eq!((actor.origin, actor.flags, home.flags), (pivot, 0, 0));
+                let draws = compose(view, &[home, actor]);
+                assert_eq!(draws.len(), 2);
+                assert_eq!((draws[0].flags, draws[1].flags), (0, flags));
+                let foot = |draw: &RenderDraw| {
+                    let rect = &draw.destination;
+                    [
+                        rect.origin[0] + rect.size[0] / 2.,
+                        rect.origin[1] + rect.size[1],
+                    ]
+                };
+                assert_eq!(foot(&draws[0]), [80., 64.]);
+                assert_eq!(foot(&draws[1]), [32. + dx * zoom, 40.]);
+            }
+        }
     }
 
     #[test]
