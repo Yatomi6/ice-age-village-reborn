@@ -18,6 +18,23 @@ use reborn_formats::save::QuestStatus;
 use std::collections::HashMap;
 use std::path::Path;
 
+/// Layout of the 35-byte `IceAgeQuestStatuses` block (`research/23` §3,
+/// `research/12` § Mise à jour Q1): `raw[0..4]` quest started, `raw[4..8]`
+/// quest completed (progression blocked), `raw[8..12]` = `n` task slots (3 in
+/// the reference capture), `raw[12..24]` = progression of the 3 tasks,
+/// `raw[24..27]` = per-task done flags (version 2.2.0), `raw[27..35]` =
+/// timestamp ms. Confidence high on the offsets, medium on the flag labels.
+const TASK_SLOTS: usize = 3;
+const TASK_FLAG_OFFSET: usize = 24;
+const TASK_COUNT_RANGE: std::ops::Range<usize> = 8..12;
+
+/// Fresh status block carrying the slot count of the original serializer.
+fn fresh_status(name: &str, started: bool, now_ms: u64) -> QuestStatus {
+    let mut st = QuestStatus::new(name, u32::from(started), 0, now_ms);
+    st.raw[TASK_COUNT_RANGE].copy_from_slice(&(TASK_SLOTS as u32).to_le_bytes());
+    st
+}
+
 /// Raw `u32` at offset 0 of the 35-byte status block: quest started/visible.
 fn status_started(s: &QuestStatus) -> bool {
     u32::from_le_bytes(s.raw[0..4].try_into().unwrap()) != 0
@@ -105,8 +122,38 @@ impl QuestLog {
     /// `raw[4..8] == 0`), else first quest without a status entry.
     pub fn with_statuses(mut self, statuses: Vec<QuestStatus>) -> Self {
         self.statuses = statuses;
+        self.adopt_status_flags();
         self.active = self.pick_active();
         self
+    }
+
+    /// Slot (0..3) of a task inside its quest status block. `QuestDef::tasks`
+    /// drops empty slots; the shipped tables fill the leading slots
+    /// (`research/12`), so the list index is the block slot.
+    fn task_slot(&self, quest: &str, task: &str) -> Option<usize> {
+        let def = self.def(quest)?;
+        let slot = def.tasks.iter().position(|t| t == task)?;
+        (slot < TASK_SLOTS).then_some(slot)
+    }
+
+    /// Mirror the original per-task done flags (`raw[24..27]`) into
+    /// `done_tasks` so callers that read the list keep seeing saved work.
+    fn adopt_status_flags(&mut self) {
+        let mut flagged: Vec<(String, String)> = Vec::new();
+        for st in &self.statuses {
+            let Some(def) = self.def(&st.name) else { continue };
+            for (slot, task) in def.tasks.iter().take(TASK_SLOTS).enumerate() {
+                if st.raw[TASK_FLAG_OFFSET + slot] != 0 {
+                    flagged.push((st.name.clone(), task.clone()));
+                }
+            }
+        }
+        for (quest, task) in flagged {
+            let e = self.done_tasks.entry(quest).or_default();
+            if !e.iter().any(|t| *t == task) {
+                e.push(task);
+            }
+        }
     }
 
     pub(crate) fn pick_active(&self) -> Option<String> {
@@ -136,16 +183,61 @@ impl QuestLog {
         self.active.as_deref().and_then(|n| self.def(n))
     }
 
+    /// A task is done when the original status block says so
+    /// (`raw[24 + slot]`, or a completed quest whose progression is blocked),
+    /// with `done_tasks` as the checkpoint supplement for older Reborn
+    /// profiles. The block is the source the save and the original game read.
     pub fn is_task_done(&self, quest: &str, task: &str) -> bool {
+        if let Some(st) = self.status(quest) {
+            if status_completed(st) {
+                return true;
+            }
+            if let Some(slot) = self.task_slot(quest, task) {
+                if st.raw[TASK_FLAG_OFFSET + slot] != 0 {
+                    return true;
+                }
+            }
+        }
         self.done_tasks
             .get(quest)
-            .map_or(false, |v| v.iter().any(|t| t == task))
+            .is_some_and(|v| v.iter().any(|t| t == task))
     }
 
-    fn mark_done(&mut self, quest: &str, task: &str) {
+    /// Remaining tasks of `quest`: entries of `QuestDef::tasks` not done.
+    /// Single source for the HUD counter (badge fiche 56 of `P=0`) and the
+    /// GOALS journal entries: one three-step quest yields 3, three one-step
+    /// quests yield 1 each (only the active quest is counted).
+    pub fn remaining_tasks(&self, quest: &str) -> usize {
+        self.def(quest).map_or(0, |def| {
+            def.tasks
+                .iter()
+                .filter(|task| !self.is_task_done(quest, task))
+                .count()
+        })
+    }
+
+    /// Remaining tasks of the active quest (0 when none is active).
+    pub fn active_remaining_tasks(&self) -> usize {
+        self.active
+            .as_deref()
+            .map_or(0, |quest| self.remaining_tasks(quest))
+    }
+
+    /// Marks a task done in memory **and** in the original status block
+    /// (`raw[24 + slot]`); the entry is created started when missing so the
+    /// save stays readable by the original serializer.
+    fn mark_done(&mut self, quest: &str, task: &str, now_ms: u64) {
         let e = self.done_tasks.entry(quest.to_string()).or_default();
         if !e.iter().any(|t| t == task) {
             e.push(task.to_string());
+        }
+        let Some(slot) = self.task_slot(quest, task) else { return };
+        if let Some(st) = self.statuses.iter_mut().find(|s| s.name == quest) {
+            st.raw[TASK_FLAG_OFFSET + slot] = 1;
+        } else {
+            let mut st = fresh_status(quest, true, now_ms);
+            st.raw[TASK_FLAG_OFFSET + slot] = 1;
+            self.statuses.push(st);
         }
     }
 
@@ -158,7 +250,7 @@ impl QuestLog {
         if let Some(st) = self.statuses.iter_mut().find(|s| s.name == quest) {
             mark_status_completed(st, now_ms);
         } else {
-            let mut st = QuestStatus::new(quest, 1, 0, now_ms);
+            let mut st = fresh_status(quest, true, now_ms);
             st.raw[4..8].copy_from_slice(&1u32.to_le_bytes());
             self.statuses.push(st);
         }
@@ -179,7 +271,7 @@ impl QuestLog {
             }
             if let Some(td) = self.tasks.get(t) {
                 if td.kind == 2 && (td.entity == entity || td.entities.iter().any(|e| e == entity)) {
-                    self.mark_done(&quest, t);
+                    self.mark_done(&quest, t, now_ms);
                     changed = true;
                 }
             }
@@ -204,7 +296,7 @@ impl QuestLog {
                 if td.kind == 9
                     && (td.entity == entity || td.entities.iter().any(|e| e == entity))
                 {
-                    self.mark_done(&quest, t);
+                    self.mark_done(&quest, t, now_ms);
                     changed = true;
                 }
             }
@@ -259,7 +351,7 @@ impl QuestLog {
                 .min(target);
             self.progress.insert(t.clone(), next);
             if next >= target {
-                self.mark_done(&quest, t);
+                self.mark_done(&quest, t, now_ms);
                 changed = true;
             }
         }
@@ -292,7 +384,7 @@ impl QuestLog {
             let next = value.min(target);
             self.progress.insert(t.clone(), next);
             if next >= target {
-                self.mark_done(&quest, t);
+                self.mark_done(&quest, t, now_ms);
                 changed = true;
             }
         }
@@ -331,7 +423,7 @@ impl QuestLog {
                 .min(target);
             self.progress.insert(t.clone(), next);
             if next >= target {
-                self.mark_done(&quest, t);
+                self.mark_done(&quest, t, now_ms);
                 changed = true;
             }
         }
@@ -368,7 +460,7 @@ impl QuestLog {
                 .min(target);
             self.progress.insert(t.clone(), next);
             if next >= target {
-                self.mark_done(&quest, t);
+                self.mark_done(&quest, t, now_ms);
                 changed = true;
             }
         }
@@ -396,7 +488,7 @@ impl QuestLog {
             }
             if let Some(td) = self.tasks.get(t) {
                 if td.kind == 19 && amount >= td.e as u64 {
-                    self.mark_done(&quest, t);
+                    self.mark_done(&quest, t, now_ms);
                     changed = true;
                 }
             }
@@ -418,7 +510,7 @@ impl QuestLog {
         if let Some(st) = self.statuses.iter_mut().find(|s| s.name == name) {
             mark_status_started(st, now_ms);
         } else {
-            self.statuses.push(QuestStatus::new(name, 1, 0, now_ms));
+            self.statuses.push(fresh_status(name, true, now_ms));
         }
         self.active = Some(name.to_string());
         true
@@ -442,7 +534,7 @@ impl QuestLog {
                     mark_status_started(st, now_ms);
                 }
             } else {
-                self.statuses.push(QuestStatus::new(name, 1, 0, now_ms));
+                self.statuses.push(fresh_status(&name, true, now_ms));
             }
         }
     }
@@ -651,6 +743,108 @@ pub(crate) mod tests {
         assert_eq!(log.harvest("ani_x", 10, 1), None);
         assert_eq!(log.progress.get("Test1_Task1"), Some(&1));
         assert_eq!(log.harvest("ani_x", 10, 2).as_deref(), Some("Test1"));
+    }
+
+    /// Journal synthétique : `quests` = (nom, tâches). Chaque tâche est un
+    /// incrément par défaut (kinds 6/8/20/22 selon son rang, cible 1) pour que
+    /// l'événement d'une tâche n'en marque qu'une ; aucune table réelle lue.
+    fn log_with(quests: &[(&str, &[&str])]) -> QuestLog {
+        let mut log = QuestLog::from_data(&quest_table(), &task_table()).unwrap();
+        let quest_tpl = log.defs[0].clone();
+        let task_tpl = log.tasks.values().next().unwrap().clone();
+        log.defs.clear();
+        log.by_name.clear();
+        log.tasks.clear();
+        for (name, tasks) in quests {
+            let mut def = quest_tpl.clone();
+            def.name = (*name).to_string();
+            def.tasks = tasks.iter().map(|t| (*t).to_string()).collect();
+            let index = log.defs.len();
+            log.by_name.insert(def.name.clone(), index);
+            log.defs.push(def);
+            for (slot, task) in tasks.iter().enumerate() {
+                let mut td = task_tpl.clone();
+                td.name = (*task).to_string();
+                td.kind = [6u16, 8, 20, 22][slot.min(3)];
+                td.c = 0;
+                td.entity = String::new();
+                td.entities.clear();
+                td.e = 1;
+                log.tasks.insert(td.name.clone(), td);
+            }
+        }
+        log.with_statuses(vec![])
+    }
+
+    #[test]
+    fn badge_counts_tasks_of_one_quest_not_quests() {
+        // Une quête à trois étapes : le badge rend 3.
+        let three_steps = log_with(&[("Q1", &["Q1_T1", "Q1_T2", "Q1_T3"])]);
+        assert_eq!(three_steps.active.as_deref(), Some("Q1"));
+        assert_eq!(three_steps.active_remaining_tasks(), 3);
+        // Trois quêtes d'une étape : seule l'active compte, le badge rend 1.
+        let three_quests = log_with(&[
+            ("Q1", &["Q1_T1"]),
+            ("Q2", &["Q2_T1"]),
+            ("Q3", &["Q3_T1"]),
+        ]);
+        assert_eq!(three_quests.defs.len(), 3);
+        assert_eq!(three_quests.active.as_deref(), Some("Q1"));
+        assert_eq!(three_quests.active_remaining_tasks(), 1);
+        assert_eq!(three_quests.remaining_tasks("Q2"), 1);
+    }
+
+    #[test]
+    fn completed_quest_counts_zero_while_reward_is_pending() {
+        let mut log = log_with(&[("Q1", &["Q1_T1"]), ("Q2", &["Q2_T1"])]);
+        log.ensure_active_status(10);
+        // Fin de la seule tâche : la quête passe terminée (raw[4..8] = 1) ; la
+        // récompense est encore due (file de l'interface).
+        assert_eq!(log.on_increment_event(6, 1, 20).as_deref(), Some("Q1"));
+        assert!(log.is_completed("Q1"));
+        assert_eq!(log.remaining_tasks("Q1"), 0);
+        // Le badge suit la quête suivante, pas la quête terminée.
+        assert_eq!(log.active.as_deref(), Some("Q2"));
+        assert_eq!(log.active_remaining_tasks(), 1);
+        // Le drapeau de tâche est bien écrit dans le bloc original.
+        let st = log.status("Q1").unwrap();
+        assert_eq!(st.raw[TASK_FLAG_OFFSET], 1);
+        assert_eq!(
+            u32::from_le_bytes(st.raw[TASK_COUNT_RANGE].try_into().unwrap()),
+            3
+        );
+        assert_eq!(u32::from_le_bytes(st.raw[4..8].try_into().unwrap()), 1);
+    }
+
+    #[test]
+    fn original_task_flags_drive_done_state_and_count() {
+        // Bloc relu d'une sauvegarde d'origine : 3 emplacements, drapeau fait
+        // sur l'emplacement 1, progression 1 sur l'emplacement 0.
+        let mut st = QuestStatus::new("Q1", 1, 0, 42);
+        st.raw[TASK_COUNT_RANGE].copy_from_slice(&(TASK_SLOTS as u32).to_le_bytes());
+        st.raw[12..16].copy_from_slice(&1u32.to_le_bytes());
+        st.raw[TASK_FLAG_OFFSET + 1] = 1;
+        let log = log_with(&[("Q1", &["Q1_T1", "Q1_T2", "Q1_T3"])]).with_statuses(vec![st]);
+        assert_eq!(log.active.as_deref(), Some("Q1"));
+        assert!(!log.is_task_done("Q1", "Q1_T1"));
+        assert!(log.is_task_done("Q1", "Q1_T2"));
+        assert_eq!(log.remaining_tasks("Q1"), 2);
+        assert_eq!(log.done_tasks["Q1"], vec!["Q1_T2".to_string()]);
+    }
+
+    #[test]
+    fn done_flag_survives_a_reload_without_the_checkpoint_supplement() {
+        let mut log = log_with(&[("Q1", &["Q1_T1", "Q1_T2"])]);
+        log.ensure_active_status(10);
+        assert_eq!(log.on_increment_event(6, 1, 20), None);
+        assert_eq!(log.remaining_tasks("Q1"), 1);
+        let saved = log.status("Q1").unwrap().clone();
+        // Rechargement du seul bloc original, sans `done_tasks`.
+        let reloaded = log_with(&[("Q1", &["Q1_T1", "Q1_T2"])]).with_statuses(vec![saved]);
+        assert!(reloaded.is_task_done("Q1", "Q1_T1"));
+        assert!(!reloaded.is_task_done("Q1", "Q1_T2"));
+        assert_eq!(reloaded.remaining_tasks("Q1"), 1);
+        assert_eq!(reloaded.active_remaining_tasks(), 1);
     }
 
     #[test]
