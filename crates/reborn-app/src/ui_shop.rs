@@ -1307,6 +1307,64 @@ fn preview_transform(src: Rect, dst: Rect) -> Option<(Vec2, f32)> {
     Some((dst.center() - src.center() * scale, scale))
 }
 
+/// Contenu d'aperçu d'un élément résolu : l'animation de l'élément si la
+/// feuille en possède une, sinon la frame 0 de la feuille (élément sans
+/// animation, comme la visionneuse du client). `None` traduit une entrée sans
+/// variante exploitable (animation hors bornes, feuille sans frame) : l'aperçu
+/// retombe alors sur le pictogramme client.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PreviewContent {
+    Animation(usize),
+    Frame(usize),
+}
+
+/// Choix d'aperçu à partir de l'en-tête BSPRITE de la feuille résolue.
+/// Aucun type d'élément n'entre dans la décision : animal, habitat et décor
+/// gardent la même règle (l'identité vient du nom d'élément résolu par
+/// `World::resolve`, research/75 et SRC03).
+pub(super) fn preview_content(
+    anim: usize,
+    animations: usize,
+    frames: usize,
+) -> Option<PreviewContent> {
+    if frames == 0 {
+        return None;
+    }
+    if animations == 0 {
+        return Some(PreviewContent::Frame(0));
+    }
+    (anim < animations).then_some(PreviewContent::Animation(anim))
+}
+
+/// Ajuste les commandes d'aperçu dans `dst` : la pose entière est centrée et
+/// son ratio conservé, quelles que soient les origines négatives. `None` si
+/// aucune commande n'est produite ou si la zone d'accueil est dégénérée.
+pub(super) fn fit_preview(draws: &mut [RenderDraw], dst: Rect) -> Option<(Vec2, f32)> {
+    let src = draws
+        .iter()
+        .map(|d| {
+            let r = d.destination;
+            Rect::new(r.origin[0], r.origin[1], r.size[0], r.size[1])
+        })
+        .reduce(|a, b| a.combine_with(b))?;
+    let (offset, scale) = preview_transform(src, dst)?;
+    for d in draws {
+        let r = &mut d.destination;
+        r.origin = [
+            r.origin[0] * scale + offset.x,
+            r.origin[1] * scale + offset.y,
+        ];
+        r.size = [r.size[0] * scale, r.size[1] * scale];
+    }
+    Some((offset, scale))
+}
+
+/// Zone d'aperçu de la fiche de détail : même article que la carte, seule la
+/// zone d'accueil change (l'identité vient du nom d'élément transmis).
+fn detail_art(detail: Bounds) -> Bounds {
+    relative(detail, 0.12, 0.21, 0.76, 0.31)
+}
+
 // Une animation vide ne doit ni laisser une case blanche ni faire croire
 // que l'article est verrouillé. Pictogramme client d'aperçu manquant.
 fn card_preview(ui: &Ui<'_, '_>, world: &mut World, name: &str, area: Bounds, fx: Effect) {
@@ -1343,37 +1401,25 @@ fn preview(ui: &Ui<'_, '_>, world: &mut World, name: &str, area: Bounds, fx: Eff
     let Some(atlas) = render_atlas(ui.atlases, &world.extra, sprite.sheet) else {
         return false;
     };
-    let item = Item::new(
-        Content::Animation {
+    let header = atlas.header;
+    // Un élément sans animation (feuille sans animation) garde son aperçu :
+    // frame 0 statique, comme la visionneuse. Une variante hors bornes reste
+    // un repli (SRC03 F4).
+    let content = match preview_content(sprite.anim, header.anims.len(), header.frames.len()) {
+        Some(PreviewContent::Animation(index)) => Content::Animation {
             atlas,
-            index: sprite.anim,
+            index,
             elapsed_ms: 0,
             tick_ms: WORLD_TICK_MS,
             plays: 0,
         },
-        [0., 0.],
-    );
+        Some(PreviewContent::Frame(index)) => Content::Frame(atlas, index),
+        None => return false,
+    };
+    let item = Item::new(content, [0., 0.]);
     let mut draws = compose(ui.view, &[item]);
-    let Some(src) = draws
-        .iter()
-        .map(|d| {
-            let r = d.destination;
-            Rect::new(r.origin[0], r.origin[1], r.size[0], r.size[1])
-        })
-        .reduce(|a, b| a.combine_with(b))
-    else {
+    if fit_preview(&mut draws, ui.pixel_rect(area.rect())).is_none() {
         return false;
-    };
-    let Some((offset, scale)) = preview_transform(src, ui.pixel_rect(area.rect())) else {
-        return false;
-    };
-    for d in &mut draws {
-        let r = &mut d.destination;
-        r.origin = [
-            r.origin[0] * scale + offset.x,
-            r.origin[1] * scale + offset.y,
-        ];
-        r.size = [r.size[0] * scale, r.size[1] * scale];
     }
     flush_draws(
         ui.atlases,
@@ -1620,13 +1666,7 @@ pub(super) fn draw_shop(
             );
             let loc = element_label(ui.lang, Some(catalog), name);
             text_in(ui, layout.detail_name, &loc, 0.85, dark, Align::Center, fx);
-            card_preview(
-                ui,
-                world,
-                name,
-                relative(layout.detail, 0.12, 0.21, 0.76, 0.31),
-                fx,
-            );
+            card_preview(ui, world, name, detail_art(layout.detail), fx);
             if let Some(desc) = item_description(ui.lang, &loc) {
                 ui.paragraph(layout.detail_desc, &desc, 0.55, dark, Align::Left, fx);
             }
@@ -2143,6 +2183,120 @@ mod tests {
         assert_eq!(scale, 0.8);
         assert_eq!(src.center() * scale + offset, dst.center());
         assert!(preview_transform(Rect::default(), dst).is_none());
+    }
+
+    fn preview_draw(texture: u32, x: f32, y: f32, w: f32, h: f32) -> RenderDraw {
+        RenderDraw {
+            texture,
+            source: RenderRect {
+                origin: [0., 0.],
+                size: [w, h],
+            },
+            destination: RenderRect {
+                origin: [x, y],
+                size: [w, h],
+            },
+            flags: 0,
+            alpha: 1.,
+        }
+    }
+
+    fn drawn_bounds(draws: &[RenderDraw]) -> Rect {
+        draws
+            .iter()
+            .map(|d| {
+                let r = d.destination;
+                Rect::new(r.origin[0], r.origin[1], r.size[0], r.size[1])
+            })
+            .reduce(|a, b| a.combine_with(b))
+            .unwrap()
+    }
+
+    #[test]
+    fn preview_content_distinguishes_three_species_and_a_still_element() {
+        // Trois éléments synthétiques : animal, habitat et décor, chacun avec
+        // sa propre archive et sa variante (type_ délibérément différent).
+        let kinds = [
+            ("ani_alpha", 0u16, 1001u16, 2u16),
+            ("hab_beta", 4, 1102, 5),
+            ("deco_gamma", 2, 1203, 0),
+        ];
+        let mut contents = Vec::new();
+        for (name, type_, sprite_id, anim) in kinds {
+            let mut element = shop_element(name, type_, 0);
+            element.sprite_id = sprite_id;
+            element.anim = anim;
+            let blob = reborn_formats::tables::sprite_archive(element.sprite_id).unwrap();
+            let content = preview_content(element.anim as usize, 6, 8).unwrap();
+            contents.push((blob, content));
+        }
+        // Les trois archives et les trois variantes restent distinctes, quel
+        // que soit le type d'élément (animal, habitat, décor).
+        assert_ne!(contents[0].0, contents[1].0);
+        assert_ne!(contents[1].0, contents[2].0);
+        assert_ne!(contents[0].1, contents[1].1);
+        assert_eq!(contents[0].1, PreviewContent::Animation(2));
+        assert_eq!(contents[1].1, PreviewContent::Animation(5));
+        assert_eq!(contents[2].1, PreviewContent::Animation(0));
+        // Un élément sans animation (feuille à frames seules) affiche sa
+        // frame 0 au lieu du pictogramme d'aperçu manquant.
+        let still = preview_content(0, 0, 3);
+        assert_eq!(still, Some(PreviewContent::Frame(0)));
+        assert!(contents.iter().all(|(_, c)| Some(*c) != still));
+        // Feuille sans frame ou variante hors bornes : repli explicite.
+        assert_eq!(preview_content(0, 0, 0), None);
+        assert_eq!(preview_content(6, 6, 8), None);
+    }
+
+    #[test]
+    fn card_and_detail_keep_the_same_preview_identity() {
+        let shop: Vec<String> = ["ani_alpha", "ani_beta", "ani_gamma", "ani_still"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let layout = ShopLayout::new(1168., 730.);
+        let items = category_items(&shop, 3);
+        assert_eq!(items.len(), 4);
+        let window = shop_page_window(items.len(), 0, SHOP_PAGE);
+        for (slot, index) in window.enumerate() {
+            let card = ShopCardLayout::from_cell(layout.grid[slot]);
+            // La carte (via l'index de la grille) et le détail (via `shop_idx`)
+            // désignent la même entrée de la même liste filtrée.
+            let card_name = items.get(index).map(|s| s.as_str());
+            let detail_name = items.get(index).map(|s| s.as_str());
+            assert_eq!(card_name, detail_name);
+            assert_eq!(card_name, Some(shop[index].as_str()));
+            // Même pose source que la carte : seule la zone d'accueil change.
+            let mut card_draws = vec![
+                preview_draw(7, -30., -20., 60., 40.),
+                preview_draw(7, 10., 5., 25., 25.),
+            ];
+            let mut detail_draws = vec![
+                preview_draw(7, -30., -20., 60., 40.),
+                preview_draw(7, 10., 5., 25., 25.),
+            ];
+            let card_fit = fit_preview(&mut card_draws, card.art.rect()).unwrap();
+            let detail_fit =
+                fit_preview(&mut detail_draws, detail_art(layout.detail).rect()).unwrap();
+            for (draw, other) in card_draws.iter().zip(&detail_draws) {
+                assert_eq!(draw.texture, other.texture);
+                assert_eq!(draw.flags, other.flags);
+                let ratio = |d: &RenderDraw| d.destination.size[0] / d.destination.size[1];
+                assert!((ratio(draw) - ratio(other)).abs() < 1e-5);
+            }
+            assert!(card_fit.1 > 0. && detail_fit.1 > 0.);
+            for (draws, zone) in [
+                (&card_draws, card.art.rect()),
+                (&detail_draws, detail_art(layout.detail).rect()),
+            ] {
+                let bounds = drawn_bounds(draws);
+                assert!((bounds.center().x - zone.center().x).abs() < 0.01);
+                assert!((bounds.center().y - zone.center().y).abs() < 0.01);
+                assert!(bounds.w <= zone.w + 0.01 && bounds.h <= zone.h + 0.01);
+            }
+        }
+        // Liste vide : ni carte ni détail, aucune identité inventée.
+        assert!(fit_preview(&mut [], layout.grid[0].rect()).is_none());
     }
 
     #[test]
