@@ -1079,19 +1079,13 @@ mod tests {
         let lang = HashMap::from([("MessageHUD_Name".into(), "Village été".into())]);
         assert_eq!(hud_name(None, &lang).as_deref(), Some("Village été"));
         assert_eq!(hud_name(Some("   "), &lang).as_deref(), Some("Village été"));
-        assert_eq!(
-            hud_name(Some("Éléphan"), &lang).as_deref(),
-            Some("Éléphan")
-        );
+        assert_eq!(hud_name(Some("Éléphan"), &lang).as_deref(), Some("Éléphan"));
         assert_eq!(
             hud_name(Some("Éléphant"), &lang).as_deref(),
             Some("Éléphan...")
         );
         // Exactement 7 scalaires : conservé sans ellipse ; au-delà : 7 + `...`.
-        assert_eq!(
-            hud_name(Some("1234567"), &lang).as_deref(),
-            Some("1234567")
-        );
+        assert_eq!(hud_name(Some("1234567"), &lang).as_deref(), Some("1234567"));
         assert_eq!(
             hud_name(Some("12345678"), &lang).as_deref(),
             Some("1234567...")

@@ -2444,16 +2444,8 @@ mod tests {
         let make_poses = || {
             vec![
                 // (draws, haut/large, retourné)
-                (
-                    vec![preview_draw(1, -25., -180., 50., 360.)],
-                    true,
-                    false,
-                ),
-                (
-                    vec![preview_draw(2, -160., -15., 320., 30.)],
-                    false,
-                    false,
-                ),
+                (vec![preview_draw(1, -25., -180., 50., 360.)], true, false),
+                (vec![preview_draw(2, -160., -15., 320., 30.)], false, false),
                 (
                     vec![preview_draw_flipped(3, -60., -40., 120., 80.)],
                     false,
@@ -4042,7 +4034,8 @@ mod tests {
             current: 1,
         };
         // Achat possible : devis du cœur, place disponible.
-        let ready = entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), Some(true));
+        let ready =
+            entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), Some(true));
         assert_eq!(ready.price, "1,000");
         assert!(!ready.locked);
         assert_eq!(ready.reason, None);
@@ -4096,8 +4089,7 @@ mod tests {
         assert_eq!(full_summary.capacity.as_deref(), Some("Not enough space"));
         // Place inconnue (empreinte absente) : pas de faux verrou, le devis
         // garde la main.
-        let unknown =
-            entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), None);
+        let unknown = entry_status_with_capacity(&lang, None, None, Some(1_000), Some(1_200), None);
         assert!(!unknown.locked);
         assert_eq!(unknown.reason, None);
         // Verrou de niveau : refus prioritaire, prix indicatif lisible, aucun
@@ -4138,11 +4130,12 @@ mod tests {
             ..Default::default()
         };
         assert_eq!(entry_currency_slot(None, &tables, "ani_locked"), Some(1));
-        assert!(currency_is_acorn(entry_currency_slot(None, &tables, "ani_locked")));
-        assert_eq!(
-            currency_label(&lang, 1).as_deref(),
-            Some("Buy with Acorns")
-        );
+        assert!(currency_is_acorn(entry_currency_slot(
+            None,
+            &tables,
+            "ani_locked"
+        )));
+        assert_eq!(currency_label(&lang, 1).as_deref(), Some("Buy with Acorns"));
     }
 
     #[test]
@@ -4307,7 +4300,10 @@ mod tests {
         let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
         let log = CollectionLog::from_table(&collection_test_table(&name_refs)).unwrap();
         assert_eq!(
-            log.defs().iter().map(|d| d.name.as_str()).collect::<Vec<_>>(),
+            log.defs()
+                .iter()
+                .map(|d| d.name.as_str())
+                .collect::<Vec<_>>(),
             name_refs
         );
         let lang: HashMap<String, String> = (0..7)
@@ -4329,7 +4325,10 @@ mod tests {
         }
         // Clé absente : repli générique localisé, jamais `collect_*`.
         assert_eq!(
-            collection_label(&HashMap::from([("MessageQuestionMark".into(), "?".into())]), "missing"),
+            collection_label(
+                &HashMap::from([("MessageQuestionMark".into(), "?".into())]),
+                "missing"
+            ),
             "?"
         );
 
@@ -4359,10 +4358,7 @@ mod tests {
         // L'en-tête du détail lit la même ligne active que la ligne surlignée.
         let def = &log.defs()[last];
         assert_eq!(def.name, "collect_07");
-        assert_eq!(
-            collection_label(&lang, &def.loc_name),
-            "Collection 7"
-        );
+        assert_eq!(collection_label(&lang, &def.loc_name), "Collection 7");
         // Sélection hors liste : repli sur la dernière ligne et sa page.
         assert_eq!(active_collection(7, 999), Some(6));
         assert!(collection_window(7, 999, 5).contains(&6));
@@ -4476,7 +4472,10 @@ mod tests {
                 "MessageCollectionItemLocked".to_string(),
                 "Bientot disponible".to_string(),
             ),
-            ("MessageInventory_Title".to_string(), "INVENTAIRE".to_string()),
+            (
+                "MessageInventory_Title".to_string(),
+                "INVENTAIRE".to_string(),
+            ),
         ]);
         assert_eq!(empty_list_label(&lang), "Bientot disponible");
         assert!(!empty_list_label(&lang).contains("(0)"));
@@ -4508,7 +4507,10 @@ mod tests {
         let entries = inventory_entries(&sim, &catalog);
         let beta = entries.iter().find(|e| e.name == "deco_beta").unwrap();
         assert_eq!((beta.available, beta.placed, beta.sellable), (0, 1, true));
-        assert_eq!(sale_offer(&sim, &catalog, placed).unwrap().name, "deco_beta");
+        assert_eq!(
+            sale_offer(&sim, &catalog, placed).unwrap().name,
+            "deco_beta"
+        );
         // Dernier exemplaire de tout le stock : inventaire vide, sélection
         // réconciliée à vide, jamais un objet verrouillé ou synthétisé.
         for _ in 0..3 {
