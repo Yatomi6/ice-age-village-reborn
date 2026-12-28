@@ -339,12 +339,54 @@ struct SpriteRef {
 }
 
 #[derive(Default)]
+struct ResidentPlayback {
+    elapsed: u64,
+    action: Option<(usize, u64)>,
+}
+
+impl ResidentPlayback {
+    // Only explicit, playable sequences interrupt the current phase.
+    fn start(&mut self, sequence: Option<usize>, header: &BspriteHeader) {
+        let Some(index) = sequence else { return };
+        let Some(timeline) = header.anims.get(index).and_then(|anim| {
+            reborn_core::anim::Timeline::new(
+                *anim,
+                &header.aframes,
+                header.frames.len(),
+                WORLD_TICK_MS,
+            )
+        }) else {
+            return;
+        };
+        self.action = Some((index, timeline.cycle_ms()));
+        self.elapsed = 0;
+    }
+
+    fn advance(&mut self, delta: u64) {
+        self.elapsed = self.elapsed.saturating_add(delta);
+        if let Some((_, duration)) = self.action {
+            if self.elapsed >= duration {
+                self.elapsed -= duration;
+                self.action = None;
+            }
+        }
+    }
+
+    fn sample(&self, idle: usize) -> (usize, u64, u32) {
+        match self.action {
+            Some((index, _)) => (index, self.elapsed, 1),
+            None => (idle, self.elapsed, 0),
+        }
+    }
+}
+
+#[derive(Default)]
 struct VillageClocks {
     last_ms: Option<u64>,
     paused: bool,
     // Preserve phases when removal shifts vector indices. Rebuild the
     // identity lookup only when the ordered list of placements changes.
-    tracks: Vec<((String, i32, i32), u64)>,
+    tracks: Vec<((String, i32, i32), ResidentPlayback)>,
 }
 
 impl VillageClocks {
@@ -356,8 +398,8 @@ impl VillageClocks {
         };
         self.last_ms = Some(now_ms);
         self.paused = paused;
-        for (_, elapsed) in &mut self.tracks {
-            *elapsed = elapsed.saturating_add(delta);
+        for (_, playback) in &mut self.tracks {
+            playback.advance(delta);
         }
         if objects.len() == self.tracks.len()
             && objects
@@ -368,21 +410,22 @@ impl VillageClocks {
             return;
         }
         let mut previous = HashMap::new();
-        for (key, elapsed) in self.tracks.drain(..).rev() {
-            previous.entry(key).or_insert_with(Vec::new).push(elapsed);
+        for (key, playback) in self.tracks.drain(..).rev() {
+            previous.entry(key).or_insert_with(Vec::new).push(playback);
         }
         self.tracks.extend(objects.iter().map(|o| {
             let key = (o.name.clone(), o.x, o.y);
-            let elapsed = previous
+            let playback = previous
                 .get_mut(&key)
                 .and_then(Vec::pop)
                 .unwrap_or_default();
-            (key, elapsed)
+            (key, playback)
         }));
     }
 
+    #[cfg(test)]
     fn elapsed(&self, index: usize) -> u64 {
-        self.tracks[index].1
+        self.tracks[index].1.elapsed
     }
 }
 
@@ -4149,6 +4192,7 @@ async fn main() {
                         || (panel == Some(Panel::Vip) && vip_screen.iap_pack.is_some()),
                     shop_confirm.pending().is_some(),
                 );
+                let mut collected = Vec::new();
                 let world_input = nav.world_receives() && viewer_input;
                 let locked = !popup
                     && !quest_modal
@@ -5068,7 +5112,9 @@ async fn main() {
                                 .map(|(i, _)| i)
                                 .collect();
                             for i in ready {
-                                collect_once(sess, cat, &mut audio, i);
+                                if collect_once(sess, cat, &mut audio, i) {
+                                    collected.push(i);
+                                }
                             }
                         }
                         if is_key_pressed(KeyCode::S) {
@@ -5455,6 +5501,7 @@ async fn main() {
                 }
                 if let PointerOutcome::Activate(i) = bubble {
                     if collect_once(sess, cat, &mut audio, i) {
+                        collected.push(i);
                         bubbles = world::bubbles(sess.simulation().game(), scale, project);
                     }
                 } else if let Some(origin) = click.filter(|p| {
@@ -5474,6 +5521,7 @@ async fn main() {
                         }) {
                             WorldClick::Collect(i) => {
                                 if collect_once(sess, cat, &mut audio, i) {
+                                    collected.push(i);
                                     bubbles =
                                         world::bubbles(sess.simulation().game(), scale, project);
                                 }
@@ -5510,6 +5558,15 @@ async fn main() {
                 let mut selected_slot = None;
                 let order = village_order(&sess.simulation().game().objects);
                 let sprites = w.occupant_sprites(&sess.simulation().game().objects);
+                // Client convention: replay the declared variant once after
+                // a successful harvest. No separate action ID in 21_001.
+                for i in collected {
+                    if let Some(sr) = sprites.get(i).copied().flatten() {
+                        if let Some(atlas) = render_atlas(&atlases, &w.extra, sr.sheet) {
+                            village_clocks.tracks[i].1.start(Some(sr.anim), atlas.header);
+                        }
+                    }
+                }
                 for (rank, i) in order.into_iter().enumerate() {
                     let o = &sess.simulation().game().objects[i];
                     let (ax, ay) = iso(o.x, o.y);
@@ -5526,12 +5583,13 @@ async fn main() {
                     let Some(ra) = render_atlas(&atlases, &w.extra, sr.sheet) else {
                         continue;
                     };
+                    let (index, elapsed_ms, plays) = village_clocks.tracks[i].1.sample(sr.anim);
                     let content = Content::Animation {
                         atlas: ra,
-                        index: sr.anim,
-                        elapsed_ms: village_clocks.elapsed(i),
+                        index,
+                        elapsed_ms,
                         tick_ms: WORLD_TICK_MS,
-                        plays: 0,
+                        plays,
                     };
                     let mut item = Item::new(content, [ax, ay]);
                     item.scale = [scale, scale];
@@ -6969,6 +7027,82 @@ mod ui_tests {
         assert_eq!(fit_text("abc", 10.0, 1.0, &width), "");
         assert_eq!(fit_text("abc", 30.0, 1.0, &width), "abc");
         assert_eq!(fit_text("abcdefgh", 40.0, 1.0, &width), "a...");
+    }
+
+    #[test]
+    fn resident_actions_interrupt_ignore_unknown_and_resume_idle() {
+        use reborn_formats::bsprite::{AFrame, Anim, Frame};
+        let frame = Frame {
+            first_fmodule: 0,
+            fmodule_count: 0,
+            rect_count: 0,
+            bounds: None,
+            collision: None,
+        };
+        let step = AFrame {
+            frame: 0,
+            time: 3,
+            x: 1,
+            y: 0,
+            flags: 0,
+        };
+        let header = BspriteHeader {
+            flags: 0,
+            modules: vec![],
+            fmodules: vec![],
+            rects: vec![],
+            frames: vec![frame, frame],
+            aframes: vec![
+                step,
+                AFrame {
+                    frame: 1,
+                    x: 4,
+                    flags: 1,
+                    ..step
+                },
+                AFrame { time: 0, ..step },
+            ],
+            anims: (0..3)
+                .map(|first_aframe| Anim {
+                    first_aframe,
+                    aframe_count: 1,
+                })
+                .collect(),
+            width: 1,
+            height: 1,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        let mut player = ResidentPlayback::default();
+        let tick = u64::from(WORLD_TICK_MS);
+        player.advance(tick);
+        player.start(Some(1), &header);
+        player.advance(tick);
+        for unknown in [None, Some(99), Some(2)] {
+            player.start(unknown, &header);
+            assert_eq!(player.sample(0), (1, tick, 1));
+        }
+        let (index, elapsed, plays) = player.sample(0);
+        let timeline = reborn_core::anim::Timeline::new(
+            header.anims[index],
+            &header.aframes,
+            2,
+            WORLD_TICK_MS,
+        )
+        .unwrap();
+        let pose = timeline.sample(elapsed, plays);
+        assert_eq!((pose.frame, pose.finished), (Some(1), false));
+        assert_eq!(pose.placement([0.; 2], [1.; 2], 1., 0), ([4., 0.], 1));
+        player.start(Some(0), &header);
+        assert_eq!(player.sample(0), (0, 0, 1));
+        player.advance(3 * tick);
+        assert_eq!(player.sample(0), (0, 0, 0));
+        player.start(Some(1), &header);
+        player.advance(4 * tick);
+        assert_eq!(player.sample(0), (0, tick, 0));
+        assert!(timeline.sample(3 * tick, 1).finished);
     }
 
     #[test]
