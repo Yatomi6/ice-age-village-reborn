@@ -2970,6 +2970,83 @@ mod tests {
         assert_eq!(scroll_by(15, -1, 20, SHOP_PAGE, SHOP_COLUMNS), 12);
     }
 
+    #[test]
+    fn shop_grid_handles_zero_one_six_seven_and_catalogue_end_without_ghost_cards() {
+        // BOUT03 : 0, 1, 6, 7 éléments et fin de catalogue, sans carte fantôme
+        // ni sélection hors page.
+        assert!(shop_page_window(0, 0, SHOP_PAGE).is_empty());
+        assert!(shop_page_window(0, 99, SHOP_PAGE).is_empty());
+        assert_eq!(shop_page_window(1, 0, SHOP_PAGE), 0..1);
+        assert_eq!(shop_page_window(1, 99, SHOP_PAGE), 0..1);
+        assert_eq!(shop_page_window(6, 0, SHOP_PAGE), 0..6);
+        assert_eq!(shop_page_window(6, 99, SHOP_PAGE), 0..6);
+        // 7 éléments : première page pleine, dernière page ancrée 1..7.
+        assert_eq!(shop_page_window(7, 0, SHOP_PAGE), 0..6);
+        assert_eq!(shop_page_window(7, 1, SHOP_PAGE), 1..7);
+        assert_eq!(shop_page_window(7, 99, SHOP_PAGE), 1..7);
+        assert_eq!(shop_page_window(13, 99, SHOP_PAGE), 7..13);
+
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = ShopLayout::new(width, height);
+            for total in [0usize, 1, 6, 7, 13] {
+                for scroll in [0usize, 1, 5, 6, 99] {
+                    let window = shop_page_window(total, scroll, SHOP_PAGE);
+                    assert!(window.len() <= SHOP_PAGE, "{width}x{height}");
+                    assert!(window.end <= total, "{width}x{height}");
+                    let expected_len = total.min(SHOP_PAGE);
+                    assert_eq!(window.len(), expected_len, "{width}x{height}");
+                    if total == 0 {
+                        assert!(window.is_empty());
+                    }
+                    let mut slots = 0usize;
+                    for (slot, cell) in layout.grid.iter().enumerate() {
+                        let index = window.start + slot;
+                        if !window.contains(&index) {
+                            // Aucune carte fantôme au-delà de la dernière
+                            // entrée ou de la dernière cellule utile.
+                            assert!(index >= window.end);
+                            break;
+                        }
+                        let card = ShopCardLayout::from_cell(*cell);
+                        inside(card.card, layout.panel);
+                        assert!(!card.card.overlaps(layout.close));
+                        assert!(!card.info.overlaps(card.price));
+                        assert!(!card.badge.overlaps(card.name));
+                        slots += 1;
+                    }
+                    assert_eq!(slots, expected_len, "{width}x{height} {window:?}");
+                    // Les zones de touche ne portent que les index de la
+                    // fenêtre visible (aucune carte fantôme).
+                    let hits: Vec<Selection> = (window.start..window.start + slots)
+                        .map(Selection::Row)
+                        .collect();
+                    assert_eq!(hits.len(), expected_len);
+                    assert!(hits.iter().all(|selection| match selection {
+                        Selection::Row(index) => window.contains(index),
+                        _ => false,
+                    }));
+                }
+            }
+        }
+        // Toute sélection reste sur la page calculée, y compris la dernière
+        // ligne d'un catalogue de 7 ou 13 entrées.
+        for total in 1..=15usize {
+            for selected in 0..total {
+                let start = scroll_to_show(0, selected, total, SHOP_PAGE);
+                let window = shop_page_window(total, start, SHOP_PAGE);
+                assert!(
+                    window.contains(&selected),
+                    "total={total} selected={selected} window={window:?}"
+                );
+            }
+        }
+    }
+
     fn sample_shop() -> Vec<String> {
         [
             "deco_sign",
