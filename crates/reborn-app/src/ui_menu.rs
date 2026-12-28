@@ -1071,7 +1071,10 @@ mod tests {
         state.sync_language(&lang);
         assert!(!button_visible(2, &state));
         assert_eq!(visible_rows(&state).len() + 1, rows.len());
-        assert_eq!(state.visible_actions(), vec![0, 5, 6, 3, 4, 7, 10, 11, 12, 13]);
+        assert_eq!(
+            state.visible_actions(),
+            vec![0, 5, 6, 3, 4, 7, 10, 11, 12, 13]
+        );
         // Restaurer la langue remet l'entrée à sa place visuelle.
         state.sync_language(&language());
         assert!(button_visible(2, &state));
@@ -1336,7 +1339,10 @@ pub(super) mod reading {
         let cache = Path::new("unused");
         let guide = local_page(4).unwrap();
         assert_eq!(guide.content(cache, &lang, Some("A")).as_deref(), Some("A"));
-        assert!(local_page(11).unwrap().content(cache, &lang, None).is_none());
+        assert!(local_page(11)
+            .unwrap()
+            .content(cache, &lang, None)
+            .is_none());
         for fiche in [6, 12, 13] {
             assert!(is_web_page(fiche) && local_page(fiche).is_none());
         }
@@ -1421,7 +1427,10 @@ pub(super) mod reading {
     #[test]
     fn notice_content_has_no_menu_route() {
         for fiche in 0..=u16::MAX {
-            assert!(!matches!(local_page(fiche), Some(Page::Notice | Page::Disclaimer)));
+            assert!(!matches!(
+                local_page(fiche),
+                Some(Page::Notice | Page::Disclaimer)
+            ));
         }
         let mut reader = Reader::default();
         reader.open(Page::Guide);
@@ -1613,6 +1622,352 @@ pub(super) mod identity {
             let moved = actions(row, 100., h * 0.5).unwrap();
             assert!(moved.y + moved.h <= h * 0.5);
             assert!(actions(row, 100., 120.).is_none());
+        }
+    }
+}
+
+/// C66 — messagerie et connexion sociale (P=28 boîte de réception, P=45
+/// connexion SNS, P=82 confirmation de connexion, P=83 envoi de message).
+///
+/// Doublures locales uniquement : aucun identifiant, aucun appel réseau,
+/// aucun jeton n'est conservé. Les clés `.LANG` observées dans les bras
+/// (`MessageMessagesTitle`, `SNS_Login_Button_Text`, `MessageCashConfirmCancel`,
+/// `MessageConnect`, `MessageSend`) sont présentes dans le cache local
+/// (`research/64-ui-panneaux.md`, confiance élevée sur la présence).
+#[allow(dead_code)]
+pub(super) mod messaging {
+    use super::*;
+
+    /// Identifiants d'audit C21 des quatre panneaux couverts.
+    pub const INBOX_PANEL: u32 = 28;
+    pub const LOGIN_PANEL: u32 = 45;
+    pub const CONNECT_CONFIRM_PANEL: u32 = 82;
+    pub const SEND_PANEL: u32 = 83;
+
+    /// Clés `.LANG` lues dans chaque bras (P=28, 45, 82, 83).
+    pub const INBOX_TITLE_KEY: &str = "MessageMessagesTitle";
+    pub const LOGIN_BUTTON_KEY: &str = "SNS_Login_Button_Text";
+    pub const CANCEL_KEY: &str = "MessageCashConfirmCancel";
+    pub const CONNECT_KEY: &str = "MessageConnect";
+    pub const SEND_KEY: &str = "MessageSend";
+
+    /// État de la session sociale locale. Aucun identifiant n'est demandé ni
+    /// stocké : la connexion est une doublure de test.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum SessionState {
+        Disconnected,
+        Connected,
+        Expired,
+    }
+
+    /// Refus d'envoi (P=83). Le brouillon reste intact dans tous les cas.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Refusal {
+        /// Message vide : rien à envoyer.
+        Empty,
+        /// Service non connecté : aucun envoi.
+        Disconnected,
+        /// Session expirée : reconnexion requise avant tout envoi.
+        SessionExpired,
+        /// Échec de transport simulé : brouillon conservé.
+        Transport,
+    }
+
+    /// Issue d'une demande d'annulation de composition : la perte du brouillon
+    /// n'a lieu que sur confirmation explicite.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    pub enum Cancel {
+        /// Brouillon non vide : confirmation requise, rien n'est effacé.
+        NeedsConfirmation,
+        /// Confirmation donnée : brouillon effacé.
+        Discarded,
+        /// Aucun brouillon à perdre.
+        Empty,
+    }
+
+    /// Message local (doublure de la boîte de réception P=28).
+    #[derive(Clone, Debug, PartialEq, Eq)]
+    pub struct Mail {
+        pub id: u32,
+        /// Clé `.LANG` du corps, jamais un texte propriétaire.
+        pub key: String,
+        pub read: bool,
+    }
+
+    /// Boîte de réception locale : compte les non-lus et ignore une
+    /// notification répétée (même identifiant) sans doubler le compteur.
+    #[derive(Default, Debug, PartialEq, Eq)]
+    pub struct Inbox {
+        mails: Vec<Mail>,
+    }
+
+    impl Inbox {
+        /// Enregistre une notification. Rend `true` si elle est nouvelle ; une
+        /// notification répétée est ignorée (aucun doublon, compteur inchangé).
+        pub fn receive(&mut self, id: u32, key: &str) -> bool {
+            if self.mails.iter().any(|mail| mail.id == id) {
+                return false;
+            }
+            self.mails.push(Mail {
+                id,
+                key: key.to_string(),
+                read: false,
+            });
+            true
+        }
+
+        pub fn len(&self) -> usize {
+            self.mails.len()
+        }
+
+        pub fn unread(&self) -> usize {
+            self.mails.iter().filter(|mail| !mail.read).count()
+        }
+
+        /// Ouvre un message (marque comme lu) et rend sa clé.
+        pub fn open(&mut self, id: u32) -> Option<&Mail> {
+            let mail = self.mails.iter_mut().find(|mail| mail.id == id)?;
+            mail.read = true;
+            Some(mail)
+        }
+
+        /// Efface tout (action « tout effacer » observée au bras `w25=0x16`).
+        pub fn dismiss_all(&mut self) {
+            self.mails.clear();
+        }
+    }
+
+    /// Composition d'un message (P=83). Le brouillon survit à une sortie, à un
+    /// refus et à une perte de session ; seule une annulation confirmée
+    /// l'efface.
+    #[derive(Default, Debug, PartialEq, Eq)]
+    pub struct Composer {
+        draft: String,
+    }
+
+    impl Composer {
+        pub fn edit(&mut self, text: &str) {
+            self.draft = text.to_string();
+        }
+
+        pub fn draft(&self) -> &str {
+            &self.draft
+        }
+
+        pub fn is_dirty(&self) -> bool {
+            self.draft.trim().len() > 0
+        }
+
+        /// Sortie de l'écran sans annulation : le brouillon est conservé pour
+        /// la prochaine ouverture (aucune perte de rédaction).
+        pub fn leave(&self) {}
+
+        /// Demande d'annulation. Sans confirmation, le brouillon reste intact.
+        pub fn cancel(&mut self, confirmed: bool) -> Cancel {
+            if !self.is_dirty() {
+                return Cancel::Empty;
+            }
+            if !confirmed {
+                return Cancel::NeedsConfirmation;
+            }
+            self.draft.clear();
+            Cancel::Discarded
+        }
+    }
+
+    /// Doublure locale du service social : session, boîte et composition.
+    #[derive(Debug, PartialEq, Eq)]
+    pub struct Social {
+        state: SessionState,
+        pub inbox: Inbox,
+        pub composer: Composer,
+        sent: Vec<String>,
+    }
+
+    impl Default for Social {
+        fn default() -> Self {
+            Self {
+                state: SessionState::Disconnected,
+                inbox: Inbox::default(),
+                composer: Composer::default(),
+                sent: Vec::new(),
+            }
+        }
+    }
+
+    impl Social {
+        pub fn state(&self) -> SessionState {
+            self.state
+        }
+
+        /// Connexion locale (P=82 confirmé). Aucun identifiant transmis.
+        pub fn connect(&mut self) {
+            self.state = SessionState::Connected;
+        }
+
+        /// Déconnexion : la boîte et le brouillon sont conservés.
+        pub fn disconnect(&mut self) {
+            self.state = SessionState::Disconnected;
+        }
+
+        /// Expiration de session (retour au premier plan après délai).
+        pub fn expire(&mut self) {
+            if self.state == SessionState::Connected {
+                self.state = SessionState::Expired;
+            }
+        }
+
+        /// Nombre de messages envoyés par la doublure.
+        pub fn sent(&self) -> &[String] {
+            &self.sent
+        }
+
+        /// Envoi d'un message (P=83). `transport_ok` simule le réseau. En cas
+        /// de refus ou d'échec, le brouillon reste intact et rien n'est envoyé.
+        pub fn send(&mut self, transport_ok: bool) -> Result<&str, Refusal> {
+            if !self.composer.is_dirty() {
+                return Err(Refusal::Empty);
+            }
+            match self.state {
+                SessionState::Disconnected => return Err(Refusal::Disconnected),
+                SessionState::Expired => return Err(Refusal::SessionExpired),
+                SessionState::Connected => {}
+            }
+            if !transport_ok {
+                return Err(Refusal::Transport);
+            }
+            let text = self.composer.draft().trim().to_string();
+            self.sent.push(text);
+            self.composer.draft.clear();
+            Ok(self.sent.last().map(String::as_str).unwrap_or_default())
+        }
+    }
+
+    #[test]
+    fn inbox_counts_unread_and_ignores_repeated_notification() {
+        let mut inbox = Inbox::default();
+        assert_eq!(inbox.unread(), 0);
+        assert!(inbox.receive(1, INBOX_TITLE_KEY));
+        assert!(inbox.receive(2, CONNECT_KEY));
+        assert_eq!(inbox.len(), 2);
+        assert_eq!(inbox.unread(), 2);
+        // Notification répétée : aucun doublon, compteur inchangé.
+        assert!(!inbox.receive(2, CONNECT_KEY));
+        assert!(!inbox.receive(1, INBOX_TITLE_KEY));
+        assert_eq!(inbox.len(), 2);
+        assert_eq!(inbox.unread(), 2);
+        // Ouvrir marque comme lu et ne décrémente qu'une fois.
+        assert_eq!(
+            inbox.open(2).map(|mail| mail.key.as_str()),
+            Some(CONNECT_KEY)
+        );
+        assert_eq!(inbox.unread(), 1);
+        assert!(inbox.open(2).is_some());
+        assert_eq!(inbox.unread(), 1);
+        assert_eq!(inbox.open(99), None);
+        inbox.dismiss_all();
+        assert_eq!(inbox.len(), 0);
+        assert_eq!(inbox.unread(), 0);
+    }
+
+    #[test]
+    fn composition_never_loses_the_draft_without_confirmation() {
+        let mut composer = Composer::default();
+        assert!(!composer.is_dirty());
+        assert_eq!(composer.cancel(false), Cancel::Empty);
+        composer.edit("brouillon");
+        assert!(composer.is_dirty());
+        // Sortie en cours de rédaction : le brouillon reste disponible.
+        composer.leave();
+        assert_eq!(composer.draft(), "brouillon");
+        // Annulation non confirmée : refus, brouillon intact.
+        assert_eq!(composer.cancel(false), Cancel::NeedsConfirmation);
+        assert_eq!(composer.draft(), "brouillon");
+        // Annulation confirmée : seul cas d'effacement.
+        assert_eq!(composer.cancel(true), Cancel::Discarded);
+        assert_eq!(composer.draft(), "");
+        assert!(!composer.is_dirty());
+    }
+
+    #[test]
+    fn send_refuses_offline_expired_or_failed_transport_and_keeps_draft() {
+        let mut social = Social::default();
+        assert_eq!(social.state(), SessionState::Disconnected);
+        social.composer.edit("salut");
+        // Hors session : refus, brouillon conservé, aucun envoi.
+        assert_eq!(social.send(true), Err(Refusal::Disconnected));
+        assert_eq!(social.composer.draft(), "salut");
+        assert!(social.sent().is_empty());
+
+        social.connect();
+        assert_eq!(social.state(), SessionState::Connected);
+        // Échec de transport simulé : refus, brouillon conservé.
+        assert_eq!(social.send(false), Err(Refusal::Transport));
+        assert_eq!(social.composer.draft(), "salut");
+        assert!(social.sent().is_empty());
+
+        // Expiration de session : refus distinct, brouillon conservé.
+        social.expire();
+        assert_eq!(social.state(), SessionState::Expired);
+        assert_eq!(social.send(true), Err(Refusal::SessionExpired));
+        assert_eq!(social.composer.draft(), "salut");
+        // Message vide : refus, aucun envoi.
+        social.connect();
+        social.composer.edit("   ");
+        assert_eq!(social.send(true), Err(Refusal::Empty));
+        social.composer.edit("salut");
+        social.connect();
+        assert_eq!(social.send(true), Ok("salut"));
+        assert_eq!(social.sent().len(), 1);
+        assert_eq!(social.composer.draft(), "");
+        // Un second envoi sans nouvelle saisie est refusé.
+        assert_eq!(social.send(true), Err(Refusal::Empty));
+        assert_eq!(social.sent().len(), 1);
+    }
+
+    #[test]
+    fn disconnect_keeps_inbox_and_draft_and_blocks_sending() {
+        let mut social = Social::default();
+        social.inbox.receive(7, INBOX_TITLE_KEY);
+        social.composer.edit("en cours");
+        social.connect();
+        social.disconnect();
+        assert_eq!(social.state(), SessionState::Disconnected);
+        assert_eq!(social.inbox.unread(), 1);
+        assert_eq!(social.composer.draft(), "en cours");
+        assert_eq!(social.send(true), Err(Refusal::Disconnected));
+        assert_eq!(social.composer.draft(), "en cours");
+        // Reconnexion : le brouillon peut enfin partir, une seule fois.
+        social.connect();
+        assert_eq!(social.send(true), Ok("en cours"));
+        assert_eq!(social.sent(), ["en cours"]);
+    }
+
+    #[test]
+    fn social_panels_reference_localized_lang_keys() {
+        assert_eq!(
+            [INBOX_PANEL, LOGIN_PANEL, CONNECT_CONFIRM_PANEL, SEND_PANEL],
+            [28, 45, 82, 83]
+        );
+        let lang = HashMap::from([
+            (INBOX_TITLE_KEY.to_string(), "Boîte".to_string()),
+            (LOGIN_BUTTON_KEY.to_string(), "Connexion".to_string()),
+            (CANCEL_KEY.to_string(), "Plus tard".to_string()),
+            (CONNECT_KEY.to_string(), "Connexion".to_string()),
+            (SEND_KEY.to_string(), "Envoyer".to_string()),
+        ]);
+        for key in [
+            INBOX_TITLE_KEY,
+            LOGIN_BUTTON_KEY,
+            CANCEL_KEY,
+            CONNECT_KEY,
+            SEND_KEY,
+        ] {
+            assert!(ui_reborn::localized(&lang, key).is_some(), "{key}");
+            assert!(
+                ui_reborn::localized(&HashMap::new(), key).is_none(),
+                "{key}"
+            );
         }
     }
 }
