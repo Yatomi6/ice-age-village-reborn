@@ -102,6 +102,26 @@ impl StoreTab {
     pub fn from_index(index: usize) -> Option<StoreTab> {
         StoreTab::ALL.get(index).copied()
     }
+
+    /// Devise traitée par cet onglet. La séparation est structurelle : une
+    /// offre de l'onglet argent réel ne peut jamais être payée en acorns et
+    /// réciproquement.
+    pub fn currency(self) -> Currency {
+        match self {
+            StoreTab::RealMoney => Currency::RealMoney,
+            StoreTab::FreeAcorns => Currency::Acorns,
+        }
+    }
+}
+
+/// Devises distinctes de la boutique. Aucun montant numérique n'est inventé
+/// ici : les prix restent des libellés injectés par le cache local.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Currency {
+    /// Argent réel (onglet mode 0, `RealMoney`).
+    RealMoney,
+    /// Acorns publicitaires (onglet mode 1, `FreeAcorns`).
+    Acorns,
 }
 
 // =====================================================================
@@ -379,6 +399,9 @@ pub struct StoreOffer {
     pub price: Option<String>,
     /// Offre achetable (`false` = grisée/indisponible).
     pub available: bool,
+    /// Devise déclarée par l'offre, si le catalogue la précise. `None`
+    /// signifie « devise de l'onglet actif » (séparation par défaut).
+    pub currency: Option<Currency>,
 }
 
 impl StoreOffer {
@@ -388,7 +411,19 @@ impl StoreOffer {
             label: None,
             price: None,
             available: true,
+            currency: None,
         }
+    }
+
+    pub fn with_currency(mut self, currency: Currency) -> StoreOffer {
+        self.currency = Some(currency);
+        self
+    }
+
+    /// Devise effective de l'offre dans un onglet donné : la devise déclarée
+    /// si présente, sinon celle de l'onglet.
+    pub fn resolved_currency(&self, tab: StoreTab) -> Currency {
+        self.currency.unwrap_or(tab.currency())
     }
 
     pub fn with_label(mut self, label: impl Into<String>) -> StoreOffer {
@@ -469,9 +504,11 @@ impl StoreCatalog {
 pub struct StoreLabels {
     pub empty_catalog: Option<String>,
     pub unavailable: Option<String>,
+    pub confirmation: Option<String>,
     pub pending: Option<String>,
     pub complete: Option<String>,
     pub cancelled: Option<String>,
+    pub refused: Option<String>,
     pub network_error: Option<String>,
     pub store_error: Option<String>,
 }
@@ -494,8 +531,23 @@ pub enum PaymentOutcome {
     Complete,
     /// Session annulée par l'utilisateur ou le service simulé.
     Cancelled,
+    /// Refus explicite du service simulé (devise, offre ou fournisseur).
+    Refused(PaymentRefusal),
     /// Échec explicite (réseau ou boutique).
     Failed(PaymentError),
+}
+
+/// Motif de refus d'une demande de paiement simulée.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum PaymentRefusal {
+    /// Un fournisseur non simulé n'est jamais accepté.
+    NonSimulatedProvider,
+    /// Devise de l'offre différente de celle de l'onglet actif.
+    CurrencyMismatch,
+    /// Offre indisponible au moment de la confirmation.
+    OfferUnavailable,
+    /// Boutique indisponible au moment de la confirmation.
+    StoreUnavailable,
 }
 
 /// Contrat du service de paiement. Les implémentations sont **exclusivement
@@ -618,6 +670,9 @@ pub enum PointerOutcome {
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum StoreNotice {
+    PurchaseConfirmation {
+        offer_id: String,
+    },
     PurchasePending {
         offer_id: String,
     },
@@ -626,6 +681,10 @@ pub enum StoreNotice {
     },
     PurchaseCancelled {
         offer_id: String,
+    },
+    PurchaseRefused {
+        offer_id: String,
+        reason: PaymentRefusal,
     },
     PurchaseFailed {
         offer_id: String,
@@ -669,14 +728,32 @@ pub enum StoreEvent {
     TabChanged {
         tab: StoreTab,
     },
+    ConfirmationRequested {
+        offer_id: String,
+        currency: Currency,
+    },
+    ConfirmationCancelled {
+        offer_id: String,
+    },
     PurchaseStarted {
         offer_id: String,
         simulated: bool,
+        transaction_id: u64,
     },
     PurchaseFinished {
         offer_id: String,
         outcome: PaymentOutcome,
+        transaction_id: u64,
     },
+    PurchaseRefused {
+        offer_id: String,
+        reason: PaymentRefusal,
+    },
+    /// Résultat d'une transaction inconnue, tardive, dupliquée ou hors ordre.
+    StaleResultIgnored {
+        transaction_id: u64,
+    },
+    NothingToConfirm,
     DoubleActivationIgnored {
         offer_id: String,
     },
@@ -695,8 +772,16 @@ pub enum StoreEvent {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-struct PendingPurchase {
+struct PendingConfirmation {
     offer_id: String,
+    currency: Currency,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct PendingPurchase {
+    transaction_id: u64,
+    offer_id: String,
+    currency: Currency,
     started_ms: u64,
 }
 
@@ -722,8 +807,11 @@ pub struct OnlineStore<S: PaymentService> {
     previous_flag: i32,
     previous_panel: u8,
     pressed: Option<PressCapture>,
+    confirmation: Option<PendingConfirmation>,
     pending: Option<PendingPurchase>,
     notice: Option<StoreNotice>,
+    next_transaction_id: u64,
+    applied_outcomes: u32,
 }
 
 impl<S: PaymentService> OnlineStore<S> {
@@ -743,8 +831,11 @@ impl<S: PaymentService> OnlineStore<S> {
             previous_flag: 0,
             previous_panel: PANEL_COLLECTIONS,
             pressed: None,
+            confirmation: None,
             pending: None,
             notice: None,
+            next_transaction_id: 1,
+            applied_outcomes: 0,
         }
     }
 
@@ -800,6 +891,25 @@ impl<S: PaymentService> OnlineStore<S> {
         self.pending.as_ref().map(|p| p.started_ms)
     }
 
+    pub fn pending_transaction_id(&self) -> Option<u64> {
+        self.pending.as_ref().map(|p| p.transaction_id)
+    }
+
+    pub fn pending_currency(&self) -> Option<Currency> {
+        self.pending.as_ref().map(|p| p.currency)
+    }
+
+    pub fn confirmation_offer(&self) -> Option<&str> {
+        self.confirmation.as_ref().map(|c| c.offer_id.as_str())
+    }
+
+    /// Nombre de résultats effectivement appliqués à la transaction en cours.
+    /// Un résultat tardif, dupliqué ou hors ordre n'incrémente jamais ce
+    /// compteur (aucun crédit appliqué).
+    pub fn applied_outcomes(&self) -> u32 {
+        self.applied_outcomes
+    }
+
     /// Offres affichées dans la grille de l'onglet actif (12 au plus).
     pub fn visible_offers(&self) -> &[StoreOffer] {
         self.catalog.visible_offers(self.active_tab)
@@ -813,11 +923,13 @@ impl<S: PaymentService> OnlineStore<S> {
     /// brute). Le libellé est fourni par l'appelant via `StoreLabels`.
     pub fn notice_text(&self) -> Option<&str> {
         match self.notice.as_ref()? {
+            StoreNotice::PurchaseConfirmation { .. } => self.labels.confirmation.as_deref(),
             StoreNotice::PurchasePending { .. } => self.labels.pending.as_deref(),
             StoreNotice::PurchaseComplete { .. } => self.labels.complete.as_deref(),
             StoreNotice::PurchaseCancelled { .. } | StoreNotice::PurchaseInterrupted { .. } => {
                 self.labels.cancelled.as_deref()
             }
+            StoreNotice::PurchaseRefused { .. } => self.labels.refused.as_deref(),
             StoreNotice::PurchaseFailed {
                 error: PaymentError::NoNetwork,
                 ..
@@ -877,6 +989,7 @@ impl<S: PaymentService> OnlineStore<S> {
         self.active_tab = mode;
         self.phase = Phase::Open;
         self.pressed = None;
+        self.confirmation = None;
         self.pending = None;
         self.notice = self.notice_for_tab();
         StoreEvent::Opened {
@@ -897,6 +1010,10 @@ impl<S: PaymentService> OnlineStore<S> {
             self.notice = Some(StoreNotice::PurchaseInterrupted {
                 offer_id: pending.offer_id,
             });
+        } else if let Some(confirmation) = self.confirmation.take() {
+            self.notice = Some(StoreNotice::PurchaseCancelled {
+                offer_id: confirmation.offer_id,
+            });
         }
         *mode_flag = self.previous_flag;
         self.phase = Phase::Closed;
@@ -911,7 +1028,7 @@ impl<S: PaymentService> OnlineStore<S> {
     /// Change l'onglet actif (bloqué si la boutique est fermée ou si une
     /// session de paiement est en attente).
     pub fn select_tab(&mut self, tab: StoreTab) -> StoreEvent {
-        if self.phase != Phase::Open || self.pending.is_some() {
+        if self.phase != Phase::Open || self.pending.is_some() || self.confirmation.is_some() {
             return StoreEvent::Ignored;
         }
         self.active_tab = tab;
@@ -928,7 +1045,10 @@ impl<S: PaymentService> OnlineStore<S> {
         }
         match event {
             PointerEvent::Down { pointer, x, y } => {
-                if self.pressed.is_some() || self.pending.is_some() {
+                if self.pressed.is_some()
+                    || self.pending.is_some()
+                    || self.confirmation.is_some()
+                {
                     return PointerOutcome::Ignored;
                 }
                 let Some(slot) = self.layout.hit(x, y) else {
@@ -981,15 +1101,21 @@ impl<S: PaymentService> OnlineStore<S> {
         }
     }
 
-    /// Active un emplacement d'offre : démarre une session de paiement
-    /// **simulée**. Une double activation pendant la session est ignorée.
-    pub fn activate(&mut self, slot: usize, now_ms: u64) -> StoreEvent {
+    /// Première étape : demande la confirmation d'une offre. Vérifie la
+    /// disponibilité, la séparation des devises et l'absence de session ou de
+    /// confirmation en cours. Aucun appel au service de paiement.
+    pub fn request_confirmation(&mut self, slot: usize) -> StoreEvent {
         if self.phase != Phase::Open {
             return StoreEvent::Ignored;
         }
         if let Some(pending) = &self.pending {
             return StoreEvent::DoubleActivationIgnored {
                 offer_id: pending.offer_id.clone(),
+            };
+        }
+        if let Some(confirmation) = &self.confirmation {
+            return StoreEvent::DoubleActivationIgnored {
+                offer_id: confirmation.offer_id.clone(),
             };
         }
         let Some(offer) = self.visible_offers().get(slot).cloned() else {
@@ -1002,56 +1128,182 @@ impl<S: PaymentService> OnlineStore<S> {
             });
             return StoreEvent::OfferUnavailable { offer_id: offer.id };
         }
-        self.pending = Some(PendingPurchase {
+        let currency = offer.resolved_currency(self.active_tab);
+        if currency != self.active_tab.currency() {
+            let reason = PaymentRefusal::CurrencyMismatch;
+            self.notice = Some(StoreNotice::PurchaseRefused {
+                offer_id: offer.id.clone(),
+                reason,
+            });
+            return StoreEvent::PurchaseRefused {
+                offer_id: offer.id,
+                reason,
+            };
+        }
+        self.confirmation = Some(PendingConfirmation {
             offer_id: offer.id.clone(),
-            started_ms: now_ms,
+            currency,
         });
-        self.notice = Some(StoreNotice::PurchasePending {
+        self.notice = Some(StoreNotice::PurchaseConfirmation {
             offer_id: offer.id.clone(),
         });
-        StoreEvent::PurchaseStarted {
+        StoreEvent::ConfirmationRequested {
             offer_id: offer.id,
-            simulated: true,
+            currency,
         }
     }
 
-    /// Résout la session de paiement simulée en attente via le service
-    /// injecté. Aucune monnaie n'est créditée et aucun achat réel n'est fait.
-    pub fn poll_purchase(&mut self, now_ms: u64) -> StoreEvent {
+    /// Deuxième étape : confirme la demande et démarre une transaction
+    /// **simulée** avec un identifiant de transaction unique. Une double
+    /// confirmation est ignorée et ne rappelle jamais le service.
+    pub fn confirm_purchase(&mut self, now_ms: u64) -> StoreEvent {
+        if self.phase != Phase::Open {
+            return StoreEvent::Ignored;
+        }
+        if let Some(pending) = &self.pending {
+            return StoreEvent::DoubleActivationIgnored {
+                offer_id: pending.offer_id.clone(),
+            };
+        }
+        let Some(confirmation) = self.confirmation.take() else {
+            return StoreEvent::NothingToConfirm;
+        };
+        if !self.service.is_simulated() {
+            let reason = PaymentRefusal::NonSimulatedProvider;
+            self.notice = Some(StoreNotice::PurchaseRefused {
+                offer_id: confirmation.offer_id.clone(),
+                reason,
+            });
+            return StoreEvent::PurchaseRefused {
+                offer_id: confirmation.offer_id,
+                reason,
+            };
+        }
+        let transaction_id = self.next_transaction_id;
+        self.next_transaction_id += 1;
+        self.pending = Some(PendingPurchase {
+            transaction_id,
+            offer_id: confirmation.offer_id.clone(),
+            currency: confirmation.currency,
+            started_ms: now_ms,
+        });
+        self.notice = Some(StoreNotice::PurchasePending {
+            offer_id: confirmation.offer_id.clone(),
+        });
+        StoreEvent::PurchaseStarted {
+            offer_id: confirmation.offer_id,
+            simulated: true,
+            transaction_id,
+        }
+    }
+
+    /// Annule la confirmation affichée, sans contacter le service.
+    pub fn cancel_confirmation(&mut self) -> StoreEvent {
+        if self.phase != Phase::Open {
+            return StoreEvent::Ignored;
+        }
+        let Some(confirmation) = self.confirmation.take() else {
+            return StoreEvent::Ignored;
+        };
+        self.notice = Some(StoreNotice::PurchaseCancelled {
+            offer_id: confirmation.offer_id.clone(),
+        });
+        StoreEvent::ConfirmationCancelled {
+            offer_id: confirmation.offer_id,
+        }
+    }
+
+    /// Raccourci compatible : demande la confirmation puis la valide dans la
+    /// même image. Une double activation pendant la session est ignorée.
+    pub fn activate(&mut self, slot: usize, now_ms: u64) -> StoreEvent {
+        match self.request_confirmation(slot) {
+            StoreEvent::ConfirmationRequested { .. } => self.confirm_purchase(now_ms),
+            other => other,
+        }
+    }
+
+    /// Annule la transaction en attente côté utilisateur. Le résultat
+    /// éventuel qui arriverait ensuite sera ignoré comme tardif.
+    pub fn cancel_purchase(&mut self) -> StoreEvent {
         let Some(pending) = self.pending.take() else {
             return StoreEvent::Ignored;
         };
+        self.notice = Some(StoreNotice::PurchaseCancelled {
+            offer_id: pending.offer_id.clone(),
+        });
+        StoreEvent::PurchaseFinished {
+            offer_id: pending.offer_id,
+            outcome: PaymentOutcome::Cancelled,
+            transaction_id: pending.transaction_id,
+        }
+    }
+
+    /// Résout la transaction en attente via le service simulé, puis applique
+    /// le résultat par identifiant de transaction. Aucune monnaie n'est
+    /// créditée et aucun achat réel n'est fait.
+    pub fn poll_purchase(&mut self, now_ms: u64) -> StoreEvent {
+        let Some(pending) = self.pending.clone() else {
+            return StoreEvent::Ignored;
+        };
+        if !self.service.is_simulated() {
+            self.pending = None;
+            let reason = PaymentRefusal::NonSimulatedProvider;
+            self.notice = Some(StoreNotice::PurchaseRefused {
+                offer_id: pending.offer_id.clone(),
+                reason,
+            });
+            return StoreEvent::PurchaseRefused {
+                offer_id: pending.offer_id,
+                reason,
+            };
+        }
         let offer = self
             .catalog
             .offers(self.active_tab)
             .iter()
             .find(|o| o.id == pending.offer_id)
             .cloned();
-        let Some(offer) = offer else {
-            self.notice = Some(StoreNotice::PurchaseCancelled {
-                offer_id: pending.offer_id.clone(),
-            });
-            return StoreEvent::PurchaseFinished {
-                offer_id: pending.offer_id,
-                outcome: PaymentOutcome::Cancelled,
-            };
+        let outcome = match offer {
+            Some(offer) => self.service.purchase(&offer, now_ms),
+            None => PaymentOutcome::Cancelled,
         };
-        let outcome = self.service.purchase(&offer, now_ms);
+        self.apply_outcome(pending.transaction_id, outcome)
+    }
+
+    /// Applique un résultat de fournisseur uniquement s'il correspond à la
+    /// transaction en attente. Un résultat tardif (après fermeture ou
+    /// annulation), dupliqué ou hors ordre est rejeté sans crédit.
+    pub fn apply_outcome(&mut self, transaction_id: u64, outcome: PaymentOutcome) -> StoreEvent {
+        let matches = self
+            .pending
+            .as_ref()
+            .map(|p| p.transaction_id == transaction_id)
+            .unwrap_or(false);
+        if !matches {
+            return StoreEvent::StaleResultIgnored { transaction_id };
+        }
+        let pending = self.pending.take().expect("transaction vérifiée");
+        self.applied_outcomes += 1;
         self.notice = Some(match outcome {
             PaymentOutcome::Complete => StoreNotice::PurchaseComplete {
-                offer_id: offer.id.clone(),
+                offer_id: pending.offer_id.clone(),
             },
             PaymentOutcome::Cancelled => StoreNotice::PurchaseCancelled {
-                offer_id: offer.id.clone(),
+                offer_id: pending.offer_id.clone(),
+            },
+            PaymentOutcome::Refused(reason) => StoreNotice::PurchaseRefused {
+                offer_id: pending.offer_id.clone(),
+                reason,
             },
             PaymentOutcome::Failed(error) => StoreNotice::PurchaseFailed {
-                offer_id: offer.id.clone(),
+                offer_id: pending.offer_id.clone(),
                 error,
             },
         });
         StoreEvent::PurchaseFinished {
-            offer_id: offer.id,
+            offer_id: pending.offer_id,
             outcome,
+            transaction_id,
         }
     }
 
@@ -1138,9 +1390,11 @@ mod tests {
         StoreLabels {
             empty_catalog: Some("Aucune offre disponible".into()),
             unavailable: Some("Boutique indisponible".into()),
+            confirmation: Some("Confirmer cet achat simule".into()),
             pending: Some("Connexion simulee en cours".into()),
             complete: Some("Achat simule termine".into()),
             cancelled: Some("Achat simule annule".into()),
+            refused: Some("Achat simule refuse".into()),
             network_error: Some("Reseau indisponible (simulation)".into()),
             store_error: Some("Boutique momentanement indisponible".into()),
         }
@@ -1281,10 +1535,13 @@ mod tests {
             StoreEvent::PurchaseStarted {
                 offer_id: "t0-0".into(),
                 simulated: true,
+                transaction_id: 1,
             }
         );
         assert_eq!(store.pending_offer(), Some("t0-0"));
         assert_eq!(store.pending_started_ms(), Some(1_000));
+        assert_eq!(store.pending_transaction_id(), Some(1));
+        assert_eq!(store.pending_currency(), Some(Currency::RealMoney));
         assert_eq!(
             store.notice(),
             Some(&StoreNotice::PurchasePending {
@@ -1304,6 +1561,7 @@ mod tests {
             StoreEvent::PurchaseFinished {
                 offer_id: "t0-0".into(),
                 outcome: PaymentOutcome::Complete,
+                transaction_id: 1,
             }
         );
         assert_eq!(store.service().purchase_calls(), 1);
@@ -1355,6 +1613,7 @@ mod tests {
             StoreEvent::PurchaseFinished {
                 offer_id: "t0-0".into(),
                 outcome: PaymentOutcome::Failed(PaymentError::NoNetwork),
+                transaction_id: 1,
             }
         );
         assert_eq!(
@@ -1611,6 +1870,7 @@ mod tests {
             StoreEvent::PurchaseStarted {
                 offer_id: "t0-0".into(),
                 simulated: true,
+                transaction_id: 1,
             }
         );
         // double activation pendant la session : ignorée
@@ -1705,6 +1965,293 @@ mod tests {
         assert!(none.is_unavailable());
         assert_eq!(PANEL_FICHE_COUNT, 70);
         assert_eq!(ENTRY_FLAG_ID, "457600()+0x294");
+    }
+
+    #[test]
+    fn currencies_are_separated_between_tabs() {
+        assert_eq!(StoreTab::RealMoney.currency(), Currency::RealMoney);
+        assert_eq!(StoreTab::FreeAcorns.currency(), Currency::Acorns);
+
+        let mut catalog = catalog_with(1, 1);
+        catalog.tabs[0][0] = catalog.tabs[0][0]
+            .clone()
+            .with_currency(Currency::Acorns);
+        let mut store = store(SimulatedPaymentService::succeeding(), catalog);
+        let mut flag = 3;
+        store.open_from_collections(StoreTab::RealMoney, &mut flag);
+
+        assert_eq!(
+            store.request_confirmation(0),
+            StoreEvent::PurchaseRefused {
+                offer_id: "t0-0".into(),
+                reason: PaymentRefusal::CurrencyMismatch,
+            }
+        );
+        assert_eq!(store.confirmation_offer(), None);
+        assert_eq!(store.pending_offer(), None);
+        assert_eq!(store.service().purchase_calls(), 0);
+        assert_eq!(store.notice_text(), Some("Achat simule refuse"));
+
+        assert_eq!(
+            store.select_tab(StoreTab::FreeAcorns),
+            StoreEvent::TabChanged {
+                tab: StoreTab::FreeAcorns
+            }
+        );
+        let event = store.activate(0, 100);
+        assert_eq!(
+            event,
+            StoreEvent::PurchaseStarted {
+                offer_id: "t1-0".into(),
+                simulated: true,
+                transaction_id: 1,
+            }
+        );
+        assert_eq!(store.pending_currency(), Some(Currency::Acorns));
+        assert_eq!(
+            store.poll_purchase(120),
+            StoreEvent::PurchaseFinished {
+                offer_id: "t1-0".into(),
+                outcome: PaymentOutcome::Complete,
+                transaction_id: 1,
+            }
+        );
+    }
+
+    #[test]
+    fn confirmation_requires_validation_and_cancels_cleanly() {
+        let mut store = store(SimulatedPaymentService::succeeding(), catalog_with(2, 0));
+        let mut flag = 3;
+        store.open_from_collections(StoreTab::RealMoney, &mut flag);
+
+        assert_eq!(
+            store.request_confirmation(0),
+            StoreEvent::ConfirmationRequested {
+                offer_id: "t0-0".into(),
+                currency: Currency::RealMoney,
+            }
+        );
+        assert_eq!(store.confirmation_offer(), Some("t0-0"));
+        assert_eq!(store.service().purchase_calls(), 0);
+        assert_eq!(store.notice_text(), Some("Confirmer cet achat simule"));
+
+        assert_eq!(
+            store.confirm_purchase(100),
+            StoreEvent::PurchaseStarted {
+                offer_id: "t0-0".into(),
+                simulated: true,
+                transaction_id: 1,
+            }
+        );
+        assert_eq!(
+            store.confirm_purchase(101),
+            StoreEvent::DoubleActivationIgnored {
+                offer_id: "t0-0".into()
+            }
+        );
+        assert_eq!(store.service().purchase_calls(), 0);
+        assert_eq!(
+            store.poll_purchase(120),
+            StoreEvent::PurchaseFinished {
+                offer_id: "t0-0".into(),
+                outcome: PaymentOutcome::Complete,
+                transaction_id: 1,
+            }
+        );
+        assert_eq!(store.service().purchase_calls(), 1);
+
+        // une confirmation annulée ne contacte jamais le service
+        assert_eq!(
+            store.request_confirmation(1),
+            StoreEvent::ConfirmationRequested {
+                offer_id: "t0-1".into(),
+                currency: Currency::RealMoney,
+            }
+        );
+        assert_eq!(
+            store.cancel_confirmation(),
+            StoreEvent::ConfirmationCancelled {
+                offer_id: "t0-1".into()
+            }
+        );
+        assert_eq!(store.confirmation_offer(), None);
+        assert_eq!(store.confirm_purchase(130), StoreEvent::NothingToConfirm);
+        assert_eq!(store.service().purchase_calls(), 1);
+        assert_eq!(store.notice_text(), Some("Achat simule annule"));
+    }
+
+    #[test]
+    fn refused_outcome_is_explicit_and_keeps_panel_open() {
+        let service = SimulatedPaymentService::succeeding()
+            .with_outcomes([PaymentOutcome::Refused(PaymentRefusal::OfferUnavailable)]);
+        let mut store = store(service, catalog_with(1, 0));
+        let mut flag = 3;
+        store.open_from_collections(StoreTab::RealMoney, &mut flag);
+        store.activate(0, 10);
+        assert_eq!(
+            store.poll_purchase(20),
+            StoreEvent::PurchaseFinished {
+                offer_id: "t0-0".into(),
+                outcome: PaymentOutcome::Refused(PaymentRefusal::OfferUnavailable),
+                transaction_id: 1,
+            }
+        );
+        assert_eq!(
+            store.notice(),
+            Some(&StoreNotice::PurchaseRefused {
+                offer_id: "t0-0".into(),
+                reason: PaymentRefusal::OfferUnavailable,
+            })
+        );
+        assert_eq!(store.notice_text(), Some("Achat simule refuse"));
+        assert_eq!(store.pending_offer(), None);
+        assert_eq!(store.applied_outcomes(), 1);
+        assert!(store.is_open());
+    }
+
+    #[test]
+    fn stale_duplicate_and_out_of_order_results_never_apply() {
+        let mut store = store(SimulatedPaymentService::succeeding(), catalog_with(2, 0));
+        let mut flag = 3;
+        store.open_from_collections(StoreTab::RealMoney, &mut flag);
+
+        // transaction 1 annulée, puis transaction 2 ouverte
+        store.activate(0, 10);
+        assert_eq!(
+            store.cancel_purchase(),
+            StoreEvent::PurchaseFinished {
+                offer_id: "t0-0".into(),
+                outcome: PaymentOutcome::Cancelled,
+                transaction_id: 1,
+            }
+        );
+        assert_eq!(
+            store.activate(1, 20),
+            StoreEvent::PurchaseStarted {
+                offer_id: "t0-1".into(),
+                simulated: true,
+                transaction_id: 2,
+            }
+        );
+
+        // résultat tardif de la transaction 1 : ignoré, la 2 reste en attente
+        assert_eq!(
+            store.apply_outcome(1, PaymentOutcome::Complete),
+            StoreEvent::StaleResultIgnored { transaction_id: 1 }
+        );
+        assert_eq!(store.pending_offer(), Some("t0-1"));
+        assert_eq!(store.applied_outcomes(), 0);
+        assert_eq!(
+            store.notice(),
+            Some(&StoreNotice::PurchasePending {
+                offer_id: "t0-1".into()
+            })
+        );
+
+        // résultat valide de la transaction 2
+        assert_eq!(
+            store.apply_outcome(2, PaymentOutcome::Complete),
+            StoreEvent::PurchaseFinished {
+                offer_id: "t0-1".into(),
+                outcome: PaymentOutcome::Complete,
+                transaction_id: 2,
+            }
+        );
+        assert_eq!(store.applied_outcomes(), 1);
+
+        // livraison en double du même résultat : aucun second crédit
+        assert_eq!(
+            store.apply_outcome(2, PaymentOutcome::Complete),
+            StoreEvent::StaleResultIgnored { transaction_id: 2 }
+        );
+        assert_eq!(store.applied_outcomes(), 1);
+        assert_eq!(
+            store.notice(),
+            Some(&StoreNotice::PurchaseComplete {
+                offer_id: "t0-1".into()
+            })
+        );
+
+        // résultat tardif après fermeture : ignoré
+        store.activate(0, 30);
+        store.close(&mut flag);
+        assert_eq!(
+            store.apply_outcome(3, PaymentOutcome::Complete),
+            StoreEvent::StaleResultIgnored { transaction_id: 3 }
+        );
+        assert_eq!(store.applied_outcomes(), 1);
+        assert_eq!(
+            store.notice(),
+            Some(&StoreNotice::PurchaseInterrupted {
+                offer_id: "t0-0".into()
+            })
+        );
+    }
+
+    struct RealProvider {
+        purchases: u32,
+    }
+
+    impl PaymentService for RealProvider {
+        fn purchase(&mut self, _offer: &StoreOffer, _now_ms: u64) -> PaymentOutcome {
+            self.purchases += 1;
+            PaymentOutcome::Complete
+        }
+
+        fn refresh(&mut self, _now_ms: u64) -> Result<(), PaymentError> {
+            Ok(())
+        }
+
+        fn is_simulated(&self) -> bool {
+            false
+        }
+    }
+
+    #[test]
+    fn non_simulated_provider_is_rejected_before_any_call() {
+        let mut store = OnlineStore::new(
+            RealProvider { purchases: 0 },
+            catalog_with(1, 0),
+            synthetic_labels(),
+            synthetic_layout(),
+        );
+        let mut flag = 3;
+        store.open_from_collections(StoreTab::RealMoney, &mut flag);
+        assert!(!store.is_simulated());
+        assert_eq!(
+            store.request_confirmation(0),
+            StoreEvent::ConfirmationRequested {
+                offer_id: "t0-0".into(),
+                currency: Currency::RealMoney,
+            }
+        );
+        assert_eq!(
+            store.confirm_purchase(10),
+            StoreEvent::PurchaseRefused {
+                offer_id: "t0-0".into(),
+                reason: PaymentRefusal::NonSimulatedProvider,
+            }
+        );
+        assert_eq!(store.pending_offer(), None);
+        assert_eq!(store.service().purchases, 0);
+        assert_eq!(store.notice_text(), Some("Achat simule refuse"));
+    }
+
+    #[test]
+    fn long_localized_labels_are_preserved_verbatim() {
+        let long = "Confirmation d’achat simulé : vérifiez l’offre et la devise avant de continuer, aucun débit réel ne sera effectué.";
+        let mut labels = synthetic_labels();
+        labels.confirmation = Some(long.to_string());
+        let mut store = OnlineStore::new(
+            SimulatedPaymentService::succeeding(),
+            catalog_with(1, 0),
+            labels,
+            synthetic_layout(),
+        );
+        let mut flag = 3;
+        store.open_from_collections(StoreTab::RealMoney, &mut flag);
+        store.request_confirmation(0);
+        assert_eq!(store.notice_text(), Some(long));
     }
 
     #[test]
