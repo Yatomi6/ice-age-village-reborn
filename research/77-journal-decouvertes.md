@@ -159,3 +159,11 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   extrait les extraFlags via le lecteur BSprite, puis reproduit cette branche
   dans P55. L'ancien cache de test n'a pas `blobs/`; le contrôle utilise un
   cache reconstruit directement depuis l'APK.
+- Dialogue d'introduction : `FUN_00504e98` pousse six entrées dans la file
+  `FUN_006f39f4`, clés `Dialog_NewStoryDialog_1_1`, puis `_1_4` à `_1_8`.
+  Le champ latéral passé dans les appels alterne 0/1. `FUN_006f56ac` appelle
+  le callback éventuel puis marque l'entrée courante à fermer via
+  `FUN_006f3618`; le dernier élément porte `FUN_004c888c`. Le client charge
+  ces six textes et choisit les rangées correspondantes de `19_055`; il fait
+  avancer au clic dans les bornes dessinées de la flèche. La zone native de
+  hit-test et l'état après le callback final restent à valider.

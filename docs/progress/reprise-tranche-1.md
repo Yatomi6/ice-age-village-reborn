@@ -1,6 +1,6 @@
 # Reprise immédiate — tranche 1 « Démarrage »
 
-**Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, lancer `./dev run <cache>` pour le chemin d'ouverture P55. La langue suit le mapping natif `FUN_004b71c0` et la locale Linux. `/27_003=00`; le portrait utilise l'échelle native (1 standard, 0,5 si le côté court est inférieur à 321 px). U027 reste ouvert pour la relation avec la sauvegarde, le placement du texte et les interactions.
+**Tranche 1 — [dialogue P55](../../research/78-dialogue-p55.md)**. Après réimport ETC1 avec panneaux, polices et logo, lancer `./dev run <cache>` pour le chemin d'ouverture P55. La langue suit le mapping natif `FUN_004b71c0`; le facteur portrait suit le profil natif. Les six répliques de la file alternent les layouts gauche/droite et la flèche fait avancer cette file. U027 reste ouvert pour vérifier la cible tactile, le placement du texte, la relation avec la sauvegarde et le callback final vers le village.
 
 
 **Mise à jour 29/12 — U024** : le choix de l'astuce est décodé et implémenté (`21_000` clé 847 = 23, MT19937 `FUN_0072ac9c` à graine `time(NULL)`, clé `MessageLoadingScreenHint<index+1>`). La police exacte de la ligne d'astuce côté Java reste à confirmer.

@@ -135,16 +135,31 @@ impl Sprite {
 
 pub(super) struct Dialogue {
     rows: Vec<Vec<i16>>,
+    lines: Vec<DialogueLine>,
+    line_index: usize,
     portrait: Sprite,
     portrait_ratio: u32,
     tail: Sprite,
     bubble: Sprite,
     arrow: Sprite,
     space: f32,
-    text: String,
     height: i32,
     leading: i32,
 }
+
+struct DialogueLine {
+    text: String,
+    side: usize,
+}
+
+const INTRO_LINES: [(&str, usize); 6] = [
+    ("Dialog_NewStoryDialog_1_1", 0),
+    ("Dialog_NewStoryDialog_1_4", 1),
+    ("Dialog_NewStoryDialog_1_5", 0),
+    ("Dialog_NewStoryDialog_1_6", 1),
+    ("Dialog_NewStoryDialog_1_7", 0),
+    ("Dialog_NewStoryDialog_1_8", 1),
+];
 
 fn wrap(text: &str, width: f32, font: &Font<'_>) -> Option<String> {
     let mut lines = Vec::new();
@@ -202,7 +217,6 @@ impl Dialogue {
         let markers = header.fmodules.get(start..start + 3)?;
         let height = i32::from(markers[1].y) - i32::from(markers[0].y);
         let leading = i32::from(markers[2].y) - i32::from(markers[1].y);
-        let text = lang.get("Dialog_NewStoryDialog_1_1")?;
         let space = *advances.get(mapping.iter().position(|&cp| cp == Some(' ' as u32))?)?;
         let font = Font::new(
             Atlas { id: 2, header },
@@ -211,16 +225,28 @@ impl Dialogue {
             space,
             (height + leading) as f32,
         );
-        for c in text.chars().chain([' ']).filter(|&c| c != '\n') {
-            let frame = header.frames.get(font.glyph(c)?)?;
-            if frame.fmodule_count == 0
-                || header.fmodules.get(frame.first_fmodule as usize)?.module != 0
-            {
-                return None;
+        let mut lines = Vec::with_capacity(INTRO_LINES.len());
+        for &(key, side) in &INTRO_LINES {
+            let text = lang.get(key)?;
+            for c in text.chars().chain([' ']).filter(|&c| c != '\n') {
+                let frame = header.frames.get(font.glyph(c)?)?;
+                if frame.fmodule_count == 0
+                    || header.fmodules.get(frame.first_fmodule as usize)?.module != 0
+                {
+                    return None;
+                }
             }
+            let text_row = &rows[if side == 0 { 5 } else { 10 }];
+            lines.push(DialogueLine {
+                text: wrap(text, text_row[5] as f32, &font)?,
+                side,
+            });
         }
-        let text = wrap(text, rows[5][5] as f32, &font)?;
-        let arrow = Sprite::load(cache, rows[4][5], &[rows[4][6] as usize])?;
+        let arrow = Sprite::load(
+            cache,
+            rows[4][5],
+            &[rows[4][6] as usize, rows[9][6] as usize],
+        )?;
         let anim = arrow.header.anims.first()?;
         let af = arrow.header.aframes.get(anim.first_aframe as usize)?;
         if anim.aframe_count == 0 || af.flags != 0 || aframe_index(af) != rows[4][6] as usize {
@@ -231,25 +257,38 @@ impl Dialogue {
             .map(|i| (bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32)
             .iter()
             .sum::<i32>();
-        let block = i32::try_from(text.lines().count())
-            .ok()?
-            .checked_mul(height + leading)?
-            .checked_sub(leading)?;
-        if height <= 0 || leading < 0 || block > 640 - 4 * MARGIN || height_fixed > 640 - 2 * MARGIN
-        {
+        if height <= 0 || leading < 0 || height_fixed > 640 - 2 * MARGIN {
             return None;
         }
-        let portrait = Sprite::load(cache, rows[1][5], &[rows[1][6] as usize])?;
+        for line in &lines {
+            let block = i32::try_from(line.text.lines().count())
+                .ok()?
+                .checked_mul(height + leading)?
+                .checked_sub(leading)?;
+            if block > 640 - 4 * MARGIN {
+                return None;
+            }
+        }
+        let portrait = Sprite::load(
+            cache,
+            rows[1][5],
+            &[rows[1][6] as usize, rows[6][6] as usize],
+        )?;
         let portrait_ratio = companion_ratio(&std::fs::read(cache.join("blobs/27_003.bin")).ok()?)?;
         Some(Self {
             space,
             arrow,
             portrait,
             portrait_ratio,
-            tail: Sprite::load(cache, rows[3][5], &[rows[3][6] as usize])?,
+            tail: Sprite::load(
+                cache,
+                rows[3][5],
+                &[rows[3][6] as usize, rows[8][6] as usize],
+            )?,
             bubble,
             rows,
-            text,
+            lines,
+            line_index: 0,
             height,
             leading,
         })
@@ -282,7 +321,24 @@ impl Dialogue {
         // `FUN_004bfba0`: /27_003=0, flags /26_003 extraFlags=0x200.
         // `FUN_004a5bb0` active DAT_019ac290 sous 321 px; dans ce profil le
         // chargeur applique 0,5, sinon `FUN_007933ac` laisse l'échelle à 1.
-        let portrait = &self.rows[1];
+        let current = &self.lines[self.line_index];
+        let (portrait, bubble_row, tail, arrow_row, text_row) = if current.side == 0 {
+            (
+                &self.rows[1],
+                &self.rows[2],
+                &self.rows[3],
+                &self.rows[4],
+                &self.rows[5],
+            )
+        } else {
+            (
+                &self.rows[6],
+                &self.rows[7],
+                &self.rows[8],
+                &self.rows[9],
+                &self.rows[10],
+            )
+        };
         let scale = portrait_profile_scale(
             size,
             self.portrait_ratio,
@@ -291,13 +347,12 @@ impl Dialogue {
         );
         self.portrait
             .draw(portrait[6] as usize, pos(portrait) * unit, unit * scale);
-        let tail = &self.rows[3];
         self.tail.draw(tail[6] as usize, pos(tail) * unit, unit);
 
         // 00619f8c, un bloc de texte court sans titre.
-        let anchor = pos(&self.rows[2]);
-        let line = self.height + self.leading;
-        let block = self.text.lines().count() as i32 * line - self.leading;
+        let anchor = pos(bubble_row);
+        let line_height = self.height + self.leading;
+        let block = current.text.lines().count() as i32 * line_height - self.leading;
         let h = |i: usize| (self.bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32;
         let margin = MARGIN;
         let extra = (block + 2 * margin - h(58) - h(60)).max(0);
@@ -315,14 +370,13 @@ impl Dialogue {
         draw(60, top + h(58) + extra, 1.);
         // UI+0x1758, première image de l'animation 0 (005f1250).
         let af = &self.arrow.header.aframes[self.arrow.header.anims[0].first_aframe as usize];
-        let origin = vec2(pos(&self.rows[4]).x, (top + h(58) + extra + 46) as f32);
+        let origin = vec2(pos(arrow_row).x, (top + h(58) + extra + 46) as f32);
         self.arrow.draw(
             aframe_index(af),
             (origin + vec2(af.x as f32, af.y as f32)) * unit,
             unit,
         );
-        let row = &self.rows[5];
-        let center_text = pos(row) + vec2((row[5] / 2) as f32, (row[6] / 2) as f32);
+        let center_text = pos(text_row) + vec2((text_row[5] / 2) as f32, (text_row[6] / 2) as f32);
         let font = Font::new(
             Atlas {
                 id: 2,
@@ -331,11 +385,56 @@ impl Dialogue {
             screen.mapping.as_deref(),
             &screen.advances,
             self.space,
-            line as f32,
+            line_height as f32,
         );
         let y = center_text.y + (center - block / 2 + self.height) as f32 - anchor.y;
-        let item = loading_text(&font, &self.text, [center_text.x, y]);
+        let item = loading_text(&font, &current.text, [center_text.x, y]);
         screen.render(&compose(viewport, &[item]), [1.; 3]);
+    }
+
+    pub(super) fn advance_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
+        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1].max(1) as f32)) as u32;
+        if w == 0 {
+            return false;
+        }
+        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        let root = &self.rows[0];
+        let x = i64::from(root[2]) * i64::from(w) / 960;
+        let dx = x as f32 - root[2] as f32;
+        let pos = |r: &[i16]| vec2(r[2] as f32 + dx, r[3] as f32);
+        let side = self.lines[self.line_index].side;
+        let (bubble_row, arrow_row) = if side == 0 {
+            (&self.rows[2], &self.rows[4])
+        } else {
+            (&self.rows[7], &self.rows[9])
+        };
+        let block = self.lines[self.line_index].text.lines().count() as i32
+            * (self.height + self.leading)
+            - self.leading;
+        let h = |i: usize| (self.bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32;
+        let extra = (block + 2 * MARGIN - h(58) - h(60)).max(0);
+        let half = (h(58) + extra + h(60)) / 2;
+        let center = (pos(bubble_row).y as i32).clamp(half + MARGIN, 640 - half - MARGIN);
+        let top = center - half;
+        let af = &self.arrow.header.aframes[self.arrow.header.anims[0].first_aframe as usize];
+        let frame = &self.arrow.header.frames[aframe_index(af)];
+        let Some(bounds) = frame.bounds else {
+            return false;
+        };
+        let origin = vec2(pos(arrow_row).x, (top + h(58) + extra + 46) as f32)
+            + vec2(af.x as f32, af.y as f32);
+        let rect = Rect::new(
+            (origin.x + bounds.x as f32) * unit.x,
+            (origin.y + bounds.y as f32) * unit.y,
+            bounds.w as f32 * unit.x,
+            bounds.h as f32 * unit.y,
+        );
+        if rect.contains(point) && self.line_index + 1 < self.lines.len() {
+            self.line_index += 1;
+            true
+        } else {
+            false
+        }
     }
 }
 
@@ -344,15 +443,42 @@ mod profile_tests {
     use super::*;
 
     #[test]
+    fn first_story_queue_keeps_native_order_and_side_flag() {
+        assert_eq!(
+            INTRO_LINES,
+            [
+                ("Dialog_NewStoryDialog_1_1", 0),
+                ("Dialog_NewStoryDialog_1_4", 1),
+                ("Dialog_NewStoryDialog_1_5", 0),
+                ("Dialog_NewStoryDialog_1_6", 1),
+                ("Dialog_NewStoryDialog_1_7", 0),
+                ("Dialog_NewStoryDialog_1_8", 1),
+            ]
+        );
+    }
+
+    #[test]
     fn portrait_profile_scale_uses_native_min_dimension_branch() {
         assert_eq!(companion_ratio(b"00\r\n"), Some(0));
         assert_eq!(companion_ratio(b"34\r\n"), Some(0x403));
         assert_eq!(companion_ratio(b"bad"), None);
-        assert_eq!(portrait_profile_scale([320, 640], 0, 0x284d8d31, 0x200), 0.5);
-        assert_eq!(portrait_profile_scale([321, 640], 0, 0x284d8d31, 0x200), 1.0);
-        assert_eq!(portrait_profile_scale([960, 540], 0, 0x284d8d31, 0x200), 1.0);
+        assert_eq!(
+            portrait_profile_scale([320, 640], 0, 0x284d8d31, 0x200),
+            0.5
+        );
+        assert_eq!(
+            portrait_profile_scale([321, 640], 0, 0x284d8d31, 0x200),
+            1.0
+        );
+        assert_eq!(
+            portrait_profile_scale([960, 540], 0, 0x284d8d31, 0x200),
+            1.0
+        );
         assert_eq!(portrait_profile_scale([960, 540], 0, 1 << 26, 0), 2.0);
-        assert_eq!(portrait_profile_scale([320, 640], 0x403, 0x284d8d31, 0x200), 2.0 / 3.0);
+        assert_eq!(
+            portrait_profile_scale([320, 640], 0x403, 0x284d8d31, 0x200),
+            2.0 / 3.0
+        );
     }
 }
 

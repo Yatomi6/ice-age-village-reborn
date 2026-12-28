@@ -112,6 +112,6 @@ ouverte (U024). Vérifié par `cargo test -p reborn-app` (16 tests).
 
 ### Contrôle isolé P55
 
-Voir [recherche 78](../../research/78-dialogue-p55.md). Après réimport dans un cache privé avec les polices et le logo, lancer `./dev run <cache>` : le client choisit la langue selon `FUN_004b71c0` et affiche P55 au démarrage. Le déclenchement natif est sourcé (`+0xa36` → 00505dc8 → 00504e98). Le facteur du portrait est maintenant sourcé par `FUN_004bfba0` et suit le profil natif. Le lien avec la sauvegarde, le placement du texte et l'interaction restent à établir. La comparaison propriétaire du chemin normal n'est pas encore faite.
+Voir [recherche 78](../../research/78-dialogue-p55.md). Après réimport dans un cache privé avec les polices et le logo, lancer `./dev run <cache>` : le client choisit la langue selon `FUN_004b71c0`, applique le facteur portrait de `FUN_004bfba0` et rend les six répliques mises en file par `FUN_00504e98`, avec l'alternance gauche/droite. Le clic dans la zone dessinée de la flèche avance. Restent à vérifier au toucher la cible exacte, le placement des glyphes, le lien avec la sauvegarde, le callback final vers le village et la comparaison propriétaire.
 
 La mise à jour des fichiers partagés `UNKNOWNS.md`, `PROGRESS.md` et du tableau de bord est à faire par l'intégrateur lors de l'intégration : ce worktree reste limité au code et à la documentation de tranche/recherche.

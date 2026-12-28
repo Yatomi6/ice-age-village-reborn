@@ -20,3 +20,27 @@ Sources locales ARM64, adresses Ghidra (ELF + 0x100000). La capture privée sert
 ## Flèche séparée
 
 La frame 60 contient le disque vide. 00497ab0–00497ac8 crée UI+0x1758 quand dialogue+0x99 est nul. 005f1250 charge /28 index 0 et appelle 0085664c pour l'animation 0. 00569bec–00569bfc passe le X du widget 4. 00619f8c positionne l'animation au Y du bas de bulle augmenté de 016587ac (46), via 008565dc puis 00856964. L'instant initial se lit dans le premier AFrame de l'animation, sans supposer de cadence.
+
+## File et activation des répliques
+
+- `FUN_00504e98` met en file six `FUN_006f36cc`, dans cet ordre :
+  `Dialog_NewStoryDialog_1_1`, puis `_1_4`, `_1_5`, `_1_6`, `_1_7`, `_1_8`.
+  Les appels passent le champ latéral `param_14` de `FUN_006f36cc` comme
+  `0, 1, 0, 1, 0, 1`. Le dernier passe `FUN_004c888c` comme callback de fin.
+- `FUN_006f36cc` construit le message avec `FUN_006f4858`, puis
+  `FUN_006f39f4` l'insère dans la file. `FUN_006f4ae8` copie le champ latéral
+  de l'objet vers `UI+0xb1c`; le dispatch P55 `FUN_005e1844`, case `0x37`,
+  choisit l'entrée `0165b5e0[UI+0xb1c]` (les deux premières valeurs sont 8 et
+  9). Le panneau `19_055` fournit les deux layouts : lignes T1/portrait,
+  bulle, queue et flèche dans les rangées 1–5 puis 6–10, avec texte T7 aux
+  rangées 5 et 10.
+- L'activation virtuelle `FUN_006f56ac` appelle le callback stocké s'il y en a
+  un, puis appelle `FUN_006f3618` (pose le marqueur de fermeture `+0x10=1`).
+  Pour le dernier message, le callback `FUN_004c888c` nettoie l'état du
+  dialogue. Cela prouve l'ordre et le retrait sur activation. Le code Linux
+  avance actuellement sur la zone dessinée de la flèche, calculée depuis sa
+  frame BSprite et son placement; l'étendue exacte de la cible native reste à
+  comparer au toucher propriétaire.
+- L'état après `FUN_004c888c` et le lien avec la sauvegarde restent à décoder;
+  le client conserve donc la dernière réplique au lieu d'inventer l'écran
+  suivant.

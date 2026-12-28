@@ -25,7 +25,6 @@ use std::path::{Path, PathBuf};
 
 const NOTICE: &str = "Interface inventée retirée. Reconstruction à partir des fonctions décodées.";
 
-
 /// Fond de l'écran de démarrage, extrait de `res/drawable/logo_background_color.xml`
 /// (APK) par `reborn-import --splash`. Aucune valeur n'est choisie par le client.
 #[derive(Deserialize)]
@@ -93,12 +92,24 @@ fn draw_splash(splash: &Splash) {
     if splash.background.angle == 90.0 {
         for y in 0..height as u32 {
             let t = y as f32 / (height - 1.0).max(1.0);
-            draw_rectangle(0.0, y as f32, width, 1.0, gradient_color(&splash.background, t));
+            draw_rectangle(
+                0.0,
+                y as f32,
+                width,
+                1.0,
+                gradient_color(&splash.background, t),
+            );
         }
     } else {
         for x in 0..width as u32 {
             let t = x as f32 / (width - 1.0).max(1.0);
-            draw_rectangle(x as f32, 0.0, 1.0, height, gradient_color(&splash.background, t));
+            draw_rectangle(
+                x as f32,
+                0.0,
+                1.0,
+                height,
+                gradient_color(&splash.background, t),
+            );
         }
     }
     // Layout `gi_layout_logo.xml` : ImageView plein écran, scaleType=6 (centerCrop).
@@ -203,8 +214,18 @@ async fn main() {
                 next_frame().await;
                 continue;
             }
-        } else if let Some(screen) = &loading {
+        } else if let Some(screen) = &mut loading {
             screen.draw();
+            if is_mouse_button_pressed(MouseButton::Left) {
+                let (x, y) = mouse_position();
+                screen.advance_at(
+                    [
+                        screen_width().max(1.0) as u32,
+                        screen_height().max(1.0) as u32,
+                    ],
+                    vec2(x, y),
+                );
+            }
             extensions.draw();
             if monitor.frame(None, None, 0.0, Vec2::ZERO) {
                 break;
@@ -263,7 +284,10 @@ mod shell_tests {
         };
         let top = gradient_color(&bg, 0.0);
         let bottom = gradient_color(&bg, 1.0);
-        assert_eq!([top.r, top.g, top.b], [3.0 / 255.0, 143.0 / 255.0, 250.0 / 255.0]);
+        assert_eq!(
+            [top.r, top.g, top.b],
+            [3.0 / 255.0, 143.0 / 255.0, 250.0 / 255.0]
+        );
         assert_eq!(
             [bottom.r, bottom.g, bottom.b],
             [4.0 / 255.0, 191.0 / 255.0, 251.0 / 255.0]

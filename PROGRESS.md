@@ -1,6 +1,6 @@
 # État d'avancement
 
-**Tranche 1 — [dialogue P55](research/78-dialogue-p55.md)**. Le lancement ouvre maintenant P55 et sélectionne sa langue via `FUN_004b71c0`. Le facteur du portrait suit le profil natif. La sauvegarde, le placement du texte et les interactions restent à vérifier; essai propriétaire du chemin normal en attente.
+**Tranche 1 — [dialogue P55](research/78-dialogue-p55.md)**. Le lancement ouvre P55; la file des six premières répliques, leur alternance de layout et l'activation par flèche sont implémentées depuis les fonctions natives. La cible tactile, le placement exact du texte, le callback final vers le village et la sélection selon sauvegarde restent à vérifier par comparaison et essai propriétaire.
 
 
 _Mise à jour du 28 décembre 2026._

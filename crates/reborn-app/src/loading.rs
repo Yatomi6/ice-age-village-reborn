@@ -172,11 +172,9 @@ impl MersenneTwister {
 
     fn twist(&mut self) {
         for i in 0..624 {
-            let y = (self.state[i] & 0x8000_0000)
-                | (self.state[(i + 1) % 624] & 0x7fff_ffff);
-            self.state[i] = self.state[(i + 397) % 624]
-                ^ (y >> 1)
-                ^ if y & 1 != 0 { 0x9908_b0df } else { 0 };
+            let y = (self.state[i] & 0x8000_0000) | (self.state[(i + 1) % 624] & 0x7fff_ffff);
+            self.state[i] =
+                self.state[(i + 397) % 624] ^ (y >> 1) ^ if y & 1 != 0 { 0x9908_b0df } else { 0 };
         }
         self.index = 0;
     }
@@ -321,9 +319,8 @@ impl LoadingScreen {
             Err(_) => language_index()?,
         };
         let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
-        let dialogue = intro::Dialogue::load(
-            cache, &lang, &font_header, mapping.as_deref()?, &advances,
-        )?;
+        let dialogue =
+            intro::Dialogue::load(cache, &lang, &font_header, mapping.as_deref()?, &advances)?;
         Some(Self {
             intro: Some(dialogue),
             background,
@@ -354,7 +351,10 @@ impl LoadingScreen {
     }
 
     pub fn draw(&self) {
-        let screen = [screen_width().max(1.0) as u32, screen_height().max(1.0) as u32];
+        let screen = [
+            screen_width().max(1.0) as u32,
+            screen_height().max(1.0) as u32,
+        ];
         if let Some(dialogue) = &self.intro {
             dialogue.draw(self, screen);
             return;
@@ -373,10 +373,7 @@ impl LoadingScreen {
                 },
                 BACKGROUND_FRAME,
             ),
-            [
-                (logical_w / 2.0).round(),
-                REFERENCE_HEIGHT / 2.0,
-            ],
+            [(logical_w / 2.0).round(), REFERENCE_HEIGHT / 2.0],
         );
         background.scale = [logical_w / self.background_frame_width(), 1.0];
         background.effect = Effect::VISIBLE;
@@ -403,7 +400,10 @@ impl LoadingScreen {
         // Page de récit affichée pendant le chargement (hors village) :
         // texte centré, police 0x520 → atlas 1_000 en français, couleur
         // `FUN_0053f910(ui, 0x520, 2)`.
-        if let Some(page) = self.story.get(story_page_index(self.story.len(), self.progress)) {
+        if let Some(page) = self
+            .story
+            .get(story_page_index(self.story.len(), self.progress))
+        {
             let story = loading_text(
                 &font,
                 page,
@@ -412,6 +412,12 @@ impl LoadingScreen {
             let story_draws = compose(viewport, &[story]);
             self.render(&story_draws, STORY_COLOR);
         }
+    }
+
+    pub fn advance_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
+        self.intro
+            .as_mut()
+            .is_some_and(|dialogue| dialogue.advance_at(size, point))
     }
 
     fn render(&self, draws: &[Draw], tint: [f32; 3]) {
@@ -461,7 +467,10 @@ mod tests {
 
     #[test]
     fn logical_size_matches_decoded_height() {
-        assert_eq!(LoadingScreen::logical_width(1280.0, 720.0), 1280.0 * 640.0 / 720.0);
+        assert_eq!(
+            LoadingScreen::logical_width(1280.0, 720.0),
+            1280.0 * 640.0 / 720.0
+        );
         assert_eq!(LoadingScreen::logical_width(0.0, 0.0), 0.0);
     }
 
@@ -485,8 +494,18 @@ mod tests {
             pixel_format: None,
             header_len: 0,
             rects: vec![],
-            modules: vec![Module::Image { x: 0, y: 0, w: 2, h: 2 }],
-            fmodules: vec![FModule { module: 0, x: 0, y: 0, flags: 0 }],
+            modules: vec![Module::Image {
+                x: 0,
+                y: 0,
+                w: 2,
+                h: 2,
+            }],
+            fmodules: vec![FModule {
+                module: 0,
+                x: 0,
+                y: 0,
+                flags: 0,
+            }],
             frames: vec![frame; 3],
             aframes: vec![],
             anims: vec![],
