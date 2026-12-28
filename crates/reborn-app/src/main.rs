@@ -25,10 +25,6 @@ use std::path::{Path, PathBuf};
 
 const NOTICE: &str = "Interface inventée retirée. Reconstruction à partir des fonctions décodées.";
 
-/// Durée d'affichage du logo avant l'écran de chargement interne.
-/// La durée exacte reste inconnue (U026) ; le passage est rendu automatique
-/// comme dans le jeu original.
-const SPLASH_DURATION_S: f64 = 2.0;
 
 /// Fond de l'écran de démarrage, extrait de `res/drawable/logo_background_color.xml`
 /// (APK) par `reborn-import --splash`. Aucune valeur n'est choisie par le client.
@@ -177,7 +173,10 @@ async fn main() {
     }
     let mut loading: Option<loading::LoadingScreen> = None;
     let mut show_loading = false;
-    let splash_start = get_time();
+    // Le logo reste affiché tant que les ressources de l'écran suivant ne
+    // sont pas chargées ; il se ferme ensuite automatiquement, comme dans
+    // l'original (`PackageUtils::CloseLogo` après chargement, U026).
+    let mut splash_preloaded = false;
     loop {
         if !show_loading {
             if let Some(splash) = &splash {
@@ -189,16 +188,17 @@ async fn main() {
                 if is_key_pressed(KeyCode::Escape) {
                     break;
                 }
-                // Passage automatique vers l'écran de chargement décodé.
-                // La durée exacte du logo reste à confirmer (U026).
-                if get_time() - splash_start >= SPLASH_DURATION_S {
+                // Préchargement de l'écran décodé pendant le logo, puis
+                // fermeture automatique dès qu'il est prêt (aucun délai
+                // arbitraire : la condition réelle reste U026).
+                if !splash_preloaded {
+                    splash_preloaded = true;
+                    loading = loading::LoadingScreen::load(&cache);
                     if loading.is_none() {
-                        loading = loading::LoadingScreen::load(&cache);
-                        if loading.is_none() {
-                            event!(2, "écran de chargement : ressources absentes du cache");
-                        }
+                        event!(2, "écran de chargement : ressources absentes du cache");
                     }
-                    show_loading = loading.is_some();
+                } else if loading.is_some() {
+                    show_loading = true;
                 }
                 next_frame().await;
                 continue;

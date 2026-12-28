@@ -46,5 +46,5 @@ inconnues U014–U015.
 
 ## 29 décembre 2026 — passation tranche 1
 
-- Passage automatique logo → écran de chargement (`SPLASH_DURATION_S = 2.0` s, provisoire U026).
+- Passage automatique logo → écran de chargement lié au préchargement, sans délai arbitraire (condition réelle U026).
 - Fiche de reprise complète : [`docs/progress/reprise-tranche-1.md`](docs/progress/reprise-tranche-1.md).

@@ -40,7 +40,7 @@ inventée). Voir la décision
 | U023 | Animation | Unité de `DEFAULT_TICK_MS = 33` (0x8563cc) présumée en millisecondes | Décompilation de l'appelant ou test en jeu | ouvert |
 | U024 | Démarrage / chargement | Choix de l'astuce affichée (`MessageLoadingScreenHint1..23`) et police exacte de la ligne d'astuce | Fonction de tirage et appel de police dans `FUN_00561ab0`/`FUN_00493a74` | ouvert |
 | U025 | Démarrage / chargement | Langue sélectionnée au lancement (l'écran de chargement utilise pour l'instant `22.pak_001` = français) | Fonction de sélection de langue du moteur | ouvert |
-| U026 | Démarrage / chargement | Durée exacte d'affichage du logo avant passage automatique à l'écran de chargement (valeur provisoire : 2 s) | Condition temporelle dans `FUN_005f4b2c` / gestion `PackageUtils::CloseLogo` | ouvert |
+| U026 | Démarrage / chargement | Condition exacte de fermeture du logo (`PackageUtils::CloseLogo`, `FUN_005f4b2c`) : lier le passage automatique au chargement terminé, sans durée arbitraire | Décompilation de la condition d'appel de `CloseLogo` / état `0xd0c` | ouvert |
 
 ## Convention dans le code
 

@@ -30,10 +30,11 @@
   récent).
 - Jalon 1 validé : écran de démarrage bleu + logo Gameloft (`9bc3e2a`).
 - Jalon 2 en cours : écran de chargement `30_003` + astuce `.LANG`.
-  Le passage logo → chargement est désormais **automatique** après
-  `SPLASH_DURATION_S = 2.0` s (valeur provisoire, U026). Le propriétaire a
-  confirmé que l'écran ressemble à l'original et a demandé d'enchaîner jusqu'à
-  la fin des écrans de chargement.
+  Le passage logo → chargement est **automatique** : le logo reste affiché
+  pendant le préchargement puis s'efface dès que l'écran suivant est prêt
+  (aucune durée arbitraire ; la condition réelle de `CloseLogo` reste U026).
+  Le propriétaire a confirmé que l'écran ressemble à l'original et a demandé
+  d'enchaîner jusqu'à la fin des écrans de chargement.
 - `crates/reborn-app/src/loading.rs` : `LoadingScreen` charge
   `textures/30_003.png`, `fonts/1_000.png`, `fonts/glyph-map.json`, le français
   `lang/22.pak_001.bin`, affiche « Astuce : » + `MessageLoadingScreenHint1`.
@@ -109,10 +110,10 @@ enneigé `30_003` + ligne d'astuce française). `Échap` quitte.
 
 ## 6. Prochaines étapes, dans l'ordre
 
-1. **Trancher le passage automatique exact** (U026) : trouver la condition
-   temporelle réelle dans `FUN_005f4b2c` (champs `param_1+0xd0c`, `0xd70`,
-   `0xd98`, `0xd88`, `0xd90`, appels `FUN_00825060`/`FUN_008250a8`) et
-   l'appliquer à la place des 2 s provisoires.
+1. **Trancher la condition réelle de fermeture du logo** (U026) : identifier
+   comment `FUN_005f4b2c` passe `param_1+0xd0c` à `3` puis appelle
+   `PackageUtils::CloseLogo()` (champs `0xd0c`, `0xd70`, `0xd98`), et relier
+   le passage à l'état de chargement plutôt qu'à un délai.
 2. **Enchaînement des écrans de chargement** :
    - identifier dans quel ordre apparaissent le panneau P=1 (astuce), le
      panneau P=62 (`MainMiscLoading`) et les pages `MainLoading1..4` ;
