@@ -3119,6 +3119,9 @@ fn apply_quest_flow_input(
     input: ui_quests::FlowInput,
 ) {
     use ui_quests::{FlowInput, QuestFlow};
+    if quest_flow.as_ref() != Some(flow) {
+        return;
+    }
     let sound = match (flow, input) {
         (QuestFlow::Intro { .. }, FlowInput::Advance) => Some("sfx_ui_confirm"),
         (QuestFlow::Intro { .. }, _) => Some("sfx_ui_close"),
@@ -3875,13 +3878,8 @@ async fn main() {
     let mut quest_completed_seen: std::collections::HashSet<String> = game_session
         .as_ref()
         .map(|session| {
-            session
-                .simulation()
-                .quests()
-                .statuses
-                .iter()
-                .filter(|st| u32::from_le_bytes([st.raw[4], st.raw[5], st.raw[6], st.raw[7]]) != 0)
-                .map(|st| st.name.clone())
+            ui_quests::completed_names(session.simulation().quests())
+                .map(str::to_owned)
                 .collect()
         })
         .unwrap_or_default();
@@ -4275,17 +4273,10 @@ async fn main() {
                 // (état `IceAgeQuestStatuses`, aucune valeur inventée).
                 {
                     let ql = sess.simulation().quests();
-                    let now_completed: Vec<String> = ql
-                        .statuses
-                        .iter()
-                        .filter(|st| {
-                            u32::from_le_bytes([st.raw[4], st.raw[5], st.raw[6], st.raw[7]]) != 0
-                        })
-                        .map(|st| st.name.clone())
-                        .collect();
-                    for name in now_completed {
-                        if quest_completed_seen.insert(name.clone()) {
-                            quest_completed_queue.push_back(name);
+                    for name in ui_quests::completed_names(ql) {
+                        if !quest_completed_seen.contains(name) {
+                            quest_completed_seen.insert(name.to_owned());
+                            quest_completed_queue.push_back(name.to_owned());
                         }
                     }
                 }
@@ -8245,17 +8236,19 @@ mod ui_tests {
         assert_eq!((panel, shown), (None, None));
         let mut selected = None;
         for click in [Selection::QuestGo, Selection::QuestConfirmYes] {
-            let current = flow.take().unwrap();
+            let current = flow.clone().unwrap();
             let input = ui_quests::flow_click(&current, click).unwrap();
-            apply_quest_flow_input(
-                sess,
-                &mut None,
-                &mut selected,
-                &mut flow,
-                &mut quests,
-                &current,
-                input,
-            );
+            for _ in 0..2 {
+                apply_quest_flow_input(
+                    sess,
+                    &mut None,
+                    &mut selected,
+                    &mut flow,
+                    &mut quests,
+                    &current,
+                    input,
+                );
+            }
         }
         assert!(flow.is_none());
         assert_eq!(selected, Some(0));

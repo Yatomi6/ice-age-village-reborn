@@ -453,6 +453,13 @@ pub(super) fn go_target(
         .position(|object| entities.iter().any(|entity| *entity == object.name))
 }
 
+pub(super) fn completed_names(log: &QuestLog) -> impl Iterator<Item = &str> {
+    log.statuses.iter().filter_map(|status| {
+        // Same marker as quests::status_completed, linear scan on every frame.
+        (status.raw[4..8] != [0; 4]).then_some(status.name.as_str())
+    })
+}
+
 /// Transition pure du dialogue guidé (clavier et clic partagent la même table).
 pub(super) fn next_flow(flow: &QuestFlow, input: FlowInput) -> Option<QuestFlow> {
     match (flow, input) {
@@ -2011,5 +2018,29 @@ mod tests {
         sel.select(&shorter, 0);
         sel.open(&shorter);
         assert_eq!(sel.selected(), 0);
+    }
+
+    #[test]
+    fn completion_is_unique_across_polling_and_reload() {
+        let log = |end: u32| {
+            let mut status = reborn_formats::save::QuestStatus::new("Test1", 1, 0, 0);
+            status.raw[4..8].copy_from_slice(&end.to_le_bytes());
+            QuestLog::from_data(
+                &quest_table(&["Test1_Task1"]),
+                &task_table(&[("Test1_Task1", 2, 0)]),
+            )
+            .unwrap()
+            .with_statuses(vec![status])
+        };
+        assert_eq!(completed_names(&log(0)).count(), 0);
+        let done = log(2);
+        assert!(done.is_completed("Test1"));
+        let mut seen = std::collections::HashSet::new();
+        for expected in [1, 0] {
+            let count = completed_names(&done).filter(|n| seen.insert(*n)).count();
+            assert_eq!(count, expected);
+        }
+        let restored = log(2);
+        assert!(completed_names(&restored).all(|name| seen.contains(name)));
     }
 }
