@@ -16,6 +16,7 @@
 - **Langue d'affichage : français** (`22.pak_001.bin` pour l'instant, U025).
 - Ne pas s'arrêter sans question réelle ou jalon testable. Avant de rendre la
   main : tests, commit ciblé, `git push origin main`, commande de test.
+- Consigner aussi les impasses et corrections dans `research/77-journal-decouvertes.md`.
 - Mettre à jour `research/76-demarrage.md`, `UNKNOWNS.md`,
   `docs/progress/tranche-1-demarrage.md` et `PROGRESS.md` à chaque étape.
 - Les fichiers partagés (`Cargo.toml` racine, `main.rs`, `PROGRESS.md`,

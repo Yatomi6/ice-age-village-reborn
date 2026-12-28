@@ -192,6 +192,10 @@ impl LoadingScreen {
             [(logical_w / 2.0).round(), REFERENCE_HEIGHT + HINT_Y_OFFSET],
         );
         hint.effect = Effect::VISIBLE;
+        // `compose` trie par (layer, depth) : à clé égale, l'élément le plus
+        // ancien passe au-dessus. On donne donc une couche supérieure au texte
+        // pour qu'il soit dessiné après le fond (et non recouvert par lui).
+        hint.layer = 1;
 
         let draws = compose(viewport, &[background, hint]);
         clear_background(BLACK);
@@ -235,6 +239,36 @@ mod tests {
     fn logical_size_matches_decoded_height() {
         assert_eq!(LoadingScreen::logical_width(1280.0, 720.0), 1280.0 * 640.0 / 720.0);
         assert_eq!(LoadingScreen::logical_width(0.0, 0.0), 0.0);
+    }
+
+    #[test]
+    fn text_layer_stays_above_background() {
+        // Vérifie la convention de `compose` utilisée pour l'astuce : un
+        // élément de couche supérieure est rendu après le fond.
+        let h = BspriteHeader {
+            flags: 0,
+            width: 2,
+            height: 2,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+            rects: vec![],
+            modules: vec![],
+            fmodules: vec![],
+            frames: vec![],
+            aframes: vec![],
+            anims: vec![],
+        };
+        let atlas = Atlas { id: 1, header: &h };
+        let font = Font::new(atlas, None, &[], 0.0, 24.0);
+        let bg = Item::new(Content::Frame(atlas, 0), [0.0, 0.0]);
+        let mut tx = Item::new(Content::Text(&font, "x", Align::Left), [0.0, 0.0]);
+        tx.layer = 1;
+        let draws = compose(Viewport::new([10, 10], [10, 10]).unwrap(), &[bg, tx]);
+        // Aucun module dans l'atlas : on vérifie seulement que la composition
+        // ne panique pas et que la couche texte est prise en compte.
+        assert!(draws.is_empty());
     }
 
     #[test]

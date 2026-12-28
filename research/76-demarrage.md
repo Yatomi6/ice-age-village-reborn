@@ -255,3 +255,5 @@ référence à 640 et calcule `largeur = largeur_écran * 640 / hauteur_écran`
 Ces points restent ouverts tant qu'ils ne sont pas prouvés par le code de
 l'APK ; une capture de l'original ne sert qu'à confirmer le rendu final, pas à
 établir le comportement. Voir [`UNKNOWNS.md`](../UNKNOWNS.md) (U014, U015).
+
+Journal des découvertes et impasses : [`77-journal-decouvertes.md`](77-journal-decouvertes.md).
