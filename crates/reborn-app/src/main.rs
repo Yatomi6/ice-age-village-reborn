@@ -1749,7 +1749,7 @@ fn menu_action(
         } else {
             "MessageItemIsLocked"
         };
-        *notice = Some((ui_completion::localized_or_generic(lang, key), now + 2.5));
+        *notice = Some((banner_label(lang, key), now + BANNER_SECONDS));
         ui_menu::WEB_FAILURE_SOUND
     };
     if let Some(a) = audio {
@@ -1883,7 +1883,7 @@ fn confirm_shop_purchase<'a>(
             let msg = summary
                 .reason
                 .unwrap_or_else(|| ui_shop::unavailable_label(lang));
-            *notice = Some((msg, now_time + 2.5));
+            *notice = Some((msg, now_time + BANNER_SECONDS));
             if reason == PurchaseRefusal::Locked {
                 "sfx_shop_object_locked"
             } else {
@@ -1896,10 +1896,80 @@ fn confirm_shop_purchase<'a>(
     }
 }
 
+// Convention du client (SRC05 §5). Les échéances continuent sous une modale.
+const BANNER_SECONDS: f32 = 2.5;
+
+fn banner_label(lang: &HashMap<String, String>, key: &str) -> String {
+    [key, "MessageQuestionMark"]
+        .into_iter()
+        .find_map(|k| ui_reborn::localized(lang, k).filter(|s| s != k && !s.contains(['[', ']'])))
+        .unwrap_or_else(|| "?".into())
+}
+
+#[derive(Debug, PartialEq)]
+enum Banner<'a> {
+    SaveFailed,
+    Notice(&'a str),
+    Saved,
+}
+
+fn visible_banner(
+    notice: Option<&(String, f32)>,
+    save: Option<(bool, f32)>,
+    now: f32,
+    modal: bool,
+) -> Option<Banner<'_>> {
+    if modal {
+        return None;
+    }
+    let save = save.filter(|(_, until)| now < *until);
+    if matches!(save, Some((false, _))) {
+        return Some(Banner::SaveFailed);
+    }
+    if let Some((msg, _)) = notice.filter(|(_, until)| now < *until) {
+        return Some(Banner::Notice(msg));
+    }
+    save.map(|_| Banner::Saved)
+}
+
+impl Banner<'_> {
+    fn draw(&self, ui: &Ui) {
+        let (msg, y, color) = match self {
+            Self::Notice(msg) => (
+                (*msg).to_owned(),
+                ui.h * 0.62,
+                Color::from_rgba(255, 214, 90, 255),
+            ),
+            Self::Saved => (
+                banner_label(ui.lang, "MainOKLabel"),
+                42.,
+                Color::from_rgba(120, 255, 140, 255),
+            ),
+            Self::SaveFailed => (
+                banner_label(ui.lang, "MessageQuestionMark"),
+                42.,
+                Color::from_rgba(255, 120, 120, 255),
+            ),
+        };
+        let msg = renderable(&msg, ui.font, ui.lang);
+        let scale = 0.7 * fit_scale(ui.font.line_width(&msg) * 0.7, ui.w * 0.9);
+        ui.text(
+            &msg,
+            ui.w * 0.5,
+            y,
+            scale,
+            color,
+            Align::Center,
+            Effect::VISIBLE,
+        );
+    }
+}
+
 /// Pose un objet depuis l'inventaire au curseur de placement (`IceAgeInventory`
 /// → `Simulation::place_from_stock`, quantités consommées par le noyau E3).
 #[allow(clippy::too_many_arguments)]
 fn place_inventory_item(
+    lang: &HashMap<String, String>,
     name: &str,
     catalog: &Catalog,
     sess: &mut Session,
@@ -1940,7 +2010,7 @@ fn place_inventory_item(
         }
         Err(e) => {
             event!(3, "inventory place refused: {e:?}");
-            *notice = Some(("Placement impossible".to_string(), now_time + 2.5));
+            *notice = Some((banner_label(lang, "MessageQuestionMark"), now_time + BANNER_SECONDS));
             if let Some(a) = audio.as_mut() {
                 a.play_label("sfx_ui_denied", 0.6);
             }
@@ -2800,7 +2870,7 @@ fn quest_panel_action(
                 })
                 .unwrap_or_else(|| label(lang, "MessageQuestionMark", "?"));
                 event!(3, "quest locked: {} ({})", def.name, reason);
-                *notice = Some((reason, now_time + 2.5));
+                *notice = Some((reason, now_time + BANNER_SECONDS));
             }
             if let Some(a) = audio.as_mut() {
                 a.play_label("sfx_ui_denied", 0.6);
@@ -2909,7 +2979,7 @@ fn nursery_activate(
                         "MessageBreedingMenu_NoFamilies",
                         "Aucune famille disponible",
                     ),
-                    get_time() as f32 + 2.5,
+                    get_time() as f32 + BANNER_SECONDS,
                 ));
                 if let Some(a) = audio.as_mut() {
                     a.play_label("sfx_ui_denied", 0.6);
@@ -3542,8 +3612,7 @@ async fn main() {
     let mut pressed_object = None;
     let mut exit = ui_menu::ExitRequest::default();
     prevent_quit();
-    let mut save_flash_until = 0.0f32;
-    let mut save_flash_ok = false;
+    let mut save_flash = None;
     // R6 : panneau plein écran courant, dernier panneau dessiné (fermeture
     // animée) et curseurs propres à chaque panneau.
     let mut controls = scene_ui::Controls::new();
@@ -3933,7 +4002,7 @@ async fn main() {
                     if let Some(a) = audio.as_mut() {
                         a.play_label("sfx_ui_level_up", 0.7);
                     }
-                    notice = Some((msg, get_time() as f32 + 3.0));
+                    notice = Some((msg, get_time() as f32 + BANNER_SECONDS));
                 }
                 last_level = cur_level;
                 if let Some(a) = audio.as_mut() {
@@ -4096,7 +4165,7 @@ async fn main() {
                         // No verified byte limit or name writer. Keep the draft locally on refusal.
                         if name_input.submit(None).is_none() {
                             notice =
-                                Some((ui_shop::unavailable_label(&lang), get_time() as f32 + 2.5));
+                                Some((ui_shop::unavailable_label(&lang), get_time() as f32 + BANNER_SECONDS));
                         }
                     }
                 }
@@ -4597,6 +4666,7 @@ async fn main() {
                                                 .map(|(name, _)| name.clone());
                                             if let Some(name) = name {
                                                 place_inventory_item(
+                                                    &lang,
                                                     &name,
                                                     cat,
                                                     sess,
@@ -4655,7 +4725,7 @@ async fn main() {
                                                             row.acorns
                                                         )
                                                     };
-                                                    notice = Some((msg, get_time() as f32 + 2.5));
+                                                    notice = Some((msg, get_time() as f32 + BANNER_SECONDS));
                                                     if let Some(a) = audio.as_mut() {
                                                         a.play_label("sfx_ui_confirm", 0.6);
                                                     }
@@ -4666,7 +4736,7 @@ async fn main() {
                                                             "MessageCollectionItemLocked",
                                                             "Item non debloque",
                                                         ),
-                                                        get_time() as f32 + 2.5,
+                                                        get_time() as f32 + BANNER_SECONDS,
                                                     ));
                                                     if let Some(a) = audio.as_mut() {
                                                         a.play_label("sfx_ui_denied", 0.6);
@@ -4828,7 +4898,7 @@ async fn main() {
                                                 &lang,
                                                 "MessageCoppa_Confirm",
                                             ),
-                                            get_time() as f32 + 2.5,
+                                            get_time() as f32 + BANNER_SECONDS,
                                         ));
                                     }
                                 }
@@ -4910,11 +4980,11 @@ async fn main() {
                         if is_key_pressed(KeyCode::S) {
                             // G2 snapshot -> original files (XTEA) + sidecar.
                             let result = persist_snapshot(sess, &save_path, &save_tx);
-                            save_flash_ok = result.is_ok();
+                            let save_flash_ok = result.is_ok();
                             if let Err(e) = result {
                                 event!(1, "save error: {e}");
                             }
-                            save_flash_until = get_time() as f32 + 2.5;
+                            save_flash = Some((save_flash_ok, get_time() as f32 + BANNER_SECONDS));
                             if save_flash_ok {
                                 let g = sess.simulation().game();
                                 event!(
@@ -5956,6 +6026,7 @@ async fn main() {
                                         .map(|(name, _)| name.clone());
                                     if let Some(name) = name {
                                         place_inventory_item(
+                                            &lang,
                                             &name,
                                             cat,
                                             sess,
@@ -6034,40 +6105,15 @@ async fn main() {
                             world::Target::select(&sess.simulation().game().objects, i, true)
                         });
                     }
-                    if let Some((msg, until)) = &notice {
-                        if (get_time() as f32) < *until && completion.is_empty() && !quest_modal {
-                            let fit = ui.fit(msg, ui.w * 0.6, 0.7);
-                            ui.text(
-                                &fit,
-                                ui.w * 0.5,
-                                ui.h * 0.62,
-                                0.7,
-                                Color::from_rgba(255, 214, 90, 255),
-                                Align::Center,
-                                Effect::VISIBLE,
-                            );
-                        }
-                    }
-                    if (get_time() as f32) < save_flash_until {
-                        let msg = if save_flash_ok {
-                            "Sauvegarde OK"
-                        } else {
-                            "Echec sauvegarde"
-                        };
-                        let col = if save_flash_ok {
-                            Color::from_rgba(120, 255, 140, 255)
-                        } else {
-                            Color::from_rgba(255, 120, 120, 255)
-                        };
-                        ui.text(
-                            msg,
-                            ui.w * 0.5,
-                            42.0,
-                            0.7,
-                            col,
-                            Align::Center,
-                            Effect::VISIBLE,
-                        );
+                    let modal = popup || !completion.is_empty()
+                        || quest_modal || quest_flow.is_some()
+                        || arcade_open || tutorial.is_active()
+                        || shop_confirm.pending().is_some()
+                        || (panel == Some(Panel::Vip) && vip_screen.iap_pack.is_some());
+                    if let Some(banner) = visible_banner(
+                        notice.as_ref(), save_flash, get_time() as f32, modal,
+                    ) {
+                        banner.draw(&ui);
                     }
                     if show_debug_hud {
                         let info = format!(
@@ -6499,6 +6545,47 @@ fn window_conf() -> Conf {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+
+    #[test]
+    fn banner_priority_deadline_and_modal() {
+        let notice = ("Z".into(), BANNER_SECONDS);
+        let saved = Some((true, BANNER_SECONDS));
+        let failed = Some((false, BANNER_SECONDS));
+        assert_eq!(visible_banner(None, saved, 0., false), Some(Banner::Saved));
+        assert_eq!(
+            visible_banner(Some(&notice), saved, 0., false),
+            Some(Banner::Notice("Z"))
+        );
+        assert_eq!(
+            visible_banner(Some(&notice), failed, 0., false),
+            Some(Banner::SaveFailed)
+        );
+        for save in [None, saved, failed] {
+            assert_eq!(visible_banner(Some(&notice), save, 0., true), None);
+            assert_eq!(
+                visible_banner(Some(&notice), save, BANNER_SECONDS, false),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn banner_localized_without_markers_or_truncation() {
+        let long = "W".repeat(300);
+        let mut lang = HashMap::from([
+            ("MainOKLabel".into(), long.clone()),
+            ("MessageQuestionMark".into(), "Q".into()),
+        ]);
+        assert_eq!(banner_label(&lang, "MessageQuestionMark"), "Q");
+        let text = banner_label(&lang, "MainOKLabel");
+        assert_eq!(text, long);
+        let width = text.len() as f32 * 12.;
+        assert!(width * fit_scale(width, 200.) <= 200.);
+        for invalid in ["[X]", "MainOKLabel", "%s", " "] {
+            lang.insert("MainOKLabel".into(), invalid.into());
+            assert_eq!(banner_label(&lang, "MainOKLabel"), "Q");
+        }
+    }
 
     #[test]
     fn recovery_empty_partial_ready_and_input() {
@@ -7569,7 +7656,28 @@ mod ui_tests {
         assert!(state.pending().is_some());
         state.cancel();
         assert_eq!(sess.snapshot().unwrap(), before);
+        let mut notice = None;
+        assert!(!place_inventory_item(
+            &HashMap::from([("MessageQuestionMark".into(), "Q".into())]),
+            name,
+            &catalog,
+            &mut sess,
+            &mut world,
+            &mut None,
+            &mut notice,
+            &mut None,
+            &mut queue,
+            (0, 0),
+            0.,
+        ));
+        assert_eq!(notice, Some(("Q".into(), BANNER_SECONDS)));
         std::fs::create_dir(&path).unwrap();
+        let failed = persist_snapshot(&sess, &path, &tx);
+        assert!(failed.is_err());
+        assert_eq!(
+            visible_banner(notice.as_ref(), Some((failed.is_ok(), BANNER_SECONDS)), 0., false),
+            Some(Banner::SaveFailed)
+        );
         buy!();
         buy!();
         assert!(state.pending().is_none());
@@ -7589,6 +7697,11 @@ mod ui_tests {
         assert!(collect_once(&mut sess, &catalog, &mut None, 0));
         assert!(!collect_once(&mut sess, &catalog, &mut None, 0));
         assert_eq!(sess.simulation().game().coins, 157);
+        let saved = persist_snapshot(&sess, &path, &tx);
+        assert_eq!(
+            visible_banner(None, Some((saved.is_ok(), BANNER_SECONDS)), 0., false),
+            Some(Banner::Saved)
+        );
         drop(tx);
         std::fs::remove_dir_all(dir).unwrap();
     }
