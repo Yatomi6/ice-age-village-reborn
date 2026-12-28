@@ -1,0 +1,70 @@
+# Tranche 1 — Démarrage
+
+Statut : **en cours (décodage)** · ouverte le 28 décembre 2026.
+
+## Objectif
+
+Reproduire à l'identique ce que voit le joueur en ouvrant le jeu :
+
+1. lancement de l'application ;
+2. écran(s) de chargement (texte, astuce, progression éventuelle) ;
+3. écran titre / menu d'accueil ;
+4. passage vers le village (dernière étape décodée de cette tranche).
+
+Aucun élément non sourcé ne sera implémenté. Toute absence de preuve devient
+une entrée de [`UNKNOWNS.md`](../../UNKNOWNS.md) (U014, U015, etc.).
+
+## Critères de sortie
+
+- [ ] Spec `research/76-demarrage.md` complète : fonctions, constantes, clés
+      `.LANG`, ressources, durées, transitions, conditions de passage.
+- [ ] `UNKNOWNS.md` : U014 et U015 mis à jour (levés ou précisés).
+- [ ] Implémentation dans `reborn-app` strictement sourcée.
+- [ ] Captures originales de référence (hors dépôt) pour chaque état.
+- [ ] Comparaison capture/capture et vérification des interactions.
+- [ ] Essai et validation du propriétaire.
+
+## Ressources inventoriées (28 décembre 2026)
+
+### Clés `.LANG` (EN / FR, cache local)
+
+| Clé | EN | FR |
+|---|---|---|
+| `MainMiscLoading` (37) | Now Loading... | Chargement... |
+| `MainMiscTapToCont` (38) | Tap the screen to continue | Touche l'écran pour continuer |
+| `MainContinue` (44) | CONTINUE | CONTINUER |
+| `SNS_Game_Title` (23) | Ice Age Village | L'Âge de Glace : Le Village |
+| `MessageLoadingScreenHintTip` (555) | Tip: | Astuce : |
+| `MessageLoadingScreenHint1..23` (532–554) | astuces de chargement | idem FR |
+
+### Audio
+
+- `~/iav-cache/audio/m_title.wav` présent (musique du titre/menu).
+
+### Pistes de code (Ghidra, projet copié en privé)
+
+| Élément | Adresse / preuve |
+|---|---|
+| Chaîne `MainMiscLoading` | `01662152`, xréfs `004b2610`, `004b31fc`, `00563320` |
+| Chaîne `SNS_Game_Title` | `01662dc9`, xréfs `00630ddc`, `006359b0`, `007aaedc` |
+| Chaîne `MessageLoadingScreenHint` | `0165c6d5` / `0166236b`, xréfs `00493108`, `00492a4c`, `00495fd0`, `00493a74` |
+| Panneau P=1 (chargement / astuce) | corps `561ab0` (bloc UI fusionné) |
+| Panneau P=62 (chargement) | corps `563304`, chaîne `MainMiscLoading` |
+| État d'écran `0x22` | musique `m_title` (note 34-audio-jeu) |
+
+## Questions de décodage prioritaires
+
+1. Quel est l'écran/stade exact affiché au lancement avant le titre ?
+2. Quelles ressources (textures, atlas, polices) sont utilisées par ces écrans
+   et par les astuces ? Où sont-elles référencées dans le code ?
+3. Le texte de chargement, l'astuce et « toucher pour continuer » dépendent de
+   quelles conditions ?
+4. Y a-t-il une barre de progression, un fondu, une durée imposée ?
+5. Quel événement (clic, touche, fin de chargement) déclenche le passage au
+   titre puis au village ?
+6. Quelles transitions et quels sons sont joués ?
+
+## Journal
+
+- **28/12** — Inventaire initial des clés `.LANG`, de l'audio et des pistes
+  Ghidra. Décodage en cours, voir `research/76-demarrage.md`.

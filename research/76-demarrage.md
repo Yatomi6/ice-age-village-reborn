@@ -1,0 +1,82 @@
+# 76 — Démarrage : chargement, écran titre, entrée dans le village
+
+Analyse du 28 décembre 2026. Sources : `libiceage.so` (copie privée du projet
+Ghidra `~/tmp/ghidra_proj_e7`, lecture seule, base d'image `0x100000`,
+SHA-256 `4b3b342b8ac7350ce78d8792362a09612e9d563811ea0a4fa003cbbe7f94d037`),
+cache local `~/iav-cache` (lecture seule), notes antérieures
+[30](30-interface-1to1.md), [34](34-audio-jeu.md), [64](64-ui-panneaux.md),
+[66](66-panneau-ui.md).
+
+Adresse Ghidra = vaddr ELF + `0x100000`. Les sorties brutes restent hors dépôt.
+
+## 1. État de l'analyse
+
+Analyse **en cours**, première passe. Ce document distingue les faits vérifiés
+(lus dans le binaire ou le cache) des hypothèses restant à confirmer.
+
+## 2. Faits vérifiés
+
+### 2.1 Chaînes `.LANG` présentes et référencées
+
+Cache local (16 langues, 13 784 entrées) :
+
+| Clé | Section | Texte EN | Texte FR |
+|---|---:|---|---|
+| `SNS_Game_Title` | 23 | Ice Age Village | L'Âge de Glace : Le Village |
+| `MainMiscLoading` | 37 | Now Loading... | Chargement... |
+| `MainMiscTapToCont` | 38 | Tap the screen to continue | Touche l'écran pour continuer |
+| `MainContinue` | 44 | CONTINUE | CONTINUER |
+| `MessageLoadingScreenHintTip` | 555 | Tip: | Astuce : |
+| `MessageLoadingScreenHint1`…`23` | 532–554 | astuces de chargement | idem |
+
+Chaînes et xréfs dans `libiceage.so` (script `FindStr.java`) :
+
+| Chaîne | Adresse | Xréfs (Ghidra) | Note |
+|---|---|---|---|
+| `MainMiscLoading` | `01662152` | `004b2610`, `004b31fc`, `00563320` | `563320` tombe dans le corps P=62 (`563304`) |
+| `SNS_Game_Title` | `01662dc9` | `00630ddc`, `006359b0`, `007aaedc` | `630cfc` : grand corps UI ; `7aadbc` : texte de partage social |
+| `MessageLoadingScreenHint` | `0165c6d5` | `00493108`, `00492a4c`, `00495fd0`, `00493a74` | astuces de chargement |
+| `MessageLoadingScreenHint` | `0166236b` | `00493a98` | `493a74` construit la clé `MessageLoadingScreenHint<N>` et formate le texte |
+| `m_title` | `0165f46f` | `004bcdb0`, `0053a59c`, `00523e54`, `005e0e34` | arrêt/lecture de la musique du titre |
+
+### 2.2 Panneaux liés au chargement (carte 64)
+
+| P | Corps (bloc UI) | Rôle | Preuve |
+|---:|---|---|---|
+| 1 | `561ab0` | Chargement / astuce | `MessageLoadingScreenHintTip` |
+| 62 | `563304` | Chargement | `MainMiscLoading` |
+| 42 | `5601f8` | Téléchargement | `MessageDownloadPrompt` |
+| 53 | `562530` | Pourcentage | format `%d %%` (usage exact à confirmer) |
+| 39 | `55f5a8` | Quitter / réessayer | `MainQuit`, `MainRetry` |
+
+`FUN_00493a74` (Ghidra `0x493a74`) construit la clé d'astuce :
+`"MessageLoadingScreenHint" + index` (concaténation à `0x493a98`) puis appelle
+`0x72ea74` (résolution de texte) et `0x641c3c`. Confiance élevée sur le
+mécanisme, index restant à préciser.
+
+`FUN_00492a4c` (Ghidra `0x492a4c`) contient la progression de chargement :
+compteur `+0xcc0`, accumulation `+0xcd0`, plafond `200`, et une série de
+drapeaux globaux `019ac2a4..019ac2b2` qui déclenchent des étapes (boutique,
+nurserie, message, etc.). Confiance élevée sur la lecture du code ; le lien
+exact avec l'écran de chargement initial reste à établir.
+
+### 2.3 Musique
+
+- `m_title.wav` présent dans `~/iav-cache/audio/`.
+- Lecture de `m_title` sur l'état d'écran `0x22` et arrêt avec fondu 300 ms
+  sur la fermeture des panneaux `0x0c`/`0x12` (notes 34, confiance élevée sur
+  l'appel, moyenne sur le nom d'écran).
+
+## 3. Points à établir
+
+- Identifier le ou les panneaux/stades réellement affichés au lancement
+  (corps `561ab0` et `563304` à décompiler par tranche).
+- Trouver l'appelant initial (boucle principale / entrée native) et l'ordre
+  exact des étapes jusqu'à l'écran titre.
+- Identifier les ressources visuelles (textures/atlas) référencées par ces
+  corps et les clés `.LANG` utilisées.
+- Conditions et durée d'affichage de `MainMiscTapToCont`, transitions.
+- Confirmer l'état `0x22` (écran titre) et son déclencheur.
+
+Ces points restent ouverts tant qu'ils ne sont pas prouvés par le code ou une
+capture de référence. Voir [`UNKNOWNS.md`](../UNKNOWNS.md) (U014, U015).
