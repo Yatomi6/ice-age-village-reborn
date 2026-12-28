@@ -1096,6 +1096,39 @@ pub(super) fn inventory_content_hits(
     hits
 }
 
+/// Zones cliquables de l'onglet Inventaire avec l'état de pose de chaque
+/// entrée : chaque carte visible (`Row`) puis, seulement si la grille du cœur
+/// peut l'accueillir, son bouton de pose (`Place`). Même ordre d'empilement
+/// que `inventory_content_hits` (la pose reste au-dessus de la carte).
+pub(super) fn inventory_page_hits(
+    layout: &InventoryLayout,
+    placeable: &[bool],
+    inv_sel: usize,
+) -> Vec<(Bounds, Selection)> {
+    let window = inventory_window(placeable.len(), inv_sel, layout.cards.len());
+    let mut hits = Vec::new();
+    for (slot, cell) in layout.cards.iter().enumerate() {
+        let index = window.start + slot;
+        if !window.contains(&index) {
+            break;
+        }
+        let card = InventoryCardLayout::from_cell(*cell);
+        hits.push((card.card, Selection::Row(index)));
+        if placeable.get(index).copied().unwrap_or(false) {
+            hits.push((card.place, Selection::Place(index)));
+        }
+    }
+    hits
+}
+
+/// Bouton de pose d'une carte d'inventaire (INV02, SRC06 C7) : actif
+/// seulement si la grille du cœur offre un emplacement pour l'empreinte de
+/// l'élément (`placement_capacity`, règle V1). Une empreinte inconnue laisse
+/// la main au cœur, qui refusera la pose (même règle que `purchase_summary`).
+pub(super) fn inventory_place_enabled(grid: &Grid, footprint: Option<(u16, u16)>) -> bool {
+    placement_capacity(grid, footprint) != Some(false)
+}
+
 /// Zones cliquables de l'onglet Collections : lignes visibles (`Row`).
 pub(super) fn collection_content_hits(
     layout: &CollectionsLayout,
@@ -2307,6 +2340,7 @@ pub(super) fn draw_collections(
                 with_alpha(ui_reborn::SHOP, a),
                 with_alpha(rgba(14, 18, 18, 120), a),
             );
+            let grid = sess.simulation().grid();
             let items = inventory_items(sess.simulation(), catalog);
             if items.is_empty() {
                 // INV01 / SRC06 C6 : même libellé localisé de liste vide que
@@ -2318,7 +2352,22 @@ pub(super) fn draw_collections(
             let window = inventory_window(items.len(), inv_sel, page);
             let start = window.start;
             let place_label = ui_reborn::localized(ui.lang, "MainLottery_Button_Place");
-            for (bounds, selection) in inventory_content_hits(&layout, items.len(), inv_sel) {
+            // INV02 / SRC06 C7 : le bouton de pose n'est actif que si la grille
+            // du cœur peut accueillir l'empreinte de l'élément ; sans place,
+            // aucune zone de touche `Place` n'est enregistrée.
+            let placeable: Vec<bool> = items
+                .iter()
+                .map(|(name, _)| {
+                    inventory_place_enabled(
+                        grid,
+                        catalog
+                            .elements
+                            .get(name.as_str())
+                            .map(|e| (e.width, e.height)),
+                    )
+                })
+                .collect();
+            for (bounds, selection) in inventory_page_hits(&layout, &placeable, inv_sel) {
                 hits.add(bounds.rect(), selection);
             }
             for (slot, cell) in layout.cards.iter().enumerate() {
@@ -2346,7 +2395,8 @@ pub(super) fn draw_collections(
                 card_preview(ui, world, name, card.art, fx);
                 let qty = format!("x{count}");
                 text_in(ui, card.qty, &qty, 0.62, dark, Align::Center, fx);
-                draw_button(ui, card.place, place_label.as_deref(), true, true, fx);
+                let enabled = placeable.get(index).copied().unwrap_or(false);
+                draw_button(ui, card.place, place_label.as_deref(), true, enabled, fx);
             }
             if debug {
                 let line = format!("[C10] inventaire {} objet(s) sel={}", items.len(), inv_sel);
@@ -4964,6 +5014,121 @@ mod tests {
             assert!(width_of(&shown) * scale <= layout.reward_label.w + 0.01);
             assert!(shown.ends_with("..."));
         }
+    }
+
+    #[test]
+    fn inventory_cards_cover_two_pages_and_keep_the_last_item_across_languages() {
+        // INV02 : deux pages synthétiques, dernier objet sélectionné, puis
+        // changement de langue : la sélection ne glisse pas sur un autre
+        // article. Le bouton de pose suit la capacité de la grille.
+        let mut catalog = inventory_catalog();
+        for index in 0..12 {
+            let name = format!("deco_item_{index:02}");
+            let element = shop_element(&name, 2, 25);
+            catalog.elements.insert(element.name.clone(), element);
+        }
+        let mut sim = inventory_simulation(&catalog);
+        let items: Vec<(String, u32)> = (0..12)
+            .map(|index| (format!("deco_item_{index:02}"), 1 + index as u32))
+            .collect();
+        for (name, count) in &items {
+            sim.add_stock(name, *count).unwrap();
+        }
+        // Ordre déterministe par identifiant, quantités exactes.
+        let listed = inventory_items(&sim, &catalog);
+        assert_eq!(listed.len(), items.len());
+        assert_eq!(listed, items);
+        // Page 1 : les 8 premiers articles, sélection sur le premier.
+        assert_eq!(inventory_window(listed.len(), 0, 8), 0..8);
+        // Deuxième page : dernier objet sélectionné (index 11), la fenêtre
+        // s'ancre sur la fin sans page vide (4..12).
+        let last = listed.len() - 1;
+        assert_eq!(inventory_window(listed.len(), last, 8), 4..12);
+        let layout = InventoryLayout::new(938., 522.);
+        let placeable = vec![true; listed.len()];
+        let hits = inventory_page_hits(&layout, &placeable, last);
+        assert_eq!(hits.len(), 16);
+        let rows: Vec<usize> = hits
+            .iter()
+            .filter_map(|(_, s)| match s {
+                Selection::Row(index) => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(rows, (4..12).collect::<Vec<_>>());
+        let places: Vec<usize> = hits
+            .iter()
+            .filter_map(|(_, s)| match s {
+                Selection::Place(index) => Some(*index),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(places, (4..12).collect::<Vec<_>>());
+        // Chaque carte visible porte son nom, son aperçu, sa quantité et son
+        // bouton de pose, tous dans la carte et disjoints entre eux.
+        for cell in layout.cards {
+            let card = InventoryCardLayout::from_cell(cell);
+            for part in [card.name, card.art, card.qty, card.place] {
+                inside(part, card.card);
+            }
+            assert!(!card.name.overlaps(card.art));
+            assert!(!card.art.overlaps(card.qty));
+            assert!(!card.qty.overlaps(card.place));
+        }
+        // La sélection mémorise l'identifiant ; changer de langue change les
+        // libellés mais ni l'ordre ni l'article sélectionné.
+        let entries = inventory_entries(&sim, &catalog);
+        let mut selection = InventorySelection::new();
+        selection.select(&entries, last).unwrap();
+        assert_eq!(selection.name(), Some("deco_item_11"));
+        let short: HashMap<String, String> = entries
+            .iter()
+            .map(|e| (e.name.clone(), format!("Court {}", e.name)))
+            .collect();
+        let long: HashMap<String, String> = entries
+            .iter()
+            .map(|e| {
+                (
+                    e.name.clone(),
+                    format!("{} (langue longue)", "Sammlungsverwaltung ".repeat(3)),
+                )
+            })
+            .collect();
+        let before = element_label(&short, Some(&catalog), "deco_item_11");
+        let after = element_label(&long, Some(&catalog), "deco_item_11");
+        assert_ne!(before, after);
+        let index = selection.reconcile(&entries).unwrap();
+        assert_eq!(index, last);
+        assert_eq!(selection.selected(&entries).unwrap().name, "deco_item_11");
+        assert_eq!(selection.selected(&entries).unwrap().available, 12);
+        // Le libellé long reste borné par la zone de nom de la carte.
+        let width_of = |text: &str| text.chars().count() as f32 * 14.;
+        let card = InventoryCardLayout::from_cell(layout.cards[0]);
+        let (scale, shown) = ui_reborn::fit_label(
+            &after,
+            (card.name.w - 4.0).max(1.0),
+            0.6,
+            ui_reborn::MIN_LABEL_SCALE,
+            &width_of,
+        );
+        assert!(scale >= ui_reborn::MIN_LABEL_SCALE);
+        assert!(width_of(&shown) * scale <= card.name.w + 0.01);
+        assert!(shown.ends_with("..."));
+        // Bouton de pose : actif tant que la grille a une place, inactif
+        // quand elle est pleine (empreinte 1×1). Sans place, aucune zone
+        // `Place` n'est enregistrée pour les cartes.
+        let free = Grid::new(2, 1, vec![1, 1]).unwrap();
+        assert!(inventory_place_enabled(&free, Some((1, 1))));
+        // Cellules bloquantes (`COMMON_BLOCKERS` = 0x606, `research/26`).
+        let full = Grid::new(2, 1, vec![0x606, 0x606]).unwrap();
+        assert!(!inventory_place_enabled(&full, Some((1, 1))));
+        assert!(!inventory_place_enabled(&full, Some((2, 1))));
+        // Empreinte inconnue : le cœur reste seul juge (pas de blocage).
+        assert!(inventory_place_enabled(&full, None));
+        let blocked = vec![false; listed.len()];
+        let hits = inventory_page_hits(&layout, &blocked, last);
+        assert_eq!(hits.len(), 8);
+        assert!(hits.iter().all(|(_, s)| matches!(s, Selection::Row(_))));
     }
 
     #[test]
