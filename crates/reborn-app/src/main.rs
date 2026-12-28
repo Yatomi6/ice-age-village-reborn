@@ -369,6 +369,12 @@ fn blob_name(stem: &str) -> String {
 }
 
 impl World {
+    // One slot per placement, even when several occupants share a variant.
+    // Resolve current keys before borrowing the extra atlases for the draw pass.
+    fn occupant_sprites(&mut self, objects: &[reborn_core::PlacedObject]) -> Vec<Option<SpriteRef>> {
+        objects.iter().map(|o| self.resolve(&o.name)).collect()
+    }
+
     /// Resolve the sprite of any element on demand (animals bought from the
     /// shop, objects coming from a save, ...).
     fn resolve(&mut self, name: &str) -> Option<SpriteRef> {
@@ -5453,10 +5459,11 @@ async fn main() {
                     let o = &sess.simulation().game().objects[i];
                     (o.x + o.y, o.x)
                 });
+                let sprites = w.occupant_sprites(&sess.simulation().game().objects);
                 for i in order {
                     let o = &sess.simulation().game().objects[i];
                     let (ax, ay) = iso(o.x, o.y);
-                    let Some(sr) = w.sprites.get(&o.name).copied().flatten() else {
+                    let Some(sr) = sprites[i] else {
                         draw_rectangle(
                             ax - 2.0,
                             ay - 2.0,
@@ -7264,6 +7271,49 @@ mod ui_tests {
             d.extend_from_slice(&element_record(name, *ty, *w, *h));
         }
         d
+    }
+
+    #[test]
+    fn occupant_variants_follow_current_keys_and_survive_restore() {
+        use reborn_core::PlacedObject;
+        let mut elements = parse_elements(&element_table(&[
+            ("young", 0, 1, 1),
+            ("grown", 0, 1, 1),
+        ])).unwrap();
+        elements[0].anim = 2;
+        elements[1].anim = 5;
+        let ids = reborn_formats::tables::element_identities(&elements);
+        let mut world = World {
+            objects: vec![],
+            sprites: HashMap::new(),
+            unresolved: 0,
+            cache_index: HashMap::from([(sprite_archive(ids[0].variant.0).unwrap(), 0)]),
+            elems: elements.into_iter().map(|e| (e.name.clone(), e)).collect(),
+            extra: vec![],
+            cache_len: 1,
+            extracted: PathBuf::new(),
+        };
+        let mut game = Game::new(&Village {
+            bounds: [0, 0, 10, 10],
+            plots: vec![],
+            objects: vec![],
+        });
+        let mut variants = |g: &Game| {
+            world.occupant_sprites(&g.objects).into_iter()
+                .map(|s| s.map(|r| (r.sheet, r.anim))).collect::<Vec<_>>()
+        };
+        let young = Some((0, 2));
+        let grown = Some((0, 5));
+        game.objects.push(PlacedObject::new("young", 1, 1));
+        assert_eq!(variants(&game), [young]);
+        game.objects[0].name = "grown".into();
+        assert_eq!(variants(&game), [grown]);
+        game.objects.push(PlacedObject::new("grown", 2, 1));
+        assert_eq!(variants(&game), [grown, grown]);
+        game.objects.push(PlacedObject::new("missing", 3, 1));
+        game.objects.push(PlacedObject::new("young", 4, 1));
+        let restored = Game::from_save(&game.to_save(None));
+        assert_eq!(variants(&restored), [grown, grown, None, young]);
     }
 
     fn collection_table() -> Vec<u8> {
