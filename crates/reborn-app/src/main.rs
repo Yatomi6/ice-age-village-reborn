@@ -2099,6 +2099,18 @@ impl Banner<'_> {
     }
 }
 
+/// Keep exactly the stock-only order used by draw_collections.
+fn inventory_rows(
+    sess: &Session,
+    catalog: &Catalog,
+    selection: &mut ui_shop::InventorySelection,
+) -> Vec<ui_shop::InventoryEntry> {
+    let mut rows = ui_shop::inventory_entries(sess.simulation(), catalog);
+    rows.retain(|entry| entry.available > 0);
+    selection.reconcile(&rows);
+    rows
+}
+
 /// Pose un objet depuis l'inventaire au curseur de placement (`IceAgeInventory`
 /// → `Simulation::place_from_stock`, quantités consommées par le noyau E3).
 #[allow(clippy::too_many_arguments)]
@@ -3766,6 +3778,8 @@ async fn main() {
     let mut shop_detail = false;
     let mut shop_confirm = PurchaseState::default();
     let mut collections = CollectionsState::new();
+    let mut inventory = ui_shop::InventorySelection::new();
+    let mut stock_rows = Vec::new();
 
     let mut selected: Option<usize> = None;
     let mut target: Option<world::Target> = None;
@@ -4787,58 +4801,30 @@ async fn main() {
                                 }
                                 match collections.tab() {
                                     CollectionsTab::Inventory => {
-                                        let inventory =
-                                            ui_shop::inventory_items(sess.simulation(), cat);
-                                        let n = inventory.len();
-                                        collections.select_row(
-                                            collections
-                                                .inventory_selection()
-                                                .min(n.saturating_sub(1)),
-                                        );
-                                        if n > 0 && pressed(KeyCode::Up) {
-                                            collections.select_row(
-                                                collections.inventory_selection().saturating_sub(4),
-                                            );
-                                            if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_select", 0.6);
-                                            }
-                                        }
-                                        if n > 0 && pressed(KeyCode::Down) {
-                                            collections.select_row(
-                                                (collections.inventory_selection() + 4).min(n - 1),
-                                            );
-                                            if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_select", 0.6);
-                                            }
-                                        }
-                                        if n > 0
-                                            && pressed(KeyCode::Left)
-                                            && collections.inventory_selection() > 0
-                                        {
-                                            collections
-                                                .select_row(collections.inventory_selection() - 1);
-                                            if let Some(a) = audio.as_mut() {
-                                                a.play_label("sfx_ui_select", 0.6);
-                                            }
-                                        }
-                                        if n > 0
-                                            && pressed(KeyCode::Right)
-                                            && collections.inventory_selection() + 1 < n
-                                        {
-                                            collections
-                                                .select_row(collections.inventory_selection() + 1);
+                                        let n = stock_rows.len();
+                                        let current = inventory.index();
+                                        let next = if pressed(KeyCode::Up) {
+                                            current.saturating_sub(4)
+                                        } else if pressed(KeyCode::Down) {
+                                            (current + 4).min(n.saturating_sub(1))
+                                        } else if pressed(KeyCode::Left) {
+                                            current.saturating_sub(1)
+                                        } else if pressed(KeyCode::Right) && current + 1 < n {
+                                            current + 1
+                                        } else {
+                                            current
+                                        };
+                                        if next != current {
+                                            inventory.select(&stock_rows, next);
                                             if let Some(a) = audio.as_mut() {
                                                 a.play_label("sfx_ui_select", 0.6);
                                             }
                                         }
                                         if pressed(KeyCode::Enter) {
-                                            let name = inventory
-                                                .get(collections.inventory_selection())
-                                                .map(|(name, _)| name.clone());
-                                            if let Some(name) = name {
+                                            if let Some(entry) = inventory.selected(&stock_rows) {
                                                 place_inventory_item(
                                                     &lang,
-                                                    &name,
+                                                    &entry.name,
                                                     cat,
                                                     sess,
                                                     w,
@@ -4849,6 +4835,7 @@ async fn main() {
                                                     place_cursor,
                                                     get_time() as f32,
                                                 );
+                                                stock_rows = inventory_rows(sess, cat, &mut inventory);
                                             }
                                         }
                                     }
@@ -5505,6 +5492,9 @@ async fn main() {
                         Color::from_rgba(120, 200, 255, 180),
                     );
                 }
+                if panel == Some(Panel::Collections) && panel_shown != panel {
+                    stock_rows = inventory_rows(sess, cat, &mut inventory);
+                }
                 if panel == Some(Panel::Quests) && panel_shown != panel {
                     quests.open(sess.simulation().quests());
                 }
@@ -5896,7 +5886,7 @@ async fn main() {
                                     CollectionsTab::Collections => ui_shop::StoreTab::Collections,
                                 },
                                 collections.collection_selection(),
-                                collections.inventory_selection(),
+                                inventory.index(),
                                 fx,
                                 show_debug_hud,
                             ),
@@ -6183,7 +6173,11 @@ async fn main() {
                                     );
                                 }
                                 (Panel::Collections, Selection::Row(i)) => {
-                                    collections.select_row(i)
+                                    if collections.tab() == CollectionsTab::Inventory {
+                                        inventory.select(&stock_rows, i);
+                                    } else {
+                                        collections.select_row(i);
+                                    }
                                 }
                                 (Panel::Vip | Panel::Events, selection) => {
                                     ui_vip::on_click(
@@ -6216,14 +6210,10 @@ async fn main() {
                                     );
                                 }
                                 (Panel::Collections, Selection::Place(i)) => {
-                                    collections.select_row(i);
-                                    let name = ui_shop::inventory_items(sess.simulation(), cat)
-                                        .get(i)
-                                        .map(|(name, _)| name.clone());
-                                    if let Some(name) = name {
+                                    if let Some(entry) = inventory.select(&stock_rows, i) {
                                         place_inventory_item(
                                             &lang,
-                                            &name,
+                                            &entry.name,
                                             cat,
                                             sess,
                                             w,
@@ -6234,6 +6224,7 @@ async fn main() {
                                             place_cursor,
                                             get_time() as f32,
                                         );
+                                        stock_rows = inventory_rows(sess, cat, &mut inventory);
                                     }
                                 }
                                 _ => {}
@@ -8168,7 +8159,12 @@ mod ui_tests {
             achievements: &at,
         };
         let name = "producer";
-        let mut catalog = Catalog::from_elements(&element_table(&[(name, 1, 1, 1)])).unwrap();
+        let mut catalog = Catalog::from_elements(&element_table(&[
+            (name, 1, 1, 1),
+            ("alpha", 2, 1, 1),
+            ("beta", 2, 1, 1),
+        ]))
+        .unwrap();
         catalog.elements.get_mut(name).unwrap().ints = [1000, 0, 0, 0, 7, 0, 0, 0];
         let prog = progression_fixture();
         let mut base = prog.shop["deco_free"].clone();
@@ -8185,7 +8181,22 @@ mod ui_tests {
             flag_69: 0,
             visible: true,
         };
-        let commerce = Commerce::new(vec![offer], 100., &[], Vip::default()).unwrap();
+        let commerce = Commerce::new(vec![offer], 100., &[], Vip::default())
+            .unwrap()
+            .with_inventory(
+                &catalog,
+                &reborn_formats::shop::InventorySave {
+                    version: 1,
+                    items: ["alpha", "beta"]
+                        .map(|id| reborn_formats::shop::InventoryEntry {
+                            name: id.into(),
+                            count: 1,
+                        })
+                        .to_vec(),
+                    metadata: vec![],
+                },
+            )
+            .unwrap();
         let initial = Initial {
             commerce,
             grid: Grid::new(4, 1, vec![1; 4]).unwrap(),
@@ -8274,7 +8285,12 @@ mod ui_tests {
         let failed = persist_snapshot(&sess, &path, &tx);
         assert!(failed.is_err());
         assert_eq!(
-            visible_banner(notice.as_ref(), Some((failed.is_ok(), BANNER_SECONDS)), 0., false),
+            visible_banner(
+                notice.as_ref(),
+                Some((failed.is_ok(), BANNER_SECONDS)),
+                0.,
+                false
+            ),
             Some(Banner::SaveFailed)
         );
         buy!();
@@ -8302,9 +8318,30 @@ mod ui_tests {
             visible_banner(None, Some((saved.is_ok(), BANNER_SECONDS)), 0., false),
             Some(Banner::Saved)
         );
+        let mut inventory = ui_shop::InventorySelection::new();
+        let rows = inventory_rows(&sess, &catalog, &mut inventory);
+        assert_eq!(inventory.select(&rows, 1).unwrap().name, "beta");
+        assert!(place_inventory_item(
+            &HashMap::new(),
+            "alpha",
+            &catalog,
+            &mut sess,
+            &mut world,
+            &mut None,
+            &mut None,
+            &mut None,
+            &mut queue,
+            (1, 0),
+            0.,
+        ));
+        let rows = inventory_rows(&sess, &catalog, &mut inventory);
+        assert_eq!(inventory.index(), 0);
+        assert_eq!(inventory.name(), Some("beta"));
+        assert_eq!(inventory.selected(&rows).unwrap().available, 1);
         drop(tx);
         std::fs::remove_dir_all(dir).unwrap();
     }
+
     #[test]
     fn staged_save_blocks_decode_in_original_formats() {
         let ct = collection_table();
