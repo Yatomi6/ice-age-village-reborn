@@ -50,6 +50,7 @@ use ui_menu::{
     reading::{Page, Reader},
 };
 use ui_reborn::{Back, Detail, Navigation, PointerEvent, PointerOutcome, Window};
+use ui_shop::{SaleOffer, SaleOutcome, SaleRefusal, SaleState};
 use ui_shop::{PurchaseOffer, PurchaseOutcome, PurchaseRefusal, PurchaseState};
 
 use macroquad::audio::{
@@ -1913,7 +1914,7 @@ impl NameInput {
         value
     }
 }
-struct PurchaseStorage<'a> {
+struct TradeStorage<'a> {
     cache: &'a Path,
     collections: &'a [u8],
     achievements: &'a [u8],
@@ -1921,9 +1922,61 @@ struct PurchaseStorage<'a> {
     tx: &'a transaction::Session,
 }
 
+impl<'a> TradeStorage<'a> {
+    /// Mutate a private session until the whole batch has been committed.
+    fn isolated(&self, sess: &Session, catalog: &'a Catalog) -> Result<Session<'a>, ()> {
+        let tables = Tables {
+            catalog,
+            quests: QuestLog::load(self.cache).map_err(|_| ())?,
+            collections: self.collections,
+            achievements: self.achievements,
+        };
+        sess.snapshot()
+            .and_then(|snap| snap.resume(tables, sess.simulation().game().now_ms))
+            .map_err(|_| ())
+    }
+}
+
+fn request_sale<'a>(
+    storage: &TradeStorage<'a>,
+    sess: &mut Session<'a>,
+    catalog: &'a Catalog,
+    state: &mut SaleState,
+    index: usize,
+) -> SaleOutcome {
+    let offer: Option<SaleOffer> = ui_shop::sale_offer(sess.simulation(), catalog, index);
+    // Compare with the armed identifier even if another object now occupies this index.
+    let name = state
+        .pending()
+        .map(|p| p.name.as_str())
+        .or_else(|| offer.as_ref().map(|o| o.name.as_str()))
+        .unwrap_or_default()
+        .to_owned();
+    state.request(&name, offer.clone(), || {
+        let quote = offer.ok_or(())?;
+        let mut next = storage.isolated(sess, catalog)?;
+        if ui_shop::sale_offer(next.simulation(), catalog, index).as_ref() != Some(&quote)
+            || next.sell(index).map_err(|_| ())? != u64::from(quote.refund)
+        {
+            return Err(());
+        }
+        persist_snapshot(&next, storage.path, storage.tx).map_err(|e| {
+            event!(1, "sale save failed: {e}");
+        })?;
+        *sess = next;
+        Ok(())
+    })
+}
+
+fn sale_prompt(lang: &HashMap<String, String>, refund: u32) -> String {
+    let action = ui_shop::sale_action_label(lang);
+    let confirm = ui_shop::sale_confirm_label(lang, refund).unwrap_or_else(|| refund.to_string());
+    format!("[X] {action} — {confirm}  [Esc]")
+}
+
 #[allow(clippy::too_many_arguments)]
 fn confirm_shop_purchase<'a>(
-    storage: &PurchaseStorage<'a>,
+    storage: &TradeStorage<'a>,
     name: &str,
     lang: &HashMap<String, String>,
     catalog: &'a Catalog,
@@ -1965,17 +2018,7 @@ fn confirm_shop_purchase<'a>(
             placeable: capacity == Some(true),
         });
     let result = shop_confirm.request(name, offer, || {
-        // Mutate an isolated session. Publish only after all save blocks commit.
-        let tables = Tables {
-            catalog,
-            quests: QuestLog::load(storage.cache).map_err(|_| ())?,
-            collections: storage.collections,
-            achievements: storage.achievements,
-        };
-        let mut next = sess
-            .snapshot()
-            .and_then(|snap| snap.resume(tables, sess.simulation().game().now_ms))
-            .map_err(|_| ())?;
+        let mut next = storage.isolated(sess, catalog)?;
         let placement = make_placement(catalog, name, place_cursor.0.max(0), place_cursor.1.max(0));
         if item_cost(next.simulation(), name) != quote {
             return Err(());
@@ -3776,6 +3819,7 @@ async fn main() {
     let mut shop_idx = 0usize;
     let mut shop_scroll = 0usize;
     let mut shop_detail = false;
+    let mut sale = SaleState::default();
     let mut shop_confirm = PurchaseState::default();
     let mut collections = CollectionsState::new();
     let mut inventory = ui_shop::InventorySelection::new();
@@ -4087,6 +4131,7 @@ async fn main() {
             && completion.is_empty()
             && quest_flow.is_none();
         if viewer_input && is_key_pressed(KeyCode::Tab) {
+            sale.cancel();
             hud_state.close_drawers();
             mode = (mode + 1) % 3;
             zoom = 1.0;
@@ -4161,6 +4206,13 @@ async fn main() {
             if let (Some(w), Some(sess), Some(cat)) =
                 (world.as_mut(), game_session.as_mut(), catalog.as_ref())
             {
+                let trade_storage = TradeStorage {
+                    cache: &cache,
+                    collections: &collections_table,
+                    achievements: &achievements_table,
+                    path: &save_path,
+                    tx: &save_tx,
+                };
                 let tw = 64.0f32;
                 let th = 32.0f32;
                 let now = now_ms();
@@ -4462,6 +4514,17 @@ async fn main() {
                         );
                     }
                 }
+                // A pointer press or losing the original world target disarms X.
+                let sale_visible = ui_font.is_some()
+                    && hud_viewport(screen_width(), screen_height()).is_some();
+                if !world_input
+                    || !sale_visible
+                    || locked
+                    || matches!(event, PointerEvent::Down { .. })
+                    || sale.pending().is_some_and(|p| selected != Some(p.index))
+                {
+                    sale.cancel();
+                }
                 // ---- village input (suppressed while a modal is open)
                 if popup {
                     if pressed(KeyCode::Escape) {
@@ -4552,7 +4615,9 @@ async fn main() {
                             a.stop_village_ambience(now);
                         }
                     }
-                    if pressed(KeyCode::Escape)
+                    if pressed(KeyCode::Escape) && sale.pending().is_some() {
+                        sale.cancel();
+                    } else if pressed(KeyCode::Escape)
                         && panel.is_none()
                         && (hud_state.goals_open || hud_state.tools_open)
                     {
@@ -4712,13 +4777,7 @@ async fn main() {
                                         .cloned();
                                     if let Some(name) = name {
                                         confirm_shop_purchase(
-                                            &PurchaseStorage {
-                                                cache: &cache,
-                                                collections: &collections_table,
-                                                achievements: &achievements_table,
-                                                path: &save_path,
-                                                tx: &save_tx,
-                                            },
+                                            &trade_storage,
                                             &name,
                                             &lang,
                                             cat,
@@ -5095,30 +5154,44 @@ async fn main() {
                         }
                     }
                     if world_input && !arcade_open && panel.is_none() && completion.is_empty() {
-                        if is_key_pressed(KeyCode::X) {
+                        if sale_visible && pressed(KeyCode::X) && !pressed(KeyCode::Escape) {
                             if let Some(si) = selected {
-                                match sess.sell(si) {
-                                    Ok(refund) => {
+                                let result = request_sale(&trade_storage, sess, cat, &mut sale, si);
+                                let sound = match result {
+                                    SaleOutcome::Armed(_) => {
+                                        notice = None;
+                                        "sfx_ui_select"
+                                    }
+                                    SaleOutcome::Committed { refund, .. } => {
                                         event!(3, "sold object {} for {} coins", si, refund);
-                                        if let Some(a) = audio.as_mut() {
-                                            a.play_label("sfx_ui_sell", 0.6);
-                                        }
+                                        selected = None;
+                                        target = None;
+                                        notice = None;
+                                        "sfx_ui_sell"
                                     }
-                                    Err(e) => {
-                                        event!(3, "sell refused: {e:?}");
-                                        if let Some(a) = audio.as_mut() {
-                                            a.play_label("sfx_ui_denied", 0.6);
+                                    SaleOutcome::Refused(reason) => {
+                                        event!(3, "sell refused: {reason:?}");
+                                        let until = get_time() as f32 + BANNER_SECONDS;
+                                        if reason == SaleRefusal::WriteFailed {
+                                            save_flash = Some((false, until));
+                                        } else {
+                                            notice = Some((ui_shop::unavailable_label(&lang), until));
                                         }
+                                        "sfx_ui_denied"
                                     }
+                                };
+                                if let Some(a) = audio.as_mut() {
+                                    a.play_label(sound, 0.6);
                                 }
-                                selected = None;
                             }
-                        }
-                        if is_key_pressed(KeyCode::Z) {
+                        } else if pressed(KeyCode::Z) {
+                            sale.cancel();
                             // Ranger l'objet selectionne (`sfx_put_away`).
                             if let Some(si) = selected {
                                 match sess.store(si, 1) {
                                     Ok(()) => {
+                                        selected = None;
+                                        target = None;
                                         event!(3, "stored object {}", si);
                                         if let Some(a) = audio.as_mut() {
                                             a.play_label("sfx_put_away", 0.6);
@@ -5149,7 +5222,7 @@ async fn main() {
                                 }
                             }
                         }
-                        if is_key_pressed(KeyCode::S) {
+                        if pressed(KeyCode::S) && !pressed(KeyCode::X) {
                             // G2 snapshot -> original files (XTEA) + sidecar.
                             let result = persist_snapshot(sess, &save_path, &save_tx);
                             let save_flash_ok = result.is_ok();
@@ -6025,13 +6098,7 @@ async fn main() {
                                         .cloned();
                                     if let Some(name) = name {
                                         confirm_shop_purchase(
-                                            &PurchaseStorage {
-                                                cache: &cache,
-                                                collections: &collections_table,
-                                                achievements: &achievements_table,
-                                                path: &save_path,
-                                                tx: &save_tx,
-                                            },
+                                            &trade_storage,
                                             &name,
                                             &lang,
                                             cat,
@@ -6078,13 +6145,7 @@ async fn main() {
                                         shop_confirm.pending().map(|p| p.name.clone())
                                     {
                                         confirm_shop_purchase(
-                                            &PurchaseStorage {
-                                                cache: &cache,
-                                                collections: &collections_table,
-                                                achievements: &achievements_table,
-                                                path: &save_path,
-                                                tx: &save_tx,
-                                            },
+                                            &trade_storage,
                                             &name,
                                             &lang,
                                             cat,
@@ -6298,7 +6359,12 @@ async fn main() {
                         || arcade_open || tutorial.is_active()
                         || shop_confirm.pending().is_some()
                         || (panel == Some(Panel::Vip) && vip_screen.iap_pack.is_some());
-                    if let Some(banner) = visible_banner(
+                    if modal || panel.is_some() {
+                        sale.cancel();
+                    }
+                    if let Some(armed) = sale.pending() {
+                        Banner::Notice(&sale_prompt(&lang, armed.refund)).draw(&ui);
+                    } else if let Some(banner) = visible_banner(
                         notice.as_ref(), save_flash, get_time() as f32, modal,
                     ) {
                         banner.draw(&ui);
@@ -8083,6 +8149,73 @@ mod ui_tests {
         assert_eq!(collection_event_args(&catalog, "deco_a"), (1, 4));
     }
 
+    fn check_sale<'a>(storage: &TradeStorage<'a>, sess: &mut Session<'a>, catalog: &'a Catalog) {
+        let mut state = SaleState::default();
+        let before = sess.snapshot().unwrap();
+        let sell = |state: &mut SaleState, sess: &mut Session<'a>| {
+            request_sale(storage, sess, catalog, state, 0)
+        };
+        assert!(matches!(sell(&mut state, sess), SaleOutcome::Armed(_)));
+        state.cancel();
+        assert_eq!(sess.snapshot().unwrap(), before);
+        assert!(matches!(sell(&mut state, sess), SaleOutcome::Armed(_)));
+        assert_eq!(
+            request_sale(storage, sess, catalog, &mut state, 1),
+            SaleOutcome::Refused(SaleRefusal::Unavailable)
+        );
+        assert_eq!(sess.snapshot().unwrap(), before);
+
+        let mut stale = ui_shop::sale_offer(sess.simulation(), catalog, 0).unwrap();
+        stale.refund += 1;
+        assert!(matches!(
+            state.request("producer", Some(stale), || unreachable!()),
+            SaleOutcome::Armed(_)
+        ));
+        assert_eq!(
+            sell(&mut state, sess),
+            SaleOutcome::Refused(SaleRefusal::RefundChanged {
+                armed: 26,
+                current: 25
+            })
+        );
+        assert_eq!(sess.snapshot().unwrap(), before);
+
+        // A directory in place of the map forces a real failure before publication.
+        let path = storage.path;
+        let backup = path.with_extension("before");
+        std::fs::rename(path, &backup).unwrap();
+        std::fs::create_dir(path).unwrap();
+        assert!(matches!(sell(&mut state, sess), SaleOutcome::Armed(_)));
+        assert_eq!(
+            sell(&mut state, sess),
+            SaleOutcome::Refused(SaleRefusal::WriteFailed)
+        );
+        assert!(state.pending().is_none());
+        assert_eq!(sess.snapshot().unwrap(), before);
+        std::fs::remove_dir(path).unwrap();
+        std::fs::rename(backup, path).unwrap();
+
+        let coins = sess.simulation().game().coins;
+        assert!(matches!(sell(&mut state, sess), SaleOutcome::Armed(_)));
+        assert!(matches!(
+            sell(&mut state, sess),
+            SaleOutcome::Committed { refund: 25, .. }
+        ));
+        assert!(state.pending().is_none());
+        assert!(!matches!(
+            sell(&mut state, sess),
+            SaleOutcome::Committed { .. }
+        ));
+        assert_eq!(sess.simulation().game().coins, coins + 25);
+        let bytes = std::fs::read(path).unwrap();
+        let saved = SaveFile::decode(&bytes).unwrap();
+        let mut restored = Game::from_save(&saved);
+        progress::restore(path, &bytes, &mut restored, None).unwrap();
+        assert_eq!(restored.coins, coins + 25);
+        assert_eq!(restored.objects.len(), 1);
+        assert_eq!(restored.objects[0].name, "alpha");
+    }
+
     fn check_quest_round_trip(sess: &mut Session) {
         let mut quests = ui_quests::QuestSelection::new();
         let log = sess.simulation().quests();
@@ -8127,7 +8260,7 @@ mod ui_tests {
     }
 
     #[test]
-    fn purchase_and_harvest_publish_once_after_durable_save() {
+    fn purchase_and_harvest_then_guide_place_and_sell_once_after_durable_save() {
         let dir = std::env::temp_dir().join(format!("ic1-{}-{}", std::process::id(), now_ms()));
         std::fs::create_dir(&dir).unwrap();
         std::fs::create_dir(dir.join("tables")).unwrap();
@@ -8151,7 +8284,7 @@ mod ui_tests {
         let tx = transaction::Session::open(&path).unwrap();
         let ct = collection_table();
         let at = achievement_table();
-        let storage = PurchaseStorage {
+        let storage = TradeStorage {
             cache: &dir,
             path: &path,
             tx: &tx,
@@ -8165,7 +8298,7 @@ mod ui_tests {
             ("beta", 2, 1, 1),
         ]))
         .unwrap();
-        catalog.elements.get_mut(name).unwrap().ints = [1000, 0, 0, 0, 7, 0, 0, 0];
+        catalog.elements.get_mut(name).unwrap().ints = [1000, 0, 0, 25, 7, 0, 0, 0];
         let prog = progression_fixture();
         let mut base = prog.shop["deco_free"].clone();
         base.name = name.into();
@@ -8262,6 +8395,17 @@ mod ui_tests {
             };
         }
         let before = sess.snapshot().unwrap();
+        let mut feedback = None;
+        nursery_activate(
+            0,
+            &sess,
+            &catalog,
+            &HashMap::from([("MessageBreedingMenu_NoFamilies".into(), "empty".into())]),
+            &mut None,
+            &mut feedback,
+            2.,
+        );
+        assert_eq!(feedback, Some(("empty".into(), 2. + BANNER_SECONDS)));
         buy!();
         assert!(state.pending().is_some());
         state.cancel();
@@ -8338,6 +8482,7 @@ mod ui_tests {
         assert_eq!(inventory.index(), 0);
         assert_eq!(inventory.name(), Some("beta"));
         assert_eq!(inventory.selected(&rows).unwrap().available, 1);
+        check_sale(&storage, &mut sess, &catalog);
         drop(tx);
         std::fs::remove_dir_all(dir).unwrap();
     }
