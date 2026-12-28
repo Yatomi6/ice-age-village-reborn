@@ -60,7 +60,27 @@ drapeaux globaux `019ac2a4..019ac2b2` qui déclenchent des étapes (boutique,
 nurserie, message, etc.). Confiance élevée sur la lecture du code ; le lien
 exact avec l'écran de chargement initial reste à établir.
 
-### 2.3 Musique
+### 2.3 Pages d'introduction « MainLoading1..4 »
+
+Le cache local contient quatre textes de récit d'ouverture (EN/FR) :
+
+| Clé | Début (EN) |
+|---|---|
+| `MainLoading1` | Life in the Ice Age was peaceful. Sloths were slothing and mammoths were... mammothing. |
+| `MainLoading2` | All the animals were happy in their frigid habitat, living in perfect glacial harmony. |
+| `MainLoading3` | But little did they know that underneath the surface... |
+| `MainLoading4` | And then... one day... a tiny acorn and a persistent saber-toothed squirrel changed the whole world... forever. |
+
+`FUN_0061c87c` (Ghidra `0x61c87c`) construit dynamiquement la clé
+`"MainLoading" + index` (xref `0x61c8b4` vers la chaîne `0166235f`) puis
+résout le texte localisé via `0x72ea74`. Le mécanisme est identique à celui des
+astuces (`FUN_00493a74`). Confiance élevée sur la construction de clé.
+
+Ses appelants directs sont des entrées de tables de données
+(`017870c4`, `017b84b8`, `01880a9b`, `0059b4c8`), donc des callbacks
+indirects : le gestionnaire de séquence reste à identifier.
+
+### 2.4 Musique
 
 - `m_title.wav` présent dans `~/iav-cache/audio/`.
 - Lecture de `m_title` sur l'état d'écran `0x22` et arrêt avec fondu 300 ms
@@ -69,8 +89,12 @@ exact avec l'écran de chargement initial reste à établir.
 
 ## 3. Points à établir
 
-- Identifier le ou les panneaux/stades réellement affichés au lancement
-  (corps `561ab0` et `563304` à décompiler par tranche).
+- Identifier le gestionnaire de séquence qui appelle `FUN_0061c87c` (pages
+  `MainLoading1..4`) et l'ordre exact affichage chargement → récit → titre.
+- Décompiler les corps `561ab0` (P=1, chargement/astuce) et `563304` (P=62,
+  `MainMiscLoading`) : premier passage effectué, structure de dessin
+  (textes, sprite, appels `0x53f500`/`0x54313c`) à détailler.
+- Identifier le ou les panneaux/stades réellement affichés au lancement.
 - Trouver l'appelant initial (boucle principale / entrée native) et l'ordre
   exact des étapes jusqu'à l'écran titre.
 - Identifier les ressources visuelles (textures/atlas) référencées par ces

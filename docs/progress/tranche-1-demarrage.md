@@ -51,6 +51,7 @@ une entrée de [`UNKNOWNS.md`](../../UNKNOWNS.md) (U014, U015, etc.).
 | Panneau P=1 (chargement / astuce) | corps `561ab0` (bloc UI fusionné) |
 | Panneau P=62 (chargement) | corps `563304`, chaîne `MainMiscLoading` |
 | État d'écran `0x22` | musique `m_title` (note 34-audio-jeu) |
+| Pages `MainLoading1..4` | `FUN_0061c87c` (`0x61c87c`) construit la clé et lit le texte ; appelants indirects par tables |
 
 ## Questions de décodage prioritaires
 
@@ -67,4 +68,5 @@ une entrée de [`UNKNOWNS.md`](../../UNKNOWNS.md) (U014, U015, etc.).
 ## Journal
 
 - **28/12** — Inventaire initial des clés `.LANG`, de l'audio et des pistes
-  Ghidra. Décodage en cours, voir `research/76-demarrage.md`.
+  Ghidra. Premier passage sur P=1/P=62 et les pages `MainLoading1..4`
+  (`FUN_0061c87c`). Décodage en cours, voir `research/76-demarrage.md`.
