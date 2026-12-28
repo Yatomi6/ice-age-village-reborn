@@ -1,5 +1,5 @@
-//! Couche P0 seule, cas 0 de 006faf54. Voir research/79-hud-habitat.md.
-//! Seules les fiches 52, 58, 79, 82, 107, 109, 110 et 113 sont dessinées.
+//! Couche P0 Habitat, voir research/79 et 80.
+//! Tiroir standard hors événement, branche de 004954b4.
 //! La barre supérieure et la colonne d'actions du HUD complet dépendent de
 //! `FUN_005e0850` et `FUN_005540c4` (état de sauvegarde non décodé, U005/U029) :
 //! les ajouter ici serait un écran inventé.
@@ -8,6 +8,14 @@ use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
 // le pas 1 dirigé vers 0x57 utilise 3 → 50 (006f6d24, research 79).
+const DRAWER: usize = 0x72; // 004954b4, UI+11fe8 nul
+const ACTIONS: [(usize, &str); 5] = [
+    (90, "MessageHUD_Tools_Shop"),
+    (86, "MessageHUD_Tools_Breeding"),
+    (84, "MessageHUD_Tools_Collection"),
+    (100, "MessageHUD_Tools_Social"),
+    (98, "MessageHUD_Tools_Menu"),
+];
 const POINTERS: [usize; 2] = [52, 50];
 const MESSAGES: [&str; 2] = [
     "TutorialsTutorial_1_Habitat_Tools",
@@ -24,6 +32,7 @@ pub(in crate::loading) struct Habitat {
     portrait: Sprite,
     bubble: Sprite,
     labels: Labels,
+    actions: Labels,
     messages: [String; 2],
     bubble_frames: [usize; 2],
     step: usize,
@@ -37,7 +46,7 @@ struct Labels {
     header: BspriteHeader,
     texture: Texture2D,
     advances: Vec<f32>,
-    texts: [String; 2],
+    texts: Vec<String>,
 }
 
 fn check_panel(rows: &[Vec<i16>]) -> Option<()> {
@@ -47,11 +56,15 @@ fn check_panel(rows: &[Vec<i16>]) -> Option<()> {
             return None;
         }
     }
-    for i in [58, 82, 113] {
+    for i in [58, 82, 113, 90, 86, 84, 100, 98] {
         let row = rows.get(i)?;
         if row.first() != Some(&7) || row.len() != 16 || row[5] <= 0 || row[6] <= 0 {
             return None;
         }
+    }
+    let base = rows.get(78)?;
+    if base.len() != 30 || base[0] != 1 || base[5] != 4 || base[27] != rows[79][1] {
+        return None;
     }
     (rows[52][26] == 8
         && rows[79][26] == 10
@@ -75,7 +88,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let x = i32::from(rows[107][2]);
     let dx = match i {
         52 | 58 => 0,
-        79 | 82 | 87 => width - 960,
+        78 | 79 | 82 | 87 | 90 | 86 | 84 | 100 | 98 => width - 960,
         _ => x * width / 960 - x,
     };
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
@@ -144,7 +157,7 @@ fn next_step(
 ) -> Option<(usize, bool)> {
     match step {
         0 if on_stuff && !drawer_open => Some((1, true)),
-        1 if on_shop => Some((2, drawer_open)),
+        1 if drawer_open && on_shop => Some((2, false)),
         _ => None,
     }
 }
@@ -184,7 +197,7 @@ impl Habitat {
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
-        for &pointer in &POINTERS {
+        for pointer in POINTERS.into_iter().chain([DRAWER]) {
             let anim = *hud.anims.get(pointer)?;
             Timeline::new(anim, &hud.aframes, hud.frames.len(), DEFAULT_TICK_MS)?;
             let start = anim.first_aframe as usize;
@@ -202,7 +215,7 @@ impl Habitat {
         let header = load_header(cache, "1_005")?;
         let texture = load_font_texture(&cache.join("textures/1_005.png"), &header)?;
         let (advances, _) = font_metrics(&header);
-        let texts = [
+        let texts = vec![
             lang.get("MessageHUD_Quest")?.to_owned(),
             lang.get("MessageHUD_Tools")?.to_owned(),
         ];
@@ -219,7 +232,25 @@ impl Habitat {
             }
             validate(text, &font, &labels.header)?;
         }
+        let header = load_header(cache, "1_004")?;
+        let texture = load_font_texture(&cache.join("textures/1_004.png"), &header)?;
+        let (advances, _) = font_metrics(&header);
+        let texts = ACTIONS
+            .iter()
+            .map(|(_, key)| lang.get(key).map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?;
+        let actions = Labels {
+            header,
+            texture,
+            advances,
+            texts,
+        };
+        let font = actions.font()?;
+        for text in &actions.texts {
+            validate(text, &font, &actions.header)?;
+        }
         Some(Self {
+            actions,
             rows,
             buttons,
             portrait,
@@ -251,8 +282,40 @@ impl Habitat {
         let Some(labels) = self.labels.font() else {
             return;
         };
+        if self.drawer_open {
+            let h = &self.buttons.header;
+            let Some(t) =
+                Timeline::new(h.anims[DRAWER], &h.aframes, h.frames.len(), DEFAULT_TICK_MS)
+            else {
+                return;
+            };
+            let pose = t.sample(elapsed.saturating_sub(self.step_started), 1);
+            let (origin, flags) = pose.placement(pos(78).to_array(), [1.; 2], 1., 0);
+            if let Some(frame) = pose.frame {
+                self.buttons
+                    .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+            }
+            if pose.finished && size[1] >= 540 {
+                let Some(font) = self.actions.font() else {
+                    return;
+                };
+                for ((i, _), text) in ACTIONS.iter().zip(&self.actions.texts) {
+                    text_layer(
+                        screen,
+                        view,
+                        &self.actions.texture,
+                        &font,
+                        text,
+                        center(*i) + vec2(0., baseline(&self.actions.header, 1.)),
+                        1.,
+                    );
+                }
+            }
+        }
         for ((button, label), text) in [(52, 58), (79, 82)].into_iter().zip(&self.labels.texts) {
-            self.buttons.draw(frame(button), pos(button) * unit, unit);
+            if button != 79 || !self.drawer_open {
+                self.buttons.draw(frame(button), pos(button) * unit, unit);
+            }
             let scale = (self.rows[label][5] as f32 / labels.line_width(text)).min(1.);
             text_layer(
                 screen,
@@ -407,7 +470,7 @@ mod tests {
         assert_eq!(next_step(0, true, true, false), None);
         assert_eq!(next_step(0, false, false, true), None);
         // Pas 1 : seul Shop (0x57) est accepté.
-        assert_eq!(next_step(1, true, true, true), Some((2, true)));
+        assert_eq!(next_step(1, true, true, true), Some((2, false)));
         assert_eq!(next_step(1, true, false, false), None);
         // Cas 2 : bulle masquée, aucune transition supplémentaire ici.
         assert_eq!(next_step(2, true, true, true), None);
