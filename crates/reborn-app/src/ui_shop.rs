@@ -348,6 +348,40 @@ pub(super) fn entry_status(
     }
 }
 
+/// Emplacement de portefeuille d'une entrée `21_002` sans devis, d'après
+/// `ShopEntry::flags` (`research/33` §2, élevée) : 0 pièces, 1 glands,
+/// 2 coût spécial (slot 5), 3 événement (slot 3), 5 slot 5.
+fn listed_currency_slot(entry: Option<&ShopEntry>) -> Option<u8> {
+    match entry?.flags {
+        0 => Some(0),
+        1 => Some(1),
+        2 => Some(5),
+        3 => Some(3),
+        5 => Some(5),
+        _ => None,
+    }
+}
+
+/// Devise affichée pour une entrée : le slot du devis du cœur fait foi ;
+/// à défaut de devis (entrée verrouillée ou indisponible), le drapeau de la
+/// table `21_002` garde la bonne icône au lieu de retomber sur les pièces.
+pub(super) fn entry_currency_slot(
+    quote: Option<(u8, u64)>,
+    tables: &ProgressionTables,
+    name: &str,
+) -> Option<u8> {
+    quote
+        .map(|(slot, _)| slot)
+        .or_else(|| listed_currency_slot(tables.shop.get(name)))
+}
+
+/// Vrai si l'emplacement affiche l'icône de gland (slot 1). Les autres
+/// emplacements gardent l'icône de pièce tant qu'aucun visuel dédié n'est
+/// décodé ; l'étiquette de devise reste portée par `currency_label`.
+fn currency_is_acorn(slot: Option<u8>) -> bool {
+    slot == Some(1)
+}
+
 /// Libellé localisé de la devise d'un emplacement de portefeuille (0 pièces,
 /// 1 glands, autres cœurs). Clés `.LANG` existantes `MarketBuyWithCoins`,
 /// `MarketBuyWithCash`, `MarketBuyWithHearts` ; `None` si la clé manque.
@@ -1313,6 +1347,19 @@ fn draw_chevron(ui: &Ui<'_, '_>, bounds: Bounds, up: bool, fx: Effect) {
     }
 }
 
+/// Zone du montant à droite de l'icône de devise. L'icône occupe le carré
+/// `0.10..0.74` de `min(w, h)` (centre 0.42, demi-côté 0.32) ; le texte
+/// commence à 0.84 : aucun recouvrement possible.
+fn currency_text_area(bounds: Bounds) -> Bounds {
+    let side = bounds.h.min(bounds.w);
+    Bounds {
+        x: bounds.x + side * 0.84,
+        y: bounds.y,
+        w: (bounds.w - side * 0.84).max(0.0),
+        h: bounds.h,
+    }
+}
+
 fn draw_currency(
     ui: &Ui<'_, '_>,
     bounds: Bounds,
@@ -1334,12 +1381,7 @@ fn draw_currency(
     };
     ui.skin
         .currency(acorn, cx, cy, radius, with_alpha(fallback, fx.alpha));
-    let text_area = Bounds {
-        x: bounds.x + bounds.h.min(bounds.w) * 0.84,
-        y: bounds.y,
-        w: (bounds.w - bounds.h.min(bounds.w) * 0.84).max(0.0),
-        h: bounds.h,
-    };
+    let text_area = currency_text_area(bounds);
     text_in(
         ui,
         text_area,
@@ -1686,7 +1728,8 @@ pub(super) fn draw_shop(
             hits.add(card.info.rect(), Selection::Info(index));
         }
         let refusal = shop_unlock_refusal(prog_tables, name, level);
-        let quote = item_cost(sess.simulation(), name).map(|(_, amount)| amount);
+        let quote_pair = item_cost(sess.simulation(), name);
+        let quote = quote_pair.map(|(_, amount)| amount);
         let listed = shop_prices.get(name).copied();
         let status = entry_status(ui.lang, Some(ql), refusal.as_ref(), quote, listed);
         ui_reborn::action(
@@ -1700,9 +1743,7 @@ pub(super) fn draw_shop(
         if !modal && !status.locked {
             hits.add(card.price.rect(), Selection::Buy(index));
         }
-        let acorn = item_cost(sess.simulation(), name)
-            .map(|(slot, _)| slot != 0)
-            .unwrap_or(false);
+        let acorn = currency_is_acorn(entry_currency_slot(quote_pair, prog_tables, name));
         if !status.price.is_empty() {
             draw_currency(ui, card.price, acorn, &status.price, WHITE, fx);
         }
@@ -1854,10 +1895,13 @@ pub(super) fn draw_shop(
                 Some(ql),
             )
         });
-        let acorn = summary
-            .as_ref()
-            .and_then(|summary| summary.slot)
-            .is_some_and(|slot| slot != 0);
+        let acorn = currency_is_acorn(summary.as_ref().and_then(|summary| summary.slot).or_else(
+            || {
+                items.get(shop_idx).copied().and_then(|name| {
+                    entry_currency_slot(item_cost(sess.simulation(), name), prog_tables, name)
+                })
+            },
+        ));
         let can_buy = summary.as_ref().is_some_and(|summary| summary.can_buy);
         if let Some(summary) = summary.as_ref() {
             if !summary.cost.is_empty() {
@@ -3142,6 +3186,242 @@ mod tests {
         assert_eq!(category_unlocked(&shop, &tables, 30, 0), (2, 2));
         assert!(shop_unlock_refusal(&tables, "deco_tier5", 5).is_none());
         assert!(shop_unlock_refusal(&tables, "deco_tier5", 4).is_some());
+    }
+
+    #[test]
+    fn shop_category_tabs_handle_empty_partial_full_and_rapid_switches() {
+        // BOUT02 : catégorie vide (Nouveautés 2, Amis 5), partielle puis pleine,
+        // compteur de déblocages et filtre conservé pendant dix bascules.
+        let shop: Vec<String> = ["deco_a", "deco_b", "ani_c", "deco_vip_d", "fun_ignored"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        for empty in [2usize, 5] {
+            assert!(category_items(&shop, empty).is_empty());
+            assert_eq!(
+                category_unlocked(&shop, &ProgressionTables::default(), 1, empty),
+                (0, 0)
+            );
+        }
+        let entry = |name: &str, tier: u16| ShopEntry {
+            tag: 0,
+            name: name.to_string(),
+            price: 100,
+            flags: 0,
+            price2: 0,
+            category: tier,
+            field_44: 0,
+            id: 1,
+            field_5c: 0,
+            field_48: 0,
+            field_4c: 0,
+        };
+        let tables = ProgressionTables {
+            shop: HashMap::from([
+                ("deco_a".to_string(), entry("deco_a", 1)),
+                ("deco_b".to_string(), entry("deco_b", 4)),
+                ("ani_c".to_string(), entry("ani_c", 2)),
+                ("deco_vip_d".to_string(), entry("deco_vip_d", 5)),
+            ]),
+            ..Default::default()
+        };
+        // Onglet Décoration partiellement débloqué (1/2) puis plein (2/2).
+        assert_eq!(category_unlocked(&shop, &tables, 1, 0), (1, 2));
+        assert_eq!(category_unlocked(&shop, &tables, 5, 0), (2, 2));
+        assert_eq!(category_unlocked(&shop, &tables, 1, 3), (0, 1));
+        assert_eq!(category_unlocked(&shop, &tables, 2, 3), (1, 1));
+        let lang = HashMap::from([("MarketUnlocked".to_string(), "unlocked".into())]);
+        assert_eq!(
+            unlocked_counter(&lang, 1, 2).as_deref(),
+            Some("1/2 unlocked")
+        );
+        assert_eq!(
+            unlocked_counter(&lang, 2, 2).as_deref(),
+            Some("2/2 unlocked")
+        );
+        assert_eq!(
+            unlocked_counter(&lang, 0, 0).as_deref(),
+            Some("0/0 unlocked")
+        );
+        assert_eq!(unlocked_counter(&HashMap::new(), 1, 2), None);
+
+        // Changement rapide : le curseur (onglet actif) reste toujours dans la
+        // fenêtre de 4 slots et la liste filtrée correspond exactement à
+        // l'onglet actif, sans fuite d'un filtre précédent.
+        for round in 0..10 {
+            let active = (round * 7 + 3) % 9;
+            let start = tab_window(active, 9, 4);
+            assert!(
+                active >= start && active < start + 4,
+                "tour {round}: onglet {active}, fenêtre {start}"
+            );
+            assert!(start <= 9 - 4);
+            let items = category_items(&shop, active);
+            assert!(
+                items.iter().all(|name| shop_category(name) == active),
+                "tour {round}"
+            );
+            // La fenêtre d'articles ne déborde jamais du filtre actif.
+            let window = shop_page_window(items.len(), 0, SHOP_PAGE);
+            assert!(window.end <= items.len());
+        }
+        // Fenêtre d'onglets exacte aussi pour 0, 2 et 4 onglets.
+        for total in 0..=4 {
+            for active in 0..total.max(1) {
+                assert_eq!(tab_window(active, total, 4), 0);
+            }
+        }
+    }
+
+    #[test]
+    fn shop_currency_slot_reads_quote_before_listed_flags() {
+        // BOUT04 : le devis du cœur fixe la devise ; sans devis, les drapeaux
+        // `21_002` conservent l'icône de gland au lieu de retomber sur pièces.
+        let entry = |name: &str, flags: u8| ShopEntry {
+            tag: 0,
+            name: name.to_string(),
+            price: 100,
+            flags,
+            price2: 0,
+            category: 0,
+            field_44: 0,
+            id: 1,
+            field_5c: 0,
+            field_48: 0,
+            field_4c: 0,
+        };
+        let tables = ProgressionTables {
+            shop: HashMap::from([
+                ("coins".to_string(), entry("coins", 0)),
+                ("acorns".to_string(), entry("acorns", 1)),
+                ("event".to_string(), entry("event", 3)),
+                ("special".to_string(), entry("special", 2)),
+            ]),
+            ..Default::default()
+        };
+        // Le devis gagne toujours, même si la table indique autre chose.
+        assert_eq!(
+            entry_currency_slot(Some((1, 500)), &tables, "coins"),
+            Some(1)
+        );
+        assert_eq!(
+            entry_currency_slot(Some((0, 500)), &tables, "acorns"),
+            Some(0)
+        );
+        assert_eq!(entry_currency_slot(None, &tables, "coins"), Some(0));
+        assert_eq!(entry_currency_slot(None, &tables, "acorns"), Some(1));
+        assert_eq!(entry_currency_slot(None, &tables, "event"), Some(3));
+        assert_eq!(entry_currency_slot(None, &tables, "special"), Some(5));
+        assert_eq!(entry_currency_slot(None, &tables, "absente"), None);
+    }
+
+    #[test]
+    fn shop_price_states_cover_free_long_promotion_and_insufficient_funds() {
+        let lang = purchase_lang();
+        // Gratuit (devis à 0) : affiché « 0 », achetable, aucun motif.
+        let free = entry_status(&lang, None, None, Some(0), Some(42));
+        assert_eq!(free.price, "0");
+        assert!(!free.locked);
+        assert_eq!(free.reason, None);
+        let free_summary = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 0)),
+            Some(0),
+            Some(true),
+            Some(42),
+        );
+        assert_eq!(free_summary.cost, "0");
+        assert!(free_summary.can_buy);
+        assert_eq!(free_summary.reason, None);
+        // Indisponible (aucun devis) ≠ gratuit : verrouillé et motivé.
+        let unavailable = entry_status(&lang, None, None, None, Some(0));
+        assert!(unavailable.locked);
+        assert_eq!(unavailable.reason.as_deref(), Some("Item locked"));
+        assert_ne!(unavailable.locked, free.locked);
+        // Entier long : séparateur de milliers, aucun crochet, échelle bornée.
+        let long = entry_status(&lang, None, None, Some(u64::MAX), Some(u32::MAX));
+        assert_eq!(long.price, "18,446,744,073,709,551,615");
+        assert!(!long.locked);
+        let long_summary = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((1, u64::MAX)),
+            Some(u64::MAX),
+            Some(true),
+            None,
+        );
+        assert_eq!(long_summary.balance, "18,446,744,073,709,551,615");
+        assert_eq!(long_summary.currency, "Buy with Acorns");
+        assert!(long_summary.can_buy);
+        // Promotion : le montant affiché est le devis réduit, pas le tarif de
+        // la table (3 000 → 2 000).
+        let promo = entry_status(&lang, None, None, Some(2_000), Some(3_000));
+        assert_eq!(promo.price, "2,000");
+        assert!(!promo.locked);
+        let promo_summary = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((0, 2_000)),
+            Some(2_000),
+            Some(true),
+            Some(3_000),
+        );
+        assert_eq!(promo_summary.cost, "2,000");
+        assert!(promo_summary.can_buy);
+        // Fonds insuffisants : prix et devise exacts, motif dédié, aucun achat.
+        let poor = purchase_summary(
+            &lang,
+            None,
+            None,
+            Some((1, 2_000)),
+            Some(1_999),
+            Some(true),
+            Some(3_000),
+        );
+        assert_eq!(poor.cost, "2,000");
+        assert_eq!(poor.currency, "Buy with Acorns");
+        assert_eq!(poor.reason.as_deref(), Some("Need more Acorns"));
+        assert!(!poor.can_buy);
+    }
+
+    #[test]
+    fn shop_currency_icon_and_amount_never_overlap_across_layouts() {
+        // BOUT04 : icône à gauche (0.10..0.74 de la hauteur), texte à partir de
+        // 0.84 ; le montant long reste dans la zone texte aux quatre tailles.
+        let long = scene_ui::counter(u64::MAX);
+        let width_of = |text: &str| text.chars().count() as f32 * 12.;
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = ShopLayout::new(width, height);
+            let cell = layout.grid[0];
+            let card = ShopCardLayout::from_cell(cell);
+            for area in [card.price, layout.confirm_cost, layout.confirm_balance] {
+                let text_area = currency_text_area(area);
+                let side = area.h.min(area.w);
+                let icon_right = area.x + side * 0.74;
+                assert!(text_area.x >= icon_right + 0.01, "{width}x{height}");
+                assert!(text_area.x >= area.x);
+                assert!(text_area.x + text_area.w <= area.x + area.w + 0.01);
+                let available = (text_area.w - 4.0).max(1.0);
+                let (scale, shown) = ui_reborn::fit_label(
+                    &long,
+                    available,
+                    0.72,
+                    ui_reborn::MIN_LABEL_SCALE,
+                    &width_of,
+                );
+                assert!(scale >= ui_reborn::MIN_LABEL_SCALE, "{width}x{height}");
+                assert!(width_of(&shown) * scale <= available + 0.01);
+            }
+        }
     }
 
     fn purchase_lang() -> HashMap<String, String> {
