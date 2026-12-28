@@ -573,6 +573,12 @@ impl ResponseKeys {
     }
 }
 
+struct WindowState {
+    window: Window,
+    focus: Option<usize>,
+    details: Vec<(Detail, Option<usize>)>,
+}
+
 /// Pile de fenêtres, focus, capture du pointeur et priorité modale.
 ///
 /// Remplace `panel: Option<Panel>` et les gardes dispersées de main.rs :
@@ -581,9 +587,7 @@ impl ResponseKeys {
 #[allow(dead_code)]
 #[derive(Default)]
 pub(super) struct Navigation {
-    windows: Vec<Window>,
-    details: Vec<(Window, Detail)>,
-    focus: Option<usize>,
+    windows: Vec<WindowState>,
     press: Option<Press>,
 }
 
@@ -594,7 +598,7 @@ impl Navigation {
     }
 
     pub(super) fn top(&self) -> Option<Window> {
-        self.windows.last().copied()
+        self.windows.last().map(|state| state.window)
     }
 
     pub(super) fn depth(&self) -> usize {
@@ -602,10 +606,7 @@ impl Navigation {
     }
 
     pub(super) fn detail(&self) -> Option<Detail> {
-        let top = self.top()?;
-        self.details.iter().rev().find_map(|&(owner, detail)| {
-            (owner == top).then_some(detail)
-        })
+        self.windows.last()?.details.last().map(|entry| entry.0)
     }
 
     pub(super) fn is_open(&self) -> bool {
@@ -627,11 +628,14 @@ impl Navigation {
     /// avant de le réouvrir : un doublon n'est jamais empilé, la fenêtre
     /// déjà ouverte remonte au sommet. Rend `true` si la pile a changé.
     pub(super) fn open(&mut self, window: Window) -> bool {
-        if self.windows.last() == Some(&window) {
+        if self.top() == Some(window) {
             return false;
         }
-        self.windows.retain(|open| *open != window);
-        self.windows.push(window);
+        let state = match self.windows.iter().position(|state| state.window == window) {
+            Some(i) => self.windows.remove(i),
+            None => WindowState { window, focus: None, details: Vec::new() },
+        };
+        self.windows.push(state);
         self.reset_input();
         true
     }
@@ -639,9 +643,8 @@ impl Navigation {
     /// Bascule d'un raccourci (`toggle_panel`) : la fenêtre du sommet se
     /// referme, sinon elle s'ouvre au sommet.
     pub(super) fn toggle(&mut self, window: Window) -> bool {
-        if self.windows.last() == Some(&window) {
+        if self.top() == Some(window) {
             self.windows.pop();
-            self.details.retain(|(owner, _)| *owner != window);
             self.reset_input();
             false
         } else {
@@ -654,24 +657,23 @@ impl Navigation {
     /// soit dans la pile. Rend `true` si elle était ouverte.
     pub(super) fn close(&mut self, window: Window) -> bool {
         let before = self.windows.len();
-        self.windows.retain(|open| *open != window);
+        self.windows.retain(|state| state.window != window);
         if self.windows.len() == before {
             return false;
         }
-        self.details.retain(|(owner, _)| *owner != window);
         self.reset_input();
         true
     }
 
     /// Ouvre un sous-niveau de la fenêtre supérieure (fiche, confirmation).
     pub(super) fn open_detail(&mut self, detail: Detail) -> bool {
-        let Some(owner) = self.top() else {
+        let Some(state) = self.windows.last_mut() else {
             return false;
         };
-        if self.detail() == Some(detail) {
+        if state.details.last().is_some_and(|entry| entry.0 == detail) {
             return false;
         }
-        self.details.push((owner, detail));
+        state.details.push((detail, None));
         self.reset_input();
         true
     }
@@ -681,13 +683,11 @@ impl Navigation {
     /// village : deux niveaux ouverts demandent deux retours avant le village.
     pub(super) fn back(&mut self) -> Back {
         self.reset_input();
-        let top = self.top();
-        if let Some(i) = self.details.iter().rposition(|(owner, _)| Some(*owner) == top) {
-            let (_, detail) = self.details.remove(i);
+        if let Some((detail, _)) = self.windows.last_mut().and_then(|state| state.details.pop()) {
             return Back::Detail(detail);
         }
         match self.windows.pop() {
-            Some(window) => Back::Window(window),
+            Some(state) => Back::Window(state.window),
             None => Back::Village,
         }
     }
@@ -698,33 +698,38 @@ impl Navigation {
         self.top()
     }
 
-    /// Focus clavier de la fenêtre supérieure. Il ne traverse jamais une
-    /// modale : chaque changement de pile le remet à zéro.
+    /// Chaque niveau garde son focus pendant qu’il est recouvert.
     pub(super) fn focus(&self) -> Option<usize> {
-        self.focus
+        let state = self.windows.last()?;
+        state.details.last().map_or(state.focus, |entry| entry.1)
     }
 
     pub(super) fn set_focus(&mut self, index: Option<usize>) {
-        self.focus = index.filter(|_| self.top().is_some());
+        if let Some(state) = self.windows.last_mut() {
+            match state.details.last_mut() {
+                Some(entry) => entry.1 = index,
+                None => state.focus = index,
+            }
+        }
     }
 
     /// Cyclage `F6` borné aux contrôles de la fenêtre supérieure.
     pub(super) fn cycle_focus(&mut self, reverse: bool, count: usize) {
         if self.top().is_none() || count == 0 {
-            self.focus = None;
+            self.set_focus(None);
             return;
         }
-        self.focus = Some(match (self.focus, reverse) {
+        self.set_focus(Some(match (self.focus(), reverse) {
             (Some(index), false) => (index + 1) % count,
             (Some(index), true) => (index + count - 1) % count,
             (None, false) => 0,
             (None, true) => count - 1,
-        });
+        }));
     }
 
     /// Activation clavier : uniquement sur la fenêtre supérieure et son focus.
     pub(super) fn activate_focus(&self) -> Option<usize> {
-        self.top().and(self.focus)
+        self.focus()
     }
 
     /// Clic village filtré par la pile : `Nothing` derrière une fenêtre
@@ -817,7 +822,6 @@ impl Navigation {
     }
 
     fn reset_input(&mut self) {
-        self.focus = None;
         self.press = None;
     }
 }
@@ -1747,6 +1751,34 @@ mod tests {
     }
 
     #[test]
+    fn geo05_focus_returns_one_level_at_a_time() {
+        let mut nav = Navigation::new();
+        let shop = Window::Panel(Panel::Shop);
+        nav.open(shop);
+        nav.set_focus(Some(4));
+        nav.open_detail(Detail::Sheet);
+        assert_eq!(nav.focus(), None);
+        nav.set_focus(Some(1));
+        nav.open_detail(Detail::Confirm);
+        assert_eq!(nav.activate_focus(), None);
+        nav.set_focus(Some(0));
+        for (detail, focus) in [(Detail::Confirm, 1), (Detail::Sheet, 4)] {
+            let point = [40., 40.];
+            nav.pointer(PointerEvent::Down { pointer: 1, point }, inside);
+            assert_eq!(nav.back(), Back::Detail(detail));
+            assert_eq!(nav.activate_focus(), Some(focus));
+            assert!(!nav.world_receives());
+            assert_eq!(
+                nav.pointer(PointerEvent::Up { pointer: 1, point }, inside),
+                PointerOutcome::Consumed
+            );
+        }
+        assert_eq!(nav.back(), Back::Window(shop));
+        assert!(nav.world_receives());
+        assert_eq!(nav.focus(), None);
+    }
+
+    #[test]
     fn escape_unwinds_details_then_windows() {
         let mut nav = Navigation::new();
         // Aucun sous-niveau ne s'ouvre sans fenêtre.
@@ -1890,10 +1922,10 @@ mod tests {
         nav.open(Window::Panel(Panel::Collections));
         assert_eq!(nav.focus(), None);
         assert_eq!(nav.activate_focus(), None);
-        // Retour : l'ancien focus n'est pas restauré implicitement.
+        // Retour au contrôle de la fenêtre recouverte.
         nav.set_focus(Some(2));
         nav.back();
-        assert_eq!(nav.focus(), None);
+        assert_eq!(nav.focus(), Some(4));
         nav.open(Window::Panel(Panel::Guide));
         nav.cycle_focus(false, 0);
         assert_eq!(nav.focus(), None);
