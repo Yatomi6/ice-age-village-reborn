@@ -50,8 +50,9 @@ Le cache historique ~/iav-cache manque de panneaux et de blobs.
 Suivre le [guide de préparation](../import.md) pour créer un cache privé
 avec `./dev prepare <apk> <cache>`, puis lancer `REBORN_P55_LANG=0 ./dev run <cache>`.
 
-Après le logo, cliquer cinq fois sur la flèche en suivant ses déplacements.
-Le client conserve la sixième réplique. Échap quitte.
+Après le logo, cliquer six fois sur la flèche en suivant ses déplacements.
+Le sixième clic doit signaler une seule fin de file dans le terminal.
+Le rendu conserve la dernière image (U027). Échap quitte.
 
 ## 4. Environnement de décodage (déjà prêt)
 
@@ -127,7 +128,9 @@ Vérifier ensuite les branches citées dans les fichiers locaux.
    portrait, texte et flèche (U027).
 2. Décoder la cible native de la flèche et l'état de sauvegarde qui choisit
    cette file (U027).
-3. Relier le callback final à l'état qui suit P55 sans inventer cet écran.
+3. Suivre la branche 008219d4 de l’écran 7 et la valeur de Breeding1
+   dans 006c9aa4. La fermeture via 006f3fdc et 004cc024 est établie.
+   Déterminer le rendu du monde derrière P55 et les panneaux encore ouverts.
 4. Continuer la séquence de démarrage (U014/U015), notamment le chargement
    P=1 lorsqu'il est effectivement atteint.
 

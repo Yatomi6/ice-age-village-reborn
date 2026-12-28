@@ -78,3 +78,35 @@ en ouvrant /27 (004c3158). Le mode dossier extrait doit donc conserver
 27_003.bin comme le fait déjà le mode APK. Le client lit aussi 19_055
 et la correspondance de glyphes de [recherche 25](25-glyph-mapping.md).
 Le cache historique dépourvu de panels et blobs bloque au logo.
+
+## Sortie de la file dans la boucle du village
+
+Le gestionnaire 004a9328 de l’écran 7 (recherche 76, §2.11), cas 1,
+appelle 008215c4 à 004a94c0. Le test 00821698–008216a4 via 004954a4
+lit UI+0x17a0+55 et écarte le chemin suivant si P55 est ouvert.
+Sur le chemin 00821978, le premier passage consomme UI+0xa36 et saute
+à 00505dc8. Si UI+0xa33 est actif, celle-ci ferme P0 via 004bcc38
+avant de préparer la file. Le rappel final 004c888c retourne immédiatement
+si P0 est toujours fermé. **Il ne faut pas demander un nouvel écran 7.**
+
+- 006f4858 installe la table virtuelle 01932ae0. Les relocalisations ELF
+  donnent 01932b10 pour le type MessageWindowAction dérivé de 019329f8
+  (Action), les deux types du cast de 006f3fdc. 006f35b0 initialise
+  le marqueur +0x10 à zéro. 006f56ac appelle le rappel éventuel puis
+  006f3618 pose ce marqueur. 006f3608 le relit.
+- 004a9328 appelle 006f3fdc sur 019ac3a8, notamment quand UI+0x17ef
+  est nul. Pour les six entrées de 00504e98, le second rappel (+0x40,
+  +0x48, arguments 21 et 22 de 006f36cc) est nul. Le cast et cette
+  condition conduisent à 004cc024, qui ferme P55 via 004bcc38 si ouvert.
+  006f4180 retire le nœud marqué et décrémente le compteur. Une file vide
+  ne fournit plus de réplique. La fermeture réactive le sommet de la pile
+  UI+0x238..0x240 uniquement si elle contient encore un panneau.
+- Lors d’une mise à jour ultérieure, la branche 008219d4–00821a5c peut
+  rouvrir P0 via 00497640. Elle exige entre autres +0x1d du gestionnaire,
+  UI+0xa24 et UI+0xaba nuls, P0 fermé et un résultat vrai de 006c9aa4
+  pour Breeding1 (entrée trouvée et octet +0x50 non nul). Rien ne prouve
+  encore cette valeur au premier lancement. U027 reste ouvert.
+
+Le client distingue la fin logique de la file du dessin du monde. Faute de
+scène sous-jacente disponible, la dernière image reste visible pour inspection
+après le dernier clic. Ce maintien est une limite du client.

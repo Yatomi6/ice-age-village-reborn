@@ -149,7 +149,7 @@ impl Sprite {
 pub(super) struct Dialogue {
     rows: Vec<Vec<i16>>,
     lines: Vec<DialogueLine>,
-    line_index: usize,
+    cursor: Cursor,
     portrait: Sprite,
     portrait_ratio: u32,
     tail: Sprite,
@@ -158,6 +158,27 @@ pub(super) struct Dialogue {
     space: f32,
     height: i32,
     leading: i32,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Cursor {
+    Line(usize),
+    Closed,
+}
+
+impl Cursor {
+    // 006f3618 puis 006f3fdc et 006f4180, file initiale isolée.
+    fn activate(&mut self, count: usize) -> bool {
+        let Self::Line(index) = *self else {
+            return false;
+        };
+        *self = if index + 1 < count {
+            Self::Line(index + 1)
+        } else {
+            Self::Closed
+        };
+        true
+    }
 }
 
 struct DialogueLine {
@@ -303,7 +324,7 @@ impl Dialogue {
             bubble,
             rows,
             lines,
-            line_index: 0,
+            cursor: Cursor::Line(0),
             height,
             leading,
         })
@@ -336,7 +357,12 @@ impl Dialogue {
         // `FUN_004bfba0`: /27_003=0, flags /26_003 extraFlags=0x200.
         // `FUN_004a5bb0` active DAT_019ac290 sous 321 px; dans ce profil le
         // chargeur applique 0,5, sinon `FUN_007933ac` laisse l'échelle à 1.
-        let current = &self.lines[self.line_index];
+        // U027 : garder la dernière composition pour inspection tant que
+        // le monde derrière P55 ne peut pas être dessiné.
+        let current = match self.cursor {
+            Cursor::Line(i) => &self.lines[i],
+            Cursor::Closed => self.lines.last().expect("file initiale non vide"),
+        };
         let (portrait_anchor, bubble_row, tail, arrow_row, text_row) = if current.side == 0 {
             (
                 &self.rows[1],
@@ -423,14 +449,16 @@ impl Dialogue {
         let x = i64::from(root[2]) * i64::from(w) / 960;
         let dx = x as f32 - root[2] as f32;
         let pos = |r: &[i16]| vec2(r[2] as f32 + dx, r[3] as f32);
-        let side = self.lines[self.line_index].side;
+        let Cursor::Line(index) = self.cursor else {
+            return false;
+        };
+        let side = self.lines[index].side;
         let (bubble_row, arrow_row) = if side == 0 {
             (&self.rows[2], &self.rows[4])
         } else {
             (&self.rows[7], &self.rows[9])
         };
-        let block = self.lines[self.line_index].text.lines().count() as i32
-            * (self.height + self.leading)
+        let block = self.lines[index].text.lines().count() as i32 * (self.height + self.leading)
             - self.leading;
         let h = |i: usize| (self.bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32;
         let extra = (block + 2 * MARGIN - h(58) - h(60)).max(0);
@@ -450,18 +478,31 @@ impl Dialogue {
             bounds.w as f32 * unit.x,
             bounds.h as f32 * unit.y,
         );
-        if rect.contains(point) && self.line_index + 1 < self.lines.len() {
-            self.line_index += 1;
-            true
-        } else {
-            false
+        if !rect.contains(point) {
+            return false;
         }
+        let activated = self.cursor.activate(self.lines.len());
+        if activated && self.cursor == Cursor::Closed {
+            eprintln!("P55 fermé, file vide. Rendu du village en attente (U027).");
+        }
+        activated
     }
 }
 
 #[cfg(test)]
 mod profile_tests {
     use super::*;
+
+    #[test]
+    fn last_activation_closes_the_queue_once() {
+        let mut cursor = Cursor::Line(0);
+        for i in 0..INTRO_LINES.len() {
+            assert_eq!(cursor, Cursor::Line(i));
+            assert!(cursor.activate(INTRO_LINES.len()));
+        }
+        assert_eq!(cursor, Cursor::Closed);
+        assert!(!cursor.activate(INTRO_LINES.len()));
+    }
 
     #[test]
     fn first_story_queue_keeps_native_order_and_side_flag() {

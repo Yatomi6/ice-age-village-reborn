@@ -150,3 +150,14 @@ Commande utilisée : `REBORN_P55_LANG=0 ./dev run /tmp/reborn-p55-cache`.
 des fichiers P55. Import neuf et reprise sur le même cache privé effectués.
 Le logo laisse place au premier dialogue anglais. Le mode dossier conserve
 également 27_003.bin. Voir le [guide](../import.md).
+
+### Fin logique de la file P55
+
+La [recherche 78](../../research/78-dialogue-p55.md) situe la file dans
+l’écran 7. Le sixième clic consomme la dernière entrée. L’image reste
+affichée pour inspection et les clics suivants sont ignorés. Le dessin du
+monde et la réouverture conditionnelle de P0 restent à établir (U027).
+
+Contrôle local en anglais à 1280 × 720 avec le cache APK préparé.
+Sept clics X11 (dont deux sur la dernière flèche) donnent une seule
+notification de fermeture. La dernière composition reste visible.
