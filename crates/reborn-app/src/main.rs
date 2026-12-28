@@ -1680,6 +1680,21 @@ impl Reading {
         self.delta = 0;
         true
     }
+    // Lecture dans le panneau déjà ouvert. Une source manquante conserve la page courante.
+    fn open_from_reader(
+        &mut self,
+        page: Page,
+        cache: &Path,
+        lang: &HashMap<String, String>,
+        menu: &menu::Menu,
+        notice: &mut Option<(String, f32)>,
+        now: f32,
+    ) {
+        if !self.open(page, cache, lang, menu) {
+            *notice = Some((banner_label(lang, "MessageItemIsLocked"), now + BANNER_SECONDS));
+        }
+    }
+
     fn draw(&mut self, ui: &Ui, menu: &menu::Menu, fx: Effect) {
         let title = if self.reader.current() == Some(Page::Guide) {
             menu.topics.get(menu.topic).map(|(s, _)| s)
@@ -4120,7 +4135,9 @@ async fn main() {
                     if panel != Some(Panel::Guide) {
                         reading = Reading::default();
                     } else if reading.reader.current().is_none() {
-                        reading.open(Page::Guide, &cache, &lang, &menu);
+                        reading.open_from_reader(
+                            Page::Guide, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                        );
                     }
                     menu_state.focus_lost();
                     if panel != Some(Panel::Shop) {
@@ -4387,7 +4404,12 @@ async fn main() {
                             && reading.reader.current().is_some()
                         {
                             if let Some(previous) = reading.reader.current() {
-                                reading.open(previous, &cache, &lang, &menu);
+                                reading.open_from_reader(
+                                    previous, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                                );
+                                if let Some(a) = audio.as_mut() {
+                                    a.play_label(ui_menu::BACK_SOUND, 0.6);
+                                }
                             }
                         } else if panel == Some(Panel::Vip)
                             && vip_screen.benefit_action(Selection::Close)
@@ -4863,11 +4885,19 @@ async fn main() {
                                 if pressed(KeyCode::Left) || pressed(KeyCode::Right) {
                                     let count = menu.topics.len();
                                     if current == Some(Page::Guide) && count > 0 {
+                                        let previous_topic = menu.topic;
                                         menu.topic = (menu.topic
                                             + if pressed(KeyCode::Left) { count - 1 } else { 1 })
                                             % count;
-                                        reading = Reading::default();
-                                        reading.open(Page::Guide, &cache, &lang, &menu);
+                                        let mut next = Reading::default();
+                                        next.open_from_reader(
+                                            Page::Guide, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                                        );
+                                        if next.reader.current().is_some() {
+                                            reading = next;
+                                        } else {
+                                            menu.topic = previous_topic;
+                                        }
                                     } else if matches!(
                                         current,
                                         Some(Page::Contact | Page::ContactAlternate)
@@ -4877,12 +4907,16 @@ async fn main() {
                                         } else {
                                             Page::Contact
                                         };
-                                        reading.open(next, &cache, &lang, &menu);
+                                        reading.open_from_reader(
+                                            next, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                                        );
                                     }
                                 }
                                 if pressed(KeyCode::Enter) {
                                     if current == Some(Page::Guide) {
-                                        reading.open(Page::Credits, &cache, &lang, &menu);
+                                        reading.open_from_reader(
+                                            Page::Credits, &cache, &lang, &menu, &mut notice, get_time() as f32,
+                                        );
                                     } else if reading.reader.confirm().is_none()
                                         && reading.reader.request_link(matches!(
                                             current,
@@ -6545,6 +6579,32 @@ fn window_conf() -> Conf {
 #[cfg(test)]
 mod ui_tests {
     use super::*;
+
+    #[test]
+    fn missing_notice_keeps_caller_and_reports_failure() {
+        let cache = Path::new("/dev/null");
+        let mut menu = menu::Menu::new(cache);
+        menu.topics.push(("A".into(), "B".into()));
+        let mut lang = HashMap::from([("MessageQuestionMark".into(), "Q".into())]);
+        let mut reading = Reading::default();
+        assert!(reading.open(Page::Guide, cache, &lang, &menu));
+        for (page, key) in [
+            (Page::Notice, "notice.content.notice"),
+            (Page::Disclaimer, "MessageDisclaimer_Text3"),
+        ] {
+            let mut notice = None;
+            reading.open_from_reader(page, cache, &lang, &menu, &mut notice, 0.);
+            assert_eq!(notice, Some(("Q".into(), BANNER_SECONDS)));
+            assert_eq!(reading.reader.current(), Some(Page::Guide));
+            assert_eq!(reading.body, "B");
+            lang.insert(key.into(), "C".into());
+            assert!(reading.open(page, cache, &lang, &menu));
+            assert_eq!(reading.body, "C");
+            assert!(reading.reader.back());
+            assert_eq!(reading.reader.current(), Some(Page::Guide));
+            assert!(reading.open(Page::Guide, cache, &lang, &menu));
+        }
+    }
 
     #[test]
     fn banner_priority_deadline_and_modal() {

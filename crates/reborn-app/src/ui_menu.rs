@@ -1228,7 +1228,6 @@ mod tests {
     }
 }
 
-#[allow(dead_code)] // Pages à brancher dans la boucle hôte.
 pub(super) mod reading {
     use super::*;
     #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1238,7 +1237,11 @@ pub(super) mod reading {
         Contact,
         ContactAlternate,
         Policy,
+        /// Contenu P=114/115 (research/64 §3). Aucun appelant décodé.
+        #[allow(dead_code)]
         Notice,
+        /// Contenu P=99/115. Ni P=113 ni le consentement P=12 ne prouvent une entrée.
+        #[allow(dead_code)]
         Disclaimer,
     }
     /// P=12, research/66 §8. Seuls ces callbacks ont un contenu local.
@@ -1340,6 +1343,21 @@ pub(super) mod reading {
             std::mem::take(&mut self.pending) || self.stack.pop().is_some()
         }
     }
+    #[test]
+    fn notice_content_has_no_menu_route() {
+        for fiche in 0..=u16::MAX {
+            assert!(!matches!(local_page(fiche), Some(Page::Notice | Page::Disclaimer)));
+        }
+        let mut reader = Reader::default();
+        reader.open(Page::Guide);
+        for page in [Page::Notice, Page::Disclaimer] {
+            reader.open(page);
+            reader.open(page);
+            assert!(reader.back());
+            assert_eq!(reader.current(), Some(Page::Guide));
+        }
+    }
+
     #[test]
     fn reading_history() {
         let mut r = Reader::default();
