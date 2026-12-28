@@ -57,7 +57,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 |---|---|---|---|---|---|
 | [GEO02](tasks/ui-geo02.md) | Ancrages et dimensions utiles | P0 | intégrée (FreePi-1, 124c0f8) | GEO01 | `agent/ui-lot-geo02-soc01` |
 | [ART03](tasks/ui-art03.md) | Pivots, rotations et symétries | P0 | intégrée (FreePi-2, 9ab68f5) | ART01 | `agent/ui-lot-art03-vil01` |
-| [ART07](tasks/ui-art07.md) | Traductions et paramètres dynamiques | P0 | disponible (ui_reborn.rs occupé par GEO06) | ART05 | — |
+| [ART07](tasks/ui-art07.md) | Traductions et paramètres dynamiques | P0 | attribuée (FreePi-1, worktree prêt) | ART05 | `agent/ui-art07` |
 | [ART08](tasks/ui-art08.md) | Images absentes et diagnostic | P0 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART01, ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
 | [VIL01](tasks/ui-vil01.md) | Chargement des habitants | P0 | intégrée (FreePi-2, 9ab68f5) | SRC03, ART01 | `agent/ui-lot-art03-vil01` |
 | [ART04](tasks/ui-art04.md) | Cadres et fonds extensibles | P1 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
@@ -93,7 +93,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
-| [GEO06](tasks/ui-geo06.md) | Grilles et dernières lignes | P0 | attribuée (FreePi-1, worktree prêt) | GEO03 | `agent/ui-geo06` |
+| [GEO06](tasks/ui-geo06.md) | Grilles et dernières lignes | P0 | intégrée (FreePi-1, 8d36867) | GEO03 | `agent/ui-geo06` |
 | [HUD05](tasks/ui-hud05.md) | Nom, étoile et niveau | P0 | en attente | HUD01, ART07 | — |
 | [HUD06](tasks/ui-hud06.md) | Monnaies et boutons associés | P0 | en attente | HUD01, ART05 | — |
 | [HUD08](tasks/ui-hud08.md) | Objectifs et volet gauche | P0 | en attente | HUD01, QST01 | — |
