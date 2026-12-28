@@ -57,7 +57,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 |---|---|---|---|---|---|
 | [GEO02](tasks/ui-geo02.md) | Ancrages et dimensions utiles | P0 | intégrée (FreePi-1, 124c0f8) | GEO01 | `agent/ui-lot-geo02-soc01` |
 | [ART03](tasks/ui-art03.md) | Pivots, rotations et symétries | P0 | intégrée (FreePi-2, 9ab68f5) | ART01 | `agent/ui-lot-art03-vil01` |
-| [ART07](tasks/ui-art07.md) | Traductions et paramètres dynamiques | P0 | attribuée (FreePi-1, worktree prêt) | ART05 | `agent/ui-art07` |
+| [ART07](tasks/ui-art07.md) | Traductions et paramètres dynamiques | P0 | intégrée (FreePi-1, c0e3fc8) | ART05 | `agent/ui-art07` |
 | [ART08](tasks/ui-art08.md) | Images absentes et diagnostic | P0 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART01, ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
 | [VIL01](tasks/ui-vil01.md) | Chargement des habitants | P0 | intégrée (FreePi-2, 9ab68f5) | SRC03, ART01 | `agent/ui-lot-art03-vil01` |
 | [ART04](tasks/ui-art04.md) | Cadres et fonds extensibles | P1 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
@@ -86,8 +86,8 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [ANI07](tasks/ui-ani07.md) | Animations du décor et des bâtiments | P1 | en attente | ANI01, VIL07 | — |
 | [SOC03](tasks/ui-soc03.md) | Carte et sélection de voisin | P1 | en attente | SOC02 | — |
 | [SOC05](tasks/ui-soc05.md) | Invitations, cadeaux et messagerie | P1 | en attente | SOC02 | — |
-| [EXT03](tasks/ui-ext03.md) | Réglages et langues | P1 | en attente | ART07 | — |
-| [EXT09](tasks/ui-ext09.md) | Événements et bonus journaliers | P2 | en attente | SRC05, ART07 | — |
+| [EXT03](tasks/ui-ext03.md) | Réglages et langues | P1 | attribuée (FreePi-1, lot ui-lot-ext02-ext03-ext09) | ART07 | `agent/ui-lot-ext02-ext03-ext09` |
+| [EXT09](tasks/ui-ext09.md) | Événements et bonus journaliers | P2 | attribuée (FreePi-1, lot ui-lot-ext02-ext03-ext09) | SRC05, ART07 | `agent/ui-lot-ext02-ext03-ext09` |
 
 ### Vague 5 — 22 fiches
 
@@ -111,7 +111,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [VIL09](tasks/ui-vil09.md) | Fiche contextuelle des animaux | P1 | en attente | VIL02, ART06 | — |
 | [SOC04](tasks/ui-soc04.md) | Village visité et retour chez soi | P1 | en attente | SOC03, VIL08 | — |
 | [QST07](tasks/ui-qst07.md) | Tutoriel de première session | P1 | en attente | ART06, C55 | — |
-| [EXT02](tasks/ui-ext02.md) | Pause, aide et crédits | P1 | en attente | ART07, GEO08 | — |
+| [EXT02](tasks/ui-ext02.md) | Pause, aide et crédits | P1 | attribuée (FreePi-1, lot ui-lot-ext02-ext03-ext09) | ART07, GEO08 | `agent/ui-lot-ext02-ext03-ext09` |
 | [EXT04](tasks/ui-ext04.md) | Profil, avatar et statut | P1 | en attente | HUD02, ART06 | — |
 | [EXT06](tasks/ui-ext06.md) | Montée de niveau | P1 | intégrée (Codex, 5e79ea7) | SRC05, GEO08 | `agent/ui-lot-ext06-ani04` |
 | [EXT08](tasks/ui-ext08.md) | VIP et avantages | P1 | en attente | HUD04, ART06 | — |
