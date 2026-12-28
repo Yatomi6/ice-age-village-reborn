@@ -1178,6 +1178,62 @@ pub(super) enum CollectionMemberState {
     Complete,
 }
 
+/// État de la récompense d'une collection pour la galerie, dérivé du cœur
+/// (`CollectionLog::is_complete` et `CollectionLog::rewards`).
+///
+/// - `InProgress` : collection incomplète, aucune récompense due ;
+/// - `Due` : collection complète, la récompense est encore en file dans le
+///   cœur (`CollectionLog::rewards`), donc pas encore attribuée par le client ;
+/// - `Received` : collection complète dont la file du cœur ne porte plus la
+///   récompense : elle a été créditée puis retirée (`take_rewards`). Le cœur
+///   ignorant désormais toute collection complète (`on_event`), aucune
+///   nouvelle remise n'est possible, même après un aller-retour dans la vue.
+///
+/// Différence assumée avec `ui_completion::reward_status`, qui répond `Due`
+/// après `take_rewards` (le cœur ne garde aucun marqueur « déjà vue ») : la
+/// galerie a besoin d'un état stable après retour.
+///
+/// Limite connue : une collection complète dont le crédit est bloqué par un
+/// drapeau monde (`CollectionLog::on_event`) n'émet jamais de récompense et
+/// apparaît donc `Received` alors qu'elle n'a rien versé (confiance moyenne).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum CollectionRewardState {
+    InProgress,
+    Due,
+    Received,
+}
+
+/// État de la récompense de la collection `name`, strictement relu dans le
+/// cœur. `None` si la collection est inconnue du journal.
+pub(super) fn collection_reward_state(
+    log: &CollectionLog,
+    name: &str,
+) -> Option<CollectionRewardState> {
+    if log.def(name).is_none() {
+        return None;
+    }
+    if !log.is_complete(name) {
+        return Some(CollectionRewardState::InProgress);
+    }
+    if log.rewards().iter().any(|r| r.collection == name) {
+        Some(CollectionRewardState::Due)
+    } else {
+        Some(CollectionRewardState::Received)
+    }
+}
+
+/// Fraction de progression de la barre : `present / total` borné à `[0, 1]`.
+/// Une collection sans emplacement requis (`total == 0`) reste à zéro et la
+/// barre ne dépasse jamais sa largeur, même si la sauvegarde contient plus
+/// d'emplacements complets que prévu.
+pub(super) fn collection_fraction(present: usize, total: usize) -> f32 {
+    if total == 0 {
+        0.0
+    } else {
+        (present as f32 / total as f32).clamp(0.0, 1.0)
+    }
+}
+
 /// État de découverte de l'emplacement `slot` (0..4). `None` (sauvegarde
 /// absente) ou un index hors bornes valent emplacement manquant.
 pub(super) fn collection_member_state(
@@ -1245,6 +1301,8 @@ pub(super) struct CollectionsLayout {
     pub reward_label: Bounds,
     pub reward_coins: Bounds,
     pub reward_acorns: Bounds,
+    /// Marqueur « récompense déjà reçue », à droite des deux montants.
+    pub reward_check: Bounds,
 }
 
 impl CollectionsLayout {
@@ -1273,6 +1331,9 @@ impl CollectionsLayout {
         let reward_label = relative(reward_bar, 0.02, 0.15, 0.2, 0.7);
         let reward_coins = relative(reward_bar, 0.24, 0.15, 0.3, 0.7);
         let reward_acorns = relative(reward_bar, 0.56, 0.15, 0.3, 0.7);
+        // COL04 : coche « déjà reçue » hors des deux montants (les glands
+        // s'arrêtent à 0,86 de la barre).
+        let reward_check = relative(reward_bar, 0.87, 0.2, 0.1, 0.6);
         Self {
             frame,
             panel,
@@ -1288,6 +1349,7 @@ impl CollectionsLayout {
             reward_label,
             reward_coins,
             reward_acorns,
+            reward_check,
         }
     }
 }
@@ -2309,15 +2371,12 @@ pub(super) fn draw_collections(
                     layout.progress_bar.rect(),
                     with_alpha(rgba(14, 72, 130, 180), a),
                 );
-                let fraction = if total == 0 {
-                    0.0
-                } else {
-                    present as f32 / total as f32
-                };
+                // COL04 : fraction bornée, la barre ne déborde jamais.
+                let fraction = collection_fraction(present, total);
                 let fill = Bounds {
                     x: layout.progress_bar.x,
                     y: layout.progress_bar.y,
-                    w: layout.progress_bar.w * fraction.clamp(0.0, 1.0),
+                    w: layout.progress_bar.w * fraction,
                     h: layout.progress_bar.h,
                 };
                 ui.rectangle(fill.rect(), with_alpha(ui_reborn::GREEN, a));
@@ -2360,8 +2419,33 @@ pub(super) fn draw_collections(
                 }
                 let coins = scene_ui::counter(def.reward);
                 let acorns = scene_ui::counter(def.acorns());
-                draw_currency(ui, layout.reward_coins, false, &coins, ui_reborn::INK, fx);
-                draw_currency(ui, layout.reward_acorns, true, &acorns, ui_reborn::INK, fx);
+                // Récompense déjà reçue : montants atténués et coche, sans
+                // nouvelle clé `.LANG` (aucune clé « déjà reçue » prouvée).
+                let received = collection_reward_state(sess.collections(), &def.name)
+                    == Some(CollectionRewardState::Received);
+                let reward_fx = Effect {
+                    alpha: if received { a * 0.55 } else { a },
+                    ..fx
+                };
+                draw_currency(
+                    ui,
+                    layout.reward_coins,
+                    false,
+                    &coins,
+                    ui_reborn::INK,
+                    reward_fx,
+                );
+                draw_currency(
+                    ui,
+                    layout.reward_acorns,
+                    true,
+                    &acorns,
+                    ui_reborn::INK,
+                    reward_fx,
+                );
+                if received {
+                    draw_check(ui, layout.reward_check, fx);
+                }
             }
             if debug {
                 let line = format!(
@@ -4537,6 +4621,114 @@ mod tests {
             collection_member_state(None, 0),
             CollectionMemberState::Missing
         );
+    }
+
+    #[test]
+    fn collection_progress_bar_reward_and_received_state_follow_the_core() {
+        // COL04 : barre, fraction, montants et état « déjà reçue » relus dans
+        // le cœur (`CollectionLog` / 21_012), jamais codés en dur.
+        let table = collection_slot_table(&[("collect_01", ["deco_alpha", "deco_beta", "", ""])]);
+        let mut log = CollectionLog::from_table(&table).unwrap();
+        let def = log.defs().first().unwrap().clone();
+        assert_eq!(def.animals.len(), 2);
+        // Les montants affichés sont ceux de la table.
+        assert_eq!((def.reward, def.acorns()), (5_000, 1));
+        let progress = |log: &CollectionLog| {
+            let states = log.slot_states(&def.name);
+            let (present, total) = collection_progress(states, def.animals.len());
+            (
+                present,
+                total,
+                collection_fraction(present, total),
+                collection_reward_state(log, &def.name),
+            )
+        };
+        // 1. Vide / en cours : aucune récompense due, barre à zéro.
+        assert_eq!(
+            progress(&log),
+            (0, 2, 0.0, Some(CollectionRewardState::InProgress))
+        );
+        log.on_event("deco_alpha", 0, 2, CollWorld::Ice);
+        assert_eq!(
+            progress(&log),
+            (0, 2, 0.0, Some(CollectionRewardState::InProgress))
+        );
+        // Un emplacement complet sur deux : fraction 0,5, toujours incomplète.
+        log.on_event("deco_alpha", 1, 0, CollWorld::Ice);
+        assert_eq!(
+            progress(&log),
+            (1, 2, 0.5, Some(CollectionRewardState::InProgress))
+        );
+        // 2. Complète : la récompense est due, encore dans la file du cœur.
+        log.on_event("deco_beta", 1, 0, CollWorld::Ice);
+        assert_eq!(
+            progress(&log),
+            (2, 2, 1.0, Some(CollectionRewardState::Due))
+        );
+        assert_eq!(log.rewards().len(), 1);
+        assert_eq!(log.rewards()[0].collection, def.name);
+        assert_eq!(
+            (log.rewards()[0].coins, log.rewards()[0].acorns),
+            (def.reward, def.acorns())
+        );
+        // 3. Déjà remise : après le retour (acquittement du client), la file
+        // du cœur est vide, l'état reste stable et la barre pleine.
+        let drained = log.take_rewards();
+        assert_eq!(drained.len(), 1);
+        assert!(log.rewards().is_empty());
+        assert_eq!(
+            progress(&log),
+            (2, 2, 1.0, Some(CollectionRewardState::Received))
+        );
+        // Aucune nouvelle remise : rejouer un événement sur une collection
+        // complète ne produit ni récompense ni changement d'état.
+        assert!(log.on_event("deco_alpha", 1, 0, CollWorld::Ice).is_empty());
+        assert!(log.take_rewards().is_empty());
+        assert_eq!(log.slot_states(&def.name), Some([4, 4, 0, 0]));
+        assert_eq!(
+            progress(&log),
+            (2, 2, 1.0, Some(CollectionRewardState::Received))
+        );
+        // Collection inconnue : aucun état inventé.
+        assert_eq!(collection_reward_state(&log, "collect_99"), None);
+        // 4. Barre bornée : jamais au-delà de la largeur ni sous zéro.
+        assert_eq!(collection_fraction(0, 4), 0.0);
+        assert_eq!(collection_fraction(3, 4), 0.75);
+        assert_eq!(collection_fraction(4, 4), 1.0);
+        assert_eq!(collection_fraction(9, 4), 1.0);
+        assert_eq!(collection_fraction(0, 0), 0.0);
+        assert_eq!(collection_fraction(3, 0), 0.0);
+        // 5. Le marqueur « déjà reçue » reste dans la barre et hors des deux
+        // montants, aux quatre tailles utiles (langue longue comprise).
+        let long = "Sammlungsverwaltung und Sonderangebote ".repeat(3);
+        for (width, height) in [
+            (938.0, 522.0),
+            (1168.0, 730.0),
+            (1280.0, 720.0),
+            (1024.0, 768.0),
+        ] {
+            let layout = CollectionsLayout::new(width, height);
+            within(layout.reward_check, width, height);
+            inside(layout.reward_check, layout.reward_bar);
+            assert!(!layout.reward_check.overlaps(layout.reward_coins));
+            assert!(!layout.reward_check.overlaps(layout.reward_acorns));
+            assert!(!layout.reward_check.overlaps(layout.reward_label));
+            let fill = layout.progress_bar.w * collection_fraction(9, 4);
+            assert!(fill <= layout.progress_bar.w + 0.01);
+            // Le libellé de récompense reste borné par sa zone, même en
+            // langue longue (plancher C37 puis ellipse).
+            let width_of = |text: &str| text.chars().count() as f32 * 14.;
+            let (scale, shown) = ui_reborn::fit_label(
+                &long,
+                (layout.reward_label.w - 4.0).max(1.0),
+                0.62,
+                ui_reborn::MIN_LABEL_SCALE,
+                &width_of,
+            );
+            assert!(scale >= ui_reborn::MIN_LABEL_SCALE);
+            assert!(width_of(&shown) * scale <= layout.reward_label.w + 0.01);
+            assert!(shown.ends_with("..."));
+        }
     }
 
     #[test]
