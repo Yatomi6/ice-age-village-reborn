@@ -935,6 +935,17 @@ impl Clip {
     pub(super) fn rect(self) -> Rect {
         Rect::new(self.x, self.y, self.w, self.h)
     }
+
+    /// Test de point en pixels physiques, bornes incluses comme les
+    /// hitboxes décodées (`6642c0`, `village_hit`). Un clip vide ne contient
+    /// aucun point, pas même celui de son origine.
+    pub(super) fn contains(self, point: [f32; 2]) -> bool {
+        !self.empty()
+            && point[0] >= self.x
+            && point[0] <= self.x + self.w
+            && point[1] >= self.y
+            && point[1] <= self.y + self.h
+    }
 }
 
 /// Pile de clips imbriqués : chaque `push` intersecte le clip courant, chaque
@@ -982,6 +993,20 @@ impl ClipStack {
 
     pub(super) fn depth(&self) -> usize {
         self.stack.len()
+    }
+
+    /// Un point hors du clip courant — ou dans un clip vide — n'atteint
+    /// aucun enfant : un enfant masqué par la découpe ne prend aucun clic.
+    /// Même convention de bornes incluses que `Clip::contains`.
+    pub(super) fn visible(&self, point: [f32; 2]) -> bool {
+        self.current().contains(point)
+    }
+
+    /// Rectangle visible d'un enfant dans le clip courant : intersection du
+    /// clip courant et du clip de l'enfant. Un enfant défilé sous la bordure
+    /// garde sa partie visible, un enfant sorti de la fenêtre est vide.
+    pub(super) fn visible_rect(&self, child: Clip) -> Clip {
+        self.current().intersect(child)
     }
 }
 
@@ -1764,6 +1789,94 @@ mod tests {
         assert_eq!((clips.depth(), clips.current()), (0, initial));
         // Le clip se convertit sans perte en rectangle de dessin.
         assert_eq!(first.rect(), Rect::new(100., 50., 400., 300.));
+    }
+
+    /// Centre d'un rectangle macroquad en coordonnées de point.
+    fn middle(r: Rect) -> [f32; 2] {
+        let c = r.center();
+        [c.x, c.y]
+    }
+
+    #[test]
+    fn masked_child_under_a_clip_never_takes_a_click() {
+        // Liste défilante synthétique : fenêtre 300×200 du canevas 938×522,
+        // lignes de 30 px. Le clip est en pixels physiques (letterbox compris),
+        // comme le scissor GL appliqué par `ui_hud::action_clip`.
+        let viewport = Rect::new(100., 80., 300., 200.);
+        let row = |index: usize, scroll: f32| {
+            Rect::new(100., 80. + index as f32 * 30. - scroll, 300., 30.)
+        };
+        let same = |a: Clip, b: Clip| {
+            (a.x - b.x).abs() < 0.01
+                && (a.y - b.y).abs() < 0.01
+                && (a.w - b.w).abs() < 0.01
+                && (a.h - b.h).abs() < 0.01
+        };
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let map = ScreenMap::new(window).unwrap();
+            let mut clips = ClipStack::new(window[0] as f32, window[1] as f32);
+            let physical = |r: Rect| {
+                let p = map.screen(RenderRect {
+                    origin: [r.x, r.y],
+                    size: [r.w, r.h],
+                });
+                Rect::new(p.x, p.y, p.w, p.h)
+            };
+            let clip = Clip::from_rect(physical(viewport));
+            // Bornes incluses (`6642c0`) : le bord du clip accepte le clic.
+            assert!(clip.contains([clip.x, clip.y]));
+            assert!(!clip.contains([clip.x - 1., clip.y]));
+            assert!(same(clips.push(clip), clip));
+            // Un enfant visible prend le clic.
+            assert!(clips.visible(middle(physical(row(2, 0.)))), "{window:?}");
+            // Enfant sorti par le bas de la fenêtre : masqué, aucun clic.
+            let cut = physical(row(8, 0.));
+            assert!(cut.y > clip.y + clip.h, "{window:?}");
+            assert!(!clips.visible(middle(cut)), "{window:?} : ligne masquée");
+            assert!(clips.visible_rect(Clip::from_rect(cut)).empty());
+            // Enfant à cheval sur la bordure basse (270..300) : le centre
+            // complet tombe hors clip, la partie visible reste cliquable.
+            let partial = physical(row(7, 20.));
+            let visible = clips.visible_rect(Clip::from_rect(partial));
+            assert!(!visible.empty(), "{window:?}");
+            assert!(!clips.visible(middle(partial)));
+            assert!(visible.contains([visible.x + visible.w * 0.5, visible.y + visible.h * 0.5,]));
+            assert!(!clips.visible([clip.x + clip.w * 0.5, clip.y + clip.h + 1.,]));
+            // Défilement : la ligne 8 revient dans la fenêtre et redevient cliquable.
+            assert!(clips.visible(middle(physical(row(8, 150.)))), "{window:?}");
+            // Deuxième clip imbriqué (colonne plus étroite) puis retrait : la
+            // découpe précédente est restaurée à l'identique.
+            let inner = Clip::from_rect(Rect::new(clip.x + 20., clip.y, 40., clip.h));
+            let nested = clips.push(inner);
+            assert!(same(nested, clip.intersect(inner)));
+            assert!(!clips.visible(middle(physical(row(2, 0.)))));
+            assert!(clips.visible([nested.x + 1., nested.y + 1.]));
+            assert!(same(clips.pop(), clip));
+            assert!(clips.visible(middle(physical(row(2, 0.)))));
+            // Découpe vide : plus aucun clic, même sur l'origine du clip vide.
+            let empty = clips.push(Clip::from_rect(Rect::new(2000., 900., 10., 10.)));
+            assert!(empty.empty());
+            assert!(clips
+                .visible_rect(Clip::from_rect(physical(row(2, 0.))))
+                .empty());
+            assert!(!clips.visible([empty.x, empty.y]));
+            assert!(same(clips.pop(), clip));
+            assert!(clips.visible(middle(physical(row(2, 0.)))));
+            // Fermeture anticipée : `clear` referme tous les clips ouverts.
+            clips.push(inner);
+            clips.push(inner);
+            clips.clear();
+            assert_eq!((clips.depth(), clips.current()), (0, clips.base()));
+            assert!(clips.visible(middle(physical(row(2, 0.)))));
+            // `pop` sur pile vide rend la base sans jamais la perdre.
+            assert_eq!(clips.pop(), clips.base());
+            assert_eq!(clips.pop(), clips.base());
+            // Le clip ne rétrécit jamais un enfant déjà vide au-delà de zéro.
+            assert_eq!(
+                clip.intersect(Clip::from_rect(Rect::new(0., 0., 0., 0.))).w,
+                0.
+            );
+        }
     }
 
     #[test]
