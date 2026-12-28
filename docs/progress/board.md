@@ -18,7 +18,7 @@ Légende d'état : `à décoder`, `spec prête`, `implémenté`, `vérifié visu
 | Tranche | Parcours | État | Blocages / inconnues |
 |---|---|---|---|
 | 0 | Purge de l'interface inventée, réorganisation documentaire, registre des inconnues | terminée | — |
-| 1 | **Démarrage** (passation : [`reprise-tranche-1.md`](reprise-tranche-1.md)) : lancement → écran(s) de chargement → écran titre → entrée dans le village | logo validé, passage automatique et texte du chargement implémentés, [contrôle des glyphes](tranche-1-loupe.md) réussi, progression fixe, astuce tirée au sort (MT19937, 23 entrées `21_000`), [P55 statique](../../research/78-dialogue-p55.md) rendu, taille du portrait et branche de démarrage réel ouvertes | U014, U015, U024 (police), U025, U027 |
+| 1 | **Démarrage** (passation : [`reprise-tranche-1.md`](reprise-tranche-1.md)) : lancement → écran(s) de chargement → écran titre → entrée dans le village | logo validé; au démarrage, P55 remplace le faux couple récit/astuce; choix de langue relié à `FUN_004b71c0`; branche d'entrée sourcée. Taille du portrait, lien à la sauvegarde, texte exact, interactions et reste du parcours à vérifier | U014, U015, U024 (police), U025 (locales inconnues), U027 |
 | 2 | **Village à l'image** : terrain accessible/inaccessible, caméra initiale, HUD (barre XP, statue, VIP, badge quêtes) | à décoder | U003, U005, U006 |
 | 3 | **Interactions du monde** : glisser/zoom, clic sur entité → fiche, petits animaux, indicateurs de collecte | à décoder | U001, U002, U004 |
 | 4 | **Quêtes** : compteur exact, dépliage de l'onglet, dialogues | à décoder | U006 |

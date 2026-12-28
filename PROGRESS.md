@@ -76,11 +76,14 @@ Le déroulement à l’exécution reste à vérifier.
 
 ## Vérification de la taille du portrait P55
 
-- `FUN_006e1844` applique 4/3 aux ressources `/30` et `/28`, pas au portrait
-  `/26`. Le facteur du portrait reste inconnu tant que la vraie table `/27`
-  manque ; rendu revenu au facteur initial 1. U027 reste ouvert.
-- Contrôle visuel antérieur non probant pour établir une constante. À refaire
-  après extraction des données compagnon exactes.
+- `/27_003` est bien extrait : sa donnée est `00\r\n`. La fonction
+  `FUN_004bfba0` interprète cette valeur avec le profil runtime et les flags de
+  `/26_003`; le facteur effectif reste à établir. U027 reste ouvert.
+- `FUN_006e1844` applique 4/3 à `/30`, `/36` et `/28`, pas à `/26`.
+  L'entrée P55 est sourcée via `UI+0xa36` → `FUN_00505dc8` → `FUN_00504e98`.
+- Le démarrage affiche maintenant P55; le choix de langue suit la table de
+  `FUN_004b71c0` et la locale Linux. La sélection liée à la sauvegarde, la
+  taille effective du portrait et les interactions restent à établir.
 
 ## 29 décembre 2026 — tirage de l'astuce de chargement
 

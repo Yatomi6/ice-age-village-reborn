@@ -236,9 +236,9 @@ impl Dialogue {
         bg.scale = [HD * w as f32 / 960., HD];
         clear_background(BLACK);
         screen.render(&compose(viewport, &[bg]), [1.; 3]);
-        // FUN_006e1844 applique 4/3 aux familles /30 et /28, pas à /26.
-        // En attendant la vraie table compagnon /27, conserver l'échelle
-        // initiale 1 de FUN_00793404 plutôt que déduire une valeur de la capture.
+        // L'échelle effective de /26 dépend de /27_003, du profil
+        // DAT_019ac290 et des flags du sprite (`FUN_004bfba0`). Elle reste
+        // ouverte en U027; ne pas déduire un facteur de la capture.
         let portrait = &self.rows[1];
         self.portrait.draw(
             portrait[6] as usize,

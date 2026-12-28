@@ -134,9 +134,19 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
 
 ## Vérification du facteur portrait P55
 
-- REA sur l'export local du programme correspondant à l'APK :
-  `FUN_006e1844` compare le chemin `/30` puis `/28` (et une autre famille)
-  avant d'appliquer `0x3faa3d71` (1,33). Il n'y a pas de branche `/26`.
-- Le 4/3 déduit auparavant de la capture n'est donc pas une source valide.
-  Le rendu P55 revient au facteur initial 1 de `FUN_00793404` jusqu'à
-  l'extraction de la vraie table compagnon `/27`. Voir U027 et recherche 78.
+- REA sur le binaire local : `FUN_006e1844` applique `0x3faa3d71` aux chemins
+  `/30`, `/36` et `/28`; pas de surcharge de cette fonction pour `/26`.
+- Correction : `assets/27` n'est pas un repli. `tools/aurora_extract.py`
+  l'extrait avec statut `ok`; l'entrée 3 est exactement `00\r\n`.
+  `FUN_004bfe7c` sélectionne le tableau de groupe 26 et l'index 3;
+  `FUN_004c2448` remplit ce tableau depuis `/27`. `FUN_004bfba0` interprète
+  ensuite la valeur zéro avec le profil `DAT_019ac290` et les flags du sprite.
+  L'échelle effective n'est pas encore confirmée.
+- Le chemin initial est également décodé : init 0048c6b4 écrit `+0xa33=1`,
+  `+0xa34=0`, `+0xa36=1`; `UndefinedFunction_0082108c` consomme `+0xa36` et
+  appelle 00505dc8, qui ouvre P55 via 00504e98 lorsque `+0xa33` est actif.
+  La liaison de ce chemin au cycle normal et à la sauvegarde reste à faire.
+- La langue d'interface vient de `GetDeviceLanguage()` → `FUN_004b71c0`, puis
+  est stockée à `UI+0x11e84`. Mapping relevé : EN 0, FR 1, DE 2, IT 3, ES 4,
+  JP/JA 5, KR/KO 6, ZH 7 (TW 15), PT/BR 8, RU 9, TR 10, AR 11, TH 12,
+  IN 13. Le client lit désormais l'indice à partir de la locale Linux.

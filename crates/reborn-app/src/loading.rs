@@ -238,6 +238,47 @@ fn story_pages(lang: &LoadedLang) -> Vec<String> {
         .collect()
 }
 
+/// Mapping implemented by `FUN_004b71c0` after `GetDeviceLanguage()`.
+/// `C`/`POSIX` values are skipped: they carry no language code on Linux.
+fn language_index_from(value: &str) -> Option<u8> {
+    let parts: Vec<_> = value
+        .split(['_', '-', '.', '@'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    let language = parts.first()?.to_ascii_uppercase();
+    let index = match language.as_str() {
+        "EN" => 0,
+        "FR" => 1,
+        "DE" => 2,
+        "IT" => 3,
+        "ES" => 4,
+        "JP" | "JA" => 5,
+        "KR" | "KO" => 6,
+        "ZH" => {
+            if parts.iter().any(|part| part.eq_ignore_ascii_case("TW")) {
+                15
+            } else {
+                7
+            }
+        }
+        "PT" | "BR" => 8,
+        "RU" => 9,
+        "TR" => 10,
+        "AR" => 11,
+        "TH" => 12,
+        "IN" => 13,
+        _ => return None,
+    };
+    Some(index)
+}
+
+fn language_index() -> Option<u8> {
+    ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .into_iter()
+        .filter_map(|key| std::env::var(key).ok())
+        .find_map(|value| language_index_from(&value))
+}
+
 /// Sélection de la page de récit par la progression (`FUN_0061ca5c`) :
 /// `pas = 100 / pages`, page = `progression / pas`, bornée à la dernière
 /// page. Chaque page « disponible » (bit 0x20 des frames) est comptée.
@@ -272,26 +313,19 @@ impl LoadingScreen {
             .ok()
             .and_then(|json| glyph_mapping(&json, FONT_ATLAS));
         let (advances, gap) = font_metrics(&font_header);
-        // Sélection explicite de la branche pour comparaison (research/78, U027).
-        let preview = std::env::var_os("REBORN_P55_LANG");
-        let (intro, hint, story) = if let Some(index) = preview {
-            let index = index.to_str()?.parse::<u8>().ok()?;
-            let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
-            let dialogue = intro::Dialogue::load(
-                cache, &lang, &font_header, mapping.as_deref()?, &advances,
-            )?;
-            (Some(dialogue), String::new(), Vec::new())
-        } else {
-            // Index de langue 1 de l'APK = français (22.pak_001.bin).
-            let lang = LoadedLang::load(&cache.join("lang/22.pak_001.bin"))?;
-            let count = hint_count(&cache)?;
-            let index = MersenneTwister::new(now_seed()).below(count);
-            let hint = command_hint(&lang, index)?;
-            let story = story_pages(&lang);
-            (None, hint, story)
+        // À la première ouverture, le natif consomme UI+0xa36 et ouvre
+        // Dialog_NewStoryDialog_1_1 (research/78). La langue suit
+        // FUN_004b71c0; l'env ne sert qu'à comparer explicitement une langue.
+        let index = match std::env::var("REBORN_P55_LANG") {
+            Ok(value) => value.parse::<u8>().ok()?,
+            Err(_) => language_index()?,
         };
+        let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
+        let dialogue = intro::Dialogue::load(
+            cache, &lang, &font_header, mapping.as_deref()?, &advances,
+        )?;
         Some(Self {
-            intro,
+            intro: Some(dialogue),
             background,
             background_header,
             font_atlas,
@@ -300,8 +334,8 @@ impl LoadingScreen {
             advances,
             gap,
             line_height: 24.0,
-            hint,
-            story,
+            hint: String::new(),
+            story: Vec::new(),
             progress: 0,
         })
     }
@@ -520,5 +554,16 @@ mod tests {
         assert_eq!(story_page_index(4, 50), 2);
         assert_eq!(story_page_index(4, 100), 3);
         assert_eq!(story_page_index(0, 100), 0);
+    }
+
+    #[test]
+    fn language_index_matches_native_mapping() {
+        assert_eq!(language_index_from("en_US.UTF-8"), Some(0));
+        assert_eq!(language_index_from("fr-FR"), Some(1));
+        assert_eq!(language_index_from("zh_Hant_TW"), Some(15));
+        assert_eq!(language_index_from("zh_CN"), Some(7));
+        assert_eq!(language_index_from("pt_BR"), Some(8));
+        assert_eq!(language_index_from("C.UTF-8"), None);
+        assert_eq!(language_index_from("xx_YY"), None);
     }
 }
