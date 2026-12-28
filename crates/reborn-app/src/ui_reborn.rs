@@ -187,6 +187,25 @@ fn action_color(primary: bool, enabled: bool, state: ButtonState) -> Color {
     }
 }
 
+/// Rendu logique d'un bouton d'action : aplat, reflet et anneau de focus.
+/// Extrait de `action` pour être mesuré sans contexte GL. Aucun champ ne
+/// dépend des dimensions : les cinq états ne déplacent ni le bouton ni son
+/// libellé.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct ActionLook {
+    pub fill: Color,
+    pub highlight: bool,
+    pub focus: bool,
+}
+
+pub(super) fn action_look(primary: bool, enabled: bool, state: ButtonState) -> ActionLook {
+    ActionLook {
+        fill: action_color(primary, enabled, state),
+        highlight: enabled && !state.pressed,
+        focus: state.focused,
+    }
+}
+
 pub(super) fn action(
     ui: &Ui<'_, '_>,
     bounds: Bounds,
@@ -196,12 +215,9 @@ pub(super) fn action(
     a: f32,
 ) {
     let r = ui.pixel_rect(bounds.rect());
-    surface(
-        r,
-        with_alpha(action_color(primary, enabled, state), a),
-        with_alpha(WHITE, a),
-    );
-    if enabled && !state.pressed {
+    let look = action_look(primary, enabled, state);
+    surface(r, with_alpha(look.fill, a), with_alpha(WHITE, a));
+    if look.highlight {
         draw_rectangle(
             r.x + 4.,
             r.y + 3.,
@@ -209,6 +225,11 @@ pub(super) fn action(
             r.h * 0.22,
             with_alpha(WHITE, a * 0.18),
         );
+    }
+    // État de focus : même anneau doré que `button`/`tab` et les appelants
+    // (`ui_menu`), dessiné hors des bornes : aucune géométrie ne change.
+    if look.focus {
+        focus(r);
     }
 }
 
@@ -935,6 +956,17 @@ impl Clip {
     pub(super) fn rect(self) -> Rect {
         Rect::new(self.x, self.y, self.w, self.h)
     }
+
+    /// Test de point en pixels physiques, bornes incluses comme les
+    /// hitboxes décodées (`6642c0`, `village_hit`). Un clip vide ne contient
+    /// aucun point, pas même celui de son origine.
+    pub(super) fn contains(self, point: [f32; 2]) -> bool {
+        !self.empty()
+            && point[0] >= self.x
+            && point[0] <= self.x + self.w
+            && point[1] >= self.y
+            && point[1] <= self.y + self.h
+    }
 }
 
 /// Pile de clips imbriqués : chaque `push` intersecte le clip courant, chaque
@@ -983,6 +1015,20 @@ impl ClipStack {
     pub(super) fn depth(&self) -> usize {
         self.stack.len()
     }
+
+    /// Un point hors du clip courant — ou dans un clip vide — n'atteint
+    /// aucun enfant : un enfant masqué par la découpe ne prend aucun clic.
+    /// Même convention de bornes incluses que `Clip::contains`.
+    pub(super) fn visible(&self, point: [f32; 2]) -> bool {
+        self.current().contains(point)
+    }
+
+    /// Rectangle visible d'un enfant dans le clip courant : intersection du
+    /// clip courant et du clip de l'enfant. Un enfant défilé sous la bordure
+    /// garde sa partie visible, un enfant sorti de la fenêtre est vide.
+    pub(super) fn visible_rect(&self, child: Clip) -> Clip {
+        self.current().intersect(child)
+    }
 }
 
 #[cfg(test)]
@@ -1011,6 +1057,119 @@ mod tests {
                 action_color(primary, false, pressed)
             );
         }
+    }
+
+    /// Luminance relative WCAG 2.x d'une couleur macroquad (composantes 0..1).
+    fn luminance(c: Color) -> f32 {
+        let lin = |v: f32| {
+            if v <= 0.03928 {
+                v / 12.92
+            } else {
+                ((v + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b)
+    }
+
+    fn contrast(a: Color, b: Color) -> f32 {
+        let (l1, l2) = (luminance(a), luminance(b));
+        (l1.max(l2) + 0.05) / (l1.min(l2) + 0.05)
+    }
+
+    #[test]
+    fn action_states_show_five_visuals_without_moving() {
+        let normal = ButtonState::default();
+        let hover = ButtonState {
+            hovered: true,
+            ..normal
+        };
+        let pressed = ButtonState {
+            hovered: true,
+            pressed: true,
+            focused: false,
+        };
+        let focused = ButtonState {
+            focused: true,
+            ..normal
+        };
+        for primary in [true, false] {
+            let base = action_look(primary, true, normal);
+            let over = action_look(primary, true, hover);
+            let down = action_look(primary, true, pressed);
+            let key = action_look(primary, true, focused);
+            let off = action_look(primary, false, normal);
+            // Cinq états distincts : normal, survol, pression, focus, désactivé.
+            assert_ne!(base, over);
+            assert_ne!(over, down);
+            assert_ne!(base, key);
+            assert_ne!(off, base);
+            for look in [base, over, down] {
+                assert!(!look.focus);
+            }
+            assert!(key.focus);
+            assert_eq!(key.fill, base.fill, "le focus ne change pas l'aplat");
+            assert!(!down.highlight, "le reflet disparaît à la pression");
+            assert!(base.highlight && over.highlight && key.highlight);
+            // Un bouton désactivé ignore survol et pression : il ne réagit plus.
+            for state in [normal, hover, pressed, focused] {
+                let off = action_look(primary, false, state);
+                assert_eq!(off.fill, action_look(primary, false, normal).fill);
+                assert!(!off.highlight);
+            }
+            // Aucun état ne touche la géométrie : la boîte et le stylo du
+            // libellé sont les mêmes dans tous les cas.
+            let b = Bounds::percent(938., 522., [12., 30., 24., 9.]);
+            let pen = b.pen(0.72);
+            let rect = b.rect();
+            for state in [normal, hover, pressed, focused] {
+                for enabled in [true, false] {
+                    let _ = action_look(primary, enabled, state);
+                    assert_eq!(b.pen(0.72), pen);
+                    assert_eq!(b.rect(), rect);
+                }
+            }
+            // Langue longue : le libellé se réduit puis se tronque dans la
+            // même boîte, sans déplacer le bouton ni son stylo.
+            let long = "Sonderangebot: Mammutschutzgebühr Übergangsrabatt für alle Bewohner";
+            let width = |s: &str| s.chars().count() as f32 * 8.;
+            let (scale, fitted) = fit_label(long, b.w - 8., 0.6, MIN_LABEL_SCALE, &width);
+            assert!(scale >= MIN_LABEL_SCALE);
+            assert!(width(&fitted) * scale <= b.w - 8. + 0.01);
+            assert!(fitted.ends_with("..."));
+            assert_eq!(b.pen(0.72), pen);
+            assert_eq!(b.rect(), rect);
+        }
+    }
+
+    #[test]
+    fn action_label_contrast_per_state() {
+        let normal = ButtonState::default();
+        let hover = ButtonState {
+            hovered: true,
+            ..normal
+        };
+        let pressed = ButtonState {
+            hovered: true,
+            pressed: true,
+            focused: false,
+        };
+        // Aplats mesurés sur les PNG R12 : le libellé blanc du client reste
+        // inchangé (1:1). Contrastes WCAG relevés, non retouchés.
+        for (primary, expected) in [(true, [2.54, 2.09, 4.60]), (false, [2.95, 2.31, 4.95])] {
+            for (state, want) in [
+                (normal, expected[0]),
+                (hover, expected[1]),
+                (pressed, expected[2]),
+            ] {
+                let fill = action_look(primary, true, state).fill;
+                let ratio = contrast(WHITE, fill);
+                assert!((ratio - want).abs() < 0.01, "{ratio} != {want}");
+            }
+        }
+        // État désactivé : le libellé blanc garde un contraste AA (>= 4,5).
+        let off = action_look(true, false, normal).fill;
+        assert!((contrast(WHITE, off) - 4.99).abs() < 0.01);
+        assert!(contrast(WHITE, off) >= 4.5);
     }
 
     #[test]
@@ -1764,6 +1923,94 @@ mod tests {
         assert_eq!((clips.depth(), clips.current()), (0, initial));
         // Le clip se convertit sans perte en rectangle de dessin.
         assert_eq!(first.rect(), Rect::new(100., 50., 400., 300.));
+    }
+
+    /// Centre d'un rectangle macroquad en coordonnées de point.
+    fn middle(r: Rect) -> [f32; 2] {
+        let c = r.center();
+        [c.x, c.y]
+    }
+
+    #[test]
+    fn masked_child_under_a_clip_never_takes_a_click() {
+        // Liste défilante synthétique : fenêtre 300×200 du canevas 938×522,
+        // lignes de 30 px. Le clip est en pixels physiques (letterbox compris),
+        // comme le scissor GL appliqué par `ui_hud::action_clip`.
+        let viewport = Rect::new(100., 80., 300., 200.);
+        let row = |index: usize, scroll: f32| {
+            Rect::new(100., 80. + index as f32 * 30. - scroll, 300., 30.)
+        };
+        let same = |a: Clip, b: Clip| {
+            (a.x - b.x).abs() < 0.01
+                && (a.y - b.y).abs() < 0.01
+                && (a.w - b.w).abs() < 0.01
+                && (a.h - b.h).abs() < 0.01
+        };
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let map = ScreenMap::new(window).unwrap();
+            let mut clips = ClipStack::new(window[0] as f32, window[1] as f32);
+            let physical = |r: Rect| {
+                let p = map.screen(RenderRect {
+                    origin: [r.x, r.y],
+                    size: [r.w, r.h],
+                });
+                Rect::new(p.x, p.y, p.w, p.h)
+            };
+            let clip = Clip::from_rect(physical(viewport));
+            // Bornes incluses (`6642c0`) : le bord du clip accepte le clic.
+            assert!(clip.contains([clip.x, clip.y]));
+            assert!(!clip.contains([clip.x - 1., clip.y]));
+            assert!(same(clips.push(clip), clip));
+            // Un enfant visible prend le clic.
+            assert!(clips.visible(middle(physical(row(2, 0.)))), "{window:?}");
+            // Enfant sorti par le bas de la fenêtre : masqué, aucun clic.
+            let cut = physical(row(8, 0.));
+            assert!(cut.y > clip.y + clip.h, "{window:?}");
+            assert!(!clips.visible(middle(cut)), "{window:?} : ligne masquée");
+            assert!(clips.visible_rect(Clip::from_rect(cut)).empty());
+            // Enfant à cheval sur la bordure basse (270..300) : le centre
+            // complet tombe hors clip, la partie visible reste cliquable.
+            let partial = physical(row(7, 20.));
+            let visible = clips.visible_rect(Clip::from_rect(partial));
+            assert!(!visible.empty(), "{window:?}");
+            assert!(!clips.visible(middle(partial)));
+            assert!(visible.contains([visible.x + visible.w * 0.5, visible.y + visible.h * 0.5,]));
+            assert!(!clips.visible([clip.x + clip.w * 0.5, clip.y + clip.h + 1.,]));
+            // Défilement : la ligne 8 revient dans la fenêtre et redevient cliquable.
+            assert!(clips.visible(middle(physical(row(8, 150.)))), "{window:?}");
+            // Deuxième clip imbriqué (colonne plus étroite) puis retrait : la
+            // découpe précédente est restaurée à l'identique.
+            let inner = Clip::from_rect(Rect::new(clip.x + 20., clip.y, 40., clip.h));
+            let nested = clips.push(inner);
+            assert!(same(nested, clip.intersect(inner)));
+            assert!(!clips.visible(middle(physical(row(2, 0.)))));
+            assert!(clips.visible([nested.x + 1., nested.y + 1.]));
+            assert!(same(clips.pop(), clip));
+            assert!(clips.visible(middle(physical(row(2, 0.)))));
+            // Découpe vide : plus aucun clic, même sur l'origine du clip vide.
+            let empty = clips.push(Clip::from_rect(Rect::new(2000., 900., 10., 10.)));
+            assert!(empty.empty());
+            assert!(clips
+                .visible_rect(Clip::from_rect(physical(row(2, 0.))))
+                .empty());
+            assert!(!clips.visible([empty.x, empty.y]));
+            assert!(same(clips.pop(), clip));
+            assert!(clips.visible(middle(physical(row(2, 0.)))));
+            // Fermeture anticipée : `clear` referme tous les clips ouverts.
+            clips.push(inner);
+            clips.push(inner);
+            clips.clear();
+            assert_eq!((clips.depth(), clips.current()), (0, clips.base()));
+            assert!(clips.visible(middle(physical(row(2, 0.)))));
+            // `pop` sur pile vide rend la base sans jamais la perdre.
+            assert_eq!(clips.pop(), clips.base());
+            assert_eq!(clips.pop(), clips.base());
+            // Le clip ne rétrécit jamais un enfant déjà vide au-delà de zéro.
+            assert_eq!(
+                clip.intersect(Clip::from_rect(Rect::new(0., 0., 0., 0.))).w,
+                0.
+            );
+        }
     }
 
     #[test]

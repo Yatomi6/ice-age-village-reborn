@@ -803,14 +803,27 @@ impl Rows {
         if !self.enabled {
             return None;
         }
-        let selection = self.hit(panel, point, window)?;
+        let Some(selection) = self.hit(panel, point, window) else {
+            // Glissement hors cible : la capture de l'appui précédent est
+            // abandonnée ici, sinon un relâchement ultérieur pourrait
+            // déclencher une seconde action.
+            if !matches!(event, PointerEvent::Down { .. }) {
+                *captured = None;
+            }
+            return None;
+        };
+        #[cfg(not(test))]
+        macroquad::miniquad::window::set_mouse_cursor(macroquad::miniquad::CursorIcon::Pointer);
+        // L'appui capture la ligne, il n'active rien.
         if matches!(event, PointerEvent::Down { .. }) {
             *captured = Some(selection);
+            return None;
         }
-
-        macroquad::miniquad::window::set_mouse_cursor(macroquad::miniquad::CursorIcon::Pointer);
-        (self.hit(panel, click?, window)? == selection && captured.take() == Some(selection))
-            .then_some(selection)
+        // Une seule action : le relâchement vise la même ligne que l'appui et
+        // la capture est consommée dans tous les cas (jamais rejouée).
+        let held = captured.take();
+        let released = click.and_then(|released| self.hit(panel, released, window));
+        (released == Some(selection) && held == Some(selection)).then_some(selection)
     }
 
     pub fn hit(&self, _panel: Panel, point: [f32; 2], window: [u32; 2]) -> Option<Selection> {
@@ -829,6 +842,7 @@ impl Rows {
 #[cfg(test)]
 mod tests {
     use super::*;
+
     #[test]
     fn minigame_scene_has_no_duplicate_shortcut_buttons() {
         // C13 : seuls les boutons du kit ui_minigames restent visibles ; la
@@ -1168,6 +1182,271 @@ mod tests {
         let mut modal = Rows::new(false);
         modal.add(Rect::new(44., 110., 150., 24.), Selection::Row(1));
         assert_eq!(modal.hit(Panel::Shop, [60., 120.], [938, 522]), None);
+    }
+
+    /// Centre d'un rectangle de scène projeté en pixels physiques.
+    fn scene_center(map: &ui_reborn::ScreenMap, r: Rect) -> [f32; 2] {
+        let p = map.screen(RenderRect {
+            origin: [r.x, r.y],
+            size: [r.w, r.h],
+        });
+        [p.x + p.w * 0.5, p.y + p.h * 0.5]
+    }
+
+    #[test]
+    fn rows_hit_center_borders_and_outside_match_the_projected_box() {
+        let row = Rect::new(44., 160., 430., 16.);
+        let mut rows = Rows::new(true);
+        rows.add(row, Selection::Row(57));
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let map = ui_reborn::ScreenMap::new(window).unwrap();
+            let p = map.screen(RenderRect {
+                origin: [row.x, row.y],
+                size: [row.w, row.h],
+            });
+            // Centre et quatre bordures (bornes incluses, `6642c0`). La
+            // projection f32 ramène le bord à ~3e-5 px du canevas : on vise
+            // 0,05 px à l'intérieur, puis 0,05 px au-delà.
+            let e = 0.05;
+            for point in [
+                [p.x + p.w * 0.5, p.y + p.h * 0.5],
+                [p.x + e, p.y + p.h * 0.5],
+                [p.x + p.w - e, p.y + p.h * 0.5],
+                [p.x + p.w * 0.5, p.y + e],
+                [p.x + p.w * 0.5, p.y + p.h - e],
+            ] {
+                assert_eq!(
+                    rows.hit(Panel::Shop, point, window),
+                    Some(Selection::Row(57)),
+                    "{window:?} {point:?}"
+                );
+            }
+            // Un point physique hors de la boîte projetée ne touche rien.
+            for point in [
+                [p.x - e, p.y + p.h * 0.5],
+                [p.x + p.w + e, p.y + p.h * 0.5],
+                [p.x + p.w * 0.5, p.y - e],
+                [p.x + p.w * 0.5, p.y + p.h + e],
+            ] {
+                assert_eq!(rows.hit(Panel::Shop, point, window), None, "{window:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn village_hit_center_borders_and_outside_match_the_drawn_boxes() {
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let hud = HudLayout::new(window[0] as f32, window[1] as f32);
+            let state = HudState::default();
+            // Tiroirs fermés : les sept contrôles de base ne se recouvrent pas.
+            for (hit, action) in village_controls(&hud, &state) {
+                let px = hud.px(hit);
+                for point in [
+                    [px.x + px.w * 0.5, px.y + px.h * 0.5],
+                    [px.x, px.y + px.h * 0.5],
+                    [px.x + px.w, px.y + px.h * 0.5],
+                    [px.x + px.w * 0.5, px.y],
+                    [px.x + px.w * 0.5, px.y + px.h],
+                ] {
+                    assert_eq!(
+                        village_hit(&hud, &state, point, window),
+                        Some(action.clone()),
+                        "{window:?} {:?} {point:?}",
+                        action
+                    );
+                }
+                for point in [
+                    [px.x - 1., px.y + px.h * 0.5],
+                    [px.x + px.w + 1., px.y + px.h * 0.5],
+                    [px.x + px.w * 0.5, px.y - 1.],
+                    [px.x + px.w * 0.5, px.y + px.h + 1.],
+                ] {
+                    assert_eq!(
+                        village_hit(&hud, &state, point, window),
+                        None,
+                        "{window:?} {:?} {point:?}",
+                        action
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_hud_actions_resolve_to_a_single_decoded_action() {
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let hud = HudLayout::new(window[0] as f32, window[1] as f32);
+            let state = HudState {
+                tools_open: true,
+                ..HudState::default()
+            };
+            let hits = hud.action_hits();
+            // Priorité décodée (5e05ac) : 83 < 85 < 87 < 91 < 99, soit
+            // Collection < Breeding < Shop < Menu < Social dans les marges
+            // qui se recouvrent (indices 2 < 1 < 0 < 4 < 3).
+            for (a, b, winner) in [
+                (0usize, 1usize, Screen::Shop),
+                (1, 2, Screen::Nursery),
+                (2, 3, Screen::Achievements),
+                (3, 4, Screen::Achievements),
+            ] {
+                let (pa, pb) = (hud.px(hits[a]), hud.px(hits[b]));
+                let top = pa.y.max(pb.y);
+                let bottom = (pa.y + pa.h).min(pb.y + pb.h);
+                assert!(bottom > top, "{window:?} {a}-{b} sans recouvrement");
+                let point = [pa.x + pa.w * 0.5, (top + bottom) * 0.5];
+                assert_eq!(
+                    village_hit(&hud, &state, point, window),
+                    Some(Action::Open(winner)),
+                    "{window:?} {a}-{b} {point:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn overlapping_rows_and_a_replayed_release_fire_one_action() {
+        let mut rows = Rows::new(true);
+        rows.add(Rect::new(100., 100., 180., 200.), Selection::Row(1));
+        rows.add(Rect::new(108., 250., 164., 44.), Selection::Buy(1));
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let map = ui_reborn::ScreenMap::new(window).unwrap();
+            let point = scene_center(&map, Rect::new(108., 250., 164., 44.));
+            // Chevauchement : la dernière ligne ajoutée (dessinée au-dessus) l'emporte.
+            assert_eq!(
+                rows.hit(Panel::Shop, point, window),
+                Some(Selection::Buy(1))
+            );
+            let mut captured = None;
+            let down = PointerEvent::Down { pointer: 1, point };
+            let up = PointerEvent::Up { pointer: 1, point };
+            assert_eq!(
+                rows.clicked(&mut captured, down, None, Panel::Shop, point, window),
+                None
+            );
+            assert_eq!(captured, Some(Selection::Buy(1)));
+            assert_eq!(
+                rows.clicked(&mut captured, up, Some(point), Panel::Shop, point, window),
+                Some(Selection::Buy(1))
+            );
+            assert_eq!(captured, None);
+            // Rejeu du même relâchement : aucune seconde action.
+            assert_eq!(
+                rows.clicked(&mut captured, up, Some(point), Panel::Shop, point, window),
+                None
+            );
+        }
+    }
+
+    #[test]
+    fn dragging_off_a_row_cancels_the_capture_and_never_replays_it() {
+        let row = Rect::new(44., 160., 430., 16.);
+        let mut rows = Rows::new(true);
+        rows.add(row, Selection::Row(57));
+        let window = [1280, 720];
+        let map = ui_reborn::ScreenMap::new(window).unwrap();
+        let point = scene_center(&map, row);
+        let outside = scene_center(&map, Rect::new(44., 400., 430., 16.));
+        let mut captured = None;
+        let down = PointerEvent::Down { pointer: 1, point };
+        assert_eq!(
+            rows.clicked(&mut captured, down, None, Panel::Shop, point, window),
+            None
+        );
+        assert_eq!(captured, Some(Selection::Row(57)));
+        // Glissement hors cible : le geste est annulé et la capture libérée.
+        let up_out = PointerEvent::Up {
+            pointer: 1,
+            point: outside,
+        };
+        assert_eq!(
+            rows.clicked(&mut captured, up_out, None, Panel::Shop, outside, window),
+            None
+        );
+        assert_eq!(captured, None, "capture conservée hors cible");
+        // Un relâchement ultérieur sur la ligne ne déclenche rien sans appui.
+        let up = PointerEvent::Up { pointer: 1, point };
+        assert_eq!(
+            rows.clicked(&mut captured, up, Some(point), Panel::Shop, point, window),
+            None
+        );
+        // Nouvel appui puis relâchement dans la ligne : exactement une action.
+        assert_eq!(
+            rows.clicked(&mut captured, down, None, Panel::Shop, point, window),
+            None
+        );
+        assert_eq!(
+            rows.clicked(&mut captured, up, Some(point), Panel::Shop, point, window),
+            Some(Selection::Row(57))
+        );
+        assert_eq!(captured, None);
+    }
+
+    #[test]
+    fn resize_during_a_press_cancels_or_keeps_a_single_action() {
+        let row = Rect::new(44., 160., 430., 16.);
+        let mut rows = Rows::new(true);
+        rows.add(row, Selection::Row(57));
+        let small = [938, 522];
+        let vertical = [1024, 768];
+        let map = ui_reborn::ScreenMap::new(small).unwrap();
+        let point = scene_center(&map, row);
+        let mut captured = None;
+        let down = PointerEvent::Down { pointer: 1, point };
+        let up = PointerEvent::Up { pointer: 1, point };
+        assert_eq!(
+            rows.clicked(&mut captured, down, None, Panel::Shop, point, small),
+            None
+        );
+        assert_eq!(captured, Some(Selection::Row(57)));
+        // La fenêtre change pendant l'appui : le point d'appui ne tombe plus
+        // sur la ligne, aucune action n'est déclenchée et la capture tombe.
+        assert_eq!(rows.hit(Panel::Shop, point, vertical), None);
+        assert_eq!(
+            rows.clicked(&mut captured, up, Some(point), Panel::Shop, point, vertical),
+            None
+        );
+        assert_eq!(captured, None);
+        // Après redimensionnement, la ligne reste unique et cliquable.
+        let moved = scene_center(&ui_reborn::ScreenMap::new(vertical).unwrap(), row);
+        assert_eq!(
+            rows.clicked(&mut captured, down, None, Panel::Shop, moved, vertical),
+            None
+        );
+        assert_eq!(
+            rows.clicked(&mut captured, up, Some(moved), Panel::Shop, moved, vertical),
+            Some(Selection::Row(57))
+        );
+        assert_eq!(captured, None);
+    }
+
+    #[test]
+    fn long_language_labels_keep_the_list_geometry_and_hits() {
+        let label =
+            "Sonderangebot: Mammutschutzgebühr Übergangsrabatt für alle Bewohner der Eishöhle";
+        let row = Rect::new(44., 160., 430., 16.);
+        let mut rows = Rows::new(true);
+        rows.add(row, Selection::Row(3));
+        // Largeur synthétique (aucun cache, aucune police) : 8 px par glyphe.
+        let width = |s: &str| s.chars().count() as f32 * 8.;
+        let (scale, fitted) =
+            ui_reborn::fit_label(label, row.w - 8., 0.8, ui_reborn::MIN_LABEL_SCALE, &width);
+        assert!(scale < 0.8, "le libellé long n'est pas réduit");
+        assert!(fitted == label || fitted.ends_with("..."));
+        assert!(fitted.starts_with("Sonderangebot"));
+        assert!(width(&fitted) * scale <= row.w - 8. + 0.01);
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            let map = ui_reborn::ScreenMap::new(window).unwrap();
+            let point = scene_center(&map, row);
+            assert_eq!(
+                rows.hit(Panel::Shop, point, window),
+                Some(Selection::Row(3))
+            );
+            assert_eq!(
+                rows.hit(Panel::Shop, [point[0], point[1] + 30.], window),
+                None
+            );
+        }
     }
 }
 
