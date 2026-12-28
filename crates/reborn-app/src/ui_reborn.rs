@@ -2119,6 +2119,114 @@ mod tests {
         }
     }
 
+    /// Grille paginée du catalogue 3×2 (`ui_shop`), mesurée sans cache ni
+    /// police : gouttières, colonnes, marge de défilement, conservation de la
+    /// sélection et dernière ligne accessible pour zéro, une, une page pleine
+    /// et une page plus une entrée.
+    #[test]
+    fn paged_grid_keeps_columns_gutters_and_the_last_row_reachable() {
+        let long_label = "Sonderangebot: Mammutschutzgebuehr Uebergangsrabatt";
+        let width_of = |text: &str| text.chars().count() as f32 * 8.0;
+        let page = crate::ui_shop::SHOP_PAGE;
+        // Le client pose les panneaux sur le canevas de référence 938×522
+        // (`Ui { w: 938.0, h: 522.0 }`), puis `ScreenMap` projette vers la
+        // fenêtre physique avec ses bandes noires.
+        let layout = crate::ui_shop::ShopLayout::new(938., 522.);
+        let cells = layout.grid;
+        for window in [[938, 522], [1168, 730], [1280, 720], [1024, 768]] {
+            assert_eq!(cells.len(), page, "{window:?}");
+            // Gouttières : colonnes de même largeur, alignées en colonne,
+            // intervalle horizontal égal à l'intervalle vertical.
+            let col_gap = cells[1].x - (cells[0].x + cells[0].w);
+            let row_gap = cells[3].y - (cells[0].y + cells[0].h);
+            assert!(col_gap > 0. && row_gap > 0., "{window:?} gouttière nulle");
+            assert!((col_gap - row_gap).abs() < 0.001, "{window:?} gouttières");
+            for col in 0..3 {
+                assert!((cells[col].w - cells[0].w).abs() < 0.001);
+                assert!((cells[col + 3].x - cells[col].x).abs() < 0.001);
+                assert!((cells[col + 3].w - cells[col].w).abs() < 0.001);
+                assert!((cells[col + 3].h - cells[col].h).abs() < 0.001);
+            }
+            for row in 0..2 {
+                for col in 0..3 {
+                    let cell = cells[row * 3 + col];
+                    // Contenue dans la zone de contenu et dans le panneau.
+                    assert!(fits_inside(cell, layout.content), "{window:?}");
+                    assert!(fits_inside(cell, layout.panel), "{window:?}");
+                    // Marge de défilement : la grille s'arrête avant la barre.
+                    assert!(cell.x + cell.w <= layout.scrollbar.x - 0.001);
+                }
+            }
+            // Aucune paire de cellules ne se chevauche.
+            for (i, a) in cells.iter().enumerate() {
+                for b in cells.iter().skip(i + 1) {
+                    let overlap =
+                        a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+                    assert!(!overlap, "{window:?} : cellules {i} en chevauchement");
+                }
+            }
+            // Découpe de la zone de contenu en pixels physiques (GEO03).
+            let map = ScreenMap::new(window).unwrap();
+            let mut clips = ClipStack::new(window[0] as f32, window[1] as f32);
+            let clip = clips.push(Clip::from_rect(map.screen(layout.content.render_rect())));
+            assert!(!clip.empty(), "{window:?}");
+            // Un point sous la dernière ligne sort de la grille et du clip.
+            let last_cell = cells[5].render_rect();
+            let last_phys = map.screen(last_cell);
+            let below = [
+                last_phys.x + last_phys.w * 0.5,
+                last_phys.y + last_phys.h + 1.,
+            ];
+            assert!(!map.hits(last_cell, below), "{window:?}");
+            assert!(!clips.visible(below), "{window:?}");
+            // Zéro, une, une page pleine, une page plus une entrée.
+            for total in [0usize, 1, page, page + 1] {
+                let empty = crate::ui_shop::shop_page_window(total, 0, page);
+                if total == 0 {
+                    assert!(empty.is_empty(), "{window:?} : liste vide");
+                } else {
+                    assert!(!empty.is_empty(), "{window:?} total={total}");
+                }
+                for selected in 0..total {
+                    let scroll = crate::ui_shop::scroll_to_show(0, selected, total, page);
+                    let range = crate::ui_shop::shop_page_window(total, scroll, page);
+                    // Conservation de la sélection : l'entrée choisie reste
+                    // toujours dans la fenêtre affichée.
+                    assert!(
+                        range.contains(&selected),
+                        "{window:?} total={total} selected={selected} fenêtre={range:?}"
+                    );
+                    assert!(range.len() <= cells.len());
+                    for (slot, _index) in range.clone().enumerate() {
+                        let cell = cells[slot];
+                        let rect = cell.render_rect();
+                        let physical = map.screen(rect);
+                        let center = [physical.x + physical.w * 0.5, physical.y + physical.h * 0.5];
+                        // Dernière ligne accessible : la cellule placée reste
+                        // dans la zone de contenu, prend le clic en son centre
+                        // et reste visible sous la découpe.
+                        assert!(fits_inside(cell, layout.content));
+                        assert!(map.hits(rect, center), "{window:?} slot {slot}");
+                        let visible = clips.visible_rect(Clip::from_rect(physical));
+                        assert!(!visible.empty());
+                        assert!(visible.contains(center));
+                        // Juste hors de la boîte : aucun clic.
+                        assert!(!map.hits(rect, [physical.x - 1., center[1]]));
+                        assert!(!map.hits(rect, [center[0], physical.y + physical.h + 1.]));
+                    }
+                }
+            }
+            // Langue longue : le libellé de la carte tient dans la boîte de
+            // nom de la dernière cellule, sans déplacer la grille.
+            let card = crate::ui_shop::ShopCardLayout::from_cell(cells[5]);
+            assert!(fits_inside(card.name, cells[5]));
+            let available = (card.name.w - 4.).max(1.);
+            let (scale, fitted) =
+                fit_label(long_label, available, 0.62, MIN_LABEL_SCALE, &width_of);
+            assert!(width_of(&fitted) * scale <= available + 0.001);
+        }
+    }
+
     #[test]
     fn long_language_labels_fit_child_width_at_useful_sizes() {
         // Largeur synthétique proportionnelle à la longueur du libellé ; le
