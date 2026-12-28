@@ -48,8 +48,8 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [ANI01](tasks/ui-ani01.md) | Horloge et durée des poses | P0 | intégrée (FreePi-2, 307ca0e) | SRC07 | `agent/ui-ani01` |
 | [SOC01](tasks/ui-soc01.md) | Destination du bouton Amis | P0 | intégrée (FreePi-1, 124c0f8) | SRC08, SRC01 | `agent/ui-lot-geo02-soc01` |
 | [QST01](tasks/ui-qst01.md) | Source des objectifs et du badge | P0 | intégrée (FreePi-1, 1c7f8a2) | SRC01 | `agent/ui-lot-src08-geo01-qst01` |
-| [EXT01](tasks/ui-ext01.md) | Titre et chargement | P1 | en attente | SRC05, C56 | — |
-| [EXT12](tasks/ui-ext12.md) | Fenêtres système et services indisponibles | P2 | en attente | SRC05, C59 | — |
+| [EXT01](tasks/ui-ext01.md) | Titre et chargement | P1 | attribuée (Codex, lot ui-lot-ecrans-monde) | SRC05, C56 | `agent/ui-lot-ecrans-monde` |
+| [EXT12](tasks/ui-ext12.md) | Fenêtres système et services indisponibles | P2 | attribuée (Codex, lot ui-lot-ecrans-monde) | SRC05, C59 | `agent/ui-lot-ecrans-monde` |
 
 ### Vague 3 — 8 fiches
 
@@ -62,7 +62,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [VIL01](tasks/ui-vil01.md) | Chargement des habitants | P0 | intégrée (FreePi-2, 9ab68f5) | SRC03, ART01 | `agent/ui-lot-art03-vil01` |
 | [ART04](tasks/ui-art04.md) | Cadres et fonds extensibles | P1 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
 | [VIL07](tasks/ui-vil07.md) | Terrain et raccords de tuiles | P1 | attribuée (FreeBuff, lot ui-lot-art04-art06-art08-vil07) | ART02 | `agent/ui-lot-art04-art06-art08-vil07` |
-| [SOC02](tasks/ui-soc02.md) | Liste des amis | P1 | en attente | SOC01, C65 | — |
+| [SOC02](tasks/ui-soc02.md) | Liste des amis | P1 | attribuée (Codex, lot ui-lot-ecrans-monde) | SOC01, C65 | `agent/ui-lot-ecrans-monde` |
 
 ### Vague 4 — 20 fiches
 
@@ -94,17 +94,17 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
 | [GEO06](tasks/ui-geo06.md) | Grilles et dernières lignes | P0 | intégrée (FreePi-1, 8d36867) | GEO03 | `agent/ui-geo06` |
-| [HUD05](tasks/ui-hud05.md) | Nom, étoile et niveau | P0 | attribuée (FreePi-2, lot ui-lot-hud-shop-2) | HUD01, ART07 | `agent/ui-lot-hud-shop-2` |
+| [HUD05](tasks/ui-hud05.md) | Nom, étoile et niveau | P0 | intégrée (FreePi-2, 4ddbb4f) | HUD01, ART07 | `agent/ui-lot-hud-shop-2` |
 | [HUD06](tasks/ui-hud06.md) | Monnaies et boutons associés | P0 | intégrée (FreePi-2, dd490ae) | HUD01, ART05 | `agent/ui-lot-hud-bout` |
 | [HUD08](tasks/ui-hud08.md) | Objectifs et volet gauche | P0 | intégrée (FreePi-2, dd490ae) | HUD01, QST01 | `agent/ui-lot-hud-bout` |
 | [HUD09](tasks/ui-hud09.md) | Volet droit et raccourcis | P0 | intégrée (FreePi-2, dd490ae) | HUD01, GEO04, SOC01 | `agent/ui-lot-hud-bout` |
 | [BOUT02](tasks/ui-bout02.md) | Catégories et sous-catégories | P0 | intégrée (FreePi-2, dd490ae) | BOUT01 | `agent/ui-lot-hud-bout` |
 | [ANI03](tasks/ui-ani03.md) | Repos et changements d’action | P0 | intégrée (Codex, 457699e) | ANI02 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
 | [NUR01](tasks/ui-nur01.md) | Panneau et emplacements | P0 | en attente | GEO02, ART06 | — |
-| [INV01](tasks/ui-inv01.md) | Stock, quantités et état vide | P0 | attribuée (FreePi-2, lot ui-lot-hud-shop-2) | COL01 | `agent/ui-lot-hud-shop-2` |
-| [GEO05](tasks/ui-geo05.md) | Ordre des fenêtres et retour | P1 | en attente | GEO03, C59 | — |
+| [INV01](tasks/ui-inv01.md) | Stock, quantités et état vide | P0 | intégrée (FreePi-2, 4ddbb4f) | COL01 | `agent/ui-lot-hud-shop-2` |
+| [GEO05](tasks/ui-geo05.md) | Ordre des fenêtres et retour | P1 | attribuée (Codex, lot ui-lot-ecrans-monde) | GEO03, C59 | `agent/ui-lot-ecrans-monde` |
 | [HUD03](tasks/ui-hud03.md) | Badge sous le portrait | P1 | en attente | HUD01, HUD02 | — |
-| [FAU05](tasks/ui-fau05.md) | Animaux verrouillés et famille complète | P1 | attribuée (FreePi-2, lot ui-lot-hud-shop-2) | FAU02 | `agent/ui-lot-hud-shop-2` |
+| [FAU05](tasks/ui-fau05.md) | Animaux verrouillés et famille complète | P1 | intégrée (FreePi-2, 4ddbb4f) | FAU02 | `agent/ui-lot-hud-shop-2` |
 | [BOUT04](tasks/ui-bout04.md) | Prix, remises et icônes | P1 | intégrée (FreePi-2, dd490ae) | BOUT01, ART05 | `agent/ui-lot-hud-bout` |
 | [VIL05](tasks/ui-vil05.md) | Profondeur, occlusion et priorités | P1 | intégrée (Codex, 457699e) | VIL04 | `agent/ui-lot-vil03-vil04-vil05-ani02-ani03` |
 | [VIL06](tasks/ui-vil06.md) | Indicateurs de collecte | P1 | en attente | VIL02, GEO04 | — |
@@ -120,18 +120,18 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
-| [FAU03](tasks/ui-fau03.md) | Cadrage et échelle des animaux en vente | P0 | attribuée (FreePi-2, lot ui-lot-hud-shop-2) | FAU02, GEO06 | `agent/ui-lot-hud-shop-2` |
-| [BOUT03](tasks/ui-bout03.md) | Grille du catalogue et pagination | P0 | attribuée (FreePi-2, lot ui-lot-hud-shop-2) | BOUT02, GEO06 | `agent/ui-lot-hud-shop-2` |
+| [FAU03](tasks/ui-fau03.md) | Cadrage et échelle des animaux en vente | P0 | intégrée (FreePi-2, 4ddbb4f) | FAU02, GEO06 | `agent/ui-lot-hud-shop-2` |
+| [BOUT03](tasks/ui-bout03.md) | Grille du catalogue et pagination | P0 | intégrée (FreePi-2, 4ddbb4f) | BOUT02, GEO06 | `agent/ui-lot-hud-shop-2` |
 | [GEO07](tasks/ui-geo07.md) | Échelle et transitions des panneaux | P1 | en attente | GEO04, GEO05, C75 | — |
-| [HUD07](tasks/ui-hud07.md) | Jauge XP et temporisation | P1 | en attente | HUD05, SRC04 | — |
+| [HUD07](tasks/ui-hud07.md) | Jauge XP et temporisation | P1 | attribuée (FreePi-2, lot ui-lot-shop-hud-2) | HUD05, SRC04 | `agent/ui-lot-shop-hud-2` |
 | [ANI04](tasks/ui-ani04.md) | Déplacement, orientation et trajectoire | P1 | intégrée (Codex, 5e79ea7) | ANI03, VIL04 | `agent/ui-lot-ext06-ani04` |
-| [ANI05](tasks/ui-ani05.md) | Éclosion et évolution familiale | P1 | en attente | ANI03, VIL03, C47 | — |
+| [ANI05](tasks/ui-ani05.md) | Éclosion et évolution familiale | P1 | attribuée (Codex, lot ui-lot-ecrans-monde) | ANI03, VIL03, C47 | `agent/ui-lot-ecrans-monde` |
 | [ANI06](tasks/ui-ani06.md) | Collecte et retour des compteurs | P1 | en attente | VIL06, ANI01 | — |
 | [NUR02](tasks/ui-nur02.md) | Nids, œufs et verrous | P1 | en attente | NUR01, ART08 | — |
 | [NUR03](tasks/ui-nur03.md) | Familles et choix des parents | P1 | en attente | NUR01, FAU01 | — |
-| [COL02](tasks/ui-col02.md) | Liste des collections | P1 | attribuée (FreePi-2, lot ui-lot-hud-shop-2) | COL01, GEO06 | `agent/ui-lot-hud-shop-2` |
-| [INV02](tasks/ui-inv02.md) | Cartes et défilement du stock | P1 | en attente | INV01, GEO06 | — |
-| [QST02](tasks/ui-qst02.md) | Journal des quêtes | P1 | en attente | QST01, GEO06, C54 | — |
+| [COL02](tasks/ui-col02.md) | Liste des collections | P1 | intégrée (FreePi-2, 4ddbb4f) | COL01, GEO06 | `agent/ui-lot-hud-shop-2` |
+| [INV02](tasks/ui-inv02.md) | Cartes et défilement du stock | P1 | attribuée (FreePi-2, lot ui-lot-shop-hud-2) | INV01, GEO06 | `agent/ui-lot-shop-hud-2` |
+| [QST02](tasks/ui-qst02.md) | Journal des quêtes | P1 | attribuée (Codex, lot ui-lot-ecrans-monde) | QST01, GEO06, C54 | `agent/ui-lot-ecrans-monde` |
 | [EXT05](tasks/ui-ext05.md) | Succès et filtres | P1 | en attente | GEO06, ART06 | — |
 | [EXT07](tasks/ui-ext07.md) | Déblocages | P1 | en attente | EXT06, ART06 | — |
 | [EXT10](tasks/ui-ext10.md) | Offres et fenêtres de paiement simulées | P2 | intégrée (FreePi-1, cab21ca) | BOUT04 | `agent/ui-ext10` |
@@ -141,14 +141,14 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 
 | ID | Travail | Priorité | État | Dépend de | Session |
 |---|---|---|---|---|---|
-| [FAU04](tasks/ui-fau04.md) | Pose de boutique et animation éventuelle | P0 | en attente | FAU03, SRC07 | — |
+| [FAU04](tasks/ui-fau04.md) | Pose de boutique et animation éventuelle | P0 | attribuée (FreePi-2, lot ui-lot-shop-hud-2) | FAU03, SRC07 | `agent/ui-lot-shop-hud-2` |
 | [BOUT05](tasks/ui-bout05.md) | Aperçus des décorations et bâtiments | P0 | en attente | BOUT03, ART08 | — |
 | [HUD10](tasks/ui-hud10.md) | États du HUD et fenêtres | P1 | en attente | HUD08, HUD09, GEO07 | — |
 | [BOUT06](tasks/ui-bout06.md) | Fenêtre de détail | P1 | en attente | BOUT03, ART06 | — |
 | [ANI08](tasks/ui-ani08.md) | Pause, reprise et coût du rendu | P1 | en attente | ANI02, GEO07 | — |
 | [NUR04](tasks/ui-nur04.md) | Décompte et accélération | P1 | en attente | NUR02 | — |
-| [COL03](tasks/ui-col03.md) | Vignettes des membres | P1 | en attente | COL02, FAU02 | — |
-| [COL04](tasks/ui-col04.md) | Progression et remise | P1 | en attente | COL02, BOUT04 | — |
+| [COL03](tasks/ui-col03.md) | Vignettes des membres | P1 | attribuée (FreePi-2, lot ui-lot-shop-hud-2) | COL02, FAU02 | `agent/ui-lot-shop-hud-2` |
+| [COL04](tasks/ui-col04.md) | Progression et remise | P1 | attribuée (FreePi-2, lot ui-lot-shop-hud-2) | COL02, BOUT04 | `agent/ui-lot-shop-hud-2` |
 | [INV03](tasks/ui-inv03.md) | Placement, rangement et retour | P1 | en attente | INV02, C49 | — |
 | [INV04](tasks/ui-inv04.md) | Vente et confirmation de quantité | P1 | en attente | INV02 | — |
 | [QST03](tasks/ui-qst03.md) | Détail des objectifs et récompenses | P1 | en attente | QST02, ART06 | — |
@@ -302,31 +302,31 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [C44](tasks/ui/C44.md) | Complétion et réception des récompenses | P1 | intégrée (FreePi-1, 4a696f9) | C43 | `agent/ui-c44` |
 | [C45](tasks/ui/C45.md) | Succès, niveaux et déblocages | P1 | intégrée (Codex, 273dd8f) | C25, C37 | `agent/ui-lot-menus-vip` |
 | [C46](tasks/ui/C46.md) | Nurserie et incubation | P0 | intégrée (FreeBuff, e977c98) | C37 | `agent/ui-c46` |
-| [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C46 | `agent/ui-lot-prerequis-c` |
+| [C47](tasks/ui/C47.md) | Éclosion et famille complète | P1 | intégrée (Codex, ef66934) | C46 | `agent/ui-lot-prerequis-c` |
 | [C48](tasks/ui/C48.md) | Entités, habitats et améliorations | P1 | intégrée (Codex, cfb08c4) | C38 | `agent/ui-c48-c50-c52` |
 | [C49](tasks/ui/C49.md) | Décors, placement et édition | P1 | attribuée (Codex, lot ui-lot-monde) | C42, C48 | `agent/ui-lot-monde` |
 | [C50](tasks/ui/C50.md) | Collecte et indicateurs du monde | P1 | intégrée (Codex, cfb08c4) | C48 | `agent/ui-c48-c50-c52` |
 | [C51](tasks/ui/C51.md) | Extensions et changement de monde | P1 | attribuée (Codex, lot ui-lot-monde) | C38, C41 | `agent/ui-lot-monde` |
 | [C52](tasks/ui/C52.md) | Arbre central, projets et bâtiments spéciaux | P1 | intégrée (Codex, cfb08c4) | C48 | `agent/ui-c48-c50-c52` |
 | [C53](tasks/ui/C53.md) | Journal des quêtes et guidage | P0 | intégrée (FreePi-1, 0df5533) | C37 | `agent/ui-c53` |
-| [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C53 | `agent/ui-lot-prerequis-c` |
-| [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C38, C40, C46, C53 | `agent/ui-lot-prerequis-c` |
-| [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | attribuée (Codex, lot ui-lot-prerequis-c) | C37 | `agent/ui-lot-prerequis-c` |
+| [C54](tasks/ui/C54.md) | Dialogues de quête et remise | P1 | intégrée (Codex, ef66934) | C53 | `agent/ui-lot-prerequis-c` |
+| [C55](tasks/ui/C55.md) | Tutoriel et première session | P1 | intégrée (Codex, ef66934) | C38, C40, C46, C53 | `agent/ui-lot-prerequis-c` |
+| [C56](tasks/ui/C56.md) | Démarrage, chargement et erreurs | P0 | intégrée (Codex, ef66934) | C37 | `agent/ui-lot-prerequis-c` |
 | [C57](tasks/ui/C57.md) | Paramètres et langues | P1 | intégrée (Codex, 273dd8f) | C39 | `agent/ui-lot-menus-vip` |
 | [C58](tasks/ui/C58.md) | Aide, crédits, support et notices | P1 | intégrée (Codex, 273dd8f) | C39 | `agent/ui-lot-menus-vip` |
-| [C59](tasks/ui/C59.md) | Alertes et confirmations génériques | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C37 | `agent/ui-lot-prerequis-c` |
-| [C60](tasks/ui/C60.md) | Variantes de fenêtres partagées | P1 | en attente | C35, C59 | `agent/ui-c60` |
+| [C59](tasks/ui/C59.md) | Alertes et confirmations génériques | P1 | intégrée (Codex, ef66934) | C37 | `agent/ui-lot-prerequis-c` |
+| [C60](tasks/ui/C60.md) | Variantes de fenêtres partagées | P1 | attribuée (FreePi-1, lot ui-lot-c60-c69) | C35, C59 | `agent/ui-lot-c60-c69` |
 | [C61](tasks/ui/C61.md) | Bonus quotidien, calendrier et événements | P1 | intégrée (Codex, 273dd8f) | C37 | `agent/ui-lot-menus-vip` |
 | [C62](tasks/ui/C62.md) | Statut VIP | P1 | intégrée (Codex, 273dd8f) | C37 | `agent/ui-lot-menus-vip` |
 | [C63](tasks/ui/C63.md) | Catalogue d’offres et achats externes | P1 | intégrée (Codex, 273dd8f) | C62 | `agent/ui-lot-menus-vip` |
 | [C64](tasks/ui/C64.md) | Identité et statut du village | P1 | intégrée (Codex, 273dd8f) | C38 | `agent/ui-lot-menus-vip` |
-| [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C38, C64 | `agent/ui-lot-prerequis-c` |
-| [C66](tasks/ui/C66.md) | Messagerie et connexion sociale | P1 | en attente | C65 | `agent/ui-c66` |
-| [C67](tasks/ui/C67.md) | Conflits de sauvegarde et restauration | P1 | en attente | C56, C59 | `agent/ui-c67` |
-| [C68](tasks/ui/C68.md) | Consentement et restrictions | P1 | en attente | C56, C59 | `agent/ui-c68` |
-| [C69](tasks/ui/C69.md) | Cinéma et contenus optionnels | P1 | en attente | C59 | `agent/ui-c69` |
-| [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | attribuée (Codex, lot ui-lot-prerequis-c) | C37 | `agent/ui-lot-prerequis-c` |
-| [C71](tasks/ui/C71.md) | Mini-jeux, pause, résultats et records | P1 | en attente | C70 | `agent/ui-c71` |
+| [C65](tasks/ui/C65.md) | Carte, communauté et visites | P1 | intégrée (Codex, ef66934) | C38, C64 | `agent/ui-lot-prerequis-c` |
+| [C66](tasks/ui/C66.md) | Messagerie et connexion sociale | P1 | attribuée (FreePi-1, lot ui-lot-c60-c69) | C65 | `agent/ui-lot-c60-c69` |
+| [C67](tasks/ui/C67.md) | Conflits de sauvegarde et restauration | P1 | attribuée (FreePi-1, lot ui-lot-c60-c69) | C56, C59 | `agent/ui-lot-c60-c69` |
+| [C68](tasks/ui/C68.md) | Consentement et restrictions | P1 | attribuée (FreePi-1, lot ui-lot-c60-c69) | C56, C59 | `agent/ui-lot-c60-c69` |
+| [C69](tasks/ui/C69.md) | Cinéma et contenus optionnels | P1 | attribuée (FreePi-1, lot ui-lot-c60-c69) | C59 | `agent/ui-lot-c60-c69` |
+| [C70](tasks/ui/C70.md) | Accès aux mini-jeux et règles | P1 | intégrée (Codex, ef66934) | C37 | `agent/ui-lot-prerequis-c` |
+| [C71](tasks/ui/C71.md) | Mini-jeux, pause, résultats et records | P1 | attribuée (FreePi-1, lot ui-lot-c60-c69) | C70 | `agent/ui-lot-c60-c69` |
 | [C72](tasks/ui/C72.md) | Panneaux de rôle incertain | P1 | intégrée (FreePi-1, 7c19198) | C35 | `agent/ui-c72` |
 | [C72-01](tasks/ui/suites/C72-01.md) | Panneau de montée de niveau et déblocages (P=11) | P1 | intégrée (FreePi-1, 6731eda) | C72 | `agent/ui-c72-01` |
 | [C72-02](tasks/ui/suites/C72-02.md) | Boutique en ligne P=29 (achats réels / acorns) | P1 | intégrée (FreePi-2, 45c34e3) | C72 | `agent/ui-c72-02` |
@@ -337,7 +337,7 @@ Les vagues indiquent la profondeur des dépendances UI. Les prérequis C et la r
 | [C73](tasks/ui/C73.md) | Rendus délégués et alias | P1 | intégrée (FreePi-1, 0604cb6) | C35 | `agent/ui-c73` |
 | [C74](tasks/ui/C74.md) | Identifiants sans dessin propre | P1 | intégrée (FreePi-2, 054cc64) | C35 | `agent/ui-c74` |
 | [C74-01](tasks/ui/suites/C74-01.md) | Identifiants sans bras de dessin mais porteurs (P=15,16,31,50,54,87) | P1 | en attente | C74 | — |
-| [C75](tasks/ui/C75.md) | Transitions, superpositions et retours sensoriels | P1 | attribuée (Codex, lot ui-lot-prerequis-c, après C59) | C38, C39, C59 | `agent/ui-lot-prerequis-c` |
+| [C75](tasks/ui/C75.md) | Transitions, superpositions et retours sensoriels | P1 | intégrée (Codex, ef66934) | C38, C39, C59 | `agent/ui-lot-prerequis-c` |
 | [C76](tasks/ui/C76.md) | Audit multilingue et formats | P1 | historique, repris par VAL03 | C35, C37, C57 | `agent/ui-c76` |
 | [C77](tasks/ui/C77.md) | Contrôle des lacunes et corrections complémentaires | P0 | en attente | C60, C72, C73, C74, R06 | `agent/ui-c77` |
 | [C78](tasks/ui/C78.md) | Recette Linux et profils de rendu | P0 | en attente | C34 à C77 et leurs fiches filles, R01–R06, bilan RG1 si ouvert | `agent/ui-c78` |
