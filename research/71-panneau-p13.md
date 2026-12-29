@@ -460,11 +460,11 @@ confirmer (moyenne).
   son écriture en cours de panneau n'est pas tracée (probablement un
   glissé de doigt sur la grille) → §11.
 - **Visibilité** : les 12 slots (labels T7 + sprites/boutons T1) partent
-  avec `vis = 0` et ne sont pas dessinés ; un code de remplissage (non
-  localisé) doit appeler `4e3c54(UI,0x0d,i)` pour les activer. Les rôles
-  de `4cbf70`/`4e3c54` sont confirmés (ils forcent `+0x14` et l'état bouton
-  0/1). Confiance élevée sur le mécanisme, **écriture du remplissage non
-  trouvée**.
+  avec `vis = 0` et ne sont pas dessinés. Le writer `00494a90` remplit les
+  vecteurs de clés `UI+0x1050` et de compteurs `UI+0x1068` depuis la
+  collection de `0069eaac`; cette fonction ne prouve pas l'activation des
+  fiches. `4cbf70`/`4e3c54` forcent `+0x14` et l'état bouton 0/1, mais leur
+  chaîne d'appel qui rend visibles les 12 slots reste à relier.
 - `61cda4` ne s'exécute que si `683f84` retourne une définition
   d'article ; le bras appelle toujours `61cda4` mais `param_3 == 0` coupe
   le rendu. Confiance élevée.
@@ -473,10 +473,12 @@ confirmer (moyenne).
 
 ## 11. Inconnues, valeurs non résolues, points à vérifier à l'écran
 
-1. **Liste des 12 articles** : contenu de `UI+0x1050` (12 `std::string`,
-   pas `0x18`) et `UI+0x1068` (12 `int`) chargé à l'exécution ; l'écriture
-   n'est pas localisée dans ce lot. À relever : nombre réel d'articles
-   affichés, ordre, clés (ex. `deco_sign`, `ani_sloth`).
+1. **Origine/rang des 12 articles** : `00494a90` vide puis remplit
+   `UI+0x1050` (clés) et `UI+0x1068` (compteurs) à partir de la collection
+   renvoyée par `0069eaac`; le callback d'ouverture est `004945ec` et le
+   callback de page est `006e1844` case `0x22`. Il reste à décoder l'origine,
+   l'ordre et les filtres de cette collection, puis sa relation à `21_002`,
+   `006aea64` et au rang de `ani_sloth`. Aucun rang n'est encore établi.
 2. **Prix / monnaie** : le panneau n'affiche en `61cda4` qu'un format
    `x%i` conditionné à `count > 1` et `item+0x30 != 0`. Le prix en pièces
    ou glands n'est pas lu dans le corps de P=13 (probablement dans
