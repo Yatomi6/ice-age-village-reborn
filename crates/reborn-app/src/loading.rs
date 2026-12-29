@@ -300,9 +300,11 @@ impl LoadingScreen {
         let now = (get_time() * 1000.) as u64;
         if let Some(hud) = &self.preview {
             if let Some(scene) = &self.projection {
+                let mut playing = false;
                 if let Some((_, _, Some(ms))) = scene.passage.sample(now) {
                     hud.update(ms);
                     if let Some((effect, age)) = hud.effect(ms) {
+                        playing = true;
                         scene.begin_arrival(effect, now - age);
                     }
                     if hud.step() == reborn_core::tutorial::Stage::Animal
@@ -317,7 +319,7 @@ impl LoadingScreen {
                         hud.press_animal(p, scene.hit_animal(p, w, now) == Some(true));
                     }
                 }
-                if let Some((age, arrow)) = scene.draw(screen, now, hud.step()) {
+                if let Some((age, arrow)) = scene.draw(screen, now, hud.step(), playing) {
                     if let Some(ms) = age {
                         if hud.showing_candidate() {
                             let width =

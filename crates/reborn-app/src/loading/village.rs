@@ -63,7 +63,7 @@ struct Residents {
     idle: usize,
     arrival_ms: u64,
     arrival: std::cell::Cell<Option<(usize, u64)>>,
-    pair_since: std::cell::Cell<Option<u64>>,
+    second_offset_ms: u64,
 }
 
 pub(super) struct Projection {
@@ -80,7 +80,7 @@ impl Sheet {
     fn load(cache: &Path, id: u16) -> Option<Self> {
         // 006e21f8, profil 01986044 = 1. Les autres groupes restent à vérifier.
         let factor = match id {
-            2 | 100 => 1., // 006e2388, /48 entrée 0
+            0 | 2 | 100 => 1., // 006e2388, /48 entrée 0
             8 | 200 | 600 | 1001 => 1.33,
             606 => 2.,
             _ => return None,
@@ -246,14 +246,31 @@ impl Projection {
                 )
             };
             duration(idle)?;
+            // 00729820, 007297f4 et 0070bb70. Tirage isolé de la scène.
+            let seed = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .ok()?
+                .as_millis() as u32;
+            let draw = seed.wrapping_mul(1664525).wrapping_add(1013904223) % 0x7fff_ffff;
+            let arrival = *h.anims.get(idle + 1)?;
+            let ranks = u32::from(arrival.aframe_count as u8);
+            let skip = (draw.checked_rem(ranks)? / 2) as usize;
+            let first = arrival.first_aframe as usize;
+            let second_offset_ms = h
+                .aframes
+                .get(first..first + skip)?
+                .iter()
+                .map(|af| u64::from(af.time) * u64::from(DEFAULT_TICK_MS))
+                .sum();
             residents = Some(Residents {
                 sheet: model.v12c,
                 idle,
                 arrival_ms: duration(idle + 1)?,
                 arrival: Default::default(),
-                pair_since: Default::default(),
+                second_offset_ms,
             });
             sheets.insert(model.v12c, sheet);
+            sheets.insert(0, Sheet::load(cache, 0)?);
             Some((
                 building,
                 GRID.project([x as f32, y as f32]).map(|v| v as f32),
@@ -297,7 +314,7 @@ impl Projection {
         pivot: [f32; 2],
         scale: f32,
         now: u64,
-        stage: Stage,
+        playing: bool,
     ) -> Option<()> {
         let r = self.residents.as_ref()?;
         let Some((effect, start)) = r.arrival.get() else {
@@ -311,14 +328,7 @@ impl Projection {
             .get(h.anims.get(obj.animation)?.first_aframe as usize)?;
         let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
         let sheet = self.sheets.get(&r.sheet)?;
-        let pair = effect == 7
-            && matches!(
-                stage,
-                Stage::AnimalUpdate | Stage::AnimalDelay(_) | Stage::Exhausted
-            );
-        if pair && r.pair_since.get().is_none() {
-            r.pair_since.set(Some(now));
-        }
+        let pair = effect == 7;
         for rank in 0..if pair { 2 } else { 1 } {
             if rank >= frame.fmodule_count as usize {
                 return None;
@@ -326,9 +336,12 @@ impl Projection {
             let marker = h.fmodules.get(frame.first_fmodule as usize + rank)?;
             let offset = |v: i16| (f32::from(v) * building.factor).floor() * scale;
             let origin = [pivot[0] + offset(marker.x), pivot[1] + offset(marker.y)];
-            let (index, elapsed_ms, plays) = if rank == 1 {
-                (r.idle, now.checked_sub(r.pair_since.get()?)?, 0)
-            } else if age < r.arrival_ms {
+            let age = if rank == 1 {
+                age + r.second_offset_ms
+            } else {
+                age
+            };
+            let (index, elapsed_ms, plays) = if age < r.arrival_ms {
                 (r.idle + 1, age, 1)
             } else {
                 (r.idle, age - r.arrival_ms, 0)
@@ -347,7 +360,37 @@ impl Projection {
                 origin,
             );
             item.scale = [scale * sheet.factor; 2];
-            item.flags = reborn_core::anim::transform_flags((marker.flags & 1) * 2)?;
+            // 0078a0a4–0078a0ac normalise le bit 5 avant la lecture par 00709fd4.
+            let mirror = (marker.flags | (marker.flags >> 5)) & 1;
+            item.flags = reborn_core::anim::transform_flags(mirror * 2)?;
+            items.push(item);
+        }
+        if playing {
+            // 0070cc38–0070cd28 : le dessin recalcule la position du lecteur +118.
+            let origin = if pair {
+                let rect = Self::first_rect(building, obj.animation)?;
+                [
+                    pivot[0].trunc(),
+                    pivot[1].trunc() - (rect.h as f32 * building.factor).trunc(),
+                ]
+            } else {
+                items.last()?.origin
+            };
+            let fx = self.sheets.get(&0)?;
+            let mut item = Item::new(
+                Content::Animation {
+                    atlas: Atlas {
+                        id: 0,
+                        header: &fx.header,
+                    },
+                    index: effect,
+                    elapsed_ms: age,
+                    tick_ms: DEFAULT_TICK_MS,
+                    plays: 1,
+                },
+                origin,
+            );
+            item.scale = [scale * fx.factor; 2];
             items.push(item);
         }
         Some(())
@@ -357,12 +400,9 @@ impl Projection {
         self.family
     }
 
-    // 006f0d04 and 0078baac, first rectangle of the first animation frame.
-    pub(super) fn placement_top(&self, width: i32, now: u64) -> Option<Vec2> {
-        let (obj, center) = self.candidate.as_ref()?;
-        let sheet = self.sheets.get(&obj.sheet)?;
+    fn first_rect(sheet: &Sheet, animation: usize) -> Option<&reborn_formats::bsprite::Rect> {
         let h = &sheet.header;
-        let anim = h.anims.get(obj.animation)?;
+        let anim = h.anims.get(animation)?;
         let af = h.aframes.get(usize::from(anim.first_aframe))?;
         let index = reborn_formats::bsprite::aframe_index(af);
         let frame = h.frames.get(index)?;
@@ -373,7 +413,14 @@ impl Projection {
             .iter()
             .map(|f| usize::from(f.rect_count))
             .sum();
-        let rect = h.rects.get(offset)?;
+        h.rects.get(offset)
+    }
+
+    // 006f0d04 and 0078baac, first rectangle of the first animation frame.
+    pub(super) fn placement_top(&self, width: i32, now: u64) -> Option<Vec2> {
+        let (obj, center) = self.candidate.as_ref()?;
+        let sheet = self.sheets.get(&obj.sheet)?;
+        let rect = Self::first_rect(sheet, obj.animation)?;
         let (_, zoom, _) = self.passage.sample(now)?;
         let [x, y] = screen(
             obj.world,
@@ -443,6 +490,7 @@ impl Projection {
         size: [u32; 2],
         now: u64,
         stage: Stage,
+        playing: bool,
     ) -> Option<(Option<u64>, Option<Vec2>)> {
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
         let (extra, center) = if matches!(
@@ -504,7 +552,7 @@ impl Projection {
                 screen(obj.world, center, zoom, anchor),
                 zoom * 0.5,
                 now,
-                stage,
+                playing,
             )?;
         }
         // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
