@@ -58,7 +58,16 @@ struct Placement {
     world: [f32; 2],
 }
 
+struct Residents {
+    sheet: u16,
+    idle: usize,
+    arrival_ms: u64,
+    arrival: std::cell::Cell<Option<(usize, u64)>>,
+    pair_since: std::cell::Cell<Option<u64>>,
+}
+
 pub(super) struct Projection {
+    residents: Option<Residents>,
     snow: Sheet,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
@@ -71,7 +80,7 @@ impl Sheet {
     fn load(cache: &Path, id: u16) -> Option<Self> {
         // 006e21f8, profil 01986044 = 1. Les autres groupes restent à vérifier.
         let factor = match id {
-            2 => 1.,
+            2 | 100 => 1., // 006e2388, /48 entrée 0
             8 | 200 | 600 | 1001 => 1.33,
             606 => 2.,
             _ => return None,
@@ -206,6 +215,7 @@ impl Projection {
             }
             objects.push(prepare(&o.name, o.x, o.y)?);
         }
+        let mut residents = None;
         let candidate = if market {
             let shop = reborn_formats::tables::parse_shop_entries(
                 &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
@@ -216,8 +226,36 @@ impl Projection {
             let cell = GRID.cell(CENTER.map(|v| v as i32))?;
             let (x, y) = reborn_core::tutorial::first_habitat_anchor(&map, &elements, model, cell)?;
             eprintln!("Contrôle P19 depuis {cell:?} vers ({x},{y}), sans achat.");
+            let building = prepare(&model.name, x, y)?;
+            // 0070be70, 0070bef0, 0070bbf8. Profil sans animation alternative.
+            if model.v134 as i16 >= 0 || model.v12c != 100 {
+                return None;
+            }
+            let sheet = Sheet::load(cache, model.v12c)?;
+            let h = &sheet.header;
+            let idle = usize::from(model.v12e) + 2;
+            let duration = |i: usize| {
+                Some(
+                    Timeline::new(
+                        *h.anims.get(i)?,
+                        &h.aframes,
+                        h.frames.len(),
+                        DEFAULT_TICK_MS,
+                    )?
+                    .cycle_ms(),
+                )
+            };
+            duration(idle)?;
+            residents = Some(Residents {
+                sheet: model.v12c,
+                idle,
+                arrival_ms: duration(idle + 1)?,
+                arrival: Default::default(),
+                pair_since: Default::default(),
+            });
+            sheets.insert(model.v12c, sheet);
             Some((
-                prepare(&model.name, x, y)?,
+                building,
                 GRID.project([x as f32, y as f32]).map(|v| v as f32),
             ))
         } else {
@@ -231,10 +269,11 @@ impl Projection {
         };
         snow.header.frames.get(SNOW_FRAME)?;
         eprintln!(
-            "Projection de contrôle de start.data, {} placements. Acteurs non composés.",
+            "Projection de contrôle de start.data, {} placements. Marcheurs non composés.",
             objects.len()
         );
         Some(Self {
+            residents,
             snow,
             sheets,
             objects,
@@ -242,6 +281,76 @@ impl Projection {
             passage: Passage::default(),
             family,
         })
+    }
+
+    pub(super) fn begin_arrival(&self, effect: usize, start: u64) {
+        if let Some(r) = &self.residents {
+            r.arrival.set(Some((effect, start)));
+        }
+    }
+
+    // 0070c830, 0070b34c. Repères du premier AFrame de l'habitat, research/87.
+    fn draw_residents<'a>(
+        &'a self,
+        items: &mut Vec<Item<'a>>,
+        obj: &Placement,
+        pivot: [f32; 2],
+        scale: f32,
+        now: u64,
+        stage: Stage,
+    ) -> Option<()> {
+        let r = self.residents.as_ref()?;
+        let Some((effect, start)) = r.arrival.get() else {
+            return Some(());
+        };
+        let age = now.checked_sub(start)?;
+        let building = self.sheets.get(&obj.sheet)?;
+        let h = &building.header;
+        let af = h
+            .aframes
+            .get(h.anims.get(obj.animation)?.first_aframe as usize)?;
+        let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
+        let sheet = self.sheets.get(&r.sheet)?;
+        let pair = effect == 7
+            && matches!(
+                stage,
+                Stage::AnimalUpdate | Stage::AnimalDelay(_) | Stage::Exhausted
+            );
+        if pair && r.pair_since.get().is_none() {
+            r.pair_since.set(Some(now));
+        }
+        for rank in 0..if pair { 2 } else { 1 } {
+            if rank >= frame.fmodule_count as usize {
+                return None;
+            }
+            let marker = h.fmodules.get(frame.first_fmodule as usize + rank)?;
+            let offset = |v: i16| (f32::from(v) * building.factor).floor() * scale;
+            let origin = [pivot[0] + offset(marker.x), pivot[1] + offset(marker.y)];
+            let (index, elapsed_ms, plays) = if rank == 1 {
+                (r.idle, now.checked_sub(r.pair_since.get()?)?, 0)
+            } else if age < r.arrival_ms {
+                (r.idle + 1, age, 1)
+            } else {
+                (r.idle, age - r.arrival_ms, 0)
+            };
+            let mut item = Item::new(
+                Content::Animation {
+                    atlas: Atlas {
+                        id: r.sheet.into(),
+                        header: &sheet.header,
+                    },
+                    index,
+                    elapsed_ms,
+                    tick_ms: DEFAULT_TICK_MS,
+                    plays,
+                },
+                origin,
+            );
+            item.scale = [scale * sheet.factor; 2];
+            item.flags = reborn_core::anim::transform_flags((marker.flags & 1) * 2)?;
+            items.push(item);
+        }
+        Some(())
     }
 
     pub(super) fn family(&self) -> Option<reborn_core::tutorial::FirstFamily> {
@@ -387,6 +496,16 @@ impl Projection {
             );
             item.scale = [zoom * 0.5 * sheet.factor; 2]; // 004c78b8, 0073c094
             items.push(item);
+        }
+        if let Some(obj) = extra {
+            self.draw_residents(
+                &mut items,
+                obj,
+                screen(obj.world, center, zoom, anchor),
+                zoom * 0.5,
+                now,
+                stage,
+            )?;
         }
         // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
         items.reverse();

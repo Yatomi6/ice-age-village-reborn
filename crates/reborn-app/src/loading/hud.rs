@@ -462,6 +462,9 @@ impl Habitat {
         }
     }
 
+    pub(in crate::loading) fn effect(&self, ms: u64) -> Option<(usize, u64)> {
+        self.family.get()?.effect(ms)
+    }
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         let Some(mut family) = self.family.get() else {
             return;

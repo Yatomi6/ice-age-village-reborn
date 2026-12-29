@@ -302,6 +302,9 @@ impl LoadingScreen {
             if let Some(scene) = &self.projection {
                 if let Some((_, _, Some(ms))) = scene.passage.sample(now) {
                     hud.update(ms);
+                    if let Some((effect, age)) = hud.effect(ms) {
+                        scene.begin_arrival(effect, now - age);
+                    }
                     if hud.step() == reborn_core::tutorial::Stage::Animal
                         && is_mouse_button_pressed(MouseButton::Left)
                     {
