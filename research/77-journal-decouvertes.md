@@ -1,5 +1,14 @@
 # 77 — Journal des découvertes et des impasses (démarrage)
 
+## 29 décembre — contrôle du second dialogue
+
+[Note 84](84-suite-dialogue.md). La version Waydroid est modifiée.
+Exclure les soldes observés. P13 retiré du diagnostic P19.
+`REBORN_HUD_PREVIEW=story2 REBORN_P55_LANG=0 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+isole les sept répliques de 004e7784. Le parcours normal reste au cas 2.
+Reprendre sur les cartes de 19_019, puis le placement et P6 (U030).
+La fin de la file Habitat/Animal ne valide pas la fin du tutoriel.
+
 Mis à jour le 29 décembre 2026. Ce journal consigne **tout** ce qui est
 exploré pendant la reconstruction, y compris les pistes qui n'aboutissent pas
 ou qui contredisent une hypothèse antérieure. Les faits confirmés restent

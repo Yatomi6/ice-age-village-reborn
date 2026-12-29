@@ -227,6 +227,17 @@ const INTRO_LINES: [(&str, usize); 6] = [
     ("Dialog_NewStoryDialog_1_8", 1),
 ];
 
+// 004e7784, appels 006f36cc. Voir research/84.
+const SECOND_LINES: [(&str, usize); 7] = [
+    ("Dialog_NewStoryDialog_2_1", 1),
+    ("Dialog_NewStoryDialog_2_2", 0),
+    ("Dialog_NewStoryDialog_2_3", 1),
+    ("Dialog_NewStoryDialog_2_4", 0),
+    ("Dialog_NewStoryDialog_2_6", 1),
+    ("Dialog_NewStoryDialog_2_7", 0),
+    ("Dialog_NewStoryDialog_2_8", 1),
+];
+
 fn wrap(text: &str, width: f32, font: &Font<'_>) -> Option<String> {
     let mut lines = Vec::new();
     for paragraph in text.lines() {
@@ -256,6 +267,7 @@ impl Dialogue {
         header: &BspriteHeader,
         mapping: &[Option<u32>],
         advances: &[f32],
+        second_story: bool,
     ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("panels/19_055.bin")).ok()?)?;
         if rows.len() != 12
@@ -294,8 +306,13 @@ impl Dialogue {
             space,
             (height + leading) as f32,
         );
-        let mut lines = Vec::with_capacity(INTRO_LINES.len());
-        for &(key, side) in &INTRO_LINES {
+        let script: &[_] = if second_story {
+            &SECOND_LINES
+        } else {
+            &INTRO_LINES
+        };
+        let mut lines = Vec::with_capacity(script.len());
+        for &(key, side) in script {
             let text = lang.get(key)?;
             for c in text.chars().chain([' ']).filter(|&c| c != '\n') {
                 let frame = header.frames.get(font.glyph(c)?)?;

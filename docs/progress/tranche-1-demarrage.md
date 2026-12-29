@@ -1,5 +1,14 @@
 # Tranche 1 — Démarrage
 
+## 29 décembre — contrôle du second dialogue
+
+[Note 84](../../research/84-suite-dialogue.md). La version Waydroid est modifiée.
+Exclure les soldes observés. P13 retiré du diagnostic P19.
+`REBORN_HUD_PREVIEW=story2 REBORN_P55_LANG=0 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+isole les sept répliques de 004e7784. Le parcours normal reste au cas 2.
+Reprendre sur les cartes de 19_019, puis le placement et P6 (U030).
+La fin de la file Habitat/Animal ne valide pas la fin du tutoriel.
+
 ## Essai du parcours : lancement → P55 → village → consigne
 
 **Parcours normal** (logo → P55 → village → consigne) : en paysage 16:9 avec

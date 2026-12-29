@@ -221,9 +221,31 @@ impl LoadingScreen {
             Err(_) => language_index()?,
         };
         let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
-        let dialogue =
-            intro::Dialogue::load(cache, &lang, &font_header, mapping.as_deref()?, &advances)?;
         let mode = std::env::var("REBORN_HUD_PREVIEW").ok();
+        let second_story = mode.as_deref() == Some("story2");
+        let dialogue = intro::Dialogue::load(
+            cache,
+            &lang,
+            &font_header,
+            mapping.as_deref()?,
+            &advances,
+            second_story,
+        )?;
+        if second_story {
+            eprintln!("Diagnostic isolé P55, file 004e7784 (U030).");
+            return Some(Self {
+                projection: None,
+                preview: None,
+                intro: Some(dialogue),
+                dialogue_open: true,
+                background,
+                background_header,
+                font_atlas,
+                font_header,
+                mapping,
+                advances,
+            });
+        }
         let isolated = mode.as_deref() == Some("1");
         let mut first_open = FirstOpen::from_48c6b4();
         let dialogue_open = first_open.take_dialogue();
@@ -310,6 +332,10 @@ impl LoadingScreen {
             if advanced && dialogue.closed() {
                 // 006f4180 / 004bcc38 retirent P55 : les relâchements
                 // suivants vont au HUD P0, plus au dialogue.
+                if self.projection.is_none() && self.preview.is_none() {
+                    eprintln!("Fin du diagnostic 004e7784. Suite du tutoriel ouverte (U030).");
+                    return true;
+                }
                 self.dialogue_open = false;
                 if let Some(scene) = &mut self.projection {
                     // 00504e98 : attente 1000, zoom 1000 (callback 004975f8),

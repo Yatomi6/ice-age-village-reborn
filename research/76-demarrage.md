@@ -1,5 +1,14 @@
 # 76 — Démarrage : chargement, écran titre, entrée dans le village
 
+## 29 décembre — contrôle du second dialogue
+
+[Note 84](84-suite-dialogue.md). La version Waydroid est modifiée.
+Exclure les soldes observés. P13 retiré du diagnostic P19.
+`REBORN_HUD_PREVIEW=story2 REBORN_P55_LANG=0 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+isole les sept répliques de 004e7784. Le parcours normal reste au cas 2.
+Reprendre sur les cartes de 19_019, puis le placement et P6 (U030).
+La fin de la file Habitat/Animal ne valide pas la fin du tutoriel.
+
 Analyse du 28 décembre 2026. Sources : `libiceage.so` (copie privée du projet
 Ghidra `~/tmp/ghidra_proj_e7`, lecture seule, base d'image `0x100000`,
 SHA-256 `4b3b342b8ac7350ce78d8792362a09612e9d563811ea0a4fa003cbbe7f94d037`),

@@ -1,5 +1,14 @@
 # État d'avancement
 
+## 29 décembre — contrôle du second dialogue
+
+[Note 84](research/84-suite-dialogue.md). La version Waydroid est modifiée.
+Exclure les soldes observés. P13 retiré du diagnostic P19.
+`REBORN_HUD_PREVIEW=story2 REBORN_P55_LANG=0 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+isole les sept répliques de 004e7784. Le parcours normal reste au cas 2.
+Reprendre sur les cartes de 19_019, puis le placement et P6 (U030).
+La fin de la file Habitat/Animal ne valide pas la fin du tutoriel.
+
 **Tranche 1 — [dialogue P55](research/78-dialogue-p55.md)**. Le lancement ouvre P55 via les drapeaux explicites de première ouverture (`FirstOpen`, `FUN_0048c6b4`); la file des six répliques, leur alternance de layout et l'activation par flèche sont implémentées depuis les fonctions natives. Le diagnostic `REBORN_HUD_PREVIEW=start` parcourt en plus l'attente, le zoom et la consigne Habitat (cas 0 de `006faf54`). Le HUD complet (barre supérieure, actions) n'appartient pas à cet état, comme dans les captures originales du tutoriel : conditions non décodées (U029). Le trajet automatique du boot vers `FUN_0048c6b4` reste U028. La cible tactile, le placement exact du texte, le callback final vers le village et la sélection selon sauvegarde restent à vérifier par comparaison et essai propriétaire. Voir [recherche 79](research/79-hud-habitat.md).
 
 La capture comparée dans la conversation montrait P=1 (récit + astuce) dans le client à gauche et P55 (Scrat + dialogue) dans l'original à droite. Elle ne permet pas de mesurer la netteté du rendu P55. Sur cette machine, la fenêtre du client est haute et étroite; il faut l'essai propriétaire en paysage 16:9 pour valider fond, placement et interaction.
