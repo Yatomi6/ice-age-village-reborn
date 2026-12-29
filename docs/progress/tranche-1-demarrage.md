@@ -1,5 +1,19 @@
 # Tranche 1 — Démarrage
 
+## 29 décembre — [consigne Animal](../../research/86-consigne-animal.md)
+
+Le diagnostic market affiche la consigne et la flèche après la coche.
+Le calcul de hauteur des commandes de pose tient compte du facteur du sprite.
+Parcours local en anglais et français à 1280 × 720, sans sauvegarde.
+Restent le décalage horizontal du décor après la pose, le contenu de la
+carte P19, les effets et la sélection de l’habitat vers P6. Essai propriétaire en attente.
+
+`REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+
+Depuis le logo, passer les six répliques puis ouvrir le menu et la boutique.
+Cliquer sur la bande verte de la carte encore vide puis sur la coche sans
+déplacer l’habitat. Attendre la consigne Animal. Le parcours normal reste au cas 2.
+
 ## 29 décembre — contrôle du second dialogue
 
 [Note 84](../../research/84-suite-dialogue.md). La version Waydroid est modifiée.
