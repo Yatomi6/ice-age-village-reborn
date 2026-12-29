@@ -12,16 +12,20 @@ _Mise à jour du 28 décembre 2026._
 - `004945ec` ouvre P13 et recherche `ani_sloth` dans la collection renvoyée par
   `0069eaac`; l'indice est aligné sur le pair inférieur avant la composition
   de la page par `00494a90` (index zéro si la recherche ne trouve pas la clé).
-  Le contenu de l'arbre et son initialisation pour un profil neuf ne sont pas
-  établis; le rendu dynamique reste bloqué.
+  Le chemin de première ouverture passe par `0069d8e8`, qui vide les deux
+  arbres du gestionnaire P13. Aucun ajout ultérieur avant l'ouverture n'est
+  établi. Les vecteurs `UI+0x1050/+0x1068` ne sont pas la liste de pointeurs
+  d'offres `UI+0xff0..+0xff8`; leur correspondance reste inconnue, donc le
+  rendu dynamique reste bloqué.
 - `005e0850` expose les clés numériques candidates `0x47`, `0x48` et `0x5d`
   dans le chemin P6, mais leur correspondance aux actions visibles et l'état
   effectif de l'objet ne sont pas prouvés.
 - La file initiale est bornée à Habitat puis Animal. À son épuisement,
   `006f6aac` remet l'index à `-1`, appelle la fermeture du panneau d'id 3 et
   déclenche une sauvegarde sous conditions. Les classes et textes d'autres
-  tutoriels existent dans le binaire, sans preuve qu'ils soient instanciés
-  ensuite. U030 reste ouvert;
+  tutoriels existent dans la factory `006f8930`; l'unique dispatch runtime
+  retrouvé (`004c5148`) lance la file initiale. Aucun dispatch après son
+  épuisement n'est prouvé. U030 reste ouvert;
   aucune fin de tutoriel ni jalon testable propriétaire n'est déclaré.
 - Sources et limites : [P13](research/71-panneau-p13.md),
   [file Habitat/Animal](research/82-file-habitat-animal.md),

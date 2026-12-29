@@ -143,12 +143,34 @@ slot 2, puis les clés suivantes aux slots 3–11 si
 `00475988` valide leur définition. Cela prouve comment la cible tuto est
 amenée dans la page courante, mais pas les clés voisines ni le rang runtime.
 
+`00642f60` retourne le singleton P13 (`DAT_019af698`, allocation de `0x70`);
+sa construction par `0069d758` crée deux entrées d'arbre vides, indexées par
+0 et 1. `006b96d0` lit aussi des clés sérialisées et appelle `0069f598`, mais
+sur le singleton distinct `006452c8` (`DAT_019af820`, allocation de `0xa0`,
+construction `006b9684`). Cette voie ne prouve donc pas le peuplement de
+l'arbre lu par P13. Son origine et son contenu au premier lancement restent
+à localiser.
+
+Le chemin de première ouverture observé `0048c6b4` appelle `00642f60`, puis
+`0069d8e8`. Cette dernière vide l'arbre 0, recrée les deux modes d'arbre vides,
+remet le champ `+0x68` du gestionnaire à zéro et vide l'autre arbre. Aucun
+ajout au singleton P13 entre cette remise à zéro et la première ouverture de
+P13 n'est établi dans les chemins examinés. L'appel de `004951e8` résout
+`ani_sloth` via `00683f84`, l'offre via `006ad93c`, configure le panneau par
+`0049437c` et demande à `0062c6fc` de sélectionner un article dans
+`UI+0xff0`; il ne remplit pas le singleton ni les vecteurs `UI+0x1050` et
+`UI+0x1068`. Ces vecteurs de clé/compte sont alimentés par `00494a90` à partir
+de `0069eaac`, tandis que les pointeurs de liste d'offres `UI+0xff0..+0xff8`
+sont construits par `00621a90`/`006aea64` et triés par `006afecc`. Aucun lien
+direct entre ces deux listes n'est établi.
+
 `0069eaac` choisit un arbre du gestionnaire `+8` avec l'octet `UI+0x11fe8`.
 Quand cet octet vaut 0, les clés du nœud sont copiées sans le filtre de modèle;
 dans l'autre mode, la fonction résout le modèle et filtre selon le premier
-short `+0x1a` de la liste à `+0x70`. L'ajout d'une clé à l'arbre passe par
-`0069f598`. Ses callers comprennent des chemins de lecture de données, dont
-`006b96d0`; l'origine de l'arbre pour un profil neuf et son contenu à
+short `+0x1a` de la liste à `+0x70`. Dans cette fonction, `0069f598` ajoute
+les clés à la collection de sortie. Son autre caller observé `006b96d0`
+utilise un receiver différent, décrit ci-dessus; il ne prouve pas l'écriture
+dans l'arbre P13. L'origine de l'arbre pour un profil neuf et son contenu à
 l'ouverture de P13 restent à établir. Cette collection est distincte de la
 liste triée produite par `006aea64`.
 
@@ -187,6 +209,19 @@ construit l'état sauvegardé, choisit `IceAgeMap` ou `IceAgeDinoMap` via
 `UI+0x11fe8`, puis appelle `0048d4fc` et `004b6fec`. La fin de file a donc des
 effets conditionnels de sauvegarde; elle ne se réduit pas à masquer la bulle.
 
+La factory `006f8930` sait construire d'autres étapes, mais son existence ne
+prouve pas leur enchaînement. L'instanciation retrouvée passe par `004c5148`:
+elle place l'objet à `UI+0x3b8` et, si `UI+0xa33` est actif, appelle son slot
+`+0x10` avec l'argument 1. Ce dispatch mène au cas 1 de `006f8930`, qui
+construit la file initiale avec `006f9fc8` (Habitat puis Animal). Les cas 3,
+4 et `0xd` de la factory construisent respectivement les classes RTTI
+`BuyNewAnimalTutorialStep`, `Decoration1TutorialStep` et
+`FirstQuestTutorialStep`; les constructeurs associés aux deux entrées
+initiales correspondent à `BreedAnimalTutorialStep` et
+`BuyAnimalFamilyTutorialStep`. À l'épuisement, `006f6aac` ne rappelle pas ce
+dispatch. Aucun appel runtime prouvé ne relie donc la sortie de la file
+initiale à l'une de ces autres étapes.
+
 L'adresse `004b0a30` est documentée comme bloc d'instructions, pas comme
 fonction décompilée. La sortie complète de `004b5114` est dans les journaux
 Ghidra privés; les conditions exactes du profil standard restent à vérifier
@@ -200,7 +235,8 @@ liées au sprite 200 utilisent `28_000`. Les actions localisées de P6 comprenne
 `BabyBreedInProg`, `Complete` et `BabyRecover`. La visibilité dépend du type
 et de l'état de l'objet ainsi que de drapeaux natifs. Le lien entre les lignes
 type 7 de `19_006`, ces clés, la police et les actions visibles pendant le
-tutoriel n'est pas établi; `24_011` manque du cache extrait. Un rendu statique
+tutoriel n'est pas établi. Le cache local complet ne contient pas `24_011`;
+le groupe 24 extrait de l'APK fournit `24_000` à `24_005`. Un rendu statique
 des lignes et sprites ne suffirait donc pas à valider le panneau P6.
 
 Dans la branche ordinaire de `005e0850`, le texte d'un widget prend la clé
