@@ -9,11 +9,16 @@ Le dépôt est **public** depuis le 26 décembre 2026 : aucun asset, code, texte
 les données originales depuis un **cache local hors dépôt** alimenté par l'APK
 possédé par l'utilisateur. Cibles : application **Linux**, puis **APK Android**.
 
-## État actuel — étape 0 (28 décembre 2026)
+## État au 30 décembre 2026
 
-L'interface et les scènes qui n'étaient pas issues de fonctions décodées ont
-été **retirées** : le client n'affiche plus de jeu fonctionnel. Il reste une
-coquille de diagnostic qui vérifie le cache, le journal et les mods.
+La tranche 1 reste ouverte. Le diagnostic interactif couvre le démarrage,
+le village, une partie de la boutique et les deux premiers occupants.
+Le dernier essai du propriétaire a relevé [16 écarts](docs/progress/ecarts-tutoriel.md).
+La suite du tutoriel et la sauvegarde de ce parcours restent à valider.
+
+**[Reprendre le projet](docs/progress/reprise-tranche-1.md)** ·
+[Prompt pour le prochain agent](docs/prompts/relais-tutoriel.md) ·
+[Tableau de bord](docs/progress/board.md)
 
 Décision et raisons :
 [docs/decisions/2026-12-28-purge-et-reconstruction.md](docs/decisions/2026-12-28-purge-et-reconstruction.md).
@@ -26,7 +31,7 @@ Décision et raisons :
 | `reborn-import` | CLI : APK possédé → cache local hors dépôt | opérationnel |
 | `reborn-core` | Simulation déterministe issue des tables (temps injecté, sans rendu) | conservé |
 | `reborn-render` | Primitives de composition, glyphes, export SVG | primitives seules (catalogue de scènes et repères HUD retirés) |
-| `reborn-app` | Coquille de diagnostic (aucun écran de jeu inventé) | minimal |
+| `reborn-app` | Client Linux et parcours de diagnostic | partiel |
 
 Les données extraites de l'APK (741 blobs, 149 textures, 31 tables `21_0xx`,
 16 langues, 381 WAV, 146 entrées `.amz`) et les parseurs restent la base de la
@@ -63,7 +68,7 @@ Détail de la feuille de route : [`ROADMAP.md`](ROADMAP.md).
 ./dev build           # construit le workspace
 ```
 
-Préparer un cache local depuis un APK possédé, puis lancer la coquille :
+Préparer un cache local depuis un APK possédé, puis lancer le client :
 
 ```bash
 cargo run -p reborn-import -- ~/iav-extracted ~/iav-cache

@@ -1,5 +1,7 @@
 # Prompt de travail (reconstruction sourcée)
 
+Pour le parcours en cours, utiliser le [prompt de relais du tutoriel](relais-tutoriel.md).
+
 Tu travailles dans un worktree Git du projet Rust `ice-age-village-reborn`.
 
 1. Lis `AGENTS.md`, `UNKNOWNS.md`, `docs/progress/board.md` et la note de ta

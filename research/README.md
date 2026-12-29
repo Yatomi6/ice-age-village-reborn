@@ -1,5 +1,8 @@
 # Recherche & rétro-ingénierie — Ice Age Village
 
+Pour le tutoriel, consulter [l’index par écart](../docs/progress/ecarts-tutoriel.md)
+et la [fiche de reprise](../docs/progress/reprise-tranche-1.md).
+
 Ce dossier contient les résultats de la Phase 1 : analyse de l'APK officielle, formats de fichiers, sources publiques, et plan d'extraction.
 Les fichiers binaires extraits (APK, assets, sauvegardes) restent **hors du dépôt**.
 

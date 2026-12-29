@@ -1,5 +1,12 @@
 # État d'avancement
 
+## 30 décembre — retour propriétaire
+
+La tranche 1 reste ouverte. Le [relevé de 16 écarts](docs/progress/ecarts-tutoriel.md)
+et la [fiche de reprise](docs/progress/reprise-tranche-1.md) remplacent
+les anciennes consignes de test pour ce parcours. Aucun correctif de jeu
+dans cette mise à jour documentaire.
+
 ## 29 décembre — boutique et personnages de quête
 
 [Boutique](research/92-boutique.md) contrôlée en français à 955 × 522

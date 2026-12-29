@@ -1,5 +1,10 @@
 # Progression active
 
+- [Reprise de la tranche 1](reprise-tranche-1.md) et [écarts ouverts](ecarts-tutoriel.md)
+- [Prompt de relais](../prompts/relais-tutoriel.md)
+- [Fiche technique](tranche-1-demarrage.md) et [historique des reprises](historique-tranche-1.md)
+- [Loupe](tranche-1-loupe.md), [Appels et Champs](tranche-1-sonde.md)
+
 - [Tableau de bord](board.md) : parcours en cours, états et blocages.
 - [Registre des inconnues](../../UNKNOWNS.md) : tout ce qui n'a pas encore de
   source décodée.

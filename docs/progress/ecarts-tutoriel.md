@@ -1,0 +1,30 @@
+# Tutoriel · Écarts signalés le 30 décembre 2026
+
+Tous les points sont ouverts. La colonne centrale reprend l’essai du
+propriétaire. Elle indique quoi comparer, sans fixer les valeurs à coder.
+Chaque correction doit relier le chemin exécuté dans le binaire aux données
+du profil et au rendu Rust. Consigner la preuve, le test, le résultat de la
+comparaison privée et l’essai propriétaire avant de fermer une ligne.
+
+| ID | Résultat à vérifier sur le parcours neuf | Premier contrôle technique |
+|---|---|---|
+| V1 | Les animaux marchent dans le village. | [Deux circuits](../../research/92-marcheurs.md). Vérifier la réactivation après 006cc708, les cases admissibles et le chargement effectif de 46_007. |
+| V2 | Les oiseaux volent. | Identifier le créateur, la mise à jour et la couche de dessin. Ne pas présumer qu’ils utilisent le circuit V1. |
+| V3 | Aucun océan visible au zoom initial du tutoriel. | Comparer carte du profil neuf, [caméra](../../research/91-camera.md) et [couches](../../research/91-couches.md) pendant tout le zoom. Éviter de masquer l’eau globalement. |
+| M1 | Amis affiche un cadenas au départ. | [HUD](../../research/79-hud-habitat.md). Remonter au critère de déverrouillage et vérifier aussi l’état débloqué. |
+| M2 | La nurserie vide n’affiche aucun œuf. | Distinguer icône et indicateur conditionnel. Vérifier vide puis occupée. |
+| B1 | Toutes les sections présentes à cette étape sont visibles, dont nouveautés, animaux et divertissements. | [P19](../../research/92-boutique.md). Résoudre la liste active, son ordre, les libellés et les états de sélection. |
+| B2 | Le catalogue affiche tous les animaux attendus au tutoriel. | [Filtrage et tri](../../research/83-p19.md) par 006aea64 et 006afecc. Vérifier la pagination et les emplacements. |
+| B3 | Les soldes réels figurent dans la barre supérieure. | Relier la barre au [portefeuille](../../research/84-suite-dialogue.md) avant et après dépense. Écarter les effets de la version modifiée. |
+| B4 | Le fond derrière la boutique diffère du village seul. | Tracer les passes de dessin autour de P19 et leur ordre. Identifier la couche exacte. |
+| B5 | Un point d’exclamation surmonte le bouton d’information du paresseux. | Décoder la condition et l’ancrage du marqueur sur la [carte](../../research/89-carte.md). |
+| B6 | Le bouton d’information retourne chaque carte et présente les statistiques de l’animal correspondant. | Suivre le rappel du bouton, le changement de face, les champs et le retour. Tester plusieurs cartes sans déclencher d’achat. |
+| H1 | L’emplacement proposé pour l’habitat diffère de la proposition actuelle. | [Recherche de place](../../research/81-marche-placement.md). Rejouer l’occupation et l’ordre de recherche depuis le profil neuf. |
+| H2 | La croix d’annulation est indisponible pendant cette pose guidée. | Vérifier séparément visibilité et zone cliquable, puis contrôler la pose libre. |
+| P1 | Le panneau de recherche d’un compagnon affiche la vignette de l’animal. | [P6](../../research/88-p6.md). Résoudre le modèle et la frame dans le contexte de la sélection. |
+| P2 | Le rendement de l’habitat est affiché. | Suivre le calcul, l’unité et le format localisé depuis le modèle vers P6. |
+| P3 | Le temps de production est affiché. | Identifier l’origine du temps, le format et la fréquence de mise à jour de P6. |
+
+Conserver aussi les contrôles antérieurs de U030 sur l’apparition des
+deux occupants, leur orientation, les effets de pose et les raccords du sol.
+Le retour du 30 décembre ne valide pas ces points.
