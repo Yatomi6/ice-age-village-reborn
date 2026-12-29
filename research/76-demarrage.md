@@ -385,3 +385,10 @@ Journal des découvertes et impasses : [`77-journal-decouvertes.md`](77-journal-
 - `loading.rs` applique cette teinte (`STORY_COLOR`) aux pages de récit ;
   l'astuce reste blanche (aucune couleur n'est posée dans la branche `0xb`
   de P=1).
+
+
+### 29 décembre — [contrôle de pose](85-effets.md)
+
+Le diagnostic market passe par les contrôles de fonds et la coche à
+l'origine proposée. La durée de chaque effet est lue dans 46_000.
+Rendu des effets et étape Animal à compléter. Le parcours normal reste au cas 2.

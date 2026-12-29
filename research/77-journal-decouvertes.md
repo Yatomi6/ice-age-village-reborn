@@ -301,3 +301,10 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
 - `0080834c` initialise le portefeuille neuf avec les valeurs lues `5000` et
   `20` dans l'exécution isolée documentée en [82](82-file-habitat-animal.md);
   U021 est maintenant limité au header de sauvegarde opaque et son évolution.
+
+
+### 29 décembre — [contrôle de pose](85-effets.md)
+
+Le diagnostic market passe par les contrôles de fonds et la coche à
+l'origine proposée. La durée de chaque effet est lue dans 46_000.
+Rendu des effets et étape Animal à compléter. Le parcours normal reste au cas 2.

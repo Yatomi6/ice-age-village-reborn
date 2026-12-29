@@ -156,3 +156,10 @@ Le déroulement à l’exécution reste à vérifier.
 - Vérifié à l'écran : six relâchements P55, zoom, cas 0, clic MENU → bulle
   Shop + flèche tournée, clic Shop → bulle masquée. Acteurs du village, sons
   et tiroir/panneau 0x13 restent U003/U016/U027/U030.
+
+
+### 29 décembre — [contrôle de pose](research/85-effets.md)
+
+Le diagnostic market passe par les contrôles de fonds et la coche à
+l'origine proposée. La durée de chaque effet est lue dans 46_000.
+Rendu des effets et étape Animal à compléter. Le parcours normal reste au cas 2.

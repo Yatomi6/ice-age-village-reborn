@@ -15,13 +15,13 @@ La fin de la file Habitat/Animal ne valide pas la fin du tutoriel.
 `REBORN_HUD_PREVIEW=market` conserve le parcours depuis le logo.
 `004951e8 → 0062c6fc` sélectionne `ani_sloth` par nom dans la liste d'offres
 `UI+0xff0..+0xff8`, puis `005f1edc` positionne page et curseur; cette chaîne
-ne remplit pas les slots de cartes `UI+0x1050/+0x1068` de P13. Le clic immobile
-sur 34 montre la proposition sans envoyer 2. Continuer par les branches
-`004d1da8`/`004d5a1c`, vérifier soldes et achat, puis `006f0d04` → `004dcc38`
-→ slot `+b8` de `UI+468`. Ne démarrer PlacementClock qu'après la branche
-`004dd404` confirmée. La fin des compteurs n'autorise pas à elle seule
-l'événement 3.
-
+ne remplit pas les slots de cartes `UI+0x1050/+0x1068` de P13. [Note 85](../../research/85-effets.md). En mode market, cliquer sans
+glisser sur 34 puis sur la coche, sans déplacer l’habitat. La proposition
+doit avoir passé la grille stricte et le contrôle de fonds. Le journal
+signale la transition vers Animal après les compteurs et la durée de
+l'effet. Aucun débit persistant. Le panneau P6 et les effets visuels
+restent à relier, ainsi que la composition du catalogue. Ce diagnostic
+ne vaut pas validation visuelle ni essai propriétaire.
 
 [Note 80](../../research/80-tutoriel-habitat.md). Le client atteint
 `Stage::Market` et ferme le tiroir. Reprendre 006aea64, 006afecc,

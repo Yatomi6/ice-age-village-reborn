@@ -287,3 +287,10 @@ est inactif. Pas de débit, de sauvegarde, de confirmation ni de séquence
 Animal. Comparaison avec l'original et essai propriétaire en attente.
 Le parcours normal reste au marché. Test de grille et compteurs via
 `cargo test -p reborn-core`. Vérification globale avec `./dev check`.
+
+
+### 29 décembre — [contrôle de pose](../../research/85-effets.md)
+
+Le diagnostic market passe par les contrôles de fonds et la coche à
+l'origine proposée. La durée de chaque effet est lue dans 46_000.
+Rendu des effets et étape Animal à compléter. Le parcours normal reste au cas 2.
