@@ -1,13 +1,18 @@
 //! Contrôle isolé P19, branche sans défilement. Voir research/81.
 use super::*;
-use std::cell::Cell;
+use std::{cell::Cell, collections::BTreeMap};
+
+// 0055e500, 19_019 au repos. Les lecteurs dynamiques restent séparés.
+const STATIC_ROWS: &[usize] = &[
+    2, 4, 5, 32, 34, 83, 134, 135, 136, 137, 161, 162, 163, 170, 171, 172, 231,
+];
 
 // 00494594–004945ac, UI+848 au premier affichage.
 const INITIAL_SCROLL: f32 = 50.;
 
 pub(super) struct Market {
     rows: Vec<Vec<i16>>,
-    layers: Vec<(usize, Sprite, usize)>,
+    layers: BTreeMap<i16, Sprite>,
     press: Cell<Option<Vec2>>,
     picture: Texture2D,
     header: BspriteHeader,
@@ -16,7 +21,7 @@ pub(super) struct Market {
     shift: Vec2,
     title: String,
     heading: Labels,
-    info: Sprite,
+
     price: CoinPrice,
 }
 
@@ -30,7 +35,7 @@ impl Market {
         price: CoinPrice,
     ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
-        let mut layers = Vec::new();
+        let mut frames = BTreeMap::<i16, Vec<usize>>::new();
         let base = rows.first()?;
         if base.len() != 30 || base[1] != 95 || base[26] != 5 {
             return None;
@@ -39,13 +44,27 @@ impl Market {
         if clip.len() != 16 || clip[0] != 7 || clip[5] <= 0 || clip[6] <= 0 {
             return None;
         }
-        for i in [4, 5, 172, 32, 34] {
+        let strip = rows.get(134)?;
+        if strip.len() != 30 || strip[1] != 92 || strip[26] != 1 || strip[27] != 0 {
+            return None;
+        }
+        for &i in STATIC_ROWS {
             let r = rows.get(i)?;
-            if r.len() != 30 || r[0] != 1 || r[27] != base[1] || r[7] != -1 {
+            let parent = match i {
+                134 => 0,
+                135..=137 => strip[1],
+                _ => base[1],
+            };
+            if r.len() != 30
+                || r[0] != 1
+                || r[27] != parent
+                || r[7] != -1
+                || (!matches!(i, 32 | 34) && r[10] == 0)
+            {
                 return None;
             }
             let frame = usize::try_from(r[6]).ok()?;
-            layers.push((i, Sprite::load(cache, r[5], &[frame])?, frame));
+            frames.entry(r[5]).or_default().push(frame);
         }
         // 005fc818 → 005fcb34, profil standard décrit en research/89.
         if model.type_ != 0 || model.v12c != 100 {
@@ -66,7 +85,11 @@ impl Market {
         {
             return None;
         }
-        let info = Sprite::load(cache, button[5], &[76, 77])?;
+        frames.entry(button[5]).or_default().extend([76, 77]);
+        let mut layers = BTreeMap::new();
+        for (id, indices) in frames {
+            layers.insert(id, Sprite::load(cache, id, &indices)?);
+        }
         let reference = rows.get(93)?;
         if reference.len() != 30
             || reference[27] != base[1]
@@ -128,14 +151,15 @@ impl Market {
             shift,
             title: title.to_owned(),
             heading,
-            info,
+
             price,
             layers,
             press: Cell::new(None),
         })
     }
     fn pos(&self, i: usize, w: i32) -> Vec2 {
-        let x = i32::from(self.rows[0][2]);
+        let root = if matches!(i, 134..=137) { 134 } else { 0 };
+        let x = i32::from(self.rows[root][2]);
         let row = &self.rows[i];
         let offset = if matches!(i, 32..=34) {
             INITIAL_SCROLL
@@ -153,10 +177,9 @@ impl Market {
         if q.x < 0. || q.y < 0. || q.x > clip[5] as f32 || q.y > clip[6] as f32 {
             return false;
         }
-        let Some((_, sprite, frame)) = self.layers.iter().find(|l| l.0 == 34) else {
-            return false;
-        };
-        let Some(b) = sprite.header.frames[*frame].bounds else {
+        let row = &self.rows[34];
+        let sprite = &self.layers[&row[5]];
+        let Some(b) = sprite.header.frames[row[6] as usize].bounds else {
             return false;
         };
         let d = p - self.pos(34, w) - vec2(b.x as f32, b.y as f32);
@@ -181,8 +204,9 @@ impl Market {
         } else if self.press.get() != Some(p) {
             self.press.set(None);
         }
-        for (i, sprite, frame) in &self.layers {
-            sprite.draw(*frame, self.pos(*i, w) * unit, unit);
+        for &i in STATIC_ROWS {
+            let row = &self.rows[i];
+            self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, unit);
         }
         let anchor = self.pos(33, w);
         let reference = self.pos(93, w);
@@ -247,7 +271,7 @@ impl Market {
         let clip = self.pos(145, w);
         let extent = vec2(f32::from(self.rows[145][5]), f32::from(self.rows[145][6]));
         if info.cmpge(clip).all() && info.cmple(clip + extent).all() {
-            self.info.draw(76, info * unit, unit);
+            self.layers[&self.rows[36][5]].draw(76, info * unit, unit);
         }
         // 005c282c–005c2880, alignement 4 (origine gauche, haut).
         if let Some(face) = self.heading.font() {
