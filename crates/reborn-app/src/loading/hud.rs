@@ -4,6 +4,8 @@
 //! `FUN_005e0850` et `FUN_005540c4` (état de sauvegarde non décodé, U005/U029) :
 //! les ajouter ici serait un écran inventé.
 use super::*;
+#[path = "companion.rs"]
+mod companion;
 #[path = "market.rs"]
 mod market;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
@@ -40,6 +42,7 @@ pub(in crate::loading) struct Habitat {
     actions: Labels,
     messages: Vec<(String, usize)>,
     market: Option<market::Market>,
+    panel: Option<companion::Panel>,
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
     step: Stage,
@@ -212,6 +215,14 @@ impl Habitat {
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
         // P19 is still incomplete. Only expose the isolated market profile.
+        let panel = if placement_preview {
+            let panel = companion::Panel::load(cache, lang)?;
+            validate(&panel.buy, &font, header)?;
+            frames.extend(panel.icons());
+            Some(panel)
+        } else {
+            None
+        };
         let market = if placement_preview {
             frames.extend([58, 59, 60, 61, 321]);
             Some(market::Market::load(cache, lang)?)
@@ -283,6 +294,7 @@ impl Habitat {
             labels,
             messages,
             market,
+            panel,
             family: Cell::new(None),
             confirm_press: Cell::new(None),
             step: Stage::Tools,
@@ -308,6 +320,28 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if let Some(family) = self.family.get() {
+            if family.stage == Stage::AnimalPanel && !family.busy() {
+                if let Some(panel) = &self.panel {
+                    let p = Vec2::from(mouse_position()) / unit;
+                    if is_mouse_button_pressed(MouseButton::Left) {
+                        self.confirm_press.set(panel.hit(p, w as i32).then_some(p));
+                    }
+                    panel.draw(
+                        self,
+                        screen,
+                        unit,
+                        w as i32,
+                        elapsed.saturating_sub(self.step_started.get()),
+                        view,
+                    );
+                }
+                return;
+            }
+            if family.stage != Stage::Animal {
+                return;
+            }
+        }
         if let Some(market) = &self.market {
             if self.step == Stage::Market {
                 return market.draw(
@@ -428,8 +462,7 @@ impl Habitat {
         }
     }
 
-    // 006f0d04 and 006f0604, standard profile, unchanged proposal.
-    pub(in crate::loading) fn draw_placement(&self, size: [u32; 2], top: Vec2, elapsed: u64) {
+    pub(in crate::loading) fn update(&self, elapsed: u64) {
         let Some(mut family) = self.family.get() else {
             return;
         };
@@ -444,6 +477,16 @@ impl Habitat {
                 family.coins()
             );
         }
+    }
+    pub(in crate::loading) fn press_animal(&self, point: Vec2, inside: bool) {
+        self.confirm_press.set(inside.then_some(point));
+    }
+
+    // 006f0d04 and 006f0604, standard profile, unchanged proposal.
+    pub(in crate::loading) fn draw_placement(&self, size: [u32; 2], top: Vec2) {
+        let Some(family) = self.family.get() else {
+            return;
+        };
         if family.busy() || family.stage != Stage::Placement {
             return;
         }
@@ -519,7 +562,15 @@ impl Habitat {
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
         if let Some(mut family) = self.family.get() {
-            if self.confirm_press.take() != Some(p) || !family.confirm(elapsed) {
+            if self.confirm_press.take() != Some(p) {
+                return false;
+            }
+            if family.stage == Stage::Animal {
+                if !family.select_habitat(elapsed) {
+                    return false;
+                }
+                self.step_started.set(elapsed);
+            } else if !family.confirm(elapsed) {
                 return false;
             }
             self.family.set(Some(family));

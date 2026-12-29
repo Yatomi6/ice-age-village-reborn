@@ -297,6 +297,38 @@ impl Projection {
         Some([obj.world[0], obj.world[1] - height * 0.5 * 1.5])
     }
 
+    // 0073c548 et 007399fc. Le pivot et l'origine sont les coins opposés.
+    pub(super) fn hit_animal(&self, p: Vec2, width: u32, now: u64) -> Option<bool> {
+        let (obj, origin) = self.candidate.as_ref()?;
+        let (elapsed, zoom, _) = self.passage.sample(now)?;
+        let center = self.animal_center(obj, elapsed)?;
+        let a = GRID.cell(origin.map(|v| v as i32))?;
+        let b = GRID.cell(obj.world.map(|v| v as i32))?;
+        let corners = [a, [b[0], a[1]], b, [a[0], b[1]]].map(|cell| {
+            let world = GRID.project(cell.map(|v| v as f32)).map(|v| v as f32);
+            Vec2::from_array(screen(
+                world,
+                center,
+                zoom,
+                [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+            ))
+        });
+        let mut inside = false;
+        let p = p.trunc();
+        for i in 0..4 {
+            let a = corners[i];
+            let b = corners[(i + 1) % 4];
+            if a.y.min(b.y) < p.y
+                && p.y <= a.y.max(b.y)
+                && p.x <= a.x.max(b.x)
+                && p.x <= a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y)
+            {
+                inside = !inside;
+            }
+        }
+        Some(inside)
+    }
+
     pub(super) fn draw(
         &self,
         size: [u32; 2],
@@ -304,7 +336,14 @@ impl Projection {
         stage: Stage,
     ) -> Option<(Option<u64>, Option<Vec2>)> {
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
-        let (extra, center) = if stage == Stage::Animal {
+        let (extra, center) = if matches!(
+            stage,
+            Stage::Animal
+                | Stage::AnimalPanel
+                | Stage::AnimalUpdate
+                | Stage::AnimalDelay(_)
+                | Stage::Exhausted
+        ) {
             let (item, _) = self.candidate.as_ref()?;
             (Some(item), self.animal_center(item, elapsed)?)
         } else if matches!(stage, Stage::Placement | Stage::HabitatDelay(_)) {

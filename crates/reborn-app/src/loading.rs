@@ -300,13 +300,27 @@ impl LoadingScreen {
         let now = (get_time() * 1000.) as u64;
         if let Some(hud) = &self.preview {
             if let Some(scene) = &self.projection {
+                if let Some((_, _, Some(ms))) = scene.passage.sample(now) {
+                    hud.update(ms);
+                    if hud.step() == reborn_core::tutorial::Stage::Animal
+                        && is_mouse_button_pressed(MouseButton::Left)
+                    {
+                        let w = (screen[0] as f32 * (REFERENCE_HEIGHT / screen[1] as f32)) as u32;
+                        let p = Vec2::from(mouse_position())
+                            / vec2(
+                                screen[0] as f32 / w as f32,
+                                screen[1] as f32 / REFERENCE_HEIGHT,
+                            );
+                        hud.press_animal(p, scene.hit_animal(p, w, now) == Some(true));
+                    }
+                }
                 if let Some((age, arrow)) = scene.draw(screen, now, hud.step()) {
                     if let Some(ms) = age {
                         if hud.showing_candidate() {
                             let width =
                                 (screen[0] as f32 * (REFERENCE_HEIGHT / screen[1] as f32)) as i32;
                             if let Some(top) = scene.placement_top(width, now) {
-                                hud.draw_placement(screen, top, ms);
+                                hud.draw_placement(screen, top);
                             }
                         } else {
                             hud.draw(self, screen, ms, arrow);
