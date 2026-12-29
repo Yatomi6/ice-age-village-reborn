@@ -1,5 +1,14 @@
 # Reprise immédiate — tranche 1 « Démarrage »
 
+## 29 décembre — [première carte du marché](../../research/89-carte.md)
+
+Le diagnostic market affiche le titre de la boutique, le nom et l'image
+de l’animal ciblé. Le premier module de la frame reste propre au village.
+Contrôle français en 955 × 522. Comparaison partielle avec la capture
+privée anglaise, sans utiliser son solde. Manquent notamment prix et icônes,
+autres cartes, catégories, fond et barre de ressources. Essai propriétaire
+en attente avec la commande ci-dessous. U030 reste ouvert.
+
 ## 29 décembre — [contrôle 955 × 522](../../research/88-p6.md)
 
 Client Rust français, du logo aux deux occupants. Les cinq légendes du menu,
