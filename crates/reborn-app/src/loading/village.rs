@@ -63,6 +63,7 @@ pub(super) struct Projection {
     objects: Vec<Placement>,
     candidate: Option<(Placement, [f32; 2])>,
     pub(super) passage: Passage,
+    family: Option<reborn_core::tutorial::FirstFamily>,
 }
 
 impl Sheet {
@@ -89,6 +90,30 @@ impl Sheet {
     }
 }
 
+// 00668864 / 00709fec / 0085664c: market row and one-shot effect timings.
+fn load_first_family(
+    cache: &Path,
+    offer: &reborn_formats::tables::ShopEntry,
+) -> Option<reborn_core::tutorial::FirstFamily> {
+    let settings = reborn_formats::tables::parse_indexed_floats(
+        &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
+    )?;
+    let header = load_header(cache, "46_000")?;
+    let duration = |index: usize| {
+        let anim = *header.anims.get(index)?;
+        Some(
+            reborn_core::anim::Timeline::new(
+                anim,
+                &header.aframes,
+                header.frames.len(),
+                DEFAULT_TICK_MS,
+            )?
+            .cycle_ms(),
+        )
+    };
+    reborn_core::tutorial::FirstFamily::from_market(offer, &settings, [duration(2)?, duration(7)?])
+}
+
 const SNOW_FRAME: usize = 5;
 const GROUND: u32 = u16::MAX as u32 + 1; // identifiant interne hors des modèles
 
@@ -106,6 +131,7 @@ impl Projection {
         let map =
             parse_village(&std::fs::read_to_string(cache.join("amz/start.data")).ok()?).ok()?;
         let elements = parse_elements(&std::fs::read(cache.join("tables/21_001.bin")).ok()?)?;
+        let mut family = None;
         let mut sheets = BTreeMap::new();
         let mut objects = Vec::new();
         let mut prepare = |name: &str, x: i32, y: i32| {
@@ -165,6 +191,7 @@ impl Projection {
                 &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
             )?;
             let offer = shop.iter().find(|o| o.name == "ani_sloth")?;
+            family = Some(load_first_family(cache, offer)?);
             let model = elements.iter().find(|m| m.name == offer.name)?;
             let cell = GRID.cell(CENTER.map(|v| v as i32))?;
             let (x, y) = reborn_core::tutorial::first_habitat_anchor(&map, &elements, model, cell)?;
@@ -193,7 +220,41 @@ impl Projection {
             objects,
             candidate,
             passage: Passage::default(),
+            family,
         })
+    }
+
+    pub(super) fn family(&self) -> Option<reborn_core::tutorial::FirstFamily> {
+        self.family
+    }
+
+    // 006f0d04 and 0078baac, first rectangle of the first animation frame.
+    pub(super) fn placement_top(&self, width: i32, now: u64) -> Option<Vec2> {
+        let (obj, center) = self.candidate.as_ref()?;
+        let h = &self.sheets.get(&obj.sheet)?.header;
+        let anim = h.anims.get(obj.animation)?;
+        let af = h.aframes.get(usize::from(anim.first_aframe))?;
+        let index = reborn_formats::bsprite::aframe_index(af);
+        let frame = h.frames.get(index)?;
+        if frame.rect_count == 0 {
+            return None;
+        }
+        let offset: usize = h.frames[..index]
+            .iter()
+            .map(|f| usize::from(f.rect_count))
+            .sum();
+        let rect = h.rects.get(offset)?;
+        let (_, zoom, _) = self.passage.sample(now)?;
+        let [x, y] = screen(
+            obj.world,
+            *center,
+            zoom,
+            [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+        );
+        Some(vec2(
+            x.trunc(),
+            (y.trunc() + zoom * 0.5 * f32::from(rect.y)).trunc(),
+        ))
     }
 
     pub(super) fn draw(&self, size: [u32; 2], now: u64, placement: bool) -> Option<Option<u64>> {

@@ -302,7 +302,15 @@ impl LoadingScreen {
             if let Some(scene) = &self.projection {
                 if let Some(age) = scene.draw(screen, now, hud.showing_candidate()) {
                     if let Some(ms) = age {
-                        hud.draw(self, screen, ms);
+                        if hud.showing_candidate() {
+                            let width =
+                                (screen[0] as f32 * (REFERENCE_HEIGHT / screen[1] as f32)) as i32;
+                            if let Some(top) = scene.placement_top(width, now) {
+                                hud.draw_placement(screen, top, ms);
+                            }
+                        } else {
+                            hud.draw(self, screen, ms);
+                        }
                     }
                     return;
                 }
@@ -353,10 +361,10 @@ impl LoadingScreen {
             let Some(hud_elapsed) = scene.passage.sample(now).and_then(|(_, _, hud)| hud) else {
                 return false;
             };
-            let advanced = hud.release_at(size, point, hud_elapsed);
+            let advanced = hud.release_at(size, point, hud_elapsed, scene.family());
             if advanced {
                 eprintln!(
-                    "Tutoriel Habitat {:?} (006faf54), UI+a27={}. Achat non validé (U030).",
+                    "Tutoriel Habitat {:?} (006faf54), UI+a27={}. Profil local sans sauvegarde (U030).",
                     hud.step(),
                     u8::from(hud.drawer_open())
                 );

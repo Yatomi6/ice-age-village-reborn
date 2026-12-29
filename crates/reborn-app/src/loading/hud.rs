@@ -6,8 +6,9 @@
 use super::*;
 #[path = "market.rs"]
 mod market;
-use reborn_core::anim::{DEFAULT_TICK_MS, Timeline};
-use reborn_core::tutorial::Stage;
+use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
+use reborn_core::tutorial::{FirstFamily, Stage};
+use std::cell::Cell;
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
 // le pas 1 dirigé vers 0x57 utilise 3 → 50 (006f6d24, research 79).
@@ -39,8 +40,8 @@ pub(in crate::loading) struct Habitat {
     messages: [String; 2],
     bubble_frames: [usize; 2],
     market: Option<market::Market>,
-    placement_preview: bool,
-    showing_candidate: bool,
+    family: Cell<Option<FirstFamily>>,
+    confirm_press: Cell<Option<Vec2>>,
     step: Stage,
     drawer_open: bool,
     step_started: u64,
@@ -206,9 +207,9 @@ impl Habitat {
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
         let placement_preview = std::env::var("REBORN_HUD_PREVIEW").as_deref() == Ok("market");
-        // P13's dynamic article list is not decoded yet. Keep its static shell
-        // behind the explicit diagnostic flag; normal play must not show it.
+        // P19 is still incomplete. Only expose the isolated market profile.
         let market = if placement_preview {
+            frames.extend([58, 59, 60, 61, 321]);
             Some(market::Market::load(cache, lang)?)
         } else {
             None
@@ -279,8 +280,8 @@ impl Habitat {
             messages,
             bubble_frames,
             market,
-            placement_preview,
-            showing_candidate: false,
+            family: Cell::new(None),
+            confirm_press: Cell::new(None),
             step: Stage::Tools,
             drawer_open: false,
             step_started: 0,
@@ -299,7 +300,7 @@ impl Habitat {
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         if let Some(market) = &self.market {
-            if self.showing_candidate {
+            if self.showing_candidate() {
                 return;
             }
             if self.step == Stage::Market {
@@ -416,11 +417,69 @@ impl Habitat {
         }
     }
 
+    // 006f0d04 and 006f0604, standard profile, unchanged proposal.
+    pub(in crate::loading) fn draw_placement(&self, size: [u32; 2], top: Vec2, elapsed: u64) {
+        let Some(mut family) = self.family.get() else {
+            return;
+        };
+        let before = family.stage;
+        family.update(elapsed);
+        self.family.set(Some(family));
+        if family.stage != before {
+            eprintln!(
+                "Tutoriel {:?}, solde local {}.",
+                family.stage,
+                family.coins()
+            );
+        }
+        if family.busy() || family.stage != Stage::Placement {
+            return;
+        }
+        let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as i32;
+        let unit = vec2(
+            size[0] as f32 / width as f32,
+            size[1] as f32 / REFERENCE_HEIGHT,
+        );
+        let bounds = |i: usize| self.buttons.header.frames[i].bounds;
+        let (Some(a), Some(b), Some(c)) = (bounds(59), bounds(60), bounds(61)) else {
+            return;
+        };
+        let left = vec2(
+            ((top.x - f32::from(a.w)).trunc() - f32::from(b.w) * 0.5).trunc(),
+            (top.y - 1.5 * f32::from(a.h)).trunc(),
+        );
+        let middle = left + vec2(f32::from(a.w) + 10., 0.);
+        let right = middle + vec2(f32::from(b.w) + 10., 0.);
+        if left.x < 0. || left.y < 0. || right.x + f32::from(c.w) > width as f32 {
+            self.confirm_press.set(None);
+            return;
+        }
+        let point = Vec2::from(mouse_position()) / unit;
+        // 00664324/00664344 truncate the half-size before 00663d7c.
+        let delta = point - left + vec2(f32::from(a.w >> 1), f32::from(a.h >> 1));
+        let inside = (-2.0..=f32::from(a.w) + 2.).contains(&delta.x)
+            && (-2.0..=f32::from(a.h) + 2.).contains(&delta.y);
+        if is_mouse_button_pressed(MouseButton::Left) {
+            self.confirm_press.set(inside.then_some(point));
+        } else if self.confirm_press.get() != Some(point) || !inside {
+            self.confirm_press.set(None);
+        }
+        let check = if self.confirm_press.get().is_some() && is_mouse_button_down(MouseButton::Left)
+        {
+            321
+        } else {
+            59
+        };
+        for (frame, origin) in [(58, middle), (61, right), (check, left), (60, middle)] {
+            self.buttons.draw(frame, origin * unit, unit);
+        }
+    }
+
     pub(in crate::loading) fn showing_candidate(&self) -> bool {
-        self.showing_candidate
+        self.family.get().is_some()
     }
     pub(in crate::loading) fn step(&self) -> Stage {
-        self.step
+        self.family.get().map_or(self.step, |family| family.stage)
     }
 
     pub(in crate::loading) fn drawer_open(&self) -> bool {
@@ -436,6 +495,7 @@ impl Habitat {
         size: [u32; 2],
         point: Vec2,
         elapsed: u64,
+        initial: Option<FirstFamily>,
     ) -> bool {
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
             return false;
@@ -446,13 +506,21 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
-        if self.placement_preview {
-            if let Some(market) = &self.market {
-                if self.step.accepts_widget(19, 32, self.drawer_open) && market.release(p, w) {
-                    // Diagnostic seul. L'événement 2 reste réservé à 004d5a1c.
-                    self.showing_candidate = true;
-                    return true;
-                }
+        if let Some(mut family) = self.family.get() {
+            if self.confirm_press.take() != Some(p) || !family.confirm(elapsed) {
+                return false;
+            }
+            self.family.set(Some(family));
+            return true;
+        }
+        if let (Some(market), Some(mut family)) = (&self.market, initial) {
+            if self.step.accepts_widget(19, 32, self.drawer_open)
+                && market.release(p, w)
+                && family.choose(elapsed)
+            {
+                self.step = family.stage;
+                self.family.set(Some(family));
+                return true;
             }
         }
         let delta = w - 960;
