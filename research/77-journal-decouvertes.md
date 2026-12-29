@@ -1,5 +1,21 @@
 # 77 — Journal des découvertes et des impasses (démarrage)
 
+## 29 décembre — [contrôle 955 × 522](88-p6.md)
+
+Client Rust français, du logo aux deux occupants. Les cinq légendes du menu,
+le titre P6 et les deux légendes secondaires sont visibles. Effets 2 et 7
+dessinés, second occupant visible pendant les cœurs, miroir du repère corrigé.
+La fin de la file Habitat/Animal ne termine pas le tutoriel.
+[Carte P19](88-p19.md) encore vide. Voir U030 et U004.
+
+```bash
+REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+```
+
+Passer les six répliques, ouvrir le menu puis la boutique, cliquer la bande
+verte, confirmer sans déplacer, attendre la consigne puis toucher le sol de
+l’habitat et le bouton vert. Comparaison originale et essai propriétaire à faire.
+
 ## 29 décembre — [premier compagnon](87-selection-compagnon.md)
 
 Le diagnostic market va du logo aux deux paresseux animés. Vérifié en
