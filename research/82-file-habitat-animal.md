@@ -104,6 +104,24 @@ il compare le seuil au niveau joueur `+0x280` ou `+0x308` et à l'état
 `006b2064`, puis valeur signée `+0x30`. Les origines runtime de ces champs
 et le contenu final de la liste au premier lancement ne sont pas établis.
 
+## Origine des offres P13
+
+Le remplisseur du vecteur global est maintenant localisé. `006ad54c`, appelé
+par l'accesseur `00642e34`, initialise vides les bornes `+0x78/+0x80`.
+`00834e44`, appelé depuis `0048d4fc`, demande le flux index 2 via
+`0049f9fc(..., 2)`, puis appelle `006ae2c8` → `006ae35c`. `006ae2c8` passe
+le flux au parseur `006681ac`; `006ae35c` ajoute les enregistrements à
+`+0x78..+0x80` et remplace un élément existant quand le nom correspond.
+Le flux index 2 est la table APK `21_002`. Cela établit l'origine des
+définitions d'offres, pas le contenu final présenté dans P13.
+
+La personnalisation est distincte : `004b8598` teste le fichier
+`IceAgeMarketPrices` par `004b86d4`, puis réinjecte son flux par le même
+`006ae35c` avec le mode étendu. `004b55e0` montre la lecture du même nom de
+fichier. La présence de cette surcharge dans une installation neuve n'est
+pas déduite de l'APK; la liste affichée exige encore les filtres de
+`006aea64`, le tri `006afecc`, et la correspondance vers les slots P13.
+
 Conséquence : `ani_sloth` est bien la cible de la branche tutorielle
 `006faf54`/`004951e8`, mais son index visuel parmi les fiches 10–45 ne découle
 ni de `21_002` ni de cette branche seule. Aucun index n'est donc rendu ou
@@ -135,3 +153,14 @@ L'adresse `004b0a30` est documentée comme bloc d'instructions, pas comme
 fonction décompilée. La sortie complète de `004b5114` est dans les journaux
 Ghidra privés; les conditions exactes du profil standard restent à vérifier
 avant de relier cette branche dans le client.
+
+Pour P6, `19_006` fournit 23 fiches; le cas 6 de `005e0850` prend la frame 71
+de la fiche 1 pour l'objet ordinaire avec `+ec < 4`. Cette fiche de layout est
+sprite 202/frame 71 à `(445,480)`, rendue depuis `28_002`; les fiches liées au
+sprite 200 utilisent `28_000`. Les actions localisées de P6 comprennent
+`MessageContextButtonPutAway`, `Move`, `Buy`, `ChangeHabitat`, `BabyReady`,
+`BabyBreedInProg`, `Complete` et `BabyRecover`. La visibilité dépend du type
+et de l'état de l'objet ainsi que de drapeaux natifs. Le lien entre les lignes
+type 7 de `19_006`, ces clés, la police et les actions visibles pendant le
+tutoriel n'est pas établi; `24_011` manque du cache extrait. Un rendu statique
+des lignes et sprites ne suffirait donc pas à valider le panneau P6.
