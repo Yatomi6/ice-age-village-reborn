@@ -129,8 +129,23 @@ fn tile_world(row: i32, col: i32) -> [f32; 2] {
 
 impl Projection {
     pub(super) fn load(cache: &Path, market: bool) -> Option<Self> {
-        let map =
+        let mut map =
             parse_village(&std::fs::read_to_string(cache.join("amz/start.data")).ok()?).ok()?;
+        // 004bbe14, 004bbf48 et 004c9a54. Grille et dessin partagent la même origine.
+        let [dx, dy, ..] = map.bounds;
+        for (x, y) in &mut map.plots {
+            *x = x.wrapping_add(dx);
+            *y = y.wrapping_add(dy);
+        }
+        for object in &mut map.objects {
+            // 004bc01c–004bc024. Ce profil ne sait projeter que +f1 nul.
+            if object.flags[0] as u8 != 0 {
+                eprintln!("U030 : orientation non décodée dans start.data.");
+                return None;
+            }
+            object.x = i32::from(object.x.wrapping_add(dx) as i16);
+            object.y = i32::from(object.y.wrapping_add(dy) as i16);
+        }
         let elements = parse_elements(&std::fs::read(cache.join("tables/21_001.bin")).ok()?)?;
         let mut family = None;
         let mut sheets = BTreeMap::new();

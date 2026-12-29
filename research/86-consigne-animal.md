@@ -65,3 +65,25 @@ privée. La boutique montre encore une carte vide, les acteurs manquent
 et le décor est décalé horizontalement autour de l’habitat. À taille
 identique, le pivot de l’habitat reste au même endroit sur les deux
 images. Vérifier la parcelle retenue avant de changer la caméra. Captures hors dépôt.
+
+## Origine de la carte et parcelles
+
+La conversion laissée ouverte en [26](26-village-rules.md) peut être
+précisée pour les deux lecteurs texte. Dans 004bba68, 004bbdcc–004bbdf8
+lit quatre entiers. 004bbe14–004bbe80 ajoute les deux premiers aux
+coordonnées de chaque parcelle, dans l'ordre X puis Y. 0065cf68 appelle
+0065ce74 en 0065cfc0 pour retirer 0x400 du rectangle de 7 par 7.
+004bbf48–004bbfa8 fait les mêmes additions sur les objets. 004bc01c
+et 004bc020 stockent leurs coordonnées sur 16 bits, 004bc024 stocke
+l'octet suivant à +f1 relativement au début de la structure à SP+180.
+
+Le lecteur incrémental conserve les deux premiers entiers en +10/+14
+(004c9968–004c9988), puis les additionne en 004c9a54–004c9aa0 et
+004c9b60–004c9bb0. Aucune permutation. Appliquer les deux translations
+une seule fois avant la construction de la grille et du rendu. Limiter le
+profil sans retournement aux objets dont le premier octet de drapeaux
+est nul. Dans start.data du cache, cette condition est satisfaite et
+l'origine est nulle. Cela ne résout donc pas le décalage. La sélection
+des fichiers au démarrage et les modifications ultérieures des verrous
+restent à établir. La branche 004c6014 traite également les listes de
+00832a04 et 00832a34, sans preuve de son exécution sur ce profil.

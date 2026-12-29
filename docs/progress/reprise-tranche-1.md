@@ -10,6 +10,9 @@ carte P19, les effets et la sélection de l’habitat vers P6. Essai propriétai
 
 `REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
 
+Les deux lecteurs texte ajoutent l’origine en ordre X puis Y. Elle est nulle
+dans ce cache. Reprendre sur les modifications des verrous de parcelles.
+
 Depuis le logo, passer les six répliques puis ouvrir le menu et la boutique.
 Cliquer sur la bande verte de la carte encore vide puis sur la coche sans
 déplacer l’habitat. Attendre la consigne Animal. Le parcours normal reste au cas 2.
