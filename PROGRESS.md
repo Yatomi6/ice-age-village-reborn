@@ -1,5 +1,16 @@
 # État d'avancement
 
+## 29 décembre — chemins, berges et caméra
+
+Le client à 955 × 522 montre les [raccords](research/91-raccords.md)
+et les [berges](research/91-couches.md) devant l’eau au zoom initial.
+Une portion du rivage reste visible à droite. La [caméra](research/91-camera.md)
+suit la consigne puis le compagnon. Parcours privé du logo aux deux
+occupants, sans sauvegarde. U030 reste ouvert sur l’apparition dès le
+clic et la carte du profil neuf. Comparaison et essai propriétaire requis.
+
+`REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+
 ## 29 décembre — [prix P19 et P6](research/90-prix.md)
 
 Contrôle Rust à 955 × 522 en français et anglais. Le bouton d’information

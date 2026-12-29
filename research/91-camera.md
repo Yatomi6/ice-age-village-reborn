@@ -25,3 +25,28 @@ par 0070a524, le rang suivant n'est dessiné que si 006704f8 ou
 Ce sont les prédicats de [29](29-familles-elevage.md), sans preuve
 de cet état lors des deux achats. 0070a9a0 démarre l'animation
 d'arrivée. La visibilité dès le clic reste à expliquer.
+
+## Vérification de l'exception de dessin
+
+La table 01933b30 donne 0071025c au slot +60 puis 0070cab4 au
+slot +120 (appel en 00710308). Le test de rang de 0070c830 est
+donc bien sur le chemin du dessin de l'habitat. Les deux appels
+directs à 00670858, qui copie le nom dans les trois emplacements,
+ne sont pas ceux des deux achats étudiés.
+
+- Dans 004d5a1c, le résultat −1 de 004d5868 (aucun habitat de
+  ce nom) passe par 004d6104 et l'événement 2. 004d6644 se trouve
+  dans l'autre branche.
+- En 004e23f4, le compte 1 mène via 004e2408 à 004e255c puis
+  004e26c4. Si l'offre existe, 004e26ec appelle 004e2bd0 et
+  004e2e64 arme le compteur. Le chemin de 004e2fc8 qui appelle
+  00670858 en 004e33d0 est distinct.
+
+00492a80–00492ab4 calcule UI+cc0, différence des horloges multipliée
+par UI+11f18, bornée de 0 à 200. 004c78b4 et 004c7aa4 écrivent 1
+pour ce profil. Les tests de signe avant soustraction excluent une
+incrémentation de +ec au premier rendu par ce seul chemin. Le client
+utilise encore le temps écoulé brut en cas de longue interruption.
+Les captures privées du client à 955 × 522 confirment l'absence du
+nouveau membre juste après chaque clic, puis sa présence après effet.
+Aucun décalage d'apparition arbitraire n'a été appliqué.
