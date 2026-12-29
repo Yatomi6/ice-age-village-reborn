@@ -1,6 +1,7 @@
 //! Projection de contrôle de start.data. Profil et limites dans research/79.
 use super::*;
 use reborn_core::anim::{screen, IsoGrid, Timeline, DEFAULT_TICK_MS};
+use reborn_core::tutorial::Stage;
 use reborn_formats::{
     tables::{parse_elements, sprite_archive},
     village::parse_village,
@@ -184,6 +185,10 @@ impl Projection {
             })
         };
         for o in &map.objects {
+            if market && elements.iter().find(|m| m.name == o.name)?.type_ == 0 {
+                eprintln!("U030 : sélection de la cible ambiguë dans start.data.");
+                return None;
+            }
             objects.push(prepare(&o.name, o.x, o.y)?);
         }
         let candidate = if market {
@@ -231,7 +236,8 @@ impl Projection {
     // 006f0d04 and 0078baac, first rectangle of the first animation frame.
     pub(super) fn placement_top(&self, width: i32, now: u64) -> Option<Vec2> {
         let (obj, center) = self.candidate.as_ref()?;
-        let h = &self.sheets.get(&obj.sheet)?.header;
+        let sheet = self.sheets.get(&obj.sheet)?;
+        let h = &sheet.header;
         let anim = h.anims.get(obj.animation)?;
         let af = h.aframes.get(usize::from(anim.first_aframe))?;
         let index = reborn_formats::bsprite::aframe_index(af);
@@ -251,20 +257,47 @@ impl Projection {
             zoom,
             [width as f32 / 2., REFERENCE_HEIGHT / 2.],
         );
-        Some(vec2(
-            x.trunc(),
-            (y.trunc() + zoom * 0.5 * f32::from(rect.y)).trunc(),
-        ))
+        // 0078bb70 scales the rectangle before 006f0d04 applies the zoom.
+        let rect_y = (f32::from(rect.y) * sheet.factor).trunc();
+        Some(vec2(x.trunc(), (y.trunc() + zoom * 0.5 * rect_y).trunc()))
     }
 
-    pub(super) fn draw(&self, size: [u32; 2], now: u64, placement: bool) -> Option<Option<u64>> {
-        let (extra, center) = if placement {
+    // 006fb440, 0078b968. Only the terminal camera pose is projected here.
+    fn animal_center(&self, obj: &Placement, elapsed: u64) -> Option<[f32; 2]> {
+        use reborn_formats::bsprite::{fmodule_index, Module};
+        let sheet = self.sheets.get(&obj.sheet)?;
+        let h = &sheet.header;
+        let anim = *h.anims.get(obj.animation)?;
+        let pose =
+            Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)?.sample(elapsed, 0);
+        let frame = h.frames.get(pose.frame?)?;
+        if frame.fmodule_count <= 4 {
+            return None;
+        }
+        let part = h.fmodules.get(usize::from(frame.first_fmodule) + 4)?;
+        let Module::Image { h: height, .. } = h.modules.get(fmodule_index(part))? else {
+            return None;
+        };
+        let height = (f32::from(*height) * sheet.factor).floor();
+        Some([obj.world[0], obj.world[1] - height * 0.5 * 1.5])
+    }
+
+    pub(super) fn draw(
+        &self,
+        size: [u32; 2],
+        now: u64,
+        stage: Stage,
+    ) -> Option<(Option<u64>, Option<Vec2>)> {
+        let (elapsed, zoom, hud) = self.passage.sample(now)?;
+        let (extra, center) = if stage == Stage::Animal {
+            let (item, _) = self.candidate.as_ref()?;
+            (Some(item), self.animal_center(item, elapsed)?)
+        } else if matches!(stage, Stage::Placement | Stage::HabitatDelay(_)) {
             let (item, c) = self.candidate.as_ref()?;
             (Some(item), *c)
         } else {
             (None, CENTER)
         };
-        let (elapsed, zoom, hud) = self.passage.sample(now)?;
         let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let view = Viewport::new([width, 640], size)?;
         let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
@@ -329,7 +362,14 @@ impl Projection {
                 },
             );
         }
-        Some(hud)
+        let arrow = if stage == Stage::Animal {
+            let pivot = screen(extra?.world, center, zoom, anchor);
+            // 006f6e34–006f6ef8, direction 1 and zero offsets.
+            Some(vec2(pivot[0].trunc(), pivot[1].trunc() - 200. * zoom * 0.5))
+        } else {
+            None
+        };
+        Some((hud, arrow))
     }
 }
 

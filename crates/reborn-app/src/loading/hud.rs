@@ -20,10 +20,11 @@ const ACTIONS: [(usize, &str); 5] = [
     (100, "MessageHUD_Tools_Social"),
     (98, "MessageHUD_Tools_Menu"),
 ];
-const POINTERS: [usize; 2] = [52, 50];
-const MESSAGES: [&str; 2] = [
+const POINTERS: [usize; 3] = [52, 50, 52];
+const MESSAGES: [&str; 3] = [
     "TutorialsTutorial_1_Habitat_Tools",
     "TutorialsTutorial_1_Habitat_Shop",
+    "TutorialsTutorial_2_Animal_Habitat", // 006fb6c8, 01673377
 ];
 // 6642c0/663d7c : [a−2,a+w+2] × [b−2,b+h+2], élargi de 10 en X pour 79 et 87
 // quand *1982e88 est nul. Boîtes logiques dérivées des fiches (research 68 §4).
@@ -37,14 +38,13 @@ pub(in crate::loading) struct Habitat {
     bubble: Sprite,
     labels: Labels,
     actions: Labels,
-    messages: [String; 2],
-    bubble_frames: [usize; 2],
+    messages: Vec<(String, usize)>,
     market: Option<market::Market>,
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
     step: Stage,
     drawer_open: bool,
-    step_started: u64,
+    step_started: Cell<u64>,
     line_height: f32,
     space: f32,
 }
@@ -193,20 +193,24 @@ impl Habitat {
             space,
             line_height,
         );
-        let mut messages = [String::new(), String::new()];
-        let mut bubble_frames = [0usize; 2];
-        for (slot, &key) in MESSAGES.iter().enumerate() {
+        let placement_preview = std::env::var("REBORN_HUD_PREVIEW").as_deref() == Ok("market");
+        let mut messages = Vec::new();
+        let keys = if placement_preview {
+            &MESSAGES[..]
+        } else {
+            &MESSAGES[..2]
+        };
+        for &key in keys {
             let raw = lang.get(key)?;
             validate(raw, &font, header)?;
             let text = wrap(raw, rows[113][5] as f32, &font)?;
-            bubble_frames[slot] = if text.lines().count() < 2 { 99 } else { 98 };
-            messages[slot] = text;
+            let frame = if text.lines().count() < 2 { 99 } else { 98 };
+            messages.push((text, frame));
         }
         let portrait = Sprite::load(cache, rows[107][5], &[usize::try_from(rows[107][6]).ok()?])?;
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
-        let placement_preview = std::env::var("REBORN_HUD_PREVIEW").as_deref() == Ok("market");
         // P19 is still incomplete. Only expose the isolated market profile.
         let market = if placement_preview {
             frames.extend([58, 59, 60, 61, 321]);
@@ -278,19 +282,24 @@ impl Habitat {
             bubble,
             labels,
             messages,
-            bubble_frames,
             market,
             family: Cell::new(None),
             confirm_press: Cell::new(None),
             step: Stage::Tools,
             drawer_open: false,
-            step_started: 0,
+            step_started: Cell::new(0),
             line_height,
             space,
         })
     }
 
-    pub(in crate::loading) fn draw(&self, screen: &LoadingScreen, size: [u32; 2], elapsed: u64) {
+    pub(in crate::loading) fn draw(
+        &self,
+        screen: &LoadingScreen,
+        size: [u32; 2],
+        elapsed: u64,
+        animal_arrow: Option<Vec2>,
+    ) {
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
             return;
         }
@@ -300,16 +309,13 @@ impl Habitat {
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         if let Some(market) = &self.market {
-            if self.showing_candidate() {
-                return;
-            }
             if self.step == Stage::Market {
                 return market.draw(
                     screen,
                     &self.buttons,
                     unit,
                     w as i32,
-                    elapsed.saturating_sub(self.step_started),
+                    elapsed.saturating_sub(self.step_started.get()),
                     view,
                 );
             }
@@ -328,7 +334,7 @@ impl Habitat {
             else {
                 return;
             };
-            let pose = t.sample(elapsed.saturating_sub(self.step_started), 1);
+            let pose = t.sample(elapsed.saturating_sub(self.step_started.get()), 1);
             let (origin, flags) = pose.placement(pos(78).to_array(), [1.; 2], 1., 0);
             if let Some(frame) = pose.frame {
                 self.buttons
@@ -368,14 +374,17 @@ impl Habitat {
         }
         // Cas 2 (006faf54) : 006f6830(manager, 0) masque la bulle ; le
         // panneau 0x13 ouvert par FUN_00494228 n'est pas encore décodé (U030).
-        let step = match self.step {
+        let step = match self.step() {
             Stage::Tools => 0,
             Stage::Shop => 1,
+            Stage::Animal => 2,
             _ => return,
         };
+        let Some((message, bubble_frame)) = self.messages.get(step) else {
+            return;
+        };
         self.portrait.draw(frame(107), pos(107) * unit, unit);
-        self.bubble
-            .draw(self.bubble_frames[step], pos(109) * unit, unit * HD);
+        self.bubble.draw(*bubble_frame, pos(109) * unit, unit * HD);
         self.buttons.draw(frame(110), pos(110) * unit, unit);
         let font = Font::new(
             Atlas {
@@ -387,7 +396,6 @@ impl Habitat {
             self.space,
             self.line_height,
         );
-        let message = &self.messages[step];
         let origin = center(113) + vec2(0., baseline(&screen.font_header, 1.))
             - vec2(
                 0.,
@@ -402,12 +410,15 @@ impl Habitat {
             h.frames.len(),
             DEFAULT_TICK_MS,
         ) {
-            let pose = t.sample(elapsed.saturating_sub(self.step_started), 0);
+            let pose = t.sample(elapsed.saturating_sub(self.step_started.get()), 0);
             // Pas 0 : (X79, Y79−50) ; pas 1 : (X87−50, Y87) (006f8860/006faf54).
-            let source = if step == 0 {
-                pos(79) - vec2(0., 50.)
-            } else {
-                pos(87) - vec2(50., 0.)
+            let source = match step {
+                0 => pos(79) - vec2(0., 50.),
+                1 => pos(87) - vec2(50., 0.),
+                _ => match animal_arrow {
+                    Some(point) => point,
+                    None => return,
+                },
             };
             let (origin, flags) = pose.placement(source.to_array(), [1.; 2], 1., 0);
             if let Some(frame) = pose.frame {
@@ -426,6 +437,7 @@ impl Habitat {
         family.update(elapsed);
         self.family.set(Some(family));
         if family.stage != before {
+            self.step_started.set(elapsed);
             eprintln!(
                 "Tutoriel {:?}, solde local {}.",
                 family.stage,
@@ -476,7 +488,7 @@ impl Habitat {
     }
 
     pub(in crate::loading) fn showing_candidate(&self) -> bool {
-        self.family.get().is_some()
+        matches!(self.step(), Stage::Placement | Stage::HabitatDelay(_))
     }
     pub(in crate::loading) fn step(&self) -> Stage {
         self.family.get().map_or(self.step, |family| family.stage)
@@ -538,7 +550,7 @@ impl Habitat {
         {
             self.step = step;
             self.drawer_open = drawer_open;
-            self.step_started = elapsed;
+            self.step_started.set(elapsed);
             true
         } else {
             false

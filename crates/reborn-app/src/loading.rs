@@ -300,7 +300,7 @@ impl LoadingScreen {
         let now = (get_time() * 1000.) as u64;
         if let Some(hud) = &self.preview {
             if let Some(scene) = &self.projection {
-                if let Some(age) = scene.draw(screen, now, hud.showing_candidate()) {
+                if let Some((age, arrow)) = scene.draw(screen, now, hud.step()) {
                     if let Some(ms) = age {
                         if hud.showing_candidate() {
                             let width =
@@ -309,13 +309,13 @@ impl LoadingScreen {
                                 hud.draw_placement(screen, top, ms);
                             }
                         } else {
-                            hud.draw(self, screen, ms);
+                            hud.draw(self, screen, ms, arrow);
                         }
                     }
                     return;
                 }
             } else {
-                hud.draw(self, screen, now);
+                hud.draw(self, screen, now, None);
                 return;
             }
         }
