@@ -473,12 +473,21 @@ confirmer (moyenne).
 
 ## 11. Inconnues, valeurs non résolues, points à vérifier à l'écran
 
-1. **Origine/rang des 12 articles** : `00494a90` vide puis remplit
-   `UI+0x1050` (clés) et `UI+0x1068` (compteurs) à partir de la collection
-   renvoyée par `0069eaac`; le callback d'ouverture est `004945ec` et le
-   callback de page est `006e1844` case `0x22`. Il reste à décoder l'origine,
-   l'ordre et les filtres de cette collection, puis sa relation à `21_002`,
-   `006aea64` et au rang de `ani_sloth`. Aucun rang n'est encore établi.
+1. **Contenu de la collection au premier lancement** : `004945ec` appelle
+   `0069eaac`, cherche `ani_sloth` pour le chemin objet de type 3 (et
+   `deco_sign` pour l'autre branche), puis arrondit l'indice trouvé vers le
+   bas au pair avec `& ~1` avant `00494a90`. Si la clé est absente, l'index
+   reste à zéro. Ce writer met deux clés précédentes dans les slots 0/1 si
+   elles existent, la clé à l'indice pair dans le slot 2, puis les suivantes
+   dans les slots 3–11 si
+   `00475988` les accepte. Le rang de `ani_sloth` est donc calculé depuis
+   cette collection runtime, pas fixé dans le code. `0069eaac` sélectionne
+   l'arbre du gestionnaire `+8` par `UI+0x11fe8`; en mode 0, il copie les
+   clés de cet arbre sans filtre de modèle. Il reste à trouver où cet arbre
+   est peuplé et son contenu exact pour un profil neuf. Aucun rang ni contenu
+   de liste n'est encore établi. Le callback de page reste `006e1844` case
+   `0x22`; cette collection distincte n'est pas assimilée à la liste triée
+   de `006aea64`.
 2. **Prix / monnaie** : le panneau n'affiche en `61cda4` qu'un format
    `x%i` conditionné à `count > 1` et `item+0x30 != 0`. Le prix en pièces
    ou glands n'est pas lu dans le corps de P=13 (probablement dans

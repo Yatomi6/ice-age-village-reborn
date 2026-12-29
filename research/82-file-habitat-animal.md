@@ -126,11 +126,31 @@ Le writer des clés/counts de slots est `00494a90`, appelé à l'ouverture par
 `004945ec` et lors des changements de page par `006e1844` (case `0x22`). Il
 vide les vecteurs `UI+0x1050` et `UI+0x1068`, obtient une collection par
 `0069eaac`, copie jusqu'à douze clés à pas `0x18`, puis remplit le compteur
-correspondant par `0069dc4c`. Le sens de la collection, son lien exact à la
-liste triée de `006aea64` et l'index de `ani_sloth` ne sont pas prouvés. La
+correspondant par `0069dc4c`. L'origine et le contenu initial de la collection,
+ainsi que son lien avec la liste triée de `006aea64`, restent inconnus. Le
+calcul du rang est précisé ci-dessous. La
 chaîne `00621a90 → 005f1edc → 004db994` est distincte : elle copie des
 pointeurs vers `UI+0x1008` et met à jour les flags de `UI+0xfa8`; aucun lien
 de ces trois fonctions vers `UI+0x1050/+0x1068` n'a été établi.
+
+Précision du callback d'ouverture `004945ec` : après ses gardes, il parcourt
+la collection de `0069eaac` et cherche `ani_sloth` pour l'objet actif dont
+le type dynamique vaut 3; la branche type 2 cherche `deco_sign`. L'indice
+trouvé est aligné sur le pair inférieur (`index & ~1`) et transmis à
+`00494a90`; si la clé est absente, l'indice reste à zéro. Le writer place
+ensuite les deux clés précédentes aux slots 0/1, la clé d'indice aligné au
+slot 2, puis les clés suivantes aux slots 3–11 si
+`00475988` valide leur définition. Cela prouve comment la cible tuto est
+amenée dans la page courante, mais pas les clés voisines ni le rang runtime.
+
+`0069eaac` choisit un arbre du gestionnaire `+8` avec l'octet `UI+0x11fe8`.
+Quand cet octet vaut 0, les clés du nœud sont copiées sans le filtre de modèle;
+dans l'autre mode, la fonction résout le modèle et filtre selon le premier
+short `+0x1a` de la liste à `+0x70`. L'ajout d'une clé à l'arbre passe par
+`0069f598`. Ses callers comprennent des chemins de lecture de données, dont
+`006b96d0`; l'origine de l'arbre pour un profil neuf et son contenu à
+l'ouverture de P13 restent à établir. Cette collection est distincte de la
+liste triée produite par `006aea64`.
 
 Le profil neuf suit `0048cf6c → 00834d80(p, 0) → 0078373c → 007838e4`.
 `007838e4` écrit `1` à `Player+0x278` et vide le vecteur de noms
@@ -182,3 +202,11 @@ et de l'état de l'objet ainsi que de drapeaux natifs. Le lien entre les lignes
 type 7 de `19_006`, ces clés, la police et les actions visibles pendant le
 tutoriel n'est pas établi; `24_011` manque du cache extrait. Un rendu statique
 des lignes et sprites ne suffirait donc pas à valider le panneau P6.
+
+Dans la branche ordinaire de `005e0850`, le texte d'un widget prend la clé
+numérique `0x47` (ou `0x48` si `UI+0x11fe8` est non nul) quand `+ec < 4` ou
+quand `Player+0x362/+0x363` sont tous deux nuls. Un autre widget prend
+`+ec + 0x5c`, soit `0x5d` pour l'état 1. La correspondance de ces nombres aux
+libellés visibles de `19_006` n'est pas démontrée. La branche `+ec == 4`
+utilise d'autres conditions et ne peut pas être appliquée à l'objet du tutoriel
+sans preuve de son état effectif.
