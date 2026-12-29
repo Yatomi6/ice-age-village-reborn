@@ -122,6 +122,24 @@ fichier. La présence de cette surcharge dans une installation neuve n'est
 pas déduite de l'APK; la liste affichée exige encore les filtres de
 `006aea64`, le tri `006afecc`, et la correspondance vers les slots P13.
 
+Le writer des clés/counts de slots est `00494a90`, appelé à l'ouverture par
+`004945ec` et lors des changements de page par `006e1844` (case `0x22`). Il
+vide les vecteurs `UI+0x1050` et `UI+0x1068`, obtient une collection par
+`0069eaac`, copie jusqu'à douze clés à pas `0x18`, puis remplit le compteur
+correspondant par `0069dc4c`. Le sens de la collection, son lien exact à la
+liste triée de `006aea64` et l'index de `ani_sloth` ne sont pas prouvés. La
+chaîne `00621a90 → 005f1edc → 004db994` est distincte : elle copie des
+pointeurs vers `UI+0x1008` et met à jour les flags de `UI+0xfa8`; aucun lien
+de ces trois fonctions vers `UI+0x1050/+0x1068` n'a été établi.
+
+Le profil neuf suit `0048cf6c → 00834d80(p, 0) → 0078373c → 007838e4`.
+`007838e4` écrit `1` à `Player+0x278` et vide le vecteur de noms
+`Player+0xe8..0xf0`; `0080834c` initialise les champs de portefeuille.
+Ces écritures sont sourcées, mais leur correspondance exacte avec les
+lectures de niveau/possession de `006aea64` et leur valeur après le reste du
+démarrage ne sont pas établies. Elles ne suffisent donc pas à calculer le
+rang de `ani_sloth`.
+
 Conséquence : `ani_sloth` est bien la cible de la branche tutorielle
 `006faf54`/`004951e8`, mais son index visuel parmi les fiches 10–45 ne découle
 ni de `21_002` ni de cette branche seule. Aucun index n'est donc rendu ou
@@ -156,8 +174,8 @@ avant de relier cette branche dans le client.
 
 Pour P6, `19_006` fournit 23 fiches; le cas 6 de `005e0850` prend la frame 71
 de la fiche 1 pour l'objet ordinaire avec `+ec < 4`. Cette fiche de layout est
-sprite 202/frame 71 à `(445,480)`, rendue depuis `28_002`; les fiches liées au
-sprite 200 utilisent `28_000`. Les actions localisées de P6 comprennent
+sprite 202/frame 71 à l'origine `(480,445)`, rendue depuis `28_002`; les fiches
+liées au sprite 200 utilisent `28_000`. Les actions localisées de P6 comprennent
 `MessageContextButtonPutAway`, `Move`, `Buy`, `ChangeHabitat`, `BabyReady`,
 `BabyBreedInProg`, `Complete` et `BabyRecover`. La visibilité dépend du type
 et de l'état de l'objet ainsi que de drapeaux natifs. Le lien entre les lignes
