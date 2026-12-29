@@ -20,6 +20,7 @@ pub(super) struct Market {
     scale: f32,
     shift: Vec2,
     title: String,
+    pub(super) category: String,
     heading: Labels,
 
     price: CoinPrice,
@@ -70,11 +71,16 @@ impl Market {
         if model.type_ != 0 || model.v12c != 100 {
             return None;
         }
-        for i in [33, 94, 96, 99, 138, 145] {
+        for i in [33, 94, 96, 99, 138, 145, 173] {
             let r = rows.get(i)?;
             if r.len() != 16 || r[0] != 7 || r[11] != base[1] || r[5] <= 0 || r[6] <= 0 {
                 return None;
             }
+        }
+        // 0049541c → 00494468, profil type 0 et offre standard.
+        let category = lang.get("Mainstore_category_animals")?.to_owned();
+        if rows[173][7] != 1 || font.line_width(&category) <= 0. {
+            return None;
         }
         let button = rows.get(36)?;
         if button.len() != 30
@@ -150,8 +156,8 @@ impl Market {
             scale,
             shift,
             title: title.to_owned(),
+            category,
             heading,
-
             price,
             layers,
             press: Cell::new(None),
@@ -240,6 +246,23 @@ impl Market {
             &screen.advances,
             hud.space,
             hud.line_height,
+        );
+        // 005a1b2c–005a1c0c, catégorie sélectionnée (research/92).
+        let row = &self.rows[173];
+        let scale = (f32::from(row[5]) / font.line_width(&self.category)).min(1.);
+        let center = self.pos(173, w)
+            + vec2(
+                f32::from(row[5] >> 1),
+                f32::from(row[6] >> 1) + baseline(&screen.font_header, scale),
+            );
+        text_layer(
+            screen,
+            view,
+            &screen.font_atlas,
+            &font,
+            &self.category,
+            center,
+            scale,
         );
         let top = anchor + self.pos(96, w) - reference;
         let y = screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize].y;
