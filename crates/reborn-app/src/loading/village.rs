@@ -66,7 +66,46 @@ struct Residents {
     second_offset_ms: u64,
 }
 
+// 00869888 et 008699fc, profil sans durée personnalisée (research/91-camera).
+#[derive(Clone, Copy)]
+struct Pan {
+    from: Vec2,
+    target: Vec2,
+    center: Vec2,
+    start: u64,
+}
+
+impl Pan {
+    fn new(center: Vec2) -> Self {
+        Self {
+            from: center,
+            target: center,
+            center,
+            start: 0,
+        }
+    }
+
+    fn sample(&mut self, now: u64, request: Option<(Vec2, f32)>) -> Vec2 {
+        let age = now.saturating_sub(self.start);
+        if age < MOVE {
+            let t = (age as f64 / MOVE as f64) as f32;
+            self.center = self.target * t + self.from * (1. - t);
+        }
+        if let Some((target, threshold)) = request {
+            if self.target != target
+                && self.center.distance_squared(target) >= threshold * threshold
+            {
+                self.from = self.center;
+                self.start = now;
+                self.target = target;
+            }
+        }
+        self.center
+    }
+}
+
 pub(super) struct Projection {
+    pan: std::cell::Cell<Option<Pan>>,
     residents: Option<Residents>,
     snow: Sheet,
     sheets: BTreeMap<u16, Sheet>,
@@ -315,6 +354,7 @@ impl Projection {
             objects.len()
         );
         Some(Self {
+            pan: Default::default(),
             residents,
             snow,
             sheets,
@@ -458,8 +498,30 @@ impl Projection {
         Some(vec2(x.trunc(), (y.trunc() + zoom * 0.5 * rect_y).trunc()))
     }
 
-    // 006fb440, 0078b968. Only the terminal camera pose is projected here.
-    fn animal_center(&self, obj: &Placement, elapsed: u64) -> Option<[f32; 2]> {
+    pub(super) fn update_camera(&self, now: u64, stage: Stage, framing: bool) -> Option<()> {
+        let (obj, origin) = self.candidate.as_ref()?;
+        let mut pan = self
+            .pan
+            .get()
+            .unwrap_or_else(|| Pan::new(Vec2::from(*origin)));
+        let request = if framing || stage == Stage::Animal {
+            let (elapsed, _, _) = self.passage.sample(now)?;
+            let height = self.habitat_height(obj, elapsed)? * 0.5;
+            let (factor, threshold) = if framing { (1., 50.) } else { (1.5, 0.) };
+            Some((
+                vec2(obj.world[0], obj.world[1] - height * factor),
+                threshold,
+            ))
+        } else {
+            None
+        };
+        pan.sample(now, request);
+        self.pan.set(Some(pan));
+        Some(())
+    }
+
+    // 006fb440, 0070a4ec, 0078b968.
+    fn habitat_height(&self, obj: &Placement, elapsed: u64) -> Option<f32> {
         use reborn_formats::bsprite::{fmodule_index, Module};
         let sheet = self.sheets.get(&obj.sheet)?;
         let h = &sheet.header;
@@ -475,14 +537,14 @@ impl Projection {
             return None;
         };
         let height = (f32::from(*height) * sheet.factor).floor();
-        Some([obj.world[0], obj.world[1] - height * 0.5 * 1.5])
+        Some(height)
     }
 
     // 0073c548 et 007399fc. Le pivot et l'origine sont les coins opposés.
     pub(super) fn hit_animal(&self, p: Vec2, width: u32, now: u64) -> Option<bool> {
         let (obj, origin) = self.candidate.as_ref()?;
-        let (elapsed, zoom, _) = self.passage.sample(now)?;
-        let center = self.animal_center(obj, elapsed)?;
+        let (_, zoom, _) = self.passage.sample(now)?;
+        let center = self.pan.get()?.center.to_array();
         let a = GRID.cell(origin.map(|v| v as i32))?;
         let b = GRID.cell(obj.world.map(|v| v as i32))?;
         let corners = [a, [b[0], a[1]], b, [a[0], b[1]]].map(|cell| {
@@ -520,17 +582,16 @@ impl Projection {
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
         let (extra, center) = if matches!(
             stage,
-            Stage::Animal
+            Stage::Placement
+                | Stage::HabitatDelay(_)
+                | Stage::Animal
                 | Stage::AnimalPanel
                 | Stage::AnimalUpdate
                 | Stage::AnimalDelay(_)
                 | Stage::Exhausted
         ) {
             let (item, _) = self.candidate.as_ref()?;
-            (Some(item), self.animal_center(item, elapsed)?)
-        } else if matches!(stage, Stage::Placement | Stage::HabitatDelay(_)) {
-            let (item, c) = self.candidate.as_ref()?;
-            (Some(item), *c)
+            (Some(item), self.pan.get()?.center.to_array())
         } else {
             (None, CENTER)
         };
@@ -622,6 +683,17 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn purchase_pan_observes_threshold_and_keeps_last_sample() {
+        let mut pan = Pan::new(Vec2::ZERO);
+        assert_eq!(pan.sample(0, Some((vec2(0., 49.), 50.))), Vec2::ZERO);
+        let target = Some((vec2(0., 50.), 50.));
+        assert_eq!(pan.sample(500, target), Vec2::ZERO);
+        assert_eq!(pan.sample(1000, target).y, 25.);
+        assert_eq!(pan.sample(1250, None).y, 37.5);
+        assert_eq!(pan.sample(1500, None).y, 37.5);
+    }
+
     #[test]
     fn road_turn_and_endpoints_ignore_diagonals() {
         let roads = [(0, 0), (1, 0), (2, 0), (2, -1), (2, -2)]

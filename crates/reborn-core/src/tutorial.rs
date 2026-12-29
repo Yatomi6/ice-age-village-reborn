@@ -318,6 +318,11 @@ impl FirstFamily {
             self.pending = Some((next, now));
         }
     }
+    /// 0070a4ec, après le premier compteur et avant le début de l'effet.
+    pub fn framing_purchase(&self) -> bool {
+        matches!(self.pending, Some((PlacementClock::BeforeEffect(_), _)))
+    }
+
     pub fn effect(&self, now: u64) -> Option<(usize, u64)> {
         let (PlacementClock::Playing, start) = self.pending? else {
             return None;
@@ -346,9 +351,12 @@ fn first_family_debits_once_at_each_native_gate() {
     assert!(f.confirm(0));
     assert!(!f.confirm(0));
     f.update(301);
+    assert!(!f.framing_purchase());
     f.update(1302);
+    assert!(f.framing_purchase());
     assert_eq!(f.coins(), 17);
     f.update(1303);
+    assert!(!f.framing_purchase());
     assert_eq!(f.coins(), 7);
     f.update(1333);
     assert_eq!(f.stage, Placement);

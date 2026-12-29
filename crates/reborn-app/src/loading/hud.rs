@@ -487,6 +487,12 @@ impl Habitat {
         }
     }
 
+    pub(in crate::loading) fn framing_purchase(&self) -> bool {
+        self.family
+            .get()
+            .is_some_and(|family| family.framing_purchase())
+    }
+
     pub(in crate::loading) fn effect(&self, ms: u64) -> Option<(usize, u64)> {
         self.family.get()?.effect(ms)
     }

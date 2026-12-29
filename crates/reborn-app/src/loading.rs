@@ -304,6 +304,7 @@ impl LoadingScreen {
                 let mut playing = false;
                 if let Some((_, _, Some(ms))) = scene.passage.sample(now) {
                     hud.update(ms);
+                    scene.update_camera(now, hud.step(), hud.framing_purchase());
                     if let Some((effect, age)) = hud.effect(ms) {
                         playing = true;
                         scene.begin_arrival(effect, now - age);
