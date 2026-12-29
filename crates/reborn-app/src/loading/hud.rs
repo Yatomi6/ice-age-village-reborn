@@ -4,6 +4,8 @@
 //! `FUN_005e0850` et `FUN_005540c4` (état de sauvegarde non décodé, U005/U029) :
 //! les ajouter ici serait un écran inventé.
 use super::*;
+#[path = "market.rs"]
+mod market;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
 use reborn_core::tutorial::Stage;
 
@@ -36,6 +38,8 @@ pub(in crate::loading) struct Habitat {
     actions: Labels,
     messages: [String; 2],
     bubble_frames: [usize; 2],
+    market: Option<market::Market>,
+    showing_candidate: bool,
     step: Stage,
     drawer_open: bool,
     step_started: u64,
@@ -200,7 +204,16 @@ impl Habitat {
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
-        for pointer in POINTERS.into_iter().chain([DRAWER]) {
+        let market = if std::env::var("REBORN_HUD_PREVIEW").as_deref() == Ok("market") {
+            Some(market::Market::load(cache)?)
+        } else {
+            None
+        };
+        for pointer in POINTERS
+            .into_iter()
+            .chain([DRAWER])
+            .chain(market.as_ref().map(|_| 51))
+        {
             let anim = *hud.anims.get(pointer)?;
             Timeline::new(anim, &hud.aframes, hud.frames.len(), DEFAULT_TICK_MS)?;
             let start = anim.first_aframe as usize;
@@ -261,6 +274,8 @@ impl Habitat {
             labels,
             messages,
             bubble_frames,
+            market,
+            showing_candidate: false,
             step: Stage::Tools,
             drawer_open: false,
             step_started: 0,
@@ -278,6 +293,19 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if let Some(market) = &self.market {
+            if self.showing_candidate {
+                return;
+            }
+            if self.step == Stage::Market {
+                return market.draw(
+                    &self.buttons,
+                    unit,
+                    w as i32,
+                    elapsed.saturating_sub(self.step_started),
+                );
+            }
+        }
         let pos = |i| position(&self.rows, i, w as i32);
         let center =
             |i: usize| pos(i) + vec2((self.rows[i][5] >> 1) as f32, (self.rows[i][6] >> 1) as f32);
@@ -381,6 +409,9 @@ impl Habitat {
         }
     }
 
+    pub(in crate::loading) fn showing_candidate(&self) -> bool {
+        self.showing_candidate
+    }
     pub(in crate::loading) fn step(&self) -> Stage {
         self.step
     }
@@ -408,6 +439,13 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
+        if let Some(market) = &self.market {
+            if self.step.accepts_widget(19, 32, self.drawer_open) && market.release(p, w) {
+                // Diagnostic seul. L'événement 2 reste réservé à 004d5a1c.
+                self.showing_candidate = true;
+                return true;
+            }
+        }
         let delta = w - 960;
         let inside = |(x, y, bw, bh): (i32, i32, i32, i32)| {
             let a = x + delta;

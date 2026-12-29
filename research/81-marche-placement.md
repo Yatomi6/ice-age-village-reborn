@@ -89,3 +89,20 @@ depuis le groupe 46 (0165ce74) entrée 0. 0070a648–0070a904 choisit
 via 0085664c une lecture de l'animation 7 si +ec == 2, sinon 2.
 La condition de fin 00856934 reste nécessaire même après les deux
 compteurs. Le contrôle visuel de placement ne transmet ni 2 ni 3.
+
+## Commande de confirmation
+
+004d6b48 transmet la liste des options à 006f0a28 sur UI+4e8,
+avec UI+468 comme objet et le mode 1. L'option 2 dépend du type du
+tutoriel actif et de UI+a30. 006f0a28 choisit les frames par option
+puis appelle 006f0d04. Les entrées 004dc954 et 004dcc38 consultent
+006f7e3c avec (0,99999,0x15b38). Dans 004dcc38, si UI+a45 est
+actif, si UI+1118 manque, si son octet +6c diffère de 1 ou son
+premier mot vaut 2, l'appel à 004dcddc est direct après le filtre.
+Sinon il faut le succès de 008087d0. 004dcddc appelle le slot virtuel
++b8 de UI+468. Un résultat pair refuse la pose. Sinon il atteint
+004dcfd0 via 004dce70. Après enregistrement par 0052fd10, la branche
+type 0 et UI+a45 nul lance 0070bd80 à 004dd404. 00709b84 incrémente
++ec s'il est inférieur à 4 avant le choix de l'effet. Restent à
+résoudre la liaison du bouton au rappel, la validité native de l'objet,
+la branche de paiement et les conditions du premier achat.

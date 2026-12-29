@@ -61,6 +61,7 @@ pub(super) struct Projection {
     snow: Sheet,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
+    candidate: Option<(Placement, [f32; 2])>,
     pub(super) passage: Passage,
 }
 
@@ -69,7 +70,7 @@ impl Sheet {
         // 006e21f8, profil 01986044 = 1. Les autres groupes restent à vérifier.
         let factor = match id {
             2 => 1.,
-            200 | 600 | 1001 => 1.33,
+            8 | 200 | 600 | 1001 => 1.33,
             606 => 2.,
             _ => return None,
         };
@@ -101,14 +102,14 @@ fn tile_world(row: i32, col: i32) -> [f32; 2] {
 }
 
 impl Projection {
-    pub(super) fn load(cache: &Path) -> Option<Self> {
+    pub(super) fn load(cache: &Path, market: bool) -> Option<Self> {
         let map =
             parse_village(&std::fs::read_to_string(cache.join("amz/start.data")).ok()?).ok()?;
         let elements = parse_elements(&std::fs::read(cache.join("tables/21_001.bin")).ok()?)?;
         let mut sheets = BTreeMap::new();
         let mut objects = Vec::new();
-        for object in map.objects {
-            let model = elements.iter().find(|e| e.name == object.name)?;
+        let mut prepare = |name: &str, x: i32, y: i32| {
+            let model = elements.iter().find(|e| e.name == name)?;
             let id = model.sprite_id;
             let sheet = match sheets.entry(id) {
                 std::collections::btree_map::Entry::Vacant(slot) => {
@@ -131,7 +132,14 @@ impl Projection {
                     || h.fmodules
                         .get(first..first + usize::from(frame.fmodule_count))?
                         .iter()
-                        .any(|m| m.flags & 0x3c != 0)
+                        .any(|m| {
+                            m.flags & 0x3c != 0
+                                && !(m.flags == 0x20
+                                    && matches!(
+                                        h.modules.get(reborn_formats::bsprite::fmodule_index(m)),
+                                        Some(reborn_formats::bsprite::Module::Marker { .. })
+                                    ))
+                        })
                 {
                     return None;
                 }
@@ -139,16 +147,35 @@ impl Projection {
             // 0073c23c et 0073d134, orientation +f1 nulle.
             let world = GRID
                 .project([
-                    f32::from(i16::try_from(object.x).ok()?) + f32::from(model.height),
-                    f32::from(i16::try_from(object.y).ok()?) + f32::from(model.width),
+                    f32::from(i16::try_from(x).ok()?) + f32::from(model.height),
+                    f32::from(i16::try_from(y).ok()?) + f32::from(model.width),
                 ])
                 .map(|v| v as f32);
-            objects.push(Placement {
+            Some(Placement {
                 sheet: id,
                 animation,
                 world,
-            });
+            })
+        };
+        for o in &map.objects {
+            objects.push(prepare(&o.name, o.x, o.y)?);
         }
+        let candidate = if market {
+            let shop = reborn_formats::tables::parse_shop_entries(
+                &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
+            )?;
+            let offer = shop.iter().find(|o| o.name == "ani_sloth")?;
+            let model = elements.iter().find(|m| m.name == offer.name)?;
+            let cell = GRID.cell(CENTER.map(|v| v as i32))?;
+            let (x, y) = reborn_core::tutorial::first_habitat_anchor(&map, &elements, model, cell)?;
+            eprintln!("Contrôle P19 depuis {cell:?} vers ({x},{y}), sans achat.");
+            Some((
+                prepare(&model.name, x, y)?,
+                GRID.project([x as f32, y as f32]).map(|v| v as f32),
+            ))
+        } else {
+            None
+        };
         // 004bd030 et 00661f74, grille de 00662544.
         let snow = Sheet {
             texture: load_texture(&cache.join("textures/17_000.png"))?,
@@ -164,11 +191,18 @@ impl Projection {
             snow,
             sheets,
             objects,
+            candidate,
             passage: Passage::default(),
         })
     }
 
-    pub(super) fn draw(&self, size: [u32; 2], now: u64) -> Option<Option<u64>> {
+    pub(super) fn draw(&self, size: [u32; 2], now: u64, placement: bool) -> Option<Option<u64>> {
+        let (extra, center) = if placement {
+            let (item, c) = self.candidate.as_ref()?;
+            (Some(item), *c)
+        } else {
+            (None, CENTER)
+        };
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
         let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let view = Viewport::new([width, 640], size)?;
@@ -180,15 +214,15 @@ impl Projection {
         };
         for row in 0..14 {
             for col in 0..14 {
-                let pivot = screen(tile_world(row, col), CENTER, zoom, anchor);
+                let pivot = screen(tile_world(row, col), center, zoom, anchor);
                 let mut item = Item::new(Content::Frame(ground, SNOW_FRAME), pivot);
                 item.scale = [zoom * 0.5; 2]; // 00662680, profil 004c78b8
                 items.push(item);
             }
         }
-        for obj in &self.objects {
+        for obj in self.objects.iter().chain(extra) {
             let sheet = &self.sheets[&obj.sheet];
-            let pivot = screen(obj.world, CENTER, zoom, anchor);
+            let pivot = screen(obj.world, center, zoom, anchor);
             let atlas = Atlas {
                 id: u32::from(obj.sheet),
                 header: &sheet.header,

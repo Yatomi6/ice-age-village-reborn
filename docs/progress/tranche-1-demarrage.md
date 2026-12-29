@@ -245,3 +245,17 @@ tiroir fermé. La comparaison du tiroir ouvert reste à faire.
 deux entrées du moteur. La vérification hors écran injecte les événements
 de marché, du monde et de P6. Le client ne les produit pas encore.
 U030 et essai propriétaire ouverts.
+
+## Diagnostic P19 et position proposée (U030)
+
+[Sources](../../research/81-marche-placement.md). Lancer en paysage
+`REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`.
+Six clics depuis le dialogue, attendre le zoom, Menu, Boutique, puis
+appuyer et relâcher sans bouger sur la bande verte. Vérifié en 1280 × 720
+sur le client local. Un clic au milieu de la carte ne valide rien.
+Départ (4,7), proposition (8,3) sur ce cache. Le cadre et la flèche
+sont partiels, la carte n'a ni contenu ni prix. Le bouton de fermeture
+est inactif. Pas de débit, de sauvegarde, de confirmation ni de séquence
+Animal. Comparaison avec l'original et essai propriétaire en attente.
+Le parcours normal reste au marché. Test de grille et compteurs via
+`cargo test -p reborn-core`. Vérification globale avec `./dev check`.
