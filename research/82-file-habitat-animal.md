@@ -110,3 +110,28 @@ ni de `21_002` ni de cette branche seule. Aucun index n'est donc rendu ou
 cliquable par approximation. Le rendu P13 reste explicitement derrière
 `REBORN_HUD_PREVIEW=market`; le parcours normal ne présente pas cette coquille
 comme le vrai panneau.
+
+## Sortie native après épuisement
+
+`004b0a30` n'est pas une entrée de fonction : c'est une branche dans le code
+qui ouvre P6. L'assembleur vérifié autour de `004b0a28–004b0a54` lit `UI+0xa30`.
+Quand ce champ vaut zéro, les arguments du panneau sont `6, 0, 1`; sinon le
+premier argument devient `0x55`. Le chemin appelle `00497640`, puis transmet
+l'événement `4` à `006fb7f8`, `006fada8` et `006fd908`. Cela confirme la branche
+P6 pour le profil tutoriel, sans identifier à lui seul tous les rappels du
+panneau.
+
+À la sortie de la file, `006f6aac` met `UI+0xa30` à un si le niveau est
+inférieur à 2, appelle `004cc21c` puis `004b5114`, et remet l'index courant à
+`-1`. `004cc21c` appelle `006f69ac` et ferme via `004bcc38(UI, 3, 0)`; le champ
+`UI+0x11ff6` n'est posé que sous sa condition de niveau. `004b5114` peut
+retourner avant toute sauvegarde si `00642ca4()` n'est pas vide, `UI+0xf56`
+est actif, la clé `Breeding1` est présente ou `UI+0xaba` est actif. Sinon il
+construit l'état sauvegardé, choisit `IceAgeMap` ou `IceAgeDinoMap` via
+`UI+0x11fe8`, puis appelle `0048d4fc` et `004b6fec`. La fin de file a donc des
+effets conditionnels de sauvegarde; elle ne se réduit pas à masquer la bulle.
+
+L'adresse `004b0a30` est documentée comme bloc d'instructions, pas comme
+fonction décompilée. La sortie complète de `004b5114` est dans les journaux
+Ghidra privés; les conditions exactes du profil standard restent à vérifier
+avant de relier cette branche dans le client.
