@@ -5,19 +5,13 @@ use std::cell::Cell;
 pub(super) struct Market {
     rows: Vec<Vec<i16>>,
     layers: Vec<(usize, Sprite, usize)>,
-    store_rows: Vec<Vec<i16>>,
-    store_layers: Vec<(usize, Sprite, usize)>,
-    store_font: Labels,
-    store_titles: [String; 2],
     press: Cell<Option<Vec2>>,
 }
 
 impl Market {
-    pub(super) fn load(cache: &Path, lang: &LoadedLang) -> Option<Self> {
+    pub(super) fn load(cache: &Path, _lang: &LoadedLang) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
-        let store_rows = records(&std::fs::read(cache.join("blobs/19_013.bin")).ok()?)?;
         let mut layers = Vec::new();
-        let mut store_layers = Vec::new();
         let base = rows.first()?;
         if base.len() != 30 || base[1] != 95 || base[26] != 5 {
             return None;
@@ -34,52 +28,11 @@ impl Market {
             let frame = usize::try_from(r[6]).ok()?;
             layers.push((i, Sprite::load(cache, r[5], &[frame])?, frame));
         }
-        // P=13 static shell, in the order used by 55e500. Dynamic article
-        // cards are deliberately not synthesized here; 006aea64 determines
-        // their list and ordering from player/world state (research/71 §4).
-        for i in [2, 48, 49, 50, 51, 52, 56, 57] {
-            let r = store_rows.get(i)?;
-            if r.len() != 30 || r[0] != 1 || r[7] != -1 || r[10] == 0 {
-                return None;
-            }
-            let frame = usize::try_from(r[6]).ok()?;
-            store_layers.push((i, Sprite::load(cache, r[5], &[frame])?, frame));
-        }
-        for (i, key) in [
-            (53, "MessageInventory_Title"),
-            (54, "MessageCollection_Title"),
-        ] {
-            let r = store_rows.get(i)?;
-            if r.len() != 16 || r[0] != 7 || r[5] <= 0 || r[6] <= 0 {
-                return None;
-            }
-            lang.get(key)?;
-        }
-        let store_font_header = load_header(cache, "1_005")?;
-        let store_font = Labels {
-            header: store_font_header.clone(),
-            texture: load_font_texture(&cache.join("textures/1_005.png"), &store_font_header)?,
-            advances: font_metrics(&store_font_header).0,
-            texts: Vec::new(),
-        };
-        let store_titles = [
-            lang.get("MessageInventory_Title")?.to_owned(),
-            lang.get("MessageCollection_Title")?.to_owned(),
-        ];
-        let font = store_font.font()?;
-        for (text, row) in store_titles.iter().zip([&store_rows[53], &store_rows[54]]) {
-            validate(text, &font, &store_font.header)?;
-            if font.line_width(text) <= 0. || row[5] <= 0 {
-                return None;
-            }
-        }
+        // P19 static elements are sourced from 19_019. The former 19_013
+        // overlay was the unrelated P13 inventory/collection panel.
         Some(Self {
             rows,
             layers,
-            store_rows,
-            store_layers,
-            store_font,
-            store_titles,
             press: Cell::new(None),
         })
     }
@@ -112,40 +65,14 @@ impl Market {
     }
     pub(super) fn draw(
         &self,
-        screen: &LoadingScreen,
+        _screen: &LoadingScreen,
         buttons: &Sprite,
         unit: Vec2,
         w: i32,
         ms: u64,
-        view: Viewport,
+        _view: Viewport,
     ) {
-        // P=13 layers outside the card clip. The item cards inside indices
-        // 4..46 are populated by native state and are not represented until
-        // the 006aea64 profile list is reconstructed.
-        for (i, sprite, frame) in &self.store_layers {
-            sprite.draw(*frame, self.store_pos(*i, w) * unit, unit);
-        }
-        if let Some(font) = self.store_font.font() {
-            for (slot, row_index) in [53usize, 54].into_iter().enumerate() {
-                let row = &self.store_rows[row_index];
-                let text = &self.store_titles[slot];
-                // 0053f500 passes scale 0, measures through 0053f6d8 and
-                // uses frame-width/measured-width only when it overflows.
-                let width = font.line_width(text);
-                let scale = (row[5] as f32 / width).min(1.);
-                let center = self.store_pos(row_index, w)
-                    + vec2(f32::from(row[5] >> 1), f32::from(row[6] >> 1));
-                text_layer(
-                    screen,
-                    view,
-                    &self.store_font.texture,
-                    &font,
-                    text,
-                    center + vec2(0., baseline(&self.store_font.header, scale)),
-                    scale,
-                );
-            }
-        }
+        // P19 shell and target card: table 19_019 (research/81, /83).
         let p = Vec2::from(mouse_position()) / unit;
         if is_mouse_button_pressed(MouseButton::Left) {
             self.press.set(self.hit(p, w).then_some(p));
@@ -164,14 +91,5 @@ impl Market {
                 buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
         }
-    }
-
-    fn store_pos(&self, i: usize, w: i32) -> Vec2 {
-        let row = &self.store_rows[i];
-        let x = i32::from(self.store_rows[0][2]);
-        vec2(
-            f32::from(row[2]) + (x * w / 960 - x) as f32,
-            f32::from(row[3]),
-        )
     }
 }
