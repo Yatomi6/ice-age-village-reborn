@@ -53,3 +53,46 @@ vers le bas. 0070b4b4–0070b4ec ajoute les deux composantes fois zoom
 et UI+11e50 au pivot projeté de 0073c1b0. Sans retournement, 00709fd0
 lit le bit bas du FModule via 0078b644. 0070ca20–0070ca5c applique
 la transformation 2 si ce bit est actif, et la même échelle de caméra.
+
+## Zoom et choix de carte
+
+Le rectangle bleu à droite est reproductible pendant l'attente de zoom
+en 1280 × 720. La jointure start.data → 21_001 identifie ld_water à
+(16,−24), sprite 606, animation 0 de 58.pak_006. La projection des bornes
+des entrées de cet atlas ne laisse que cet objet dans le champ initial.
+0066545c teste quatre noms exacts dont ld_water. En 0073bc64, le marqueur
++141 non nul force le retour vrai en 0073bd34. 0073be98 poursuit alors
+le dessin. Ce test ne justifie donc pas de masquer l'eau.
+
+003c8280–003c8368 initialise les premières chaînes de 019ab770.
+004bba68 et 004c9834 indexent ce tableau par pas de 24 octets.
+004bb840–004bb8c0 et 004c4404–004c4480 sélectionnent UI+a10.
+Hors monde alternatif, on part de 1 (start.data). 006869b0 saute à
+00834544, qui cherche la clé d'indice donné dans 019ce148 et teste
+l'octet +38 de l'entrée trouvée. 003e6edc–003e6fc8 donne les noms.
+
+- 19, FirstUpdateMap, sélectionne 2 (start_update.data).
+- 20, FirstUpdateBiggerMap, sélectionne 3 (start_update2.data).
+- 21, FirstUpdateMap3, sélectionne 3 ou 4 (start_update3.data pour 4)
+  selon la garde supplémentaire de l'appelant.
+
+0050b4b4–0050b4fc marque ces clés lors des mises à jour correspondantes.
+Aucune des trois variantes ne porte la même entrée ld_water isolée.
+Cela ne prouve pas quelle variante charger sur profil neuf. De plus le
+dessin direct du sol de [79](79-hud-habitat.md) dépend de cet indice.
+Les 759 placements de start.data ne contiennent pas les marcheurs.
+La méthode de tri Villager 0071c298 est décrite en [26](26-village-rules.md),
+mais ne prouve ni le point d'apparition ni la trajectoire.
+
+## Contrôle local
+
+Diagnostic market, langue 1, Xvnc privé 1280 × 720. Depuis le logo,
+six répliques, menu, boutique, bande verte, coche. Un occupant visible
+pendant la consigne. Clic hors cible sans effet, puis clic sur le sol de
+l'habitat et sur la fiche 3. Deux occupants visibles et passage à
+Exhausted après le délai, débit local unique du compagnon, sans écriture
+de sauvegarde. Comparaison avec les captures privées de la version modifiée,
+sans prendre ses soldes comme référence. Le panneau ne comporte pas encore
+le titre, le prix, les légendes secondaires et les valeurs de production.
+Les effets visuels et le départ décalé du deuxième lecteur manquent.
+Aucune conclusion sur la montée de niveau ou la fin du tutoriel.

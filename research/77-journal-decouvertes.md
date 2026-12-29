@@ -1,5 +1,13 @@
 # 77 — Journal des découvertes et des impasses (démarrage)
 
+## 29 décembre — [premier compagnon](87-selection-compagnon.md)
+
+Le diagnostic market va du logo aux deux paresseux animés. Vérifié en
+français sur le client Rust en 1280 × 720. La file Habitat/Animal s'épuise.
+Le niveau 2 et le deuxième dialogue ne sont pas reliés. Restent notamment
+les marcheurs, l'océan au zoom, la position proposée, P19 et P6 incomplets,
+les effets et le départ du second occupant. Essai propriétaire en attente.
+
 ## 29 décembre — [consigne Animal](86-consigne-animal.md)
 
 Le diagnostic market affiche la consigne et la flèche après la coche.

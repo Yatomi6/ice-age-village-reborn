@@ -1,5 +1,20 @@
 # Tranche 1 — Démarrage
 
+## 29 décembre — [premier compagnon](../../research/87-selection-compagnon.md)
+
+Le diagnostic market va du logo aux deux paresseux animés. Vérifié en
+français sur le client Rust en 1280 × 720. La file Habitat/Animal s'épuise.
+Le niveau 2 et le deuxième dialogue ne sont pas reliés. Restent notamment
+les marcheurs, l'océan au zoom, la position proposée, P19 et P6 incomplets,
+les effets et le départ du second occupant. Essai propriétaire en attente.
+
+`REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+
+Passer les six répliques, ouvrir le menu puis la boutique, cliquer sur la
+bande verte de la carte vide, puis sur la coche sans déplacer l'habitat.
+Après la consigne de Sid, cliquer sur le sol de l'habitat puis sur le
+bouton vert du compagnon. Attendre la fin du délai. Aucun état sauvegardé.
+
 ## 29 décembre — [consigne Animal](../../research/86-consigne-animal.md)
 
 Le diagnostic market affiche la consigne et la flèche après la coche.
