@@ -185,6 +185,20 @@ fn road_animation(roads: &std::collections::BTreeSet<(i32, i32)>, x: i32, y: i32
         })
 }
 
+// 0073b304, 00721160 et 00713e80. Seulement les classes de start.data (UI+a10 = 1).
+fn map_priority(kind: u16, subtype: u16, v144: u8, name: &str) -> Option<i32> {
+    match (kind, subtype) {
+        (2, 5) => Some(match name {
+            "ld_water" | "ld_water_left" | "ld_water_right_bottom" => 1,
+            _ => 2,
+        }),
+        (2, 2 | 3) => Some(1),
+        (2, 1 | 4) => Some(if v144 == 2 { 1 } else { 3 }),
+        (1, 0) => Some(3),
+        _ => None,
+    }
+}
+
 impl Projection {
     pub(super) fn load(cache: &Path, market: bool) -> Option<Self> {
         let mut map =
@@ -273,12 +287,23 @@ impl Projection {
             })
         };
         for o in &map.objects {
-            if market && elements.iter().find(|m| m.name == o.name)?.type_ == 0 {
+            let model = elements.iter().find(|m| m.name == o.name)?;
+            if market && model.type_ == 0 {
                 eprintln!("U030 : sélection de la cible ambiguë dans start.data.");
                 return None;
             }
-            objects.push(prepare(&o.name, o.x, o.y)?);
+            let key = reborn_core::village::building_key(
+                map_priority(model.type_, model.subtype, model.v144, &model.name)?,
+                (o.x as i16, o.y as i16),
+                (f32::from(model.height) * 0.5, f32::from(model.width) * 0.5),
+                GRID.half.into(),
+            );
+            objects.push((key, prepare(&o.name, o.x, o.y)?));
         }
+        // 0052fd10 insère avant les clés égales, 00551f60 parcourt vers +100.
+        objects.reverse();
+        objects.sort_by_key(|(key, _)| *key);
+        let objects: Vec<_> = objects.into_iter().map(|(_, item)| item).collect();
         let mut residents = None;
         let candidate = if market {
             let shop = reborn_formats::tables::parse_shop_entries(
@@ -692,6 +717,13 @@ mod tests {
         assert_eq!(pan.sample(1000, target).y, 25.);
         assert_eq!(pan.sample(1250, None).y, 37.5);
         assert_eq!(pan.sample(1500, None).y, 37.5);
+    }
+
+    #[test]
+    fn water_priority_overrides_template_flag_for_shore() {
+        assert_eq!(map_priority(2, 5, 2, "ld_water"), Some(1));
+        assert_eq!(map_priority(2, 5, 2, "ld_water_b_l"), Some(2));
+        assert_eq!(map_priority(2, 1, 0, "env_tree_m"), Some(3));
     }
 
     #[test]
