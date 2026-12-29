@@ -16,6 +16,8 @@ pub(super) struct Market {
     shift: Vec2,
     title: String,
     heading: Labels,
+    info: Sprite,
+    price: CoinPrice,
 }
 
 impl Market {
@@ -25,6 +27,7 @@ impl Market {
         lang: &LoadedLang,
         title: &str,
         font: &Font,
+        price: CoinPrice,
     ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
         let mut layers = Vec::new();
@@ -48,12 +51,22 @@ impl Market {
         if model.type_ != 0 || model.v12c != 100 {
             return None;
         }
-        for i in [33, 94, 96, 138] {
+        for i in [33, 94, 96, 99, 138, 145] {
             let r = rows.get(i)?;
             if r.len() != 16 || r[0] != 7 || r[11] != base[1] || r[5] <= 0 || r[6] <= 0 {
                 return None;
             }
         }
+        let button = rows.get(36)?;
+        if button.len() != 30
+            || button[27] != base[1]
+            || button[5] != 200
+            || button[6] != 76
+            || button[20] != 77
+        {
+            return None;
+        }
+        let info = Sprite::load(cache, button[5], &[76, 77])?;
         let reference = rows.get(93)?;
         if reference.len() != 30
             || reference[27] != base[1]
@@ -115,6 +128,8 @@ impl Market {
             shift,
             title: title.to_owned(),
             heading,
+            info,
+            price,
             layers,
             press: Cell::new(None),
         })
@@ -219,6 +234,21 @@ impl Market {
             [34. / 255., 150. / 255., 201. / 255.],
             &screen.font_atlas,
         );
+        // 00603e90, la référence X inclut le décalage de 005fb8fc.
+        self.price.draw(
+            screen,
+            view,
+            &font,
+            anchor + self.pos(99, w) - reference - vec2(3., 0.),
+            hud.space,
+        );
+        // 00608cb8, slot 3 normal, état +fa8 nul.
+        let info = self.pos(36, w) + vec2(3., INITIAL_SCROLL);
+        let clip = self.pos(145, w);
+        let extent = vec2(f32::from(self.rows[145][5]), f32::from(self.rows[145][6]));
+        if info.cmpge(clip).all() && info.cmple(clip + extent).all() {
+            self.info.draw(76, info * unit, unit);
+        }
         // 005c282c–005c2880, alignement 4 (origine gauche, haut).
         if let Some(face) = self.heading.font() {
             let text = &self.heading.texts[0];

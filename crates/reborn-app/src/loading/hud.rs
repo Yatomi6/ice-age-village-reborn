@@ -174,6 +174,10 @@ fn next_step(
     }
 }
 
+#[path = "coin_price.rs"]
+mod coin_price;
+use coin_price::CoinPrice;
+
 impl Habitat {
     pub(in crate::loading) fn load(
         cache: &Path,
@@ -182,6 +186,7 @@ impl Habitat {
         header: &BspriteHeader,
         mapping: &[Option<u32>],
         advances: &[f32],
+        initial: Option<FirstFamily>,
     ) -> Option<Self> {
         if index >= 5 {
             return None;
@@ -220,12 +225,21 @@ impl Habitat {
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
             let model = models.iter().find(|m| m.name == "ani_sloth")?;
-            let panel = companion::Panel::load(cache, lang, model)?;
+            let [first, second] = initial?.prices();
+            let panel = companion::Panel::load(
+                cache,
+                lang,
+                model,
+                CoinPrice::load(cache, lang, second, 182, true)?,
+            )?;
+            validate(&panel.price.number, &font, header)?;
+            let price = CoinPrice::load(cache, lang, first, 22, false)?;
+            validate(&price.number, &font, header)?;
             validate(&panel.title, &font, header)?;
             validate(&panel.buy, &font, header)?;
             frames.extend(panel.icons());
             frames.extend([58, 59, 60, 61, 321]);
-            let market = market::Market::load(cache, model, lang, &panel.title, &font)?;
+            let market = market::Market::load(cache, model, lang, &panel.title, &font, price)?;
             (Some(panel), Some(market))
         } else {
             (None, None)

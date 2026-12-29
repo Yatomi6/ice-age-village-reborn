@@ -252,6 +252,10 @@ impl FirstFamily {
             pending: None,
         })
     }
+    /// 006022d4 and 005bea58, the prices used by this first-family profile.
+    pub fn prices(&self) -> [i64; 2] {
+        [self.habitat, self.companion]
+    }
     pub fn coins(&self) -> i64 {
         self.coins
     }

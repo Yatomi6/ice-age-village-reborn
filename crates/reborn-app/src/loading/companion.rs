@@ -6,6 +6,7 @@ pub(super) struct Panel {
     rows: Vec<Vec<i16>>,
     background: Sprite,
     controls: Sprite,
+    pub(super) price: CoinPrice,
     pub(super) title: String,
     pub(super) buy: String,
 }
@@ -15,6 +16,7 @@ impl Panel {
         cache: &Path,
         lang: &LoadedLang,
         model: &reborn_formats::tables::ElementDef,
+        price: CoinPrice,
     ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_006.bin")).ok()?)?;
         let base = rows.get(1)?;
@@ -31,7 +33,7 @@ impl Panel {
                 return None;
             }
         }
-        for i in [10, 17, 18] {
+        for i in [10, 13, 17, 18] {
             let row = rows.get(i)?;
             if row.len() != 16 || row[11] != base[1] {
                 return None;
@@ -46,6 +48,7 @@ impl Panel {
         let controls = Sprite::load(cache, rows[3][5], &frames)?;
         controls.header.frames[frames[1]].bounds?;
         Some(Self {
+            price,
             title: lang.get(&model.loc_key)?.to_owned(),
             captions: [
                 lang.get("MessageContextButtonMove")?.to_owned(),
@@ -134,6 +137,15 @@ impl Panel {
             &self.buy,
             center,
             1.,
+        );
+        // 005c824c–005c8280, fiche 13.
+        let r = &self.rows[13];
+        self.price.draw(
+            screen,
+            view,
+            &font,
+            pos(13) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1)),
+            hud.space,
         );
         // 00573258 et 00573350, police 0x51f et alignement 3.
         if let Some(labels) = hud.labels.font_with_map(screen.mapping.as_deref()) {

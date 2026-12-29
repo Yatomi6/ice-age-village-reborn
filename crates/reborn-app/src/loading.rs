@@ -277,6 +277,7 @@ impl LoadingScreen {
             &font_header,
             mapping.as_deref()?,
             &advances,
+            projection.as_ref().and_then(village::Projection::family),
         )?);
         Some(Self {
             projection,
