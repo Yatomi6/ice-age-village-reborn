@@ -136,6 +136,16 @@ fn tile_world(row: i32, col: i32) -> [f32; 2] {
     .map(|v| v as f32)
 }
 
+// 004dee10, 0073d658. Monde standard, routes ordinaires sur une case.
+fn road_animation(roads: &std::collections::BTreeSet<(i32, i32)>, x: i32, y: i32) -> usize {
+    [(x - 1, y), (x, y + 1), (x + 1, y), (x, y - 1)]
+        .into_iter()
+        .enumerate()
+        .fold(0, |mask, (bit, cell)| {
+            mask | (usize::from(roads.contains(&cell)) << bit)
+        })
+}
+
 impl Projection {
     pub(super) fn load(cache: &Path, market: bool) -> Option<Self> {
         let mut map =
@@ -156,6 +166,17 @@ impl Projection {
             object.y = i32::from(object.y.wrapping_add(dy) as i16);
         }
         let elements = parse_elements(&std::fs::read(cache.join("tables/21_001.bin")).ok()?)?;
+        let mut roads = std::collections::BTreeSet::new();
+        for o in &map.objects {
+            let model = elements.iter().find(|m| m.name == o.name)?;
+            if (model.type_, model.subtype) == (2, 2)
+                && (model.name != "env_road"
+                    || (model.width, model.height) != (1, 1)
+                    || !roads.insert((o.x, o.y)))
+            {
+                return None;
+            }
+        }
         let mut family = None;
         let mut sheets = BTreeMap::new();
         let mut objects = Vec::new();
@@ -169,7 +190,11 @@ impl Projection {
                 std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
             };
             let h = &sheet.header;
-            let animation = usize::from(model.anim);
+            let animation = if (model.type_, model.subtype) == (2, 2) {
+                road_animation(&roads, x, y)
+            } else {
+                usize::from(model.anim)
+            };
             let anim = *h.anims.get(animation)?;
             Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)?;
             let start = usize::from(anim.first_aframe);
@@ -597,6 +622,16 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn road_turn_and_endpoints_ignore_diagonals() {
+        let roads = [(0, 0), (1, 0), (2, 0), (2, -1), (2, -2)]
+            .into_iter()
+            .collect();
+        for (x, y, expected) in [(0, 0, 4), (1, 0, 5), (2, 0, 9), (2, -1, 10), (2, -2, 2)] {
+            assert_eq!(road_animation(&roads, x, y), expected);
+        }
+    }
+
     #[test]
     fn ground_steps_match_half_scale_tile() {
         let [x, y] = tile_world(0, 0);
