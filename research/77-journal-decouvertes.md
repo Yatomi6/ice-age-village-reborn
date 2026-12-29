@@ -49,6 +49,31 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   leur consommation unique (`0082108c` → `00505dc8` → `00504e98`) ; le mode
   diagnostic reste séparé et forcé par `REBORN_HUD_PREVIEW`. Test ajouté.
 
+## 29 décembre 2026 — liste d'offres P13 et sortie du tutoriel
+
+- `004951e8 → 0062c6fc` cherche `ani_sloth` par nom dans les offres
+  `UI+0xff0..+0xff8`; `UI+0x9bc` reçoit la sélection et `005f1edc` positionne
+  page/cursor. `005f1edc` copie les pointeurs visibles dans `UI+0x1008`, puis
+  `004db994` met à jour les états dans `UI+0xfa8`.
+- Cette route ne remplit pas `UI+0x1050/+0x1068`, que `00494a90` construit
+  depuis `0069eaac` et que `61cda4` lit pour dessiner les cartes P13. La
+  visibilité des fiches dynamiques et leur lien avec les offres restent
+  inconnus; la seule sélection de `ani_sloth` ne permet pas de rendre une
+  carte.
+- `0048c6b4 → 00642f60 → 0069d8e8` remet les deux arbres de la collection à
+  vide. `00832ef4` peut recharger les entrées via `0069dd68`, mais son appelant
+  identifié `007b196c` ne charge que pour le tag `IOS`; la branche `ANDROID`
+  revient sans chargement. Les exports ne prouvent ni le contenu complet du
+  profil neuf, ni un chemin depuis le boot vers ce loader.
+- La factory `006f8930` connaît d'autres constructeurs de tutoriel. Le
+  dispatch explicite retrouvé dans `004c5148` crée la file initiale; `006f6aac`
+  ne rappelle pas la factory à son épuisement. Les xrefs directes n'excluent
+  toutefois pas tous les appels indirects au slot. Les captures privées
+  disponibles s'arrêtent à la bulle d'introduction et ne montrent ni achat, ni
+  pose, ni fin du tutoriel.
+- Détails : [P13](71-panneau-p13.md),
+  [file Habitat/Animal](82-file-habitat-animal.md), [U030](../UNKNOWNS.md).
+
 ## 29 décembre 2026
 
 ### Ce qui a été exploré
@@ -252,3 +277,18 @@ sont dans [`UNKNOWNS.md`](../UNKNOWNS.md).
   puis zoom, cas 0 avec Objectifs/Menu, clic STUFF → cas 1 (bulle Shop,
   flèche tournée), clic Shop → cas 2 (bulle masquée). Acteurs du village,
   sons et panneau 0x13 restent hors de ce jalon (U003, U016, U027, U030).
+
+## 29 décembre 2026 — remplissage P13 et callbacks vers la file
+
+- `00494a90` reconstruit les rangs de P13 à partir de `0069eaac`, avec 12
+  positions UI ; `004945ec` ouvre ce panneau et cherche `ani_sloth` dans la
+  collection uniquement sous la garde d'étape type 3. L'index de repli zéro ne
+  garantit pas une carte. Le reset `0069d8e8` reste le dernier état profil neuf
+  Android prouvé; aucune source ne peuple ensuite son singleton avant P13.
+- Dans `0050bf6c`, les cases `0x32/0x33` peuvent rappeler le tuto et
+  `006f6aac` si l'article courant n'est pas `UP13SidDiving_T0`. Cette route
+  n'identifie ni l'interaction émettrice ni la destination après l'épuisement.
+  Elle élargit la piste des callbacks sans prouver une étape ultérieure.
+- `0080834c` initialise le portefeuille neuf avec les valeurs lues `5000` et
+  `20` dans l'exécution isolée documentée en [82](82-file-habitat-animal.md);
+  U021 est maintenant limité au header de sauvegarde opaque et son évolution.

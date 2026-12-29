@@ -155,24 +155,57 @@ Le chemin de première ouverture observé `0048c6b4` appelle `00642f60`, puis
 `0069d8e8`. Cette dernière vide l'arbre 0, recrée les deux modes d'arbre vides,
 remet le champ `+0x68` du gestionnaire à zéro et vide l'autre arbre. Aucun
 ajout au singleton P13 entre cette remise à zéro et la première ouverture de
-P13 n'est établi dans les chemins examinés. L'appel de `004951e8` résout
+P13 n'est établi dans les chemins de démarrage examinés. `004951e8` résout
 `ani_sloth` via `00683f84`, l'offre via `006ad93c`, configure le panneau par
-`0049437c` et demande à `0062c6fc` de sélectionner un article dans
-`UI+0xff0`; il ne remplit pas le singleton ni les vecteurs `UI+0x1050` et
-`UI+0x1068`. Ces vecteurs de clé/compte sont alimentés par `00494a90` à partir
-de `0069eaac`, tandis que les pointeurs de liste d'offres `UI+0xff0..+0xff8`
-sont construits par `00621a90`/`006aea64` et triés par `006afecc`. Aucun lien
-direct entre ces deux listes n'est établi.
+`0049437c`, puis `0062c6fc` compare le nom cible à `UI+0xff0..+0xff8`, écrit
+l'index dans `UI+0x9bc` et appelle `005f1edc` pour caler la page/position du
+curseur. `005f1edc` copie les pointeurs visibles dans `UI+0x1008`; `004db994`
+met à jour les états de ces entrées dans `UI+0xfa8`. Ce chemin ne remplit pas
+le singleton P13 ni les vecteurs de clés/comptes `UI+0x1050/+0x1068`, que
+`00494a90` construit depuis `0069eaac` et que `61cda4` lit pour dessiner les
+cartes dynamiques. La correspondance entre les deux listes et les écritures
+qui rendent visibles ces slots restent inconnues.
+
+Un autre chemin peut repeupler le singleton : `00832ef4` valide un flux,
+réinitialise le gestionnaire, puis appelle `0069dd68` pour chaque entrée
+désérialisée. Son seul appelant de corps identifié dans les exports est
+`007b196c`. Ce dernier n'appelle le chargeur que si le tag vaut `IOS`; sa
+branche `ANDROID` revient sans le charger. Les exports disponibles ne montrent
+pas de caller fonctionnel de `007b196c` ni de lien vers la première ouverture.
+Cela ne prouve donc pas le contenu du profil neuf Android; les xrefs de données
+non attribuées à une fonction ne sont pas traitées comme des appels exécutés.
 
 `0069eaac` choisit un arbre du gestionnaire `+8` avec l'octet `UI+0x11fe8`.
 Quand cet octet vaut 0, les clés du nœud sont copiées sans le filtre de modèle;
 dans l'autre mode, la fonction résout le modèle et filtre selon le premier
 short `+0x1a` de la liste à `+0x70`. Dans cette fonction, `0069f598` ajoute
-les clés à la collection de sortie. Son autre caller observé `006b96d0`
+les clés à la collection de sortie. Le caller observé `006b96d0`
 utilise un receiver différent, décrit ci-dessus; il ne prouve pas l'écriture
 dans l'arbre P13. L'origine de l'arbre pour un profil neuf et son contenu à
 l'ouverture de P13 restent à établir. Cette collection est distincte de la
 liste triée produite par `006aea64`.
+
+Le remplissage UI des lignes P13 a un writer identifié : `00494a90` obtient
+la collection par `0069eaac`, vide les vecteurs `UI+0x1050..+0x1058` et
+`UI+0x1068..+0x1070`, réserve douze rangs, puis remplit le rang courant et
+jusqu'à neuf suivants, avec au plus deux rangs précédents, selon la taille de
+la collection. Les métadonnées sont calculées via `0069dc4c`. `004945ec`
+ouvre P13 et, sous ses gardes
+de tutoriel, cherche `ani_sloth` pour l'étape dynamique de type 3 (ou
+`deco_sign` pour le type 2), puis appelle `00494a90`. Quand la clé manque,
+l'index revient à zéro; cela ne prouve pas qu'une carte soit présente. Les
+handlers de `0050bf6c` peuvent rappeler `004945ec` et `00494a90`, puis écrire
+la clé sélectionnée dans `UI+0x1080`, mais cette voie d'événement ne démontre
+pas le remplissage de la collection au démarrage.
+
+Dans `0050bf6c`, les cases `0x32/0x33` lisent l'article courant depuis
+`006c7e48`. Si l'article est nul ou son nom diffère de
+`UP13SidDiving_T0`, elles appellent le slot virtuel `+0x10` de l'étape
+courante avec `0x13`, puis `006f6aac`. C'est une voie de progression possible
+pour la file initiale; l'interaction qui émet ces cases et l'article courant
+dans le profil neuf ne sont pas établis. À l'épuisement, `006f6aac` ne
+rappelle pas `006f8930`. Les références directes retrouvées ne prouvent pas
+qu'aucun callback indirect n'enchaîne une autre factory.
 
 Le profil neuf suit `0048cf6c → 00834d80(p, 0) → 0078373c → 007838e4`.
 `007838e4` écrit `1` à `Player+0x278` et vide le vecteur de noms
@@ -220,7 +253,8 @@ construit la file initiale avec `006f9fc8` (Habitat puis Animal). Les cas 3,
 initiales correspondent à `BreedAnimalTutorialStep` et
 `BuyAnimalFamilyTutorialStep`. À l'épuisement, `006f6aac` ne rappelle pas ce
 dispatch. Aucun appel runtime prouvé ne relie donc la sortie de la file
-initiale à l'une de ces autres étapes.
+initiale à l'une de ces autres étapes dans les appels directs retrouvés ; la
+recherche de xrefs directe n'exclut pas tous les appels indirects au slot.
 
 L'adresse `004b0a30` est documentée comme bloc d'instructions, pas comme
 fonction décompilée. La sortie complète de `004b5114` est dans les journaux

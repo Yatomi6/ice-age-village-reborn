@@ -4,18 +4,23 @@
 
 [Note 81](../../research/81-marche-placement.md). Le diagnostic
 `REBORN_HUD_PREVIEW=market` conserve le parcours depuis le logo.
-Le clic immobile sur 34 montre la proposition sans envoyer 2.
-Résoudre 005faf64 (décompilation intégrale non obtenue, découper
-par branches), 004d1da8 et 004d5a1c pour l'offre et les soldes.
-Suivre 006f0d04 vers 004dcc38 puis le slot +b8 de UI+468.
-Ne démarrer PlacementClock qu'après la branche 004dd404 confirmée.
-La fin des compteurs n'autorise pas à elle seule l'événement 3.
+`004951e8 → 0062c6fc` sélectionne `ani_sloth` par nom dans la liste d'offres
+`UI+0xff0..+0xff8`, puis `005f1edc` positionne page et curseur; cette chaîne
+ne remplit pas les slots de cartes `UI+0x1050/+0x1068` de P13. Le clic immobile
+sur 34 montre la proposition sans envoyer 2. Continuer par les branches
+`004d1da8`/`004d5a1c`, vérifier soldes et achat, puis `006f0d04` → `004dcc38`
+→ slot `+b8` de `UI+468`. Ne démarrer PlacementClock qu'après la branche
+`004dd404` confirmée. La fin des compteurs n'autorise pas à elle seule
+l'événement 3.
 
 
 [Note 80](../../research/80-tutoriel-habitat.md). Le client atteint
 `Stage::Market` et ferme le tiroir. Reprendre 006aea64, 006afecc,
-006b2064 et les états de première ouverture avant de composer P19.
-Le moteur attend une confirmation de 004d5a1c pour avancer.
+006b2064 et les états de première ouverture avant de composer la liste du
+marché et de relier ses fiches visibles. Le singleton collection est remis à
+vide par `0069d8e8` sur le chemin FirstOpen; le loader `00832ef4` est séparé,
+et sa branche connue ne charge que sur `IOS`. Le moteur attend une confirmation
+de `004d5a1c` pour avancer.
 Les tests injectent les événements jusqu'à la fin des deux entrées.
 Le parcours jouable s'arrête au clic sur Boutique.
 

@@ -31,6 +31,25 @@ parcourt P55 → village (projection partielle `start.data`) → HUD cas 0 → c
 
 Statut : **en cours (implémentation et vérification)** · ouverte le 28 décembre 2026.
 
+## Mise à jour U030 — chaîne P13/P19 et limites de preuve
+
+`004951e8 → 0062c6fc` sélectionne `ani_sloth` par nom dans
+`UI+0xff0..+0xff8`, puis `005f1edc` positionne la page et les pointeurs visibles.
+Cette liste est distincte des slots P13 `UI+0x1050/+0x1068` lus par `61cda4`.
+`00494a90` remplit les rangs P13 depuis `0069eaac`; `004945ec` peut chercher
+`ani_sloth` dans cette collection sous une garde du tuto, mais un index de
+repli à zéro n'atteste pas que l'article y soit. `0050bf6c` cases `0x32/0x33`
+peuvent appeler le callback de file puis `006f6aac` si l'article courant
+diffère de `UP13SidDiving_T0`; l'interaction source de ces cases reste inconnue.
+Le premier chemin `0048c6b4 → 00642f60 → 0069d8e8` vide le singleton de
+collection. `00832ef4` sait le repeupler, mais le seul appelant de corps
+identifié `007b196c` ne charge que sur la branche IOS; aucun chemin Android
+de première ouverture n'est prouvé. La composition dynamique, l'achat, la
+pose, la file Animal et la fin du tutoriel restent donc incomplètes. Les
+captures originales locales ne documentent ni l'achat, ni la pose, ni la fin du
+tutoriel. Voir [recherche 82](../../research/82-file-habitat-animal.md) et
+[U030](../../UNKNOWNS.md).
+
 ## Objectif
 
 Reproduire à l'identique ce que voit le joueur en ouvrant le jeu :

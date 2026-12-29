@@ -242,6 +242,8 @@ impl FirstFamily {
         }
         Some(Self {
             stage: Stage::Market,
+            // 0080834c, profil neuf : premier solde lu par 00808484 = 5000
+            // (research/82, exécution isolée du binaire local).
             coins: 5000,
             offer: base,
             habitat: i64::from(offer.price),

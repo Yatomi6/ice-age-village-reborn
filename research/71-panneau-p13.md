@@ -485,11 +485,18 @@ confirmer (moyenne).
    l'arbre du gestionnaire `+8` par `UI+0x11fe8`; en mode 0, il copie les
    clés de cet arbre sans filtre de modèle. Le chemin de première ouverture
    `0048c6b4` appelle `00642f60` puis `0069d8e8`, qui vide les deux arbres P13.
-   Aucun ajout après ce reset avant la première ouverture n'est établi. Aucun
-   rang ni contenu de liste n'est donc établi. Le callback de page reste
-   `006e1844` case `0x22`; les vecteurs clés/comptes `UI+0x1050/+0x1068` ne
-   sont pas assimilés à la liste de pointeurs d'offres `UI+0xff0..+0xff8`,
-   construite par `00621a90`/`006aea64` puis triée par `006afecc`.
+   `004951e8 → 0062c6fc` cherche `ani_sloth` par nom dans les pointeurs
+   d'offres `UI+0xff0..+0xff8`, écrit la sélection dans `UI+0x9bc` et appelle
+   `005f1edc` pour positionner page et curseur; cette voie ne remplit pas
+   `UI+0x1050/+0x1068`. Ces vecteurs de clés/comptes sont alimentés par
+   `00494a90` depuis `0069eaac`, puis lus par `61cda4` pour dessiner les cartes.
+   `005f1edc` copie séparément les pointeurs visibles dans `UI+0x1008`; le lien
+   entre ces listes et les écritures qui activent les slots de carte reste
+   inconnu. Un chargement peut repeupler le singleton : `00832ef4` appelle
+   `0069dd68` par entrée du flux, mais son appelant identifié `007b196c`
+   n'exécute cette voie que sous le tag `IOS`; la branche `ANDROID` ne la
+   charge pas. Aucun chemin depuis le premier lancement Android n'est établi
+   dans les exports disponibles.
 2. **Prix / monnaie** : le panneau n'affiche en `61cda4` qu'un format
    `x%i` conditionné à `count > 1` et `item+0x30 != 0`. Le prix en pièces
    ou glands n'est pas lu dans le corps de P=13 (probablement dans
