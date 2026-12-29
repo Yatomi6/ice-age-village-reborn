@@ -2,6 +2,16 @@
 
 ## Reprise Boutique (U030)
 
+[Note 81](../../research/81-marche-placement.md). Le diagnostic
+`REBORN_HUD_PREVIEW=market` conserve le parcours depuis le logo.
+Le clic immobile sur 34 montre la proposition sans envoyer 2.
+Résoudre 005faf64 (décompilation intégrale non obtenue, découper
+par branches), 004d1da8 et 004d5a1c pour l'offre et les soldes.
+Suivre 006f0d04 vers 004dcc38 puis le slot +b8 de UI+468.
+Ne démarrer PlacementClock qu'après la branche 004dd404 confirmée.
+La fin des compteurs n'autorise pas à elle seule l'événement 3.
+
+
 [Note 80](../../research/80-tutoriel-habitat.md). Le client atteint
 `Stage::Market` et ferme le tiroir. Reprendre 006aea64, 006afecc,
 006b2064 et les états de première ouverture avant de composer P19.

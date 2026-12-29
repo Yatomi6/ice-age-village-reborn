@@ -159,3 +159,61 @@ pub fn building_key(
         (u + v) * factors.1 as f32,
     )
 }
+
+impl Grid {
+    /// 004da8c4, 00531dc4 puis 004d692c. Voir research/81.
+    pub fn market_anchor(&self, mut rect: Rect, mask: Mask) -> Option<(i32, i32)> {
+        let xmax = self.width.checked_sub(i32::try_from(rect.width).ok()?)?;
+        let ymax = self.height.checked_sub(i32::try_from(rect.height).ok()?)?;
+        if xmax < 0 || ymax < 0 || rect.width == 0 || rect.height == 0 {
+            return None;
+        }
+        let x0 = rect.x.clamp(0, xmax);
+        let y0 = rect.y.clamp(0, ymax);
+        let mut nearest = None;
+        for x in 0..=xmax {
+            for y in 0..=ymax {
+                let d = i64::from(x - x0).pow(2) + i64::from(y - y0).pow(2);
+                if nearest.is_none_or(|(best, _, _)| d < best)
+                    && !self.blocked(Rect { x, y, ..rect }, Mask::Override(0x400), Bounds::Strict)
+                {
+                    nearest = Some((d, x, y));
+                }
+            }
+        }
+        let (_, x, y) = nearest?;
+        rect.x = x;
+        rect.y = y;
+        let limit = (rect.width.max(rect.height) + 1).max(4);
+        if let Some((x, y)) = self.first_free(rect, mask, limit) {
+            rect.x = x;
+            rect.y = y;
+        }
+        self.first_free(rect, mask, 100)
+    }
+}
+
+#[cfg(test)]
+mod market_tests {
+    use super::*;
+    #[test]
+    fn unlocked_anchor_uses_x_first_and_collision_search_runs_again() {
+        let mut grid = Grid::new(12, 12, vec![0x401; 144]).unwrap();
+        let r = Rect {
+            x: 5,
+            y: 5,
+            width: 1,
+            height: 1,
+        };
+        let m = Mask::Object(0x46);
+        assert_eq!(grid.market_anchor(r, m), None);
+        for x in [4, 6] {
+            grid.release(Rect { x, ..r }, 0x400);
+        }
+        assert_eq!(grid.market_anchor(r, m), Some((4, 5)));
+        grid.occupy(Rect { x: 4, ..r }, 2);
+        grid.occupy(Rect { x: 6, ..r }, 2);
+        grid.release(Rect { x: 11, ..r }, 0x400);
+        assert_eq!(grid.market_anchor(r, m), Some((11, 5)));
+    }
+}

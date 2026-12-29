@@ -243,7 +243,10 @@ impl LoadingScreen {
         let projection = if isolated {
             None
         } else {
-            Some(village::Projection::load(cache)?)
+            Some(village::Projection::load(
+                cache,
+                mode.as_deref() == Some("market"),
+            )?)
         };
         let preview = Some(intro::hud::Habitat::load(
             cache,
@@ -275,7 +278,7 @@ impl LoadingScreen {
         let now = (get_time() * 1000.) as u64;
         if let Some(hud) = &self.preview {
             if let Some(scene) = &self.projection {
-                if let Some(age) = scene.draw(screen, now) {
+                if let Some(age) = scene.draw(screen, now, hud.showing_candidate()) {
                     if let Some(ms) = age {
                         hud.draw(self, screen, ms);
                     }
@@ -327,7 +330,7 @@ impl LoadingScreen {
             let advanced = hud.release_at(size, point, hud_elapsed);
             if advanced {
                 eprintln!(
-                    "Tutoriel Habitat {:?} (006faf54), UI+a27={}. Panneau 0x13 en attente (U030).",
+                    "Tutoriel Habitat {:?} (006faf54), UI+a27={}. Achat non validé (U030).",
                     hud.step(),
                     u8::from(hud.drawer_open())
                 );
