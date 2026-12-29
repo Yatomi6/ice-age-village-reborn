@@ -217,6 +217,7 @@ impl Habitat {
         // P19 is still incomplete. Only expose the isolated market profile.
         let panel = if placement_preview {
             let panel = companion::Panel::load(cache, lang)?;
+            validate(&panel.title, &font, header)?;
             validate(&panel.buy, &font, header)?;
             frames.extend(panel.icons());
             Some(panel)
@@ -261,6 +262,15 @@ impl Habitat {
             advances,
             texts,
         };
+        if let Some(panel) = &panel {
+            if labels.header.frames.len() != mapping.len() {
+                return None;
+            }
+            let font = labels.font_with_map(Some(mapping))?;
+            for caption in &panel.captions {
+                validate(caption, &font, &labels.header)?;
+            }
+        }
         let font = labels.font()?;
         for text in &labels.texts {
             if !text.is_ascii() {
@@ -374,7 +384,8 @@ impl Habitat {
                 self.buttons
                     .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
-            if pose.finished && size[1] >= 540 {
+            // 005a4b90 teste la hauteur logique (640 ici), pas la fenêtre.
+            if pose.finished {
                 let Some(font) = self.actions.font() else {
                     return;
                 };
@@ -614,13 +625,16 @@ impl Habitat {
 
 impl Labels {
     fn font(&self) -> Option<Font<'_>> {
+        self.font_with_map(None)
+    }
+    fn font_with_map(&self, mapping: Option<&[Option<u32>]>) -> Option<Font<'_>> {
         let (height, space) = metrics(&self.header)?;
         Some(Font::new(
             Atlas {
                 id: 2,
                 header: &self.header,
             },
-            None,
+            mapping,
             &self.advances,
             space,
             height,

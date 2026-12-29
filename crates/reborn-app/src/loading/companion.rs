@@ -2,9 +2,11 @@
 use super::*;
 
 pub(super) struct Panel {
+    pub(super) captions: [String; 2],
     rows: Vec<Vec<i16>>,
     background: Sprite,
     controls: Sprite,
+    pub(super) title: String,
     pub(super) buy: String,
 }
 
@@ -25,6 +27,12 @@ impl Panel {
                 return None;
             }
         }
+        for i in [10, 17, 18] {
+            let row = rows.get(i)?;
+            if row.len() != 16 || row[11] != base[1] {
+                return None;
+            }
+        }
         let label = rows.get(12)?;
         if label.len() != 16 || label[11] != base[1] {
             return None;
@@ -33,7 +41,16 @@ impl Panel {
         let background = Sprite::load(cache, base[5], &[base[6] as usize])?;
         let controls = Sprite::load(cache, rows[3][5], &frames)?;
         controls.header.frames[frames[1]].bounds?;
+        let models = reborn_formats::tables::parse_elements(
+            &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
+        )?;
+        let model = models.iter().find(|m| m.name == "ani_sloth")?;
         Some(Self {
+            title: lang.get(&model.loc_key)?.to_owned(),
+            captions: [
+                lang.get("MessageContextButtonMove")?.to_owned(),
+                lang.get("MessageContextButtonPutAway")?.to_owned(),
+            ],
             rows,
             background,
             controls,
@@ -86,6 +103,23 @@ impl Panel {
             hud.space,
             hud.line_height,
         );
+        // 005657ec → 00581ce8, titre du modèle sélectionné.
+        let r = &self.rows[10];
+        let scale = (f32::from(r[5]) / font.line_width(&self.title)).min(1.);
+        let center = pos(10)
+            + vec2(
+                (r[5] >> 1) as f32,
+                (r[6] >> 1) as f32 + baseline(&screen.font_header, scale),
+            );
+        text_layer(
+            screen,
+            view,
+            &screen.font_atlas,
+            &font,
+            &self.title,
+            center,
+            scale,
+        );
         let r = &self.rows[12];
         let center = pos(12)
             + vec2(
@@ -101,6 +135,18 @@ impl Panel {
             center,
             1.,
         );
+        // 00573258 et 00573350, police 0x51f et alignement 3.
+        if let Some(labels) = hud.labels.font_with_map(screen.mapping.as_deref()) {
+            for (i, text) in [17, 18].into_iter().zip(&self.captions) {
+                let row = &self.rows[i];
+                let center = pos(i)
+                    + vec2(
+                        (row[5] >> 1) as f32,
+                        (row[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
+                    );
+                text_layer(screen, view, &hud.labels.texture, &labels, text, center, 1.);
+            }
+        }
         let h = &hud.buttons.header;
         if let Some(t) = Timeline::new(h.anims[51], &h.aframes, h.frames.len(), DEFAULT_TICK_MS) {
             let pose = t.sample(ms, 0);
