@@ -6,7 +6,7 @@
 use super::*;
 #[path = "market.rs"]
 mod market;
-use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
+use reborn_core::anim::{DEFAULT_TICK_MS, Timeline};
 use reborn_core::tutorial::Stage;
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
@@ -39,6 +39,7 @@ pub(in crate::loading) struct Habitat {
     messages: [String; 2],
     bubble_frames: [usize; 2],
     market: Option<market::Market>,
+    placement_preview: bool,
     showing_candidate: bool,
     step: Stage,
     drawer_open: bool,
@@ -204,8 +205,11 @@ impl Habitat {
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
-        let market = if std::env::var("REBORN_HUD_PREVIEW").as_deref() == Ok("market") {
-            Some(market::Market::load(cache)?)
+        let placement_preview = std::env::var("REBORN_HUD_PREVIEW").as_deref() == Ok("market");
+        // P13's dynamic article list is not decoded yet. Keep its static shell
+        // behind the explicit diagnostic flag; normal play must not show it.
+        let market = if placement_preview {
+            Some(market::Market::load(cache, lang)?)
         } else {
             None
         };
@@ -275,6 +279,7 @@ impl Habitat {
             messages,
             bubble_frames,
             market,
+            placement_preview,
             showing_candidate: false,
             step: Stage::Tools,
             drawer_open: false,
@@ -299,10 +304,12 @@ impl Habitat {
             }
             if self.step == Stage::Market {
                 return market.draw(
+                    screen,
                     &self.buttons,
                     unit,
                     w as i32,
                     elapsed.saturating_sub(self.step_started),
+                    view,
                 );
             }
         }
@@ -439,11 +446,13 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
-        if let Some(market) = &self.market {
-            if self.step.accepts_widget(19, 32, self.drawer_open) && market.release(p, w) {
-                // Diagnostic seul. L'événement 2 reste réservé à 004d5a1c.
-                self.showing_candidate = true;
-                return true;
+        if self.placement_preview {
+            if let Some(market) = &self.market {
+                if self.step.accepts_widget(19, 32, self.drawer_open) && market.release(p, w) {
+                    // Diagnostic seul. L'événement 2 reste réservé à 004d5a1c.
+                    self.showing_candidate = true;
+                    return true;
+                }
             }
         }
         let delta = w - 960;

@@ -154,7 +154,13 @@ pub fn first_habitat_anchor(
         let model = models.iter().find(|m| m.name == object.name)?;
         grid.occupy(footprint(object.x, object.y, model), collision(model)?);
     }
-    grid.market_anchor(footprint(x, y, target), Mask::Object(collision(target)?))
+    let mut rect = footprint(x, y, target);
+    let bits = collision(target)?;
+    let (x, y) = grid.market_anchor(rect, Mask::Object(bits))?;
+    rect.x = x;
+    rect.y = y;
+    let strict = if bits & 4 != 0 { bits | 0x10 } else { bits };
+    (!grid.blocked(rect, Mask::Object(strict), crate::village::Bounds::Strict)).then_some((x, y))
 }
 
 /// 0070bd80 puis 00709fec, pour +ec ≤ 4 (research/81).
@@ -196,4 +202,169 @@ fn placement_checks_previous_value_and_charges_transition_tick_once() {
     assert_eq!(state, BeforeEffect(0));
     assert_eq!(state.advance(1), BeforeEffect(-1));
     assert_eq!(state.advance(1).advance(0), Playing);
+}
+
+/// 0048cf6c → 00834d80 → 0080834c, profil hors ligne de research/82.
+/// Prix lus dans 21_002 et 21_000. Aucune écriture de sauvegarde.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FirstFamily {
+    pub stage: Stage,
+    coins: i64,
+    offer: i64,
+    habitat: i64,
+    companion: i64,
+    effects: [u64; 2],
+    pending: Option<(PlacementClock, u64)>,
+}
+
+impl FirstFamily {
+    pub fn from_market(
+        offer: &reborn_formats::tables::ShopEntry,
+        settings: &[reborn_formats::tables::IndexedFloat],
+        effects: [u64; 2],
+    ) -> Option<Self> {
+        use reborn_formats::shop::{effective_shop_price, family_member_price};
+        if offer.flags != 0 || offer.name != "ani_sloth" || effects.contains(&0) {
+            return None;
+        }
+        let setting = |key| {
+            settings
+                .iter()
+                .find(|r| r.index == key)
+                .map(|r| r.value)
+                .filter(|v| v.is_finite())
+        };
+        let discounts = [setting(798)?, setting(799)?, setting(800)?];
+        let base = effective_shop_price(offer.price, offer.price2, 100.);
+        let companion = family_member_price(base, 1, &discounts, 0);
+        if companion < 0 {
+            return None;
+        }
+        Some(Self {
+            stage: Stage::Market,
+            coins: 5000,
+            offer: base,
+            habitat: i64::from(offer.price),
+            companion,
+            effects,
+            pending: None,
+        })
+    }
+    pub fn coins(&self) -> i64 {
+        self.coins
+    }
+    pub fn busy(&self) -> bool {
+        self.pending.is_some()
+    }
+    pub fn choose(&mut self, now: u64) -> bool {
+        if self.stage != Stage::Market || self.coins < self.offer {
+            return false;
+        }
+        let Some(next) = self.stage.notify(2, now) else {
+            return false;
+        };
+        self.stage = next;
+        true
+    }
+    pub fn confirm(&mut self, now: u64) -> bool {
+        if self.busy() {
+            return false;
+        }
+        match self.stage {
+            Stage::Placement if self.coins >= self.offer && self.coins >= self.habitat => {}
+            Stage::AnimalPanel if self.coins >= self.companion => self.coins -= self.companion,
+            _ => return false,
+        }
+        self.pending = Some((PlacementClock::armed(), now));
+        true
+    }
+    pub fn select_habitat(&mut self, now: u64) -> bool {
+        if self.stage != Stage::Animal {
+            return false;
+        }
+        let Some(next) = self.stage.notify(4, now) else {
+            return false;
+        };
+        self.stage = next;
+        true
+    }
+    pub fn update(&mut self, now: u64) {
+        let Some((clock, start)) = self.pending else {
+            self.stage = self.stage.update(now);
+            return;
+        };
+        let Some(age) = now.checked_sub(start) else {
+            return;
+        };
+        if clock == PlacementClock::Playing {
+            let second = self.stage == Stage::AnimalPanel;
+            if age >= self.effects[usize::from(second)] {
+                if let Some(next) = self.stage.notify(if second { 5 } else { 3 }, now) {
+                    self.stage = next;
+                    self.pending = None;
+                }
+            }
+        } else if let Ok(delta) = u32::try_from(age) {
+            let next = clock.advance(delta);
+            if next == PlacementClock::Playing && self.stage == Stage::Placement {
+                self.coins -= self.habitat;
+            }
+            self.pending = Some((next, now));
+        }
+    }
+    pub fn effect(&self, now: u64) -> Option<(usize, u64)> {
+        let (PlacementClock::Playing, start) = self.pending? else {
+            return None;
+        };
+        Some((
+            if self.stage == Stage::Placement { 2 } else { 7 },
+            now.checked_sub(start)?,
+        ))
+    }
+}
+
+#[test]
+fn first_family_debits_once_at_each_native_gate() {
+    use Stage::*;
+    let mut f = FirstFamily {
+        stage: Market,
+        coins: 17,
+        offer: 10,
+        habitat: 10,
+        companion: 7,
+        effects: [31, 59],
+        pending: None,
+    };
+    assert!(!f.confirm(0));
+    assert!(f.choose(0));
+    assert!(f.confirm(0));
+    assert!(!f.confirm(0));
+    f.update(301);
+    f.update(1302);
+    assert_eq!(f.coins(), 17);
+    f.update(1303);
+    assert_eq!(f.coins(), 7);
+    f.update(1333);
+    assert_eq!(f.stage, Placement);
+    f.update(1334);
+    assert_eq!(f.stage, HabitatDelay(1334));
+    f.update(2334);
+    assert!(!f.select_habitat(2334));
+    f.update(2335);
+    assert!(f.select_habitat(2335));
+    assert!(f.confirm(2335));
+    assert_eq!(f.coins(), 0);
+    assert!(!f.confirm(2336));
+    f.update(2636);
+    f.update(3637);
+    f.update(3638);
+    f.update(3696);
+    assert_eq!(f.stage, AnimalPanel);
+    f.update(3697);
+    assert_eq!(f.stage, AnimalUpdate);
+    f.update(3698);
+    f.update(4698);
+    assert_eq!(f.stage, AnimalDelay(3698));
+    f.update(4699);
+    assert_eq!(f.stage, Exhausted);
 }
