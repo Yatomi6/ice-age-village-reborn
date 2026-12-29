@@ -1,5 +1,16 @@
 # Reprise immédiate — tranche 1 « Démarrage »
 
+## 29 décembre — boutique et personnages de quête
+
+[Boutique](../../research/92-boutique.md) contrôlée en français à 955 × 522
+avec le cadre, la barre sans soldes, la catégorie active et la fiche
+du paresseux. Le trajet privé atteint la fin des deux étapes locales.
+Les [personnages de quête](../../research/92-marcheurs.md) ont des animations
+distinctes des villageois génériques. Leur activation et le niveau 2
+restent à relier au profil neuf. Essai propriétaire en attente.
+
+`REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+
 ## 29 décembre — chemins, berges et caméra
 
 Le client à 955 × 522 montre les [raccords](../../research/91-raccords.md)
