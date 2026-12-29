@@ -1,5 +1,13 @@
 # 77 — Journal des découvertes et des impasses (démarrage)
 
+## 29 décembre — [prix P19 et P6](90-prix.md)
+
+Contrôle Rust à 955 × 522 en français et anglais. Le bouton d’information
+au repos, les pièces et les deux montants sont visibles. Le verso reste
+ouvert. Parcours jusqu’au second occupant, sans sauvegarde. Comparaison
+partielle et essai propriétaire en attente. Voir [marcheurs](90-marche.md)
+et [eau](90-ocean.md) pour les limites de projection et de création.
+
 ## 29 décembre — [première carte du marché](89-carte.md)
 
 Le diagnostic market affiche le titre de la boutique, le nom et l'image
