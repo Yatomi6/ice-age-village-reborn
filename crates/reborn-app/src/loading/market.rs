@@ -2,14 +2,30 @@
 use super::*;
 use std::cell::Cell;
 
+// 00494594–004945ac, UI+848 au premier affichage.
+const INITIAL_SCROLL: f32 = 50.;
+
 pub(super) struct Market {
     rows: Vec<Vec<i16>>,
     layers: Vec<(usize, Sprite, usize)>,
     press: Cell<Option<Vec2>>,
+    picture: Texture2D,
+    header: BspriteHeader,
+    frame: usize,
+    scale: f32,
+    shift: Vec2,
+    title: String,
+    heading: Labels,
 }
 
 impl Market {
-    pub(super) fn load(cache: &Path, _lang: &LoadedLang) -> Option<Self> {
+    pub(super) fn load(
+        cache: &Path,
+        model: &reborn_formats::tables::ElementDef,
+        lang: &LoadedLang,
+        title: &str,
+        font: &Font,
+    ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
         let mut layers = Vec::new();
         let base = rows.first()?;
@@ -28,10 +44,77 @@ impl Market {
             let frame = usize::try_from(r[6]).ok()?;
             layers.push((i, Sprite::load(cache, r[5], &[frame])?, frame));
         }
+        // 005fc818 → 005fcb34, profil standard décrit en research/89.
+        if model.type_ != 0 || model.v12c != 100 {
+            return None;
+        }
+        for i in [33, 94, 96, 138] {
+            let r = rows.get(i)?;
+            if r.len() != 16 || r[0] != 7 || r[11] != base[1] || r[5] <= 0 || r[6] <= 0 {
+                return None;
+            }
+        }
+        let reference = rows.get(93)?;
+        if reference.len() != 30
+            || reference[27] != base[1]
+            || font.line_width(title) > f32::from(rows[96][5])
+        {
+            return None;
+        }
+        let file = reborn_formats::tables::sprite_archive(model.v12c)?;
+        let name = file.strip_suffix(".bin")?;
+        let mut header = load_header(cache, name)?;
+        let picture = load_texture(&cache.join(format!("textures/{name}.png")))?;
+        let anim = header.anims.get(usize::from(model.v12e) + 2)?;
+        if anim.aframe_count == 0 {
+            return None;
+        }
+        let frame = reborn_formats::bsprite::aframe_index(
+            header.aframes.get(usize::from(anim.first_aframe))?,
+        );
+        if header.frames.get(frame)?.rect_count < 2 {
+            return None;
+        }
+        let start: usize = header.frames[..frame]
+            .iter()
+            .map(|f| usize::from(f.rect_count))
+            .sum();
+        let rect = header.rects.get(start + 1)?;
+        if rect.w == 0 || rect.h == 0 {
+            return None;
+        }
+        let size = vec2(f32::from(rows[94][5]), f32::from(rows[94][6]));
+        let scale = (size.x / rect.w as f32).min(size.y / rect.h as f32).min(1.);
+        let shift = vec2(
+            axis_shift(rect.x.into(), rect.w.into()),
+            axis_shift(rect.y.into(), rect.h.into()),
+        ) * scale;
+        // UI+a21, 005fc958 et 0078c268. Cette feuille est privée à P19.
+        let preview = header.frames.get_mut(frame)?;
+        preview.first_fmodule = preview.first_fmodule.checked_add(1)?;
+        preview.fmodule_count = preview.fmodule_count.checked_sub(1)?;
+        let face = load_header(cache, "1_003")?;
+        let heading = Labels {
+            texture: load_font_texture(&cache.join("textures/1_003.png"), &face)?,
+            advances: font_metrics(&face).0,
+            header: face,
+            texts: vec![lang.get("MessageHUD_Tools_Shop")?.to_owned()],
+        };
+        if !heading.texts[0].is_ascii() {
+            return None;
+        }
+        validate(&heading.texts[0], &heading.font()?, &heading.header)?;
         // P19 static elements are sourced from 19_019. The former 19_013
         // overlay was the unrelated P13 inventory/collection panel.
         Some(Self {
             rows,
+            picture,
+            header,
+            frame,
+            scale,
+            shift,
+            title: title.to_owned(),
+            heading,
             layers,
             press: Cell::new(None),
         })
@@ -39,7 +122,11 @@ impl Market {
     fn pos(&self, i: usize, w: i32) -> Vec2 {
         let x = i32::from(self.rows[0][2]);
         let row = &self.rows[i];
-        let offset = if matches!(i, 32 | 34) { 50. } else { 0. };
+        let offset = if matches!(i, 32..=34) {
+            INITIAL_SCROLL
+        } else {
+            0.
+        };
         vec2(
             f32::from(row[2]) + (x * w / 960 - x) as f32,
             f32::from(row[3]) + offset,
@@ -65,12 +152,12 @@ impl Market {
     }
     pub(super) fn draw(
         &self,
-        _screen: &LoadingScreen,
-        buttons: &Sprite,
+        screen: &LoadingScreen,
+        hud: &Habitat,
         unit: Vec2,
         w: i32,
         ms: u64,
-        _view: Viewport,
+        view: Viewport,
     ) {
         // P19 shell and target card: table 19_019 (research/81, /83).
         let p = Vec2::from(mouse_position()) / unit;
@@ -82,14 +169,92 @@ impl Market {
         for (i, sprite, frame) in &self.layers {
             sprite.draw(*frame, self.pos(*i, w) * unit, unit);
         }
+        let anchor = self.pos(33, w);
+        let reference = self.pos(93, w);
+        let center = self.pos(94, w)
+            + vec2(
+                f32::from(self.rows[94][5] >> 1),
+                f32::from(self.rows[94][6] >> 1),
+            );
+        let delta = center - reference;
+        let origin = anchor + vec2(-delta.x, delta.y) + self.shift;
+        let mut item = Item::new(
+            Content::Frame(
+                Atlas {
+                    id: 2,
+                    header: &self.header,
+                },
+                self.frame,
+            ),
+            origin.to_array(),
+        );
+        item.scale = [self.scale; 2];
+        screen.paint(&compose(view, &[item]), [1.; 3], &self.picture);
+
+        // 00601900 → 00601bb0, titre latin sur une ligne, alignement 0x11.
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+        let top = anchor + self.pos(96, w) - reference;
+        let y = screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize].y;
+        let pen = top
+            + vec2(
+                f32::from(self.rows[96][5] >> 1)
+                    - ((font.line_width(&self.title) as i32) >> 1) as f32,
+                -f32::from(y),
+            );
+        let title = Item::new(
+            Content::Text(&font, &self.title, Align::Left),
+            pen.to_array(),
+        );
+        screen.paint(
+            &compose(view, &[title]),
+            [34. / 255., 150. / 255., 201. / 255.],
+            &screen.font_atlas,
+        );
+        // 005c282c–005c2880, alignement 4 (origine gauche, haut).
+        if let Some(face) = self.heading.font() {
+            let text = &self.heading.texts[0];
+            let scale = if text.len() <= 15 { 0.95 } else { 0.85 };
+            let header = &self.heading.header;
+            let y = header.fmodules[header.frames[0].first_fmodule as usize].y;
+            let top = self.pos(138, w) - vec2(0., (f32::from(y) * scale).trunc());
+            for (offset, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., [1.; 3], 1.)] {
+                let mut label = Item::new(
+                    Content::Text(&face, text, Align::Left),
+                    (top + Vec2::splat(offset)).to_array(),
+                );
+                label.scale = [scale; 2];
+                label.effect.alpha = alpha;
+                screen.paint(&compose(view, &[label]), tint, &self.heading.texture);
+            }
+        }
+        let buttons = &hud.buttons;
         let h = &buttons.header;
         if let Some(t) = Timeline::new(h.anims[51], &h.aframes, h.frames.len(), DEFAULT_TICK_MS) {
             let pose = t.sample(ms, 0);
-            let source = self.pos(32, w) - vec2(0., 50.) + vec2(15., 100.);
+            let source = self.pos(32, w) - vec2(0., INITIAL_SCROLL) + vec2(15., 100.);
             let (origin, flags) = pose.placement(source.to_array(), [1.; 2], 1., 0);
             if let Some(frame) = pose.frame {
                 buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
         }
     }
+}
+
+// 00543434, recentrage du rectangle sélectionné.
+fn axis_shift(origin: i32, extent: i32) -> f32 {
+    let half = extent >> 1;
+    (if origin < 0 {
+        -origin - half
+    } else {
+        origin + half
+    }) as f32
 }

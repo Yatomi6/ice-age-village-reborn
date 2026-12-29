@@ -11,7 +11,11 @@ pub(super) struct Panel {
 }
 
 impl Panel {
-    pub(super) fn load(cache: &Path, lang: &LoadedLang) -> Option<Self> {
+    pub(super) fn load(
+        cache: &Path,
+        lang: &LoadedLang,
+        model: &reborn_formats::tables::ElementDef,
+    ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_006.bin")).ok()?)?;
         let base = rows.get(1)?;
         if base.len() != 30 || base[1] != 96 || base[26] != 9 || base[5] != 202 || base[6] != 71 {
@@ -41,10 +45,6 @@ impl Panel {
         let background = Sprite::load(cache, base[5], &[base[6] as usize])?;
         let controls = Sprite::load(cache, rows[3][5], &frames)?;
         controls.header.frames[frames[1]].bounds?;
-        let models = reborn_formats::tables::parse_elements(
-            &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
-        )?;
-        let model = models.iter().find(|m| m.name == "ani_sloth")?;
         Some(Self {
             title: lang.get(&model.loc_key)?.to_owned(),
             captions: [

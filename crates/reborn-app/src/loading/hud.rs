@@ -215,20 +215,20 @@ impl Habitat {
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
         // P19 is still incomplete. Only expose the isolated market profile.
-        let panel = if placement_preview {
-            let panel = companion::Panel::load(cache, lang)?;
+        let (panel, market) = if placement_preview {
+            let models = reborn_formats::tables::parse_elements(
+                &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
+            )?;
+            let model = models.iter().find(|m| m.name == "ani_sloth")?;
+            let panel = companion::Panel::load(cache, lang, model)?;
             validate(&panel.title, &font, header)?;
             validate(&panel.buy, &font, header)?;
             frames.extend(panel.icons());
-            Some(panel)
-        } else {
-            None
-        };
-        let market = if placement_preview {
             frames.extend([58, 59, 60, 61, 321]);
-            Some(market::Market::load(cache, lang)?)
+            let market = market::Market::load(cache, model, lang, &panel.title, &font)?;
+            (Some(panel), Some(market))
         } else {
-            None
+            (None, None)
         };
         for pointer in POINTERS
             .into_iter()
@@ -356,7 +356,7 @@ impl Habitat {
             if self.step == Stage::Market {
                 return market.draw(
                     screen,
-                    &self.buttons,
+                    self,
                     unit,
                     w as i32,
                     elapsed.saturating_sub(self.step_started.get()),
