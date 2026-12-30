@@ -343,7 +343,15 @@ impl LoadingScreen {
                 return;
             }
         }
-        if self.dialogue_open {
+        // Un seul widget P55 (`panels/19_055.bin`, cas 55 de `005e1844`, ouvert
+        // par `006f4ae8` → `00497640`) : quand la réplique `QuestGiver` de Sid
+        // l'occupe, la file du premier dialogue n'est plus peinte — sinon elle
+        // recouvre la réplique et sa flèche. research/218.
+        let reply = self
+            .preview
+            .as_ref()
+            .is_some_and(|hud| hud.quest_reply_open());
+        if intro_file_shown(self.dialogue_open, reply) {
             if let Some(dialogue) = &self.intro {
                 dialogue.draw(self, screen, now);
             }
@@ -436,9 +444,23 @@ impl LoadingScreen {
     }
 }
 
+/// Contenu du widget P55 à peindre : la file du premier dialogue n'est
+/// peinte que si son panneau est ouvert et que la réplique `QuestGiver`
+/// n'occupe pas déjà l'unique P55. research/218.
+fn intro_file_shown(dialogue_open: bool, quest_reply_open: bool) -> bool {
+    dialogue_open && !quest_reply_open
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn la_replique_de_sid_occupe_seule_le_widget_p55() {
+        assert!(intro_file_shown(true, false));
+        assert!(!intro_file_shown(true, true));
+        assert!(!intro_file_shown(false, false));
+    }
 
     #[test]
     fn only_keyed_fonts_use_green_as_coverage() {
