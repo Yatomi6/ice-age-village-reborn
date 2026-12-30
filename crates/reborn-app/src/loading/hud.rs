@@ -109,6 +109,7 @@ pub(in crate::loading) struct Habitat {
     quest_rect: Cell<Option<[f32; 4]>>,
     /// 006c89b0 : le rang est conservé dans UI+11f2c pour 004e5064.
     quest_def: Cell<Option<usize>>,
+    guide_habitat: Cell<bool>,
     quest_panel: Option<std::cell::RefCell<quest::Panel>>,
     quest_cache: std::path::PathBuf,
     quest_lang: LoadedLang,
@@ -454,6 +455,7 @@ impl Habitat {
             quest_rect: Cell::new(None),
             quest_panel: None,
             quest_def: Cell::new(None),
+            guide_habitat: Cell::new(false),
             quest_cache: cache.to_owned(),
             quest_lang: lang.clone(),
             rate,
@@ -494,6 +496,9 @@ impl Habitat {
         // l'acteur, et son rectangle sert au test de clic. `draw` de la scène
         // tourne avant celui-ci, la bulle apparaît donc à l'image suivante.
         if let Some(scene) = &screen.projection {
+            if self.guide_habitat.replace(false) {
+                scene.guide_to_habitat((get_time() * 1000.) as u64);
+            }
             scene.set_quest_marker(self.quest_offer.get());
             self.quest_rect.set(scene.quest_marker_rect());
         }
@@ -1092,21 +1097,19 @@ impl Habitat {
         // 005e0850 cas 24 : seule la zone 3 commande 004dbf04.
         if let Some(panel) = &mut self.quest_panel {
             let panel = panel.get_mut();
-            // 006cd734 → 004e6018 : retour au village, sans achat implicite.
-            if panel.go_to_habitat(p, w, self.quests.get_mut()) {
-                self.quest_panel = None;
+            // GO (006cd734) et croix (004e5fac) → 004e6018 → 004e5130.
+            if panel.phase() == quest::Phase::Tasks {
+                let log = self.quests.get_mut();
+                if panel.hit(p, w) || panel.go_to_habitat(p, w, log) {
+                    self.guide_habitat.set(panel.guides_first_family(log));
+                    self.quest_panel = None;
+                }
                 return true;
             }
-            if panel.hit(p, w) {
-                match panel.phase() {
-                    quest::Phase::Intro => {
-                        if quest::accept_offer(self.quests.get_mut(), self.quest_def.get(), elapsed)
-                        {
-                            self.show_quest(quest::Phase::Tasks);
-                        }
-                    }
-                    quest::Phase::Tasks => self.quest_panel = None,
-                }
+            if panel.hit(p, w)
+                && quest::accept_offer(self.quests.get_mut(), self.quest_def.get(), elapsed)
+            {
+                self.show_quest(quest::Phase::Tasks);
             }
             return true;
         }

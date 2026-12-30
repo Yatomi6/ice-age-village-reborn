@@ -600,6 +600,11 @@ impl Pan {
         }
     }
 
+    fn guide_to_habitat(&mut self, now: u64, [x, y]: [f32; 2], height: f32) {
+        // 006faadc : UI+11e50, même profil 004c78b8 que le cadrage d’achat.
+        self.sample(now, Some((vec2(x, y - height * 0.5), 0.)));
+    }
+
     fn sample(&mut self, now: u64, request: Option<(Vec2, f32)>) -> Vec2 {
         let age = now.saturating_sub(self.start);
         if age < MOVE {
@@ -1310,6 +1315,17 @@ impl Projection {
             None
         };
         pan.sample(now, request);
+        self.pan.set(Some(pan));
+        Some(())
+    }
+
+    // 006faa3c → 006fab0c, première étape du tutoriel 6 (recherche 186).
+    pub(super) fn guide_to_habitat(&self, now: u64) -> Option<()> {
+        let (obj, _) = self.candidate.as_ref()?;
+        let (elapsed, _, _) = self.passage.sample(now)?;
+        let height = self.habitat_height(obj, elapsed)?;
+        let mut pan = self.pan.get()?;
+        pan.guide_to_habitat(now, obj.world, height);
         self.pan.set(Some(pan));
         Some(())
     }
@@ -2065,6 +2081,15 @@ mod tests {
         let moved = super::marker_rect([240., 260.], bounds);
         assert!(!quest::inside(moved, 150., 250.));
         assert!(quest::inside(moved, 240., 210.));
+    }
+
+    #[test]
+    fn breeding_pan_targets_one_module_above_the_pivot_without_threshold() {
+        let mut pan = Pan::new(vec2(12., -30.));
+        pan.guide_to_habitat(2000, [16., 40.], 120.);
+        assert_eq!(pan.target, vec2(16., -20.));
+        assert_eq!(pan.center, vec2(12., -30.));
+        assert_eq!(pan.sample(2000 + MOVE / 2, None), vec2(14., -25.));
     }
 
     #[test]

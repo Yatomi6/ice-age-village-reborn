@@ -564,6 +564,18 @@ impl Panel {
         Some(())
     }
 
+    // Profil neuf seulement (recherche 186) : le bouton est construit par
+    // go_to_available pour la tâche 10 de l’habitat déjà placé.
+    pub(super) fn guides_first_family(&self, log: &QuestLog) -> bool {
+        let Some(list) = &self.list else { return false };
+        let Some(def) = log.active_def().filter(|d| d.name == list.quest) else {
+            return false;
+        };
+        list.objectives.iter().zip(&def.tasks).any(|(obj, key)| {
+            obj.go_to.is_some() && !log.is_task_done(&list.quest, key)
+        })
+    }
+
     pub(super) fn go_to_habitat(&self, point: Vec2, width: i32, log: &QuestLog) -> bool {
         let Some(list) = &self.list else { return false };
         let Some(def) = log.active_def().filter(|d| d.name == list.quest) else {
