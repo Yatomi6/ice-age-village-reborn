@@ -84,6 +84,9 @@ fn distance_squared(a: [f32; 2], b: [f32; 2]) -> f32 {
 pub(super) struct Walker {
     /// Indice /46, qui est aussi l'identifiant de sprite du chargeur.
     pub(super) slot: u16,
+    /// `+0x340` : numéro d'acteur, 0 à 11 (`006cc45c` et 0071e1f8).
+    /// `0071eae8` le compare au champ `+0x104` de la définition de quête.
+    pub(super) actor: u32,
     pub(super) world: [f32; 2],
     pub(super) animation: usize,
     pub(super) key: i32,
@@ -508,6 +511,20 @@ impl Herd {
         }
     }
 
+    /// 00499958 : `0071ed54` deux fois puis `0071b7fc` sur l'acteur porteur
+    /// de la quête offerte. `0071ed54` remet la direction à zéro
+    /// (`0071b45c(param_1, 0)`) ; `0071b7fc` retire la durée du trajet.
+    pub(super) fn stop(&mut self, actor: u32, now: u64) {
+        for index in 0..self.list.len() {
+            if self.list[index].actor != actor {
+                continue;
+            }
+            self.set_direction(index, 0);
+            self.list[index].idle_since = now;
+            self.list[index].walk_ms = WALK_MS + u64::from(self.draw() % WALK_JITTER);
+        }
+    }
+
     /// 00551770 puis 0071ee64 : toutes les images du village vivant.
     pub(super) fn update(&mut self, now: u64) {
         if self.last.is_none() {
@@ -718,6 +735,7 @@ pub(super) fn load(
         };
         list.push(Walker {
             slot,
+            actor: acteur as u32,
             world,
             animation: usize::try_from(animation).ok()?,
             key: villager_key(PRIORITY, world[0], world[1]),
@@ -1003,6 +1021,7 @@ mod tests {
             .map(|v| v as f32);
         Walker {
             slot: 5,
+            actor: 0,
             world,
             animation: 6,
             key: 0,
