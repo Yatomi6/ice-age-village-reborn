@@ -8,9 +8,14 @@ use reborn_formats::bsprite::{aframe_index, fmodule_index, Module};
 // Profil HD, 006e1c60 et 006e1ebc.
 const HD: f32 = 1.33;
 const MARGIN: i32 = 30;
-/// Écart mesuré sur la capture du 30 décembre 2026 : la queue de la flèche
-/// `28_000` touche le bord haut de la bulle de quête qu'elle désigne.
-const QUEST_ARROW_GAP: f32 = 0.;
+/// Mesure de la capture de l'original du 30 décembre 2026 (1305 × 662,
+/// `screenshot-2026-12-30_21-10-22-waydroid.png`) : la pointe de la flèche
+/// `28_000` tombe **dans** la bulle de quête, sur l'icône du nid, à 53 % de la
+/// hauteur de la bulle depuis son bord haut — et non sur ce bord (mesure, ± 8
+/// px ; bulle 815..934 × 454..661, flèche 818..935 × 454..599, pointe à
+/// y = 560 sur une bulle de 170 px). Aucune adresse ne pose encore cette
+/// flèche : c'est une mesure, pas une source (UNKNOWNS U045).
+const QUEST_ARROW_TIP_RATIO: f32 = 0.53;
 const LOW_PROFILE_EDGE: u32 = 0x141;
 
 fn companion_ratio(bytes: &[u8]) -> Option<u32> {
@@ -651,6 +656,15 @@ impl Dialogue {
         screen.render(&compose(viewport, &[item]), [1.; 3]);
     }
 
+    /// Coin haut-gauche écran de la flèche de quête : centrée sur la bulle,
+    /// pointe à `QUEST_ARROW_TIP_RATIO` de sa hauteur (mesure, ± 8 px).
+    pub(super) fn quest_arrow_origin(anchor: [f32; 4], height: f32) -> Vec2 {
+        vec2(
+            anchor[0] + anchor[2] * 0.5,
+            anchor[1] + anchor[3] * QUEST_ARROW_TIP_RATIO - height,
+        )
+    }
+
     /// La flèche qui dit de cliquer sur la bulle de quête (capture
     /// propriétaire du 30 décembre 2026) : planche `28_000`, animation 0 du
     /// widget P55, la même que `draw_widget`, mais posée **au-dessus de la
@@ -693,10 +707,7 @@ impl Dialogue {
             .get(frame)
             .and_then(|f| f.bounds)
             .map_or(0., |b| b.h as f32 * HD);
-        let origin = vec2(
-            anchor[0] + anchor[2] * 0.5,
-            anchor[1] - QUEST_ARROW_GAP - height,
-        );
+        let origin = Self::quest_arrow_origin(anchor, height);
         let (origin, flags) = pose.placement(origin.to_array(), [1.; 2], 1., 0);
         self.arrow
             .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
@@ -898,5 +909,31 @@ mod tests {
         assert_eq!(records(&row).unwrap().len(), 1);
         row[9] = 255;
         assert!(records(&row).is_none());
+    }
+}
+
+#[cfg(test)]
+mod fleche_de_quete_tests {
+    use super::*;
+
+    /// Capture du 30 décembre 2026 : bulle de quête 815..934 × 454..661, flèche
+    /// 818..935 × 454..599. La pointe entre dans la bulle et tombe sur l'icône
+    /// du nid, à 53 % de sa hauteur — pas sur son bord haut (research/216).
+    #[test]
+    fn la_pointe_de_la_fleche_tombe_sur_le_nid() {
+        let anchor = [815., 454., 119., 170.];
+        let height = 102.;
+        let origin = Dialogue::quest_arrow_origin(anchor, height);
+        assert!(
+            (origin.x - 874.5).abs() <= 1.,
+            "flèche centrée sur la bulle"
+        );
+        let tip = origin.y + height;
+        let ratio = (tip - anchor[1]) / anchor[3];
+        assert!((ratio - 0.53).abs() < 0.01, "pointe à 53 % de la hauteur");
+        assert!(
+            tip > anchor[1] + anchor[3] * 0.5,
+            "la pointe est dans la bulle"
+        );
     }
 }
