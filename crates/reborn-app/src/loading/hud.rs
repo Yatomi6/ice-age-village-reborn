@@ -1380,7 +1380,10 @@ mod tests {
     #[test]
     fn the_quest_panel_opens_on_the_bubble_click_only() {
         assert_eq!(clicked_panel_phase(false, Some(0)), None);
-        assert_eq!(clicked_panel_phase(true, Some(0)), Some(quest::Phase::Intro));
+        assert_eq!(
+            clicked_panel_phase(true, Some(0)),
+            Some(quest::Phase::Intro)
+        );
         // Hors de la bulle, ou avant la fin de la file P55 : rien.
         assert_eq!(clicked_panel_phase(false, None), None);
         assert_eq!(clicked_panel_phase(true, Some(1)), None);
@@ -1400,7 +1403,42 @@ mod tests {
         // Déjà montrée (donc fermée au clic) : elle ne revient pas.
         assert!(!quest_greeting_due(true, true, true));
         // La porte de P24 ne dépend pas de la réplique.
-        assert_eq!(clicked_panel_phase(true, Some(0)), Some(quest::Phase::Intro));
+        assert_eq!(
+            clicked_panel_phase(true, Some(0)),
+            Some(quest::Phase::Intro)
+        );
+    }
+
+    /// Le widget doit se charger sur les données réelles : la clé
+    /// `TutorialsTutorial_Quest_QuestGiver` tient dans la zone de texte de
+    /// P55 (fiche 5, 444 de large) et tous ses glyphes existent en 1_000.
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn the_sid_greeting_widget_loads_from_the_cache() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let header = crate::loading::load_header(&cache, "1_000").unwrap();
+            let (advances, _) = crate::loading::font_metrics(&header);
+            let map = std::fs::read_to_string(cache.join("fonts/glyph-map.json")).unwrap();
+            let mapping = crate::loading::glyph_mapping(&map, "1_000").unwrap();
+            for index in [0, 1] {
+                let lang =
+                    LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin"))).unwrap();
+                let text = lang.get("TutorialsTutorial_Quest_QuestGiver").unwrap();
+                assert!(!text.is_empty());
+                let mut dialogue = super::super::Dialogue::quest_giver(
+                    &cache, &lang, &header, &mapping, &advances,
+                )
+                .expect("P55 et la clé QuestGiver doivent charger");
+                assert!(!dialogue.closed());
+                // 511 × 1,33 : largeur du panneau P55 mesurée sur la capture.
+                let border = dialogue.bubble.header.frames[60].bounds.unwrap().w as f32 * 1.33;
+                assert!((border - 679.6).abs() < 1.);
+                // Un clic referme la réplique : la seule ligne est consommée.
+                assert!(!dialogue.advance());
+                assert!(dialogue.closed());
+            }
+        });
     }
 
     /// FUN_00492a4c : UI+0xcd0 cumule les deltas UI+0xcc0 bornés à 200 ms ;
