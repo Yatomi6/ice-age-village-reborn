@@ -603,6 +603,7 @@ impl Habitat {
                     self.game.borrow().level,
                     self.space,
                     self.line_height,
+                    elapsed.saturating_sub(self.step_started.get()),
                 );
             }
             return;
