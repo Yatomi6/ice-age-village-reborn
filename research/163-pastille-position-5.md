@@ -162,6 +162,42 @@ zèbre » et sa bulle bleue :
 retenue **−88** tombe entre les deux, et c'est aussi le double de la valeur
 du lot 160).
 
+### 5.1 Contrôle indépendant, par masques de couleur
+
+Reprise de la même capture par script (PPM, masque `b > 235 ∧ 170 < g < 215 ∧
+30 < r < 100` pour l'anneau bleu, `r > 150 ∧ b < 120` pour la pièce ; coordonnées
+ramenées au canevas 960 × 600, `× 960 / 1168`) :
+
+| pastille (anneau bleu, canevas) | centre de la pièce (canevas) |
+|---|---|
+| `(602,115)-(646,150)` | `(622,3 ; 136,2)` |
+| `(422,140)-(466,175)` | `(442,2 ; 160,6)` |
+| `(511,144)-(556,178)` | `(532,4 ; 164,2)` |
+| `(332,151)-(376,187)` | `(352,6 ; 172,0)` |
+| `(602,189)-(646,225)` | `(622,3 ; 209,9)` |
+| `(511,245)-(556,279)` | `(532,5 ; 265,5)` |
+| `(489,379)-(533,414)` | `(509,6 ; 399,7)` |
+| `(376,399)-(420,435)` | `(397,5 ; 420,1)` |
+
+Le centroïde de la pièce de la pastille mesurée (`622,3 ; 209,9`) tombe 5 px
+plus bas que le milieu de son anneau (`207`) : le relevé du §5 prenait le
+milieu de l'anneau. Le **pied** de la plateforme, lui, n'a pas de bord net :
+la colonne `x = 623` passe du tambour peint au sol de neige entre `y = 331` et
+`y = 337` selon la colonne voisine.
+
+Bornes de `|h|` sur ce même relevé (le point de pose est le centre de la
+pièce) :
+
+```text
+pied au bord de l'anneau (y = 312)  ->  109 - 34 =  75
+pied au bas du tambour  (y = 337)   ->  136 - 34 = 102
+```
+
+La valeur retenue `|h| = 88` tombe **au milieu de la plage mesurable**
+(75 à 102), soit 114 px de canevas — et non à mi-chemin de deux lectures
+arbitraires. La largeur de la plage (`±13 px` de canevas) est la précision
+réelle de cette méthode : le pied de l'empreinte est peint, pas vectoriel.
+
 | | lot 160 (`h = −44`) | ce lot (`h = −88`) |
 |---|---|---|
 | point de la pastille, échelle 1 | `[320, 402]` | `[320, 358]` |

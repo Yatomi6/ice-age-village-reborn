@@ -60,18 +60,33 @@ Valeur retenue : **−88**, entre les deux et double du lot 160.
 **Non modifié** : l'aframe `(0, −34)`, l'ancrage des modules, le point de pose
 (`0073c23c`), `quest::SCALE`, `walkers.rs`, `hud.rs`.
 
-## 5. Commandes lancées
+## 5. Commandes lancées et résultats
 
 ```bash
-cargo test --locked -p reborn-app loading::village
-./dev check
+cargo test --locked -p reborn-app loading::village   # ok, 0 échec
+./dev check                                          # sortie 0
 ```
+
+`./dev check` : garde Git, liens Markdown, format des modules, build, tests,
+Clippy et tests Python verts (`115 + 114 + 76 + 23 + …` tests Rust, `Ran 85
+tests in 6,7 s` côté Python, aucun `FAILED`). **Aucune capture du client**
+n'est prise : le rendu est jugé par le propriétaire.
+
+Contrôle complémentaire de la mesure (§5.1 de la note) : le relevé par
+masques de couleur sur la capture de l'original redonne huit pastilles dont
+la pièce mesurée tombe à `209,9` px de canevas, et le pied de la plateforme
+entre `312` et `337` px — soit `|h|` entre **75 et 102**. La valeur `−88`
+retenue est au milieu de cette plage (114 px de canevas, à ±13 px).
 
 ## 6. Ce qui reste ouvert
 
 - `rect.y` est une **pile non initialisée** dans l'original : les deux
   candidats lisibles bornent `h` à `−62`. Si la pastille est maintenant trop
   haute, c'est cette borne qu'il faut prendre.
+- La mesure sur capture ne descend pas sous `±13 px` de canevas (`|h|` entre
+  75 et 102) : le pied de l'empreinte est peint, il n'a pas de bord exact. Une
+  valeur plus fine demanderait une capture de l'original cadrée sur un habitat
+  isolé, ou l'exécution du jeu d'origine.
 - La police exacte de `006660c8(def)` n'est pas établie (`−40` = minimum des
   huit tables) ; la table code → glyphe (`font+0x230`) des blobs de police est
   vide (compte nul à l'octet 10474).
