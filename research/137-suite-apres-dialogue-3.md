@@ -1,0 +1,147 @@
+# 137 — La bulle orange de quête est portée par l'acteur QuestNPC
+
+Suite de [135](135-suite-quete.md), dont le rendu (consigne sur le HUD P0) est
+**refusé par le propriétaire**. Description du propriétaire :
+
+> « Dans le vrai jeu, il y a un dialogue avec Sid avec la quête au-dessus de son
+> personnage qui marche, dans une sorte de bulle orange sur laquelle il faut
+> cliquer. »
+
+Toutes les adresses sont celles du dump `~/tmp/reborn-exports/all.txt`
+(20 233 fonctions). Le binaire local `libiceage.so` (APK possédé) a été lu pour
+les tables virtuelles : **le dump est décalé de `+0x100000`** par rapport aux
+adresses du fichier (`"165c6d1"` du dump = `"/24"` à `0x155c6d1` du fichier,
+`DAT_01986850` = 24 à `0x1886850`). C'est la clé qui manquait pour lire les
+vtables.
+
+## 1. La bulle est un sprite de l'acteur, pas une fiche du HUD
+
+Table virtuelle `01934c40` du QuestNPC (lue dans `.rela.dyn` du `.so`, addend
+des `R_AARCH64_RELATIVE` de `0x1834c40`) :
+
+| Slot | Fonction | Rôle |
+|---|---|---|
+| `+0xd0` | `0071e3bc` | crée le sprite `+0x128` |
+| `+0xf8` | `0071f2d8` | case franchissable (déjà décodé, V1) |
+| `+0x110` | `0071b12c` | feuille du corps (`/46`, variante) |
+| `+0x60` | `0071c050` | dessin du corps, échelle `zoom × 0,75` |
+
+Les slots `+0x00/+0x08/+0x10/+0x18/+0x60/+0xa8/+0x110` redonnent exactement les
+fonctions déjà établies par [92](92-marcheurs.md) et la fiche V1 (destructeurs,
+mise à jour `0071ee64`, marche, échelle) : la table est bien celle du QuestNPC.
+
+### `0071e3bc` — le sprite de la bulle
+
+Appelé par le constructeur `0071e1f8` (donc pour chacun des trois acteurs que
+`006cc45c` crée) :
+
+- `00457c9c(local, &DAT_0165c6d1, 3)` : la chaîne est **`"/24"`** (relue dans le
+  `.so` à `0x155c6d1`) ; `006e1844(gestionnaire, "/24", 4)` → ressource
+  **`24_004`** ;
+- `00856494(pv, &ressource, 0, 0)` crée l'objet sprite, stocké en **`+0x128`** ;
+- `0085664c(sprite, 0x30, 0, 0)` : dans `0085664c`, le deuxième argument va en
+  `+0x1c` et `00856824` donne le nombre d'images de cette animation, mis en
+  `+0x20`. **`0x30` est donc l'animation 48**, pas une image.
+
+Vérifié sur le cache du propriétaire (`~/iav-cache/meta/24_004.bin`,
+`textures/24_004.png`) : l'animation 48 de `24_004` n'a **qu'une image**
+(aframe 159 → frame 70, module 43, image 85 × 104 à `(1392, 124)`), de bornes
+**`x = −42, y = −100, w = 85, h = 104`** : c'est une **bulle orange** à contour
+blanc, queue vers le bas, ancrée 100 px au-dessus du point de l'acteur. La
+frame 48 (l'image 48, prise pour cible au premier essai) est un dinosaure :
+`0085664c` prenait bien un indice d'animation.
+
+### `0071eae8` — quand la bulle apparaît
+
+Pour chaque acteur (`006cc798` l'appelle à chaque mise à jour), `0071eae8`
+parcourt la liste des définitions de quête, cherche celle dont le champ
+**`+0x104`** vaut le numéro d'acteur **`+0x340`** (`006cc45c` le pose :
+`*(int *)(param_1 + 0x68) = iVar7`, soit l'offset `0x340`), puis :
+
+- quête **en attente** (`+0x52` non nul) → `+0x2a6 = 1` (bulle visible) ;
+- sinon → `+0x2a6 = 0` et `+0x2a7 = 1` (déjà servie) ;
+- hors correspondance → `+0x2a6 = 0`, `+0x344 = −1`, `+0x338 = 0`.
+
+Le champ `+0x104` est borné à douze partout : `006cd5c8` indexe par lui la
+table `01671fe0` (douze entrées, repli `0x1f`). C'est le **numéro de
+personnage** qui porte la quête. Dans la définition `21_003` c'est le champ
+nommé `intro_flag` dans `QuestDef` : les entiers y sont rangés `a` `+0xf0`,
+`b` `+0xf4`, récompenses `+0xf8`/`+0xfc`/`+0x100` (research/23),
+`intro_flag` `+0x104`, `quest_id` `+0x108` (`006ca48c` passe bien `+0x108` à
+`0068ebac`). `intro_flag` ne prend que les valeurs 0..7 et 11 sur les 1 320
+quêtes — la plage des douze acteurs.
+
+`Breeding1` (la seule quête ouverte au niveau 2, [135](135-suite-quete.md)) a
+`intro_flag = 0` : la bulle est sur **l'acteur 0**, le premier des deux acteurs
+que le client anime.
+
+### `0073c2bc` — le dessin (slot `+0x80` de `01934d90`)
+
+- sort si `+0x128` est nul ou si `+0x2a6` est nul ;
+- position : `FUN_00869bcc(&DAT_019ac2e8, {+0x240, +0x244})`, la même
+  projection que le corps (`0073c1b0`) ; branche `land_lock` : centre de la
+  case, sinon la bulle est décalée de `param_2` (nul dans le seul appelant
+  vivant : `0052bde0` → `00551f60(param_1, 0, 0, 0, …)`) ;
+- `008565dc(x, y, sprite)` position, `008565f4(sprite, 0xff)` opacité,
+  `008565e4(0x3f800000, sprite)` **échelle 1,0** — le corps, lui, passe par
+  `0071c050` avec `DAT_019ac320 × UI+0x11e50 × 0,75` ;
+- corps `+0x110` dessiné avant, bulle après, dans le même appel de dessin.
+
+### `0073cb08` — le clic
+
+`0073cb08(acteur, 0, 0)` rend 1 si le doigt (`0072a9c0(0, &x, &y)`) tombe dans
+le rectangle du **même sprite `+0x128`** (`0085678c` image courante,
+`0078bbfc`/`0078baac` rectangle, `0078b758`/`0078b784` bornes de frame), à
+condition que `+0x2a7` soit nul et que `+0x2a6` soit non nul. Son seul
+appelant est `005522d0` (choix de l'élément sous le curseur), branche
+`+0x2ab ≠ 0 && 0073cb08(...) ≠ 0`.
+
+`0071f160` sert le clic : si `+0x344 ≠ −1` et `+0x2a7 = 0` →
+`006c89b0(gestionnaire, +0x344, 1, 0)`, `004973e0(UI, 9)`, puis `0071eae8`.
+
+### `006c89b0` — le dialogue d'acceptation
+
+Avec la quête en attente (`+0x52` non nul), `006c89b0` construit le dialogue
+`006f36cc` avec le texte `loc_intro` de la définition (`+0x78`, ex.
+`Quest_Intro_Breeding1`) et les boutons `MessageCashConfirmYes` /
+`MessageCashConfirmCancel`, puis remet `+0x52` à zéro : **c'est le dialogue
+avec Sid**, et la bulle disparaît à l'acceptation. La branche `+0x52` nul
+repose `sfx_ui_open`, `006caac0` et `00499b1c(UI, 6|4|3|5, 1)` selon le nom de
+la quête.
+
+### L'ouverture de la quête : `006c9af0`
+
+`006c9af0` (appelé par `006c57b8`, après la montée de niveau) crée
+l'enregistrement de quête (`00836490`, 0x58 octets), y copie le nom (`+0x38`),
+pose `+0x50 = 0`, **`+0x52 = 1`**, `+0x54 = 1`, construit le texte
+`Quest_Intro_*` de la définition, puis `006ca48c(gestionnaire, record, 0)` et
+enfin `004e7784(UI, &nom, −1)` — l'écran de dialogue du second dialogue.
+`006ca48c`, sur sa branche normale, **laisse `+0x52` à 1** (il ne le remet à
+zéro que quand une tâche préalable manque) : la bulle reste donc armée pendant
+que le dialogue de la quête s'ouvre.
+
+## 2. Ce qui est retiré du client
+
+Le lot `suite-quete` peignait, sur la couche P0 du HUD, le `loc_hint` de la
+quête dans la bulle 109 avec la flèche 52 vers l'onglet des quêtes. Aucune
+fonction du dump ne relie cet onglet ni cette bulle à `006ca48c` : les raisons
+de le retirer sont celles de [135](135-suite-quete.md) §1 (message
+`Quest_NewQuest` libéré, panneau 8 non décodé, `TutorialsTutorial_Quest_*`
+sans appelant). Fichiers repris : `loading/quest.rs` (constantes de la bulle),
+`loading/hud.rs` (consigne supprimée), `loading/intro.rs` (`done()` retiré).
+
+## 3. Reste ouvert (U038)
+
+- **Le dessin de la bulle appartient à `village.rs`** (le dessin de l'acteur,
+  `00551f60` → slot `+0x80`), fichier interdit dans ce lot : la bulle n'est
+  donc pas encore peinte. Il faut, dans `Projection::draw`, après l'élément du
+  marcheur porteur : un `Item` avec `Content::Frame` du sprite `24_004`
+  (frame 70), au pivot `screen(walker.world, center, zoom, anchor)`, échelle
+  `[1., 1.]` (constante `quest::SCALE`, pas de zoom), quand la quête offerte a
+  `quest::carrier(def) == Some(rang de l'acteur)`.
+- L'état « quête en attente » (`+0x52`) n'est pas modélisé dans
+  `reborn-core` : `006c9af0` le pose, `006c89b0` le remet à zéro.
+- Le dialogue d'acceptation (`006f36cc`, `MessageCashConfirmYes/Cancel`) et
+  le clic sur la bulle (`0073cb08` → `0071f160`) ne sont pas branchés.
+- Le `param_2` de `0073c2bc` : nul dans le seul appelant du dump, à confirmer
+  quand la voie de dessin de la scène sera entièrement relue.

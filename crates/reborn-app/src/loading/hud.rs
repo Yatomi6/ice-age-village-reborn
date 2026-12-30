@@ -97,12 +97,8 @@ pub(in crate::loading) struct Habitat {
     second_dialogue: std::cell::RefCell<Option<super::Dialogue>>,
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
-    /// `21_003`, pour `006c9af0` (quêtes ouvertes après la montée de niveau).
+    /// `21_003`, pour `006c9af0` (quêtes offertes après la montée de niveau).
     quests: Vec<reborn_formats::quests::QuestDef>,
-    /// Consigne de la quête que `006ca48c` ouvre à niveau 2 (research/135).
-    quest_consigne: Option<quest::Consigne>,
-    /// `006c57b8` a rendu au moins une quête : la consigne est affichée.
-    quest_open: Cell<bool>,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
     rate: Option<RatePrompt>,
     exit_clock: Cell<u32>,
@@ -296,31 +292,6 @@ impl Habitat {
         let quests = reborn_formats::quests::parse_quests(
             &std::fs::read(cache.join("tables/21_003.bin")).ok()?,
         )?;
-        // Consigne de la quête ouverte à niveau 2 : `006ca48c` inscrit la
-        // quête et son message ; la consigne du HUD P0 en porte le texte
-        // (`loc_hint` de 21_003) et sa flèche désigne l'onglet des quêtes.
-        let opened_at_two = unlocked_quests(&quests, 2, &[]);
-        let quest_consigne = opened_at_two
-            .first()
-            .and_then(|def| quest::consigne_key(def))
-            .and_then(|key| {
-                let raw = lang.get(key)?;
-                validate(raw, &font, header)?;
-                let text = wrap(raw, rows[113][5] as f32, &font)?;
-                let bubble = quest::bubble_frame(text.lines().count());
-                Some(quest::Consigne { text, bubble })
-            });
-        match (&quest_consigne, opened_at_two.first()) {
-            (Some(consigne), Some(def)) => eprintln!(
-                "Consigne de quête chargée : « {} » ({} ligne(s), bulle {}, 21_003 loc_hint).",
-                def.name,
-                consigne.text.lines().count(),
-                consigne.bubble
-            ),
-            _ => eprintln!(
-                "Consigne de quête indisponible au niveau 2 : clé loc_hint ou glyphes absents (U038)."
-            ),
-        }
         // 0050b734 : réglages 0x142 (premier palier) et 0x143 (pas).
         let settings = reborn_formats::tables::parse_indexed_floats(
             &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
@@ -464,8 +435,6 @@ impl Habitat {
             confirm_press: Cell::new(None),
             game: std::cell::RefCell::new(game),
             quests,
-            quest_consigne,
-            quest_open: Cell::new(false),
             rate,
             exit: std::cell::RefCell::new(None),
             second: std::cell::RefCell::new(None),
@@ -534,9 +503,7 @@ impl Habitat {
             // 00497640 : le panneau 0xb est un panneau de la pile, posé
             // au-dessus de P0 (bras 563060 et 565c88). En fin de file
             // (`Stage::Exhausted`), la couche P0 reste donc peinte sous lui.
-            // Après le second dialogue, la consigne de la quête ouverte
-            // garde la même couche P0 (006c57b8 → 006ca48c, research/135).
-            if !draws_p0_layer(family.stage, self.level_up_open()) && !self.quest_shown() {
+            if !draws_p0_layer(family.stage, self.level_up_open()) {
                 return;
             }
         }
@@ -654,22 +621,6 @@ impl Habitat {
                 POINTERS[step],
                 source,
             );
-            return;
-        }
-        // `006ca48c` : la quête ouverte porte la consigne du HUD P0 ; la flèche
-        // désigne l'onglet des quêtes (fiche 52, clé `.LANG` MessageHUD_Quest).
-        if let Some(consigne) = self.quest_consigne.as_ref().filter(|_| self.quest_shown()) {
-            self.draw_consigne(
-                screen,
-                view,
-                unit,
-                w as i32,
-                elapsed,
-                &consigne.text,
-                consigne.bubble,
-                quest::POINTER_ANIM,
-                Some(pos(quest::TAB_ROW) - vec2(0., quest::POINTER_LIFT)),
-            );
         }
     }
 
@@ -729,18 +680,6 @@ impl Habitat {
                 self.buttons
                     .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
-        }
-    }
-
-    /// Consigne de la quête affichée : une quête a été ouverte par `006c9af0`
-    /// et le second dialogue (`004e7784`) a fini ses sept répliques.
-    fn quest_shown(&self) -> bool {
-        if !self.quest_open.get() || self.quest_consigne.is_none() {
-            return false;
-        }
-        match self.second.borrow().as_ref() {
-            Some(second) => second.done(),
-            None => true,
         }
     }
 
@@ -873,13 +812,18 @@ impl Habitat {
                 quest.name, level
             );
         }
-        if !opened.is_empty() {
-            self.quest_open.set(true);
-            eprintln!(
-                "Consigne de quête « {} » armée : bulle 109, texte 113, flèche sur l'onglet des quêtes (fiche {}).",
-                opened[0].name,
-                quest::TAB_ROW
-            );
+        match opened.first().map(|def| quest::carrier(def)) {
+            Some(Some(actor)) => eprintln!(
+                "Bulle de quête /24 entrée {} (24_{:03}), animation {}, échelle {:.1} sur l'acteur QuestNPC {actor} (0071eae8, +0x2a6) : dessin non branché (village.rs, U038).",
+                quest::SHEET,
+                quest::SHEET,
+                quest::ANIMATION,
+                quest::SCALE
+            ),
+            Some(None) => eprintln!(
+                "Quête ouverte sans porteur QuestNPC (champ +0x104 hors des douze acteurs, 0071eae8)."
+            ),
+            None => {}
         }
         if !exit.after_level_panel_close(elapsed, EXIT_SKIP_B34, EXIT_UI_17F2) {
             return None;
