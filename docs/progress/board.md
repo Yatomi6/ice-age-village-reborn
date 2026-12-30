@@ -41,4 +41,5 @@ Pour les exports Ghidra, voir le [guide des appels, arguments et écritures de c
 |---|---|---|
 | Build, tests, Clippy, garde Git, liens, tests Python | `./dev check` | actif en CI |
 | Test graphique synthétique (Xvfb) | `xvfb-run -a ./dev smoke` | actif en CI |
-| Recette visuelle par tranche (captures privées hors dépôt) | à recréer pour la nouvelle interface | à définir |
+| Dump des fonctions décompilées et catalogue | `python3 tools/cases.py --stats` | `~/tmp/reborn-exports/all.txt`, 20 233 fonctions |
+| Résumés et correspondance adresses → code | `python3 tools/correspondance.py --stats` | 3 513 résumés, 1 447 adresses |

@@ -17,6 +17,13 @@ Les fichiers binaires extraits (APK, assets, sauvegardes) restent **hors du dép
 - [07-amz-data.md](07-amz-data.md) — conteneur `iav_data.amz` (carte `tile.data`, événements, villages)
 - [08-tables.md](08-tables.md) — tables `21_0xx`, cartes de village texte, sauvegardes XTEA
 
+## Outils de consultation du binaire
+
+- [105-dump-fonctions.md](105-dump-fonctions.md) — dump des 20 233 fonctions
+  décompilées (`~/tmp/reborn-exports/all.txt`), `tools/cases.py`,
+  `tools/resumes.py` (3 513 résumés), `tools/correspondance.py` (1 447
+  adresses → code Rust).
+
 ## Données brutes générées
 
 - `apk-inventory.json` — produit par `tools/apk_inventory.py`

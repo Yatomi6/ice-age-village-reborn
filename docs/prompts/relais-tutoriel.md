@@ -17,7 +17,7 @@ N’invente rien. Utilise uniquement les fichiers de l’APK fourni et les
 preuves qui en sont tirées. Vérifie la version du binaire car une variante
 modifie les ressources à la dépense. Limite les interactions avec le jeu
 original. Les captures et les retours du propriétaire servent à comparer.
-Utilise les exports Ghidra, Loupe, Appels et Champs, puis REA si disponible.
+Utilise le dump des fonctions décompilées (`tools/cases.py`, `tools/resumes.py`, `tools/correspondance.py`, voir AGENTS.md) avant tout lancement de Ghidra ; puis Loupe, Appels et Champs sur les exports texte, et REA si disponible.
 Pour chaque écart, remonte du dessin à l’appelant et aux écritures d’état.
 Vérifie les branches sur un profil neuf. Consigne les preuves dans research/
 avant de coder. Si une preuve manque, documente la question dans UNKNOWNS.md

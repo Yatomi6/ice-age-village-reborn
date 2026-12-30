@@ -17,17 +17,48 @@ Faire de **Ice Age Village: Reborn** une réimplémentation **1:1 en Rust** d'Ic
 
 ## Reprendre une tranche et consulter les exports Ghidra
 
-Au début de la session, lire le [tableau de bord](docs/progress/board.md) et la fiche de reprise de la tranche active. Pour toute question sur du C décompilé, interroger d’abord les exports locaux avec l’outil adapté. Ces trois scripts fonctionnent en lecture seule depuis la racine du dépôt, sans lancer Ghidra.
+Au début de la session, lire le [tableau de bord](docs/progress/board.md), la
+fiche de reprise de la tranche active et **le digest de l'écart traité**
+([`docs/evidence/`](docs/evidence/README.md), une page : déjà établi, ouvert,
+fichier à modifier).
 
-| Question | Commande pour la tranche 1 |
+**Le dump des 20 233 fonctions décompilées est la première source**
+([105](research/105-dump-fonctions.md)) : `~/tmp/reborn-exports/all.txt`, hors
+dépôt. Aucun Ghidra à lancer, aucun verrou, 1,8 s par requête :
+
+| Question | Commande |
+|---|---|
+| Que fait une fonction ? | `python3 tools/cases.py --addr 0x4cff30 --show --lines 40` |
+| Qui manipule cette valeur / cite cette chaîne ? | `python3 tools/cases.py --dossier 0x86` |
+| Qui appelle qui ? | `python3 tools/cases.py --tree 0x4cff30 --depth 2` |
+| Où est-ce déjà réimplémenté ? | `python3 tools/correspondance.py --lookup 0x4cff30` |
+| Qui fait quoi, en français ? | `python3 tools/resumes.py --query prix` |
+
+`correspondance.py` lit `docs/evidence/correspondance.json` (1 447 adresses,
+277 réimplémentées). `resumes.py` lit les 3 513 résumés en une ligne du dump.
+Un **résumé est une piste, jamais une preuve**.
+
+Ghidra ne sert que si le dump ne répond pas (adresse hors de toute fonction
+détectée, décompilation en échec, appel indirect). Alors : `-noanalysis`
+**obligatoire** (sinon `-process` rejoue 20 min d'analyse), `-readOnly` sur
+`/home/yatomi/tmp/ghidra_proj_shop` (verrouillé en exclusif : un seul
+processus à la fois), et `DecompNew.java` — qui crée la fonction — exige une
+copie jetable du projet.
+
+| Question | Commande (exports texte locaux) |
 |---|---|
 | Dans quel `case` apparaît une constante ou un appel ? | `python3 tools/loupe.py /tmp/reborn-t1/p1-p62.txt --find 0x51b` |
 | Qui appelle cette fonction et que vaut son deuxième argument ? | `python3 tools/appels.py /tmp/reborn-t1 0x4a5b58 --arg 2` |
-| Qui écrit dans ce champ et d’où vient la valeur ? | `python3 tools/champs.py /tmp/reborn-t1 0xd10 --ecritures --origines 2` |
+| Qui écrit dans ce champ et d'où vient la valeur ? | `python3 tools/champs.py /tmp/reborn-t1 0xd10 --ecritures --origines 2` |
 
-Pour les tranches suivantes, adapter les chemins, adresses et décalages aux exports disponibles. [Loupe](docs/progress/tranche-1-loupe.md) prend des fichiers. [Appels et Champs](docs/progress/tranche-1-sonde.md) acceptent aussi un dossier. Chaque script propose `--help` et `--json`.
+[Loupe](docs/progress/tranche-1-loupe.md) prend des fichiers.
+[Appels et Champs](docs/progress/tranche-1-sonde.md) acceptent aussi un
+dossier. Chaque script propose `--help` et `--json`.
 
-Relire les lignes indiquées et vérifier les branches avant de conclure. Une affectation candidate ou un chemin statique ne prouve pas l’exécution. Si la recherche est vide, vérifier la couverture des exports. Garder les sorties hors Git.
+Relire les lignes indiquées et vérifier les branches avant de conclure. Une
+affectation candidate ou un chemin statique ne prouve pas l'exécution. Si la
+recherche est vide, vérifier la couverture du dump. Garder les sorties hors
+Git.
 
 ## Structure du dépôt
 - `crates/reborn-formats/` — parseurs Rust des formats Gameloft.
