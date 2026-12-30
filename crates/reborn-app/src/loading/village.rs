@@ -967,7 +967,7 @@ impl Projection {
                     birds::SHEET,
                     bird.world,
                     bird.animation,
-                    1.,
+                    birds::SCALE,
                     bird.age,
                     bird.alpha(),
                 ))

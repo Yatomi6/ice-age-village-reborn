@@ -2,6 +2,12 @@
 use super::GRID;
 
 pub(super) const SHEET: u16 = 602; // 00712dec : /58 entrée 2
+/// Échelle de scène des sprites du village (`004c78b8`), la même que pour les
+/// objets de `map.objects` : le critter 0 a une emprise de `(120, 60)`
+/// (`+0x2c0`/`+0x2c4`), la frame de `58_002` est deux fois plus grande.
+/// `00713b44` transmet `zoom x UI+0x11e50` au lecteur ; ce facteur de scène
+/// s'applique par-dessus, comme pour les autres sprites du village.
+pub(super) const SCALE: f32 = 0.5;
 
 // 00662980, 00663794
 fn bounds() -> ([f32; 2], [f32; 2]) {
