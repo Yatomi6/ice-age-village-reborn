@@ -20,3 +20,9 @@ Ce placement initial (type 2) précède P24. Le compagnon adulte ne vaut pas ado
 simulation.rs émet 10 après adoption et 11 après installation du bébé (recherche 178).
 Aucun de ces appels ni collecte jouable dans le HUD. Ne pas convertir un clic en succès.
 La succession testée sur statuts synthétiques ne prouve aucun délai ni affichage réel.
+
+## Reprise après extension du périmètre
+Simulation::adopt lie le succès de Nursery::adopt à 10. Un refus ne modifie aucun compteur.
+Les deux appels à Simulation::placed concernent le commerce ou la pose sur la grille.
+Ils ne retirent aucun bébé de la nurserie et ne prouvent donc pas l’événement 11 (recherche 178).
+La capture vide (recherche 22) fixe le slot 0 disponible. Aucun délai d’éclosion déduit.

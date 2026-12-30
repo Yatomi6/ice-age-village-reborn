@@ -409,15 +409,9 @@ impl<'a> Simulation<'a> {
     }
 
     pub fn adopt(&mut self, baby: Baby) -> Result<usize, AdoptionError> {
-        let species = baby.species.clone();
-        let result = self.nursery.adopt(baby);
-        if result.is_ok() {
-            // Kind 10: buy a baby (breeding hook FUN_00670858).
-            let now = self.game.now_ms;
-            let done = self.quests.on_entity_event(10, &species, 1, now);
-            self.reward(done);
-        }
-        result
+        let (slot, done) = self.quests.adopt(&mut self.nursery, baby, self.game.now_ms)?;
+        self.reward(done);
+        Ok(slot)
     }
 
     pub fn balance(&self, slot: u8) -> Option<u64> {
@@ -565,11 +559,9 @@ impl<'a> Simulation<'a> {
         let now = self.game.now_ms;
         let mut done = self.quests.on_placed(name, now);
         if done.is_none() {
-            // Kind 1 (decor, research 12/23) and 11 (place baby).
+            // Kind 1 (decor, research 12/23). A grid placement does not
+            // transfer a baby from the nursery (kind 11, research 178).
             done = self.quests.on_entity_event(1, name, 1, now);
-        }
-        if done.is_none() {
-            done = self.quests.on_entity_event(11, name, 1, now);
         }
         if done.is_none() && from_stock {
             // Kind 38: place an inventory item (default increment).
@@ -956,6 +948,24 @@ pub(crate) mod tests {
         );
         assert_eq!(sim.collect(1), Err(CollectError::NoSuchObject));
         assert_eq!(before, sim.checkpoint(None).unwrap());
+    }
+
+    #[test]
+    fn quest_grid_placement_does_not_install_a_baby() {
+        let catalog = tiny_catalog();
+        let mut sim = start(&catalog);
+        let key = sim.quests.defs[0].tasks[0].clone();
+        let task = sim.quests.tasks.get_mut(&key).unwrap();
+        task.kind = 11;
+        task.entity = "deco_test".into();
+        task.c = 1;
+        task.d = 0;
+        task.e = 0;
+        task.f0 = 2;
+        assert_eq!(sim.buy_and_place("deco_test", placement(1)), Ok(1));
+        assert!(!sim.quests.is_task_done("Test1", &key));
+        sim.quests.on_entity_event(11, "deco_test", 1, sim.game.now_ms);
+        assert!(sim.quests.is_task_done("Test1", &key));
     }
 
     fn play(resume: bool) -> Checkpoint {

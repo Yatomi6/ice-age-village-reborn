@@ -265,6 +265,19 @@ impl QuestLog {
         true
     }
 
+    /// 00670858 : seul un emplacement attribué valide l’achat (type 10).
+    /// Le propriétaire du portefeuille applique la récompense éventuelle.
+    pub fn adopt(
+        &mut self,
+        nursery: &mut crate::breeding::Nursery,
+        baby: crate::breeding::Baby,
+        now_ms: u64,
+    ) -> Result<(usize, Option<String>), crate::breeding::AdoptionError> {
+        let species = baby.species.clone();
+        let slot = nursery.adopt(baby)?;
+        Ok((slot, self.on_entity_event(10, &species, 1, now_ms)))
+    }
+
     /// An element was acquired/placed: completes kind-2 tasks of the active quest.
     pub fn on_placed(&mut self, entity: &str, now_ms: u64) -> Option<String> {
         let Some(quest) = self.active.clone() else { return None };
