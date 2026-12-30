@@ -60,8 +60,12 @@ const SLOTS: [(u16, bool); ACTORS] = [(5, true), (3, true), (4, false)];
 /// 006cc798 : origines de recherche par acteur, acteur +0x340.
 const ORIGINS: [[i32; 2]; ACTORS] = [[10, 7], [4, 13], [7, 9]];
 
-/// 0071f2d8 : case franchissable. Le bit 0x01 (case libre), le bit 0x800 ou
-/// la valeur 2 ouvrent la case ; le bit 0x400 la ferme.
+/// 0071f2d8 (slot `+0xf8`), relue à l'assembleur (`0x71f2d8`–`0x71f360`) :
+/// les quatre appels à `0065ca88` relisent la même case. Le bit 0x01 (case
+/// libre), le bit **0x800** (`tbnz w0,#0xb`) ou la valeur 2 ouvrent la case ;
+/// le bit 0x400 (`tst w0,#0x400`) la ferme. Le bit 0x800 est donc bien un bit
+/// « franchissable » : `0073b570` le pose sur le type `0x5e`, c'est-à-dire les
+/// routes `(2, 2)` (research/113).
 pub(super) fn passable(cell: u32) -> bool {
     (cell & 1 != 0 || cell & 0x800 != 0 || cell == 2) && cell & 0x400 == 0
 }
@@ -563,7 +567,11 @@ pub(super) fn animation(direction: u32, previous: u32, variant: i32) -> Option<i
 }
 
 // 00665054, 0073b570, table 01665c40 : même table que la copie privée de
-// reborn_core::tutorial, non exportable ici.
+// reborn_core::tutorial, non exportable ici. Le masque ne dépend que du
+// modèle : (2, 2) vaut `0x5e` dans 00665054, donc 0x802 dans 0073b570. Sur
+// le cache du propriétaire, les seuls éléments (2, 2) sont les 11 `env_road`
+// 1 × 1 : le 0x802 est le masque des routes, franchissables par 0071f2d8.
+// Un habitat (`ani_*`) est de type (0, 0) : masque 0x46, non franchissable.
 fn collision(model: &ElementDef) -> Option<u32> {
     match (model.type_, model.subtype) {
         (2, 2) => Some(0x802),
@@ -800,6 +808,98 @@ mod tests {
         assert!(!passable(0x801 | 0x400));
         assert!(passable(2));
         assert!(!passable(0));
+    }
+
+    /// 00665054 et 0073b570 : un habitat (type 0) porte 0x46, une route
+    /// (2, 2) porte 0x802, l'eau (2, 5) v144 = 2 porte 2. Seule la route est
+    /// franchissable par 0071f2d8 ; un habitat posé sur une parcelle libérée
+    /// reste 0x46 et ferme le pas.
+    #[test]
+    fn a_habitat_blocks_the_step_and_a_road_does_not() {
+        let model = |type_, subtype, v144| ElementDef {
+            name: String::new(),
+            type_,
+            subtype,
+            loc_key: String::new(),
+            sprite_id: 0,
+            anim: 0,
+            v12c: 0,
+            v12e: 0,
+            v130: 0,
+            v132: 0,
+            v134: 0,
+            v136: 0,
+            a0: String::new(),
+            ints: [0; 8],
+            width: 4,
+            height: 4,
+            v144,
+            v110: 0,
+            flags_a: [0; 4],
+            b64: 0,
+            list_a: Vec::new(),
+            flag142: 0,
+            list_strings: Vec::new(),
+            v108: 0,
+            v10c: 0,
+            b60: 0,
+            holiday: String::new(),
+            v138: 0,
+            flag143: 0,
+            v114: 0,
+            v118: 0,
+            extra: [0; 2],
+            v128: 0,
+        };
+        // Habitat ani_* : (0, 0) → 0x46, puis même empreinte que le reste.
+        let habitat = collision(&model(0, 0, 0));
+        assert_eq!(habitat, Some(0x46));
+        assert!(!passable(0x46), "un habitat n'est pas franchissable");
+        // Route env_road : (2, 2) → 0x5e → 0x802.
+        let road = collision(&model(2, 2, 2));
+        assert_eq!(road, Some(0x802));
+        assert!(passable(0x802), "une route reste franchissable");
+        // Eau : (2, 5) v144 = 2 → table 01665c40 → 2.
+        assert_eq!(collision(&model(2, 5, 2)), Some(2));
+        // Posé sur une parcelle libérée (0x001) : l'habitat laisse 0x46.
+        let mut grid = super::Grid::new(4, 4, vec![0x001; 16]).unwrap();
+        grid.occupy(
+            Rect {
+                x: 1,
+                y: 1,
+                width: 2,
+                height: 2,
+            },
+            habitat.unwrap(),
+        );
+        assert_eq!(grid.cells()[5], 0x46);
+        assert!(passable(grid.cells()[0]), "la case libre le reste");
+    }
+
+    /// 0071b508 sur une empreinte d'habitat : le pas est refusé et la
+    /// position revient sur la cible, sans jamais tenir la case 0x46.
+    #[test]
+    fn a_habitat_on_the_way_stops_the_step() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        // Habitat de 2 × 2 sur (5, 3) et (5, 4) : la direction 2 bute.
+        for (x, y) in [(5, 3), (5, 4), (6, 3), (6, 4)] {
+            herd.cells[(x + W * y) as usize] = 0x46;
+        }
+        herd.update(0);
+        herd.set_direction(0, 2);
+        herd.set_target(0);
+        let target = herd.list[0].target;
+        assert_eq!(herd.list[0].cell, [4, 4]);
+        let (moved, _) = herd.advance(0, 1000);
+        assert!(!moved, "0071f2d8 refuse la case de l'habitat");
+        assert_eq!(herd.list[0].target, target);
+        assert_ne!(herd.cell_value(herd.list[0].cell), 0x46);
+        // Une case libre dans le même axe reste franchissable.
+        herd.cells[(5 + W * 4) as usize] = 0x001;
+        herd.cells[(6 + W * 4) as usize] = 0x001;
+        herd.set_target(0);
+        let (moved, _) = herd.advance(0, 1000);
+        assert!(moved, "une case libre reste franchissable");
     }
 
     /// Un acteur posé sur `cell`, sur une grille de `W × H` cases.
