@@ -103,3 +103,25 @@ par responsabilité. **Ne pousse pas, ne fusionne pas** : termine par le **SHA
 complet** (`git rev-parse HEAD`), le résultat de `./dev check`,
 `git log --oneline main..HEAD` et la **commande de lancement du jeu** recopiée en
 clair, avec ce que le propriétaire doit voir.
+
+## Description du propriétaire (ce qu'il voit dans le vrai jeu)
+
+> « Dans le vrai jeu, il y a **un dialogue avec Sid** avec **la quête au-dessus
+> de son personnage** qui marche, dans une sorte de **bulle orange** sur
+> laquelle **il faut cliquer**. »
+
+À chercher en conséquence :
+
+- le **porteur de quête marche** dans le village : c'est un acteur du circuit
+  `QuestNPC` (`006cc45c`, `0071e1f8`, `006cc798`, table `01934c40`) — voir
+  [le digest V1](../evidence/V1-marcheurs.md) et `walkers.rs` ;
+- **au-dessus de lui**, une **bulle** (sprite/frame, probablement orange) avec
+  un **marqueur de quête** — c'est très probablement la **consigne de quête**
+  portée par l'acteur (`+0x354` est posé par `00532b50`, `+0x310` masque les
+  objets, le slot `+0x60` de la vtable `01934c40` dessine) ;
+- **cliquable** : le clic sur la bulle ouvre le dialogue de la quête
+  (`Breeding1`), puis la quête devient active.
+
+Cherche donc la bulle dans le **dessin de l'acteur** (pas dans le HUD), et le
+test de clic qui l'accompagne. Le « dialogue avec Sid » est probablement le
+dialogue d'acceptation de la quête.
