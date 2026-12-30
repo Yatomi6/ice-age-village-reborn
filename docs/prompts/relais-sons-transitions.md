@@ -65,19 +65,32 @@ les changements souhaités dans ton fichier de progression :
    python3 tools/champs.py <dossier|fichier> 0x<offset> --ecritures --origines 2
    ```
 
-2. **Ghidra en lecture seule** sur une copie jetable du projet privé :
+2. **Cherche d'abord dans le dump des fonctions** (bien plus rapide que Ghidra,
+   ~1,8 s, aucun verrou) : le dump texte des 20 233 fonctions est dans
+   `~/tmp/reborn-exports/all.txt`, hors dépôt (voir
+   [105](../../research/105-dump-fonctions.md)).
 
    ```bash
-   cp -a /home/yatomi/tmp/ghidra_proj_shop /tmp/ghidra_proj_sons
+   python3 tools/cases.py --addr 0x<adresse> --show --lines 40
+   python3 tools/cases.py --find 0x<constante>       # qui manipule cette valeur
+   python3 tools/cases.py --str Mainstore            # qui cite cette chaîne
+   python3 tools/cases.py --called-by 0x<adresse>    # qui appelle cette fonction
+   ```
+
+3. **Ghidra en lecture seule**, seulement si le dump ne répond pas (adresse
+   absente, décompilation en échec, appel indirect à vérifier). Le projet est
+   verrouillé en exclusif : un seul processus à la fois, jamais de copie.
+
+   ```bash
    /home/yatomi/tools/ghidra_12.2_PUBLIC/support/analyzeHeadless \
-     /tmp/ghidra_proj_sons iav -process libiceage.so -noanalysis -readOnly \
+     /home/yatomi/tmp/ghidra_proj_shop iav -process libiceage.so -noanalysis -readOnly \
      -scriptPath tools/ghidra -postScript DecompAt.java 0x<adresses...>
    ```
 
    Scripts : `Info.java`, `ListFns.java`, `DecompAt.java`, `DecompXrefs.java`,
    `FindStr.java`, `MemStr.java`, `MemVal.java`. Base d'image `0x100000`.
    Sorties **hors du dépôt** (`/tmp/...`).
-3. **Les banques de sons de l'APK** sont dans le cache privé
+4. **Les banques de sons de l'APK** sont dans le cache privé
    (`~/iav-cache/audio`, voir `research/` sur l'audio et
    `tools/audio_coverage.py`). Elles donnent les **déclencheurs** ; ne recopie
    aucun fichier ni nom de son dans le dépôt au-delà des identifiants

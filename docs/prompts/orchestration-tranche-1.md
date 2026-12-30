@@ -18,6 +18,26 @@ nurserie vide sans œuf). Retirés du reste à faire.
    `cargo test --locked -p reborn-core <filtre>` (quelques secondes), pas le
    contrôle complet.
 
+## Outils communs (30 décembre, soir)
+
+**Chercher dans le dump, pas dans Ghidra.** Toutes les fonctions décompilées
+sont dans `~/tmp/reborn-exports/all.txt` (hors dépôt, ~20 233 fonctions, voir
+[105](../../research/105-dump-fonctions.md)). Un dump partagé, une recherche en
+1,8 s, aucun verrou :
+
+```bash
+python3 tools/cases.py --addr 0x<adresse> --show --lines 40
+python3 tools/cases.py --find 0x<constante>       # qui manipule cette valeur
+python3 tools/cases.py --str Mainstore            # qui cite cette chaîne
+python3 tools/cases.py --called-by 0x<adresse>    # qui appelle cette fonction
+```
+
+Ghidra ne sert que pour ce que le dump ne couvre pas : adresse absente,
+décompilation en échec, appel indirect, nouvelle analyse. Le projet est
+verrouillé en exclusif (`LockException`) : **un seul agent à la fois**, et
+**jamais de copie** — la lecture `-readOnly` directe sur
+`/home/yatomi/tmp/ghidra_proj_shop` prend 8 s.
+
 ## Règle de vérification
 
 **Les agents ne vérifient pas visuellement.** Ils n'ont ni à capturer l'écran

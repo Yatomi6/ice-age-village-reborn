@@ -115,12 +115,11 @@ les changements souhaités dans ton fichier de progression :
    python3 tools/appels.py <dossier|fichier> 0x<adresse> --arg 2
    python3 tools/champs.py <dossier|fichier> 0x<offset> --ecritures --origines 2
    ```
-3. **Ghidra en lecture seule** sur une copie jetable du projet privé :
+3. **Ghidra en lecture seule** directement sur le projet partagé (jamais de copie) :
 
    ```bash
-   cp -a /home/yatomi/tmp/ghidra_proj_shop /tmp/ghidra_proj_refonte
    /home/yatomi/tools/ghidra_12.2_PUBLIC/support/analyzeHeadless \
-     /tmp/ghidra_proj_refonte iav -process libiceage.so -noanalysis -readOnly \
+     /home/yatomi/tmp/ghidra_proj_shop iav -process libiceage.so -noanalysis -readOnly \
      -scriptPath tools/ghidra -postScript DecompAt.java 0x<adresses...>
    ```
 

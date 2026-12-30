@@ -81,9 +81,8 @@ les changements souhaités dans `docs/progress/relais-hud-menu.md` :
    projet Ghidra privé (copie-le avant toute écriture) :
 
    ```bash
-   cp -a /home/yatomi/tmp/ghidra_proj_shop /tmp/ghidra_proj_hud
    /home/yatomi/tools/ghidra_12.2_PUBLIC/support/analyzeHeadless \
-     /tmp/ghidra_proj_hud iav -process libiceage.so -noanalysis -readOnly \
+     /home/yatomi/tmp/ghidra_proj_shop iav -process libiceage.so -noanalysis -readOnly \
      -scriptPath tools/ghidra -postScript DecompAt.java 0x<adresses...>
    ```
 

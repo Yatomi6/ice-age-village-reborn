@@ -82,13 +82,30 @@ les changements souhaités dans ton fichier de progression :
    python3 tools/champs.py <dossier|fichier> 0x<offset> --ecritures --origines 2
    ```
 
-   Exports absents ? Régénère-les en lecture seule depuis le projet Ghidra
-   privé (copie-le d'abord) :
+   Exports absents ? Décompile directement sur le projet partagé (jamais de
+   copie) :
+
+2. **Cherche d'abord dans le dump des fonctions** (bien plus rapide que Ghidra,
+   ~1,8 s, aucun verrou) : le dump texte des 20 233 fonctions est dans
+   `~/tmp/reborn-exports/all.txt`, hors dépôt (voir
+   [105](../../research/105-dump-fonctions.md)).
 
    ```bash
-   cp -a /home/yatomi/tmp/ghidra_proj_shop /tmp/ghidra_proj_village
+   python3 tools/cases.py --addr 0x<adresse> --show --lines 40
+   python3 tools/cases.py --find 0x<constante>       # qui manipule cette valeur
+   python3 tools/cases.py --str Mainstore            # qui cite cette chaîne
+   python3 tools/cases.py --called-by 0x<adresse>    # qui appelle cette fonction
+   ```
+
+   Ghidra n'est appelé **que** si le dump ne répond pas : adresse absente,
+   décompilation en échec, appel indirect à vérifier. Le projet Ghidra est
+   verrouillé en exclusif : un seul processus à la fois, et **jamais de copie**
+   (`cp -a` de 744 Mo) — la lecture `-readOnly` directe suffit.
+
+
+   ```bash
    /home/yatomi/tools/ghidra_12.2_PUBLIC/support/analyzeHeadless \
-     /tmp/ghidra_proj_village iav -process libiceage.so -noanalysis -readOnly \
+     /home/yatomi/tmp/ghidra_proj_shop iav -process libiceage.so -noanalysis -readOnly \
      -scriptPath tools/ghidra -postScript DecompAt.java 0x<adresses...>
    ```
 

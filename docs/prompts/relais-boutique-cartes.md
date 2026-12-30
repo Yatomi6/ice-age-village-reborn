@@ -80,9 +80,8 @@ les changements souhaités dans `docs/progress/relais-boutique-cartes.md` :
    seule depuis le projet Ghidra privé (copie-le d'abord) :
 
    ```bash
-   cp -a /home/yatomi/tmp/ghidra_proj_shop /tmp/ghidra_proj_shop
    /home/yatomi/tools/ghidra_12.2_PUBLIC/support/analyzeHeadless \
-     /tmp/ghidra_proj_shop iav -process libiceage.so -noanalysis -readOnly \
+     /home/yatomi/tmp/ghidra_proj_shop iav -process libiceage.so -noanalysis -readOnly \
      -scriptPath tools/ghidra -postScript DecompAt.java 0x<adresses...>
    ```
 
