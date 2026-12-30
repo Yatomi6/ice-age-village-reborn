@@ -19,6 +19,7 @@ pub mod game;
 pub mod minigames;
 pub mod progression;
 pub mod quests;
+pub mod shop;
 pub mod simulation;
 pub mod tutorial;
 pub mod village;
