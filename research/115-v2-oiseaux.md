@@ -48,3 +48,49 @@ ne peut donc pas servir de valeur de repli.
 Prochaine preuve utile : identifier dans les ressources graphiques un
 couple sprite/animation, puis retrouver son chargement numérique et suivre
 son propriétaire jusqu'aux appels de mise à jour et de dessin.
+
+## Deuxième enquête — neige et animations voisines
+
+Dans la révision 62c0b17, la mention de `SNOW_FRAME` dans [119](119-village-zones.md)
+est historique. Dans `loading/village.rs`, `snow` charge 17_000. Les deux
+boucles de dessin utilisent des frames fixes de `ground_frames` et
+`plot_layers`. La première projette la ligne et la colonne, la seconde une
+position monde. Le déplacement à l'écran avec la caméra ne prouve aucun vol.
+
+Dans le dump privé, 0052adb0 (281204–281218) appelle 0066338c lorsque
++a10 est différent de 2, 3 et 4 et +11fe8 nul. Les 14 lignes de 0066338c
+(373154–373186) fournissent les indices de terrain. Le vecteur 019afad0
+construit par 00661f74 traduit chaque indice en frame pour 00662680 puis
+0078bf54, voir [122](122-village-parcelles.md). Aucune durée dans cette
+sélection. Les appels aux frames 6, 7 et 8 juste après appartiennent
+à la branche opposée sur +11fe8.
+
+Le parseur `parse_bsprite_header` sur `meta/17_000.bin` du cache de
+prévisualisation donne 18 modules, 58 frames et une seule animation.
+L'animation 0 a une seule entrée, frame 56, temps brut 1, décalages
+(0, 0), drapeaux 0. Elle ne contient donc ni cycle de battement ni suite
+de positions. Un déplacement piloté de l'extérieur reste possible.
+
+### Trois objets animés autour de la liste du monde
+
+Dans 0052adb0 (281350–281380), avant 0052bde0, les indicateurs +a41 et
++a42 conditionnent le dessin par 00856964 des objets +480 et +488.
+Les positions projetées viennent respectivement de +470 et +478, champ
++240. En 0051744c (276030–276104), 006e1f58 reçoit pour +480 la clé
+0165c6c9 et l'indice 4 ou la clé 0165ce8c et l'indice 12. Pour +488,
+la seconde paire précède le lancement de l'animation 1 par 0085664c.
+Cette fonction contient aussi un son d'expansion. Ces indices seuls
+ne donnent pas de nom de fichier.
+
+Le troisième objet (+490, indicateur +a43) passe avant la liste si +954
+est nul, après sinon. En 0052e054, la banque et l'indice viennent des
+arguments 3 et 2, l'animation du quatrième. Les arguments 5 et 6 passent
+par 0065bfd0 et 0065c000 pour le placement. En 0052e234, 008569e8 reçoit
+le pas +cc0 puis 00856934 teste la fin. Aucun appel direct à 0052e054
+dans le dump sous ce nom. Le temps transmis à l'animation ne démontre
+pas une interpolation de la position.
+
+Ces trois chemins ne fournissent aucune association vérifiée entre un
+oiseau, une séquence graphique et une trajectoire. Le contrôle des
+métadonnées porte sur 17_000 uniquement. Il ne permet pas d'exclure
+un autre atlas ou une passe indirecte.
