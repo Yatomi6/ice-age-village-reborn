@@ -13,6 +13,7 @@ mod market;
 #[path = "quest.rs"]
 pub(in crate::loading) mod quest;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
+use reborn_formats::quests::QuestDef;
 use reborn_core::tutorial::{
     unlocked_quests, FirstFamily, RatePrompt, Stage, TutorialExit, LEVEL_UP_PANEL,
 };
@@ -433,7 +434,7 @@ impl Habitat {
         for text in &actions.texts {
             validate(text, &font, &actions.header)?;
         }
-        Some(Self {
+        let hud = Self {
             actions,
             rows,
             buttons,
@@ -468,7 +469,13 @@ impl Habitat {
             step_started: Cell::new(0),
             line_height,
             space,
-        })
+        };
+        // 004c8b64 : 006cc45c crée les marcheurs, 006c57b8 ouvre la quête du
+        // niveau puis 006cc798 active son porteur. Sans cet appel, la bulle
+        // n'existe pas au chargement et le porteur reste à +0x310 nul
+        // (immobile) jusqu'à la première fermeture du panneau de niveau.
+        hud.open_quests();
+        Some(hud)
     }
 
     pub(in crate::loading) fn draw(
@@ -841,6 +848,42 @@ impl Habitat {
         // `*(char *)(UI+0xabe) == 0` passe (`UI+0xac0` est nul ici).
         // 006c9af0 → 006ca0c0 (mode 1/2) → 006ca48c : la quête ouverte à ce
         // niveau devient active avec le message `Quest_NewQuest`.
+        self.open_quests();
+        if !exit.after_level_panel_close(elapsed, EXIT_SKIP_B34, EXIT_UI_17F2) {
+            return None;
+        }
+        let Some(dialogue) = self.second_dialogue.borrow_mut().take() else {
+            eprintln!("Second dialogue indisponible (19_055 ou .LANG) : U038.");
+            return Some(true);
+        };
+        // 004e7784 : l'attente de 1000 ms (006f3c24) court sur l'horloge de
+        // la scène, la même que `Habitat::update` ; mélanger `get_time()`
+        // décalait la fin d'attente d'un temps arbitraire.
+        let now = elapsed;
+        match super::SecondScreen::open(*exit, dialogue, now) {
+            Some(second) => {
+                self.second.borrow_mut().replace(second);
+                eprintln!("Second dialogue ouvert (004e7784 cas 2), attente 1000 ms.");
+            }
+            None => eprintln!("Second dialogue refusé hors niveau 2 : U038."),
+        }
+        Some(true)
+    }
+
+    /// 006c9af0 → 006ca0c0 → 006ca48c : la définition ouverte est l'unique
+    /// quête débloquée au niveau (aucune si le niveau en ouvre deux).
+    fn single_opened<'a>(opened: &[&'a QuestDef]) -> Option<&'a QuestDef> {
+        match opened {
+            [def] => Some(*def),
+            _ => None,
+        }
+    }
+
+    /// 006c57b8 → 006c9af0 : la quête du niveau courant est ouverte. Appelée
+    /// au chargement (004c8b64 enchaîne 006cc45c puis 006c57b8) et à la
+    /// fermeture du panneau de niveau (004d1858) : 0071eae8 pose alors
+    /// `+0x344` sur son porteur, que 006cc798 active par 006cd254.
+    fn open_quests(&self) {
         let level = self.game.borrow().level;
         let opened = unlocked_quests(&self.quests, level, &[]);
         for quest in &opened {
@@ -851,10 +894,7 @@ impl Habitat {
         }
         // 0071eae8 : la bulle est portée par l'acteur dont le numéro `+0x340`
         // vaut le champ `+0x104` de la définition ouverte.
-        let selected = match opened.as_slice() {
-            [def] => Some(*def),
-            _ => None,
-        };
+        let selected = Self::single_opened(&opened);
         let carrier = selected.and_then(quest::offer);
         self.quest_offer.set(carrier);
         // 006c89b0 : préserver la même définition pour 004e5064.
@@ -877,25 +917,6 @@ impl Habitat {
             ),
             (None, _) => eprintln!("U038 : aucune offre unique au niveau {level}."),
         }
-        if !exit.after_level_panel_close(elapsed, EXIT_SKIP_B34, EXIT_UI_17F2) {
-            return None;
-        }
-        let Some(dialogue) = self.second_dialogue.borrow_mut().take() else {
-            eprintln!("Second dialogue indisponible (19_055 ou .LANG) : U038.");
-            return Some(true);
-        };
-        // 004e7784 : l'attente de 1000 ms (006f3c24) court sur l'horloge de
-        // la scène, la même que `Habitat::update` ; mélanger `get_time()`
-        // décalait la fin d'attente d'un temps arbitraire.
-        let now = elapsed;
-        match super::SecondScreen::open(*exit, dialogue, now) {
-            Some(second) => {
-                self.second.borrow_mut().replace(second);
-                eprintln!("Second dialogue ouvert (004e7784 cas 2), attente 1000 ms.");
-            }
-            None => eprintln!("Second dialogue refusé hors niveau 2 : U038."),
-        }
-        Some(true)
     }
 
     /// 0071f160 ouvre P24 sur +52, 004e5064 réentre dans 006c89b0 avec
@@ -1190,6 +1211,48 @@ mod tests {
         assert!(draws_p0_layer(Stage::Animal, true));
         assert!(!draws_p0_layer(Stage::Placement, false));
         assert!(!draws_p0_layer(Stage::Market, false));
+    }
+
+    /// 006c57b8 au chargement : 006c9af0 ouvre la quête du niveau et
+    /// 0071eae8 en tire le porteur ; sans elle `quest_offer` reste nul et
+    /// `006cc798` n'active jamais le marcheur (+0x310 nul).
+    #[test]
+    fn the_opened_quest_gives_the_bubble_carrier() {
+        let quest = |name: &str, min: &str, actor: u32| reborn_formats::quests::QuestDef {
+            name: name.to_owned(),
+            a: 0,
+            b: 0,
+            prereqs: vec![reborn_formats::quests::Prereq {
+                mode: 2,
+                value: min.to_owned(),
+                extra: 0,
+                quest: String::new(),
+            }],
+            tasks: Vec::new(),
+            reward_a: 0,
+            reward_b: 0,
+            reward_c: 0,
+            entity: String::new(),
+            loc_intro: String::new(),
+            intro_flag: actor,
+            loc_title: String::new(),
+            loc_hint: String::new(),
+            loc_end: String::new(),
+            quest_id: 0,
+            condition: String::new(),
+            flags: [0; 4],
+            extra_u16: Vec::new(),
+            tail: [0; 2],
+        };
+        let quests = vec![quest("First", "2", 0), quest("Second", "5", 1)];
+        // Niveau 2 : « First » seule est ouverte, porteur 0.
+        let opened = unlocked_quests(&quests, 2, &[]);
+        let def = Habitat::single_opened(&opened).expect("une seule quête");
+        assert_eq!(quest::offer(def).map(|o| o.actor), Some(0));
+        // Niveau 1 : rien d'ouvert, aucune bulle.
+        assert!(Habitat::single_opened(&unlocked_quests(&quests, 1, &[])).is_none());
+        // Niveau 5 : deux quêtes, aucune n'est ouverte seule.
+        assert!(Habitat::single_opened(&unlocked_quests(&quests, 5, &[])).is_none());
     }
 
     #[test]

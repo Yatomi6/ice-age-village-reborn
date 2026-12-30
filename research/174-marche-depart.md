@@ -72,3 +72,26 @@ tick suivant. `stop` garde `+0x2b8 = 0` et `+0x330` (tirage unique).
 - Aucune mesure en jeu : le client et le binaire partagent désormais la même
   chronologie (4001 ms après activation, 0 ms après `00499958`), mais la
   perception visuelle reste à juger par le propriétaire.
+
+## 5. Acteurs figés jusqu'au niveau 2 — ouverture de la quête au chargement
+
+Le propriétaire précise : Manny et Sid restent figés jusqu'après le panneau
+de niveau 2. Cause : dans le binaire, le porteur est activé **au chargement**.
+
+- `004c8b64` (ligne 252040) : `FUN_006cc45c()` puis `FUN_006c57b8()`
+  immédiatement après. `006c57b8` (ligne 444341) appelle `006c9af0`, puis
+  `006cc798` ; `006c9af0` (seul appelant : `006c57b8`) ouvre la quête du
+  niveau et `0071eae8` pose `+0x344` ; `006cc798` → `006cd254` active le
+  porteur (`+0x310 = 1`, `+0x320 = now`). La bulle et la marche existent donc
+  dès l'ouverture du village.
+- Client : `quest_offer` n'était posé que dans `release_exit`, à la fermeture
+  du panneau de niveau (`006c9af0` après `004d1858`). Au chargement il restait
+  nul, `scene.set_quest_marker(None)`, donc `+0x310` restait à 0 : les acteurs
+  ne bougeaient qu'après le premier panneau de niveau franchi.
+
+Correction : le bloc d'ouverture est extrait en `Habitat::open_quests`
+(`006c9af0` : `unlocked_quests` → définition unique → `quest::offer` →
+`quest_offer`/`quest_def`) et appelé aussi en fin de `Habitat::load`, comme
+`004c8b64`. Test `the_opened_quest_gives_the_bubble_carrier` (niveau 1 : rien,
+niveau 2 : porteur 0, niveau 5 : deux quêtes → aucune). `cargo test --locked
+-p reborn-app` : 126 réussis.
