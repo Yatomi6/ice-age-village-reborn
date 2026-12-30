@@ -110,6 +110,15 @@ pub(super) struct Walker {
     walk_ms: u64,
     /// +0x30c, pas accomplis depuis le dernier changement de direction.
     steps: i32,
+    /// +0x310 : un acteur dont cet octet est nul ne bouge pas. Première
+    /// ligne de `0071ee64` : `if ((char)param_1[0x62] == '\0') goto
+    /// LAB_0071f0bc` — la machine d'état est sautée, il ne reste que le
+    /// contrôle de case franchissable (`0071f2d8`, `0065d4f0`, `0073c23c`).
+    /// `006cc45c` l'écrit à zéro pour chacun des acteurs qu'il crée, puis
+    /// encore pour les acteurs 0 et 1 après `006cc798` ; seul `006cd254`
+    /// (appelé par `006cc798` quand un porteur de quête est replacé) le
+    /// remet à 1.
+    pub(super) active: bool,
 }
 
 /// Table 01934c40 : les acteurs et la grille de collision qu'ils parcourent.
@@ -461,6 +470,25 @@ impl Herd {
 
     /// 0071ee64 : la mise à jour d'un acteur pour une image.
     fn tick(&mut self, index: usize, now: u64, dt: u64) {
+        // 0071ee64 : `if ((char)param_1[0x62] == '\0') goto LAB_0071f0bc`.
+        // Un acteur inactif (+0x310 nul) ne choisit ni direction ni pas ; il
+        // ne garde que le contrôle de case (LAB_0071f0bc) ci-dessous.
+        if self.list[index].active {
+            self.state_machine(index, now, dt);
+        }
+        // LAB_0071f0bc : hors d'une case franchissable, l'acteur rejoint la
+        // première case libre.
+        let cell = self.list[index].cell;
+        if !self.passable_at(cell) {
+            if let Some(cell) = self.first_free(cell) {
+                self.teleport(index, cell);
+            }
+        }
+    }
+
+    /// La machine d'état de `0071ee64` : avancée de l'horloge sociale, choix
+    /// d'une direction, arrêt au bout du trajet, puis le pas `0071c0fc`.
+    fn state_machine(&mut self, index: usize, now: u64, dt: u64) {
         let social = now.saturating_sub(self.list[index].social_since) > self.social_ms
             && self.neighbour(index, now, false).is_some();
         if social {
@@ -501,13 +529,27 @@ impl Herd {
             }
         }
         self.step(index, dt);
-        // LAB_0071f0bc : hors d'une case franchissable, l'acteur rejoint la
-        // première case libre.
-        let cell = self.list[index].cell;
-        if !self.passable_at(cell) {
-            if let Some(cell) = self.first_free(cell) {
-                self.teleport(index, cell);
+    }
+
+    /// 006cc798 → 006cd254 : l'acteur inactif qui porte une quête
+    /// (`+0x344 != -1`, posé par `0071eae8`) est replacé et reprend
+    /// `+0x310 = 1`. La queue de `006cc798` enchaîne `0071ed54(acteur, 3)`
+    /// pour l'acteur 0 et `2` pour les autres, puis `0071ed8c`, qui remet la
+    /// direction à zéro (`0071b45c(param, 0)`) : l'acteur réactivé est à
+    /// l'arrêt sur sa case.
+    pub(super) fn activate(&mut self, actor: u32, now: u64) {
+        for index in 0..self.list.len() {
+            if self.list[index].actor != actor {
+                continue;
             }
+            self.list[index].active = true;
+            // 0071ed54(acteur, 3) pour l'acteur 0, 2 sinon, puis 0071ed8c
+            // qui repasse par 0071b45c(acteur, 0).
+            let start = if actor == 0 { 3 } else { 2 };
+            self.set_direction(index, start);
+            self.set_direction(index, 0);
+            self.list[index].idle_since = now;
+            self.list[index].walk_ms = WALK_MS + u64::from(self.draw() % WALK_JITTER);
         }
     }
 
@@ -750,6 +792,8 @@ pub(super) fn load(
             social_since: 0,
             walk_ms: WALK_MS + u64::from(drawn(&mut rand) % WALK_JITTER),
             steps: 0,
+            // 006cc45c : `*(undefined1 *)(plVar2 + 0x62) = 0`.
+            active: false,
         });
     }
     Some(Herd {
@@ -1035,7 +1079,32 @@ mod tests {
             social_since: 0,
             walk_ms: 8000,
             steps: 0,
+            active: true,
         }
+    }
+
+    /// 006cc45c : l'acteur créé porte +0x310 nul, la machine d'état
+    /// `0071ee64` est sautée — il reste immobile où qu'il soit.
+    #[test]
+    fn an_inactive_actor_never_walks() {
+        let mut herd = herd(0x001, [3, 3], 7);
+        // 006cc45c : `*(undefined1 *)(plVar2 + 0x62) = 0` à la création.
+        herd.list[0].active = false;
+        let before = herd.list[0].world;
+        for step in 0..400 {
+            herd.update(1_000 + step * 50);
+        }
+        assert_eq!(herd.list[0].direction, 0);
+        assert_eq!(herd.list[0].world, before);
+        // 006cc798 → 006cd254 : le porteur replacé reprend +0x310 = 1, puis
+        // la queue de 006cc798 (0071ed54 puis 0071ed8c) le remet à l'arrêt.
+        herd.activate(0, 30_000);
+        assert!(herd.list[0].active);
+        assert_eq!(herd.list[0].direction, 0);
+        for step in 0..200 {
+            herd.update(30_050 + step * 50);
+        }
+        assert_ne!(herd.list[0].world, before, "l'acteur actif repart");
     }
 
     /// Grille de `W × H` cases et un acteur posé sur `cell`.

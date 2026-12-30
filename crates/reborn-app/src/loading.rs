@@ -66,7 +66,8 @@ impl FirstOpen {
     }
 }
 
-struct LoadedLang {
+#[derive(Clone)]
+pub(super) struct LoadedLang {
     entries: Vec<(String, String)>,
 }
 
