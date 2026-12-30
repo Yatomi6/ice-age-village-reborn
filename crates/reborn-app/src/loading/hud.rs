@@ -69,11 +69,16 @@ fn cd1_bit1(clock_ms: u32) -> bool {
     clock_ms & CD1_BIT1 != 0
 }
 
-/// 00497640 : le panneau 0xb vit dans la pile `UI+0x240`, au-dessus de P0.
-/// La couche P0 est peinte pour le pas `Animal` du tutoriel ; une fois la
-/// file vidée (`Stage::Exhausted`), seule la pile du panneau la remplace.
+/// 0055e500 peint les fiches de la couche P0 de l'écran courant dès que cet
+/// écran est celui du sommet de la pile (`*(int *)(UI+0x240) - 4 == écran`,
+/// `UI+0x8f8 >= 0`) : la routine **ne consulte aucune étape du tutoriel**.
+/// La file vidée (`Stage::Exhausted`) est le village libre : P0 reste donc
+/// peinte, et ce sont les éléments du HUD qui sont retirés un par un
+/// (`FUN_004b4e48` → `FUN_004b4ba0`, bits `UI+0x8e0`), ce que le client
+/// modélise par `bar_visible`. Le panneau 0xb (`00497640`) vit dans la même
+/// pile `UI+0x240`, au-dessus de P0 : la couche reste peinte sous lui.
 fn draws_p0_layer(stage: Stage, level_up: bool) -> bool {
-    stage == Stage::Animal || level_up
+    matches!(stage, Stage::Animal | Stage::Exhausted) || level_up
 }
 
 /// `FUN_004b4e48` (research/183) : le prédicat qui retire les éléments du HUD
@@ -1346,12 +1351,20 @@ mod tests {
     /// peinte en fin de file, sinon le panneau n'est jamais dessiné.
     #[test]
     fn level_up_panel_keeps_the_p0_layer_after_queue_exhausted() {
-        assert!(!draws_p0_layer(Stage::Exhausted, false));
         assert!(draws_p0_layer(Stage::Exhausted, true));
         assert!(draws_p0_layer(Stage::Animal, false));
         assert!(draws_p0_layer(Stage::Animal, true));
         assert!(!draws_p0_layer(Stage::Placement, false));
         assert!(!draws_p0_layer(Stage::Market, false));
+    }
+
+    /// Fin de la file du tutoriel (`Stage::Exhausted`, `004b4e48` faux au
+    /// niveau 2) : la porte de P0 laisse passer, sinon rien du village n'est
+    /// peint — ni la barre supérieure (19_000 fiches 0, 1 et 3).
+    #[test]
+    fn the_top_bar_is_reached_after_the_tutorial_queue() {
+        assert!(draws_p0_layer(Stage::Exhausted, false));
+        assert!(bar_visible(2));
     }
 
     /// `FUN_004b4e48` masque les éléments du HUD tant que
