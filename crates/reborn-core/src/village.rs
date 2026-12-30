@@ -368,6 +368,74 @@ mod placement_tests {
         assert_eq!(grid.market_anchor(target, WALL), Some((8, 0)));
     }
 
+    /// Masque effectif de 0065d0d4 : `masque | 0x606` (assembleur
+    /// 0x0065d0fc / 0x0065d110, `mov w8, #0x606` puis `orr w8, w3, w8`).
+    /// `0x606` contient `0x400`, donc une case dont le bit `0x400` n'a pas
+    /// été effacé est toujours refusée. Avec `start.data` (parcelles
+    /// `(0,0)` et `(7,0)` en 7 × 7, `004bbe6c`/`004bbe70`), aucune case de
+    /// la pose ne peut donc sortir de `x ∈ [0, 13]`, `y ∈ [0, 6]` : la zone
+    /// « au-delà du chemin » (`y ≥ 7`) est hors d'atteinte, quel que soit le
+    /// centre caméra. Voir research/139.
+    #[test]
+    fn fresh_profile_never_reaches_beyond_the_road() {
+        let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98]).unwrap();
+        for (x, y) in [(0, 0), (7, 0)] {
+            grid.release(
+                Rect {
+                    x,
+                    y,
+                    width: 7,
+                    height: 7,
+                },
+                0x400,
+            );
+        }
+        grid.occupy(
+            Rect {
+                x: 4,
+                y: 3,
+                width: 3,
+                height: 3,
+            },
+            0x46,
+        );
+        grid.occupy(cell(0, 0), 0x46);
+        grid.occupy(cell(1, 2), 0x46);
+        for y in 3..=6 {
+            grid.occupy(cell(7, y), 0x802);
+        }
+        for x in 0..=7 {
+            grid.occupy(cell(x, 6), 0x802);
+        }
+        // Départs : ancre du village (4,7), cadrage du panneau (-18,-12),
+        // centre de la grille, coins, et le voisinage de la cible.
+        let starts = [
+            (4, 7),
+            (-18, -12),
+            (0, 0),
+            (2, 2),
+            (11, 5),
+            (94, 94),
+            (-5, 40),
+            (40, -5),
+            (4, 8),
+            (3, 9),
+        ];
+        for (x, y) in starts {
+            let rect = Rect {
+                x,
+                y,
+                width: 4,
+                height: 4,
+            };
+            let found = grid.market_anchor(rect, WALL);
+            if let Some((x, y)) = found {
+                assert!(y <= 6, "départ ({}, {}) → case ({}, {})", rect.x, rect.y, x, y);
+                assert!(x <= 13, "départ ({}, {}) → case ({}, {})", rect.x, rect.y, x, y);
+            }
+        }
+    }
+
     /// 004d68c0 relance 0065d4f0 avec la limite 100 quand la première passe
     /// échoue : la seconde parcelle reste atteignable.
     #[test]
