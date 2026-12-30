@@ -15,6 +15,20 @@ Faire de **Ice Age Village: Reborn** une réimplémentation **1:1 en Rust** d'Ic
 3. Ne pas déployer de service payant ni d'API payante sans autorisation.
 4. Le contenu reste **data-driven** : les tables originales vivent dans le cache local ; le moteur ne code pas les valeurs en dur.
 
+## Fin de lot : la commande de lancement est obligatoire
+
+Tout agent qui termine un lot **termine sa réponse** par la commande exacte de
+lancement du jeu, recopiée en clair, et la liste de ce que le propriétaire doit
+voir à l'écran :
+
+```bash
+cd /home/yatomi/code/perso/ice-age-village-reborn
+REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+```
+
+Un lot sans cette commande n'est pas vérifiable : le propriétaire ne peut pas
+le juger.
+
 ## Reprendre une tranche et consulter les exports Ghidra
 
 Au début de la session, lire le [tableau de bord](docs/progress/board.md), la
