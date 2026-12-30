@@ -167,6 +167,7 @@ pub(super) struct Projection {
     residents: Option<Residents>,
     snow: Sheet,
     ground_frames: [[usize; 14]; 14],
+    plot_layers: Vec<([f32; 2], usize)>,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
     candidate: Option<(Placement, [f32; 2])>,
@@ -247,6 +248,55 @@ fn ground_frames(data: &str) -> Option<[[usize; 14]; 14]> {
         *frame = *GROUND_FRAMES.get(indices.next()?.parse::<usize>().ok()?)?;
     }
     Some(frames)
+}
+
+// 0052ba68 puis 00551b38, profil standard (recherche 126).
+// start.data ne liste ici que les parcelles ouvertes (+e4 = 1).
+fn plot_layers(plots: &[(i32, i32)]) -> Vec<([f32; 2], usize)> {
+    let mut layers = Vec::new();
+    let Some(&(x, y)) = plots.first() else {
+        return layers;
+    };
+    let mut open = [[false; 16]; 9]; // 14 × 7 avec bord extérieur vide
+    for (row, line) in open[1..=7].iter_mut().enumerate() {
+        for (col, cell) in line[1..=14].iter_mut().enumerate() {
+            *cell = plots.contains(&(x + 7 * col as i32, y + 7 * row as i32));
+        }
+    }
+    for row in 1..=7 {
+        for col in 1..=14 {
+            if !open[row][col] {
+                continue;
+            }
+            // 004bd1a8 → 0068455c → 0073d0ec : modèle standard 7 × 14.
+            let origin = [x + 7 * (col as i32 - 1), y + 7 * (row as i32 - 1)];
+            let pivot = GRID
+                .project([(origin[0] + 7) as f32, (origin[1] + 14) as f32])
+                .map(|v| v as f32);
+            let mut draw = |frame| layers.push((pivot, frame));
+            let prev = open[row][col - 1];
+            let next = open[row][col + 1];
+            draw(if prev { 40 } else { 39 });
+            draw(if open[row - 1][col] { 42 } else { 41 });
+            draw(if prev { 44 } else { 43 });
+            draw(match (prev, next) {
+                (false, false) => 46,
+                (false, true) => 45,
+                (true, false) => 47,
+                (true, true) => 48,
+            });
+            if !next {
+                draw(49);
+            }
+            if !open[row + 1][col] {
+                draw(51);
+            }
+            if !next {
+                draw(53);
+            }
+        }
+    }
+    layers
 }
 
 const GROUND: u32 = u16::MAX as u32 + 1; // identifiant interne hors des modèles
@@ -509,6 +559,10 @@ impl Projection {
         };
         let ground_frames =
             ground_frames(&std::fs::read_to_string(cache.join("amz/tile.data")).ok()?)?;
+        let plot_layers = plot_layers(&map.plots);
+        for &(_, frame) in &plot_layers {
+            snow.header.frames.get(frame)?;
+        }
         snow.header
             .frames
             .get(*ground_frames.iter().flatten().max()?)?;
@@ -522,6 +576,7 @@ impl Projection {
             residents,
             snow,
             ground_frames,
+            plot_layers,
             sheets,
             objects: ordered,
             candidate,
@@ -807,6 +862,12 @@ impl Projection {
                 items.push(item);
             }
         }
+        for &(world, frame) in &self.plot_layers {
+            let pivot = screen(world, center, zoom, anchor);
+            let mut item = Item::new(Content::Frame(ground, frame), pivot);
+            item.scale = [zoom * 0.5; 2];
+            items.push(item);
+        }
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
         self.walkers.borrow_mut().update(now);
         let herd = self.walkers.borrow();
@@ -1016,6 +1077,36 @@ mod tests {
         assert_eq!(draw_order(&keys), vec![1, 0, 2]);
         keys[1] = 400;
         assert_eq!(draw_order(&keys), vec![0, 2, 1]);
+    }
+
+    #[test]
+    fn ground_plot_pivots_use_standard_land_lock_dimensions() {
+        let layers = plot_layers(&[(0, 0), (7, 0)]);
+        let pivots: Vec<_> = layers
+            .iter()
+            .filter_map(|&(pivot, frame)| matches!(frame, 39 | 40).then_some(pivot))
+            .collect();
+        assert_eq!(pivots, [[-168., 252.], [0., 336.]]);
+    }
+
+    #[test]
+    fn ground_open_plots_add_snow_and_join_edges() {
+        assert!(plot_layers(&[]).is_empty());
+        let frames = |plots: &[(i32, i32)]| {
+            plot_layers(plots)
+                .into_iter()
+                .map(|(_, f)| f)
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(frames(&[(0, 0)]), [39, 41, 43, 46, 49, 51, 53]);
+        assert_eq!(
+            frames(&[(0, 0), (7, 0)]),
+            [39, 41, 43, 45, 51, 40, 41, 44, 47, 49, 51, 53]
+        );
+        assert_eq!(
+            frames(&[(0, 0), (0, 7)]),
+            [39, 41, 43, 46, 49, 53, 39, 42, 43, 46, 49, 51, 53]
+        );
     }
 
     #[test]
