@@ -83,7 +83,6 @@ impl Sequence {
 }
 
 pub struct EcranDemarrage {
-    studios_logo: Texture2D,
     loading_background: Texture2D,
     loading_overlay: Texture2D,
     loading_text: String,
@@ -91,39 +90,25 @@ pub struct EcranDemarrage {
 
 impl EcranDemarrage {
     pub fn load(cache: &Path) -> Option<Self> {
-        let studios_logo = std::fs::read(cache.join("splash/logo.png")).ok()?;
         let loading = cache.join("splash/loading");
         let background = std::fs::read(loading.join("loading_bg.png")).ok()?;
         let overlay = std::fs::read(loading.join("data_downloader_background.9.png")).ok()?;
         let loading_text = std::fs::read_to_string(loading.join("banner.txt")).ok()?;
         Some(Self {
-            studios_logo: Texture2D::from_file_with_format(&studios_logo, None),
             loading_background: Texture2D::from_file_with_format(&background, None),
             loading_overlay: Texture2D::from_file_with_format(&overlay, None),
             loading_text,
         })
     }
 
+    /// Écran studios (logos Fox Digital Entertainment / Blue Sky Studios observés
+    /// par le propriétaire sur fond blanc). Le drawable correspondant **n'existe
+    /// pas** dans l'APK ni dans les données extraites : `splash/logo.png`
+    /// (`data_downloader_spash_logo.png`) est le logo GAMELOFT + « 25 » du layout
+    /// `gi_layout_logo.xml`, pas cet écran. Aucun visuel n'est donc peint ici :
+    /// seul le fond blanc observé est posé (U014).
     pub fn draw_studios(&self) {
-        let width = screen_width().max(1.0);
-        let height = screen_height().max(1.0);
-        let texture_width = self.studios_logo.width().max(1.0);
-        let texture_height = self.studios_logo.height().max(1.0);
-        // Le propriétaire observe ces logos centrés sur blanc. L'image entière
-        // est conservée, à 50 % de la hauteur observée, sans recadrage.
-        let scale = (height * 0.5 / texture_height).min(width / texture_width);
-        let dest = vec2(texture_width * scale, texture_height * scale);
         clear_background(WHITE);
-        draw_texture_ex(
-            &self.studios_logo,
-            (width - dest.x) * 0.5,
-            (height - dest.y) * 0.5,
-            WHITE,
-            DrawTextureParams {
-                dest_size: Some(dest),
-                ..Default::default()
-            },
-        );
     }
 
     pub fn draw_loading(&self, progress: f32) {
@@ -236,6 +221,19 @@ mod tests {
         assert_eq!(sequence.progress_percent(2_250), 100.0);
         assert_eq!(format!("{:?}", sequence.advance(3_049)), "Loading");
         assert_eq!(format!("{:?}", sequence.advance(3_050)), "P55");
+    }
+
+    #[test]
+    fn startup_phase_order_is_gameloft_studios_loading_p55() {
+        let mut sequence = Sequence::new(0);
+        let mut seen = vec![format!("{:?}", sequence.advance(0))];
+        for now in [1_000_u64, 2_000, 3_000] {
+            let phase = format!("{:?}", sequence.advance(now));
+            if seen.last().map(String::as_str) != Some(phase.as_str()) {
+                seen.push(phase);
+            }
+        }
+        assert_eq!(seen, vec!["Gameloft", "Studios", "Loading", "P55"]);
     }
 
     #[test]
