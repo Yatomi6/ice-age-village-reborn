@@ -112,3 +112,14 @@ La pastille se pose 2,5 px plus haut qu'au lot 163 (34 px d'aframe + 90,5 px de
 hauteur d'étiquette à l'échelle 1, 88,45 px en boutique). Si elle est **encore**
 trop basse, ce n'est plus `h` qu'il faut toucher : c'est le zoom du monde
 (9,5 %, §3) — un lot séparé, sur `loading.rs` / le zoom d'intro.
+
+## 9. Retour propriétaire après `94ec21e` (30 décembre)
+
+> « 94ec21e est toujours trop bas »
+
+`h = −90,5` a déplacé la pastille de 2,5 px : insuffisant, comme le lot le
+prévoyait. Le relais conclut que `h` n'est plus le levier : l'écart vient de
+l'**échelle du monde** (9,5 %, §7.1), la pastille restant à l'échelle fixe 1,0
+et son aframe à 34 px. Piste pour la suite : `REFERENCE_HEIGHT` /
+`crates/reborn-app/src/loading.rs` et le zoom d'intro (`village.rs` l. 80), plus
+`h` par habitat (§7.2). Lot non ouvert : pause demandée par le propriétaire.
