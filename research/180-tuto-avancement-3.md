@@ -8,3 +8,9 @@ ensure_active_status démarre aussi le statut, donc contrôler la sélection ava
 P8 (006ce860) garde le format du compteur et lit le drapeau avant la progression partielle.
 Le HUD injecte elapsed, temps de P0, à l’acceptation. Le journal neuf démarre sans active.
 La bulle initiale reste limitée à une définition admissible unique (006c9af0, 0071eae8).
+
+QuestLog::complete_if_finished appelle pick_active sans appliquer les conditions de 21_003.
+Le client doit écarter cette sélection avant de tester les modes 1 et 2 de tutorial.rs.
+Les tests injectent les définitions synthétiques par le même constructeur que les tables.
+La transition exige une dépendance explicite, un niveau suffisant et une offre unique.
+Les autres gardes de 006ca0c0 et le moment de la récompense restent ouverts (U038).

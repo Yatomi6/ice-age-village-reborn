@@ -103,9 +103,14 @@ impl QuestLog {
     pub fn from_data(quest_data: &[u8], task_data: &[u8]) -> Result<Self, String> {
         let defs = parse_quests(quest_data).ok_or("21_003 parse failed")?;
         let task_list = parse_tasks(task_data).ok_or("21_004 parse failed")?;
+        Ok(Self::from_definitions(defs, task_list))
+    }
+
+    /// Build the same indexes for already decoded quest and task tables.
+    pub fn from_definitions(defs: Vec<QuestDef>, task_list: Vec<TaskDef>) -> Self {
         let by_name = defs.iter().enumerate().map(|(i, q)| (q.name.clone(), i)).collect();
         let tasks = task_list.into_iter().map(|t| (t.name.clone(), t)).collect();
-        Ok(Self {
+        Self {
             defs,
             by_name,
             tasks,
@@ -114,7 +119,7 @@ impl QuestLog {
             progress: HashMap::new(),
             done_tasks: HashMap::new(),
             active: None,
-        })
+        }
     }
 
     /// Provide the original `IceAgeQuestStatuses` entries and pick the active
