@@ -95,13 +95,17 @@ pub fn tutorial_categories() -> Vec<ShopCategory> {
     active_categories(true)
 }
 
-/// 006aea64 puis 00621a90, seules les offres ordinaires déjà accessibles
-/// au premier village sans habitant ni promotion. Voir research/104.
-pub fn initial_animals<'a>(
+/// Liste des animaux de `006aea64` / `00621a90` jusqu'au plafond `settings[824]`
+/// pour le premier village (sans habitant, promotion ni déblocage anticipé).
+///
+/// Lorsque `unlocked_only` vaut `true`, écarte aussi les offres dont le seuil
+/// de niveau (`offer.category as i16`) dépasse `level`.
+fn filtered_animals<'a>(
     models: &'a [reborn_formats::tables::ElementDef],
     offers: &'a [reborn_formats::tables::ShopEntry],
     settings: &[reborn_formats::tables::IndexedFloat],
     level: u16,
+    unlocked_only: bool,
 ) -> Option<
     Vec<(
         &'a reborn_formats::tables::ElementDef,
@@ -126,7 +130,7 @@ pub fn initial_animals<'a>(
     for offer in offers {
         let threshold = offer.category as i16;
         if i32::from(threshold) > ceiling
-            || i32::from(threshold) > i32::from(level)
+            || (unlocked_only && i32::from(threshold) > i32::from(level))
             || !matches!(offer.flags, 0 | 1)
         {
             continue;
@@ -157,9 +161,168 @@ pub fn initial_animals<'a>(
     Some(list)
 }
 
+/// 006aea64 puis 00621a90, seules les offres ordinaires déjà accessibles
+/// au premier village sans habitant ni promotion. Voir research/104.
+pub fn initial_animals<'a>(
+    models: &'a [reborn_formats::tables::ElementDef],
+    offers: &'a [reborn_formats::tables::ShopEntry],
+    settings: &[reborn_formats::tables::IndexedFloat],
+    level: u16,
+) -> Option<
+    Vec<(
+        &'a reborn_formats::tables::ElementDef,
+        &'a reborn_formats::tables::ShopEntry,
+    )>,
+> {
+    filtered_animals(models, offers, settings, level, true)
+}
+
+/// Compteur `(unlocked, total)` de la fiche 175 de P19 (`00621a90` + `006ae098`).
+///
+/// - `UI+0x1120` = nombre total d'entrées dans la liste filtrée `UI+0xff0..+0xff8`
+///   (jusqu'au plafond `settings[824]`).
+/// - `UI+0x1128` = nombre d'entrées pour lesquelles `006ae098` renvoie faux
+///   (ici `offer.category as i16 > level as i16` sur le profil neuf sans
+///   déblocage anticipé ni drapeau `0xa37`).
+/// - `unlocked = total - locked`.
+///
+/// Voir `research/124-boutique-compteur.md`.
+pub fn animal_unlock_counts(
+    models: &[reborn_formats::tables::ElementDef],
+    offers: &[reborn_formats::tables::ShopEntry],
+    settings: &[reborn_formats::tables::IndexedFloat],
+    level: u16,
+) -> Option<(usize, usize)> {
+    let list = filtered_animals(models, offers, settings, level, false)?;
+    let total = list.len();
+    let locked = list
+        .iter()
+        .filter(|(_, offer)| i32::from(offer.category as i16) > i32::from(level))
+        .count();
+    Some((total - locked, total))
+}
+
+/// Format du compteur de la fiche 175 de P19 (`0x005a141c` → `0x004c2cd0`).
+///
+/// Chaîne native `0x15603d8` : `"%u/%u %s"` avec la clé `.LANG`
+/// `MarketUnlocked` (`0x15603e1`).
+pub fn format_unlocked_counter(unlocked: usize, total: usize, label: &str) -> String {
+    format!("{unlocked}/{total} {label}")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use reborn_formats::tables::{ElementDef, IndexedFloat, ShopEntry};
+
+    fn test_settings() -> Vec<IndexedFloat> {
+        vec![
+            IndexedFloat {
+                index: 817,
+                value: 10.0,
+            },
+            IndexedFloat {
+                index: 823,
+                value: 10.0,
+            },
+            IndexedFloat {
+                index: 824,
+                value: 5.0,
+            },
+            IndexedFloat {
+                index: 831,
+                value: 10.0,
+            },
+            IndexedFloat {
+                index: 834,
+                value: 5000.0,
+            },
+            IndexedFloat {
+                index: 838,
+                value: 10.0,
+            },
+            IndexedFloat {
+                index: 841,
+                value: 50.0,
+            },
+        ]
+    }
+
+    fn test_model(name: &str) -> ElementDef {
+        ElementDef {
+            name: name.to_owned(),
+            type_: 0,
+            subtype: 0,
+            loc_key: name.to_owned(),
+            sprite_id: 0,
+            anim: 0,
+            v12c: 0,
+            v12e: 0,
+            v130: 0,
+            v132: 0,
+            v134: 0,
+            v136: 0,
+            a0: String::new(),
+            ints: [0; 8],
+            width: 0,
+            height: 0,
+            v144: 0,
+            v110: 0,
+            flags_a: [0; 4],
+            b64: 0,
+            list_a: vec![0],
+            flag142: 0,
+            list_strings: Vec::new(),
+            v108: 0,
+            v10c: 0,
+            b60: 0,
+            holiday: String::new(),
+            v138: 6,
+            flag143: 0,
+            v114: 0,
+            v118: 0,
+            extra: [0; 2],
+            v128: 0,
+        }
+    }
+
+    fn test_offer(name: &str, level_req: u16, tag: u32) -> ShopEntry {
+        ShopEntry {
+            tag,
+            name: name.to_owned(),
+            price: 100,
+            flags: 0,
+            price2: 0,
+            category: level_req,
+            field_44: 0,
+            id: 0,
+            field_5c: 0,
+            field_48: 0,
+            field_4c: 0,
+        }
+    }
+
+    #[test]
+    fn unlock_counts_split_unlocked_and_locked_up_to_ceiling() {
+        let settings = test_settings();
+        let models = vec![
+            test_model("a"),
+            test_model("b"),
+            test_model("c"),
+            test_model("d"),
+        ];
+        let offers = vec![
+            test_offer("a", 0, 1), // unlocked at level 1
+            test_offer("b", 1, 2), // unlocked at level 1
+            test_offer("c", 3, 3), // locked at level 1, <= ceiling 5
+            test_offer("d", 6, 4), // above ceiling 5 -> excluded
+        ];
+        assert_eq!(
+            animal_unlock_counts(&models, &offers, &settings, 1),
+            Some((2, 3))
+        );
+        assert_eq!(format_unlocked_counter(2, 3, "Unlocked"), "2/3 Unlocked");
+    }
 
     #[test]
     fn active_list_follows_native_switch_order() {

@@ -26,6 +26,7 @@ pub(super) struct Market {
     pub(super) categories: Vec<(usize, String)>,
     heading: Labels,
     balances: Labels,
+    unlocked: Labels,
     marker: bool,
     info_press: Cell<Option<usize>>,
 }
@@ -162,6 +163,33 @@ impl Market {
         if rows[173][7] != 1 || rows[147].len() != 16 || rows[147][0] != 7 {
             return None;
         }
+        // Fiche 175 (id 53, parent 95) : compteur "%u/%u %s" avec MarketUnlocked.
+        // 0x005a141c -> 0x004c2cd0 -> 0x004c8b48, police 0x51f (1_005), palette 1.
+        let counter_row = rows.get(175)?;
+        if counter_row.len() != 16
+            || counter_row[0] != 7
+            || counter_row[7] != 1
+            || counter_row[11] != base[1]
+            || counter_row[5] <= 0
+            || counter_row[6] <= 0
+        {
+            return None;
+        }
+        let (unlocked_count, total_count) =
+            reborn_core::shop::animal_unlock_counts(models, &offers, &settings, FRESH_LEVEL)?;
+        let counter_text = reborn_core::shop::format_unlocked_counter(
+            unlocked_count,
+            total_count,
+            lang.get("MarketUnlocked")?,
+        );
+        let counter_face = load_header(cache, "1_005")?;
+        let unlocked = Labels {
+            texture: load_font_texture(&cache.join("textures/1_005.png"), &counter_face)?,
+            advances: font_metrics(&counter_face).0,
+            header: counter_face,
+            texts: vec![counter_text],
+        };
+        validate(&unlocked.texts[0], &unlocked.font()?, &unlocked.header)?;
         let button = rows.get(36)?;
         if button.len() != 30
             || button[27] != base[1]
@@ -299,6 +327,7 @@ impl Market {
             categories,
             heading,
             balances,
+            unlocked,
             marker,
             info_press: Cell::new(None),
             layers,
@@ -567,6 +596,23 @@ impl Market {
             if *i == 173 {
                 self.draw_category(screen, view, &font, w, *i, text);
             }
+        }
+        // 0x005a141c -> 0x004c2cd0 -> 0x004c8b48 : fiche 175, centrée (align 3),
+        // y - 1, police 0x51f (1_005), couleur palette 1 (0x0053f910 cas 1).
+        if let Some(face) = self.unlocked.font() {
+            let text = &self.unlocked.texts[0];
+            let row = &self.rows[175];
+            let center = self.pos(175, w)
+                + vec2(
+                    f32::from(row[5] >> 1),
+                    f32::from(row[6] >> 1) - 1. + baseline(&self.unlocked.header, 1.),
+                );
+            let item = Item::new(Content::Text(&face, text, Align::Center), center.to_array());
+            screen.paint(
+                &compose(view, &[item]),
+                [34. / 255., 150. / 255., 201. / 255.],
+                &self.unlocked.texture,
+            );
         }
         // 005c282c–005c2880, alignement 4 (origine gauche, haut).
         if let Some(face) = self.heading.font() {
