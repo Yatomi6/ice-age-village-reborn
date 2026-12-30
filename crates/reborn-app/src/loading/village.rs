@@ -10,6 +10,8 @@ use std::collections::BTreeMap;
 
 // loading.rs reste à l'intégrateur : le module est déclaré ici, à côté de son
 // fichier.
+#[path = "birds.rs"]
+mod birds;
 #[path = "walkers.rs"]
 mod walkers;
 
@@ -214,6 +216,7 @@ pub(super) struct Projection {
     candidate: Option<(Placement, [f32; 2])>,
     /// 00551770 et 0071ee64 : la marche des acteurs, mise à jour au dessin.
     walkers: std::cell::RefCell<walkers::Herd>,
+    sky: std::cell::RefCell<birds::Sky>,
     /// Empreinte de l'habitat, appliquée une fois à l'arrivée.
     habitat: Option<Footprint>,
     /// 0070f130 n'est appelé qu'au début de l'effet (0070bdd0).
@@ -578,6 +581,18 @@ impl Projection {
         };
         // 006cc45c, 005328a4 puis 006cc798 : acteurs de la table 01934c40.
         let mut actifs = 0;
+        // 006e21f8 laisse /58 entrée 2 à son échelle native.
+        let flight = Sheet::with_factor(cache, birds::SHEET, 1.)?;
+        let h = &flight.header;
+        for &anim in h.anims.get(..3)? {
+            Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)?;
+        }
+        sheets.insert(birds::SHEET, flight);
+        // 00729820, même source d'horloge que les marcheurs.
+        let seed = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?
+            .as_millis() as u32;
         let herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
         for (rang, walker) in herd.list.iter().enumerate() {
             actifs += 1;
@@ -639,6 +654,7 @@ impl Projection {
             objects: ordered,
             candidate,
             walkers: std::cell::RefCell::new(herd),
+            sky: std::cell::RefCell::new(birds::Sky::new(seed)),
             habitat,
             occupied: Default::default(),
             passage: Passage::default(),
@@ -921,7 +937,9 @@ impl Projection {
         self.walkers.borrow_mut().update(now);
         let herd = self.walkers.borrow();
         // 0073b768 : la liste triée suit la clé courante de chaque élément.
-        let keys: Vec<i32> = self
+        let mut sky = self.sky.borrow_mut();
+        sky.update(elapsed);
+        let mut keys: Vec<i32> = self
             .objects
             .iter()
             .map(
@@ -931,39 +949,57 @@ impl Projection {
                 },
             )
             .collect();
-        let ordered = draw_order(&keys)
-            .into_iter()
-            .map(|index| &self.objects[index]);
-        for obj in ordered {
-            // L'habitat garde son rang dans la liste (il fait passer un
-            // marcheur devant ou derrière lui), mais ne se dessine pas hors
-            // des étapes de pose : sinon il apparaît dès le tutoriel.
-            if !drawn(stage, obj.residents) {
-                continue;
+        keys.extend(sky.birds.iter().map(birds::Bird::key));
+        let ordered = draw_order(&keys).into_iter().filter_map(|index| {
+            if let Some(obj) = self.objects.get(index) {
+                // L'habitat garde son rang dans la liste (il fait passer un
+                // marcheur devant ou derrière lui), mais ne se dessine pas hors
+                // des étapes de pose : sinon il apparaît dès le tutoriel.
+                if !drawn(stage, obj.residents) {
+                    return None;
+                }
+                let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
+                Some((index, obj.sheet, world, animation, obj.scale, elapsed, 1.))
+            } else {
+                let bird = &sky.birds[index - self.objects.len()];
+                Some((
+                    index,
+                    birds::SHEET,
+                    bird.world,
+                    bird.animation,
+                    1.,
+                    bird.age,
+                    bird.alpha(),
+                ))
             }
-            let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
-            let sheet = &self.sheets[&obj.sheet];
-            let pivot = screen(world, center, zoom, anchor);
+        });
+        for (index, id, world, animation, scale, age, alpha) in ordered {
+            let sheet = &self.sheets[&id];
+            let mut pivot = screen(world, center, zoom, anchor);
+            if id == birds::SHEET {
+                pivot = pivot.map(f32::trunc); // 00713bb8
+            }
             let atlas = Atlas {
-                id: u32::from(obj.sheet),
+                id: u32::from(id),
                 header: &sheet.header,
             };
             let mut item = Item::new(
                 Content::Animation {
                     atlas,
                     index: animation,
-                    elapsed_ms: elapsed,
+                    elapsed_ms: age,
                     tick_ms: DEFAULT_TICK_MS,
                     plays: 0,
                 },
                 pivot,
             );
-            item.scale = [zoom * obj.scale * sheet.factor; 2]; // 004c78b8, 0071c050
+            item.scale = [zoom * scale * sheet.factor; 2]; // 004c78b8, 0071c050
+            item.effect.alpha = alpha;
             items.push(item);
             // 0070c830 et 0070b34c : les occupants et l'effet de l'habitat
             // suivent sa propre entrée dans la liste triée, donc un marcheur
             // placé devant lui passe par-dessus.
-            if obj.residents {
+            if let Some(obj) = self.objects.get(index).filter(|obj| obj.residents) {
                 let pivot = screen(obj.world, center, zoom, anchor);
                 self.draw_residents(&mut items, obj, pivot, zoom * 0.5, now, playing)?;
             }
@@ -986,7 +1022,10 @@ impl Projection {
                 },
                 x,
                 y,
-                WHITE,
+                Color {
+                    a: d.alpha,
+                    ..WHITE
+                },
                 DrawTextureParams {
                     source: Some(Rect::new(sx, sy, sw, sh)),
                     dest_size: Some(vec2(w, h)),
