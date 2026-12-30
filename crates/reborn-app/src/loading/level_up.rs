@@ -71,22 +71,38 @@ fn open_alpha(elapsed_ms: u64) -> f32 {
     (elapsed_ms as f32 / OPEN_FADE_MS as f32).clamp(0., 1.)
 }
 
+/// `DAT_019860d0`, posé une fois à l'initialisation (004a62…, ligne 240879) :
+/// `0,5` si le plus petit côté du canevas logique (`DAT_01986960` /
+/// `DAT_0198695c`) est sous `0x141`, `2,0` si le plus grand dépasse `0x7ff`,
+/// `1,0` sinon. `0054313c` divise chaque facteur d'étirement par cette valeur.
+fn stretch_divisor(width: i32, height: i32) -> f32 {
+    if width.min(height) < 0x141 {
+        0.5
+    } else if width.max(height) > 0x7ff {
+        2.
+    } else {
+        1.
+    }
+}
+
 /// `0054313c` : `word[28]` bit 0 étire le sprite sur la largeur logique
 /// (`UI+0x824 = DAT_01986960 / 960`), bit 1 sur la hauteur logique
 /// (`UI+0x828 = DAT_0198695c / 640`). Les deux quotients sont divisés par
-/// `DAT_019860d0` (1,0 hors profil compact ; `Hud::draw` refuse déjà le profil
-/// bas). Dans `19_011`, seule la fiche 0 (fond `30_001`, `word[28] = 3`) porte
-/// ces bits : c'est l'image qui couvre la largeur de l'écran.
+/// `DAT_019860d0`. Dans `19_011`, seule la fiche 0 (fond `30_001`,
+/// `word[28] = 3`) porte ces bits : l'image fait toujours `783 / 960` de la
+/// largeur logique et `591 / 640` de la hauteur (81,56 % × 92,34 %), quelle
+/// que soit la résolution, hors profils compact et très large.
 fn stretch(rows: &[Vec<i16>], i: usize, width: i32, height: i32) -> Vec2 {
     let flags = rows[i][28];
+    let divisor = stretch_divisor(width, height);
     vec2(
         if flags & 1 != 0 {
-            width as f32 / 960.
+            width as f32 / 960. / divisor
         } else {
             1.
         },
         if flags & 2 != 0 {
-            height as f32 / 640.
+            height as f32 / 640. / divisor
         } else {
             1.
         },
@@ -1352,6 +1368,32 @@ mod tests {
         assert_eq!(anchor(&rows, BACKGROUND, 1137, 640).x, 568.5 - 0.5);
         // Une fiche sans bit d'étirement n'est jamais étirée sur écran large.
         assert_eq!(stretch(&rows, PLATE, 1137, 640), vec2(1., 1.));
+    }
+
+    /// `0054313c` : `scale × largeur_de_frame = largeur_logique × 783 / 960`
+    /// et `scale × hauteur_de_frame = hauteur_logique × 591 / 640` : la part
+    /// d'écran couverte par le fond `30_001` frame 0 (`783 × 591`) est la même
+    /// à toutes les résolutions 16:9 (81,56 % × 92,34 %), sur un canevas
+    /// 960 × 640, 1137 × 640 (720p), 1536 × 640 (1080p) ou 2048 × 640
+    /// (2560 × 1440 n'est pas un canevas 16:9). Le diviseur `DAT_019860d0`
+    /// ne bascule qu'aux extrêmes : 0,5 sous 321 px, 2,0 au-delà de 2047 px.
+    #[test]
+    fn level_up_background_share_is_const_across_resolutions() {
+        let rows = table();
+        assert_eq!(stretch_divisor(960, 640), 1.);
+        assert_eq!(stretch_divisor(100, 640), 0.5);
+        assert_eq!(stretch_divisor(2048, 640), 2.);
+        for width in [960, 1137, 1211, 1536, 1707, 2047] {
+            let scale = stretch(&rows, BACKGROUND, width, 640);
+            let share_x = scale.x * 783. / width as f32;
+            let share_y = scale.y * 591. / 640.;
+            assert!((share_x - 783. / 960.).abs() < 1e-5, "largeur {width}");
+            assert!((share_y - 591. / 640.).abs() < 1e-5);
+        }
+        // Profil très large : le diviseur 2,0 divise les deux facteurs.
+        let ultra = stretch(&rows, BACKGROUND, 2560, 640);
+        assert!((ultra.x - 2560. / 960. / 2.).abs() < 1e-6);
+        assert!((ultra.y - 640. / 640. / 2.).abs() < 1e-6);
     }
 
     /// `19_011` fiches 62 à 72 : les onze étincelles portent chacune leur
