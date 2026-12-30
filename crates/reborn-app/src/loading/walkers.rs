@@ -16,10 +16,13 @@ pub(super) const ACTORS: usize = 3;
 pub(super) const SEARCH_MASK: u32 = 0x801;
 /// 0073b304 : champ +0x284 de l'acteur.
 const PRIORITY: i32 = 3;
-/// 006e21f8, profil 01986044 = 1 : groupe /46, indices 3 à 7 → 0x40000000.
-pub(super) const FACTOR: f32 = 2.;
-/// 0071c050 : échelle du lecteur, facteur globale × zoom × 0,75.
+/// 0071c050 pose l'échelle entière du sprite par 008565e4 : zoom × 0,75.
+/// 006e21f8 écrit 2,0 (0x40000000) dans +0x254 de la feuille /46 pour les
+/// indices 3 à 7, mais ce champ n'est lu que par 00878b830/00878b868 (taille
+/// des frames) et par 00856608, jamais par le dessin du marcheur.
 pub(super) const SCALE: f32 = 0.75;
+/// Facteur +0x254 réellement appliqué à la feuille du marcheur.
+pub(super) const SHEET_FACTOR: f32 = 1.;
 /// 0048c754 et 0065bdbc, même grille que le placement de l'habitat.
 const SIDE: i32 = 98;
 
@@ -284,6 +287,15 @@ mod tests {
         assert_eq!(animation(1, 0, 2), Some(21));
         assert_eq!(animation(0, 2, 1), Some(14));
         assert_eq!(animation(5, 0, 0), None);
+    }
+
+    #[test]
+    fn drawn_size_is_zoom_times_three_quarters() {
+        // 0071c050 : DAT_019ac320 × UI+0x11e50 (1,0) × 0,75. Le 2,0 de
+        // 006e21f8 reste dans +0x254 et n'entre pas dans l'échelle.
+        assert_eq!(SCALE, 0.75);
+        assert_eq!(SHEET_FACTOR, 1.);
+        assert_eq!(SCALE * SHEET_FACTOR, 0.75);
     }
 
     #[test]

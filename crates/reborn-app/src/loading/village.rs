@@ -386,9 +386,9 @@ impl Projection {
         for walker in walkers::load(&map, &elements).unwrap_or_default() {
             actifs += 1;
             let sheet = match sheets.entry(walker.slot) {
-                std::collections::btree_map::Entry::Vacant(slot) => {
-                    slot.insert(Sheet::with_factor(cache, walker.slot, walkers::FACTOR)?)
-                }
+                std::collections::btree_map::Entry::Vacant(slot) => slot.insert(
+                    Sheet::with_factor(cache, walker.slot, walkers::SHEET_FACTOR)?,
+                ),
                 std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
             };
             let h = &sheet.header;
