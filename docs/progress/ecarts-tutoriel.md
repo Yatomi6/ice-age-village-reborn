@@ -16,6 +16,7 @@ comparaison privée et l’essai propriétaire avant de fermer une ligne.
 |---|---|---|
 | V1 | Les animaux marchent dans le village. **Essai 30 déc. : les deux occupants marchent, mais ils traversent les éléments de la carte (habitats, etc.).** | [Deux circuits](../../research/92-marcheurs.md). Vérifier la réactivation après 006cc708, les cases admissibles et le chargement effectif de 46_007. |
 | V2 | Les oiseaux volent. | Identifier le créateur, la mise à jour et la couche de dessin. Ne pas présumer qu’ils utilisent le circuit V1. |
+| V4 | Les oiseaux ont une **ombre** au sol sous eux. **Essai 30 déc. : signalé par le propriétaire.** | Repérer le second dessin (sol) dans `00713b44` et sa planche. |
 | V3 | Aucun océan visible au zoom initial du tutoriel. | Comparer carte du profil neuf, [caméra](../../research/91-camera.md) et [couches](../../research/91-couches.md) pendant tout le zoom. Éviter de masquer l’eau globalement. |
 | M1 | ~~Amis affiche un cadenas au départ.~~ **validé propriétaire** | [HUD](../../research/79-hud-habitat.md). Remonter au critère de déverrouillage et vérifier aussi l’état débloqué. |
 | M2 | ~~La nurserie vide n’affiche aucun œuf.~~ **validé propriétaire** | Distinguer icône et indicateur conditionnel. Vérifier vide puis occupée. |
