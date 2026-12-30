@@ -6,6 +6,8 @@
 use super::*;
 #[path = "companion.rs"]
 mod companion;
+#[path = "level_up.rs"]
+mod level_up;
 #[path = "market.rs"]
 mod market;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
@@ -82,6 +84,8 @@ pub(in crate::loading) struct Habitat {
     second: std::cell::RefCell<Option<super::SecondScreen>>,
     /// P55 chargé avec la file du second dialogue, pris à son ouverture.
     second_dialogue: std::cell::RefCell<Option<super::Dialogue>>,
+    /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
+    level_up: Option<level_up::LevelUp>,
     exit_clock: Cell<u32>,
     exit_last: Cell<u64>,
     /// 004e7784 cas 2 déjà appliqué à la scène (acteurs 0 et 1).
@@ -272,6 +276,8 @@ impl Habitat {
         // 004e7784 cas 2 : le second dialogue réutilise P55 avec la file
         // `SECOND_STORY_LINES`. Son absence ne prive pas le client du HUD.
         let second_dialogue = super::Dialogue::load(cache, lang, header, mapping, advances, true);
+        // Panneau 0xb (P=11, 19_011) : son absence ne prive pas le HUD.
+        let level_up = level_up::LevelUp::load(cache, lang);
         let portrait = Sprite::load(cache, rows[107][5], &[usize::try_from(rows[107][6]).ok()?])?;
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
@@ -395,6 +401,7 @@ impl Habitat {
             exit: std::cell::RefCell::new(None),
             second: std::cell::RefCell::new(None),
             second_dialogue: std::cell::RefCell::new(second_dialogue),
+            level_up,
             exit_clock: Cell::new(0),
             exit_last: Cell::new(0),
             second_placed: Cell::new(false),
@@ -526,6 +533,22 @@ impl Habitat {
                 scale,
             );
         }
+        // Panneau 0xb (P=11, 19_011), au-dessus de P0 : bras 563060 et 565c88.
+        if matches!(*self.exit.borrow(), Some(TutorialExit::LevelUpPanel)) {
+            if let Some(panel) = &self.level_up {
+                panel.draw(
+                    screen,
+                    view,
+                    unit,
+                    w as i32,
+                    REFERENCE_HEIGHT as i32,
+                    self.game.borrow().level,
+                    self.space,
+                    self.line_height,
+                );
+            }
+            return;
+        }
         // Cas 2 (006faf54) : 006f6830(manager, 0) masque la bulle ; le
         // panneau 0x13 ouvert par FUN_00494228 n'est pas encore décodé (U030).
         let step = match self.step() {
@@ -643,19 +666,38 @@ impl Habitat {
                 "Sortie du tutoriel : niveau {} (00526f88), panneau {:#x} ouvert (00497640).",
                 game.level, LEVEL_UP_PANEL
             );
+            eprintln!(
+                "Panneau 0xb : {} (19_011, P=11).",
+                if self.level_up.is_some() {
+                    "composition chargée"
+                } else {
+                    "composition indisponible, U038"
+                }
+            );
         }
     }
 
-    /// 004bcc38(UI, 0xb) puis 004d1858 → 004e7784 cas 2. La composition du
-    /// panneau de montée de niveau n'est pas décodée (U038) : rien n'est
-    /// dessiné pour lui, et son relâchement le referme.
-    fn release_exit(&mut self, elapsed: u64) -> Option<bool> {
+    /// 004bcc38(UI, 0xb) puis 004d1858 → 004e7784 cas 2. La commande native
+    /// est la zone cliquable du bouton CONTINUE (fiche 18, 168 × 71 sous le
+    /// sprite 17) : 00553e64 → 005540c4 cas 0xb → 004d1858.
+    fn release_exit(&mut self, elapsed: u64, point: Vec2, width: i32) -> Option<bool> {
         if let Some(second) = self.second.borrow_mut().as_mut() {
             return Some(second.release());
         }
         let mut slot = self.exit.borrow_mut();
         let exit = slot.as_mut()?;
-        if *exit != TutorialExit::LevelUpPanel || !exit.close_panel(LEVEL_UP_PANEL) {
+        if *exit != TutorialExit::LevelUpPanel {
+            return None;
+        }
+        // Hors de la zone du bouton, le panneau reste ouvert.
+        if !self
+            .level_up
+            .as_ref()
+            .is_some_and(|panel| panel.hit(point, width, REFERENCE_HEIGHT as i32))
+        {
+            return Some(false);
+        }
+        if !exit.close_panel(LEVEL_UP_PANEL) {
             return None;
         }
         if !exit.after_level_panel_close(elapsed, EXIT_SKIP_B34, EXIT_UI_17F2) {
@@ -760,7 +802,7 @@ impl Habitat {
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
         // Sortie du tutoriel : panneau 0xb puis second dialogue.
-        if let Some(done) = self.release_exit(elapsed) {
+        if let Some(done) = self.release_exit(elapsed, p, w) {
             return done;
         }
         if let Some(mut family) = self.family.get() {
