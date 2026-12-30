@@ -457,6 +457,7 @@ impl Habitat {
             validate(&panel.price.number, &font, header)?;
             validate(&panel.title, &font, header)?;
             validate(&panel.buy, &font, header)?;
+            validate(&panel.species, &font, header)?;
             frames.extend(panel.icons());
             frames.extend([58, 59, 60, 61, 321]);
             let market = market::Market::load(cache, &models, lang, &font, header, initial?)?;
@@ -667,6 +668,25 @@ impl Habitat {
                     eprintln!("U038 : mise à jour des compteurs P8 impossible.");
                 }
                 panel.draw(screen, view, unit, w as i32);
+                return;
+            }
+        }
+        // Tutoriel 6 : P6 ouvert par le clic sur l'habitat cible (006fa8d4
+        // n'ouvre rien lui-même ; le clic normal sélectionne l'habitat).
+        if self.guide6.get() == GUIDE6_PANEL {
+            if let Some(panel) = &self.panel {
+                let p = Vec2::from(mouse_position()) / unit;
+                if is_mouse_button_pressed(MouseButton::Left) {
+                    self.confirm_press.set(panel.hit(p, w as i32).then_some(p));
+                }
+                panel.draw(
+                    self,
+                    screen,
+                    unit,
+                    w as i32,
+                    elapsed.saturating_sub(self.step_started.get()),
+                    view,
+                );
                 return;
             }
         }
@@ -1362,11 +1382,37 @@ impl Habitat {
         // inscrit UI+964/968 = (6,3), puis 006fad40 attend P6 fiche 3.
         if self.guide6.get() == GUIDE6_TARGET {
             if let Some(polygon) = self.guide_polygon.get() {
-                if guide6_target_hit(polygon, p) {
+                let hit = guide6_target_hit(polygon, p);
+                if guide6_step(GUIDE6_TARGET, hit, None) == Some(Guide6Step::OpenPanel) {
                     self.guide6.set(GUIDE6_PANEL);
+                    if let Some(panel) = &self.panel {
+                        panel.set_selection_state(companion::GUIDE6_SELECTION_STATE);
+                    }
                     eprintln!(
-                        "Tutoriel 6 : clic sur l'habitat (006fad2c), flèche P6 fiche 3 (006fad40)."
+                        "Tutoriel 6 : clic sur l'habitat (006fad2c), P6 fiche 3 ouvert état {} (006fad40).",
+                        companion::GUIDE6_SELECTION_STATE
                     );
+                    return true;
+                }
+            }
+        }
+        // 005e0850 cas 6 → 006f7e3c(UI+3b8,0,6,3) → 006facac : en état 2,
+        // seule la fiche 3 de P6 passe ; 004e1838 → 004e2368 ferme P6 puis
+        // 004cc148 demande P30 (0x1e) pour +0xec 2/3 sans nid correspondant.
+        if self.guide6.get() == GUIDE6_PANEL {
+            if let Some(panel) = &self.panel {
+                if let Some(fiche) = panel.fiche_at(p, w) {
+                    match guide6_step(GUIDE6_PANEL, false, Some(fiche)) {
+                        Some(Guide6Step::OpenP30) => {
+                            self.guide6.set(GUIDE6_P30);
+                            eprintln!(
+                                "Tutoriel 6 : clic P6 fiche 3 (005e0850), 004e2368 → P30 (004cc148), rendu P30 absent (U039)."
+                            );
+                        }
+                        _ => eprintln!(
+                            "Tutoriel 6 : fiche P6 {fiche} refusée (006f7e3c, 006facac attend 6,3)."
+                        ),
+                    }
                     return true;
                 }
             }
@@ -1451,6 +1497,26 @@ impl Habitat {
 
 const GUIDE6_TARGET: u8 = 1;
 const GUIDE6_PANEL: u8 = 2;
+const GUIDE6_P30: u8 = 3;
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Guide6Step {
+    OpenPanel,
+    OpenP30,
+    Deny,
+}
+
+// 006fad2c (état 1, cible +0x68), 006fad40 (état 2, P6/3) puis 004cc148.
+fn guide6_step(state: u8, target_hit: bool, panel_fiche: Option<i32>) -> Option<Guide6Step> {
+    match state {
+        GUIDE6_TARGET if target_hit => Some(Guide6Step::OpenPanel),
+        GUIDE6_PANEL => Some(match panel_fiche {
+            Some(3) => Guide6Step::OpenP30,
+            _ => Guide6Step::Deny,
+        }),
+        _ => None,
+    }
+}
 
 // 0073c548 → 007399fc : comptage par parité des intersections vers la
 // droite, Y minimum exclu et maximum inclus (même règle que hit_animal).
@@ -1593,6 +1659,28 @@ mod tests {
         assert!(!guide6_target_hit(polygon, vec2(120., 162.)));
         assert!(!guide6_target_hit(polygon, vec2(80., 130.)));
         assert!(!guide6_target_hit(polygon, vec2(160., 130.)));
+    }
+
+    /// Clic dans l'empreinte → P6 ouvert avec l'état +0xec 3 (libellé
+    /// ani_sloth, test companion) ; clic P6 fiche 3 → P30 demandé ; une
+    /// autre fiche est refusée.
+    #[test]
+    fn tutorial6_target_click_opens_p6_then_button_three_requests_p30() {
+        assert_eq!(
+            guide6_step(GUIDE6_TARGET, true, None),
+            Some(Guide6Step::OpenPanel)
+        );
+        assert_eq!(guide6_step(GUIDE6_TARGET, false, None), None);
+        assert_eq!(
+            guide6_step(GUIDE6_PANEL, false, Some(3)),
+            Some(Guide6Step::OpenP30)
+        );
+        assert_eq!(
+            guide6_step(GUIDE6_PANEL, false, Some(0)),
+            Some(Guide6Step::Deny)
+        );
+        assert_eq!(guide6_step(GUIDE6_P30, false, Some(3)), None);
+        assert_eq!(companion::GUIDE6_SELECTION_STATE, 3);
     }
 
     /// FUN_00492a4c : UI+0xcd0 cumule les deltas UI+0xcc0 bornés à 200 ms ;
