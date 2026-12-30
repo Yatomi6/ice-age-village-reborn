@@ -319,21 +319,19 @@ mod placement_tests {
         assert_eq!(grid.market_anchor(cell(1, 2), WALL), Some((1, 1)));
     }
 
-    /// Forme du profil neuf : grille 98 x 98 à 0x401, deux parcelles 7 x 7
-    /// en (0,0) et (7,0), mur 3 x 3 en (4,3), routes en x = 7 et y = 6.
-    /// Départ (-18, -12) : 00497504 lit le centre caméra DAT_019ac348, que
-    /// 00552ddc remplit avec le cadrage du panneau boutique (-159, -370)
-    /// ouvert avant l'habitat. Cible ani_sloth 4 x 4.
-    #[test]
-    fn fresh_profile_replay_proposes_8_0() {
+    /// Grille du profil neuf : 98 x 98 à 0x401, deux parcelles ouvertes en
+    /// (0,0) et (7,0). 004bba68 les libère sur 7 x 7 ; 004c743c les reprend
+    /// avec l'empreinte du modèle (99,0), 7 x 14 (`0068455c`, research 126),
+    /// donc la zone ouverte descend jusqu'à `y = 13`.
+    fn fresh_profile(parcel: (u32, u32)) -> Grid {
         let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98]).unwrap();
         for (x, y) in [(0, 0), (7, 0)] {
             grid.release(
                 Rect {
                     x,
                     y,
-                    width: 7,
-                    height: 7,
+                    width: parcel.0,
+                    height: parcel.1,
                 },
                 0x400,
             );
@@ -347,66 +345,71 @@ mod placement_tests {
             },
             0x46,
         );
-        // env_tree_m (0, 0) et env_tree_balls (1, 2) de start.data.
+        // env_tree_m (0, 0), env_tree_balls (1, 2) et env_tree_s (0, 10).
         grid.occupy(cell(0, 0), 0x46);
         grid.occupy(cell(1, 2), 0x46);
+        grid.occupy(cell(0, 10), 0x46);
         for y in 3..=6 {
             grid.occupy(cell(7, y), 0x802);
         }
         for x in 0..=7 {
             grid.occupy(cell(x, 6), 0x802);
         }
+        grid
+    }
+
+    /// Départ (4, 7) : 00497504 lit le centre caméra DAT_019ac348, que
+    /// 00552ddc remplit avec l'ancre du village (-56, 147) quand le panneau
+    /// 0x0d s'ouvre avec le compteur à zéro. Cible ani_sloth 4 x 4.
+    /// C'est la case de `ani_sloth` dans la sauvegarde d'origine.
+    #[test]
+    fn fresh_profile_replay_proposes_4_7() {
+        let grid = fresh_profile((7, 14));
         let target = Rect {
-            x: -18,
-            y: -12,
+            x: 4,
+            y: 7,
             width: 4,
             height: 4,
         };
-        // 004da8c4 borne (-18, -12) à (0, 0) ; 00531dc4 y voit l'empreinte
-        // sans bit 0x400 la plus proche ; 0065d4f0 (limite 5) échoue, puis
-        // 0065d4f0 (limite 100) retient (8, 0).
-        assert_eq!(grid.market_anchor(target, WALL), Some((8, 0)));
+        // 00531dc4 garde l'origine (distance nulle) et 0065d4f0 la valide.
+        assert_eq!(grid.market_anchor(target, WALL), Some((4, 7)));
+    }
+
+    /// Les quatre cases « en dessous à gauche de la peinture » de la consigne
+    /// (`(4,4)`, `(3,5)`, `(4,5)`, `(5,5)`) ne sont jamais rendues : leur
+    /// empreinte 4 x 4 recouvre le mur `(4..6, 3..5)` ou les routes.
+    #[test]
+    fn the_four_candidates_are_never_proposed() {
+        let grid = fresh_profile((7, 14));
+        let mut seen = std::collections::BTreeSet::new();
+        for y in -20..25 {
+            for x in -20..25 {
+                let rect = Rect {
+                    x,
+                    y,
+                    width: 4,
+                    height: 4,
+                };
+                if let Some(found) = grid.market_anchor(rect, WALL) {
+                    seen.insert(found);
+                }
+            }
+        }
+        for candidate in [(4, 4), (3, 5), (4, 5), (5, 5)] {
+            assert!(!seen.contains(&candidate), "{candidate:?} rendu");
+        }
+        assert!(seen.contains(&(4, 7)));
     }
 
     /// Masque effectif de 0065d0d4 : `masque | 0x606` (assembleur
     /// 0x0065d0fc / 0x0065d110, `mov w8, #0x606` puis `orr w8, w3, w8`).
     /// `0x606` contient `0x400`, donc une case dont le bit `0x400` n'a pas
-    /// été effacé est toujours refusée. Avec `start.data` (parcelles
-    /// `(0,0)` et `(7,0)` en 7 × 7, `004bbe6c`/`004bbe70`), aucune case de
-    /// la pose ne peut donc sortir de `x ∈ [0, 13]`, `y ∈ [0, 6]` : la zone
-    /// « au-delà du chemin » (`y ≥ 7`) est hors d'atteinte, quel que soit le
-    /// centre caméra. Voir research/139.
+    /// été effacé est toujours refusée : toute case rendue reste dans la
+    /// zone ouverte par 004bba68 (7 x 7) puis 004c743c (7 x 14), soit
+    /// `x ∈ [0, 13]`, `y ∈ [0, 13]`. Voir research/142.
     #[test]
-    fn fresh_profile_never_reaches_beyond_the_road() {
-        let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98]).unwrap();
-        for (x, y) in [(0, 0), (7, 0)] {
-            grid.release(
-                Rect {
-                    x,
-                    y,
-                    width: 7,
-                    height: 7,
-                },
-                0x400,
-            );
-        }
-        grid.occupy(
-            Rect {
-                x: 4,
-                y: 3,
-                width: 3,
-                height: 3,
-            },
-            0x46,
-        );
-        grid.occupy(cell(0, 0), 0x46);
-        grid.occupy(cell(1, 2), 0x46);
-        for y in 3..=6 {
-            grid.occupy(cell(7, y), 0x802);
-        }
-        for x in 0..=7 {
-            grid.occupy(cell(x, 6), 0x802);
-        }
+    fn fresh_profile_stays_inside_the_opened_parcels() {
+        let grid = fresh_profile((7, 14));
         // Départs : ancre du village (4,7), cadrage du panneau (-18,-12),
         // centre de la grille, coins, et le voisinage de la cible.
         let starts = [
@@ -430,8 +433,22 @@ mod placement_tests {
             };
             let found = grid.market_anchor(rect, WALL);
             if let Some((x, y)) = found {
-                assert!(y <= 6, "départ ({}, {}) → case ({}, {})", rect.x, rect.y, x, y);
-                assert!(x <= 13, "départ ({}, {}) → case ({}, {})", rect.x, rect.y, x, y);
+                assert!(
+                    y <= 13,
+                    "départ ({}, {}) → case ({}, {})",
+                    rect.x,
+                    rect.y,
+                    x,
+                    y
+                );
+                assert!(
+                    x <= 13,
+                    "départ ({}, {}) → case ({}, {})",
+                    rect.x,
+                    rect.y,
+                    x,
+                    y
+                );
             }
         }
     }
