@@ -1,8 +1,10 @@
 use macroquad::prelude::*;
 use std::path::Path;
 
-// Durée de lisibilité choisie faute de durée native ; à intégrer à U026.
-const LOGO_MIN_VISIBLE_MS: u64 = 1_000;
+// Minima de lisibilité choisis faute de durées natives ; à intégrer à U026.
+const GAMELOFT_MIN_VISIBLE_MS: u64 = 1_000;
+const STUDIOS_MIN_VISIBLE_MS: u64 = 1_000;
+const LOADING_MIN_VISIBLE_MS: u64 = 1_000;
 // FUN_0052f40c initialise UI+0x11f18 à 1.
 const PROGRESS_RATE_PER_MS: u64 = 1;
 // FUN_00492a4c plafonne le delta ajouté à UI+0xcd0 à 200 par frame.
@@ -21,7 +23,8 @@ const TEXT_PADDING: f32 = 8.0;
 const TEXT_MARGIN_BOTTOM: f32 = 8.0;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Phase {
-    Logos,
+    Gameloft,
+    Studios,
     Loading,
     P55,
 }
@@ -34,21 +37,28 @@ pub struct Sequence {
 impl Sequence {
     pub fn new(now_ms: u64) -> Self {
         Self {
-            phase: Phase::Logos,
+            phase: Phase::Gameloft,
             phase_started_ms: now_ms,
         }
     }
 
     pub fn advance(&mut self, now_ms: u64) -> Phase {
         match self.phase {
-            Phase::Logos
-                if now_ms.saturating_sub(self.phase_started_ms) >= LOGO_MIN_VISIBLE_MS =>
+            Phase::Gameloft
+                if now_ms.saturating_sub(self.phase_started_ms) >= GAMELOFT_MIN_VISIBLE_MS =>
+            {
+                self.phase = Phase::Studios;
+                self.phase_started_ms = now_ms;
+            }
+            Phase::Studios
+                if now_ms.saturating_sub(self.phase_started_ms) >= STUDIOS_MIN_VISIBLE_MS =>
             {
                 self.phase = Phase::Loading;
                 self.phase_started_ms = now_ms;
             }
             Phase::Loading
-                if self.progress_units(now_ms) >= PROGRESS_ACCUMULATION_MAX =>
+                if now_ms.saturating_sub(self.phase_started_ms) >= LOADING_MIN_VISIBLE_MS
+                    && self.progress_units(now_ms) >= PROGRESS_ACCUMULATION_MAX =>
             {
                 self.phase = Phase::P55;
             }
@@ -73,6 +83,7 @@ impl Sequence {
 }
 
 pub struct EcranDemarrage {
+    studios_logo: Texture2D,
     loading_background: Texture2D,
     loading_overlay: Texture2D,
     loading_text: String,
@@ -80,36 +91,36 @@ pub struct EcranDemarrage {
 
 impl EcranDemarrage {
     pub fn load(cache: &Path) -> Option<Self> {
+        let studios_logo = std::fs::read(cache.join("splash/logo.png")).ok()?;
         let loading = cache.join("splash/loading");
         let background = std::fs::read(loading.join("loading_bg.png")).ok()?;
         let overlay = std::fs::read(loading.join("data_downloader_background.9.png")).ok()?;
         let loading_text = std::fs::read_to_string(loading.join("banner.txt")).ok()?;
         Some(Self {
+            studios_logo: Texture2D::from_file_with_format(&studios_logo, None),
             loading_background: Texture2D::from_file_with_format(&background, None),
             loading_overlay: Texture2D::from_file_with_format(&overlay, None),
             loading_text,
         })
     }
 
-    pub fn draw_logos(&self, logo: &Texture2D) {
-        let width = screen_width();
-        let height = screen_height();
-        // Boîte opaque fournie par le propriétaire ; la hauteur cible de 50 %
-        // est au milieu de sa plage observée de 40–60 %.
-        let source = Rect::new(216.0, 220.0, 568.0, 188.0);
-        let dest_height = height * 0.5;
-        let scale = dest_height / source.h;
-        let dest = vec2(source.w * scale, dest_height);
-
+    pub fn draw_studios(&self) {
+        let width = screen_width().max(1.0);
+        let height = screen_height().max(1.0);
+        let texture_width = self.studios_logo.width().max(1.0);
+        let texture_height = self.studios_logo.height().max(1.0);
+        // Le propriétaire observe ces logos centrés sur blanc. L'image entière
+        // est conservée, à 50 % de la hauteur observée, sans recadrage.
+        let scale = (height * 0.5 / texture_height).min(width / texture_width);
+        let dest = vec2(texture_width * scale, texture_height * scale);
         clear_background(WHITE);
         draw_texture_ex(
-            logo,
+            &self.studios_logo,
             (width - dest.x) * 0.5,
             (height - dest.y) * 0.5,
             WHITE,
             DrawTextureParams {
                 dest_size: Some(dest),
-                source: Some(source),
                 ..Default::default()
             },
         );
@@ -215,13 +226,16 @@ mod tests {
     use super::*;
 
     #[test]
-    fn startup_phases_are_logos_then_loading_then_p55() {
+    fn startup_phases_keep_each_screen_visible_for_at_least_one_second() {
         let mut sequence = Sequence::new(50);
 
-        assert_eq!(sequence.advance(1_049), Phase::Logos);
-        assert_eq!(sequence.advance(1_050), Phase::Loading);
-        assert_eq!(sequence.progress_percent(1_150), 50.0);
-        assert_eq!(sequence.advance(1_250), Phase::P55);
+        assert_eq!(format!("{:?}", sequence.advance(1_049)), "Gameloft");
+        assert_eq!(format!("{:?}", sequence.advance(1_050)), "Studios");
+        assert_eq!(format!("{:?}", sequence.advance(2_049)), "Studios");
+        assert_eq!(format!("{:?}", sequence.advance(2_050)), "Loading");
+        assert_eq!(sequence.progress_percent(2_250), 100.0);
+        assert_eq!(format!("{:?}", sequence.advance(3_049)), "Loading");
+        assert_eq!(format!("{:?}", sequence.advance(3_050)), "P55");
     }
 
     #[test]

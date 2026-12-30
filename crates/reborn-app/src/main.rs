@@ -6,9 +6,9 @@
 //! Consulter UNKNOWNS.md pour la liste des éléments encore inconnus.
 
 mod diagnostics;
-mod loading;
 #[path = "loading/ecran_demarrage.rs"]
 mod ecran_demarrage;
+mod loading;
 
 macro_rules! event {
     ($level:expr, $($arg:tt)*) => { crate::diagnostics::log($level, format_args!($($arg)*)) };
@@ -20,18 +20,110 @@ mod mutations;
 mod transaction;
 
 use macroquad::prelude::*;
+use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 const NOTICE: &str = "Interface inventée retirée. Reconstruction à partir des fonctions décodées.";
 
 struct Splash {
     texture: Texture2D,
+    background: SplashBackground,
+}
+
+#[derive(Deserialize)]
+struct SplashBackground {
+    shape: u32,
+    #[serde(rename = "type")]
+    kind: u32,
+    angle: f32,
+    start: [u8; 3],
+    end: [u8; 3],
 }
 
 fn load_splash(cache: &Path) -> Option<Splash> {
-    let bytes = std::fs::read(cache.join("splash/logo.png")).ok()?;
+    let dir = cache.join("splash");
+    let background: SplashBackground =
+        serde_json::from_slice(&std::fs::read(dir.join("background.json")).ok()?).ok()?;
+    if background.shape != 0 || background.kind != 0 {
+        event!(
+            2,
+            "splash: forme {} ou type {} non géré",
+            background.shape,
+            background.kind
+        );
+        return None;
+    }
+    if background.angle != 0.0 && background.angle != 90.0 {
+        event!(2, "splash: angle {} non géré", background.angle);
+        return None;
+    }
+    let bytes = std::fs::read(dir.join("gameloft_logo.png")).ok()?;
     let texture = Texture2D::from_file_with_format(&bytes, None);
-    Some(Splash { texture })
+    Some(Splash {
+        texture,
+        background,
+    })
+}
+
+fn lerp_channel(from: u8, to: u8, t: f32) -> u8 {
+    (f32::from(from) + (f32::from(to) - f32::from(from)) * t).round() as u8
+}
+
+fn gradient_color(background: &SplashBackground, t: f32) -> Color {
+    // Android : angle 90 = bas → haut (startColor en bas). angle 0 = gauche → droite.
+    let (from, to, t) = if background.angle == 90.0 {
+        (&background.end, &background.start, t)
+    } else {
+        (&background.start, &background.end, t)
+    };
+    Color::from_rgba(
+        lerp_channel(from[0], to[0], t),
+        lerp_channel(from[1], to[1], t),
+        lerp_channel(from[2], to[2], t),
+        255,
+    )
+}
+
+fn draw_splash(splash: &Splash) {
+    let width = screen_width();
+    let height = screen_height();
+    if splash.background.angle == 90.0 {
+        for y in 0..height as u32 {
+            let t = y as f32 / (height - 1.0).max(1.0);
+            draw_rectangle(
+                0.0,
+                y as f32,
+                width,
+                1.0,
+                gradient_color(&splash.background, t),
+            );
+        }
+    } else {
+        for x in 0..width as u32 {
+            let t = x as f32 / (width - 1.0).max(1.0);
+            draw_rectangle(
+                x as f32,
+                0.0,
+                1.0,
+                height,
+                gradient_color(&splash.background, t),
+            );
+        }
+    }
+    let tex_w = splash.texture.width();
+    let tex_h = splash.texture.height();
+    let scale = (width / tex_w).max(height / tex_h);
+    let dest = vec2(tex_w * scale, tex_h * scale);
+    draw_texture_ex(
+        &splash.texture,
+        (width - dest.x) * 0.5,
+        (height - dest.y) * 0.5,
+        WHITE,
+        DrawTextureParams {
+            dest_size: Some(dest),
+            ..Default::default()
+        },
+    );
 }
 
 fn home() -> PathBuf {
@@ -85,20 +177,25 @@ async fn main() {
     event!(3, "cache {}: {}", cache.display(), summary);
     let splash = load_splash(&cache);
     if splash.is_some() {
-        event!(3, "logos studios : image extraite de l'APK sur fond blanc");
+        event!(3, "logo Gameloft : image APK sur le dégradé de démarrage");
     } else {
         event!(
             2,
-            "logos studios indisponibles : {} absent ou illisible ; extraire avec reborn-import --splash <APK> [cache]",
-            cache.join("splash/logo.png").display()
+            "logo Gameloft indisponible : {} absent ou illisible ; extraire avec reborn-import --splash <APK> [cache]",
+            cache.join("splash/gameloft_logo.png").display()
         );
     }
     let startup = ecran_demarrage::EcranDemarrage::load(&cache);
-    if startup.is_none() {
+    if startup.is_some() {
+        event!(
+            3,
+            "logos studios : image du downloader extraite de l'APK sur fond blanc"
+        );
+    } else {
         event!(
             2,
-            "écran de chargement indisponible : ressources absentes de {}",
-            cache.join("splash/loading").display()
+            "logos studios ou écran de chargement indisponibles : ressources absentes de {}",
+            cache.join("splash").display()
         );
     }
     let mut loading = if splash.is_some() && startup.is_some() {
@@ -119,7 +216,8 @@ async fn main() {
             let now = (get_time() * 1_000.0) as u64;
             let phase = sequence.advance(now);
             match phase {
-                ecran_demarrage::Phase::Logos => startup.draw_logos(&splash.texture),
+                ecran_demarrage::Phase::Gameloft => draw_splash(splash),
+                ecran_demarrage::Phase::Studios => startup.draw_studios(),
                 ecran_demarrage::Phase::Loading => {
                     startup.draw_loading(sequence.progress_percent(now));
                 }
@@ -193,5 +291,27 @@ mod shell_tests {
         assert_eq!(count_files(missing, "png"), 0);
         assert!(cache_summary(missing).starts_with("0 textures"));
         assert!(load_splash(missing).is_none());
+    }
+
+    #[test]
+    fn splash_gradient_uses_the_decoded_endpoints() {
+        let background = SplashBackground {
+            shape: 0,
+            kind: 0,
+            angle: 90.0,
+            start: [4, 191, 251],
+            end: [3, 143, 250],
+        };
+        let top = gradient_color(&background, 0.0);
+        let bottom = gradient_color(&background, 1.0);
+
+        assert_eq!(
+            [top.r, top.g, top.b],
+            [3.0 / 255.0, 143.0 / 255.0, 250.0 / 255.0]
+        );
+        assert_eq!(
+            [bottom.r, bottom.g, bottom.b],
+            [4.0 / 255.0, 191.0 / 255.0, 251.0 / 255.0]
+        );
     }
 }
