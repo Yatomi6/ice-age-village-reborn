@@ -1,10 +1,11 @@
-//! Marcheurs du village, circuit QuestNPC. Sources : research/106-v1-marcheurs.md.
+//! Marcheurs du village, circuit QuestNPC. Sources : research/106-v1-marcheurs.md
+//! et research/108-v1-marche.md.
 //!
 //! Décodés ici : création des acteurs (006cc45c), affectation des sprites
-//! (005328a4), recherche de case (0065d37c, masque 0x801) et index
-//! d'animation (0071b45c). La mise à jour qui fait avancer les marcheurs
-//! (slot +0x10 de la table 01934c40, 0071ee64) est absente du dump : elle
-//! reste une inconnue déclarée, aucun mouvement n'est inventé.
+//! (005328a4), recherche de case (0065d37c, masque 0x801), index
+//! d'animation (0071b45c) et la marche elle-même : la mise à jour 0071ee64
+//! (slot +0x10 de la table 01934c40) choisit une direction par 0071bbb4,
+//! l'écrit en +0x2b8 par 0071b45c, puis 0071c0fc et 0071b508 font le pas.
 
 use reborn_core::village::{villager_key, Grid, Rect};
 use reborn_formats::tables::ElementDef;
@@ -12,6 +13,33 @@ use reborn_formats::village::Village;
 
 /// 006cc45c : trois acteurs quand g_preferSDFolder est nul.
 pub(super) const ACTORS: usize = 3;
+/// 0071ee64 : 0xfa1 ms d'arrêt avant de repartir.
+const IDLE_MS: u64 = 0xfa1;
+/// 0071ee64 : 0x1389 ms entre deux tests de voisin en marche.
+const CHECK_MS: u64 = 0x1389;
+/// 0071b7fc : tirage de la durée du trajet, `rand % 4000 + 8000`.
+const WALK_MS: u64 = 8000;
+const WALK_JITTER: u32 = 4000;
+/// 0065bfd0 et 0065c000 : une case vaut (12·(x−y), 6·(x+y)) dans le monde du
+/// binaire (DAT_01986850 et DAT_01986854, moitié de 24/12). La scène projette
+/// avec GRID (half 24/12), deux fois plus grand : cibles et vitesses suivent
+/// la même échelle.
+const CELL: [f32; 2] = [12., 6.];
+/// 0071e58c, table à UI+0x728 indexée par le numéro d'acteur (+0x340).
+const SPEEDS: [Option<f32>; 12] = [
+    Some(0.6),
+    Some(0.56),
+    Some(0.7),
+    Some(0.55),
+    Some(0.36),
+    Some(0.55),
+    Some(0.44),
+    Some(0.21),
+    None,
+    Some(0.7),
+    None,
+    Some(0.5),
+];
 /// 006cc798 : masque littéral transmis à 0065d37c.
 pub(super) const SEARCH_MASK: u32 = 0x801;
 /// 0073b304 : champ +0x284 de l'acteur.
@@ -29,12 +57,422 @@ const SLOTS: [(u16, bool); ACTORS] = [(5, true), (3, true), (4, false)];
 /// 006cc798 : origines de recherche par acteur, acteur +0x340.
 const ORIGINS: [[i32; 2]; ACTORS] = [[10, 7], [4, 13], [7, 9]];
 
+/// 0071f2d8 : case franchissable. Le bit 0x01 (case libre), le bit 0x800 ou
+/// la valeur 2 ouvrent la case ; le bit 0x400 la ferme.
+pub(super) fn passable(cell: u32) -> bool {
+    (cell & 1 != 0 || cell & 0x800 != 0 || cell == 2) && cell & 0x400 == 0
+}
+
+/// 0052ff98 : distance au carré, sur les parties entières.
+fn distance_squared(a: [f32; 2], b: [f32; 2]) -> f32 {
+    let dx = (a[0] as i32 - b[0] as i32) as f32;
+    let dy = (a[1] as i32 - b[1] as i32) as f32;
+    dx * dx + dy * dy
+}
+
 pub(super) struct Walker {
     /// Indice /46, qui est aussi l'identifiant de sprite du chargeur.
     pub(super) slot: u16,
     pub(super) world: [f32; 2],
     pub(super) animation: usize,
     pub(super) key: i32,
+    /// Indice dans la liste triée des placements, posé par village.rs.
+    pub(super) at: usize,
+    /// +0xe0 et +0xe2, la case courante.
+    cell: [i32; 2],
+    /// +0x2f8 et +0x2fc, la case visée.
+    target: [f32; 2],
+    /// +0x2b8 : 0 à l'arrêt, 1 à 4 en marche.
+    direction: u32,
+    /// +0x2f0.
+    variant: i32,
+    /// +0x314.
+    speed: f32,
+    /// +0x320.
+    idle_since: u64,
+    /// +0x328.
+    check_since: u64,
+    /// +0x2c8, horodatage du dernier test social.
+    social_since: u64,
+    /// +0x330.
+    walk_ms: u64,
+    /// +0x30c, pas accomplis depuis le dernier changement de direction.
+    steps: i32,
+}
+
+/// Table 01934c40 : les acteurs et la grille de collision qu'ils parcourent.
+pub(super) struct Herd {
+    cells: Vec<u32>,
+    width: i32,
+    height: i32,
+    /// 21_000 réglage 0xc1, rayon du test de voisinage.
+    radius: i32,
+    /// 21_000 réglage 0xc0, intervalle du test social.
+    social_ms: u64,
+    /// DAT_019b4ad0, état du tirage 007297f4.
+    rand: u32,
+    last: Option<u64>,
+    pub(super) list: Vec<Walker>,
+}
+
+impl Herd {
+    pub(super) fn empty() -> Self {
+        Self {
+            cells: Vec::new(),
+            width: 0,
+            height: 0,
+            radius: 0,
+            social_ms: 0,
+            rand: 0,
+            last: None,
+            list: Vec::new(),
+        }
+    }
+
+    /// 007297f4 puis 0072ac14 : tirage modulo 0x7fffffff.
+    fn draw(&mut self) -> u32 {
+        self.rand = self.rand.wrapping_mul(1664525).wrapping_add(1013904223);
+        self.rand % 0x7fff_ffff
+    }
+
+    /// 0065ca88 : la valeur de la case, 0 hors grille.
+    fn cell_value(&self, cell: [i32; 2]) -> u32 {
+        if cell[0] < 0 || cell[1] < 0 || cell[0] >= self.width || cell[1] >= self.height {
+            return 0;
+        }
+        self.cells[(cell[0] + self.width * cell[1]) as usize]
+    }
+
+    fn passable_at(&self, cell: [i32; 2]) -> bool {
+        passable(self.cell_value(cell))
+    }
+
+    /// Rapport entre la projection de la scène et celle du binaire.
+    fn scale(&self) -> f32 {
+        super::GRID.half[0] as f32 / CELL[0]
+    }
+
+    /// 0065c030 et 0065c044, avec le demi-pas de 0065c044 sur y.
+    fn world_of(&self, cell: [i32; 2]) -> [f32; 2] {
+        let k = self.scale();
+        [
+            CELL[0] * (cell[0] - cell[1]) as f32 * k,
+            (CELL[1] * (cell[0] + cell[1]) as f32 + CELL[1]) * k,
+        ]
+    }
+
+    /// 0071b70c : la case voisine désignée par la direction courante.
+    fn next_cell(&self, index: usize) -> Option<[i32; 2]> {
+        let walker = &self.list[index];
+        let [x, y] = walker.cell;
+        Some(match walker.direction {
+            1 => [x - 1, y],
+            2 => [x + 1, y],
+            3 => [x, y + 1],
+            4 => [x, y - 1],
+            _ => return None,
+        })
+    }
+
+    /// 0071b70c(param_1, 1) : réécrit la cible si la case voisine est ouverte.
+    fn set_target(&mut self, index: usize) {
+        if let Some(cell) = self.next_cell(index) {
+            if self.passable_at(cell) {
+                self.list[index].target = self.world_of(cell);
+            }
+        }
+    }
+
+    /// 0071b45c : index d'animation de la direction, puis +0x2b8.
+    fn set_direction(&mut self, index: usize, direction: u32) {
+        if direction > 4 {
+            return;
+        }
+        if let Some(frame) = animation(
+            direction,
+            self.list[index].direction,
+            self.list[index].variant,
+        ) {
+            self.list[index].animation = frame as usize;
+        }
+        self.list[index].direction = direction;
+    }
+
+    /// 0071bbb4 : direction choisie. `walking` est le bit 0 du second argument.
+    fn choose(&mut self, index: usize, walking: bool) -> u32 {
+        let [x, y] = self.list[index].cell;
+        let current = self.list[index].direction;
+        let rank = self.draw() % 5;
+        let span = if walking { 1 } else { 2 };
+        if current == 1 || current == 2 {
+            let mut direction = current;
+            if self.passable_at([x, y - 1]) {
+                direction = if rank < span * 2 && self.passable_at([x, y - 2]) {
+                    4
+                } else {
+                    current
+                };
+            }
+            let side = direction;
+            if self.passable_at([x, y + 1]) {
+                direction = if rank < span && self.passable_at([x, y + 2]) {
+                    3
+                } else {
+                    side
+                };
+            }
+            if walking || direction != current {
+                return direction;
+            }
+            if direction == 1 {
+                if self.passable_at([x + 1, y]) && self.passable_at([x + 2, y]) {
+                    return 2;
+                }
+            } else if self.passable_at([x - 1, y]) && self.passable_at([x - 2, y]) {
+                return 1;
+            }
+            return 0;
+        }
+        if current == 3 || current == 4 {
+            let mut direction = current;
+            if self.passable_at([x + 1, y]) {
+                direction = if rank < span * 2 && self.passable_at([x + 2, y]) {
+                    2
+                } else {
+                    current
+                };
+            }
+            let side = direction;
+            if self.passable_at([x - 1, y]) {
+                direction = if rank < span && self.passable_at([x - 2, y]) {
+                    1
+                } else {
+                    side
+                };
+            }
+            if walking || direction != current {
+                return direction;
+            }
+            if direction == 3 {
+                if self.passable_at([x, y - 1]) && self.passable_at([x, y - 2]) {
+                    return 4;
+                }
+            } else if self.passable_at([x, y + 1]) && self.passable_at([x, y + 2]) {
+                return 3;
+            }
+            return 0;
+        }
+        if current != 0 {
+            return current;
+        }
+        // 0071bbb4 : dix tirages, deux cases libres dans l'axe testé. Le
+        // binaire rend la direction qui suit celle qu'il vient de vérifier.
+        for _ in 0..10 {
+            let draw = self.draw() % 4;
+            let (near, far) = match draw {
+                0 => ([x, y - 1], [x, y - 2]),
+                1 => ([x, y + 1], [x, y + 2]),
+                2 => ([x - 1, y], [x - 2, y]),
+                _ => ([x + 1, y], [x + 2, y]),
+            };
+            if self.passable_at(near) && self.passable_at(far) {
+                return draw + 1;
+            }
+        }
+        // 0065d6cc et 0073c23c : repli sur une case libre, non reproduit.
+        0
+    }
+
+    /// 0071b84c (tous les acteurs) et 0071b9b8 (ceux en marche). L'emprise
+    /// (+0x288, +0x28c) garde la valeur nulle du constructeur 0073b144.
+    fn neighbour(&self, index: usize, walking: bool) -> bool {
+        let own = &self.list[index];
+        self.list.iter().enumerate().any(|(other, walker)| {
+            other != index
+                && (!walking || walker.direction != 0)
+                && (own.cell[0] - walker.cell[0]).abs() < self.radius
+                && (own.cell[1] - walker.cell[1]).abs() < self.radius
+        })
+    }
+
+    /// 0071b508 : un pas. Rend (déplacé, case changée).
+    fn advance(&mut self, index: usize, dt: u64) -> (bool, bool) {
+        let direction = self.list[index].direction;
+        if direction == 0 || direction > 4 {
+            return (false, false);
+        }
+        let mut position = self.list[index].world;
+        let cell = self.list[index].cell;
+        let reach = CELL[1] / 4. * self.scale();
+        if distance_squared(self.list[index].target, position) < reach * reach
+            && !self.next_cell(index).is_some_and(|c| self.passable_at(c))
+        {
+            self.snap(index);
+            return (false, false);
+        }
+        let step = dt as f32 / 1000.;
+        let speed = self.list[index].speed;
+        let (dx, dy) = (speed * 24. * self.scale(), speed * 12. * self.scale());
+        match direction {
+            1 => {
+                position[0] -= step * dx;
+                position[1] -= step * dy;
+            }
+            2 => {
+                position[0] += step * dx;
+                position[1] += step * dy;
+            }
+            3 => {
+                position[0] -= step * dx;
+                position[1] += step * dy;
+            }
+            _ => {
+                position[0] += step * dx;
+                position[1] -= step * dy;
+            }
+        }
+        // 0065bf68 et 0065bf9c, même projection que GRID.cell.
+        let Some(next) = super::GRID.cell([position[0] as i32, position[1] as i32]) else {
+            self.snap(index);
+            return (false, false);
+        };
+        if !self.passable_at(next) {
+            self.snap(index);
+            return (false, false);
+        }
+        self.list[index].world = position;
+        self.list[index].cell = next;
+        self.list[index].target = self.world_of(next);
+        self.list[index].key = villager_key(PRIORITY, position[0], position[1]);
+        (true, next != cell)
+    }
+
+    /// 0065d4f0 : première case libre autour de l'acteur, masque 0x6f0 et
+    /// surcharge 0x6f4, limite 100.
+    fn first_free(&self, cell: [i32; 2]) -> Option<[i32; 2]> {
+        let grid = Grid::new(self.width, self.height, self.cells.clone())?;
+        let (x, y) = grid.first_free(
+            Rect {
+                x: cell[0],
+                y: cell[1],
+                width: 1,
+                height: 1,
+            },
+            reborn_core::village::Mask::Override(0x6f4),
+            100,
+        )?;
+        Some([x, y])
+    }
+
+    /// 0073c23c : l'acteur est posé sur une case, emprise nulle.
+    fn teleport(&mut self, index: usize, cell: [i32; 2]) {
+        let k = self.scale();
+        self.list[index].cell = cell;
+        self.list[index].world = [
+            CELL[0] * (cell[0] - cell[1]) as f32 * k,
+            CELL[1] * (cell[0] + cell[1]) as f32 * k,
+        ];
+        self.list[index].key = villager_key(
+            PRIORITY,
+            self.list[index].world[0],
+            self.list[index].world[1],
+        );
+    }
+
+    /// 0073cdfc : position collée sur la cible.
+    fn snap(&mut self, index: usize) {
+        let target = self.list[index].target;
+        self.list[index].world = target;
+        if let Some(cell) = super::GRID.cell([target[0] as i32, target[1] as i32]) {
+            self.list[index].cell = cell;
+        }
+        self.list[index].key = villager_key(PRIORITY, target[0], target[1]);
+    }
+
+    /// 0071c0fc : le pas, puis le changement de direction ou d'arrêt.
+    fn step(&mut self, index: usize, dt: u64) {
+        if self.list[index].direction == 0 {
+            return;
+        }
+        let (moved, changed) = self.advance(index, dt);
+        if moved && changed {
+            self.list[index].steps += 1;
+        }
+        if !moved {
+            let direction = self.choose(index, false);
+            self.set_direction(index, direction);
+            self.set_target(index);
+            return;
+        }
+        let reach = CELL[1] / 4. * self.scale();
+        if self.list[index].steps > 1
+            && distance_squared(self.list[index].target, self.list[index].world) < reach * reach
+        {
+            let direction = self.choose(index, true);
+            if direction != self.list[index].direction {
+                self.set_direction(index, direction);
+                self.set_target(index);
+            }
+            self.list[index].steps = 0;
+        }
+    }
+
+    /// 0071ee64 : la mise à jour d'un acteur pour une image.
+    fn tick(&mut self, index: usize, now: u64, dt: u64) {
+        let social = now.saturating_sub(self.list[index].social_since) > self.social_ms
+            && self.neighbour(index, false);
+        if !social {
+            if self.list[index].direction == 0 {
+                if now.saturating_sub(self.list[index].idle_since) >= IDLE_MS {
+                    let direction = self.choose(index, false);
+                    self.set_direction(index, direction);
+                    self.set_target(index);
+                    self.list[index].idle_since = now;
+                }
+            } else {
+                let mut stop = true;
+                if now.saturating_sub(self.list[index].idle_since) <= self.list[index].walk_ms {
+                    if now.saturating_sub(self.list[index].check_since) < CHECK_MS
+                        || !self.neighbour(index, true)
+                    {
+                        stop = false;
+                    } else {
+                        self.list[index].check_since = now;
+                    }
+                }
+                if stop {
+                    self.set_direction(index, 0);
+                    self.list[index].idle_since = now;
+                    self.list[index].walk_ms = WALK_MS + u64::from(self.draw() % WALK_JITTER);
+                }
+            }
+        }
+        self.step(index, dt);
+        // LAB_0071f0bc : hors d'une case franchissable, l'acteur rejoint la
+        // première case libre.
+        let cell = self.list[index].cell;
+        if !self.passable_at(cell) {
+            if let Some(cell) = self.first_free(cell) {
+                self.teleport(index, cell);
+            }
+        }
+    }
+
+    /// 00551770 puis 0071ee64 : toutes les images du village vivant.
+    pub(super) fn update(&mut self, now: u64) {
+        if self.last.is_none() {
+            // 006cc798 et 0071ed8c : la pose fixe les horodatages.
+            for walker in &mut self.list {
+                walker.idle_since = now;
+                walker.social_since = now;
+            }
+        }
+        let dt = self.last.map_or(0, |last| now.saturating_sub(last));
+        self.last = Some(now);
+        for index in 0..self.list.len() {
+            self.tick(index, now, dt);
+        }
+    }
 }
 
 /// 0065d37c : première case de la grille portant le masque, en spirale depuis
@@ -174,9 +612,33 @@ fn village_cells(map: &Village, elements: &[ElementDef]) -> Option<Vec<u32>> {
 /// acteurs activés. L'acteur 0 reçoit la direction 3, les autres la 2 ; le
 /// second passage 0071ed8c remet la direction à zéro et laisse l'animation
 /// d'arrêt de la direction précédente.
-pub(super) fn load(map: &Village, elements: &[ElementDef]) -> Option<Vec<Walker>> {
+pub(super) fn load(
+    cache: &std::path::Path,
+    map: &Village,
+    elements: &[ElementDef],
+) -> Option<Herd> {
     let cells = village_cells(map, elements)?;
-    let mut walkers = Vec::new();
+    let settings = reborn_formats::tables::parse_indexed_floats(
+        &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
+    )?;
+    let setting = |index: u32| {
+        settings
+            .iter()
+            .find(|entry| entry.index == index)
+            .map(|entry| entry.value)
+    };
+    // 007297f4 : état du tirage, semé sur l'horloge comme 00729820.
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis() as u32;
+    let mut rand = seed;
+    let drawn = |state: &mut u32| {
+        *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+        *state % 0x7fff_ffff
+    };
+    let k = super::GRID.half[0] as f32 / CELL[0];
+    let mut list = Vec::new();
     for (acteur, &(slot, enabled)) in SLOTS.iter().enumerate() {
         if !enabled {
             continue;
@@ -195,14 +657,38 @@ pub(super) fn load(map: &Village, elements: &[ElementDef]) -> Option<Vec<Walker>
         let Some(animation) = animation(0, direction, 0) else {
             continue;
         };
-        walkers.push(Walker {
+        list.push(Walker {
             slot,
             world,
             animation: usize::try_from(animation).ok()?,
             key: villager_key(PRIORITY, world[0], world[1]),
+            at: 0,
+            cell: [x, y],
+            // 0071b24c puis 0071b7fc : cible et durée du premier trajet.
+            target: [
+                CELL[0] * (x - y) as f32 * k,
+                (CELL[1] * (x + y) as f32 + CELL[1]) * k,
+            ],
+            direction: 0,
+            variant: 0,
+            speed: SPEEDS.get(acteur).copied().flatten()?,
+            idle_since: 0,
+            check_since: 0,
+            social_since: 0,
+            walk_ms: WALK_MS + u64::from(drawn(&mut rand) % WALK_JITTER),
+            steps: 0,
         });
     }
-    Some(walkers)
+    Some(Herd {
+        cells,
+        width: SIDE,
+        height: SIDE,
+        radius: setting(0xc1)? as i32,
+        social_ms: setting(0xc0)? as u64,
+        rand,
+        last: None,
+        list,
+    })
 }
 
 #[cfg(test)]
@@ -293,5 +779,156 @@ mod tests {
         let first = animation(3, 0, 0).and_then(|_| animation(0, 3, 0));
         let second = animation(2, 0, 0).and_then(|_| animation(0, 2, 0));
         assert_eq!((first, second), (Some(6), Some(5)));
+    }
+
+    /// 0071f2d8 : bit libre 0x01, bit 0x800, valeur 2 ; le bit 0x400 ferme.
+    #[test]
+    fn passable_cells_follow_0071f2d8() {
+        assert!(passable(0x001)); // parcelle libérée
+        assert!(!passable(0x401)); // hors parcelle
+        assert!(!passable(0x46)); // objet
+        assert!(passable(0x801));
+        assert!(!passable(0x801 | 0x400));
+        assert!(passable(2));
+        assert!(!passable(0));
+    }
+
+    /// Un acteur posé sur `cell`, sur une grille de `W × H` cases.
+    fn walker(cell: [i32; 2]) -> Walker {
+        let world = super::super::GRID
+            .project([cell[0] as f32, cell[1] as f32])
+            .map(|v| v as f32);
+        Walker {
+            slot: 5,
+            world,
+            animation: 6,
+            key: 0,
+            at: 0,
+            cell,
+            target: world,
+            direction: 0,
+            variant: 0,
+            speed: 0.6,
+            idle_since: 0,
+            check_since: 0,
+            social_since: 0,
+            walk_ms: 8000,
+            steps: 0,
+        }
+    }
+
+    /// Grille de `W × H` cases et un acteur posé sur `cell`.
+    fn herd(fill: u32, cell: [i32; 2], seed: u32) -> Herd {
+        let mut cells = vec![fill; (W * H) as usize];
+        cells[(cell[0] + W * cell[1]) as usize] = 0x001;
+        Herd {
+            cells,
+            width: W,
+            height: H,
+            radius: 2,
+            social_ms: 60000,
+            rand: seed,
+            last: None,
+            list: vec![walker(cell)],
+        }
+    }
+
+    /// 0071ee64 : sans direction (+0x2b8 nul), rien ne bouge avant 4001 ms.
+    #[test]
+    fn idle_walker_only_leaves_after_4001_ms() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        herd.update(0);
+        herd.update(4000);
+        assert_eq!(herd.list[0].direction, 0);
+        herd.update(4001);
+        assert_ne!(herd.list[0].direction, 0, "0071ed0c doit poser +0x2b8");
+        assert!((0..=4).contains(&herd.list[0].animation));
+    }
+
+    /// 0071b508 : une seconde de marche, vitesse 0.6 pour l'acteur 0.
+    #[test]
+    fn a_step_follows_the_speed_table() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        herd.update(0);
+        herd.set_direction(0, 2);
+        herd.set_target(0);
+        let before = herd.list[0].world;
+        let (moved, changed) = herd.advance(0, 1000);
+        assert!(moved && changed);
+        // 0.6 × 24 (DAT_01986848) par seconde, à l'échelle de la scène.
+        let k = super::super::GRID.half[0] as f32 / CELL[0];
+        assert!((herd.list[0].world[0] - before[0] - 0.6 * 24. * k).abs() < 0.01);
+        assert!((herd.list[0].world[1] - before[1] - 0.6 * 12. * k).abs() < 0.01);
+    }
+
+    /// 0071b508 : une case fermée colle la position sur la cible et rend 0.
+    #[test]
+    fn a_closed_cell_snaps_the_walker_on_its_target() {
+        let mut herd = herd(BUSY, [4, 4], 2);
+        herd.update(0);
+        // Seule la case (5,4) est libre : direction 2.
+        herd.cells[(5 + W * 4) as usize] = 0x001;
+        herd.set_direction(0, 2);
+        herd.set_target(0);
+        let target = herd.list[0].target;
+        // (6,4) reste fermée : le pas suivant est refusé.
+        let (moved, _) = herd.advance(0, 1000);
+        assert!(moved, "la case (5,4) est franchissable");
+        herd.advance(0, 1000);
+        assert_eq!(herd.list[0].world, target);
+        assert_eq!(herd.list[0].cell, [5, 4]);
+    }
+
+    /// 0071ee64 : au-delà de +0x330 la marche s'arrête sur l'animation
+    /// d'arrêt de la direction quittée.
+    #[test]
+    fn a_walk_ends_on_the_stop_animation() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        herd.update(0);
+        herd.set_direction(0, 2);
+        herd.set_target(0);
+        herd.list[0].idle_since = 0;
+        herd.list[0].walk_ms = 8000;
+        herd.update(8001);
+        assert_eq!(herd.list[0].direction, 0);
+        // 0071b45c : arrêt sur l'animation de la direction 2 quittée.
+        assert_eq!(herd.list[0].animation, 5);
+        // 0071b7fc : le tirage suivant retombe entre 8000 et 11999 ms.
+        assert!((8000..12000).contains(&herd.list[0].walk_ms));
+    }
+
+    /// 0071bbb4 : à l'arrêt, jusqu'à dix tirages, deux cases libres dans
+    /// l'axe testé ; la direction rendue suit celle qui vient d'être vue.
+    #[test]
+    fn a_direction_pick_walks_the_free_axis_and_returns_the_next_one() {
+        // Grille ouverte, graine 2 : premier tirage de boucle modulo 4 = 0,
+        // donc l'axe (x, y−1) est vérifié et la direction rendue vaut 1.
+        let mut open = herd(0x001, [4, 4], 2);
+        assert_eq!(open.choose(0, false), 1);
+        // Seul l'axe (x, y+1) est libre : tirage 0 refusé, tirage 3 accepté
+        // (direction 4, l'axe (x+1, y)).
+        let mut right = herd(BUSY, [4, 4], 2);
+        right.cells[(5 + W * 4) as usize] = 0x001;
+        right.cells[(6 + W * 4) as usize] = 0x001;
+        assert_eq!(right.choose(0, false), 4);
+        // Aucun axe libre : le repli 0065d6cc n'est pas reproduit, 0 = arrêt.
+        let mut closed = herd(BUSY, [4, 4], 2);
+        assert_eq!(closed.choose(0, false), 0);
+    }
+
+    /// 0071b84c : le voisinage se compte en cases, rayon 21_000 réglage 0xc1.
+    #[test]
+    fn a_neighbour_blocks_the_walk_update() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        let mut second = walker([5, 4]);
+        second.direction = 2;
+        herd.list.push(second);
+        assert!(herd.neighbour(0, false));
+        assert!(herd.neighbour(0, true));
+        herd.list[1].direction = 0;
+        assert!(
+            !herd.neighbour(0, true),
+            "0071b9b8 ne compte que les marcheurs"
+        );
     }
 }
