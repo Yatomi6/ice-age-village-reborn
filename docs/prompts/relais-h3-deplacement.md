@@ -5,8 +5,7 @@ Worktree `agent/h3-deplacement`. Tranche 1 ouverte. **Un seul écart : H3**
 
 Travaille en français. Lis `AGENTS.md` (règles absolues),
 [H1-pose](../evidence/H1-pose.md), [H2-croix](../evidence/H2-croix.md),
-`research/128-h2-croix.md`, `research/124-h1-pose.md` (numéro à ajuster selon
-les fichiers présents), puis `relais-h1-emplacement-4.md` et
+`research/128-h2-croix.md`, `research/127-h1-emplacement.md`, puis `relais-h1-emplacement-4.md` et
 `relais-pose-habitat.md`.
 
 **Aucune vérification visuelle** : pas de capture. Toutes les valeurs viennent
