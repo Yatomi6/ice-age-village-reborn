@@ -187,6 +187,12 @@ pub(in crate::loading) struct Habitat {
     /// 006cd734 / 004e5fac : la fermeture de P8 en phase `Tasks` demande le
     /// recentrage sur le premier habitat (006faa3c).
     guide_habitat: Cell<bool>,
+    /// Tutoriel 6, vtable 01932dd0 (recherche 190) : 0 inactif, 1 attend le
+    /// clic sur l'habitat cible (+0x68, 006fad2c), 2 attend P6 fiche 3
+    /// (006fad40, écran 6).
+    guide6: Cell<u8>,
+    /// Empreinte écran de l'habitat cible, relevée au dessin (0073c548).
+    guide_polygon: Cell<Option<[[f32; 2]; 4]>>,
     quest_cache: std::path::PathBuf,
     quest_lang: LoadedLang,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
@@ -561,6 +567,8 @@ impl Habitat {
             quest_panel: std::cell::RefCell::new(None),
             quest_def: Cell::new(None),
             guide_habitat: Cell::new(false),
+            guide6: Cell::new(0),
+            guide_polygon: Cell::new(None),
             quest_cache: cache.to_owned(),
             quest_lang: lang.clone(),
             rate,
@@ -643,6 +651,12 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if self.guide6.get() == GUIDE6_TARGET {
+            if let Some(scene) = &screen.projection {
+                self.guide_polygon
+                    .set(scene.guide_target_polygon(w, (get_time() * 1000.) as u64));
+            }
+        }
         {
             let mut guard = self.quest_panel.borrow_mut();
             if let Some(panel) = guard.as_mut() {
@@ -1328,6 +1342,9 @@ impl Habitat {
             Some(QuestAction::Close { guide }) => {
                 *self.quest_panel.borrow_mut() = None;
                 self.guide_habitat.set(guide);
+                // 006faa3c passe l'entrée au compteur 1 : le pan absorbe
+                // l'événement, puis 006fad2c attend le clic sur +0x68.
+                self.guide6.set(if guide { GUIDE6_TARGET } else { 0 });
                 return true;
             }
             Some(QuestAction::AcceptIntro) => {
@@ -1337,6 +1354,22 @@ impl Habitat {
                 return true;
             }
             None => {}
+        }
+        // 006fad2c : compteur 1, la cible +0x68 doit être non nulle et
+        // identique à l'objet cliqué. Le clic sur l'habitat cible passe le
+        // filtre ; 006fa8d4 (cas 2 de 006fa7c4) masque la bulle, pointe la
+        // flèche sur P6 fiche 3 (écran 6, décalage 232×36, animation 51) et
+        // inscrit UI+964/968 = (6,3), puis 006fad40 attend P6 fiche 3.
+        if self.guide6.get() == GUIDE6_TARGET {
+            if let Some(polygon) = self.guide_polygon.get() {
+                if guide6_target_hit(polygon, p) {
+                    self.guide6.set(GUIDE6_PANEL);
+                    eprintln!(
+                        "Tutoriel 6 : clic sur l'habitat (006fad2c), flèche P6 fiche 3 (006fad40)."
+                    );
+                    return true;
+                }
+            }
         }
         // 0073cb08 puis 0071f160 : le clic sur la bulle de quête entre dans
         // 006c89b0(gestionnaire, +0x344, 1, 0), seule entrée du panneau : la
@@ -1414,6 +1447,28 @@ impl Habitat {
             false
         }
     }
+}
+
+const GUIDE6_TARGET: u8 = 1;
+const GUIDE6_PANEL: u8 = 2;
+
+// 0073c548 → 007399fc : comptage par parité des intersections vers la
+// droite, Y minimum exclu et maximum inclus (même règle que hit_animal).
+fn guide6_target_hit(polygon: [[f32; 2]; 4], p: Vec2) -> bool {
+    let p = p.trunc();
+    let mut inside = false;
+    for i in 0..4 {
+        let a = Vec2::from_array(polygon[i]);
+        let b = Vec2::from_array(polygon[(i + 1) % 4]);
+        if a.y.min(b.y) < p.y
+            && p.y <= a.y.max(b.y)
+            && p.x <= a.x.max(b.x)
+            && p.x <= a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y)
+        {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 impl Labels {
@@ -1524,6 +1579,20 @@ mod tests {
                 assert!(dialogue.closed());
             }
         });
+    }
+
+    /// 006fad2c : le clic doit tomber dans l'empreinte de l'habitat cible
+    /// (+0x68) ; un clic hors de l'empreinte n'avance pas le compteur.
+    #[test]
+    fn tutorial6_target_click_requires_the_habitat_footprint() {
+        let polygon = [[100., 100.], [140., 100.], [150., 160.], [90., 160.]];
+        assert!(guide6_target_hit(polygon, vec2(120., 130.)));
+        // 007399fc : Y minimum exclu, Y maximum inclus.
+        assert!(!guide6_target_hit(polygon, vec2(120., 100.)));
+        assert!(guide6_target_hit(polygon, vec2(120., 160.)));
+        assert!(!guide6_target_hit(polygon, vec2(120., 162.)));
+        assert!(!guide6_target_hit(polygon, vec2(80., 130.)));
+        assert!(!guide6_target_hit(polygon, vec2(160., 130.)));
     }
 
     /// FUN_00492a4c : UI+0xcd0 cumule les deltas UI+0xcc0 bornés à 200 ms ;
