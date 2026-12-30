@@ -8,6 +8,11 @@ use reborn_formats::{
 };
 use std::collections::BTreeMap;
 
+// loading.rs reste à l'intégrateur : le module est déclaré ici, à côté de son
+// fichier.
+#[path = "walkers.rs"]
+mod walkers;
+
 // 0052f40c, 0065bfd0, 0065c000, profil standard.
 const GRID: IsoGrid = IsoGrid {
     half: [24, 12],
@@ -56,6 +61,8 @@ struct Placement {
     sheet: u16,
     animation: usize,
     world: [f32; 2],
+    /// 004c78b8 pour la scène, 0071c050 pour les marcheurs.
+    scale: f32,
 }
 
 struct Residents {
@@ -124,6 +131,10 @@ impl Sheet {
             606 => 2.,
             _ => return None,
         };
+        Self::with_factor(cache, id, factor)
+    }
+
+    fn with_factor(cache: &Path, id: u16, factor: f32) -> Option<Self> {
         let file = sprite_archive(id)?;
         let stem = file.strip_suffix(".bin")?;
         let name = if cache.join("meta").join(&file).is_file() {
@@ -284,6 +295,7 @@ impl Projection {
                 sheet: id,
                 animation,
                 world,
+                scale: 0.5, // 004c78b8
             })
         };
         for o in &map.objects {
@@ -303,7 +315,8 @@ impl Projection {
         // 0052fd10 insère avant les clés égales, 00551f60 parcourt vers +100.
         objects.reverse();
         objects.sort_by_key(|(key, _)| *key);
-        let objects: Vec<_> = objects.into_iter().map(|(_, item)| item).collect();
+        let mut keys: Vec<i32> = objects.iter().map(|(key, _)| *key).collect();
+        let mut ordered: Vec<Placement> = objects.into_iter().map(|(_, item)| item).collect();
         let mut residents = None;
         let candidate = if market {
             let shop = reborn_formats::tables::parse_shop_entries(
@@ -367,6 +380,36 @@ impl Projection {
         } else {
             None
         };
+        // 006cc45c, 005328a4 puis 006cc798 : acteurs de la table 01934c40.
+        // La mise à jour qui les déplace (0071ee64) reste hors du dump.
+        let mut actifs = 0;
+        for walker in walkers::load(&map, &elements).unwrap_or_default() {
+            actifs += 1;
+            let sheet = match sheets.entry(walker.slot) {
+                std::collections::btree_map::Entry::Vacant(slot) => {
+                    slot.insert(Sheet::with_factor(cache, walker.slot, walkers::FACTOR)?)
+                }
+                std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
+            };
+            let h = &sheet.header;
+            Timeline::new(
+                *h.anims.get(walker.animation)?,
+                &h.aframes,
+                h.frames.len(),
+                DEFAULT_TICK_MS,
+            )?;
+            let index = keys.partition_point(|&key| key < walker.key);
+            keys.insert(index, walker.key);
+            ordered.insert(
+                index,
+                Placement {
+                    sheet: walker.slot,
+                    animation: walker.animation,
+                    world: walker.world,
+                    scale: walkers::SCALE,
+                },
+            );
+        }
         // 004bd030 et 00661f74, grille de 00662544.
         let snow = Sheet {
             texture: load_texture(&cache.join("textures/17_000.png"))?,
@@ -375,15 +418,16 @@ impl Projection {
         };
         snow.header.frames.get(SNOW_FRAME)?;
         eprintln!(
-            "Projection de contrôle de start.data, {} placements. Marcheurs non composés.",
-            objects.len()
+            "Projection de contrôle de start.data, {} placements dont {} marcheurs actifs.",
+            ordered.len(),
+            actifs
         );
         Some(Self {
             pan: Default::default(),
             residents,
             snow,
             sheets,
-            objects,
+            objects: ordered,
             candidate,
             passage: Passage::default(),
             family,
@@ -653,7 +697,7 @@ impl Projection {
                 },
                 pivot,
             );
-            item.scale = [zoom * 0.5 * sheet.factor; 2]; // 004c78b8, 0073c094
+            item.scale = [zoom * obj.scale * sheet.factor; 2]; // 004c78b8, 0071c050
             items.push(item);
         }
         if let Some(obj) = extra {
