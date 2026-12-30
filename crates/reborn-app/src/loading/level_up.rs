@@ -1811,10 +1811,12 @@ mod tests_mesure_capture {
         // Cinquième carte : x0 + 4 × pas = 0,670 44, mesuré 0,669 89.
         assert!((MEASURED_CARDS[0] + 4. * MEASURED_CARDS[4] - 0.670_44).abs() < 0.003);
         // Le bleu mesuré est bien à l'intérieur du panneau mesuré.
-        assert!(MEASURED_BLUE_FILL[0] > MEASURED_PANEL[0]);
-        assert!(MEASURED_BLUE_FILL[2] < MEASURED_PANEL[2]);
-        assert!(MEASURED_BLUE_FILL[1] > MEASURED_PANEL[1]);
-        assert!(MEASURED_BLUE_FILL[3] < MEASURED_PANEL[3]);
-        assert_eq!(MEASURED_SPARKLES, 2);
+        const {
+            assert!(MEASURED_BLUE_FILL[0] > MEASURED_PANEL[0]);
+            assert!(MEASURED_BLUE_FILL[2] < MEASURED_PANEL[2]);
+            assert!(MEASURED_BLUE_FILL[1] > MEASURED_PANEL[1]);
+            assert!(MEASURED_BLUE_FILL[3] < MEASURED_PANEL[3]);
+            assert!(MEASURED_SPARKLES == 2);
+        }
     }
 }
