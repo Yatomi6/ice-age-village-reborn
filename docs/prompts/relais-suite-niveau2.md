@@ -36,7 +36,7 @@ la file **locale** `Habitat` et `Animal` — pas la fin du tutoriel.
 2. **Le passage au niveau 2** : condition, données du profil (`UI+4c0`
    `+280`), effet visible sur le village.
 3. **Le second dialogue** (`004e7874`, attente de 1000 ms, séquence
-   `[84](84-suite-dialogue.md)`), y compris le repositionnement du premier
+   [`84-suite-dialogue.md`](../../research/84-suite-dialogue.md)), y compris le repositionnement du premier
    acteur en (8, 7) par `0073cdfc` et les directions 3 et 2 via `0071ed54`.
 4. **La fin réelle du tutoriel** : ce qui l'écrit et ce qui s'affiche.
 5. **Les contrôles U030 non validés** : apparition des deux occupants,
@@ -128,8 +128,10 @@ les changements souhaités dans ton fichier de progression :
    ligne de la tranche 1.
 4. `./dev check` vert.
 5. Commits **par responsabilité** sur `agent/suite-niveau2`. Termine par
-   `git log --oneline main..HEAD`.
-6. Ne pousse pas, ne fusionne pas.
+   le diff résumé (`git log --oneline main..HEAD`).
+6. Ne pousse pas, ne fusionne pas, n'intègre pas : **c'est l'intégrateur qui
+   fusionne**. Termine ta réponse par le **SHA complet** (`git rev-parse HEAD`)
+   de ton dernier commit et la liste des chemins touchés.
 
 Ne déclare rien « validé » : seul le propriétaire valide. Donne-lui la
 commande exacte du jalon atteint.

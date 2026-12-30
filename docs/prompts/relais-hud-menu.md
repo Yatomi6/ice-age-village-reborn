@@ -106,8 +106,10 @@ les changements souhaités dans `docs/progress/relais-hud-menu.md` :
 4. `./dev check` vert (build, tests, Clippy, garde Git, liens, tests Python).
 5. Commits **par responsabilité** sur `agent/hud-menu` : preuve de recherche
    d'un côté, correctif et tests de l'autre. Termine par
-   `git log --oneline main..HEAD` en réponse.
-6. Ne pousse pas. Ne fusionne pas. N'intègre pas.
+   le diff résumé (`git log --oneline main..HEAD`).
+6. Ne pousse pas, ne fusionne pas, n'intègre pas : **c'est l'intégrateur qui
+   fusionne**. Termine ta réponse par le **SHA complet** (`git rev-parse HEAD`)
+   de ton dernier commit et la liste des chemins touchés.
 
 Ne déclare rien « validé » : seul le propriétaire valide, sur comparaison
 privée. Donne-lui la commande exacte du jalon atteint.

@@ -107,8 +107,10 @@ les changements souhaités dans `docs/progress/relais-boutique-cartes.md` :
    vérifié, entrées `UNKNOWNS` proposées.
 4. `./dev check` vert.
 5. Commits **par responsabilité** sur `agent/boutique-cartes`. Termine par
-   `git log --oneline main..HEAD`.
-6. Ne pousse pas, ne fusionne pas.
+   le diff résumé (`git log --oneline main..HEAD`).
+6. Ne pousse pas, ne fusionne pas, n'intègre pas : **c'est l'intégrateur qui
+   fusionne**. Termine ta réponse par le **SHA complet** (`git rev-parse HEAD`)
+   de ton dernier commit et la liste des chemins touchés.
 
 Ne déclare rien « validé » : seul le propriétaire valide. Donne-lui la
 commande exacte du jalon atteint.

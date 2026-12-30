@@ -108,8 +108,10 @@ les changements souhaités dans ton fichier de progression :
    vérifié, entrées `UNKNOWNS` proposées, interface attendue côté client.
 4. `./dev check` vert.
 5. Commits **par responsabilité** sur `agent/pose-habitat`. Termine par
-   `git log --oneline main..HEAD`.
-6. Ne pousse pas, ne fusionne pas.
+   le diff résumé (`git log --oneline main..HEAD`).
+6. Ne pousse pas, ne fusionne pas, n'intègre pas : **c'est l'intégrateur qui
+   fusionne**. Termine ta réponse par le **SHA complet** (`git rev-parse HEAD`)
+   de ton dernier commit et la liste des chemins touchés.
 
 Ne déclare rien « validé » : seul le propriétaire valide. Donne-lui la
 commande exacte du jalon atteint.
