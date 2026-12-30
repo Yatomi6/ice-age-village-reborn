@@ -582,6 +582,11 @@ impl SecondScreen {
         self.dialogue.advance()
     }
 
+    /// La file des sept répliques est finie (`SecondDialogue::Done`).
+    pub(super) fn done(&self) -> bool {
+        self.exit.second_story().is_some_and(|story| story.done())
+    }
+
     /// Le panneau P55 reste dessiné tant qu'une réplique est affichée.
     pub(super) fn shows_lines(&self) -> bool {
         self.exit.second_story().is_some_and(|story| {
