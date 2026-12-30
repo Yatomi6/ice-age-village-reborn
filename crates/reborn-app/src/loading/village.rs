@@ -312,11 +312,20 @@ fn resumed_actor(previous: Option<u32>, current: Option<u32>) -> Option<u32> {
 /// l'animation 0x30 de `24_004` ajoutées au point projeté de l'acteur, à
 /// l'échelle 1,0 de `0073c2bc`. Rend `[gauche, haut, largeur, hauteur]`.
 fn marker_rect(pivot: [f32; 2], bounds: reborn_formats::bsprite::Rect) -> [f32; 4] {
+    element_rect(pivot, bounds, quest::SCALE)
+}
+
+/// 0073beac–0073c094 : rectangle écran d'une image d'élément. Le point de pose
+/// est le monde projeté par 00869bcc (`screen`), et les bornes de l'image
+/// (`+0x60` pour le corps, 0071c050) s'y ajoutent multipliées par l'échelle de
+/// dessin, `zoom × 0,5 × facteur de feuille` (004c78b8 et `+0x254`).
+/// Rend `[gauche, haut, largeur, hauteur]`.
+fn element_rect(pivot: [f32; 2], bounds: reborn_formats::bsprite::Rect, scale: f32) -> [f32; 4] {
     [
-        pivot[0] + f32::from(bounds.x) * quest::SCALE,
-        pivot[1] + f32::from(bounds.y) * quest::SCALE,
-        f32::from(bounds.w) * quest::SCALE,
-        f32::from(bounds.h) * quest::SCALE,
+        pivot[0] + f32::from(bounds.x) * scale,
+        pivot[1] + f32::from(bounds.y) * scale,
+        f32::from(bounds.w) * scale,
+        f32::from(bounds.h) * scale,
     ]
 }
 
@@ -2848,5 +2857,83 @@ mod tests {
         assert_eq!(p.sample(1600), Some((1500, 1.6, None)));
         assert_eq!(p.sample(2100), Some((2000, 1.6, Some(0))));
         assert_eq!(p.sample(2100 + AFTER), Some((3500, 1.6, Some(1500))));
+    }
+
+    /// Canevas de référence : hauteur 640, largeur 960, ancre au milieu
+    /// (00869bcc, `+0x14`).
+    const CANVAS: [f32; 2] = [960., 640.];
+    const ANCHOR: [f32; 2] = [480., 320.];
+
+    fn frame_rect(bounds: [i32; 4]) -> reborn_formats::bsprite::Rect {
+        reborn_formats::bsprite::Rect {
+            x: bounds[0] as i16,
+            y: bounds[1] as i16,
+            w: bounds[2] as u16,
+            h: bounds[3] as u16,
+        }
+    }
+
+    /// `ld_water` : entrée de `start.data` en (16, −24), modèle (5, 5) de
+    /// `21_001`, sprite 606, animation 0. 0073c23c projette son coin
+    /// (16 + 5, −24 + 5) = (21, −19) par 0065bfe4/0065c014 → (960, 24).
+    /// L'image 0 de l'animation 0 de `58_006` porte les bornes
+    /// (−510, −109, 1008, 252) et le facteur 2,0 de 006e21f8 (/58 entrée 6) ;
+    /// 004c78b8 applique 0,5, donc l'échelle de dessin vaut le zoom.
+    #[test]
+    fn the_ocean_sprite_rect_follows_the_initial_zoom_without_collapsing() {
+        let bounds = frame_rect([-510, -109, 1008, 252]);
+        // Les cinq instants du zoom P55 : `2,2 t + (1 − t)` (007367f0).
+        let steps = [
+            (0u64, 1.0f32),
+            (250, 1.3),
+            (500, 1.6),
+            (750, 1.9),
+            (1000, 2.2),
+        ];
+        let expected = [
+            [986.0f32, 88.0, 1008.0, 252.0],
+            [1137.8, 18.4, 1310.4, 327.6],
+            [1289.6, -51.2, 1612.8, 403.2],
+            [1441.4, -120.8, 1915.2, 478.8],
+            [1593.2, -190.4, 2217.6, 554.4],
+        ];
+        for ((ms, zoom), want) in steps.into_iter().zip(expected) {
+            let pivot = screen([960., 24.], CENTER, zoom, ANCHOR);
+            let rect = element_rect(pivot, bounds, zoom * 0.5 * 2.);
+            assert!(rect[2] > 0. && rect[3] > 0., "rectangle vide à {ms} ms");
+            for i in 0..4 {
+                assert!(
+                    (rect[i] - want[i]).abs() < 0.05,
+                    "{ms} ms : {rect:?} au lieu de {want:?}"
+                );
+            }
+            // Le bord gauche du sprite dépasse le canevas de référence :
+            // la nappe animée n'entre jamais dans l'écran pendant le zoom.
+            assert!(rect[0] > CANVAS[0], "{ms} ms : {rect:?}");
+        }
+    }
+
+    /// Pièce d'eau la plus proche du cadrage : `ld_water_b_l` en (6, −9),
+    /// modèle (5, 5), sprite 600 (`58_000`, facteur 1,33), bornes
+    /// (−101, −205, 235, 252), projetée en (360, 84) par 0073c23c.
+    #[test]
+    fn the_nearest_bank_piece_leaves_the_screen_during_the_zoom() {
+        let bounds = frame_rect([-101, -205, 235, 252]);
+        let steps = [
+            (0u64, 1.0f32, true),
+            (250, 1.3, true),
+            (500, 1.6, false),
+            (750, 1.9, false),
+            (1000, 2.2, false),
+        ];
+        for (ms, zoom, visible) in steps {
+            let pivot = screen([360., 84.], CENTER, zoom, ANCHOR);
+            let rect = element_rect(pivot, bounds, zoom * 0.5 * 1.33);
+            let hit = rect[0] < CANVAS[0]
+                && rect[0] + rect[2] > 0.
+                && rect[1] < CANVAS[1]
+                && rect[1] + rect[3] > 0.;
+            assert_eq!(hit, visible, "{ms} ms : {rect:?}");
+        }
     }
 }
