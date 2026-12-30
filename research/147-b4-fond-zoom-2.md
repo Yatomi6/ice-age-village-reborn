@@ -123,7 +123,42 @@ le dessin dans `00551f60`) n'est sautée que par `UI+0xf56` (pause) ou
 garde de boutique pour les acteurs ; écrire une ligne qui les retire serait
 une invention.
 
-## 4. Ce qui les cache vraiment : le panneau
+## 4. Le cadrage de la boutique : (−159, −370), pas le centre du village
+
+L'essai du propriétaire dit que l'image reste « mal mise ». Le cadrage
+n'était pas appliqué : le client gardait `CENTER` (−56, 147).
+
+`00552ddc(UI, 1)` (l. 301473, ouvert par le cas `0x13` de `005e0850`, donc à
+l'ouverture de P19) mémorise l'ancre courante en `DAT_019ac348` puis écrit
+`(DAT_019acfa4, DAT_019acfb0) = (DAT_019860d0 × −159, DAT_019860d0 × −370)`
+et les recopie dans l'ancre par `008699d4(&DAT_019ac2e8, …)`, qui est une
+simple copie des deux premiers flottants (`*param_1 = *param_2`, l. 710023) —
+c'est-à-dire le **centre caméra** lu par `00869bcc` (`(*pt − *msg) × msg[0xe]
++ msg[0x14]`).
+
+`DAT_019860d0` vaut **1,0** dans notre cas : sa valeur initiale dans la
+bibliothèque est `0000803f` (octet 0x18760d0 du fichier), `004a6240` ne la
+passe à 0,5 que sous 321 px de côté et la branche `0x7ff` à 2,0 au-delà de
+2047 px. Une fenêtre 1170 × 640 garde donc **(−159, −370)**.
+
+Conséquences sur la projection à 0,7 :
+
+| Coin | Monde | Écran (ancre 480, 320) |
+|---|---|---|
+| haut-gauche `00662980` | (−1584, −360) | (−517,5 ; **327**) |
+| bas-droit `00663794` | (2088, 1476) | (2052,9 ; 1612,2) |
+
+Le pavage de `0052b70c` part de ce coin et ne remonte jamais : avec le vrai
+cadrage, la première rangée d'eau est à **y = 327**, pas à −34,9. Le client
+lançait le motif depuis le haut de l'écran, décalé de 360 px : c'est ce qui
+restait « mal mis ».
+
+Le même cadrage déplace **tout le monde**, acteurs compris, de +72 px en x et
++156 px en y : un marcheur posé au centre du village tombe vers
+`y = (147 + 370) × 0,7 + 320 = 681`, sous l'écran, et les autres sous le
+panneau. C'est aussi ce qui les fait disparaître.
+
+## 5. Ce qui les cache vraiment : le panneau
 
 `19_019` fiche 83 = `36_002` frame 0, à `(14, 57)`, **924 × 555** (module
 `fill` + 34 images, [140 §2](140-b4-fond-image.md)) : sur le canevas de
@@ -132,17 +167,16 @@ et 28 px en bas. Les acteurs, dessinés **avant** la pile de panneaux
 (`0052bde0` puis `DAT_019af810`), sont donc recouverts.
 
 Le client dessine la même chose, dans le même ordre. Ce que le propriétaire
-voit marcher est donc visible **dans la marge** laissée par P19 (ou par le
-décalage d'ancrage du HUD sur la fenêtre 1170 × 640 : `delta = 210` px). La
-couverture du panneau ne se règle pas dans `village.rs` (c'est `market.rs` /
-`hud.rs`, hors périmètre de ce lot) : entrée `UNKNOWNS` proposée ci-dessous.
+voyait marcher était donc dans la marge laissée par P19 — et surtout au
+mauvais endroit puisque le cadrage de la boutique n'était pas appliqué (voir
+§4). Avec `SHOP_CENTER`, les acteurs passent sous le panneau et sous l'écran.
 
 Entrée proposée pour `UNKNOWNS.md` (fichier réservé à l'intégrateur) :
 
-> **U-B4-4 — acteurs visibles en boutique.** `0052adb0` appelle `0052bde0`
-> puis `00551f60(UI, 0, 0, 0, 0)` dans le bras « boutique » : tous les objets
-> de la couche 0 (marcheurs `006cc45c`, oiseaux `00676b04`) sont dessinés,
-> sans filtre (`param_5 = 0`). Ce qui les cache dans l'original est le panneau
-> P19 lui-même (`19_019` fiche 83, `36_002` frame 0, 924 × 555 à `(14, 57)`).
-> Il manque la source du placement du HUD sur une fenêtre plus large que le
-> canevas de référence 960 × 640.
+> **U-B4-4 — haut de l'écran en boutique.** Avec le cadrage que
+> `00552ddc(UI, 1)` pose dans l'ancre, `0052b70c` ne peint l'eau qu'à partir
+> de `y = 327` (coin projeté de la cellule (−48, 18) à 0,7) : la boucle ne
+> remonte jamais avant son origine. Ce qui couvre `y < 327` dans l'original
+> (fond uni de `00740224`, décor, bandeaux de P19) n'est pas établi : le
+> remplissage n'est appelé que si `DAT_019ac29a` est levé, ce qui n'est pas
+> le cas d'une installation normale.
