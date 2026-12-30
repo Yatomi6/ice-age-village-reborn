@@ -14,14 +14,14 @@
 //!   6 et 7 (centaines, dizaines, unités de `player+0x280`) et éteint par
 //!   `word[10] = 0` les places inutilisées (moins de trois chiffres) :
 //!   niveau < 10 → fiche 6 seule ; < 100 → fiches 5 et 6 ; au-delà → les
-//!   trois. La fiche 4 porte le mot `LEVEL` (table `0x165b840` du panneau,
+//!   trois. La fiche 4 porte le mot `LEVEL` (table `0x165b840` par langue,
 //!   frame 0xb par défaut) ;
 //! - textes du bras `565c88` : fiche 18 → `MainContinue`, fiche 23 →
 //!   `MessageLevel_%i` (niveau < 0x6f) ou `MessageLevel_Generic_%i`, centrés
 //!   sur la fiche (`x + w/2`, `y + h/2`) par `0053f500` à l'échelle `1.0`
 //!   avec la largeur de la fiche pour boîte ; fiche 14 →
 //!   `MessageLevelUpUnlock`, sous condition que la liste des déblocages
-//!   `UI+0x1d40` soit non vide (jamais le cas au tutoriel) ; fiche 25 →
+//!   `UI+0x1d40` soit non vide ; fiche 25 →
 //!   `MessageLevel_Number`, ancrée hors écran à `(-722, -410)` ;
 //! - clic : `00553e64` (appelée par `0049d4c8` pour chaque panneau ouvert)
 //!   appelle `005540c4(UI, 0xb, i)` pour chaque fiche de type 7 dont
@@ -48,7 +48,8 @@ const MESSAGE: usize = 23; // bandeau 795 × 103 du message de niveau
 const ZONES: usize = 74; // nombre de fiches de la table
 
 // 005e0850 cas 0xb : places des chiffres du niveau (sprite 36_004, frames 0
-// à 9 = les chiffres 0..9 ; la fiche 4 porte le mot « LEVEL », frame 11).
+// à 9 = les chiffres 0..9 ; la fiche 4 porte le titre localisé).
+const TITLE: usize = 4;
 const DIGIT_SLOTS: [usize; 3] = [5, 6, 7];
 
 // 005e0850 cas 0xb : fiches éteintes à l'ouverture — 8 par `word[10] = 0`,
@@ -109,11 +110,40 @@ fn digit_frames(level: u32) -> [Option<usize>; 3] {
     }
 }
 
+// 005eff4c, langues acceptées par Hud::load (research/132).
+fn title_frame(language: u8) -> Option<i16> {
+    [11, 80, 81, 83, 82].get(usize::from(language)).copied()
+}
+
+// 005e0850, branche commune EN à ES. 0078b830 mesure aussi la frame 1
+// pour l'espace entre le titre et le premier chiffre visible.
+fn title_positions(
+    width: i32,
+    title: usize,
+    digits: [Option<usize>; 3],
+    measure: impl Fn(usize) -> Option<i32>,
+) -> Option<[i32; 4]> {
+    let prefix = measure(title)? + measure(1)?;
+    let mut advances = [0; 3];
+    for (advance, frame) in advances.iter_mut().zip(digits) {
+        if let Some(frame) = frame {
+            *advance = measure(frame)?;
+        }
+    }
+    let left = width / 2 - (prefix + advances.iter().sum::<i32>()) / 2;
+    let first = left + prefix;
+    Some([
+        left,
+        first,
+        first + advances[0],
+        first + advances[0] + advances[1],
+    ])
+}
+
 /// `005536bc` : ancrage proportionnel. Une fiche de type 7 dont le bit 0 de
 /// `word[10]` est posé suit la largeur d'écran (`x * width / 960`), le bit 1
 /// la hauteur (`y * height / 640`). Une fiche de type 1 lit les mêmes bits
-/// dans `word[28]`. Aucune fiche affichée du panneau 0xb ne porte de drapeau
-/// de type 1 : seuls ceux de type 7 comptent ici.
+/// dans `word[28]`. Le fond porte les deux bits dans 19_011.
 fn anchor(rows: &[Vec<i16>], i: usize, width: i32, height: i32) -> Vec2 {
     let row = &rows[i];
     let flags = match row[0] {
@@ -135,7 +165,7 @@ fn shown(rows: &[Vec<i16>], i: usize) -> bool {
     }
     // 005e0850 cas 0xb active la zone CONTINUE (fiche 18, `word[7] = 1`) et
     // 004e3c54(UI, 0xb, 0x11) rallume le bouton (fiche 17, `word[10] = 1`).
-    if i == ZONE || i == BUTTON {
+    if matches!(i, ZONE | BUTTON | PLATE | DECOR) {
         return true;
     }
     match rows[i][0] {
@@ -227,8 +257,8 @@ pub(in crate::loading) struct LevelUp {
 }
 
 impl LevelUp {
-    pub(in crate::loading) fn load(cache: &Path, lang: &LoadedLang) -> Option<Self> {
-        let rows = records(&std::fs::read(cache.join("blobs/19_011.bin")).ok()?)?;
+    pub(in crate::loading) fn load(cache: &Path, language: u8, lang: &LoadedLang) -> Option<Self> {
+        let mut rows = records(&std::fs::read(cache.join("blobs/19_011.bin")).ok()?)?;
         if rows.len() != ZONES {
             return None;
         }
@@ -252,9 +282,14 @@ impl LevelUp {
         {
             return None;
         }
+        if rows[TITLE..=7].iter().any(|r| r[0] != 1 || r[5] != 604) {
+            return None;
+        }
+        rows[TITLE][6] = title_frame(language)?;
         let (mut pieces, zones) = compose(&rows);
         // Une image sans aire n'est pas dessinée (fiche 14 : frame vide).
         pieces.retain(|piece| match piece {
+            Piece::Image { row: TITLE, .. } => true,
             Piece::Image { row, frame, .. } => frame_has_area(cache, rows[*row][5], *frame),
             Piece::Digit { .. } | Piece::Label { .. } => true,
         });
@@ -355,11 +390,21 @@ impl LevelUp {
             line_height,
         );
         let digits = digit_frames(level);
+        let mut positions = None;
         for piece in &self.pieces {
             match piece {
                 Piece::Image { row, slot, frame } => {
-                    let pos = anchor(&self.rows, *row, width, height) * unit;
-                    self.sprites[*slot].draw(*frame, pos, unit);
+                    let mut pos = anchor(&self.rows, *row, width, height);
+                    if *row == TITLE {
+                        positions = title_positions(width, *frame, digits, |i| {
+                            Some(i32::from(
+                                self.sprites[*slot].header.frames.get(i)?.bounds?.w,
+                            ))
+                        });
+                        let Some(xs) = positions else { continue };
+                        pos.x = xs[0] as f32;
+                    }
+                    self.sprites[*slot].draw(*frame, pos * unit, unit);
                 }
                 // 005e0850 cas 0xb : la frame du chiffre vient du niveau, et
                 // la place reste éteinte quand le niveau n'a pas ce chiffre.
@@ -367,8 +412,9 @@ impl LevelUp {
                     let Some(frame) = digits[*place] else {
                         continue;
                     };
-                    let pos = anchor(&self.rows, *row, width, height) * unit;
-                    self.sprites[*slot].draw(frame, pos, unit);
+                    let Some(xs) = positions else { continue };
+                    let pos = vec2(xs[*place + 1] as f32, f32::from(self.rows[*row][3]));
+                    self.sprites[*slot].draw(frame, pos * unit, unit);
                 }
                 Piece::Label { row, text } => {
                     // Le texte est centré sur la fiche : x + w/2, y + h/2.
@@ -415,7 +461,7 @@ mod tests {
         }
         rows[BACKGROUND] = vec![
             1, 24, 480, 319, 25, 301, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 100, 0, 1, 10, 0, 0, 0, 1,
-            0, 5, -1, 0, 0,
+            0, 5, -1, 3, 0,
         ];
         rows[PLATE] = vec![
             1, 43, 481, 423, 25, 202, 183, -1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 100, 0, 1, 10, 0, 0, 0,
@@ -450,6 +496,7 @@ mod tests {
         assert_eq!(anchor(&rows, BACKGROUND, 960, 640).x, 480.);
         assert_eq!(anchor(&rows, MESSAGE, 960, 640).x, 83.);
         // 1137 = 1280 × 640 / 720 : le bandeau garde sa proportion.
+        assert_eq!(anchor(&rows, BACKGROUND, 1137, 640).x, 568.);
         assert_eq!(anchor(&rows, MESSAGE, 1137, 640).x, 98.);
         assert_eq!(anchor(&rows, BUTTON, 1137, 640).x, 483.);
         assert_eq!(anchor(&rows, MESSAGE, 960, 640).y, 248.);
@@ -553,5 +600,49 @@ mod tests {
         sorted.sort_unstable();
         assert_eq!(order, sorted, "ordre de la table");
         assert!(order.contains(&4), "le mot LEVEL reste une image");
+    }
+
+    #[test]
+    fn level_up_localizes_title() {
+        assert_eq!(
+            [0, 1, 2, 3, 4, 5].map(title_frame),
+            [Some(11), Some(80), Some(81), Some(83), Some(82), None]
+        );
+    }
+
+    #[test]
+    fn level_up_centers_visible_digits_with_frame_one_gap() {
+        let measure = |i| match i {
+            80 => Some(201),
+            1 => Some(45),
+            2 => Some(57),
+            _ => None,
+        };
+        assert_eq!(
+            title_positions(1137, 80, digit_frames(2), measure),
+            Some([417, 663, 663, 720])
+        );
+        assert_eq!(
+            title_positions(960, 80, digit_frames(12), measure),
+            Some([306, 552, 597, 654])
+        );
+        assert_eq!(
+            title_positions(960, 80, digit_frames(212), measure),
+            Some([278, 524, 581, 626])
+        );
+        assert_eq!(title_positions(960, 80, digit_frames(3), measure), None);
+    }
+
+    #[test]
+    fn level_up_init_overrides_visibility() {
+        let mut rows = table();
+        for i in [PLATE, DECOR] {
+            rows[i][10] = 0;
+            assert!(shown(&rows, i));
+        }
+        for i in [8, 10, 11, 12, 15, 16, 19, 21] {
+            rows[i] = rows[if matches!(i, 11 | 16) { MESSAGE } else { PLATE }].clone();
+            assert!(!shown(&rows, i));
+        }
     }
 }
