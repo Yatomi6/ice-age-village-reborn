@@ -118,6 +118,8 @@ pub(super) struct Projection {
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
     candidate: Option<(Placement, [f32; 2])>,
+    /// 00551770 et 0071ee64 : la marche des acteurs, mise à jour au dessin.
+    walkers: std::cell::RefCell<walkers::Herd>,
     pub(super) passage: Passage,
     family: Option<reborn_core::tutorial::FirstFamily>,
 }
@@ -381,9 +383,9 @@ impl Projection {
             None
         };
         // 006cc45c, 005328a4 puis 006cc798 : acteurs de la table 01934c40.
-        // La mise à jour qui les déplace (0071ee64) reste hors du dump.
         let mut actifs = 0;
-        for walker in walkers::load(&map, &elements).unwrap_or_default() {
+        let mut herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
+        for walker in herd.list.iter_mut() {
             actifs += 1;
             let sheet = match sheets.entry(walker.slot) {
                 std::collections::btree_map::Entry::Vacant(slot) => slot.insert(
@@ -400,6 +402,7 @@ impl Projection {
             )?;
             let index = keys.partition_point(|&key| key < walker.key);
             keys.insert(index, walker.key);
+            walker.at = index;
             ordered.insert(
                 index,
                 Placement {
@@ -429,6 +432,7 @@ impl Projection {
             sheets,
             objects: ordered,
             candidate,
+            walkers: std::cell::RefCell::new(herd),
             passage: Passage::default(),
             family,
         })
@@ -680,9 +684,29 @@ impl Projection {
                 items.push(item);
             }
         }
-        for obj in self.objects.iter().chain(extra) {
+        // 00551770 puis 0071ee64 : la marche avance avant le dessin.
+        self.walkers.borrow_mut().update(now);
+        let live: Vec<(usize, [f32; 2], usize)> = self
+            .walkers
+            .borrow()
+            .list
+            .iter()
+            .map(|walker| (walker.at, walker.world, walker.animation))
+            .collect();
+        for (index, obj) in self
+            .objects
+            .iter()
+            .enumerate()
+            .chain(extra.map(|extra| (usize::MAX, extra)))
+        {
+            let (world, animation) = live
+                .iter()
+                .find(|(at, _, _)| *at == index)
+                .map_or((obj.world, obj.animation), |(_, world, animation)| {
+                    (*world, *animation)
+                });
             let sheet = &self.sheets[&obj.sheet];
-            let pivot = screen(obj.world, center, zoom, anchor);
+            let pivot = screen(world, center, zoom, anchor);
             let atlas = Atlas {
                 id: u32::from(obj.sheet),
                 header: &sheet.header,
@@ -690,7 +714,7 @@ impl Projection {
             let mut item = Item::new(
                 Content::Animation {
                     atlas,
-                    index: obj.animation,
+                    index: animation,
                     elapsed_ms: elapsed,
                     tick_ms: DEFAULT_TICK_MS,
                     plays: 0,
