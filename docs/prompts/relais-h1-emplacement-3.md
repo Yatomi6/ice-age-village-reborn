@@ -90,3 +90,22 @@ responsabilité. **Ne pousse pas, ne fusionne pas** : termine par le **SHA
 complet** (`git rev-parse HEAD`), le résultat de `./dev check`,
 `git log --oneline main..HEAD` et la **commande de lancement du jeu** recopiée en
 clair, avec ce que le propriétaire doit voir.
+
+## Cible donnée par le propriétaire (critère de vérification)
+
+> « Il est **en dessous à gauche de l'attraction de peinture murale**, **de
+> l'autre côté du chemin**. »
+
+Sur la carte du profil neuf (`~/tmp/reborn-p55.qVWSpREh/amz/start.data`) :
+
+- l'attraction de peinture murale est **`fun_stonedrawingwall` en `(4, 3)`** ;
+- le **chemin** est la ligne d'`env_road` en **`y = 6`** (`x = 0..7`), plus la
+  colonne `x = 7` (`y = 3..6`).
+
+La case attendue est donc **en dessous et à gauche de `(4, 3)`, de l'autre côté
+du chemin**, c'est-à-dire au-delà de `y = 6` (grand `y` = bas de l'écran en
+isométrique). **Sers-t'en comme critère** : toute valeur qui ne tombe pas dans
+cette zone est fausse, même si la chaîne semble fidèle.
+
+Dis dans ton relais la case exacte que tu retiens et **pourquoi elle tombe
+dans cette zone**, avec la source.
