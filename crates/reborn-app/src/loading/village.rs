@@ -19,6 +19,12 @@ const GRID: IsoGrid = IsoGrid {
     full: [48, 24],
 };
 const CENTER: [f32; 2] = [-56., 147.]; // 004c51dc et 01658680
+
+// 0086974c : la structure caméra DAT_019ac348 est construite par
+// l'initialiseur statique (0x2c9e7c) avec 0065bfd0/0065c000(49, 49), soit la
+// projection de la case (49, 49), zoom 1. CENTER est l'ancre 019ac2e8 écrite
+// en 004c51dc, pas le centre caméra : 00497504 lit DAT_019ac348.
+const CAMERA_CELL: [f32; 2] = [49., 49.];
 const WAIT: u64 = 1000; // 00504e98, 006f62c8
 const MOVE: u64 = 1000; // 008699fc, 0167da40 et 0165b9d0
 #[cfg(test)]
@@ -490,7 +496,9 @@ impl Projection {
             let offer = shop.iter().find(|o| o.name == "ani_sloth")?;
             family = Some(load_first_family(cache, offer)?);
             let model = elements.iter().find(|m| m.name == offer.name)?;
-            let cell = GRID.cell(CENTER.map(|v| v as i32))?;
+            // 00498d84 pose le pixel au centre de l'écran : le terme en
+            // pixels de 00497504 est nul et il reste (int)centre caméra.
+            let cell = GRID.cell(GRID.project(CAMERA_CELL))?;
             let (x, y) = reborn_core::tutorial::first_habitat_anchor(&map, &elements, model, cell)?;
             eprintln!("Contrôle P19 depuis {cell:?} vers ({x},{y}), sans achat.");
             let mut building = prepare(&model.name, x, y)?;

@@ -77,7 +77,31 @@ impl Stage {
 
 #[cfg(test)]
 mod tests {
+    use super::static_map_creates;
     use super::Stage::*;
+
+    /// 004bba68, 004bc028–004bc144 : filtre de création de la carte statique.
+    /// Le bit 0 de `param_3` ouvre le filtre ; `param_6` choisit le seuil.
+    #[test]
+    fn static_map_creation_filter_uses_the_four_thresholds() {
+        // 004c4278 sans carte sauvegardée : param_3 nul, aucun test.
+        assert!(static_map_creates(0, -1, false, 0x63, 4, 3));
+        assert!(static_map_creates(0, 41, false, 0x63, 0, 0));
+        // 004bc028–004bc144 : hors grille (0073da58) ou modèle 0x10063.
+        assert!(static_map_creates(1, 41, true, 0x63, 4, 3));
+        assert!(static_map_creates(1, 41, false, 0x10063, 4, 3));
+        // Seuils : 41, 55, 69 puis 97, x > seuil ou y > seuil.
+        for (seuil, cote) in [(1, 41), (2, 55), (3, 69), (4, 97)] {
+            assert!(!static_map_creates(1, seuil, false, 0x63, cote, cote));
+            assert!(static_map_creates(1, seuil, false, 0x63, cote + 1, cote));
+            assert!(static_map_creates(1, seuil, false, 0x63, cote, cote + 1));
+        }
+        // Valeur hors 1..4 : la table 01658be0 ne crée rien.
+        for seuil in [-1, 0, 5] {
+            assert!(!static_map_creates(1, seuil, false, 0x63, 90, 90));
+        }
+    }
+
     #[test]
     fn first_queue_requires_confirmed_actions_and_both_delays() {
         assert_eq!(Tools.notify(1, 0), None);
@@ -119,20 +143,69 @@ fn collision(model: &reborn_formats::tables::ElementDef) -> Option<u32> {
     }
 }
 
-/// 004d5868, 004d68c0 et 004c6014. Profil start.data, sans retournement.
-/// Ne consomme aucune monnaie et ne modifie pas le village.
+/// Côté de la grille : `0x487fc4` et `0x48c754` construisent 0065bd30 avec 98
+/// deux fois (research/97).
+pub const CELLS: i32 = 98;
+
+/// 004bba68, branche `param_4 & 1 == 0` : décide si un objet de la carte
+/// statique est créé. `param_3` porte le bit de filtre, `param_6` le seuil
+/// (`1` → 41, `2` → 55, `3` → 69, `4` → 97). Hors de ces quatre valeurs,
+/// aucun objet n'est créé. `hors_grille` est le retour de 0073da58
+/// (0065d268, empreinte de 1 × 1) et `modele` le champ `+0x30` du modèle
+/// (00683f84) : `0x10063` force la création, comme l'absence de filtre.
+/// Source : 004bba68, 004bc028–004bc144 ; [127](research/127-h1-emplacement.md).
+pub fn static_map_creates(
+    param_3: u32,
+    param_6: i32,
+    hors_grille: bool,
+    modele: i32,
+    x: i32,
+    y: i32,
+) -> bool {
+    if param_3 & 1 == 0 || hors_grille || modele == 0x10063 {
+        return true;
+    }
+    match param_6 {
+        1 => x > 41 || y > 41,
+        2 => x > 55 || y > 55,
+        3 => x > 69 || y > 69,
+        4 => x > 97 || y > 97,
+        _ => false,
+    }
+}
+
+/// 004d5868, 004d68c0 et 004bba68. Profil start.data, sans retournement.
+/// Ne consomme aucune monnaie et ne modifie pas le village. Le filtre de
+/// création est celui du chargement d'un profil neuf (004c4278) sans carte
+/// sauvegardée : `param_3` nul, donc aucune exclusion.
 pub fn first_habitat_anchor(
     map: &reborn_formats::village::Village,
     models: &[reborn_formats::tables::ElementDef],
     target: &reborn_formats::tables::ElementDef,
     [x, y]: [i32; 2],
 ) -> Option<(i32, i32)> {
+    first_habitat_anchor_filtered(map, models, target, [x, y], 0, -1)
+}
+
+/// Même chaîne, avec les deux arguments du filtre de 004bba68 : `param_3`
+/// (bit 0 = filtre actif) et `param_6` (seuil de 004c4278 : 41, 55, 69 ou
+/// 97). La branche filtrée de 004c4278 n'est prise que si la carte
+/// sauvegardée (IceAgeMap) est lue ; `param_6` vaut alors `[UI+0xa14]`,
+/// écrit par 00667184 avec 2, 3 ou 4.
+pub fn first_habitat_anchor_filtered(
+    map: &reborn_formats::village::Village,
+    models: &[reborn_formats::tables::ElementDef],
+    target: &reborn_formats::tables::ElementDef,
+    [x, y]: [i32; 2],
+    param_3: u32,
+    param_6: i32,
+) -> Option<(i32, i32)> {
     use crate::village::{Grid, Mask, Rect};
     if target.type_ != 0 || map.objects.iter().any(|o| o.name == target.name) {
         return None;
     }
     // 0048c754 et 0065bdbc
-    let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98])?;
+    let mut grid = Grid::new(CELLS, CELLS, vec![0x401; (CELLS * CELLS) as usize])?;
     for &(x, y) in &map.plots {
         grid.release(
             Rect {
@@ -151,7 +224,17 @@ pub fn first_habitat_anchor(
         height: u32::from(m.width),
     };
     for object in &map.objects {
-        let model = models.iter().find(|m| m.name == object.name)?;
+        // 00683f84 : un modèle inconnu laisse l'objet de côté.
+        let Some(model) = models.iter().find(|m| m.name == object.name) else {
+            continue;
+        };
+        // 004bc028–004bc144 : hors grille (0073da58 sur 1 × 1), type du
+        // modèle (+0x30) puis aiguillage du seuil.
+        let hors_grille = object.x < 0 || object.y < 0 || object.x >= CELLS || object.y >= CELLS;
+        let modele = i32::from(model.type_) | (i32::from(model.subtype) << 16);
+        if !static_map_creates(param_3, param_6, hors_grille, modele, object.x, object.y) {
+            continue;
+        }
         grid.occupy(footprint(object.x, object.y, model), collision(model)?);
     }
     let mut rect = footprint(x, y, target);
