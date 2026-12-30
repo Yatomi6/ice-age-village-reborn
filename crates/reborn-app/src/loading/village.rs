@@ -118,6 +118,50 @@ fn world_zoom(stage: Stage, zoom: f32) -> f32 {
     }
 }
 
+// 0052adb0, bras « boutique ». Quand `UI+0x1204f` est levé par 00552ddc(UI,1)
+// (tête du cas 0x13 de 005e0850) et que `UI+0x11fe8` (monde dino) est nul, le
+// village n'est plus dessiné du tout : ni les 14 lignes de tuiles de 0066338c,
+// ni 0052ba68 (parcelles et décor de type 99). Le `else` de 0052adb0 appelle
+// alors 0052b70c, qui remplit l'écran avec la frame 32 de la ressource `/58`
+// entrée 6 (sprite 606, anim 2 posée par 0085664c dans 004c8c90) : deux bandes
+// d'eau de 168 × 42 pixels, répétées au pas de 0078b830/0078b868(0x20) ×
+// l'échelle de la scène (`DAT_019ac320 × UI+0x11e50`, soit 0,7 en boutique).
+// Le rectangle couvert est celui des coins de carte de 00662980 et 00663794
+// — cellules (−48, 18) et (105, 18) en monde glace — puis borné à l'écran.
+// Ce fond est donc le décor de la boutique, derrière la pile P0 puis P19 que
+// 005f68d0 parcourt ensuite. Voir research/140.
+const SHOP_BACKDROP_SPRITE: u16 = 606; // 006e17c8("/58", 6)
+const SHOP_BACKDROP_FRAME: usize = 32; // anim 2, aframe 0
+const SHOP_BACKDROP_TILE: [f32; 2] = [168., 42.]; // 0078b830, 0078b868 sur 0x20
+/// 00662980 et 00663794 en monde glace (UI+0x11fe8 nul, UI+0xa10 hors 2, 3, 4).
+const SHOP_BACKDROP_CORNERS: [[f32; 2]; 2] = [[-48., 18.], [105., 18.]];
+
+/// 0052b70c : origines des tuiles du fond, du coin projeté de la carte
+/// jusqu'au coin opposé, au pas de `168 × 42 × scale`, bornées à l'écran.
+fn shop_backdrop_tiles(
+    origin: [f32; 2],
+    end: [f32; 2],
+    scale: f32,
+    screen_size: [f32; 2],
+) -> Vec<[f32; 2]> {
+    let step = SHOP_BACKDROP_TILE.map(|v| v * scale);
+    let mut tiles = Vec::new();
+    let mut y = origin[1];
+    while y < end[1] {
+        if y + step[1] >= 0. && y <= screen_size[1] {
+            let mut x = origin[0];
+            while x < end[0] {
+                if x + step[0] >= 0. && x <= screen_size[0] {
+                    tiles.push([x, y]);
+                }
+                x += step[0];
+            }
+        }
+        y += step[1];
+    }
+    tiles
+}
+
 /// 0073b768 : dès que le pas change la clé d'un élément (`+0x274` comparé au
 /// slot `+0xa8` par 0071ee64), l'élément est retiré puis réinséré dans la
 /// liste triée, qui est aussi l'ordre de dessin. Sans cela, un marcheur garde
@@ -653,6 +697,14 @@ impl Projection {
                 },
             );
         }
+        // 004c8c90 charge /58 entrée 6 (sprite 606) dans UI+0x1d80 : c'est la
+        // tuile d'eau que 0052b70c répète derrière la boutique (frame 32).
+        sheets
+            .entry(SHOP_BACKDROP_SPRITE)
+            .or_insert(Sheet::load(cache, SHOP_BACKDROP_SPRITE)?)
+            .header
+            .frames
+            .get(SHOP_BACKDROP_FRAME)?;
         // 004bd030 et 00661f74, grille de 00662544.
         let snow = Sheet {
             texture: load_texture(&cache.join("textures/17_000.png"))?,
@@ -951,19 +1003,45 @@ impl Projection {
             id: GROUND,
             header: &self.snow.header,
         };
-        for (row, line) in self.ground_frames.iter().enumerate() {
-            for (col, &frame) in line.iter().enumerate() {
-                let pivot = screen(tile_world(row as i32, col as i32), center, zoom, anchor);
-                let mut item = Item::new(Content::Frame(ground, frame), pivot);
-                item.scale = [zoom * 0.5; 2]; // 00662680, profil 004c78b8
+        if stage == Stage::Market {
+            // 0052adb0 : le village n'est pas dessiné, 0052b70c remplit l'écran
+            // avec la frame 32 de 58_006 (voir SHOP_BACKDROP_SPRITE).
+            let sheet = self.sheets.get(&SHOP_BACKDROP_SPRITE)?;
+            let atlas = Atlas {
+                id: u32::from(SHOP_BACKDROP_SPRITE),
+                header: &sheet.header,
+            };
+            // 004c78b8 (0,5) × 006e21f8("/58", 6) = 0,5 × 2,0 : l'échelle de
+            // la tuile est celle de la scène, sans autre facteur.
+            let scale = zoom * 0.5 * sheet.factor;
+            let corners = SHOP_BACKDROP_CORNERS
+                .map(|c| GRID.project(c).map(|v| v as f32))
+                .map(|c| screen(c, center, zoom, anchor));
+            for pivot in shop_backdrop_tiles(
+                corners[0],
+                corners[1],
+                scale,
+                [width as f32, REFERENCE_HEIGHT],
+            ) {
+                let mut item = Item::new(Content::Frame(atlas, SHOP_BACKDROP_FRAME), pivot);
+                item.scale = [scale; 2];
                 items.push(item);
             }
-        }
-        for &(world, frame) in &self.plot_layers {
-            let pivot = screen(world, center, zoom, anchor);
-            let mut item = Item::new(Content::Frame(ground, frame), pivot);
-            item.scale = [zoom * 0.5; 2];
-            items.push(item);
+        } else {
+            for (row, line) in self.ground_frames.iter().enumerate() {
+                for (col, &frame) in line.iter().enumerate() {
+                    let pivot = screen(tile_world(row as i32, col as i32), center, zoom, anchor);
+                    let mut item = Item::new(Content::Frame(ground, frame), pivot);
+                    item.scale = [zoom * 0.5; 2]; // 00662680, profil 004c78b8
+                    items.push(item);
+                }
+            }
+            for &(world, frame) in &self.plot_layers {
+                let pivot = screen(world, center, zoom, anchor);
+                let mut item = Item::new(Content::Frame(ground, frame), pivot);
+                item.scale = [zoom * 0.5; 2];
+                items.push(item);
+            }
         }
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
         self.walkers.borrow_mut().update(now);
@@ -1438,6 +1516,51 @@ mod tests {
         }
         // Le drapeau 0x3f333333 est exactement 0,7.
         assert_eq!(f32::from_bits(0x3f33_3333), SHOP_WORLD_SCALE);
+    }
+
+    #[test]
+    fn the_shop_backdrop_tiles_the_water_sprite_over_the_screen() {
+        // 0052b70c : pas de 168 × 42 pixels de module (0078b830/0078b868 sur
+        // 0x20), multiplié par l'échelle de la scène 0,7 (DAT_019ac320).
+        assert_eq!(SHOP_BACKDROP_SPRITE, 606);
+        assert_eq!(SHOP_BACKDROP_TILE, [168., 42.]);
+        // Coins 00662980 / 00663794 en monde glace, projetés par 0065bfd0 et
+        // 0065c000 : (−48, 18) → (−1584, −360), (105, 18) → (2088, 1476).
+        assert_eq!(GRID.project(SHOP_BACKDROP_CORNERS[0]), [-1584, -360]);
+        assert_eq!(GRID.project(SHOP_BACKDROP_CORNERS[1]), [2088, 1476]);
+        let scale = SHOP_WORLD_SCALE;
+        let anchor = [480., 320.];
+        let corners = SHOP_BACKDROP_CORNERS
+            .map(|c| GRID.project(c).map(|v| v as f32))
+            .map(|c| screen(c, CENTER, scale, anchor));
+        let step = SHOP_BACKDROP_TILE.map(|v| v * scale);
+        assert!((step[0] - 117.6).abs() < 0.01 && (step[1] - 29.4).abs() < 0.01);
+        let tiles = shop_backdrop_tiles(corners[0], corners[1], scale, [960., 640.]);
+        // La grille garde la phase du coin projeté : chaque tuile est à un
+        // nombre entier de pas de ce coin.
+        for t in &tiles {
+            let a = (t[0] - corners[0][0]) / step[0];
+            let b = (t[1] - corners[0][1]) / step[1];
+            assert!(
+                (a - a.round()).abs() < 0.001 && (b - b.round()).abs() < 0.001,
+                "{t:?}"
+            );
+        }
+        // Le canevas de référence 960 × 640 est couvert : chaque côté et le
+        // centre tombent dans une tuile.
+        for p in [[0., 0.], [480., 320.], [959., 639.]] {
+            assert!(
+                tiles.iter().any(|t| t[0] <= p[0]
+                    && p[0] < t[0] + step[0]
+                    && t[1] <= p[1]
+                    && p[1] < t[1] + step[1]),
+                "{p:?} hors du fond"
+            );
+        }
+        // Aucune tuile entièrement hors écran n'est poussée (borne de 0052b70c).
+        assert!(tiles
+            .iter()
+            .all(|t| t[0] + step[0] >= 0. && t[0] <= 960. && t[1] + step[1] >= 0. && t[1] <= 640.));
     }
 
     #[test]
