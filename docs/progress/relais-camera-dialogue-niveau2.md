@@ -46,6 +46,29 @@ Preuve complète : [research/184](../../research/184-camera-dialogue-niveau2.md)
   zoom 1 → `(812,5 ; 1080)`, zoom 1,884 → `y = 1240 − 160 / 1,884`, aucun zoom
   → `None` (le binaire divise par `DAT_019ac320`).
 
+
+## 2ᵉ passe — retour fluide sur Sid (consigne du propriétaire)
+
+`004e8604` (`006f3dfc(file, 0)`) écrit bien l'ancre (008699d4), mais le retour
+de la vue passe par le suivi `00869bcc` (facteur 0,4, seuil 50 des appels de
+navigation `0050c79c` / `0050ce44`) : la vue **glisse** au lieu de sauter.
+
+- `Pan::glide(target, now)` : part du centre courant, arrive sur la cible en
+  `MOVE` ms (008699fc) et s'y pose définitivement (`landing`). `Pan::new`
+  (copie immédiate 008699d4) reste pour l'aller sur Manny.
+- `focus_story_actor` : glissement quand `self.pan` est déjà posé et que
+  l'acteur est 0 (le pas de sortie) ; saut sinon.
+- `update_camera` : le `pan` est échantillonné même sans aperçu d'habitat —
+  sans quoi le glissement n'aurait jamais avancé après le dialogue.
+- Test `the_return_to_sid_glides_and_lands_on_the_actor` (0 → 50 → 100, puis
+  100 à 4000 ms ; saut de l'aller inchangé ; cible identique = aucun
+  glissement). `cargo test --locked -p reborn-app loading::village` : 63
+  réussis ; `-p reborn-app` : 136 réussis.
+
+Critère `actor == 0` : c'est le numéro du pas de sortie `006f3dfc(0)` de
+`004e8604`, pas une valeur inventée — mais le distinguo « saut à l'aller,
+glissement au retour » reste à confirmer sur capture (UNKNOWN U043).
+
 ## Vérifications
 
 - `cargo test --locked -p reborn-app loading::village` : **62 réussis**, dont
