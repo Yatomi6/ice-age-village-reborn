@@ -132,6 +132,14 @@ pub(super) enum Phase {
     Tasks,
 }
 
+/// `006c7be0` → `006c89b0(gestionnaire, +0x344, 0, 0)` : la présentation s'ouvre
+/// au retour au village, la file P55 finie.
+pub(super) const OFFER_PHASE: Phase = Phase::Intro;
+
+/// `0071f160` → `006c89b0(gestionnaire, +0x344, 1, 0)` : le clic sur la bulle
+/// réentre avec l'autre phase.
+pub(super) const CLICK_PHASE: Phase = Phase::Tasks;
+
 struct Picture {
     sprite: Sprite,
     frame: usize,
@@ -763,6 +771,16 @@ mod tests {
         assert_eq!(marker_lift(0, 1.884), 0.);
         // 139 px plus haut que le point de l'acteur au zoom 1,884.
         assert!((marker_lift(-74, 1.884) - (-139.416)).abs() < 1e-2);
+    }
+
+    /// `006c7be0` et `0071f160` : les deux entrées de `006c89b0` ne donnent pas
+    /// la même phase. Le retour au village ouvre la présentation (0), le clic
+    /// sur la bulle entre dans les tâches (1).
+    #[test]
+    fn the_offer_opens_the_intro_and_the_click_the_tasks() {
+        assert_eq!(OFFER_PHASE, Phase::Intro);
+        assert_eq!(CLICK_PHASE, Phase::Tasks);
+        assert_ne!(OFFER_PHASE, CLICK_PHASE);
     }
 
     /// `0073cb08` : bornes comprises, comme le test du binaire.

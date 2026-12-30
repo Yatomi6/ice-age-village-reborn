@@ -300,6 +300,14 @@ fn carries_marker(marker: Option<quest::Offer>, actor: Option<u32>) -> bool {
     }
 }
 
+/// 006cc798 → 006cd254 : le porteur n'est réactivé que lorsque son offre
+/// passe d'absente à posée (`+310` de nul à non nul). Tant que l'offre reste
+/// posée — bulle sur Sid, fenêtre de dialogue ouverte (`006c89b0`) — l'arrêt
+/// de `00499958` (`006f611c`) tient.
+fn resumed_actor(previous: Option<u32>, current: Option<u32>) -> Option<u32> {
+    (current != previous).then_some(current).flatten()
+}
+
 /// 0073cb08 : rectangle de la bulle de quête, `bounds` de l'image de
 /// l'animation 0x30 de `24_004` ajoutées au point projeté de l'acteur, à
 /// l'échelle 1,0 de `0073c2bc`. Rend `[gauche, haut, largeur, hauteur]`.
@@ -633,6 +641,10 @@ pub(super) struct Projection {
     /// 0071eae8 : la quête offerte (porteur et icône), posée par le HUD quand
     /// `006c9af0` ouvre une quête et que la définition trouve son acteur.
     quest_marker: std::cell::Cell<Option<quest::Offer>>,
+    /// 006cc798 → 006cd254 : porteur déjà réactivé par le passage de `+310`
+    /// de nul à non nul. Tant que l'offre reste posée (bulle sur Sid),
+    /// l'arrêt de `00499958` tient.
+    offer_posed: std::cell::Cell<Option<u32>>,
     /// 0073cb08 : rectangle écran de la bulle dessinée au dernier `draw`.
     marker_rect: std::cell::Cell<Option<[f32; 4]>>,
     /// 0071e3bc : image de l'animation `0x30` de `24_004`.
@@ -1117,6 +1129,7 @@ impl Projection {
             candidate,
             walkers: std::cell::RefCell::new(herd),
             quest_marker: std::cell::Cell::new(None),
+            offer_posed: std::cell::Cell::new(None),
             marker_rect: std::cell::Cell::new(None),
             marker_frame,
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
@@ -1515,15 +1528,18 @@ impl Projection {
         }
         // 006cc798 → 006cd254 : seule une transition depuis +310 nul
         // réactive le porteur. 0071ee64 reprend ensuite son horloge normale.
-        if let Some(offer) = self.quest_marker.get() {
+        // 006f611c → 00499958 arrête Sid pendant l'offre : le réactiver à
+        // chaque image le faisait repartir au lieu de rester sous sa bulle.
+        let actor = self.quest_marker.get().map(|offer| offer.actor);
+        if let Some(actor) = resumed_actor(self.offer_posed.get(), actor) {
+            self.offer_posed.set(Some(actor));
             let mut herd = self.walkers.borrow_mut();
-            if herd
-                .list
-                .iter()
-                .any(|w| w.actor == offer.actor && !w.active)
-            {
-                herd.activate(offer.actor, now);
+            if herd.list.iter().any(|w| w.actor == actor && !w.active) {
+                herd.activate(actor, now);
             }
+        }
+        if actor.is_none() {
+            self.offer_posed.set(None);
         }
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
         self.walkers.borrow_mut().update(now);
@@ -1751,6 +1767,22 @@ mod tests {
         assert!(!super::carries_marker(None, Some(0)));
         assert!(super::carries_marker(offer, Some(0)));
         assert!(!super::carries_marker(offer, Some(1)));
+    }
+
+    /// 006cc798 → 006cd254 et 006f611c → 00499958 : le porteur de l'offre n'est
+    /// réactivé qu'au passage de l'offre d'absente à posée. Bulle posée sur
+    /// Sid et fenêtre de dialogue ouverte, il ne repart pas.
+    #[test]
+    fn the_carrier_is_resumed_once_and_stays_stopped_under_the_bubble() {
+        // L'offre arrive : le porteur est réactivé une fois.
+        assert_eq!(super::resumed_actor(None, Some(0)), Some(0));
+        // Images suivantes, offre toujours posée : plus rien.
+        assert_eq!(super::resumed_actor(Some(0), Some(0)), None);
+        // Offre levée puis reposée : nouvelle activation.
+        assert_eq!(super::resumed_actor(Some(0), None), None);
+        assert_eq!(super::resumed_actor(None, Some(1)), Some(1));
+        // Second porteur (acteur 1) puis retour à Sid.
+        assert_eq!(super::resumed_actor(Some(1), Some(0)), Some(0));
     }
 
     /// 0070f1f4 puis 0070fd9c : la pastille de production prête n'existe que
