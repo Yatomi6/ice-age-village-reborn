@@ -134,6 +134,9 @@ pub(in crate::loading) struct Habitat {
     quest_dialogue: std::cell::RefCell<Option<super::Dialogue>>,
     /// La réplique a déjà été montrée : elle ne revient pas après sa fermeture.
     quest_greeting: Cell<bool>,
+    /// Diagnostic de la réplique de Sid : u8::MAX au départ, puis la dernière
+    /// combinaison journalisée (`retour`, `offerte`, `montrée`).
+    quest_diag: Cell<u8>,
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
     /// Barre supérieure du HUD : fond 19_000 fiche 0 et champs 1 et 3.
@@ -516,6 +519,7 @@ impl Habitat {
             second_dialogue: std::cell::RefCell::new(second_dialogue),
             quest_dialogue: std::cell::RefCell::new(quest_dialogue),
             quest_greeting: Cell::new(false),
+            quest_diag: Cell::new(u8::MAX),
             level_up,
             exit_clock: Cell::new(0),
             exit_last: Cell::new(0),
@@ -543,7 +547,17 @@ impl Habitat {
         elapsed: u64,
         animal_arrow: Option<Vec2>,
     ) {
+        // Chaque sortie anticipée de `draw` porte un numéro : le journal dit
+        // ainsi où la réplique de Sid est masquée (U042).
+        let mut point = |code: u8| {
+            let code = code | 0x80;
+            if self.quest_diag.replace(code) != code {
+                eprintln!("U042 · draw : point {code:#x}");
+            }
+        };
+        point(1);
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
+            point(2);
             return;
         }
         // 0071eae8 puis 0073cb08 : la scène porte la bulle de quête de
@@ -582,6 +596,7 @@ impl Habitat {
                 // Même horloge que `Habitat::update` (temps de la scène),
                 // celle de l'ouverture de la file : `opened_ms` la porte.
                 second.draw(screen, size, elapsed);
+                point(3);
                 return;
             }
         }
@@ -600,9 +615,11 @@ impl Habitat {
                     eprintln!("U038 : mise à jour des compteurs P8 impossible.");
                 }
                 panel.draw(screen, view, unit, w as i32);
+                point(4);
                 return;
             }
         }
+        point(5);
         if let Some(family) = self.family.get() {
             if family.stage == Stage::AnimalPanel && !family.busy() {
                 if let Some(panel) = &self.panel {
@@ -619,12 +636,14 @@ impl Habitat {
                         view,
                     );
                 }
+                point(6);
                 return;
             }
             // 00497640 : le panneau 0xb est un panneau de la pile, posé
             // au-dessus de P0 (bras 563060 et 565c88). En fin de file
             // (`Stage::Exhausted`), la couche P0 reste donc peinte sous lui.
             if !draws_p0_layer(family.stage, self.level_up_open()) {
+                point(7);
                 return;
             }
         }
@@ -659,7 +678,9 @@ impl Habitat {
                 }
             }
         }
+        point(8);
         let Some(labels) = self.labels.font() else {
+            point(9);
             return;
         };
         if self.drawer_open {
@@ -733,14 +754,22 @@ impl Habitat {
         // cliquer sur la quête (capture propriétaire du 30 décembre,
         // research/193). Widget P55 d'une seule ligne, posé sur le village ;
         // le clic la referme et n'ouvre pas P24.
-        if quest_greeting_due(
-            self.second
-                .borrow()
-                .as_ref()
-                .is_some_and(|second| !second.shows_lines()),
-            self.quest_offer.get().is_some(),
-            self.quest_greeting.get(),
-        ) {
+        let returned = self
+            .second
+            .borrow()
+            .as_ref()
+            .is_some_and(|second| !second.shows_lines());
+        let armed = self.quest_offer.get().is_some();
+        let shown = self.quest_greeting.get();
+        let key = u8::from(returned) | u8::from(armed) << 1 | u8::from(shown) << 2;
+        if self.quest_diag.replace(key) != key {
+            eprintln!(
+                "U042 · réplique de Sid : retour={returned} offerte={armed} montrée={shown} \
+                 widget={}",
+                self.quest_dialogue.borrow().is_some()
+            );
+        }
+        if quest_greeting_due(returned, armed, shown) {
             if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
                 dialogue.reopen(elapsed);
                 self.quest_greeting.set(true);
