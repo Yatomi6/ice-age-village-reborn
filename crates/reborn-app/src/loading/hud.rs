@@ -165,6 +165,31 @@ fn bar_position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
 }
 
+// 0054313c : le peintre d'une fiche type 1 ne met à l'échelle la frame que
+// sous drapeau. Il lit deux bits de `word[28]` (u16 à `+0x38` du même enregis-
+// tre que `005536bc`) : bit 0 → largeur × `(UI+0x824) / DAT_019860d0`,
+// bit 1 → hauteur × `(UI+0x828) / DAT_019860d0`. `UI+0x824` vaut
+// `DAT_01986960 / 960.0` et `UI+0x828` vaut `DAT_0198695c / 640.0`
+// (écritures all.txt 248789-248790), soit exactement `unit.x` et `unit.y`
+// du client ; `DAT_019860d0` est le facteur de résolution de `0052fad0`
+// (`bar_scale`). Sans drapeau : `fVar10 = fVar11 = 1.0`, la frame est peinte
+// à sa taille native. Les dix fiches de `BAR_ROWS` et 59/60 ont `word[28]`
+// à 0 : échelle 1,0 pour toute la barre. Le ≈ 0,85 de la référence est le
+// corps clair de la frame (195 × 31 dans une frame 232 × 57 avec marges et
+// ombre), pas une mise à l'échelle (research/215, U051 fermé).
+fn bar_paint_scale(row: &[i16], unit: Vec2, width: i32) -> Vec2 {
+    let flags = if row.first() == Some(&1) {
+        row.get(28).copied().unwrap_or(0)
+    } else {
+        0
+    };
+    let d = bar_scale(width);
+    vec2(
+        if flags & 1 != 0 { unit.x / d } else { 1. },
+        if flags & 2 != 0 { unit.y / d } else { 1. },
+    )
+}
+
 pub(in crate::loading) struct Habitat {
     rows: Vec<Vec<i16>>,
     buttons: Sprite,
@@ -828,10 +853,11 @@ impl Habitat {
                     &self.bar_plate
                 };
                 if let Some(sprite) = sprite {
+                    let s = bar_paint_scale(&self.rows[i], unit, w as i32);
                     sprite.draw(
                         self.rows[i][6] as usize,
                         bar_position(&self.rows, i, w as i32) * unit,
-                        unit,
+                        vec2(unit.x * s.x, unit.y * s.y),
                     );
                 }
             }
@@ -1967,5 +1993,55 @@ mod tests {
     fn the_top_bar_amounts_come_from_the_profile_wallet() {
         assert_eq!(bar_wallet([5000, 20, 0]), [5000, 20]);
         assert_eq!(bar_wallet([17, 20, 0]), [17, 20]);
+    }
+
+    /// 0054313c : taille peinte des fiches de la barre. Sans drapeau dans
+    /// `word[28]`, `fVar10 = fVar11 = 1.0` : la plaque 269 (`24_004`, bounds
+    /// `(2, 0, 232, 57)`) est peinte 232 × 57 unités, l'avatar 464 (bounds
+    /// `(-33, -33, 66, 66)`) 66 × 66, l'image d'avatar `42_003` 0 (bounds
+    /// `(-36, -36, 72, 72)`) 72 × 72. Le corps clair mesuré dans la référence
+    /// (195 × 31) est la partie opaque de la texture, pas une échelle de 0,85.
+    #[test]
+    fn the_top_bar_frames_paint_at_their_native_size() {
+        let mut rows = vec![vec![0i16; 30]; 100];
+        let row = |a: [i16; 8]| {
+            let mut v = vec![0i16; 30];
+            v[..8].copy_from_slice(&a);
+            v
+        };
+        rows[5] = row([1, 93, 683, 0, 25, 4, 3, -1]);
+        rows[7] = row([1, 113, 7, 0, 25, 4, 269, -1]);
+        rows[93] = row([1, 230, 466, 32, 25, 4, 464, -1]);
+        rows[94] = row([1, 226, 466, 32, 25, 42, 0, -1]);
+        rows[59] = row([7, 15, 558, 18, 11, 122, 20, 1]);
+        rows[60] = row([7, 16, 745, 18, 11, 110, 20, 1]);
+        let unit = vec2(1280. / 960., 720. / 640.);
+        for i in BAR_ROWS {
+            assert_eq!(bar_paint_scale(&rows[i], unit, 1280), vec2(1., 1.));
+            assert_eq!(bar_paint_scale(&rows[i], unit, 960), vec2(1., 1.));
+        }
+        assert_eq!(bar_paint_scale(&rows[59], unit, 1280), vec2(1., 1.));
+        assert_eq!(bar_paint_scale(&rows[60], unit, 1280), vec2(1., 1.));
+        // Plaque 269 : 232 × 57 unités de table, sans facteur.
+        assert_eq!(
+            vec2(232., 57.) * bar_paint_scale(&rows[7], unit, 1280),
+            vec2(232., 57.)
+        );
+        // Avatar : fond 464 = 66 × 66, image 42_003 0 = 72 × 72, échelle 1,0.
+        assert_eq!(
+            vec2(66., 66.) * bar_paint_scale(&rows[93], unit, 1280),
+            vec2(66., 66.)
+        );
+        assert_eq!(
+            vec2(72., 72.) * bar_paint_scale(&rows[94], unit, 1280),
+            vec2(72., 72.)
+        );
+        // Drapeaux levés (aucune fiche de la barre) : la formule de 0054313c
+        // rend `(largeur/960)/d` et `(hauteur/640)/d`.
+        rows[7][28] = 3;
+        assert_eq!(
+            bar_paint_scale(&rows[7], unit, 1280),
+            vec2(1280. / 960., 720. / 640.)
+        );
     }
 }
