@@ -94,3 +94,68 @@ Ces trois chemins ne fournissent aucune association vérifiée entre un
 oiseau, une séquence graphique et une trajectoire. Le contrôle des
 métadonnées porte sur 17_000 uniquement. Il ne permet pas d'exclure
 un autre atlas ou une passe indirecte.
+
+## Troisième enquête — deux oiseaux du village ordinaire
+
+Le son identifie deux variantes de **Villager**, distinctes du circuit
+QuestNPC de 006cc45c. La chaîne statique existe sans condition Flying Animals.
+Son activation dans le tutoriel et l'aspect du vol restent à vérifier.
+
+### Du son au type
+
+Sur les cinq noms du manifeste ANIMAL, deux seulement apparaissent en clair
+dans libiceage.so ARM64 et dans all.txt. Les chaînes ELF 01574788 et
+01574799 correspondent aux appels 00741ed0 de 00722328 (dump 493019–493030).
+Après sélection de l'animation 4 + 9 × variante sur le lecteur +110,
+la branche +33c == 7 joue sfx_beaky_birdie pour +2f0 == 0 et sfx_dodobird
+pour +2f0 == 1. Si cette animation est déjà en cours, la fonction attend
+sa fin avant de la relancer. Ce son accompagne une réaction ponctuelle.
+Il ne cadence pas le déplacement.
+
+Le dump omet l'appelant. Dans la section .text, le seul branchement
+immédiat B/BL vers ELF 00622328 est le BL en 003adf24 (Ghidra 004adf24).
+En 004adf04–004adf20 le résultat de la conversion dynamique doit être
+non nul. La cible chargée via ELF 01883198 se résout par relocation en
+018352a0, dont le pointeur de nom à 018352a8 mène à 015747a6, RTTI
+8Villager. La table virtuelle 01935180 se rattache à ce même type
+par son entrée −8. Voir [90](90-marche.md) pour les slots.
+
+Aucune occurrence littérale de sfx_divingbird, sfx_little_bird ou
+sfx_hummingbird dans ces deux sources. La ressemblance avec ani_littlebird
+ne prouve pas une association audio. Un accès par table reste possible.
+
+### Du gestionnaire à la carte
+
+- 0052e8b4 → 006e81e4 exige UI+acd, un cumul supérieur à 10000 et un
+  nombre actif inférieur au plafond 006e8494. La sélection 006e8544 ou
+  le recours à l'entrée du village mène à 006e8624. Sous la garde
+  g_preferSDFolder, 0065d4f0 cherche une case autour de l'objet retenu.
+  0065c030 et 0065c044 la convertissent en position monde.
+- 006e872c transmet à 006e879c le groupe /46, l'entrée 7, la variante
+  tronquée de deux fois le tirage 0072ac1c et la direction 1 (467393).
+  Objet recyclé ou construit par 00721dec, le même pointeur reçoit
+  la variante en +2f0 par le slot +110 (0071b12c), la position par
+  0073cdfc et la direction par 0071b45c. Après activation +310 et
+  insertion 00497fc8, la ligne 467504 écrit l'entrée en +33c.
+  Ce sont exactement les deux champs testés par le chemin sonore.
+- Slot +10, 00722068 teste +310. En 007222d4 il appelle 0071c0fc.
+  Si +2b8 est non nul, 0071b508 avance en coordonnées monde +240/+244,
+  teste la case par le slot +f8 et passe par 0073cdfc. En cas de refus
+  il revient à +2f8/+2fc. 0071bbb4 intervient dans le choix de direction.
+  Ce trajet suit la grille. Aucune altitude ne ressort de ce calcul.
+- 007222dc–0072231c compare +274 au résultat du slot +a8 (0071c298)
+  et rejoint 0073b768 si la clé change. Priorité +284 initialisée à 3
+  par 0073b304 (511063). Dans la [liste 0](91-couches.md), slot +60,
+  0071c050 projette et dessine le lecteur +110 par 00856964 avec
+  opacité +280 et échelle zoom × UI+11e50 × 0,75.
+
+### Limite pour le tutoriel
+
+Le probe sur le cache de prévisualisation confirme 75 octets, un module
+8 × 8, une frame et une animation pour 46_007. Ni les indices initiaux
+3 et 12 ni les réactions 4 et 13 ne sont disponibles. Voir
+[92](92-marcheurs.md) pour la garde de téléchargement et le comptage
+initial. Il manque la résolution effective de /46 entrée 7 après
+téléchargement et l'état des gardes au moment observé. Impossible
+d'attribuer le vol observé à ces deux variantes avec certitude, ou
+d'affirmer que seul l'événement peut produire des oiseaux.
