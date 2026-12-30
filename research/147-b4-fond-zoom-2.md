@@ -148,24 +148,30 @@ Conséquences sur la projection à 0,7 :
 | haut-gauche `00662980` | (−1584, −360) | (−517,5 ; **327**) |
 | bas-droit `00663794` | (2088, 1476) | (2052,9 ; 1612,2) |
 
-Le pavage de `0052b70c` part de ce coin et ne remonte jamais : avec le vrai
-cadrage, la première rangée d'eau est à **y = 327**, pas à −34,9. Le client
-lançait le motif depuis le haut de l'écran, décalé de 360 px : c'est ce qui
-restait « mal mis ».
+Le pavage de `0052b70c` part de ce coin et ne remonte jamais : avec ce cadrage
+la première rangée d'eau tombe à **y = 327**.
 
-Le même cadrage déplace **tout le monde**, acteurs compris, de +72 px en x et
-+156 px en y : un marcheur posé au centre du village tombe vers
-`y = (147 + 370) × 0,7 + 320 = 681`, sous l'écran, et les autres sous le
-panneau. C'est aussi ce qui les fait disparaître.
+**Essayé puis retiré.** Le propriétaire a vu deux fois le résultat : « il y a
+une bande noire en haut », puis, le fond d'effacement rétabli, « maintenant il
+y a une bande bleue, ce n'est pas mieux ». Il n'y a donc **pas** de bande
+aucune dans le jeu : l'eau couvre le haut de l'écran, ce qui veut dire que le
+monde reste projeté autour de `CENTER` (−56, 147) — coin à `(−589,6 ; −34,9) —
+ou qu'un autre écrivain de l'ancre passe avant le dessin. Le client garde
+`CENTER` : le cadrage (−159, −370) ne doit pas être appliqué.
+
+Le même cadrage déplacerait tout le monde, acteurs compris, de +72 px en x et
++156 px en y (un marcheur du centre du village tombait à `y = 681`, sous
+l'écran) : c'est une piste pour la disparition des acteurs, mais elle
+contredit l'absence de bande, donc elle est écartée elle aussi.
 
 ### Le haut de l'écran : bleu ciel, pas noir
 
 L'image est effacée à chaque tour en **bleu ciel** : `glClearColor(0x3e24a4a5,
 0x3f2dadae, 0x3f800000, 0x3f800000)` puis `glClear(0x4000)` (l. 513813), soit
-(0,1608 ; 0,6784 ; 1,0) = RVB (41, 173, 255). C'est ce que laisse voir la
-bande `y < 327` au-dessus de la première rangée d'eau ; le client effaçait en
-(18, 22, 28) et montrait donc une bande noire. `Projection::draw` appelle
-désormais `clear_background(SKY)`.
+(0,1608 ; 0,6784 ; 1,0) = RVB (41, 173, 255). Le client effaçait en
+(18, 22, 28) ; `Projection::draw` appelle désormais `clear_background(SKY)`.
+C'est le fond que voit le joueur là où rien n'est peint — notamment la moitié
+droite du pas que la bande de 117,6 laisse libre.
 
 ## 5. Ce qui les cache vraiment : le panneau
 
