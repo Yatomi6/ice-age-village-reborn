@@ -1368,6 +1368,27 @@ impl Projection {
         Some(())
     }
 
+    // 006fad2c : la cible +0x68 est l'habitat accessible retenu par
+    // 006faa3c (même objet que `candidate`). Son empreinte écran est celle
+    // de 0073c548 → 007399fc, comme hit_animal.
+    pub(super) fn guide_target_polygon(&self, width: u32, now: u64) -> Option<[[f32; 2]; 4]> {
+        let (obj, origin) = self.candidate.as_ref()?;
+        let (_, zoom, _) = self.passage.sample(now)?;
+        let center = self.pan.get()?.center.to_array();
+        let a = GRID.cell(origin.map(|v| v as i32))?;
+        let b = GRID.cell(obj.world.map(|v| v as i32))?;
+        let corners = [a, [b[0], a[1]], b, [a[0], b[1]]].map(|cell| {
+            let world = GRID.project(cell.map(|v| v as f32)).map(|v| v as f32);
+            screen(
+                world,
+                center,
+                zoom,
+                [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+            )
+        });
+        Some(corners)
+    }
+
     // 006fb440, 0070a4ec, 0078b968.
     fn habitat_height(&self, obj: &Placement, elapsed: u64) -> Option<f32> {
         use reborn_formats::bsprite::{fmodule_index, Module};
