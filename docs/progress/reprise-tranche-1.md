@@ -1,6 +1,8 @@
 # Tranche 1 · Relais du 30 décembre 2026
 
-**Essai propriétaire non concluant.** Garder la tranche ouverte. Le
+**Essai propriétaire non concluant**, à l'exception de **M1 et M2**
+(cadenas *Amis*, nurserie vide), validés le 30 décembre 2026. Garder la
+tranche ouverte. Le
 [retour détaillé](ecarts-tutoriel.md) sert de liste de vérification.
 Le [prompt de relais](../prompts/relais-tutoriel.md) est prêt à copier.
 

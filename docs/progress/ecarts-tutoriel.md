@@ -1,7 +1,13 @@
 # Tutoriel · Écarts signalés le 30 décembre 2026
 
-Tous les points sont ouverts. La colonne centrale reprend l’essai du
-propriétaire. Elle indique quoi comparer, sans fixer les valeurs à coder.
+**Mise à jour du 30 décembre 2026 :** le propriétaire a contrôlé **M1 et M2**
+sur le client (cadenas *Amis* au départ, nursery vide sans œuf) et les a
+**validés**. Ils sont retirés du reste à faire. **B1** est avancé (six onglets
+localisés rendus par `research/95-boutique-cartes.md`), les autres points
+restent ouverts ou en cours dans leur lot.
+
+La colonne centrale reprend l’essai du propriétaire. Elle indique quoi
+comparer, sans fixer les valeurs à coder.
 Chaque correction doit relier le chemin exécuté dans le binaire aux données
 du profil et au rendu Rust. Consigner la preuve, le test, le résultat de la
 comparaison privée et l’essai propriétaire avant de fermer une ligne.
@@ -11,8 +17,8 @@ comparaison privée et l’essai propriétaire avant de fermer une ligne.
 | V1 | Les animaux marchent dans le village. | [Deux circuits](../../research/92-marcheurs.md). Vérifier la réactivation après 006cc708, les cases admissibles et le chargement effectif de 46_007. |
 | V2 | Les oiseaux volent. | Identifier le créateur, la mise à jour et la couche de dessin. Ne pas présumer qu’ils utilisent le circuit V1. |
 | V3 | Aucun océan visible au zoom initial du tutoriel. | Comparer carte du profil neuf, [caméra](../../research/91-camera.md) et [couches](../../research/91-couches.md) pendant tout le zoom. Éviter de masquer l’eau globalement. |
-| M1 | Amis affiche un cadenas au départ. | [HUD](../../research/79-hud-habitat.md). Remonter au critère de déverrouillage et vérifier aussi l’état débloqué. |
-| M2 | La nurserie vide n’affiche aucun œuf. | Distinguer icône et indicateur conditionnel. Vérifier vide puis occupée. |
+| M1 | ~~Amis affiche un cadenas au départ.~~ **validé propriétaire** | [HUD](../../research/79-hud-habitat.md). Remonter au critère de déverrouillage et vérifier aussi l’état débloqué. |
+| M2 | ~~La nurserie vide n’affiche aucun œuf.~~ **validé propriétaire** | Distinguer icône et indicateur conditionnel. Vérifier vide puis occupée. |
 | B1 | Toutes les sections présentes à cette étape sont visibles, dont nouveautés, animaux et divertissements. | [P19](../../research/92-boutique.md). Résoudre la liste active, son ordre, les libellés et les états de sélection. |
 | B2 | Le catalogue affiche tous les animaux attendus au tutoriel. | [Filtrage et tri](../../research/83-p19.md) par 006aea64 et 006afecc. Vérifier la pagination et les emplacements. |
 | B3 | Les soldes réels figurent dans la barre supérieure. | Relier la barre au [portefeuille](../../research/84-suite-dialogue.md) avant et après dépense. Écarter les effets de la version modifiée. |
