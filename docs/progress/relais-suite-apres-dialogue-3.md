@@ -30,6 +30,15 @@ Deux commits sur la branche :
 | `crates/reborn-app/src/loading/village.rs` | `Sheet::named` (archive chargée par nom, `sprite_archive` ne désigne pas 24) ; `Projection::marker_frame` (animation 48 → image 70) ; dans `draw`, la bulle est poussée juste après l'élément du marcheur porteur, au même pivot, échelle `[1., 1.]` ; `marker_rect` mémorise le rectangle ; `set_quest_marker` / `quest_marker_rect` ; 1 test. |
 | `crates/reborn-app/src/loading/hud.rs` | `quest_actor` posé par `006c9af0` (porteur de la quête ouverte), passé à la scène au dessin ; le relâchement dans le rectangle sert le clic (`0071f160`) : journal, `+0x52 = 0`, bulle éteinte ; garde `shows_lines()` (0071f160 sort aussi quand un panneau est ouvert). |
 
+### Correctif du 30 décembre
+
+La première version comparait `quest_marker == actor_of(...)`, deux `Option` :
+sans quête ouverte (`None`) et sur un objet sans numéro d'acteur (`None`) les
+deux valaient `None`, donc **la bulle sortait sur tout le décor**. Le test est
+maintenant `carries_marker`, qui exige un porteur **et** un numéro d'acteur
+égaux (`0071eae8` n'arme `+0x2a6` que pour l'acteur trouvé), avec un test de
+non-régression.
+
 ## Ce que le propriétaire doit voir
 
 Après le second dialogue, l'acteur 0 du village (Sid) porte une **bulle orange**

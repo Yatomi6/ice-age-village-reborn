@@ -96,6 +96,16 @@ struct Placement {
 /// (00497fc8 ne pose 2 que pour le modèle 0x10063).
 const HABITAT_PRIORITY: i32 = 3;
 
+/// 0071eae8 : la bulle (`+0x2a6`) n'existe que pour l'acteur dont le numéro
+/// `+0x340` vaut le porteur de la quête ouverte. Un objet sans numéro d'acteur
+/// (décor, habitat, oiseau) n'en porte jamais.
+fn carries_marker(marker: Option<u32>, actor: Option<u32>) -> bool {
+    match (marker, actor) {
+        (Some(marker), Some(actor)) => marker == actor,
+        _ => false,
+    }
+}
+
 /// 0073cb08 : rectangle de la bulle de quête, `bounds` de l'image de
 /// l'animation 0x30 de `24_004` ajoutées au point projeté de l'acteur, à
 /// l'échelle 1,0 de `0073c2bc`. Rend `[gauche, haut, largeur, hauteur]`.
@@ -1076,7 +1086,7 @@ impl Projection {
             // point projeté de l'acteur (+0x240/+0x244), offset nul, échelle
             // 1,0 : ce sont les bornes de la frame (−42, −100, 85 × 104) qui
             // l'ancrent cent pixels au-dessus du personnage.
-            if self.quest_marker.get() == self.actor_of(index, &herd) {
+            if carries_marker(self.quest_marker.get(), self.actor_of(index, &herd)) {
                 let marker = &self.sheets[&quest::SHEET_KEY];
                 let atlas = Atlas {
                     id: u32::from(quest::SHEET_KEY),
@@ -1149,6 +1159,17 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0071eae8 : seul l'acteur porteur a une bulle. Sans porteur, ou pour un
+    /// objet sans numéro d'acteur (décor, habitat, oiseau), il n'y en a pas.
+    #[test]
+    fn only_the_carrier_actor_gets_a_marker() {
+        assert!(!super::carries_marker(None, None));
+        assert!(!super::carries_marker(Some(0), None));
+        assert!(!super::carries_marker(None, Some(0)));
+        assert!(super::carries_marker(Some(0), Some(0)));
+        assert!(!super::carries_marker(Some(0), Some(1)));
+    }
 
     /// 0073c2bc et 0073cb08 : la bulle est ancrée par les bornes de son image
     /// (−42, −100, 85 × 104 pour l'animation 48 de `24_004`, échelle 1,0) et la
