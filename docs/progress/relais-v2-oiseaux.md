@@ -1,6 +1,6 @@
 # Relais V2 — vol ambiant non établi
 
-[Enquête 115](../../research/115-v2-oiseaux.md). Les références retrouvées
+[Enquête 115](../../research/115-v2-oiseaux.md). Les premières références retrouvées
 concernent un événement et le mini-jeu. Aucun changement Rust. V2 reste ouvert.
 
 ## Entrée proposée à l’intégrateur pour UNKNOWNS.md
@@ -43,4 +43,30 @@ Contrôles reproductibles depuis la racine, puis `./dev check` en fin de lot.
 sed -n '276030,276118p;281204,281218p;281350,281380p;282538,282645p;373154,373186p' ~/tmp/reborn-exports/all.txt
 bash tools/agent.sh env cargo run --locked -p reborn-formats --example bsprite_probe -- /var/tmp/reborn-p55.qVWSpREh/meta/17_000.bin
 tail -c 36 /var/tmp/reborn-p55.qVWSpREh/meta/17_000.bin | od -tx1
+```
+
+## Piste sonore — chaîne Villager identifiée
+
+Deux variantes sonores de /46 entrée 7 passent par le gestionnaire du
+village ordinaire. Voir l'enquête 115 pour les branches et le tri.
+Aucun changement Rust. Prévisualisation lancée sous timeout de 6 s,
+sans capture ni validation visuelle. Le propriétaire doit retrouver
+le village existant, sans nouvel oiseau ajouté par ce lot.
+
+Proposition pour UNKNOWNS.md (intégrateur) — V2. Vérifier la ressource
+réellement chargée pour /46 entrée 7 après téléchargement, UI+acd,
+g_preferSDFolder et le plafond 006e8494 au stade du tutoriel observé.
+Le cache testé ne fournit aucune des animations requises. L'association
+des trois autres sons à leurs objets reste inconnue.
+
+```bash
+b=~/apks/iav_work/lib/arm64-v8a/libiceage.so
+grep -i bird ~/iav-cache/audio/manifest.tsv
+strings -tx "$b" | grep -Ei 'bird|Villager'
+readelf -rW "$b" | grep -E '01883198|018352a8|01835178|01835190|018351e0|01835228'
+llvm-objdump -d --start-address=0x3adf04 --stop-address=0x3adf28 "$b"
+llvm-objdump -d --start-address=0x622068 --stop-address=0x62242c "$b"
+sed -n '467154,467205p;467369,467505p;489743,489824p;490299,490338p;492994,493036p' ~/tmp/reborn-exports/all.txt
+bash tools/agent.sh env cargo run --locked -p reborn-formats --example bsprite_probe -- /var/tmp/reborn-p55.qVWSpREh/meta/46_007.bin
+./dev check
 ```
