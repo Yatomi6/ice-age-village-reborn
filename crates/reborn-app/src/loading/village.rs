@@ -493,17 +493,32 @@ const VALUE_METRIC_Y: f32 = -40.;
 /// donc `min(pile non initialisée, -22, -62)` : la valeur que le jeu obtient
 /// réellement ne se déduit pas du binaire, elle se mesure sur l'original.
 ///
-/// **Mesure sur les captures de l'original** (hors dépôt,
-/// `screenshots/screenshot-2026-12-26_22-03-58` : bulle bleue « production
-/// prête » au-dessus de la plateforme du zèbre) : le centre de la pièce est à
-/// **129 px** au-dessus du coin bas de l'empreinte, dans une capture
-/// 1168 × 730 dont le canevas est 960 × 600 (la bulle, module 221 de 60 px,
-/// y mesure 73 px : 1168 / 960 = 1,2167). Soit **106 px de canevas**, donc
-/// **113 px** dans le repère du client (640 / 600) : `h = 113 − 34 = −79`.
-/// Avec le pivot au bas de la plateforme (et non au bord de son dessus) :
-/// `h = -95`. La valeur retenue, **-88**, tombe entre les deux et c'est aussi
-/// le double de la valeur du lot 160.
-const BADGE_LABEL_HEIGHT: f32 = -88.;
+/// **Mesure sur les captures de l'original** (hors dépôt) — relevé refait au
+/// lot 166 par masques de couleur sur les **huit** pastilles de
+/// `screenshot-2026-12-26_22-03-58` (et les sept de `22-04-38`, mêmes
+/// abscisses au dixième) :
+///
+/// - les abscisses forment un réseau de pas **45,0 px de canevas** = `24 ×
+///   zoom` (`0065bfe4`), d'où le **zoom du village de l'original : 1,884 ±
+///   0,012** dans le canevas 960 × 600 (2,292 px par maille en 1168 × 730) ;
+/// - les ordonnées forment le réseau `12 × zoom` = 22,6 px : le point de pose
+///   de l'habitat est un multiple de 12 en mailles, et la pastille tombe
+///   `34 + |h| × zoom` px de canevas au-dessus. Le pas de 12 donne deux
+///   candidats seulement : **|h| = 81,6 ou 93,6**, soit `|h| = 88 ± 6`.
+///
+/// `h` n'est donc **pas** le levier : la constante courante est déjà au milieu
+/// de la seule plage mesurable. Ce que la mesure met en évidence, c'est que
+/// l'écart pastille ↔ habitat dépend de l'échelle du **monde** : le client
+/// rend à `zoom / 640 = 3,44·10⁻³` par pixel quand l'original est à
+/// `1,884 / 600 = 3,14·10⁻³` (9,5 % de plus). Comme l'habitat est peint à
+/// `zoom × 0,5 × facteur` (`004c78b8`) et la pastille à l'échelle **fixe 1,0**
+/// (`008565e4(0x3f800000)`) avec un aframe **fixe** de 34 px, un monde 9,5 %
+/// plus grand fait grossir l'habitat sans écarter la pastille : elle se lit
+/// « trop bas ». Voir `research/166-pastille-position-6.md`.
+///
+/// La hauteur retenue est le point de la mesure ramené au repère du client :
+/// `34 / zoom + |h| = 106 ± 6` mailles avec `zoom = 2,2` → **|h| = 90,5**.
+const BADGE_LABEL_HEIGHT: f32 = -90.5;
 
 /// Position écran de la pastille : point projeté de l'habitat (`0073c1b0`,
 /// 008565dc) plus le déplacement de l'aframe fois l'échelle de l'objet, qui
@@ -1920,7 +1935,7 @@ mod tests {
     fn the_label_height_is_the_last_line_plus_the_second_metric() {
         assert_eq!(super::LABEL_METRIC_Y, -22.);
         assert_eq!(super::VALUE_METRIC_Y, -40.);
-        assert_eq!(super::BADGE_LABEL_HEIGHT, -88.);
+        assert_eq!(super::BADGE_LABEL_HEIGHT, -90.5);
         // Les deux candidats lisibles du `min` de `0070c0d0` :
         // `m_dernière + m_0` (-22) et `m_dernière + m_1` (-62).
         let m_last = super::LABEL_METRIC_Y;
@@ -1932,10 +1947,55 @@ mod tests {
         // `m_dernière` (aucun des deux candidats lisibles ne l'emporte).
         assert!(super::BADGE_LABEL_HEIGHT <= m_last + m1);
         assert!(super::BADGE_LABEL_HEIGHT <= m_last + m0);
-        // La mesure de l'original : point de la pastille 113 px au-dessus du
-        // coin bas de l'empreinte à l'échelle 1, soit 113 - 34 = 79 px de
-        // hauteur d'étiquette (dans le repère du client).
-        assert!((113. - 34. - super::BADGE_LABEL_HEIGHT.abs()).abs() <= 9.);
+    }
+
+    /// Mesure des huit pastilles de `screenshot-2026-12-26_22-03-58` (original,
+    /// hors dépôt), relevé par masques de couleur : le réseau des abscisses
+    /// donne le zoom du village de l'original, celui des ordonnées donne la
+    /// hauteur de l'étiquette.
+    ///
+    /// - abscisses de canevas (960 × 600) : 353,8 / 398,2 / 443,8 / 533,4 ×2 /
+    ///   623,8 ×2 → pas de **45,0 px** = `24 × zoom` (`0065bfe4`) → **zoom =
+    ///   1,884 ± 0,012** ; le deuxième relevé (`22-04-38`) redonne les mêmes
+    ///   abscisses au dixième ;
+    /// - ordonnées : le point de pose est un multiple de `12 × zoom` = 22,6 px
+    ///   et la pastille tombe `34 + |h| × zoom` au-dessus, d'où **|h| = 88 ±
+    ///   6** (deux candidats : 81,6 ou 93,6) ;
+    /// - la pastille est peinte à l'échelle **1,0** (`008565e4(0x3f800000)`, la
+    ///   bulle mesure 57 px de canevas pour un module 221 de 60 px) ;
+    /// - l'ancre n'est pas le sommet de l'habitat : pastille → sommet mesure
+    ///   de 29,6 à 48,9 px de canevas sur les sept pastilles lisibles, donc
+    ///   aucune constante.
+    ///
+    /// La valeur retenue ramène la mesure au repère du client
+    /// (`34 / 2,2 + |h| = 106 ± 6` mailles) : **-90,5**.
+    #[test]
+    fn the_label_height_follows_the_measured_badge_lattice() {
+        // Réseau des abscisses : pas de 45,0 px de canevas pour une maille.
+        let xs = [353.8_f32, 398.2, 443.8, 533.4, 533.4, 623.8, 623.8];
+        let step = 45.0_f32;
+        for x in xs {
+            let k = (x - xs[0]) / step;
+            assert!((k - k.round()).abs() < 0.03, "x = {x} hors réseau ({k})");
+        }
+        let zoom = step / 24.;
+        assert!((zoom - 1.884).abs() < 0.012, "zoom mesuré = {zoom}");
+        // Ordonnées : point de pose multiple de 12 mailles, pastille 34 + |h|
+        // mailles au-dessus, soit 106 ± 6 mailles depuis le pied de l'empreinte.
+        let measured = 106.0_f32;
+        let client = 34. / 2.2 + super::BADGE_LABEL_HEIGHT.abs();
+        assert!(
+            (client - measured).abs() <= 6.,
+            "écart = {}",
+            client - measured
+        );
+        // Le sommet de l'habitat n'est constant sur aucune des sept pastilles.
+        let tops = [48.9_f32, 35.8, 32.1, 41.5, 48.5, 29.6, 44.8];
+        assert!(
+            tops.iter().fold(f32::MIN, |a, &b| a.max(b))
+                - tops.iter().fold(f32::MAX, |a, &b| a.min(b))
+                > 15.
+        );
     }
 
     /// `0070d28c` au complet : le terme vaut `[objet+0x350] × DAT_019ac320 ×
@@ -1945,24 +2005,24 @@ mod tests {
     /// 88] = [320, 358]`, soit la bulle 88 px plus haut que sans le terme.
     #[test]
     fn the_ready_badge_rises_by_the_label_height_at_the_world_scale() {
-        assert_eq!(super::BADGE_LABEL_HEIGHT, -88.);
+        assert_eq!(super::BADGE_LABEL_HEIGHT, -90.5);
         let pivot = [320., 480.];
         let offset = [0., -34.];
         let scale = world_zoom(Stage::Animal, 1.);
         assert_eq!(
             super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * scale),
-            [320., 358.]
+            [320., 355.5]
         );
         // En boutique le monde est à 0,7 : le terme suit le même facteur.
         let shop = world_zoom(Stage::Market, 1.);
         assert!((shop - 0.7).abs() < 1e-6);
         let [x, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * shop);
         assert_eq!(x, 320.);
-        assert!((y - (480. - 34. - 61.6)).abs() < 1e-4, "y = {y}");
+        assert!((y - (480. - 34. - 63.35)).abs() < 1e-4, "y = {y}");
         // Zoom 2,2 : le terme double comme la projection.
         let zoomed = world_zoom(Stage::Animal, 2.2);
         let [_, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * zoomed);
-        assert!((y - (480. - 34. - 193.6)).abs() < 1e-3, "y = {y}");
+        assert!((y - (480. - 34. - 199.1)).abs() < 1e-3, "y = {y}");
     }
 
     /// `0073c23c` : un objet **posé** prend le coin bas de son empreinte,
