@@ -664,6 +664,163 @@ fn second_story_skip_and_no_tail_cases() {
     assert_eq!(SecondStory::open(0, 3, false, false), None);
 }
 
+/// 0050b734 : relance « notez le jeu ». Chaînes du corps : `IOS_RateGame_Rate_MSG`,
+/// `MessageCashConfirmCancel`, `MessageCashConfirmYes` ; elle empile un
+/// `006f36cc` dans la file globale de `&DAT_019ac3a8`. Les deux compteurs
+/// `player+0x2e4` / `player+0x2e8` ne sont lus que par cette fonction, et le
+/// bit 0 de `UI+0x8e0` qu'elle pose est l'action différée « sauver le profil »
+/// (`004b4ba0` bit 0 → `0048d4fc`, `IceAgePlayerVO`).
+///
+/// Elle n'enchaîne **aucune** étape du tutoriel : c'est la fin commune de
+/// `004e7784` (ELF `0x3f6a98`), appelée aussi bien par le second dialogue que
+/// par l'ouverture d'une quête.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct RatePrompt {
+    /// Réglage `0x142` (`0067cd78`, `21_000`) : premier palier de niveau.
+    pub first_level: u32,
+    /// Réglage `0x143` : pas entre deux paliers.
+    pub step: u32,
+}
+
+impl RatePrompt {
+    /// `0050b734(UI, niveau, 0)`. Branche `param_3 == 0` :
+    /// `if (iVar2 != param_2) { if (param_2 <= iVar2) return; ... }`.
+    /// La relance part quand le niveau vaut le premier palier ou un palier
+    /// suivant ; en dessous, la fonction sort sans rien écrire.
+    pub fn fires(&self, level: u32) -> bool {
+        if level == self.first_level {
+            return true;
+        }
+        if level <= self.first_level {
+            return false;
+        }
+        self.step != 0 && (level - self.first_level) % self.step == 0
+    }
+}
+
+#[test]
+fn rate_prompt_stays_silent_below_the_first_level() {
+    // Réglages livrés : 0x142 = 6, 0x143 = 1 (21_000).
+    let rated = RatePrompt {
+        first_level: 6,
+        step: 1,
+    };
+    assert!(!rated.fires(1));
+    assert!(!rated.fires(2));
+    assert!(!rated.fires(5));
+    assert!(rated.fires(6));
+    let spaced = RatePrompt {
+        first_level: 6,
+        step: 5,
+    };
+    assert!(spaced.fires(6));
+    assert!(!spaced.fires(7));
+    assert!(spaced.fires(11));
+    // Pas nul : `iVar5 != 0` faux, la différence non nulle sort avant.
+    let flat = RatePrompt {
+        first_level: 6,
+        step: 0,
+    };
+    assert!(!flat.fires(7));
+    assert!(flat.fires(6));
+}
+
+/// `006ca0c0` : conditions d'ouverture d'une quête (`21_003`). Chaque
+/// emplacement `(mode, value, extra, quest)` des prérequis est combiné en ET.
+///
+/// - `mode` 0 et 3 : ignorés ;
+/// - `mode` 1 : la quête nommée doit être terminée ;
+/// - `mode` 2 : `level` (`player+0x280`, `case 2`) doit atteindre `value` ;
+/// - tout autre mode retombe sur la branche par défaut de `006ca168` : la
+///   quête est refusée (aucun `mode` 4 dans la table livrée).
+pub fn quest_prereqs_met(
+    def: &reborn_formats::quests::QuestDef,
+    level: u32,
+    completed: &[&str],
+) -> bool {
+    def.prereqs.iter().all(|p| match p.mode {
+        0 | 3 => true,
+        1 => p
+            .required_quest()
+            .is_some_and(|quest| completed.contains(&quest)),
+        2 => p.min_level().is_some_and(|min| level >= min),
+        _ => false,
+    })
+}
+
+/// `006c9af0` puis `006ca48c` : quêtes dont les conditions sont réunies, dans
+/// l'ordre de la table. `006ca48c` les inscrit dans la liste active
+/// (`+0x1f8`), pose `+0x50 = 1` et le message `Quest_NewQuest`.
+///
+/// Les autres gardes de `006ca0c0` (blocage `+0x52`, drapeau `+0x11d`,
+/// exclusivité entre quêtes de même `quest_id`) ne sont pas modélisés ici.
+pub fn unlocked_quests<'a>(
+    defs: &'a [reborn_formats::quests::QuestDef],
+    level: u32,
+    completed: &[&str],
+) -> Vec<&'a reborn_formats::quests::QuestDef> {
+    defs.iter()
+        .filter(|def| !completed.contains(&def.name.as_str()))
+        .filter(|def| quest_prereqs_met(def, level, completed))
+        .collect()
+}
+
+#[cfg(test)]
+fn quest_def(name: &str, prereqs: &[(u16, &str, &str)]) -> reborn_formats::quests::QuestDef {
+    use reborn_formats::quests::{Prereq, QuestDef};
+    QuestDef {
+        name: name.to_owned(),
+        a: 0,
+        b: 0,
+        prereqs: prereqs
+            .iter()
+            .map(|&(mode, value, quest)| Prereq {
+                mode,
+                value: value.to_owned(),
+                extra: 0,
+                quest: quest.to_owned(),
+            })
+            .collect(),
+        tasks: Vec::new(),
+        reward_a: 0,
+        reward_b: 0,
+        reward_c: 0,
+        entity: String::new(),
+        loc_intro: String::new(),
+        intro_flag: 0,
+        loc_title: String::new(),
+        loc_hint: String::new(),
+        loc_end: String::new(),
+        quest_id: 0,
+        condition: String::new(),
+        flags: [0; 4],
+        extra_u16: Vec::new(),
+        tail: [0; 2],
+    }
+}
+
+#[test]
+fn quest_gate_matches_the_native_mode_table() {
+    use reborn_formats::quests::QuestDef;
+    // Formes livrées de Breeding1 et Placement1 (21_003).
+    let breeding: QuestDef = quest_def("Breeding1", &[(2, "2", ""), (0, "", "")]);
+    let placement: QuestDef = quest_def("Placement1", &[(2, "2", ""), (1, "", "Breeding1")]);
+    let fleet = [breeding, placement];
+    assert!(!quest_prereqs_met(&fleet[0], 1, &[]));
+    let level2 = unlocked_quests(&fleet, 2, &[]);
+    assert_eq!(level2.len(), 1);
+    assert_eq!(level2[0].name, "Breeding1");
+    assert!(!quest_prereqs_met(&fleet[1], 2, &[]));
+    let after = unlocked_quests(&fleet, 2, &["Breeding1"]);
+    assert_eq!(after.len(), 1);
+    assert_eq!(after[0].name, "Placement1");
+    // Mode 1 sans nom de quête : refus. Mode inconnu : refus.
+    assert!(!quest_prereqs_met(&quest_def("X", &[(1, "", "")]), 9, &[]));
+    assert!(!quest_prereqs_met(&quest_def("X", &[(4, "", "")]), 9, &[]));
+    // Mode 2 non numérique : refus.
+    assert!(!quest_prereqs_met(&quest_def("X", &[(2, "", "")]), 9, &[]));
+}
+
 #[test]
 fn tutorial_exit_requires_manager_and_level_below_two() {
     assert_eq!(

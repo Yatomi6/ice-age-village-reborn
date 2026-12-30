@@ -556,18 +556,18 @@ impl SecondScreen {
     }
 
     /// 006f3c24 : l'attente de 1000 ms précède le premier 006f36cc.
-    pub(super) fn update(&mut self, now: u64) {
-        let Some(story) = self.exit.second_story_mut() else {
-            return;
-        };
+    ///
+    /// Rend `Some(queue_commune)` une seule fois, à la fin de la file : la
+    /// queue 003f6a98 appelle `0050b734(UI, niveau, 0)` si `UI+0x17f2 == 0`.
+    /// C'est la relance « notez le jeu », pas une étape du tutoriel.
+    pub(super) fn update(&mut self, now: u64) -> Option<bool> {
+        let story = self.exit.second_story_mut()?;
         story.update(now);
-        let finished = story.done();
         let tail = story.calls_level_step_tail();
-        if finished && tail && !self.tail.replace(true) {
-            // 0050b734(UI, 2, 0) : compteurs player+0x2e4/+0x2e8 non décodés
-            // (U038), donc aucun effet inventé ici.
-            eprintln!("Second dialogue terminé : 0050b734(UI, 2, 0) attendu (U038).");
+        if story.done() && tail && !self.tail.replace(true) {
+            return Some(true);
         }
+        None
     }
 
     /// 006f56ac : chaque relâchement active la réplique suivante ; la
