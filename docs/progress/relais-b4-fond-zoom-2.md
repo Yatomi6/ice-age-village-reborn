@@ -32,7 +32,7 @@ let step = SHOP_BACKDROP_TILE.map(|v| v * zoom * SHOP_BACKDROP_METRIC);  // 235,
   ferment le pas en y, et la moitié du pas en x reste au fond uni que
   `0073f004` / `00740224` peignent avant (`0052adb0`).
 
-C'était la même confusion que celle des marcheurs de [107](../research/107-v1-taille.md) :
+C'était la même confusion que celle des marcheurs de [107](../../research/107-v1-taille.md) :
 le facteur de feuille avait été appliqué deux fois (au pas **et** au dessin).
 
 ## Ce qui n'est pas corrigé, et pourquoi
