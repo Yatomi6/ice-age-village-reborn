@@ -787,6 +787,49 @@ mod tests {
         assert_eq!(pan.sample(1500, None).y, 37.5);
     }
 
+    /// research/110 : bornes projetées de `ld_water` (58_006, animation 0).
+    ///
+    /// `start.data` place l'entrée en (16,-24), le modèle `21_001` en w=h=5,
+    /// donc le monde vaut (960,24) par 0073c23c et 0065bfe4/0065c014. Le
+    /// facteur du groupe /58 indice 6 vaut 2,0 (006e21f8) et l'échelle de
+    /// scène 0,5 (004c78b8), soit un facteur écran de `zoom`. La fenêtre de
+    /// référence 955 × 522 donne un canevas de 1170 × 640.
+    #[test]
+    fn water_bounds_leave_the_reference_canvas_during_the_zoom() {
+        let world = GRID.project([16. + 5., -24. + 5.]).map(|v| v as f32);
+        assert_eq!(world, [960., 24.]);
+        // Union des deltas d'image de la frame 0 (px d'atlas, hors zoom).
+        let deltas = [-510., -109., 498., 143.];
+        let anchor = [585., REFERENCE_HEIGHT / 2.];
+        let bounds = |zoom: f32| {
+            let scale = zoom * 0.5 * 2.;
+            let pivot = screen(world, CENTER, zoom, anchor);
+            [
+                pivot[0] + deltas[0] * scale,
+                pivot[1] + deltas[1] * scale,
+                pivot[0] + deltas[2] * scale,
+                pivot[1] + deltas[3] * scale,
+            ]
+        };
+        let near = |got: [f32; 4], want: [f32; 4]| {
+            for (a, b) in got.into_iter().zip(want) {
+                assert!((a - b).abs() < 0.01, "{got:?} != {want:?}");
+            }
+        };
+        // Attente 1000 ms : zoom 1, le bord gauche entre de 79 px.
+        near(bounds(1.), [1091., 88., 2099., 340.]);
+        // Fin de l'interpolation : 2,2, entièrement hors du canevas.
+        near(bounds(2.2), [1698.2, -190.4, 3915.8, 364.]);
+        // Sortie du canevas quand 506 z + 585 = 1170, soit z = 1,156.
+        near(bounds(585. / 506.), [1170., 51.78, 2335.38, 343.12]);
+        let mut passage = Passage::default();
+        passage.begin(0);
+        // 1000 ms d'attente puis 130 ms d'interpolation.
+        assert_eq!(passage.sample(1000), Some((1000, 1., None)));
+        let (_, zoom, _) = passage.sample(1130).unwrap();
+        assert!((zoom - 585. / 506.).abs() < 0.001, "{zoom}");
+    }
+
     #[test]
     fn water_priority_overrides_template_flag_for_shore() {
         assert_eq!(map_priority(2, 5, 2, "ld_water"), Some(1));
