@@ -52,6 +52,7 @@ inventée). Voir la décision
 | U035 | Habitat / pose H1 | Exécution de `004c6014` (`00832a04`/`00832a34`) sur un profil neuf : un déverrouillage supplémentaire déplacerait la case la plus proche. | Trace ou lecture du retour de `004ba74c` sur une sauvegarde neuve | ouvert |
 | U036 | Habitat / pose H1 | La case réellement attendue par l'original : le rejeu décodé rend `(8, 3)` et le propriétaire signale un écart. Aucune valeur chiffrée de référence n'est consignée. | Relevé de la case proposée dans le jeu original, puis comparaison au rejeu | ouvert |
 | U037 | Boutique P19 / catégories B1 | Rôle des fiches texte `84` à `89` de `19_019` et lien avec la fiche `173`. Nombre et ordre des catégories visibles sur un profil neuf, libellés, géométrie, état de sélection et défilement. `004cff30` donne la liste active et `0049437c` une table de frames, mais le lecteur qui les dessine n'est pas établi : `00561270` ne rattache `005a1b2c` qu'à la fiche `173`. | Correspondance entre chaque fiche et son lecteur visible sur le chemin du tutoriel, au repos puis au glissement ; [103](research/103-boutique-refonte.md) | ouvert |
+| U038 | Tutoriel / sortie | Drapeaux de la sortie du tutoriel : `UI+0xb34`, `UI+0x17f2`, `UI+0x11ff7`, sens réel du battement `UI+0xcd1` bit 1 (bit 9 du compteur `UI+0xcd0`), **composition et commande de fermeture du panneau `0xb`** (montée de niveau), effets de `0050b734` (`player+0x2e4/+0x2e8`). | Sources : [99](research/99-suite-niveau2.md) §6–7, [112](research/112-suite-cablage.md) §2–4 | ouvert |
 
 ## Convention dans le code
 
