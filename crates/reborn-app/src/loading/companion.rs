@@ -5,6 +5,9 @@ use reborn_formats::bsprite::{aframe_index, fmodule_index, Module, Rect};
 
 // État `+0xec` de l'objet sélectionné sur le profil neuf (research/86, 98).
 const FRESH_SELECTION_STATE: u16 = 1;
+// Tutoriel 6 : après la pose et l'arrivée du compagnon, 00709b84 a incrémenté
+// +0xec deux fois depuis 1 (research/204 §2), soit 3 (2 si un effet manque).
+pub(super) const GUIDE6_SELECTION_STATE: u16 = 3;
 // 0059f608 : modèle de la fiche 16 et icône pièce de 24_000.
 const YIELD_TEMPLATE_ICON: usize = 182;
 // 0053f910 cas 1 : couleur de palette des fiches 15 et 16 (index 1 sur le
@@ -30,9 +33,12 @@ pub(super) struct Panel {
     pub(super) price: CoinPrice,
     pub(super) title: String,
     pub(super) buy: String,
+    pub(super) species: String,
+    selection_state: std::cell::Cell<u16>,
     picture: Sprite,
     picture_frame: usize,
     picture_rect: Rect,
+    guide_picture: (usize, Rect),
     icons: Sprite,
     yield_advance: f32,
     yield_text: Option<String>,
@@ -92,6 +98,8 @@ impl Panel {
         let picture = load_named_sprite(cache, &picture_name)?;
         let (picture_frame, picture_rect) =
             picture_frame_and_rect(&picture.header, model, FRESH_SELECTION_STATE)?;
+        let guide_picture =
+            picture_frame_and_rect(&picture.header, model, GUIDE6_SELECTION_STATE)?;
         let timer_icon = timer_icon_frame(lang);
         let mut icon_frames = vec![YIELD_TEMPLATE_ICON];
         if let Some(frame) = timer_icon {
@@ -114,9 +122,12 @@ impl Panel {
             background,
             controls,
             buy: lang.get("MessageContextButtonBuy")?.to_owned(),
+            species: model.name.clone(),
+            selection_state: std::cell::Cell::new(FRESH_SELECTION_STATE),
             picture,
             picture_frame,
             picture_rect,
+            guide_picture,
             icons,
             yield_advance,
             yield_text: amount(lang, yield_value).map(|value| format!("+{value}")),
@@ -139,7 +150,11 @@ impl Panel {
         )
     }
     pub(super) fn hit(&self, p: Vec2, w: i32) -> bool {
-        BUTTON_FICHES.into_iter().any(|i| {
+        self.fiche_at(p, w).is_some()
+    }
+    /// Fiche bouton sous le point : 3 (déplacer) ou 0 (croix).
+    pub(super) fn fiche_at(&self, p: Vec2, w: i32) -> Option<i32> {
+        BUTTON_FICHES.into_iter().find(|&i| {
             let frame = self.rows[i][6] as usize;
             let Some(f) = self.controls.header.frames.get(frame) else {
                 return false;
@@ -159,6 +174,19 @@ impl Panel {
                 .flatten();
             fiche_hit(self.pos(i, w), bounds, rect, p)
         })
+        .map(|i| i as i32)
+    }
+    pub(super) fn set_selection_state(&self, state: u16) {
+        self.selection_state.set(state);
+    }
+    fn label(&self) -> &str {
+        action_label(self.selection_state.get(), &self.buy, &self.species)
+    }
+    fn picture_bounds(&self) -> (usize, Rect) {
+        match self.selection_state.get() {
+            2 | 3 => self.guide_picture,
+            _ => (self.picture_frame, self.picture_rect),
+        }
     }
     pub(super) fn draw(
         &self,
@@ -221,7 +249,7 @@ impl Panel {
             view,
             &screen.font_atlas,
             &font,
-            &self.buy,
+            self.label(),
             center,
             1.,
         );
@@ -237,7 +265,7 @@ impl Panel {
         // 005733a4, fiche 14 : vignette du modèle sélectionné.
         let r = &self.rows[14];
         let center = pos(14) + vec2((r[5] >> 1) as f32, (r[6] >> 1) as f32);
-        let rect = self.picture_rect;
+        let (picture_frame, rect) = self.picture_bounds();
         let scale = (f32::from(r[5]) / f32::from(rect.w))
             .min(f32::from(r[6]) / f32::from(rect.h))
             .min(1.);
@@ -246,7 +274,7 @@ impl Panel {
             axis_shift(rect.y.into(), rect.h.into()),
         );
         self.picture.draw_flags(
-            self.picture_frame,
+            picture_frame,
             (center + shift * scale) * unit,
             unit * scale,
             0,
@@ -371,6 +399,16 @@ fn picture_animation(v12e: u16, state: u16) -> Option<u16> {
         1 | 4 => v12e.checked_add(2),
         2 | 3 => Some(v12e),
         _ => None,
+    }
+}
+
+// 00573104 (ELF 0x473104) : fiche 12 de P6.
+// 1 → MessageContextButtonBuy (0059f0b4) ; 2/3 → nom brut du modèle
+// (00589bd4, copié depuis 0073b5fc) ; 4 → MessageContextButtonChangeHabitat.
+fn action_label<'a>(state: u16, buy: &'a str, species: &'a str) -> &'a str {
+    match state {
+        2 | 3 => species,
+        _ => buy,
     }
 }
 
@@ -656,6 +694,14 @@ mod tests {
         assert_eq!(picture_animation(3, 3), Some(3));
         assert_eq!(picture_animation(0, 0), None);
         assert_eq!(picture_animation(u16::MAX, 1), None);
+    }
+
+    #[test]
+    fn action_label_follows_habitat_state() {
+        assert_eq!(action_label(1, "Buy", "ani_sloth"), "Buy");
+        assert_eq!(action_label(2, "Buy", "ani_sloth"), "ani_sloth");
+        assert_eq!(action_label(3, "Buy", "ani_sloth"), "ani_sloth");
+        assert_eq!(GUIDE6_SELECTION_STATE, 3);
     }
 
     #[test]
