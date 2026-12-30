@@ -20,9 +20,27 @@ python3 tools/cases.py --called-by 0x6cc45c         # qui l'appelle
 ```
 
 Dump privé : `~/tmp/reborn-exports/all.txt` (20 233 fonctions).
-Ghidra **seulement** si le dump ne répond pas, en `-readOnly` sur
-`/home/yatomi/tmp/ghidra_proj_shop` — **jamais de copie**, il est verrouillé
-en exclusif.
+
+**Ghidra** : seulement si le dump ne répond pas. Deux cas, deux commandes —
+et `-noanalysis` est **obligatoire** (sans lui, `-process` rejoue les 20 min
+d'analyse du binaire) :
+
+```bash
+# a) l'adresse EST une fonction : lecture seule, ~9 s
+/home/yatomi/tools/ghidra_12.2_PUBLIC/support/analyzeHeadless \
+  /home/yatomi/tmp/ghidra_proj_shop iav -process libiceage.so \
+  -noanalysis -readOnly -scriptPath tools/ghidra -postScript DecompAt.java 0x<adresse>
+
+# b) l'adresse n'est PAS une fonction détectée (cas de 0x71ee64, 0x71f2d8) :
+#    DecompNew.java crée la fonction avant de décompiler, il ÉCRIT → copie jetable
+cp -a /home/yatomi/tmp/ghidra_proj_shop /tmp/ghidra_proj_v1
+/home/yatomi/tools/ghidra_12.2_PUBLIC/support/analyzeHeadless \
+  /tmp/ghidra_proj_v1 iav -process libiceage.so -noanalysis \
+  -scriptPath tools/ghidra -postScript DecompNew.java 0x<adresse>
+```
+
+Le projet partagé est verrouillé en exclusif : un seul `analyzeHeadless` à la
+fois. Ne mets pas `| tail -40` sans tee : la sortie ne s'affiche qu'à la fin.
 
 ## Question ouverte (le digest donne l'établi)
 
