@@ -92,6 +92,31 @@ fn draw_order(keys: &[i32]) -> Vec<usize> {
     order
 }
 
+/// Étapes où le panneau tient l'habitat dans la liste de la couche 0 :
+/// l'aperçu 00714304 entre par 00497fc8 (appelée dans l'état du panneau de
+/// 004d5a1c) et l'habitat arrivé 00709928 par 00497af4 / 0049814c. C'étaient
+/// exactement les étapes où le client chaînait `extra` au dessin ; hors de
+/// là, aucune entrée d'habitat n'existe et rien ne doit être dessiné.
+fn habitat_stage(stage: Stage) -> bool {
+    matches!(
+        stage,
+        Stage::Placement
+            | Stage::HabitatDelay(_)
+            | Stage::Animal
+            | Stage::AnimalPanel
+            | Stage::AnimalUpdate
+            | Stage::AnimalDelay(_)
+            | Stage::Exhausted
+    )
+}
+
+/// Un objet de la liste triée est toujours dessiné ; l'habitat du panneau
+/// (champ `residents`, 00714304 / 00709928) y entre pour le tri seulement :
+/// il n'est dessiné que pendant les étapes de [`habitat_stage`].
+fn drawn(stage: Stage, residents: bool) -> bool {
+    !residents || habitat_stage(stage)
+}
+
 /// 0052fd10 : insertion devant les clés égales. Chaque entrée garde son
 /// identité propre : un marcheur reste repéré par son rang dans le Herd, pas
 /// par sa position dans la liste, qu'une insertion devant lui décale.
@@ -856,16 +881,7 @@ impl Projection {
         playing: bool,
     ) -> Option<(Option<u64>, Option<Vec2>)> {
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
-        let (extra, center) = if matches!(
-            stage,
-            Stage::Placement
-                | Stage::HabitatDelay(_)
-                | Stage::Animal
-                | Stage::AnimalPanel
-                | Stage::AnimalUpdate
-                | Stage::AnimalDelay(_)
-                | Stage::Exhausted
-        ) {
+        let (extra, center) = if habitat_stage(stage) {
             let (item, _) = self.candidate.as_ref()?;
             (Some(item), self.pan.get()?.center.to_array())
         } else {
@@ -911,6 +927,12 @@ impl Projection {
             .into_iter()
             .map(|index| &self.objects[index]);
         for obj in ordered {
+            // L'habitat garde son rang dans la liste (il fait passer un
+            // marcheur devant ou derrière lui), mais ne se dessine pas hors
+            // des étapes de pose : sinon il apparaît dès le tutoriel.
+            if !drawn(stage, obj.residents) {
+                continue;
+            }
             let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
             let sheet = &self.sheets[&obj.sheet];
             let pivot = screen(world, center, zoom, anchor);
@@ -933,7 +955,7 @@ impl Projection {
             // 0070c830 et 0070b34c : les occupants et l'effet de l'habitat
             // suivent sa propre entrée dans la liste triée, donc un marcheur
             // placé devant lui passe par-dessus.
-            if obj.residents && extra.is_some() {
+            if obj.residents {
                 let pivot = screen(obj.world, center, zoom, anchor);
                 self.draw_residents(&mut items, obj, pivot, zoom * 0.5, now, playing)?;
             }
@@ -1166,6 +1188,70 @@ mod tests {
         assert_eq!(keys, vec![behind, habitat, front]);
         let residents: Vec<_> = ordered.iter().map(|p| p.residents).collect();
         assert_eq!(residents, vec![false, true, false]);
+    }
+
+    /// Régression du lot v1-superposition : l'habitat est entré dans la liste
+    /// triée (0073dd6c) et se dessinait donc à toutes les étapes, dès le début
+    /// du tutoriel. Son entrée n'est dessinée que pendant les étapes de pose
+    /// (00714304 par 00497fc8 dans 004d5a1c) ; les objets ordinaires le sont
+    /// toujours, et l'entrée reste dans la liste pour le tri.
+    #[test]
+    fn the_habitat_preview_is_not_drawn_before_placement() {
+        // Début du tutoriel, avant la pose : rien de l'habitat.
+        for stage in [
+            Stage::Tools,
+            Stage::Shop,
+            Stage::Market,
+            Stage::OutsideCases,
+        ] {
+            assert!(!drawn(stage, true), "l'aperçu est dessiné à {stage:?}");
+            // Un marcheur ou un bâtiment de start.data reste dessiné.
+            assert!(drawn(stage, false), "objet ordinaire effacé à {stage:?}");
+        }
+        // À partir de la pose, l'aperçu et ses occupants sont dessinés.
+        for stage in [
+            Stage::Placement,
+            Stage::HabitatDelay(0),
+            Stage::Animal,
+            Stage::AnimalPanel,
+            Stage::AnimalUpdate,
+            Stage::AnimalDelay(0),
+            Stage::Exhausted,
+        ] {
+            assert!(drawn(stage, true), "aperçu absent à {stage:?}");
+        }
+        // Le tri ne perd pas l'entrée pendant les étapes sans dessin.
+        let mut keys = vec![0x0308_4001];
+        let mut ordered = vec![Placement {
+            sheet: 5,
+            animation: 6,
+            world: [144., 132.],
+            scale: 0.75,
+            walker: Some(0),
+            key: 0x0308_4001,
+            residents: false,
+        }];
+        insert_sorted(
+            &mut keys,
+            &mut ordered,
+            0x030b_4000,
+            Placement {
+                sheet: 0,
+                animation: 2,
+                world: [120., 228.],
+                scale: 0.5,
+                walker: None,
+                key: 0x030b_4000,
+                residents: true,
+            },
+        );
+        assert_eq!(keys, vec![0x0308_4001, 0x030b_4000]);
+        let visible: Vec<_> = ordered
+            .iter()
+            .filter(|p| drawn(Stage::Tools, p.residents))
+            .map(|p| p.sheet)
+            .collect();
+        assert_eq!(visible, vec![5], "au début, seul le marcheur est dessiné");
     }
 
     /// 0073b304 : sans modèle, l'empreinte d'un acteur reste 1 × 1 et sa clé
