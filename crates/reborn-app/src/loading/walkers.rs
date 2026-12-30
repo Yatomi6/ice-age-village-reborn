@@ -487,6 +487,58 @@ impl Herd {
         );
     }
 
+    /// 0073cdfc puis 0071b24c : `+0xe0`/`+0xe2` (la case) et `+0x240`/`+0x244`
+    /// (le monde) reçoivent la projection de la case `cell`, puis la cible
+    /// `+0x2f8`/`+0x2fc` est relue depuis `+0xe0` (0065c030 et 0065c044, avec
+    /// le demi-pas sur y). Écritures **directes** : le binaire ne fait aucun
+    /// pas, et `+0x2f4` (l'index d'animation) n'est pas touché ici.
+    fn place(&mut self, index: usize, cell: [i32; 2]) {
+        let world = super::GRID
+            .project([cell[0] as f32, cell[1] as f32])
+            .map(|v| v as f32);
+        // 0073cdfc : 0065bf68 / 0065bf9c relisent la case des coordonnées.
+        if let Some(cell) = super::GRID.cell([world[0] as i32, world[1] as i32]) {
+            self.list[index].cell = cell;
+        }
+        let target = self.world_of(self.list[index].cell);
+        self.list[index].world = world;
+        self.list[index].target = target;
+        self.list[index].key = villager_key(PRIORITY, world[0], world[1]);
+    }
+
+    /// 0071ed54 : `0071b45c(acteur, direction)` — `+0x2b8` prend la direction
+    /// et `+0x2f4` l'index de **marche** de cette direction — puis
+    /// `0071b7f4(1)` → `0071b70c`, qui réécrit la cible si la case voisine est
+    /// ouverte. `at` porte le 0073cdfc que `004e77c0` fait pour l'acteur 0.
+    pub(super) fn story_walk(&mut self, actor: u32, direction: u32, at: Option<[i32; 2]>) {
+        for index in 0..self.list.len() {
+            if self.list[index].actor != actor {
+                continue;
+            }
+            if let Some(cell) = at {
+                self.place(index, cell);
+            }
+            self.set_direction(index, direction);
+            self.set_target(index);
+        }
+    }
+
+    /// 0071ed8c : `0071b45c(acteur, 0)` remet `+0x2b8` à zéro et l'index sur
+    /// l'**arrêt** de la direction quittée, `+0x320 = 007298d4()` repose
+    /// l'horloge d'arrêt (`0xfa1` ms) et `0071b7fc` tire `+0x330`. Sans ce
+    /// passage, l'acteur garde sa direction de marche et `0071b508` le fait
+    /// glisser image après image sur une frame d'arrêt.
+    pub(super) fn story_stop(&mut self, actor: u32, now: u64) {
+        for index in 0..self.list.len() {
+            if self.list[index].actor != actor {
+                continue;
+            }
+            self.set_direction(index, 0);
+            self.list[index].idle_since = now;
+            self.list[index].walk_ms = WALK_MS + u64::from(self.draw() % WALK_JITTER);
+        }
+    }
+
     /// 0073cdfc : position collée sur la cible.
     fn snap(&mut self, index: usize) {
         let target = self.list[index].target;
@@ -1270,6 +1322,58 @@ mod tests {
             last: None,
             list: vec![walker(cell)],
         }
+    }
+
+    /// 004e7784 cas 2 (research/187) : la position de Sid est écrite en clair
+    /// par 0073cdfc, la marche de la direction 3 n'est posée que le temps de
+    /// 0071ed54, puis 0071ed8c laisse l'arrêt avec `+0x320 = now`. Aucun pas
+    /// n'est fait ensuite : le glissement venait de la direction restée en
+    /// marche, que le client ne remettait pas à zéro.
+    #[test]
+    fn the_second_story_places_sid_without_sliding() {
+        let size = 16;
+        let mut herd = Herd {
+            cells: vec![0x001_u32; (size * size) as usize],
+            width: size,
+            height: size,
+            radius: 2,
+            social_ms: 60_000,
+            rand: 2,
+            last: None,
+            list: vec![walker([4, 4])],
+        };
+        // Sid marche avant le dialogue : 0071ed0c lui a posé une direction.
+        herd.update(0);
+        herd.update(4002);
+        assert_ne!(herd.list[0].direction, 0, "Sid arrive en marchant");
+
+        // 0071ed54(acteur 0, 3) après le 0073cdfc de (8, 7).
+        herd.story_walk(0, 3, Some([8, 7]));
+        assert_eq!(herd.list[0].cell, [8, 7]);
+        assert_eq!(herd.list[0].direction, 3);
+        assert_eq!(
+            herd.list[0].animation, 1,
+            "0071b45c : frame de marche de la direction 3"
+        );
+
+        // 0071ed8c(acteur 0, 1) : arrêt et horloge d'arrêt reposée.
+        herd.story_stop(0, 5000);
+        assert_eq!(herd.list[0].direction, 0);
+        assert_eq!(
+            herd.list[0].animation, 6,
+            "frame d'arrêt de la direction quittée"
+        );
+        assert_eq!(herd.list[0].world, [24., 180.], "projection de (8, 7)");
+        assert_eq!(herd.list[0].target, [0., 204.], "cible de la case (8, 8)");
+        for step in 1..80 {
+            herd.update(5000 + step * 50);
+        }
+        assert_eq!(
+            herd.list[0].world,
+            [24., 180.],
+            "0071ee64 garde l'acteur sur place : plus de slide"
+        );
+        assert_eq!(herd.list[0].animation, 6);
     }
 
     /// 0071ee64 : sans direction (+0x2b8 nul), rien ne bouge avant 4001 ms.
