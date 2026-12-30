@@ -105,34 +105,24 @@ pub(in crate::loading) struct Habitat {
     quest_offer: Cell<Option<quest::Offer>>,
     /// Rectangle écran de la bulle au dernier dessin de la scène (`0073cb08`).
     quest_rect: Cell<Option<[f32; 4]>>,
-    /// `006f36cc` : dialogue de la quête ouvert par le clic sur la bulle.
-    quest_screen: std::cell::RefCell<Option<super::QuestScreen>>,
-    /// Définition de la quête offerte, gardée pour `006c89b0` (`+0x78`).
+    /// 006c89b0 : le rang est conservé dans UI+11f2c pour 004e5064.
     quest_def: Cell<Option<usize>>,
-    /// Les pièces de `Dialogue::load` pour construire `006f36cc` au clic.
-    dialogue_source: Option<DialogueSource>,
+    quest_panel: Option<quest::Panel>,
+    quest_cache: std::path::PathBuf,
+    quest_lang: LoadedLang,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
     rate: Option<RatePrompt>,
     exit_clock: Cell<u32>,
     exit_last: Cell<u64>,
     /// 004e7784 cas 2 déjà appliqué à la scène (acteurs 0 et 1).
     second_placed: Cell<bool>,
+    focused_actor: Cell<Option<u32>>,
     step: Stage,
     drawer_open: bool,
     social_locked: bool,
     step_started: Cell<u64>,
     line_height: f32,
     space: f32,
-}
-
-/// 006c89b0 → 006f36cc : les pièces de `Dialogue::load`, gardées pour
-/// construire le dialogue de la quête au clic sur la bulle.
-pub(in crate::loading) struct DialogueSource {
-    cache: std::path::PathBuf,
-    lang: super::LoadedLang,
-    header: BspriteHeader,
-    mapping: Vec<Option<u32>>,
-    advances: Vec<f32>,
 }
 
 struct Labels {
@@ -334,15 +324,6 @@ impl Habitat {
         // 004e7784 cas 2 : le second dialogue réutilise P55 avec la file
         // `SECOND_STORY_LINES`. Son absence ne prive pas le client du HUD.
         let second_dialogue = super::Dialogue::load(cache, lang, header, mapping, advances, true);
-        // 006f36cc : le dialogue de la quête se charge quand la bulle est
-        // cliquée, avec le seul texte `loc_intro` de la définition.
-        let dialogue_source = DialogueSource {
-            cache: cache.to_path_buf(),
-            lang: lang.clone(),
-            header: header.clone(),
-            mapping: mapping.to_vec(),
-            advances: advances.to_vec(),
-        };
         // Panneau 0xb (P=11, 19_011) : son absence ne prive pas le HUD.
         let level_up = level_up::LevelUp::load(cache, index, lang);
         let portrait = Sprite::load(cache, rows[107][5], &[usize::try_from(rows[107][6]).ok()?])?;
@@ -468,9 +449,10 @@ impl Habitat {
             quests,
             quest_offer: Cell::new(None),
             quest_rect: Cell::new(None),
-            quest_screen: std::cell::RefCell::new(None),
+            quest_panel: None,
             quest_def: Cell::new(None),
-            dialogue_source: Some(dialogue_source),
+            quest_cache: cache.to_owned(),
+            quest_lang: lang.clone(),
             rate,
             exit: std::cell::RefCell::new(None),
             second: std::cell::RefCell::new(None),
@@ -479,6 +461,7 @@ impl Habitat {
             exit_clock: Cell::new(0),
             exit_last: Cell::new(0),
             second_placed: Cell::new(false),
+            focused_actor: Cell::new(None),
             step: Stage::Tools,
             drawer_open: false,
             social_locked,
@@ -513,6 +496,12 @@ impl Habitat {
                     scene.place_second_story();
                 }
             }
+            // 006f3fdc démarre chaque 006f3dfc une seule fois.
+            if let (Some(actor), Some(scene)) = (second.actor(), &screen.projection) {
+                if self.focused_actor.replace(Some(actor)) != Some(actor) {
+                    scene.focus_story_actor(actor);
+                }
+            }
             if second.shows_lines() {
                 // Même horloge que `Habitat::update` (temps de la scène),
                 // celle de l'ouverture de la file : `opened_ms` la porte.
@@ -520,16 +509,15 @@ impl Habitat {
                 return;
             }
         }
-        // 006f36cc : le dialogue de la quête occupe la même surface P55.
-        if let Some(quest_screen) = self.quest_screen.borrow().as_ref() {
-            quest_screen.draw(screen, size, elapsed);
-            return;
-        }
         let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let Some(view) = Viewport::new([w, 640], size) else {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if let Some(panel) = &self.quest_panel {
+            panel.draw(screen, view, unit, w as i32);
+            return;
+        }
         if let Some(family) = self.family.get() {
             if family.stage == Stage::AnimalPanel && !family.busy() {
                 if let Some(panel) = &self.panel {
@@ -863,18 +851,18 @@ impl Habitat {
         }
         // 0071eae8 : la bulle est portée par l'acteur dont le numéro `+0x340`
         // vaut le champ `+0x104` de la définition ouverte.
-        let carrier = opened.first().and_then(|def| quest::offer(def));
+        let selected = match opened.as_slice() {
+            [def] => Some(*def),
+            _ => None,
+        };
+        let carrier = selected.and_then(quest::offer);
         self.quest_offer.set(carrier);
-        // 006c89b0 lit `loc_intro` (`+0x78`) et `+0xf0` sur la définition de
-        // la quête ouverte : on garde son rang dans `21_003`.
-        self.quest_def.set(
-            opened
-                .first()
-                .and_then(|def| self.quests.iter().position(|q| q.name == def.name)),
-        );
-        match (opened.first(), carrier) {
+        // 006c89b0 : préserver la même définition pour 004e5064.
+        self.quest_def
+            .set(selected.and_then(|def| self.quests.iter().position(|q| std::ptr::eq(q, def))));
+        match (selected, carrier) {
             (Some(def), Some(offer)) => eprintln!(
-                "Bulle de quête /24 entrée {} (24_{:03}) animation {} et icône /34 entrée {} animation {}, échelle {:.1}, sur l'acteur QuestNPC {} (0071e6bc, 00499958) pour « {} ».",
+                "Bulle de quête /24 entrée {} (24_{:03}) animation {} et icône /34 entrée {} animation {}, échelle {:.1}, sur l'acteur QuestNPC {} (0071e6bc, 0071eae8) pour « {} ».",
                 quest::SHEET,
                 quest::SHEET,
                 quest::ANIMATION,
@@ -887,7 +875,7 @@ impl Habitat {
             (Some(_), None) => eprintln!(
                 "Quête ouverte sans porteur QuestNPC (champ +0x104 hors des douze acteurs, 0071eae8)."
             ),
-            (None, _) => {}
+            (None, _) => eprintln!("U038 : aucune offre unique au niveau {level}."),
         }
         if !exit.after_level_panel_close(elapsed, EXIT_SKIP_B34, EXIT_UI_17F2) {
             return None;
@@ -910,62 +898,26 @@ impl Habitat {
         Some(true)
     }
 
-    /// 006c89b0, branche `+0x52` non nul (quête en attente) : le dialogue de
-    /// la quête se construit par `006f36cc` sur la surface P55 déjà décodée,
-    /// avec le seul texte `loc_intro` de la définition (`+0x78`), sorti `3`
-    /// (`param_13`), le numéro d'acteur `+0x104` (`param_14`) et les deux
-    /// libellés `MessageCashConfirmCancel` / `MessageCashConfirmYes`.
-    fn open_quest_dialogue(&self, actor: u32) {
-        let Some(def) = self
-            .quest_def
-            .get()
-            .and_then(|index| self.quests.get(index))
+    /// 0071f160 ouvre P24 sur +52, 004e5064 réentre dans 006c89b0 avec
+    /// +52 effacé. La définition vient du même rang aux deux passages.
+    fn show_quest(&mut self, phase: quest::Phase) {
+        let Some(def) = self.quest_def.get().and_then(|i| self.quests.get(i)) else {
+            return;
+        };
+        let Some(panel) = quest::Panel::load(&self.quest_cache, &self.quest_lang, def, phase)
         else {
             eprintln!(
-                "006c89b0 : aucune définition de quête ouverte, dialogue indisponible (U038)."
+                "U038 : composition {:?} indisponible pour {}.",
+                phase, def.name
             );
             return;
         };
-        let key = def.loc_intro.clone();
-        let Some(source) = &self.dialogue_source else {
-            eprintln!("006f36cc : pièces du dialogue absentes, U038.");
-            return;
-        };
-        let lines = [(key.clone(), 0usize)];
-        let Some(dialogue) = super::Dialogue::load_keys(
-            &source.cache,
-            &source.lang,
-            &source.header,
-            &source.mapping,
-            &source.advances,
-            &lines,
-        ) else {
-            eprintln!(
-                "006f36cc : la clé « {} » est absente de la langue ou du panneau 19_055 (U038).",
-                key
-            );
-            return;
-        };
+        self.quest_offer.set(None);
+        self.quest_rect.set(None);
+        self.quest_panel = Some(panel);
         eprintln!(
-            "006c89b0 : quête en attente (+0x52) → 006f36cc, texte « {} » sur P55 (19_055), icône {} et deux commandes MessageCashConfirmYes / MessageCashConfirmCancel, acteur {} ; +0x52 remis à zéro (0071eae8 éteint la bulle).",
-            key, def.a, actor
-        );
-        let screen = super::QuestScreen::open(dialogue, &key, actor);
-        eprintln!(
-            "006f36cc : commandes « {} » et « {} » (param_24 et param_25).",
-            screen.cancel, screen.yes
-        );
-        *self.quest_screen.borrow_mut() = Some(screen);
-    }
-
-    /// 006c89b0, branche `+0x52` nul : l'acceptation. Elle pose
-    /// `UI+0xb1c = +0x104`, puis `00497640(UI, 8, 1, 1)` : c'est le panneau 8
-    /// (`blobs/19_008.bin`, 23 fiches), dont le dessin `006ce860` n'est pas
-    /// encore reproduit (U038).
-    fn accept_quest(&self, key: &str, actor: u32) {
-        eprintln!(
-            "006c89b0 : acceptation de « {} » → 00497640(UI, 8, 1, 1), panneau de quête 19_008 (23 fiches, 13 sprites), acteur {} ; dessin 006ce860 non reproduit (U038).",
-            key, actor
+            "006c89b0 : {} → {:?}, acteur {}.",
+            def.name, phase, def.intro_flag
         );
     }
 
@@ -1075,19 +1027,13 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
-        // 006f56ac : le dialogue de la quête (`006f36cc`) se ferme au
-        // relâchement ; sa fermeture est la branche « oui » de
-        // `MessageCashConfirmYes`, donc l'acceptation `006c89b0`.
-        if self.quest_screen.borrow().is_some() {
-            let closed = {
-                let mut slot = self.quest_screen.borrow_mut();
-                let quest_screen = slot.as_mut().expect("dialogue de quête");
-                let done = quest_screen.release();
-                (done, quest_screen.key.clone(), quest_screen.actor)
-            };
-            if closed.0 {
-                *self.quest_screen.borrow_mut() = None;
-                self.accept_quest(&closed.1, closed.2);
+        // 005e0850 cas 24 : seule la zone 3 commande 004dbf04.
+        if let Some(panel) = &self.quest_panel {
+            if panel.hit(p, w) {
+                match panel.phase() {
+                    quest::Phase::Intro => self.show_quest(quest::Phase::Tasks),
+                    quest::Phase::Tasks => self.quest_panel = None,
+                }
             }
             return true;
         }
@@ -1095,16 +1041,15 @@ impl Habitat {
         // 006c89b0(gestionnaire, +0x344, 1, 0), qui construit le dialogue
         // `Quest_Intro_*` et remet `+0x52` à zéro : la bulle disparaît.
         // 0071f160 sort aussi quand un panneau est ouvert (006f71dc).
-        let dialogue_open = self
+        let story_done = self
             .second
             .borrow()
             .as_ref()
-            .is_some_and(|second| second.shows_lines());
-        if !dialogue_open {
-            if let (Some(offer), Some(rect)) = (self.quest_offer.get(), self.quest_rect.get()) {
+            .is_some_and(|second| second.actor() == Some(0));
+        if story_done {
+            if let (Some(_), Some(rect)) = (self.quest_offer.get(), self.quest_rect.get()) {
                 if quest::inside(rect, p.x, p.y) {
-                    self.quest_offer.set(None);
-                    self.open_quest_dialogue(offer.actor);
+                    self.show_quest(quest::Phase::Intro);
                     return true;
                 }
             }

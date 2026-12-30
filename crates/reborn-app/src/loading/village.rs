@@ -633,8 +633,6 @@ pub(super) struct Projection {
     /// 0071eae8 : la quête offerte (porteur et icône), posée par le HUD quand
     /// `006c9af0` ouvre une quête et que la définition trouve son acteur.
     quest_marker: std::cell::Cell<Option<quest::Offer>>,
-    /// Dernière offre pour laquelle l'acteur a été arrêté (`00499958`).
-    stopped_for: std::cell::Cell<Option<quest::Offer>>,
     /// 0073cb08 : rectangle écran de la bulle dessinée au dernier `draw`.
     marker_rect: std::cell::Cell<Option<[f32; 4]>>,
     /// 0071e3bc : image de l'animation `0x30` de `24_004`.
@@ -1119,7 +1117,6 @@ impl Projection {
             candidate,
             walkers: std::cell::RefCell::new(herd),
             quest_marker: std::cell::Cell::new(None),
-            stopped_for: std::cell::Cell::new(None),
             marker_rect: std::cell::Cell::new(None),
             marker_frame,
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
@@ -1135,11 +1132,11 @@ impl Projection {
     /// puis 0071ed54 et 0071ed8c(.., 1) pour les directions 3 et 2.
     pub(super) fn place_second_story(&self) {
         let mut herd = self.walkers.borrow_mut();
-        for (index, &direction) in SECOND_STORY_DIRECTIONS.iter().enumerate() {
-            let Some(walker) = herd.list.get_mut(index) else {
+        for (actor, &direction) in SECOND_STORY_DIRECTIONS.iter().enumerate() {
+            let Some(walker) = herd.list.iter_mut().find(|w| w.actor == actor as u32) else {
                 continue;
             };
-            if index == 0 {
+            if actor == 0 {
                 let [x, y] = SECOND_STORY_POSITION_ACTOR0;
                 walker.world = GRID.project([x as f32, y as f32]).map(|v| v as f32);
             }
@@ -1309,26 +1306,7 @@ impl Projection {
         } else {
             None
         };
-        // 00499958 puis 008697e0 : la quête offerte recentre la caméra sur
-        // son acteur, seuil 50 (`0x42480000`), tolérance de zoom 0,4
-        // (`0x3ecccccd`).
-        let request = match self.focus_point(now) {
-            Some(point) => Some((point, quest::CAMERA_THRESHOLD)),
-            None => request,
-        };
-        let before = pan.target;
         pan.sample(now, request);
-        if let Some((point, threshold)) = request {
-            if pan.target != before {
-                eprintln!(
-                    "008697e0 : caméra vers ({:.0}, {:.0}), seuil {:.0} px (00869888), tolérance de zoom {:.1} (00869948).",
-                    point.x,
-                    point.y,
-                    threshold,
-                    quest::CAMERA_ZOOM_TOLERANCE
-                );
-            }
-        }
         self.pan.set(Some(pan));
         Some(())
     }
@@ -1360,17 +1338,21 @@ impl Projection {
         self.quest_marker.set(offer);
     }
 
-    /// 00499958 : la caméra se pose sur l'acteur porteur, `FOCUS_LIFT`
-    /// (160) divisé par l'échelle au-dessus de son point du monde.
-    fn focus_point(&self, now: u64) -> Option<Vec2> {
-        let offer = self.quest_marker.get()?;
-        let herd = self.walkers.borrow();
-        let walker = herd.list.iter().find(|w| w.actor == offer.actor)?;
-        let (_, zoom, _) = self.passage.sample(now)?;
-        Some(vec2(
-            walker.world[0],
-            walker.world[1] - quest::FOCUS_LIFT as f32 / zoom,
-        ))
+    /// 006f611c → 00499958, exécuté une fois par action de la file.
+    /// 0071ed54 puis 0071b7fc précèdent la copie directe 008699d4.
+    pub(super) fn focus_story_actor(&self, actor: u32) {
+        let now = (get_time() * 1000.) as u64;
+        let mut herd = self.walkers.borrow_mut();
+        let Some(walker) = herd.list.iter().find(|w| w.actor == actor) else {
+            return;
+        };
+        let [x, y] = walker.world;
+        herd.stop(actor, now);
+        if let Some(zoom) = self.passage.last_zoom.get() {
+            let center = vec2(x, y - quest::FOCUS_LIFT as f32 / zoom);
+            self.pan.set(Some(Pan::new(center)));
+            eprintln!("006f611c → 00499958 : acteur {actor} arrêté, ancre 008699d4 ({:.0}, {:.0}), zoom {zoom}.", center.x,center.y);
+        }
     }
 
     /// Rectangle écran de la bulle du dernier dessin, pour le test de clic
@@ -1531,28 +1513,17 @@ impl Projection {
                 items.push(item);
             }
         }
-        // 006cc798 → 006cd254 : l'acteur qui porte la quête ouverte reprend
-        // +0x310 = 1 (il était inactif depuis 006cc45c), puis la queue de
-        // 006cc798 le remet à l'arrêt ; 00499958 (action 006f611c) l'arrête
-        // encore : 0071ed54 deux fois, puis 0071b7fc remet la durée du trajet.
-        let offer = self.quest_marker.get();
-        if offer != self.stopped_for.get() {
-            self.stopped_for.set(offer);
-            if let Some(offer) = offer {
-                let mut herd = self.walkers.borrow_mut();
+        // 006cc798 → 006cd254 : seule une transition depuis +310 nul
+        // réactive le porteur. 0071ee64 reprend ensuite son horloge normale.
+        if let Some(offer) = self.quest_marker.get() {
+            let mut herd = self.walkers.borrow_mut();
+            if herd
+                .list
+                .iter()
+                .any(|w| w.actor == offer.actor && !w.active)
+            {
                 herd.activate(offer.actor, now);
-                herd.stop(offer.actor, now);
-                eprintln!(
-                    "Acteur QuestNPC {} réactivé (+0x310, 006cd254) puis arrêté (0071ed54 ×2, 0071b7fc, 00499958).",
-                    offer.actor
-                );
             }
-        }
-        // 00499958 : le pas 006f611c reste armé tant que la bulle de quête est
-        // offerte ; `0071ed54` / `0071b7fc` y sont rejoués, sinon `0071ee64`
-        // repart de lui-même au bout de 0xfa1 ms d'arrêt.
-        if let Some(offer) = offer {
-            self.walkers.borrow_mut().stop(offer.actor, now);
         }
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
         self.walkers.borrow_mut().update(now);
