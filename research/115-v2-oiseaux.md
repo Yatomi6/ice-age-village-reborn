@@ -239,3 +239,42 @@ La vtable 01933f40 remonte par −8 au RTTI 01934040 dont le nom est
 Il manque une identification indépendante du contenu de /58 entrée 2,
 les gardes effectives du tutoriel et les bornes initiales exactes de
 00677468 (le pseudo-code perd des flottants). Aucun ajout au rendu.
+
+## Cinquième enquête — profil neuf, village ordinaire
+
+Contrôle ARM64 sur la bibliothèque arm64-v8a locale, adresses Ghidra
+(ajouter 0x100000 à llvm-objdump). Pas de capture.
+
+- 00662980 renvoie en s0/s1 la projection de (−48,18). 00663794
+  projette (105,18) puis ajoute trois cellules entières sur chaque axe
+  (00663844–78, relocations ELF 18843c0 et 1884288 vers 1886848 et
+  188684c). Avec GRID du client cela donne (−1584,−360) et (2232,1548).
+  006774b4–e4 soustrait les couples. 006775a8–bc multiplie les écarts
+  par deux tirages distincts **sans** réaddition du minimum.
+- 006770ac–e0 et 00677300–60 pour le renouvellement, +11fe8 nul :
+  après le tirage de direction neutralisé, tirer rx, ry puis le bord.
+  Si trunc(2r) vaut 1, X minimal et Y interpolé, sinon Y maximal et X
+  interpolé. 007297b8 puis 0072ac1c donnent le reste modulo 100 du
+  générateur 32 bits divisé par 100. 00676474 fixe +b8 à Y minimal
+  et +bc à Y minimal − 170. 00713814–a0 retire sous +bc ou hors
+  [−10000,10000] en X (ELF 15587b8,15743a0). 004a4cc8 = (X+128)>>8.
+- 004aa9d8–f8 et 0067672c bloquent si +f56 actif ET +1ba0 présent
+  ET état 5 ou 11 (0085d0fc, 0085d448). Le profil neuf initialise
+  +1ba0 à zéro (all.txt 221390–97), +f56 à zéro (221564). Les écritures
+  004b2600 et 004b31ec interdisent de généraliser aux autres parcours.
+  +b70 passe à 1 avec 004a5568(5) et revient à zéro (239890,239677).
+  0052fbe8 active 019ac29a en désactivant le profil 01986044 = 1.
+  La projection locale couvre le profil 1 sans contexte externe actif.
+- 019b01d8 désigne l'option des lanternes chinoises (114469–89).
+  Le type 1 est donc une variante conditionnelle. 00712dec type 0
+  et contrôle des **huit** AFrame de chaque animation 0 à 2 de
+  58.pak_002 via aframe_index et fmodule_index : respectivement un,
+  deux et trois modules à chaque étape, mêmes cinq poses, en aller-retour
+  pour le premier et en opposition pour le duo. L'animation 4 utilise
+  le module 6. 006e21f8 laisse /58 entrée 2 sans correction. 00713bb8–e0
+  tronque le pivot, miroir nul (+2c8 nul), UI+11e50 vaut 1 (recherche 110).
+  Aucun nom d'espèce requis pour reproduire le lecteur du type 0.
+- 00712ed4–e0 initialise +2d0 à 255. Sous Y minimal, 00713830–58
+  tronque (Y−minimum) × 255 / 170, résultat signé. 00713cf4,
+  008565f4 et 008569c8 transmettent le mot. Le chemin image
+  0078cb64 → 007395b8 → 00739708 ne conserve que l'octet bas.
