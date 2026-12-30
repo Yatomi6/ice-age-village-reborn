@@ -23,6 +23,18 @@ const GRID: IsoGrid = IsoGrid {
 };
 const CENTER: [f32; 2] = [-56., 147.]; // 004c51dc et 01658680
 
+/// Effacement de l'image : `glClearColor(0x3e24a4a5, 0x3f2dadae, 1.0f, 1.0f)`
+/// puis `glClear(GL_COLOR_BUFFER_BIT)` au début de chaque image (l. 513813, la
+/// fonction qui précède `thunk_FUN_0073f37c`). Soit (0,1608 ; 0,6784 ; 1,0) =
+/// RVB (41, 173, 255) : le fond que laisse voir la boutique au-dessus de la
+/// première rangée d'eau (y < 327) est bleu ciel, pas noir.
+const SKY: Color = Color::new(
+    f32::from_bits(0x3e24_a4a5),
+    f32::from_bits(0x3f2d_adae),
+    1.,
+    1.,
+);
+
 // 00552ddc, ouverture d'un panneau de la famille boutique (0x0d/0x13/0x15/0x1d).
 // Le compteur UI+0x11fe0 monte, le **centre caméra** DAT_019ac348 reçoit l'ancre
 // courante DAT_019ac2e8, puis l'ancre part sur le cadrage du panneau :
@@ -127,30 +139,43 @@ fn world_zoom(stage: Stage, zoom: f32) -> f32 {
 // `DAT_019ac320 × UI+0x11e50` (0,7 en boutique). Ces deux fonctions rendent
 // la taille du fmodule **déjà multipliée** par le facteur `+0x254` de la
 // feuille, que 006e21f8 fixe à 2,0 pour `/58` entrée 6 : le pas vaut
-// 168 × 2 × 0,7 = 235,2 sur 58,8, exactement la taille de la tuile peinte
-// par 008565e4(param_1). `004c78b8` (0,5) n'entre pas dans ce bras.
+// 168 × 2 × 0,7 = 235,2 sur 58,8. `004c78b8` (0,5) n'entre pas dans ce bras.
+//
+// ATTENTION : le facteur 2,0 n'est que dans le PAS, pas dans la taille peinte.
+// 0078b830/0078b868 rendent la MÉTRIQUE du fmodule (taille × +0x254) et
+// 0052b70c s'en sert comme pas de boucle ; le dessin, lui, passe par
+// 008565e4(param_1) → 00856964 → 0078bdb4 → 0078bf88 → 0078c64c → 0078c814,
+// où la largeur du quad est la taille du module (+0x1d0/+0x1d8, valeur brute
+// de l'atlas) multipliée par la SEULE échelle du lecteur (0,7). Aucune de ces
+// quatre fonctions ne lit +0x254 : la bande peinte fait 168 × 0,7 = 117,6 sur
+// 29,4. C'est la même distinction que celle des marcheurs (research/107) :
+// le facteur de feuille est une métrique, pas une échelle de dessin.
 // Le rectangle couvert est celui des coins de carte de 00662980 et 00663794
 // — cellules (−48, 18) et (105, 18) en monde glace — puis borné à l'écran.
 // Ce fond est donc le décor de la boutique, derrière la pile P0 puis P19 que
-// 005f68d0 parcourt ensuite. Voir research/140.
+// 005f68d0 parcourt ensuite. Voir research/140 et 147.
 const SHOP_BACKDROP_SPRITE: u16 = 606; // 006e17c8("/58", 6)
 const SHOP_BACKDROP_FRAME: usize = 32; // anim 2, aframe 0
-/// Taille du fmodule `0x20` dans l'atlas (`58.pak_006`, image 168 × 42) : le
-/// facteur `+0x254` de la feuille s'ajoute au pas comme à la taille peinte.
+/// Taille du fmodule `0x20` dans l'atlas (`58.pak_006`, image 168 × 42) : base
+/// du pas (avec le facteur de feuille) et de la bande peinte (sans lui).
 const SHOP_BACKDROP_TILE: [f32; 2] = [168., 42.]; // 0078b830, 0078b868 sur 0x20
+/// Facteur `+0x254` de la feuille `/58` entrée 6 : 006e21f8 compare la chaîne à
+/// `/58` avec l'indice 6 et passe 0x40000000 à 00795324, qui l'écrit en +0x254
+/// (branche `DAT_01986044 == 1`, le cas des textures de l'APK). Lu par
+/// 0078b830/0078b868 seulement : c'est un facteur de métrique.
+const SHOP_BACKDROP_METRIC: f32 = 2.;
 /// 00662980 et 00663794 en monde glace (UI+0x11fe8 nul, UI+0xa10 hors 2, 3, 4).
 const SHOP_BACKDROP_CORNERS: [[f32; 2]; 2] = [[-48., 18.], [105., 18.]];
 
 /// 0052b70c : origines des tuiles du fond, du coin projeté de la carte
 /// jusqu'au coin opposé, au pas de `0078b830/0078b868(0x20) × scale` — soit
-/// `168 × 42 × facteur de la feuille × 0,7` — bornées à l'écran.
+/// `168 × 42 × facteur de la feuille × 0,7` = 235,2 × 58,8 — bornées à l'écran.
 fn shop_backdrop_tiles(
     origin: [f32; 2],
     end: [f32; 2],
-    scale: f32,
+    step: [f32; 2],
     screen_size: [f32; 2],
 ) -> Vec<[f32; 2]> {
-    let step = SHOP_BACKDROP_TILE.map(|v| v * scale);
     let mut tiles = Vec::new();
     let mut y = origin[1];
     while y < end[1] {
@@ -1177,11 +1202,18 @@ impl Projection {
             let (item, _) = self.candidate.as_ref()?;
             (Some(item), self.pan.get()?.center.to_array())
         } else {
+            // Le cadrage (−159, −370) que 00552ddc(UI, 1) pose dans l'ancre
+            // n'est PAS appliqué : avec lui, 0052b70c ne peint plus l'eau
+            // qu'à partir de y = 327 et la moitié haute de l'écran reste au
+            // fond d'effacement (constaté deux fois par le propriétaire). Le
+            // village garde donc CENTER.
             (None, CENTER)
         };
         let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let view = Viewport::new([width, 640], size)?;
         let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
+        // Le binaire efface l'image en bleu ciel avant de peindre le monde.
+        clear_background(SKY);
         let mut items = Vec::with_capacity(self.objects.len());
         let ground = Atlas {
             id: GROUND,
@@ -1196,20 +1228,27 @@ impl Projection {
                 header: &sheet.header,
             };
             // 0052b70c reçoit `DAT_019ac320 × UI+0x11e50` (0,7 en boutique) et
-            // l'applique tel quel : le pas de la boucle est la taille du
-            // fmodule rendue par 0078b830/0078b868, qui multiplient déjà par
-            // le facteur `+0x254` de la feuille (2,0 pour /58 entrée 6 par
-            // 006e21f8), et 008565e4 pose la même valeur comme échelle de
-            // dessin. 004c78b8 (0,5) n'est pas appelé dans ce bras : la tuile
-            // fait 168 × 2 × 0,7 = 235,2 de large, pas 117,6.
-            let scale = zoom * sheet.factor;
+            // s'en sert deux fois, mais pas pour la même grandeur :
+            //   - pas de la boucle : `0078b830/0078b868(0x20) × 0,7`, et ces
+            //     deux fonctions rendent la métrique du fmodule (168 × 42)
+            //     déjà multipliée par le facteur `+0x254` de la feuille (2,0
+            //     pour /58 entrée 6, 006e21f8 → 00795324) : 235,2 × 58,8 ;
+            //   - échelle de dessin : `008565e4(param_1)`, soit 0,7 seul. Le
+            //     blit (0078bdb4 → 0078bf88 → 0078c64c → 0078c814) prend la
+            //     taille du module (+0x1d0/+0x1d8) × cette échelle, sans
+            //     jamais lire +0x254 : la bande peinte fait 117,6 × 29,4.
+            // Appliquer le facteur aux deux, c'était la confusion des
+            // marcheurs (research/107) : la tuile devenait deux fois trop
+            // grande et le motif ne tombait plus juste.
+            let scale = zoom;
+            let step = SHOP_BACKDROP_TILE.map(|v| v * zoom * SHOP_BACKDROP_METRIC);
             let corners = SHOP_BACKDROP_CORNERS
                 .map(|c| GRID.project(c).map(|v| v as f32))
                 .map(|c| screen(c, center, zoom, anchor));
             for pivot in shop_backdrop_tiles(
                 corners[0],
                 corners[1],
-                scale,
+                step,
                 [width as f32, REFERENCE_HEIGHT],
             ) {
                 let mut item = Item::new(Content::Frame(atlas, SHOP_BACKDROP_FRAME), pivot);
@@ -1997,25 +2036,38 @@ mod tests {
         // 0065c000 : (−48, 18) → (−1584, −360), (105, 18) → (2088, 1476).
         assert_eq!(GRID.project(SHOP_BACKDROP_CORNERS[0]), [-1584, -360]);
         assert_eq!(GRID.project(SHOP_BACKDROP_CORNERS[1]), [2088, 1476]);
-        // Facteur de la feuille /58 entrée 6 (006e21f8, 004bfba0) : le dessin
-        // le porte aussi, sinon la tuile de 117,6 laisserait un vide de même
-        // largeur entre deux pas. La projection, elle, garde le zoom 0,7.
+        // Le facteur de feuille 2,0 (006e21f8, 004bfba0) n'entre que dans le
+        // PAS, pas dans la bande peinte : 008565e4 ne reçoit que le zoom 0,7
+        // et 0078c814 multiplie la taille du module par cette seule échelle.
         let zoom = SHOP_WORLD_SCALE;
-        let sheet_factor: f32 = 2.;
-        let scale = zoom * sheet_factor;
-        assert!((scale - 1.4).abs() < 1e-6);
+        let scale = zoom;
+        assert!((scale - 0.7).abs() < 1e-6);
+        // Bande peinte : 168 × 0,7 = 117,6 sur 42 × 0,7 = 29,4.
+        let tile = SHOP_BACKDROP_TILE.map(|v| v * scale);
+        assert!((tile[0] - 117.6).abs() < 0.01 && (tile[1] - 29.4).abs() < 0.01);
         let anchor = [480., 320.];
+        // Le cadrage (−159, −370) de 00552ddc(UI, 1) laisserait le haut de
+        // l'écran hors du pavage (y < 327, constaté en essai) : le monde garde
+        // CENTER, et le coin projeté tombe au-dessus de l'écran.
         let corners = SHOP_BACKDROP_CORNERS
             .map(|c| GRID.project(c).map(|v| v as f32))
             .map(|c| screen(c, CENTER, zoom, anchor));
-        let step = SHOP_BACKDROP_TILE.map(|v| v * scale);
-        // 235,2 × 58,8 : la tuile peinte et le pas ont la même taille ; la
-        // frame 32 empile deux bandes de 42 à 42 d'écart, soit 58,8 après
-        // facteur, donc chaque pas en y recouvre exactement une bande.
+        // (−1584, −360) → −589,6 sur −34,9 : le coin tombe hors écran en haut
+        // et à gauche, le pavage couvre donc tout le canevas.
+        assert!((corners[0][0] + 589.6).abs() < 0.01, "{:?}", corners[0]);
+        assert!((corners[0][1] + 34.9).abs() < 0.01, "{:?}", corners[0]);
+        // Pas : 0078b830/0078b868(0x20) × 2,0 × 0,7 = 235,2 × 58,8.
+        let step = SHOP_BACKDROP_TILE.map(|v| v * zoom * SHOP_BACKDROP_METRIC);
         assert!((step[0] - 235.2).abs() < 0.01 && (step[1] - 58.8).abs() < 0.01);
+        // La frame 32 empile deux bandes de 42 à 42 d'écart : à l'échelle 0,7
+        // les deux bandes se suivent (29,4 + 29,4 = 58,8) et ferment le pas
+        // en y ; en x, la bande de 117,6 laisse la moitié du pas au fond uni
+        // que 0073f004 / 00740224 peignent avant (0052adb0, début).
+        assert!((2. * tile[1] - step[1]).abs() < 0.01);
+        assert!((tile[0] * 2. - step[0]).abs() < 0.01);
         // Le canevas de référence 1170 × 640 demande 5 colonnes et 11 rangées
         // utiles : 5 × 235,2 = 1176 et 11 × 58,8 = 646,8.
-        let tiles = shop_backdrop_tiles(corners[0], corners[1], scale, [960., 640.]);
+        let tiles = shop_backdrop_tiles(corners[0], corners[1], step, [960., 640.]);
         // La grille garde la phase du coin projeté : chaque tuile est à un
         // nombre entier de pas de ce coin.
         for t in &tiles {
@@ -2026,9 +2078,10 @@ mod tests {
                 "{t:?}"
             );
         }
-        // Le canevas de référence 960 × 640 est couvert : chaque côté et le
-        // centre tombent dans une tuile.
-        for p in [[0., 0.], [480., 320.], [959., 639.]] {
+        // La première rangée est au-dessus de l'écran (−34,9) : le pavage
+        // couvre tout le canevas, du haut jusqu'au bas.
+        assert!(tiles.iter().all(|t| t[1] >= -34.9 - 1e-3));
+        for p in [[0., 0.], [480., 320.], [0., 639.], [959., 639.]] {
             assert!(
                 tiles.iter().any(|t| t[0] <= p[0]
                     && p[0] < t[0] + step[0]
@@ -2041,9 +2094,8 @@ mod tests {
         assert!(tiles
             .iter()
             .all(|t| t[0] + step[0] >= 0. && t[0] <= 960. && t[1] + step[1] >= 0. && t[1] <= 640.));
-        // Le canevas réel 1170 × 640 (fenêtre 955 × 522) est couvert par le
-        // même pavage : 5 colonnes de 235,2 et 11 rangées de 58,8.
-        let wide = shop_backdrop_tiles(corners[0], corners[1], scale, [1170., 640.]);
+        // Le canevas réel 1170 × 640 (fenêtre 955 × 522) est couvert aussi.
+        let wide = shop_backdrop_tiles(corners[0], corners[1], step, [1170., 640.]);
         for p in [
             [0., 0.],
             [1169., 0.],
@@ -2059,6 +2111,19 @@ mod tests {
                 "{p:?} hors du fond"
             );
         }
+    }
+
+    /// L'image est effacée en bleu ciel (l. 513813 :
+    /// `glClearColor(0x3e24a4a5, 0x3f2dadae, 1.0, 1.0)` + `glClear(0x4000)`).
+    /// Avec le cadrage de P19, c'est ce fond que laisse voir la bande
+    /// au-dessus de la première rangée d'eau (y < 327).
+    #[test]
+    fn the_frame_is_cleared_with_the_sky_colour_of_the_binary() {
+        assert!((SKY.r - 0.160_784_32).abs() < 1e-6, "{}", SKY.r);
+        assert!((SKY.g - 0.678_431_4).abs() < 1e-6, "{}", SKY.g);
+        assert_eq!((SKY.b, SKY.a), (1., 1.));
+        assert_eq!(f32::from_bits(0x3e24_a4a5), SKY.r);
+        assert_eq!(f32::from_bits(0x3f2d_adae), SKY.g);
     }
 
     #[test]
