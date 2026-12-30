@@ -67,6 +67,29 @@ pub(in crate::loading) const ICON_SHEET_KEY: u16 = u16::MAX - 1;
 /// `0071e6bc` : une animation d'icône nulle est remplacée par `0x42` (66).
 pub(in crate::loading) const ICON_FALLBACK: u32 = 0x42;
 
+/// `0071e6bc` (ELF `0x61e79c`–`0x61e7c4`) : la bulle et son icône ne sont pas
+/// posées au seul point projeté de l'acteur. Après `0073c1b0`, le dessin du
+/// QuestNPC appelle `0078baac(corps, image courante, 0, &rect)` et ajoute en
+/// `y` le **`y` du premier rectangle de l'image du corps** multiplié par la
+/// projection du monde (`DAT_019ac320 + 0x38` × `UI+0x11e50`), c'est-à-dire
+/// par le zoom du monde **sans** le 0,75 que `0071c050` réserve au corps :
+///
+/// ```text
+/// 61e79c  bl 0078baac            ; rect 0 de l'image courante du corps
+/// 61e7b0  ldur s0, [x29, #-0x4c] ; rect.y
+/// 61e7b4  fmul s1, s10, s11      ; monde × zoom (sans 0,75)
+/// 61e7bc  scvtf s0, s0
+/// 61e7c0  fmul s0, s1, s0
+/// 61e7c4  fadd s9, s9, s0        ; s9 = y rendue par 0073c1b0
+/// ```
+///
+/// `world` est le produit `monde × zoom` déjà employé par la projection ;
+/// `body_rect_y` est négatif (haut de l'image du corps, ex. −74 pour Sid).
+#[cfg_attr(not(test), allow(dead_code))]
+pub(in crate::loading) fn marker_lift(body_rect_y: i32, world: f32) -> f32 {
+    body_rect_y as f32 * world
+}
+
 /// `00499958` : la caméra se pose sur l'acteur, `DAT_0198695c >> 2` (640 / 4
 /// = 160) divisé par l'échelle au-dessus de son point.
 pub(in crate::loading) const FOCUS_LIFT: i32 = 640 >> 2;
@@ -259,7 +282,13 @@ impl Caption {
                 0.,
                 baseline(&self.labels.header, 1.) - ((self.block() - self.height) / 2) as f32,
             );
-        if style == Style::Button {
+        if style == Style::Task {
+            let item = loading_text(&font, &self.labels.texts[0], mark.to_array());
+            screen.paint(&compose(view, &[item]), style.tint(), &self.labels.texture);
+        } else {
+            // 00542d64 (titre de P24), 00543028 (corps de P24) et 005e0050
+            // (bouton) : 0078e550(0,0,0, police) puis 0053f500 à (x+1, y+1)
+            // avec alpha × 0,3333 avant la palette 0 et le texte à (x, y).
             text_layer(
                 screen,
                 view,
@@ -269,14 +298,14 @@ impl Caption {
                 mark,
                 1.,
             );
-        } else {
-            let item = loading_text(&font, &self.labels.texts[0], mark.to_array());
-            screen.paint(&compose(view, &[item]), style.tint(), &self.labels.texture);
         }
     }
 }
 
-// 0053f910 cas 0 et 1, UI+11fe8 nul. 005e0050 ajoute l'ombre.
+// 0053f910 cas 0 et 1, UI+11fe8 nul. Tous les textes de P24 et P8 posent
+// l'ombre noire de 00542d64 / 00543028 / 005e0050 (0078e550(0,0,0), copie à
+// +1,+1, alpha × 0,3333) ; seule la variante 1 des libellés de tâches
+// (006ce860, `Task`) reste sans ombre.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Style {
     Plain,
@@ -723,6 +752,17 @@ mod tests {
         assert_eq!(SHEET, 4);
         assert_eq!(ANIMATION, 48);
         assert_eq!(SCALE, 1.);
+    }
+
+    /// `0071e6bc` : la bulle est levée de `rect.y × monde × zoom`, sans le
+    /// 0,75 du corps. Sid (`46_005`) arrêté : frame 41, rect 0 `(−17, −74,
+    /// 29, 79)`.
+    #[test]
+    fn the_bubble_is_lifted_by_the_body_rect() {
+        assert_eq!(marker_lift(-74, 1.884), -74. * 1.884);
+        assert_eq!(marker_lift(0, 1.884), 0.);
+        // 139 px plus haut que le point de l'acteur au zoom 1,884.
+        assert!((marker_lift(-74, 1.884) - (-139.416)).abs() < 1e-2);
     }
 
     /// `0073cb08` : bornes comprises, comme le test du binaire.
