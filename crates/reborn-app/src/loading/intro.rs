@@ -227,16 +227,15 @@ const INTRO_LINES: [(&str, usize); 6] = [
     ("Dialog_NewStoryDialog_1_8", 1),
 ];
 
-// 004e7784, appels 006f36cc. Voir research/84.
-const SECOND_LINES: [(&str, usize); 7] = [
-    ("Dialog_NewStoryDialog_2_1", 1),
-    ("Dialog_NewStoryDialog_2_2", 0),
-    ("Dialog_NewStoryDialog_2_3", 1),
-    ("Dialog_NewStoryDialog_2_4", 0),
-    ("Dialog_NewStoryDialog_2_6", 1),
-    ("Dialog_NewStoryDialog_2_7", 0),
-    ("Dialog_NewStoryDialog_2_8", 1),
-];
+// 004e7784 cas 2, appels 006f36cc : la file du second dialogue vient de
+// `reborn_core::tutorial::SECOND_STORY_LINES` (research/84 et 99).
+fn script(second_story: bool) -> &'static [(&'static str, usize)] {
+    if second_story {
+        &reborn_core::tutorial::SECOND_STORY_LINES
+    } else {
+        &INTRO_LINES
+    }
+}
 
 fn wrap(text: &str, width: f32, font: &Font<'_>) -> Option<String> {
     let mut lines = Vec::new();
@@ -306,13 +305,8 @@ impl Dialogue {
             space,
             (height + leading) as f32,
         );
-        let script: &[_] = if second_story {
-            &SECOND_LINES
-        } else {
-            &INTRO_LINES
-        };
-        let mut lines = Vec::with_capacity(script.len());
-        for &(key, side) in script {
+        let mut lines = Vec::with_capacity(script(second_story).len());
+        for &(key, side) in script(second_story) {
             let text = lang.get(key)?;
             for c in text.chars().chain([' ']).filter(|&c| c != '\n') {
                 let frame = header.frames.get(font.glyph(c)?)?;
@@ -526,6 +520,81 @@ impl Dialogue {
     pub(super) fn closed(&self) -> bool {
         self.cursor == Cursor::Closed
     }
+
+    /// Réarme la file au premier rang : 006f3dfc vide la file puis 004e7784
+    /// y remet les sept répliques, et l'animation de la flèche repart du rang
+    /// zéro (005f1250).
+    pub(super) fn reopen(&mut self, now: u64) {
+        self.cursor = Cursor::Line(0);
+        self.opened_ms = now;
+    }
+}
+
+/// Second dialogue de l'histoire (004e7784 cas 2) : l'attente de 1000 ms par
+/// 006f3c24, puis les sept répliques de `SECOND_STORY_LINES`. Il n'est ouvert
+/// que lorsqu'un `TutorialExit` passe à `SecondStory`, sans le diagnostic
+/// `REBORN_HUD_PREVIEW=story2` qui reste disponible à part.
+pub(super) struct SecondScreen {
+    exit: reborn_core::tutorial::TutorialExit,
+    dialogue: Dialogue,
+    tail: std::cell::Cell<bool>,
+}
+
+impl SecondScreen {
+    pub(super) fn open(
+        exit: reborn_core::tutorial::TutorialExit,
+        mut dialogue: Dialogue,
+        now: u64,
+    ) -> Option<Self> {
+        exit.second_story()?;
+        dialogue.reopen(now);
+        Some(Self {
+            exit,
+            dialogue,
+            tail: std::cell::Cell::new(false),
+        })
+    }
+
+    /// 006f3c24 : l'attente de 1000 ms précède le premier 006f36cc.
+    pub(super) fn update(&mut self, now: u64) {
+        let Some(story) = self.exit.second_story_mut() else {
+            return;
+        };
+        story.update(now);
+        let finished = story.done();
+        let tail = story.calls_level_step_tail();
+        if finished && tail && !self.tail.replace(true) {
+            // 0050b734(UI, 2, 0) : compteurs player+0x2e4/+0x2e8 non décodés
+            // (U038), donc aucun effet inventé ici.
+            eprintln!("Second dialogue terminé : 0050b734(UI, 2, 0) attendu (U038).");
+        }
+    }
+
+    /// 006f56ac : chaque relâchement active la réplique suivante ; la
+    /// septième referme la file.
+    pub(super) fn release(&mut self) -> bool {
+        let Some(story) = self.exit.second_story_mut() else {
+            return false;
+        };
+        if !story.activate_line() {
+            return false;
+        }
+        self.dialogue.advance()
+    }
+
+    /// Le panneau P55 reste dessiné tant qu'une réplique est affichée.
+    pub(super) fn shows_lines(&self) -> bool {
+        self.exit.second_story().is_some_and(|story| {
+            matches!(
+                story.state(),
+                reborn_core::tutorial::SecondDialogue::Lines { .. }
+            )
+        })
+    }
+
+    pub(super) fn draw(&self, screen: &LoadingScreen, size: [u32; 2], now: u64) {
+        self.dialogue.draw(screen, size, now);
+    }
 }
 
 #[cfg(test)]
@@ -541,6 +610,13 @@ mod profile_tests {
         }
         assert_eq!(cursor, Cursor::Closed);
         assert!(!cursor.activate(INTRO_LINES.len()));
+    }
+
+    #[test]
+    fn second_story_script_is_the_tutorial_queue() {
+        assert_eq!(script(true), &reborn_core::tutorial::SECOND_STORY_LINES[..]);
+        assert_eq!(script(false), &INTRO_LINES[..]);
+        assert_eq!(script(true).len(), 7);
     }
 
     #[test]

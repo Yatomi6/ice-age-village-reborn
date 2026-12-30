@@ -9,7 +9,7 @@ mod companion;
 #[path = "market.rs"]
 mod market;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
-use reborn_core::tutorial::{FirstFamily, Stage};
+use reborn_core::tutorial::{FirstFamily, Stage, TutorialExit, LEVEL_UP_PANEL};
 use std::cell::Cell;
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
@@ -40,6 +40,27 @@ const MESSAGES: [&str; 3] = [
 // quand *1982e88 est nul. Boîtes logiques dérivées des fiches (research 68 §4).
 const STUFF_BOX: (i32, i32, i32, i32) = (850, 532, 100, 100);
 const SHOP_BOX: (i32, i32, i32, i32) = (850, 93, 99, 91);
+// FUN_00492a4c : UI+0xcd0 cumule les deltas UI+0xcc0, chacun borné à 200 ms.
+const CD0_MAX_DELTA_MS: u64 = 200;
+// 004aca24 lit le bit 1 de l'octet UI+0xcd1, soit le bit 9 du compteur
+// UI+0xcd0 (seul écrivain : FUN_00492a4c ; seule lecture de l'octet :
+// FUN_0054313c). C'est un battement, pas un drapeau de profil.
+const CD1_BIT1: u32 = 1 << 9;
+// UI+0xb34 : seul écrivain non nul FUN_005269b8 (XP massive forcée) ; remis
+// à 0 par FUN_004878e8. Aucun de ces chemins n'existe dans le client.
+const EXIT_SKIP_B34: bool = false;
+// UI+0x17f2 : aucune écriture dans le dump, une seule lecture (FUN_004878e8).
+const EXIT_UI_17F2: bool = false;
+
+// FUN_00492a4c.
+fn exit_clock_add(clock_ms: u32, delta_ms: u64) -> u32 {
+    clock_ms.wrapping_add(delta_ms.min(CD0_MAX_DELTA_MS) as u32)
+}
+
+// 004aca24.
+fn cd1_bit1(clock_ms: u32) -> bool {
+    clock_ms & CD1_BIT1 != 0
+}
 
 pub(in crate::loading) struct Habitat {
     rows: Vec<Vec<i16>>,
@@ -53,6 +74,18 @@ pub(in crate::loading) struct Habitat {
     panel: Option<companion::Panel>,
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
+    /// Sortie du tutoriel : profil local niveau 1, XP 0, seuils 21_011.
+    game: std::cell::RefCell<reborn_core::Game>,
+    /// 006f6aac → 004cc21c → 004aca24 → 00526f88 → 004bcc38(0xb).
+    exit: std::cell::RefCell<Option<TutorialExit>>,
+    /// 004e7784 cas 2, ouvert par 004d1858 sur P55 (19_055).
+    second: std::cell::RefCell<Option<super::SecondScreen>>,
+    /// P55 chargé avec la file du second dialogue, pris à son ouverture.
+    second_dialogue: std::cell::RefCell<Option<super::Dialogue>>,
+    exit_clock: Cell<u32>,
+    exit_last: Cell<u64>,
+    /// 004e7784 cas 2 déjà appliqué à la scène (acteurs 0 et 1).
+    second_placed: Cell<bool>,
     step: Stage,
     drawer_open: bool,
     social_locked: bool,
@@ -224,6 +257,21 @@ impl Habitat {
             let frame = if text.lines().count() < 2 { 99 } else { 98 };
             messages.push((text, frame));
         }
+        // 21_011 : seuils de niveau du profil neuf (niveau 1, XP 0).
+        let levels = reborn_formats::tables::parse_levels(
+            &std::fs::read(cache.join("tables/21_011.bin")).ok()?,
+        )?;
+        let start = reborn_formats::village::parse_village(
+            &std::fs::read_to_string(cache.join("amz/start.data")).ok()?,
+        )
+        .ok()?;
+        let mut game = reborn_core::Game::new(&start);
+        if !game.set_level_steps(reborn_formats::tables::level_steps(&levels)?) {
+            return None;
+        }
+        // 004e7784 cas 2 : le second dialogue réutilise P55 avec la file
+        // `SECOND_STORY_LINES`. Son absence ne prive pas le client du HUD.
+        let second_dialogue = super::Dialogue::load(cache, lang, header, mapping, advances, true);
         let portrait = Sprite::load(cache, rows[107][5], &[usize::try_from(rows[107][6]).ok()?])?;
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
@@ -343,6 +391,13 @@ impl Habitat {
             panel,
             family: Cell::new(None),
             confirm_press: Cell::new(None),
+            game: std::cell::RefCell::new(game),
+            exit: std::cell::RefCell::new(None),
+            second: std::cell::RefCell::new(None),
+            second_dialogue: std::cell::RefCell::new(second_dialogue),
+            exit_clock: Cell::new(0),
+            exit_last: Cell::new(0),
+            second_placed: Cell::new(false),
             step: Stage::Tools,
             drawer_open: false,
             social_locked,
@@ -361,6 +416,19 @@ impl Habitat {
     ) {
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
             return;
+        }
+        // 004e7784 cas 2 : le second dialogue occupe l'écran dès la première
+        // réplique ; pendant l'attente de 1000 ms, la scène reste visible.
+        if let Some(second) = self.second.borrow().as_ref() {
+            if !self.second_placed.replace(true) {
+                if let Some(scene) = &screen.projection {
+                    scene.place_second_story();
+                }
+            }
+            if second.shows_lines() {
+                second.draw(screen, size, (get_time() * 1000.) as u64);
+                return;
+            }
         }
         let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let Some(view) = Viewport::new([w, 640], size) else {
@@ -524,6 +592,10 @@ impl Habitat {
         self.family.get()?.effect(ms)
     }
     pub(in crate::loading) fn update(&self, elapsed: u64) {
+        self.tick_exit_clock(elapsed);
+        if let Some(second) = self.second.borrow_mut().as_mut() {
+            second.update(elapsed);
+        }
         let Some(mut family) = self.family.get() else {
             return;
         };
@@ -538,7 +610,72 @@ impl Habitat {
                 family.coins()
             );
         }
+        self.drive_exit(elapsed);
     }
+
+    // FUN_00492a4c : cumul des deltas bornés à 200 ms dans UI+0xcd0.
+    fn tick_exit_clock(&self, elapsed: u64) {
+        let delta = elapsed.saturating_sub(self.exit_last.get());
+        self.exit_last.set(elapsed);
+        self.exit_clock
+            .set(exit_clock_add(self.exit_clock.get(), delta));
+    }
+
+    /// 006f6aac → 004cc21c → 004aca24 : la file vidée arme UI+0x11ff6 ; P0 au
+    /// sommet et bit 1 de UI+0xcd1 accordent l'XP de sortie, qui passe le
+    /// profil au niveau 2 et ouvre le panneau 0xb (00526f88, 00497640).
+    fn drive_exit(&self, elapsed: u64) {
+        if self.step() != Stage::Exhausted {
+            return;
+        }
+        let level = self.game.borrow().level;
+        let mut slot = self.exit.borrow_mut();
+        // 004cc21c : UI+0x3b8 (gestionnaire du tutoriel) est présent, niveau < 2.
+        let exit = slot.get_or_insert_with(|| TutorialExit::at_queue_exhausted(true, level));
+        if *exit != TutorialExit::XpArmed {
+            return;
+        }
+        // P0 (19_000) reste le panneau supérieur du client à cette étape.
+        let mut game = self.game.borrow_mut();
+        if exit.award_exit_xp(Some(0), cd1_bit1(self.exit_clock.get()), &mut game) {
+            self.step_started.set(elapsed);
+            eprintln!(
+                "Sortie du tutoriel : niveau {} (00526f88), panneau {:#x} ouvert (00497640).",
+                game.level, LEVEL_UP_PANEL
+            );
+        }
+    }
+
+    /// 004bcc38(UI, 0xb) puis 004d1858 → 004e7784 cas 2. La composition du
+    /// panneau de montée de niveau n'est pas décodée (U038) : rien n'est
+    /// dessiné pour lui, et son relâchement le referme.
+    fn release_exit(&mut self, elapsed: u64) -> Option<bool> {
+        if let Some(second) = self.second.borrow_mut().as_mut() {
+            return Some(second.release());
+        }
+        let mut slot = self.exit.borrow_mut();
+        let exit = slot.as_mut()?;
+        if *exit != TutorialExit::LevelUpPanel || !exit.close_panel(LEVEL_UP_PANEL) {
+            return None;
+        }
+        if !exit.after_level_panel_close(elapsed, EXIT_SKIP_B34, EXIT_UI_17F2) {
+            return None;
+        }
+        let Some(dialogue) = self.second_dialogue.borrow_mut().take() else {
+            eprintln!("Second dialogue indisponible (19_055 ou .LANG) : U038.");
+            return Some(true);
+        };
+        let now = (get_time() * 1000.) as u64;
+        match super::SecondScreen::open(*exit, dialogue, now) {
+            Some(second) => {
+                self.second.borrow_mut().replace(second);
+                eprintln!("Second dialogue ouvert (004e7784 cas 2), attente 1000 ms.");
+            }
+            None => eprintln!("Second dialogue refusé hors niveau 2 : U038."),
+        }
+        Some(true)
+    }
+
     pub(in crate::loading) fn press_animal(&self, point: Vec2, inside: bool) {
         self.confirm_press.set(inside.then_some(point));
     }
@@ -622,6 +759,10 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
+        // Sortie du tutoriel : panneau 0xb puis second dialogue.
+        if let Some(done) = self.release_exit(elapsed) {
+            return done;
+        }
         if let Some(mut family) = self.family.get() {
             if self.confirm_press.take() != Some(p) {
                 return false;
@@ -699,6 +840,26 @@ impl Labels {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// FUN_00492a4c : UI+0xcd0 cumule les deltas UI+0xcc0 bornés à 200 ms ;
+    /// 004aca24 lit le bit 1 de l'octet UI+0xcd1, soit le bit 9 du compteur.
+    #[test]
+    fn exit_clock_pulses_bit_1_of_ui_cd1() {
+        assert_eq!(exit_clock_add(0, 2000), 200);
+        assert_eq!(exit_clock_add(200, 0), 200);
+        let mut clock = 0;
+        for _ in 0..3 {
+            clock = exit_clock_add(clock, 200);
+        }
+        assert_eq!(clock, 600);
+        assert!(cd1_bit1(clock));
+        assert!(!cd1_bit1(511));
+        assert!(cd1_bit1(512));
+        // Le battement retombe 512 ms plus tard.
+        assert!(!cd1_bit1(1024));
+        assert!(cd1_bit1(1536));
+    }
+
     #[test]
     fn anchors_preserve_margins_and_parent_offset() {
         let mut rows = vec![vec![0; 4]; 114];

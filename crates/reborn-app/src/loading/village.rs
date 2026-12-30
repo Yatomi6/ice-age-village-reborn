@@ -1,7 +1,7 @@
 //! Projection de contrôle de start.data. Profil et limites dans research/79.
 use super::*;
 use reborn_core::anim::{screen, IsoGrid, Timeline, DEFAULT_TICK_MS};
-use reborn_core::tutorial::Stage;
+use reborn_core::tutorial::{Stage, SECOND_STORY_DIRECTIONS, SECOND_STORY_POSITION_ACTOR0};
 use reborn_formats::{
     tables::{parse_elements, sprite_archive},
     village::parse_village,
@@ -459,6 +459,25 @@ impl Projection {
             passage: Passage::default(),
             family,
         })
+    }
+
+    /// 004e7784 cas 2 : acteur 0 en (8, 7) par 0073cdfc(0065bfd0, 0065c000),
+    /// puis 0071ed54 et 0071ed8c(.., 1) pour les directions 3 et 2.
+    pub(super) fn place_second_story(&self) {
+        let mut herd = self.walkers.borrow_mut();
+        for (index, &direction) in SECOND_STORY_DIRECTIONS.iter().enumerate() {
+            let Some(walker) = herd.list.get_mut(index) else {
+                continue;
+            };
+            if index == 0 {
+                let [x, y] = SECOND_STORY_POSITION_ACTOR0;
+                walker.world = GRID.project([x as f32, y as f32]).map(|v| v as f32);
+            }
+            // 0071ed8c laisse le lecteur sur l'arrêt de la direction posée.
+            if let Some(frame) = walkers::animation(0, direction as u32, 0) {
+                walker.animation = frame as usize;
+            }
+        }
     }
 
     pub(super) fn begin_arrival(&self, effect: usize, start: u64) {
