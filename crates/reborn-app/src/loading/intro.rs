@@ -268,6 +268,24 @@ impl Dialogue {
         advances: &[f32],
         second_story: bool,
     ) -> Option<Self> {
+        let keys: Vec<(String, usize)> = script(second_story)
+            .iter()
+            .map(|(key, side)| ((*key).to_owned(), *side))
+            .collect();
+        Self::load_keys(cache, lang, header, mapping, advances, &keys)
+    }
+
+    /// La même surface P55 (`19_055`, `005e1844` cas 55) pour une file
+    /// arbitraire de clés `.LANG` : `006c89b0` y met le texte `loc_intro` de
+    /// la quête (`006f36cc`, `param_13 = 3`).
+    pub(super) fn load_keys(
+        cache: &Path,
+        lang: &LoadedLang,
+        header: &BspriteHeader,
+        mapping: &[Option<u32>],
+        advances: &[f32],
+        keys: &[(String, usize)],
+    ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("panels/19_055.bin")).ok()?)?;
         if rows.len() != 12
             || rows[..5].iter().any(|r| r[0] != 1)
@@ -305,8 +323,9 @@ impl Dialogue {
             space,
             (height + leading) as f32,
         );
-        let mut lines = Vec::with_capacity(script(second_story).len());
-        for &(key, side) in script(second_story) {
+        let mut lines = Vec::with_capacity(keys.len());
+        for (key, side) in keys {
+            let side = *side;
             let text = lang.get(key)?;
             for c in text.chars().chain([' ']).filter(|&c| c != '\n') {
                 let frame = header.frames.get(font.glyph(c)?)?;
@@ -527,6 +546,50 @@ impl Dialogue {
     pub(super) fn reopen(&mut self, now: u64) {
         self.cursor = Cursor::Line(0);
         self.opened_ms = now;
+    }
+}
+
+/// `006f36cc` : le dialogue de la quête. `006c89b0`, sur la branche `+0x52`
+/// non nul (quête en attente), construit cette file avec
+/// - le texte `loc_intro` de la définition (`+0x78`, `006c89b0` le passe à
+///   `0072ea74` et `006f36cc` le reçoit en `param_6`) ;
+/// - `param_13 = 3`, la sorte de dialogue que `006f4ae8` lit en `+0x80` pour
+///   choisir l'état des commandes ;
+/// - `param_14 = +0x104` de la définition, le numéro d'acteur QuestNPC ;
+/// - les deux libellés `MessageCashConfirmCancel` (`param_24`) et
+///   `MessageCashConfirmYes` (`param_25`) ;
+/// - `param_5 = +0xf0`, l'animation de l'icône de la quête.
+///
+/// La surface est la même que le second dialogue (`005e1844` cas 55,
+/// `panels/19_055.bin`).
+pub(super) struct QuestScreen {
+    dialogue: Dialogue,
+    pub(super) key: String,
+    pub(super) yes: String,
+    pub(super) cancel: String,
+    pub(super) actor: u32,
+}
+
+impl QuestScreen {
+    pub(super) fn open(dialogue: Dialogue, key: &str, actor: u32) -> Self {
+        Self {
+            dialogue,
+            key: key.to_owned(),
+            yes: "MessageCashConfirmYes".to_owned(),
+            cancel: "MessageCashConfirmCancel".to_owned(),
+            actor,
+        }
+    }
+
+    pub(super) fn draw(&self, screen: &LoadingScreen, size: [u32; 2], now: u64) {
+        self.dialogue.draw(screen, size, now);
+    }
+
+    /// 006f56ac : le relâchement valide la réplique ; `006f3618` referme la
+    /// file quand il n'y en a plus. Rend vrai à la fermeture (la branche
+    /// `MessageCashConfirmYes` de `006f36cc`).
+    pub(super) fn release(&mut self) -> bool {
+        self.dialogue.advance() && self.dialogue.closed()
     }
 }
 

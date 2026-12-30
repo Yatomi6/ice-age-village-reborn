@@ -68,6 +68,19 @@ pub(in crate::loading) const ICON_FALLBACK: u32 = 0x42;
 /// = 160) divisé par l'échelle au-dessus de son point.
 pub(in crate::loading) const FOCUS_LIFT: i32 = 640 >> 2;
 
+/// `008697e0(param_1 = x, param_2 = y, param_3 = zoom, param_4 = 0x42480000,
+/// param_5 = 0x3ecccccd, caméra)` : seul point d'entrée d'un mouvement de
+/// caméra dans le binaire. `param_4` est le seuil de déclenchement du
+/// déplacement (`00869888` : `00739b88` distance au carré, le mouvement ne
+/// démarre que si elle atteint le carré du seuil) ; `0050bf6c` cas 4 / 0xb /
+/// 0xc / 0x1d / 0x1e / 0x30 et `00533d54` passent tous deux le littéral
+/// `0x42480000`, soit 50.
+pub(in crate::loading) const CAMERA_THRESHOLD: f32 = 50.;
+
+/// `008697e0` : `param_5 = 0x3ecccccd` (0,4), la tolérance de zoom que
+/// `00869948` teste avant d'armer un changement d'échelle (research/91).
+pub(in crate::loading) const CAMERA_ZOOM_TOLERANCE: f32 = 0.4;
+
 /// `0073cb08` : le doigt doit tomber dans le rectangle de la bulle, bornes
 /// comprises (`local_58 <= x && x <= local_50 && local_54 <= y && y <= local_4c`).
 pub(in crate::loading) fn inside(rect: [f32; 4], x: f32, y: f32) -> bool {
@@ -163,6 +176,14 @@ mod tests {
         assert_eq!(SHEET, 4);
         assert_eq!(ANIMATION, 48);
         assert_eq!(SCALE, 1.);
+    }
+
+    /// `008697e0` : seuil 50 et tolérance de zoom 0,4, les deux flottants
+    /// littéraux que `0050bf6c` et `00533d54` passent à la caméra.
+    #[test]
+    fn the_camera_call_takes_the_two_literals_of_008697e0() {
+        assert_eq!(CAMERA_THRESHOLD, 50.);
+        assert_eq!(CAMERA_ZOOM_TOLERANCE, 0.4);
     }
 
     /// `0073cb08` : bornes comprises, comme le test du binaire.

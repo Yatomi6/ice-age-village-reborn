@@ -982,12 +982,26 @@ impl Projection {
         } else {
             None
         };
-        // 00499958 : la quête offerte recentre la caméra sur son acteur.
+        // 00499958 puis 008697e0 : la quête offerte recentre la caméra sur
+        // son acteur, seuil 50 (`0x42480000`), tolérance de zoom 0,4
+        // (`0x3ecccccd`).
         let request = match self.focus_point(now) {
-            Some(point) => Some((point, 0.)),
+            Some(point) => Some((point, quest::CAMERA_THRESHOLD)),
             None => request,
         };
+        let before = pan.target;
         pan.sample(now, request);
+        if let Some((point, threshold)) = request {
+            if pan.target != before {
+                eprintln!(
+                    "008697e0 : caméra vers ({:.0}, {:.0}), seuil {:.0} px (00869888), tolérance de zoom {:.1} (00869948).",
+                    point.x,
+                    point.y,
+                    threshold,
+                    quest::CAMERA_ZOOM_TOLERANCE
+                );
+            }
+        }
         self.pan.set(Some(pan));
         Some(())
     }
@@ -1157,14 +1171,28 @@ impl Projection {
                 items.push(item);
             }
         }
-        // 00499958 : à l'ouverture de la quête, l'acteur porteur s'arrête
-        // (0071ed54 deux fois, puis 0071b7fc remet la durée du trajet).
+        // 006cc798 → 006cd254 : l'acteur qui porte la quête ouverte reprend
+        // +0x310 = 1 (il était inactif depuis 006cc45c), puis la queue de
+        // 006cc798 le remet à l'arrêt ; 00499958 (action 006f611c) l'arrête
+        // encore : 0071ed54 deux fois, puis 0071b7fc remet la durée du trajet.
         let offer = self.quest_marker.get();
         if offer != self.stopped_for.get() {
             self.stopped_for.set(offer);
             if let Some(offer) = offer {
-                self.walkers.borrow_mut().stop(offer.actor, now);
+                let mut herd = self.walkers.borrow_mut();
+                herd.activate(offer.actor, now);
+                herd.stop(offer.actor, now);
+                eprintln!(
+                    "Acteur QuestNPC {} réactivé (+0x310, 006cd254) puis arrêté (0071ed54 ×2, 0071b7fc, 00499958).",
+                    offer.actor
+                );
             }
+        }
+        // 00499958 : le pas 006f611c reste armé tant que la bulle de quête est
+        // offerte ; `0071ed54` / `0071b7fc` y sont rejoués, sinon `0071ee64`
+        // repart de lui-même au bout de 0xfa1 ms d'arrêt.
+        if let Some(offer) = offer {
+            self.walkers.borrow_mut().stop(offer.actor, now);
         }
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
         self.walkers.borrow_mut().update(now);
