@@ -23,6 +23,18 @@ const GRID: IsoGrid = IsoGrid {
 };
 const CENTER: [f32; 2] = [-56., 147.]; // 004c51dc et 01658680
 
+/// Effacement de l'image : `glClearColor(0x3e24a4a5, 0x3f2dadae, 1.0f, 1.0f)`
+/// puis `glClear(GL_COLOR_BUFFER_BIT)` au début de chaque image (l. 513813, la
+/// fonction qui précède `thunk_FUN_0073f37c`). Soit (0,1608 ; 0,6784 ; 1,0) =
+/// RVB (41, 173, 255) : le fond que laisse voir la boutique au-dessus de la
+/// première rangée d'eau (y < 327) est bleu ciel, pas noir.
+const SKY: Color = Color::new(
+    f32::from_bits(0x3e24_a4a5),
+    f32::from_bits(0x3f2d_adae),
+    1.,
+    1.,
+);
+
 /// 00552ddc(UI, 1) : `DAT_019acfa4/019acfb0 = DAT_019860d0 × (−159, −370)`,
 /// recopiés dans l'ancre par `008699d4(&DAT_019ac2e8, …)` (copie des deux
 /// premiers flottants = centre caméra). `DAT_019860d0` vaut 1,0 en profil
@@ -1150,6 +1162,8 @@ impl Projection {
         let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let view = Viewport::new([width, 640], size)?;
         let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
+        // Le binaire efface l'image en bleu ciel avant de peindre le monde.
+        clear_background(SKY);
         let mut items = Vec::with_capacity(self.objects.len());
         let ground = Atlas {
             id: GROUND,
@@ -1863,6 +1877,19 @@ mod tests {
                 "{p:?} hors du fond"
             );
         }
+    }
+
+    /// L'image est effacée en bleu ciel (l. 513813 :
+    /// `glClearColor(0x3e24a4a5, 0x3f2dadae, 1.0, 1.0)` + `glClear(0x4000)`).
+    /// Avec le cadrage de P19, c'est ce fond que laisse voir la bande
+    /// au-dessus de la première rangée d'eau (y < 327).
+    #[test]
+    fn the_frame_is_cleared_with_the_sky_colour_of_the_binary() {
+        assert!((SKY.r - 0.160_784_32).abs() < 1e-6, "{}", SKY.r);
+        assert!((SKY.g - 0.678_431_4).abs() < 1e-6, "{}", SKY.g);
+        assert_eq!((SKY.b, SKY.a), (1., 1.));
+        assert_eq!(f32::from_bits(0x3e24_a4a5), SKY.r);
+        assert_eq!(f32::from_bits(0x3f2d_adae), SKY.g);
     }
 
     #[test]
