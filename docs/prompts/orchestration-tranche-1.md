@@ -120,6 +120,13 @@ N'invente aucune valeur : tout vient des fichiers de l'APK. Ne cherche pas à
 vérifier visuellement, c'est le propriétaire qui juge le rendu.
 Commits par responsabilité sur ta branche.
 
+Termine aussi par la COMMANDE DE LANCEMENT du jeu, recopiée telle quelle :
+
+    cd /home/yatomi/code/perso/ice-age-village-reborn
+    REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+
+avec la liste de ce que le propriétaire doit voir à l'écran.
+
 Ne pousse pas, ne fusionne pas : c'est l'intégrateur qui fusionne. Termine
 impérativement ta réponse par le SHA complet de ton dernier commit
 (git rev-parse HEAD), le résultat de ./dev check et git log --oneline main..HEAD.

@@ -30,3 +30,9 @@ Actualise le relevé, la fiche de reprise et le tableau. Lance ./dev check,
 commite par responsabilité et donne au propriétaire la commande exacte
 pour chaque jalon. Ne déclare rien validé avant comparaison et essai
 propriétaire. Ne pousse pas sans nouvelle autorisation.
+
+**Commande de lancement du jeu** (à recopier dans ta réponse finale, avec ce que le propriétaire doit voir) :
+
+```bash
+REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+```

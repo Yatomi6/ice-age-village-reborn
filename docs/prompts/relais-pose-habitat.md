@@ -117,3 +117,9 @@ les changements souhaités dans ton fichier de progression :
 
 Ne déclare rien « validé » : seul le propriétaire valide. Donne-lui la
 commande exacte du jalon atteint.
+
+**Commande de lancement du jeu** (à recopier dans ta réponse finale, avec ce que le propriétaire doit voir) :
+
+```bash
+REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+```

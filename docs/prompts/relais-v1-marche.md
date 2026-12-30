@@ -93,3 +93,9 @@ Correctif + tests déterministes, note `research/108-v1-marche.md`, fichier de
 progression. Commits par responsabilité. **Ne pousse pas, ne fusionne pas** :
 termine par le **SHA complet** (`git rev-parse HEAD`), le résultat de
 `./dev check` et `git log --oneline main..HEAD`.
+
+**Commande de lancement du jeu** (à recopier dans ta réponse finale, avec ce que le propriétaire doit voir) :
+
+```bash
+REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+```
