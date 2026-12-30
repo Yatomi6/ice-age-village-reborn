@@ -109,7 +109,10 @@ pub(in crate::loading) struct Habitat {
     quest_rect: Cell<Option<[f32; 4]>>,
     /// 006c89b0 : le rang est conservé dans UI+11f2c pour 004e5064.
     quest_def: Cell<Option<usize>>,
-    quest_panel: Option<std::cell::RefCell<quest::Panel>>,
+    quest_panel: std::cell::RefCell<Option<quest::Panel>>,
+    /// `006c9af0` pose `+0x52` sur la définition ouverte ; `006c7be0` la relit
+    /// au retour au village, une seule fois par quête ouverte.
+    quest_intro: std::cell::Cell<bool>,
     quest_cache: std::path::PathBuf,
     quest_lang: LoadedLang,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
@@ -452,7 +455,8 @@ impl Habitat {
             habitat_entity,
             quest_offer: Cell::new(None),
             quest_rect: Cell::new(None),
-            quest_panel: None,
+            quest_panel: std::cell::RefCell::new(None),
+            quest_intro: std::cell::Cell::new(false),
             quest_def: Cell::new(None),
             quest_cache: cache.to_owned(),
             quest_lang: lang.clone(),
@@ -511,6 +515,17 @@ impl Habitat {
                     scene.focus_story_actor(actor);
                 }
             }
+            // 006c7be0 : la file P55 finie (`006f56ac`), la caméra ancrée sur
+            // Sid (`006f611c` → `00499958`, `008699d4`) et le village revenu,
+            // `006c89b0(gestionnaire, +0x344, 0, 0)` ouvre la présentation qui
+            // dit de cliquer sur la quête. Le drapeau `+0x52` de la définition
+            // a été posé par `006c9af0` (ici `open_quests`), pas avant la file.
+            if second.actor() == Some(0)
+                && self.quest_offer.get().is_some()
+                && !self.quest_intro.replace(true)
+            {
+                self.show_quest(quest::OFFER_PHASE);
+            }
             if second.shows_lines() {
                 // Même horloge que `Habitat::update` (temps de la scène),
                 // celle de l'ouverture de la file : `opened_ms` la porte.
@@ -523,16 +538,18 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
-        if let Some(panel) = &self.quest_panel {
-            let mut panel = panel.borrow_mut();
-            if panel
-                .refresh_counts(&self.quests.borrow(), &self.quest_cache)
-                .is_none()
-            {
-                eprintln!("U038 : mise à jour des compteurs P8 impossible.");
+        {
+            let mut guard = self.quest_panel.borrow_mut();
+            if let Some(panel) = guard.as_mut() {
+                if panel
+                    .refresh_counts(&self.quests.borrow(), &self.quest_cache)
+                    .is_none()
+                {
+                    eprintln!("U038 : mise à jour des compteurs P8 impossible.");
+                }
+                panel.draw(screen, view, unit, w as i32);
+                return;
             }
-            panel.draw(screen, view, unit, w as i32);
-            return;
         }
         if let Some(family) = self.family.get() {
             if family.stage == Stage::AnimalPanel && !family.busy() {
@@ -748,7 +765,7 @@ impl Habitat {
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
         // Suivre la définition affichée, même si le moteur a déjà changé active.
-        if self.quest_panel.is_none() && self.quest_offer.get().is_none() {
+        if self.quest_panel.borrow().is_none() && self.quest_offer.get().is_none() {
             if let Some(index) = self.quest_def.get() {
                 let mut log = self.quests.borrow_mut();
                 let level = self.game.borrow().level;
@@ -950,7 +967,7 @@ impl Habitat {
 
     /// 0071f160 ouvre P24 sur +52, 004e5064 réentre dans 006c89b0 avec
     /// +52 effacé. La définition vient du même rang aux deux passages.
-    fn show_quest(&mut self, phase: quest::Phase) {
+    fn show_quest(&self, phase: quest::Phase) {
         let log = self.quests.borrow();
         let def = match phase {
             quest::Phase::Intro => self
@@ -976,7 +993,7 @@ impl Habitat {
         };
         self.quest_offer.set(None);
         self.quest_rect.set(None);
-        self.quest_panel = Some(std::cell::RefCell::new(panel));
+        self.quest_panel.replace(Some(panel));
         eprintln!(
             "006c89b0 : {} → {:?}, acteur {}.",
             def.name, phase, def.intro_flag
@@ -1090,29 +1107,49 @@ impl Habitat {
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
         // 005e0850 cas 24 : seule la zone 3 commande 004dbf04.
-        if let Some(panel) = &mut self.quest_panel {
-            let panel = panel.get_mut();
-            // 006cd734 → 004e6018 : retour au village, sans achat implicite.
-            if panel.go_to_habitat(p, w, self.quests.get_mut()) {
-                self.quest_panel = None;
-                return true;
-            }
-            if panel.hit(p, w) {
-                match panel.phase() {
-                    quest::Phase::Intro => {
-                        if quest::accept_offer(self.quests.get_mut(), self.quest_def.get(), elapsed)
-                        {
-                            self.show_quest(quest::Phase::Tasks);
+        // 005e0850 cas 24 : bulle ou panneau ouvert : l'action est décidée
+        // sous l'emprunt, puis appliquée après l'avoir relâché.
+        enum QuestAction {
+            Stay,
+            Close,
+            AcceptIntro,
+        }
+        let action = {
+            let mut guard = self.quest_panel.borrow_mut();
+            match guard.as_mut() {
+                None => None,
+                Some(panel) => {
+                    // 006cd734 → 004e6018 : retour au village, sans achat implicite.
+                    if panel.go_to_habitat(p, w, self.quests.get_mut()) {
+                        Some(QuestAction::Close)
+                    } else if panel.hit(p, w) {
+                        match panel.phase() {
+                            quest::Phase::Intro => Some(QuestAction::AcceptIntro),
+                            quest::Phase::Tasks => Some(QuestAction::Close),
                         }
+                    } else {
+                        Some(QuestAction::Stay)
                     }
-                    quest::Phase::Tasks => self.quest_panel = None,
                 }
             }
-            return true;
+        };
+        match action {
+            Some(QuestAction::Stay) => return true,
+            Some(QuestAction::Close) => {
+                *self.quest_panel.borrow_mut() = None;
+                return true;
+            }
+            Some(QuestAction::AcceptIntro) => {
+                if quest::accept_offer(self.quests.get_mut(), self.quest_def.get(), elapsed) {
+                    self.show_quest(quest::Phase::Tasks);
+                }
+                return true;
+            }
+            None => {}
         }
-        // 0073cb08 puis 0071f160 : le clic sur la bulle de quête ouvre
-        // 006c89b0(gestionnaire, +0x344, 1, 0), qui construit le dialogue
-        // `Quest_Intro_*` et remet `+0x52` à zéro : la bulle disparaît.
+        // 0073cb08 puis 0071f160 : le clic sur la bulle de quête entre dans
+        // 006c89b0(gestionnaire, +0x344, 1, 0), phase `Tasks` ; la présentation
+        // `Intro` a déjà été ouverte par 006c7be0 au retour au village.
         // 0071f160 sort aussi quand un panneau est ouvert (006f71dc).
         let story_done = self
             .second
@@ -1122,7 +1159,7 @@ impl Habitat {
         if story_done {
             if let (Some(_), Some(rect)) = (self.quest_offer.get(), self.quest_rect.get()) {
                 if quest::inside(rect, p.x, p.y) {
-                    self.show_quest(quest::Phase::Intro);
+                    self.show_quest(quest::CLICK_PHASE);
                     return true;
                 }
             }

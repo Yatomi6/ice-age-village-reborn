@@ -133,6 +133,14 @@ pub(super) enum Phase {
     Tasks,
 }
 
+/// `006c7be0` → `006c89b0(gestionnaire, +0x344, 0, 0)` : la présentation s'ouvre
+/// au retour au village, la file P55 finie.
+pub(super) const OFFER_PHASE: Phase = Phase::Intro;
+
+/// `0071f160` → `006c89b0(gestionnaire, +0x344, 1, 0)` : le clic sur la bulle
+/// réentre avec l'autre phase.
+pub(super) const CLICK_PHASE: Phase = Phase::Tasks;
+
 struct Picture {
     sprite: Sprite,
     frame: usize,
@@ -928,6 +936,16 @@ mod tests {
         assert!((marker_lift(-74, 1.884) - (-139.416)).abs() < 1e-2);
     }
 
+    /// `006c7be0` et `0071f160` : les deux entrées de `006c89b0` ne donnent pas
+    /// la même phase. Le retour au village ouvre la présentation (0), le clic
+    /// sur la bulle entre dans les tâches (1).
+    #[test]
+    fn the_offer_opens_the_intro_and_the_click_the_tasks() {
+        assert_eq!(OFFER_PHASE, Phase::Intro);
+        assert_eq!(CLICK_PHASE, Phase::Tasks);
+        assert_ne!(OFFER_PHASE, CLICK_PHASE);
+    }
+
     /// `0073cb08` : bornes comprises, comme le test du binaire.
     #[test]
     fn the_click_test_includes_the_bounds() {
@@ -1122,9 +1140,9 @@ mod tests {
                 let pixel = button * vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.);
                 let hud = screen.preview.as_mut().unwrap();
                 assert!(hud.quests.get_mut().accept(&def.name, 100));
-                hud.quest_panel = Some(std::cell::RefCell::new(panel));
+                hud.quest_panel.replace(Some(panel));
                 assert!(hud.release_at(size, pixel, 101, None));
-                assert!(hud.quest_panel.is_none());
+                assert!(hud.quest_panel.borrow().is_none());
                 assert_eq!(hud.quests.get_mut().remaining_tasks(&def.name), 2);
             }
         });
