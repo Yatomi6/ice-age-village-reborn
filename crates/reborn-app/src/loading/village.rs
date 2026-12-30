@@ -22,11 +22,16 @@ const GRID: IsoGrid = IsoGrid {
 };
 const CENTER: [f32; 2] = [-56., 147.]; // 004c51dc et 01658680
 
-// 0086974c : la structure caméra DAT_019ac348 est construite par
-// l'initialiseur statique (0x2c9e7c) avec 0065bfd0/0065c000(49, 49), soit la
-// projection de la case (49, 49), zoom 1. CENTER est l'ancre 019ac2e8 écrite
-// en 004c51dc, pas le centre caméra : 00497504 lit DAT_019ac348.
-const CAMERA_CELL: [f32; 2] = [49., 49.];
+// 00552ddc, ouverture d'un panneau de la famille boutique (0x0d/0x13/0x15/0x1d).
+// Le compteur UI+0x11fe0 monte, le **centre caméra** DAT_019ac348 reçoit l'ancre
+// courante DAT_019ac2e8, puis l'ancre part sur le cadrage du panneau :
+// DAT_019acfa4/019acfb0 = DAT_019860d0 * -159/-370 (profil standard, 019860d0
+// = 1). 00497504 lit ce centre caméra : au deuxième panneau de la famille, le
+// départ de la pose est donc le cadrage du panneau, pas l'ancre du village.
+// Le tutoriel ouvre la boutique 0x13 (« Shop ») avant l'habitat 0x0d : le
+// départ est ce cadrage. La fermeture 00552ddc(UI,0) de 0x0d ne restaure rien
+// tant que le compteur reste positif.
+const PANEL_ANCHOR: [f32; 2] = [-159., -370.];
 const WAIT: u64 = 1000; // 00504e98, 006f62c8
 const MOVE: u64 = 1000; // 008699fc, 0167da40 et 0165b9d0
 #[cfg(test)]
@@ -500,8 +505,9 @@ impl Projection {
             family = Some(load_first_family(cache, offer)?);
             let model = elements.iter().find(|m| m.name == offer.name)?;
             // 00498d84 pose le pixel au centre de l'écran : le terme en
-            // pixels de 00497504 est nul et il reste (int)centre caméra.
-            let cell = GRID.cell(GRID.project(CAMERA_CELL))?;
+            // pixels de 00497504 est nul et il reste (int)centre caméra, ici
+            // le cadrage laissé par le panneau précédent (00552ddc).
+            let cell = GRID.cell([PANEL_ANCHOR[0] as i32, PANEL_ANCHOR[1] as i32])?;
             let (x, y) = reborn_core::tutorial::first_habitat_anchor(&map, &elements, model, cell)?;
             eprintln!("Contrôle P19 depuis {cell:?} vers ({x},{y}), sans achat.");
             let mut building = prepare(&model.name, x, y)?;

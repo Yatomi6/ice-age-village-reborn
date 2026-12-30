@@ -321,10 +321,11 @@ mod placement_tests {
 
     /// Forme du profil neuf : grille 98 x 98 à 0x401, deux parcelles 7 x 7
     /// en (0,0) et (7,0), mur 3 x 3 en (4,3), routes en x = 7 et y = 6.
-    /// Départ (49, 49) : 00497504 lit le centre caméra DAT_019ac348, construit
-    /// en 0086974c avec 0065bfd0/0065c000(49, 49). Cible ani_sloth 4 x 4.
+    /// Départ (-18, -12) : 00497504 lit le centre caméra DAT_019ac348, que
+    /// 00552ddc remplit avec le cadrage du panneau boutique (-159, -370)
+    /// ouvert avant l'habitat. Cible ani_sloth 4 x 4.
     #[test]
-    fn fresh_profile_replay_proposes_10_3() {
+    fn fresh_profile_replay_proposes_8_0() {
         let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98]).unwrap();
         for (x, y) in [(0, 0), (7, 0)] {
             grid.release(
@@ -346,6 +347,9 @@ mod placement_tests {
             },
             0x46,
         );
+        // env_tree_m (0, 0) et env_tree_balls (1, 2) de start.data.
+        grid.occupy(cell(0, 0), 0x46);
+        grid.occupy(cell(1, 2), 0x46);
         for y in 3..=6 {
             grid.occupy(cell(7, y), 0x802);
         }
@@ -353,12 +357,15 @@ mod placement_tests {
             grid.occupy(cell(x, 6), 0x802);
         }
         let target = Rect {
-            x: 49,
-            y: 49,
+            x: -18,
+            y: -12,
             width: 4,
             height: 4,
         };
-        assert_eq!(grid.market_anchor(target, WALL), Some((10, 3)));
+        // 004da8c4 borne (-18, -12) à (0, 0) ; 00531dc4 y voit l'empreinte
+        // sans bit 0x400 la plus proche ; 0065d4f0 (limite 5) échoue, puis
+        // 0065d4f0 (limite 100) retient (8, 0).
+        assert_eq!(grid.market_anchor(target, WALL), Some((8, 0)));
     }
 
     /// 004d68c0 relance 0065d4f0 avec la limite 100 quand la première passe
