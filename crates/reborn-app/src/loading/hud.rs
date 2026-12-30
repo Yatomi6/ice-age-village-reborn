@@ -64,6 +64,13 @@ fn cd1_bit1(clock_ms: u32) -> bool {
     clock_ms & CD1_BIT1 != 0
 }
 
+/// 00497640 : le panneau 0xb vit dans la pile `UI+0x240`, au-dessus de P0.
+/// La couche P0 est peinte pour le pas `Animal` du tutoriel ; une fois la
+/// file vidée (`Stage::Exhausted`), seule la pile du panneau la remplace.
+fn draws_p0_layer(stage: Stage, level_up: bool) -> bool {
+    stage == Stage::Animal || level_up
+}
+
 pub(in crate::loading) struct Habitat {
     rows: Vec<Vec<i16>>,
     buttons: Sprite,
@@ -433,7 +440,9 @@ impl Habitat {
                 }
             }
             if second.shows_lines() {
-                second.draw(screen, size, (get_time() * 1000.) as u64);
+                // Même horloge que `Habitat::update` (temps de la scène),
+                // celle de l'ouverture de la file : `opened_ms` la porte.
+                second.draw(screen, size, elapsed);
                 return;
             }
         }
@@ -460,7 +469,10 @@ impl Habitat {
                 }
                 return;
             }
-            if family.stage != Stage::Animal {
+            // 00497640 : le panneau 0xb est un panneau de la pile, posé
+            // au-dessus de P0 (bras 563060 et 565c88). En fin de file
+            // (`Stage::Exhausted`), la couche P0 reste donc peinte sous lui.
+            if !draws_p0_layer(family.stage, self.level_up_open()) {
                 return;
             }
         }
@@ -534,7 +546,7 @@ impl Habitat {
             );
         }
         // Panneau 0xb (P=11, 19_011), au-dessus de P0 : bras 563060 et 565c88.
-        if matches!(*self.exit.borrow(), Some(TutorialExit::LevelUpPanel)) {
+        if self.level_up_open() {
             if let Some(panel) = &self.level_up {
                 panel.draw(
                     screen,
@@ -658,7 +670,9 @@ impl Habitat {
         if *exit != TutorialExit::XpArmed {
             return;
         }
-        // P0 (19_000) reste le panneau supérieur du client à cette étape.
+        // P0 (19_000) reste le panneau inférieur de la pile à cette étape :
+        // 004aca24 lit l'identifiant du sommet (`UI+0x240`), pas un panneau
+        // de tutoriel.
         let mut game = self.game.borrow_mut();
         if exit.award_exit_xp(Some(0), cd1_bit1(self.exit_clock.get()), &mut game) {
             self.step_started.set(elapsed);
@@ -707,7 +721,10 @@ impl Habitat {
             eprintln!("Second dialogue indisponible (19_055 ou .LANG) : U038.");
             return Some(true);
         };
-        let now = (get_time() * 1000.) as u64;
+        // 004e7784 : l'attente de 1000 ms (006f3c24) court sur l'horloge de
+        // la scène, la même que `Habitat::update` ; mélanger `get_time()`
+        // décalait la fin d'attente d'un temps arbitraire.
+        let now = elapsed;
         match super::SecondScreen::open(*exit, dialogue, now) {
             Some(second) => {
                 self.second.borrow_mut().replace(second);
@@ -779,6 +796,12 @@ impl Habitat {
 
     pub(in crate::loading) fn drawer_open(&self) -> bool {
         self.drawer_open
+    }
+
+    /// Panneau 0xb ouvert par `00526f88` (00497640) : il est alors au sommet
+    /// de la pile `UI+0x240`, quelle que soit l'étape du tutoriel.
+    fn level_up_open(&self) -> bool {
+        matches!(*self.exit.borrow(), Some(TutorialExit::LevelUpPanel))
     }
 
     /// Relâchement d'un bouton P0. Filtre 006fb1b0 : pas 0 → (0, 0x4f) si
@@ -900,6 +923,43 @@ mod tests {
         // Le battement retombe 512 ms plus tard.
         assert!(!cd1_bit1(1024));
         assert!(cd1_bit1(1536));
+    }
+
+    /// 004aca24 : l'XP de sortie attend le premier battement du compteur
+    /// `UI+0xcd0`. Trente-deux images de 16 ms l'atteignent ; la 31e non.
+    #[test]
+    fn exit_award_follows_the_cd0_pulse_after_queue_exhausted() {
+        let mut game = reborn_core::Game::new(&reborn_formats::village::Village {
+            bounds: [0, 0, 10, 10],
+            plots: vec![],
+            objects: vec![],
+        });
+        assert!(game.set_level_steps(vec![1, 3, 5]));
+        let mut exit = TutorialExit::at_queue_exhausted(true, game.level);
+        assert_eq!(exit, TutorialExit::XpArmed);
+        let mut clock = 0u32;
+        for _ in 0..31 {
+            clock = exit_clock_add(clock, 16);
+            assert!(!exit.award_exit_xp(Some(0), cd1_bit1(clock), &mut game));
+        }
+        assert_eq!(clock, 496);
+        assert_eq!((game.level, exit), (1, TutorialExit::XpArmed));
+        clock = exit_clock_add(clock, 16);
+        assert!(exit.award_exit_xp(Some(0), cd1_bit1(clock), &mut game));
+        assert_eq!((game.level, game.xp), (2, 0));
+        assert_eq!(exit, TutorialExit::LevelUpPanel);
+    }
+
+    /// Le panneau 0xb est posé au-dessus de P0 : la couche P0 doit rester
+    /// peinte en fin de file, sinon le panneau n'est jamais dessiné.
+    #[test]
+    fn level_up_panel_keeps_the_p0_layer_after_queue_exhausted() {
+        assert!(!draws_p0_layer(Stage::Exhausted, false));
+        assert!(draws_p0_layer(Stage::Exhausted, true));
+        assert!(draws_p0_layer(Stage::Animal, false));
+        assert!(draws_p0_layer(Stage::Animal, true));
+        assert!(!draws_p0_layer(Stage::Placement, false));
+        assert!(!draws_p0_layer(Stage::Market, false));
     }
 
     #[test]
