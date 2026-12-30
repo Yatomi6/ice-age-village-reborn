@@ -100,7 +100,8 @@ const BAR_FIRST_LEVEL: u32 = 1;
 // les allume que sous la fenêtre horaire `UI+0x12005`/`UI+0x12006`, au
 // niveau 1 (U046). Fiches 2 et 4 (zones 149×20) restent sans effet : aucun
 // appui de HUD n'ouvre la boutique dans ce module.
-const BAR_ROOT: usize = 7;
+// Aucune fiche de la barre ne sert de racine : la table ne nomme pas de
+// racine, seule l'ancre par fiche compte (`005536bc`, voir `bar_position`).
 const BAR_ROWS: [usize; 10] = [5, 6, 7, 11, 12, 13, 15, 67, 93, 94];
 const BAR_AVATAR_ROW: usize = 94;
 // Fiches 59 et 60 de 19_000 (éléments 15 et 16, type 7, 122×20 en
@@ -128,15 +129,40 @@ fn bar_amount_center(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     bar_position(rows, i, width) + vec2(f32::from(row[5] >> 1), f32::from(row[6] >> 1))
 }
 
-// 005536bc : la racine de la barre est la fiche 0 elle-même, son X glisse de
-// `x·w/960 − x` comme la racine 134 de P19 (market.rs).
+// 005536bc : le drapeau d'ancre est `word[28]` pour le type 1 et `word[12]`
+// pour le type 7 (`psVar8 + 0x1c` / `psVar8 + 0xc`, test `& 1`). À 0 le
+// décalage horizontal vient de `DAT_019860d0` : `(int)(scale·x) − x`, scale
+// fixé une fois par `0052fad0` / `0x4a6240` à 0.5 si le plus petit côté de
+// l'écran < 0x141, 2.0 si le plus grand > 0x7ff, 1.0 sinon. Les dix fiches de
+// `BAR_ROWS` et les fiches 59/60 ont le drapeau à 0 : en résolution standard
+// (321…2047 px) leur x est donc exactement le x de table, sans lissage
+// proportionnel. La formule `racine 7 : x·w/960 − x` du lot précédent n'avait
+// aucune source dans `005536bc`.
+fn bar_scale(width: i32) -> f32 {
+    if width < 0x141 {
+        0.5
+    } else if width > 0x7ff {
+        2.0
+    } else {
+        1.0
+    }
+}
+
 fn bar_position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let row = &rows[i];
-    let x = i32::from(rows[BAR_ROOT][2]);
-    vec2(
-        f32::from(row[2]) + (x * width / 960 - x) as f32,
-        f32::from(row[3]),
-    )
+    let flag = if row.first() == Some(&1) {
+        row.get(28).copied().unwrap_or(0)
+    } else {
+        row.get(12).copied().unwrap_or(0)
+    };
+    let x = i32::from(row[2]);
+    let dx = if flag & 1 != 0 {
+        // Branche ancrée de 005536bc : (DAT_01986960 · x)/0x3c0 − x.
+        (width * x) / 960 - x
+    } else {
+        (bar_scale(width) * x as f32) as i32 - x
+    };
+    vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
 }
 
 pub(in crate::loading) struct Habitat {
@@ -1699,7 +1725,13 @@ mod tests {
         assert_eq!(bar_position(&rows, 5, 960), vec2(683., 0.));
         assert_eq!(bar_position(&rows, 7, 960), vec2(7., 0.));
         // À 1280 la racine 7 glisse de 7·1280/960 − 7 = 2.
-        assert_eq!(bar_position(&rows, 5, 1280), vec2(685., 0.));
+        assert_eq!(bar_position(&rows, 5, 1280), vec2(683., 0.));
+        // 005536bc, drapeau d'ancre 0 : les dix fiches gardent leur x de table
+        // à 1280 comme à 960 (DAT_019860d0 = 1.0).
+        for i in BAR_ROWS {
+            assert_eq!(bar_position(&rows, i, 1280).x, f32::from(rows[i][2]));
+            assert_eq!(bar_position(&rows, i, 960).x, f32::from(rows[i][2]));
+        }
     }
 
     /// 006c57b8 au chargement : 006c9af0 ouvre la quête du niveau et
@@ -1814,7 +1846,7 @@ mod tests {
         assert_eq!(bar_amount_center(&rows, 59, 960), vec2(619., 28.));
         assert_eq!(bar_amount_center(&rows, 60, 960), vec2(800., 28.));
         // Les montants restent sur les champs quand la barre glisse.
-        assert_eq!(bar_amount_center(&rows, 59, 1280), vec2(621., 28.));
+        assert_eq!(bar_amount_center(&rows, 59, 1280), vec2(619., 28.));
     }
 
     /// 0080834c : le portefeuille du profil neuf vaut 5000 et 20 ; 00808580
