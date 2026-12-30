@@ -937,8 +937,14 @@ impl Habitat {
             quest::Phase::Tasks => log.active_def(),
         };
         let Some(def) = def else { return };
-        let Some(panel) = quest::Panel::load(&self.quest_cache, &self.quest_lang, def, &log, phase)
-        else {
+        let Some(panel) = quest::Panel::load(
+            &self.quest_cache,
+            &self.quest_lang,
+            def,
+            &log,
+            phase,
+            self.habitat_entity.as_deref(),
+        ) else {
             eprintln!(
                 "U038 : composition {:?} indisponible pour {}.",
                 phase, def.name
@@ -1063,6 +1069,11 @@ impl Habitat {
         // 005e0850 cas 24 : seule la zone 3 commande 004dbf04.
         if let Some(panel) = &mut self.quest_panel {
             let panel = panel.get_mut();
+            // 006cd734 → 004e6018 : retour au village, sans achat implicite.
+            if panel.go_to_habitat(p, w, self.quests.get_mut()) {
+                self.quest_panel = None;
+                return true;
+            }
             if panel.hit(p, w) {
                 match panel.phase() {
                     quest::Phase::Intro => {

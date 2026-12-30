@@ -294,7 +294,37 @@ impl Style {
     }
 }
 
+// 006cddc0 (mode 2), 006cd734 : branche spécifique de la première famille.
+// Le type 11 de cette espèce n'a pas de commande de déplacement.
+fn go_to_available(quest: &str, task: &TaskDef, count: u32, habitat: Option<&str>) -> bool {
+    quest == "Breeding1"
+        && task.kind == 10
+        && task.f0 == 2
+        && count < u32::from(task.c)
+        && habitat == Some(task.entity.as_str())
+}
+
+struct GoTo {
+    image: Picture,
+    caption: Caption,
+}
+
+fn row_offset(rows: &[Vec<i16>], index: usize) -> Vec2 {
+    vec2(f32::from(rows[index][2]), f32::from(rows[index][3]))
+}
+
+fn row_pivot(rows: &[Vec<i16>], start: Vec2, half: Vec2, index: usize) -> Vec2 {
+    let step = f32::from(rows[12][3]) - f32::from(rows[11][3]);
+    start + half + vec2(0., index as f32 * step) - row_offset(rows, 13)
+}
+
+fn go_to_hit(point: Vec2, center: Vec2, half: Vec2) -> bool {
+    let delta = (point - center).abs();
+    delta.x < half.x && delta.y < half.y
+}
+
 struct Objective {
+    go_to: Option<GoTo>,
     icon: Picture,
     description: Caption,
     counter: Caption,
@@ -374,6 +404,7 @@ impl Panel {
         def: &QuestDef,
         log: &QuestLog,
         phase: Phase,
+        habitat: Option<&str>,
     ) -> Option<Self> {
         // 005e0850 cas 24 et 8 : +b1c indexe 0165b5b0. Seul le profil
         // initial (acteur 0, village standard) est couvert ici.
@@ -457,7 +488,7 @@ impl Panel {
                     return None;
                 }
                 captions.push((10, title));
-                list = TaskList::load(cache, lang, def, log, &rows, &mapping);
+                list = TaskList::load(cache, lang, def, log, &rows, &mapping, habitat);
                 if list.is_none() {
                     eprintln!("U038 : branche de tâches de 006ce860 non couverte.");
                 }
@@ -487,6 +518,9 @@ impl Panel {
         for (objective, key) in list.objectives.iter_mut().zip(&def.tasks) {
             let task = log.tasks.get(key)?;
             let count = objective_count(log, def, task);
+            if count >= u32::from(task.c) {
+                objective.go_to = None;
+            }
             if count != objective.count {
                 objective.counter = Caption::load(
                     cache,
@@ -499,6 +533,34 @@ impl Panel {
             }
         }
         Some(())
+    }
+
+    pub(super) fn go_to_habitat(&self, point: Vec2, width: i32, log: &QuestLog) -> bool {
+        let Some(list) = &self.list else { return false };
+        let Some(def) = log.active_def().filter(|d| d.name == list.quest) else {
+            return false;
+        };
+        let (Some(start), Some(half)) = (origin(&self.rows, 11, width), list.frame.half_size())
+        else {
+            return false;
+        };
+        list.objectives
+            .iter()
+            .zip(&def.tasks)
+            .enumerate()
+            .any(|(i, (obj, key))| {
+                let Some(button) = &obj.go_to else {
+                    return false;
+                };
+                if log.is_task_done(&list.quest, key) {
+                    return false;
+                }
+                let center = row_pivot(&self.rows, start, half, i) + row_offset(&self.rows, 19);
+                button
+                    .image
+                    .half_size()
+                    .is_some_and(|size| go_to_hit(point, center, size))
+            })
     }
 
     // 0055e1c8 → 006642c0, T1 active. Alignement 3 sur la frame
@@ -601,6 +663,7 @@ impl TaskList {
         log: &QuestLog,
         rows: &[Vec<i16>],
         mapping: &[Option<u32>],
+        habitat: Option<&str>,
     ) -> Option<Self> {
         let frame = Picture::load(cache, &rows[13])?;
         frame.half_size()?;
@@ -631,7 +694,23 @@ impl TaskList {
                 rows[17][5],
                 mapping,
             )?;
+            let go_to = if go_to_available(&def.name, task, count, habitat) {
+                // 006ce860, profil standard : frame au repos de la fiche 19.
+                let image = Picture::load(cache, &rows[19])?;
+                image.half_size()?;
+                let caption = Caption::load(
+                    cache,
+                    "1_001",
+                    lang.get("Quest_GoToBTN")?,
+                    rows[20][5],
+                    mapping,
+                )?;
+                Some(GoTo { image, caption })
+            } else {
+                None
+            };
             objectives.push(Objective {
+                go_to,
                 icon,
                 description,
                 counter,
@@ -656,15 +735,18 @@ impl TaskList {
         let Some(half) = self.frame.half_size() else {
             return;
         };
-        let step = rows[12][3] - rows[11][3];
         let offset = |i: usize| vec2(f32::from(rows[i][2]), f32::from(rows[i][3]));
         let middle =
             |i: usize| offset(i) + vec2((rows[i][5] >> 1) as f32, (rows[i][6] >> 1) as f32);
         for (i, obj) in self.objectives.iter().enumerate() {
-            let top = start + vec2(0., i as f32 * f32::from(step));
-            let pivot = top + half;
-            self.frame.draw(pivot, unit);
-            let relative = pivot - offset(13);
+            let relative = row_pivot(rows, start, half, i);
+            self.frame.draw(relative + offset(13), unit);
+            if let Some(button) = &obj.go_to {
+                button.image.draw(relative + offset(19), unit);
+                button
+                    .caption
+                    .paint(screen, view, relative + middle(20), Style::Plain);
+            }
             // 006ce860, fiche 18, pictogramme de tâche.
             obj.icon.draw_icon(relative + middle(18), &rows[18], unit);
             let center = relative + middle(17);
@@ -858,6 +940,25 @@ mod tests {
             |defs| QuestLog::from_definitions(defs, vec![task("buy", 10), task("install", 11)]);
         let mut log = build(vec![first.clone(), unrelated, next.clone()]);
         assert!(accept_offer(&mut log, Some(0), 100));
+        assert!(go_to_available(
+            &first.name,
+            &log.tasks["buy"],
+            0,
+            Some("test")
+        ));
+        assert!(!go_to_available(&first.name, &log.tasks["buy"], 0, None));
+        assert!(!go_to_available(
+            &first.name,
+            &log.tasks["buy"],
+            1,
+            Some("test")
+        ));
+        assert!(!go_to_available(
+            &first.name,
+            &log.tasks["install"],
+            0,
+            Some("test")
+        ));
         use reborn_core::breeding::{AdoptionError, Baby, Nursery};
         use reborn_formats::breeding::{BreedingFile, NurserySlot};
         let mut nursery = Nursery::new(BreedingFile {
@@ -915,5 +1016,77 @@ mod tests {
             .with_statuses(vec![log.status(&log.defs[0].name).unwrap().clone()]);
         assert_eq!(successor(&mut ambiguous, 0, 2, 107), None);
         assert!(ambiguous.active_def().is_none());
+    }
+
+    #[test]
+    fn go_to_hit_tracks_each_row_and_excludes_the_edges() {
+        let mut rows = vec![vec![0; 4]; 21];
+        rows[11][3] = 50;
+        rows[12][3] = 130;
+        rows[13][2] = 200;
+        rows[19][2] = 130;
+        let half = vec2(20., 10.);
+        for x in [80., 180.] {
+            let at = |i| row_pivot(&rows, vec2(x, 50.), vec2(100., 40.), i) + row_offset(&rows, 19);
+            assert_eq!(at(0), vec2(x + 30., 90.));
+            assert!(go_to_hit(at(0), at(0), half));
+            assert!(!go_to_hit(at(1), at(0), half));
+            assert!(!go_to_hit(at(0) + vec2(20., 0.), at(0), half));
+            assert!(!go_to_hit(at(0) - vec2(0., 10.), at(0), half));
+        }
+    }
+
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn go_to_private_cache() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let mut log = QuestLog::load(&cache).unwrap();
+            assert!(log.accept("Breeding1", 100));
+            let def = log.active_def().unwrap();
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            let habitat = Some("ani_sloth");
+            for index in [0, 1] {
+                let lang =
+                    LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin"))).unwrap();
+                assert!(!lang.get("Quest_GoToBTN").unwrap().is_empty());
+                let panel = Panel::load(&cache, &lang, def, &log, Phase::Tasks, habitat).unwrap();
+                let size = [
+                    macroquad::prelude::screen_width() as u32,
+                    macroquad::prelude::screen_height() as u32,
+                ];
+                let width = size[0] * 640 / size[1];
+                let view = Viewport::new([width, 640], size).unwrap();
+                macroquad::prelude::clear_background(macroquad::prelude::BLACK);
+                panel.draw(
+                    &screen,
+                    view,
+                    vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.),
+                    width as i32,
+                );
+                let list = panel.list.as_ref().unwrap();
+                assert!(list.objectives[0].go_to.is_some());
+                assert!(list.objectives[1].go_to.is_none());
+                for width in [960, 1200] {
+                    let pos = origin(&panel.rows, 11, width).unwrap();
+                    let half = list.frame.half_size().unwrap();
+                    let center =
+                        |i| row_pivot(&panel.rows, pos, half, i) + row_offset(&panel.rows, 19);
+                    assert!(panel.go_to_habitat(center(0), width, &log));
+                    assert!(!panel.go_to_habitat(center(1), width, &log));
+                    assert!(!panel.hit(center(0), width));
+                }
+                let start = origin(&panel.rows, 11, width as i32).unwrap();
+                let button = row_pivot(&panel.rows, start, list.frame.half_size().unwrap(), 0)
+                    + row_offset(&panel.rows, 19);
+                let pixel = button * vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.);
+                let hud = screen.preview.as_mut().unwrap();
+                assert!(hud.quests.get_mut().accept(&def.name, 100));
+                hud.quest_panel = Some(std::cell::RefCell::new(panel));
+                assert!(hud.release_at(size, pixel, 101, None));
+                assert!(hud.quest_panel.is_none());
+                assert_eq!(hud.quests.get_mut().remaining_tasks(&def.name), 2);
+            }
+        });
     }
 }

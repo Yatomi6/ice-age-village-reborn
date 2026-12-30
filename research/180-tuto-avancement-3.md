@@ -38,3 +38,9 @@ L’événement 11 reste synthétique dans ce test. Il ne prouve aucune sortie d
 006cddc0 requiert une cible résolue (0050d0e4 en mode 2) et exclut le type 11 pour ani_sloth.
 006cd734 compare strictement les demi-dimensions de l’image 19 au relâchement sur la tâche inachevée.
 Pour Breeding1 type 10, 004e6018 ferme P8 (004bcc38) sans adoption. Le trajet générique 0050bf6c est exclu.
+
+Contrôle local hors Git avec 22.pak 0 et 1 : la fiche 19 est présente sur la première ligne.
+Le clic au centre passe par Habitat::release_at et laisse deux tâches restantes.
+La seconde ligne et les bords exclus de 006cd734 ne déclenchent pas cette commande.
+La cible du profil est le modèle déjà chargé avec le premier habitat dans le HUD.
+Le retour à P0 n’implémente pas l’interaction ultérieure d’adoption (U010, U038).
