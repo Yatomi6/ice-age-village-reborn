@@ -166,6 +166,7 @@ pub(super) struct Projection {
     pan: std::cell::Cell<Option<Pan>>,
     residents: Option<Residents>,
     snow: Sheet,
+    ground_frames: [[usize; 14]; 14],
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
     candidate: Option<(Placement, [f32; 2])>,
@@ -231,7 +232,23 @@ fn load_first_family(
     reborn_core::tutorial::FirstFamily::from_market(offer, &settings, [duration(2)?, duration(7)?])
 }
 
-const SNOW_FRAME: usize = 5;
+// 00661f74 construit 019afad0, consulté par 0066338c (recherche 122).
+const GROUND_FRAMES: [usize; 10] = [5, 6, 7, 8, 9, 0, 1, 2, 3, 4];
+
+fn ground_frames(data: &str) -> Option<[[usize; 14]; 14]> {
+    let mut frames = [[GROUND_FRAMES[0]; 14]; 14];
+    // 0065ac5c → 00662544 : taille différente de 29 lignes, indices remis à zéro.
+    if data.lines().count() != 29 {
+        return Some(frames);
+    }
+    // Le second bloc alimente les bits +20, absents du dessin direct.
+    let mut indices = data.lines().take(14).flat_map(|line| line.split(' '));
+    for frame in frames.iter_mut().flatten() {
+        *frame = *GROUND_FRAMES.get(indices.next()?.parse::<usize>().ok()?)?;
+    }
+    Some(frames)
+}
+
 const GROUND: u32 = u16::MAX as u32 + 1; // identifiant interne hors des modèles
 
 // 00662980 et 0066338c, carte standard.
@@ -490,7 +507,11 @@ impl Projection {
             header: load_header(cache, "17_000")?,
             factor: 1.,
         };
-        snow.header.frames.get(SNOW_FRAME)?;
+        let ground_frames =
+            ground_frames(&std::fs::read_to_string(cache.join("amz/tile.data")).ok()?)?;
+        snow.header
+            .frames
+            .get(*ground_frames.iter().flatten().max()?)?;
         eprintln!(
             "Projection de contrôle de start.data, {} placements dont {} marcheurs actifs.",
             ordered.len(),
@@ -500,6 +521,7 @@ impl Projection {
             pan: Default::default(),
             residents,
             snow,
+            ground_frames,
             sheets,
             objects: ordered,
             candidate,
@@ -777,10 +799,10 @@ impl Projection {
             id: GROUND,
             header: &self.snow.header,
         };
-        for row in 0..14 {
-            for col in 0..14 {
-                let pivot = screen(tile_world(row, col), center, zoom, anchor);
-                let mut item = Item::new(Content::Frame(ground, SNOW_FRAME), pivot);
+        for (row, line) in self.ground_frames.iter().enumerate() {
+            for (col, &frame) in line.iter().enumerate() {
+                let pivot = screen(tile_world(row as i32, col as i32), center, zoom, anchor);
+                let mut item = Item::new(Content::Frame(ground, frame), pivot);
                 item.scale = [zoom * 0.5; 2]; // 00662680, profil 004c78b8
                 items.push(item);
             }
@@ -994,6 +1016,28 @@ mod tests {
         assert_eq!(draw_order(&keys), vec![1, 0, 2]);
         keys[1] = 400;
         assert_eq!(draw_order(&keys), vec![0, 2, 1]);
+    }
+
+    #[test]
+    fn ground_frames_follow_terrain_indices() {
+        let line = ["0"; 14].join(" ");
+        let mut rows = vec![line; 29];
+        rows[14].clear();
+        rows[1] = "0 5 1 6 2 7 3 8 4 9 0 0 0 0".into();
+        let frames = ground_frames(&rows.join("\r\n")).unwrap();
+        assert_eq!(&frames[1][..10], &[5, 0, 6, 1, 7, 2, 8, 3, 9, 4]);
+        assert_eq!(frames[0][1], 5);
+        rows[0] = "10".into();
+        assert!(ground_frames(&rows.join("\n")).is_none());
+    }
+
+    #[test]
+    fn ground_legacy_dimensions_clear_indices() {
+        let block = (["3"; 11].join(" ") + "\r\n").repeat(11);
+        assert_eq!(
+            ground_frames(&format!("{block}\r\n{block}")),
+            Some([[5; 14]; 14])
+        );
     }
 
     #[test]
