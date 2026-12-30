@@ -10,6 +10,12 @@
 //!   `565c88` (fiches 0xb à 0x19, textes) ; les sprites de type 1 sont
 //!   dessinés par la boucle par fiche à la position `word[2..4]`, frame
 //!   `word[6]`, sprite `word[5]` ;
+//! - chiffres du niveau : `005e0850` cas `0xb` pose la frame des fiches 5,
+//!   6 et 7 (centaines, dizaines, unités de `player+0x280`) et éteint par
+//!   `word[10] = 0` les places inutilisées (moins de trois chiffres) :
+//!   niveau < 10 → fiche 6 seule ; < 100 → fiches 5 et 6 ; au-delà → les
+//!   trois. La fiche 4 porte le mot `LEVEL` (table `0x165b840` du panneau,
+//!   frame 0xb par défaut) ;
 //! - textes du bras `565c88` : fiche 18 → `MainContinue`, fiche 23 →
 //!   `MessageLevel_%i` (niveau < 0x6f) ou `MessageLevel_Generic_%i`, centrés
 //!   sur la fiche (`x + w/2`, `y + h/2`) par `0053f500` à l'échelle `1.0`
@@ -41,6 +47,10 @@ const ZONE: usize = 18; // zone 168 × 71 du bouton CONTINUE
 const MESSAGE: usize = 23; // bandeau 795 × 103 du message de niveau
 const ZONES: usize = 74; // nombre de fiches de la table
 
+// 005e0850 cas 0xb : places des chiffres du niveau (sprite 36_004, frames 0
+// à 9 = les chiffres 0..9 ; la fiche 4 porte le mot « LEVEL », frame 11).
+const DIGIT_SLOTS: [usize; 3] = [5, 6, 7];
+
 // 005e0850 cas 0xb : fiches éteintes à l'ouverture — 8 par `word[10] = 0`,
 // 10, 12, 15, 19, 21 par `004cbf70(UI, 0xb, i)`, 11 et 16 par `word[7] = 0`.
 const DISABLED: [usize; 8] = [8, 10, 11, 12, 15, 16, 19, 21];
@@ -67,8 +77,36 @@ enum Piece {
         slot: usize,
         frame: usize,
     },
+    /// Chiffre du niveau : `place` dans `DIGIT_SLOTS` (0 centaines, 1
+    /// dizaines, 2 unités). La frame n'est pas dans la table : `005e0850`
+    /// cas 0xb la pose à l'ouverture, donc elle se recalcule à chaque dessin.
+    Digit {
+        row: usize,
+        slot: usize,
+        place: usize,
+    },
     /// Texte centré d'une fiche de type 7.
     Label { row: usize, text: Text },
+}
+
+/// `005e0850` cas 0xb : frame de chaque place de chiffre pour un niveau.
+/// `None` = place éteinte par `word[10] = 0`. Le niveau 2 ne pose qu'un
+/// chiffre (place 1) ; la valeur `level / 100` d'un niveau à quatre chiffres
+/// n'est plus une frame de chiffre (36_004 n'en a que 0 à 9) : la place
+/// reste alors éteinte plutôt que de sortir de l'atlas.
+fn digit_frames(level: u32) -> [Option<usize>; 3] {
+    let frame = |value: u32| usize::try_from(value).ok().filter(|f| *f < 10);
+    if level < 10 {
+        [None, frame(level % 10), None]
+    } else if level < 100 {
+        [frame(level / 10), frame(level % 10), None]
+    } else {
+        [
+            frame(level / 100),
+            frame((level / 10) % 10),
+            frame(level % 10),
+        ]
+    }
 }
 
 /// `005536bc` : ancrage proportionnel. Une fiche de type 7 dont le bit 0 de
@@ -150,11 +188,18 @@ fn compose(rows: &[Vec<i16>]) -> (Vec<Piece>, Vec<usize>) {
                         ids.len() - 1
                     }
                 };
-                pieces.push(Piece::Image {
-                    row: i,
-                    slot,
-                    frame: rows[i][6].max(0) as usize,
-                });
+                match DIGIT_SLOTS.iter().position(|r| *r == i) {
+                    Some(place) => pieces.push(Piece::Digit {
+                        row: i,
+                        slot,
+                        place,
+                    }),
+                    None => pieces.push(Piece::Image {
+                        row: i,
+                        slot,
+                        frame: rows[i][6].max(0) as usize,
+                    }),
+                }
             }
             7 => {
                 let text = match i {
@@ -211,14 +256,15 @@ impl LevelUp {
         // Une image sans aire n'est pas dessinée (fiche 14 : frame vide).
         pieces.retain(|piece| match piece {
             Piece::Image { row, frame, .. } => frame_has_area(cache, rows[*row][5], *frame),
-            Piece::Label { .. } => true,
+            Piece::Digit { .. } | Piece::Label { .. } => true,
         });
         // Les sprites se chargent une fois par identifiant, avec toutes les
-        // frames que la composition emploie.
+        // frames que la composition emploie ; les places de chiffres portent
+        // les dix frames 0 à 9, l'une d'elles étant choisie au dessin.
         let slots = pieces
             .iter()
             .filter_map(|p| match p {
-                Piece::Image { slot, .. } => Some(*slot),
+                Piece::Image { slot, .. } | Piece::Digit { slot, .. } => Some(*slot),
                 Piece::Label { .. } => None,
             })
             .max()
@@ -226,11 +272,22 @@ impl LevelUp {
         let mut ids = vec![0i16; slots];
         let mut frames: Vec<Vec<usize>> = vec![Vec::new(); slots];
         for piece in &pieces {
-            if let Piece::Image { row, slot, frame } = piece {
-                ids[*slot] = rows[*row][5];
-                if !frames[*slot].contains(frame) {
-                    frames[*slot].push(*frame);
+            match piece {
+                Piece::Image { row, slot, frame } => {
+                    ids[*slot] = rows[*row][5];
+                    if !frames[*slot].contains(frame) {
+                        frames[*slot].push(*frame);
+                    }
                 }
+                Piece::Digit { row, slot, .. } => {
+                    ids[*slot] = rows[*row][5];
+                    for digit in 0..10 {
+                        if !frames[*slot].contains(&digit) {
+                            frames[*slot].push(digit);
+                        }
+                    }
+                }
+                Piece::Label { .. } => {}
             }
         }
         let mut sprites = Vec::with_capacity(slots);
@@ -297,11 +354,21 @@ impl LevelUp {
             space,
             line_height,
         );
+        let digits = digit_frames(level);
         for piece in &self.pieces {
             match piece {
                 Piece::Image { row, slot, frame } => {
                     let pos = anchor(&self.rows, *row, width, height) * unit;
                     self.sprites[*slot].draw(*frame, pos, unit);
+                }
+                // 005e0850 cas 0xb : la frame du chiffre vient du niveau, et
+                // la place reste éteinte quand le niveau n'a pas ce chiffre.
+                Piece::Digit { row, slot, place } => {
+                    let Some(frame) = digits[*place] else {
+                        continue;
+                    };
+                    let pos = anchor(&self.rows, *row, width, height) * unit;
+                    self.sprites[*slot].draw(frame, pos, unit);
                 }
                 Piece::Label { row, text } => {
                     // Le texte est centré sur la fiche : x + w/2, y + h/2.
@@ -364,6 +431,14 @@ mod tests {
         ];
         rows[ZONE] = vec![7, 58, 400, 534, 11, 168, 71, 0, 0, 0, 0, 24, 0, 0, 1, 50];
         rows[MESSAGE] = vec![7, 15, 83, 248, 11, 795, 103, 1, 0, 0, 5, 24, 0, 0, 1, 50];
+        // Fiche 4 (mot LEVEL) et fiches 5, 6, 7 (chiffres) : sprite 604,
+        // frames de la table à 0 pour les chiffres, 11 pour le mot.
+        for (row, frame, x) in [(4, 11, 230), (5, 0, 581), (6, 0, 651), (7, 0, 721)] {
+            rows[row] = vec![
+                1, 40, x, 110, 25, 604, frame, -1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 100, 0, 1, 0, 0, 0,
+                0, 1, 0, 5, 24, 0, 0,
+            ];
+        }
         rows
     }
 
@@ -390,18 +465,18 @@ mod tests {
             .iter()
             .filter_map(|p| match p {
                 Piece::Image { row, .. } => Some(*row),
-                Piece::Label { .. } => None,
+                _ => None,
             })
             .collect();
         let labels: Vec<usize> = pieces
             .iter()
             .filter_map(|p| match p {
                 Piece::Label { row, .. } => Some(*row),
-                Piece::Image { .. } => None,
+                _ => None,
             })
             .collect();
         // Fiche 17 (word[10] = 0 dans la table) rallumée par 004e3c54.
-        assert_eq!(images, vec![BACKGROUND, PLATE, DECOR, BUTTON]);
+        assert_eq!(images, vec![BACKGROUND, 4, PLATE, DECOR, BUTTON]);
         // Fiche 18 activée par l'init, fiche 23 déjà cliquable dans la table.
         assert_eq!(labels, vec![ZONE, MESSAGE]);
         assert_eq!(zones, vec![ZONE, MESSAGE]);
@@ -421,10 +496,62 @@ mod tests {
         ];
         assert!(!shown(&rows, 21));
         assert!(!clickable(&rows, 21));
+        // Les trois places de chiffres ne sont pas des zones cliquables.
+        for slot in DIGIT_SLOTS {
+            assert!(!clickable(&rows, slot));
+        }
         // Une zone de type 7 masquée (word[7] = 0) n'est pas cliquable.
         rows[20] = vec![7, 45, 254, 349, 11, 168, 71, 1, 0, 0, 0, 24, 0, 0, 1, 50];
         assert!(clickable(&rows, 20));
         rows[20][7] = 0;
         assert!(!clickable(&rows, 20));
+    }
+
+    /// 005e0850 cas 0xb : les fiches 5, 6 et 7 portent les chiffres du niveau
+    /// (`player+0x280`), les places sans chiffre sont éteintes (`word[10] = 0`).
+    /// Le niveau 2 du tutoriel n'affiche donc plus « 000 » mais « 2 ».
+    #[test]
+    fn level_up_digits_follow_the_level() {
+        // Un chiffre : la place 1 seulement (place 0 et 2 éteintes).
+        assert_eq!(digit_frames(2), [None, Some(2), None]);
+        assert_eq!(digit_frames(9), [None, Some(9), None]);
+        // Deux chiffres : places 0 et 1.
+        assert_eq!(digit_frames(10), [Some(1), Some(0), None]);
+        assert_eq!(digit_frames(47), [Some(4), Some(7), None]);
+        // Trois chiffres : les trois places.
+        assert_eq!(digit_frames(100), [Some(1), Some(0), Some(0)]);
+        assert_eq!(digit_frames(110), [Some(1), Some(1), Some(0)]);
+        // Au-delà, `level / 100` n'est plus une frame de chiffre : la place
+        // reste éteinte au lieu de sortir de l'atlas.
+        assert_eq!(digit_frames(1234), [None, Some(3), Some(4)]);
+    }
+
+    /// La composition garde l'ordre de la table : le mot LEVEL (fiche 4) et
+    /// ses trois places de chiffres (fiches 5, 6, 7) restent des éléments
+    /// distincts, dessinés à leur rang.
+    #[test]
+    fn level_up_composition_keeps_the_digit_places() {
+        let rows = table();
+        let (pieces, _) = compose(&rows);
+        let digits: Vec<(usize, usize)> = pieces
+            .iter()
+            .filter_map(|p| match p {
+                Piece::Digit { row, place, .. } => Some((*row, *place)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(digits, vec![(5, 0), (6, 1), (7, 2)]);
+        let order: Vec<usize> = pieces
+            .iter()
+            .map(|p| match p {
+                Piece::Image { row, .. } | Piece::Digit { row, .. } | Piece::Label { row, .. } => {
+                    *row
+                }
+            })
+            .collect();
+        let mut sorted = order.clone();
+        sorted.sort_unstable();
+        assert_eq!(order, sorted, "ordre de la table");
+        assert!(order.contains(&4), "le mot LEVEL reste une image");
     }
 }
