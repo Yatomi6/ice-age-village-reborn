@@ -23,12 +23,11 @@
 //!   `MessageLevelUpUnlock`, sous condition que la liste des déblocages
 //!   `UI+0x1d40` soit non vide ; fiche 25 →
 //!   `MessageLevel_Number`, ancrée hors écran à `(-722, -410)` ;
-//! - clic : `00553e64` (appelée par `0049d4c8` pour chaque panneau ouvert)
-//!   appelle `005540c4(UI, 0xb, i)` pour chaque fiche de type 7 dont
-//!   `word[7]` est non nul ; le cas `0xb` de `005540c4` teste `UI+0xb34` et
-//!   appelle `004d1858(UI)` ;
-//! - fermeture : `004d1858` → `004bcc38(UI, 0xb)` puis `004e7784` (second
-//!   dialogue) avec `sfx_ui_confirm`.
+//! - fermeture : `005e0850` enregistre `004d1858` par `006563b4` uniquement
+//!   sur le bouton `17` (zone `18`, `168 × 71`). `00553e64` est la boucle de
+//!   mise à jour par fiche (`word[7] != 0` appelle `005540c4`), pas un
+//!   répartiteur de clic. `004d1858` → `004bcc38(UI, 0xb)` puis `004e7784`
+//!   (second dialogue) avec `sfx_ui_confirm`.
 //!
 //! U038 hors profil neuf du niveau 2, autres combinaisons de déblocages,
 //! `MessageLevel_Generic_%i`, les drapeaux `UI+0xb34` et `UI+0xb18` (jamais
@@ -194,10 +193,47 @@ fn shown(rows: &[Vec<i16>], i: usize) -> bool {
     }
 }
 
-/// `00553e64` : une fiche de type 7 dont `word[7]` est non nul est une zone
-/// cliquable, remise à `005540c4(UI, 0xb, i)`.
+/// `005e0850` cas `0xb` : seul le bouton CONTINUE (fiche 18, `168 × 71`)
+/// reçoit le callback de fermeture `004d1858` via `006563b4`.
 fn clickable(rows: &[Vec<i16>], i: usize) -> bool {
-    rows[i][0] == 7 && shown(rows, i)
+    i == ZONE && rows[i][0] == 7 && shown(rows, i)
+}
+
+/// Disposition des cases récompenses/déblocages dans `005e0850` cas `0xb`
+/// (`0x5ea404..0x5eff4c`). `unlocks` = `(UI+0x1d60 - UI+0x1d58) / 8` (0..=4),
+/// `has_feature` = `UI+0xb08 != 0`.
+#[cfg_attr(not(test), allow(dead_code))]
+#[derive(Debug, PartialEq, Eq)]
+struct SlotLayout {
+    first_border: usize,
+    count: usize,
+    half_shift: bool,
+    reward_labels: [usize; 2],
+    unlock_callbacks: bool,
+}
+
+#[cfg_attr(not(test), allow(dead_code))]
+fn slot_layout(unlocks: usize, has_feature: bool, level: u32, state_954: i32) -> Option<SlotLayout> {
+    if unlocks > 4 {
+        return None;
+    }
+    let count = 2 + unlocks + usize::from(has_feature);
+    let (first_border, half_shift, reward_labels) = match count {
+        2 => (28, true, [52, 54]),
+        3 => (28, false, [52, 54]),
+        4 => (27, true, [50, 52]),
+        5 => (27, false, [50, 52]),
+        6 => (26, true, [48, 50]),
+        7 => (26, false, [48, 50]),
+        _ => return None,
+    };
+    Some(SlotLayout {
+        first_border,
+        count,
+        half_shift,
+        reward_labels,
+        unlock_callbacks: level > 2 && state_954 < 1,
+    })
 }
 
 /// Une frame sans aire (bornes nulles) ne dessine rien : la fiche 14 du
@@ -813,15 +849,17 @@ mod tests {
             .collect();
         // Fiche 17 (word[10] = 0 dans la table) rallumée par 004e3c54.
         assert_eq!(images, vec![BACKGROUND, 4, PLATE, DECOR, BUTTON]);
-        // Fiche 18 activée par l'init, fiche 23 déjà cliquable dans la table.
+        // Fiche 18 activée par l'init, fiche 23 affichée mais non fermante.
         assert_eq!(labels, vec![ZONE, MESSAGE]);
-        assert_eq!(zones, vec![ZONE, MESSAGE]);
+        // Seule la zone 18 porte `004d1858` (006563b4 dans 005e0850).
+        assert_eq!(zones, vec![ZONE]);
         // La zone 18 est bien la commande de fermeture, 168 × 71.
         assert!(rows[ZONE][5] == 168 && rows[ZONE][6] == 71);
     }
 
-    /// 00553e64 : le clic ne répond que dans une zone cliquable, et
-    /// 004cbf70 éteint les fiches 10, 12, 15, 19, 21.
+    /// `005e0850` cas `0xb` : seule la zone 18 (CONTINUE) porte le callback
+    /// de fermeture `004d1858` ; les bandeaux 23/61 et les fiches éteintes ne
+    /// ferment jamais le panneau.
     #[test]
     fn level_up_clickable_zones_cover_the_continue_button() {
         let mut rows = table();
@@ -836,11 +874,88 @@ mod tests {
         for slot in DIGIT_SLOTS {
             assert!(!clickable(&rows, slot));
         }
-        // Une zone de type 7 masquée (word[7] = 0) n'est pas cliquable.
+        // Le bandeau message (fiche 23) a word[7] = 1 pour la boucle de mise à
+        // jour 00553e64, mais ne ferme pas le panneau.
+        assert!(!clickable(&rows, MESSAGE));
+        // Seule la zone 18 est cliquable pour fermer.
+        assert!(clickable(&rows, ZONE));
         rows[20] = vec![7, 45, 254, 349, 11, 168, 71, 1, 0, 0, 0, 24, 0, 0, 1, 50];
-        assert!(clickable(&rows, 20));
-        rows[20][7] = 0;
         assert!(!clickable(&rows, 20));
+    }
+
+    #[test]
+    fn level_up_slot_layout_matches_binary_matrix() {
+        assert_eq!(
+            slot_layout(0, false, 2, 0),
+            Some(SlotLayout {
+                first_border: 28,
+                count: 2,
+                half_shift: true,
+                reward_labels: [52, 54],
+                unlock_callbacks: false,
+            })
+        );
+        assert_eq!(
+            slot_layout(1, false, 2, 0),
+            Some(SlotLayout {
+                first_border: 28,
+                count: 3,
+                half_shift: false,
+                reward_labels: [52, 54],
+                unlock_callbacks: false,
+            })
+        );
+        assert_eq!(
+            slot_layout(0, true, 3, 0),
+            Some(SlotLayout {
+                first_border: 28,
+                count: 3,
+                half_shift: false,
+                reward_labels: [52, 54],
+                unlock_callbacks: true,
+            })
+        );
+        assert_eq!(
+            slot_layout(2, false, 3, 1),
+            Some(SlotLayout {
+                first_border: 27,
+                count: 4,
+                half_shift: true,
+                reward_labels: [50, 52],
+                unlock_callbacks: false,
+            })
+        );
+        assert_eq!(
+            slot_layout(3, false, 2, 0),
+            Some(SlotLayout {
+                first_border: 27,
+                count: 5,
+                half_shift: false,
+                reward_labels: [50, 52],
+                unlock_callbacks: false,
+            })
+        );
+        assert_eq!(
+            slot_layout(4, false, 4, 0),
+            Some(SlotLayout {
+                first_border: 26,
+                count: 6,
+                half_shift: true,
+                reward_labels: [48, 50],
+                unlock_callbacks: true,
+            })
+        );
+        assert_eq!(
+            slot_layout(4, true, 5, 0),
+            Some(SlotLayout {
+                first_border: 26,
+                count: 7,
+                half_shift: false,
+                reward_labels: [48, 50],
+                unlock_callbacks: true,
+            })
+        );
+        assert_eq!(slot_layout(5, false, 2, 0), None);
     }
 
     /// 005e0850 cas 0xb : les fiches 5, 6 et 7 portent les chiffres du niveau
