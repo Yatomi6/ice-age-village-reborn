@@ -13,10 +13,10 @@ mod market;
 #[path = "quest.rs"]
 pub(in crate::loading) mod quest;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
-use reborn_formats::quests::QuestDef;
 use reborn_core::tutorial::{
     unlocked_quests, FirstFamily, RatePrompt, Stage, TutorialExit, LEVEL_UP_PANEL,
 };
+use reborn_formats::quests::QuestDef;
 use std::cell::Cell;
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
@@ -76,6 +76,34 @@ fn draws_p0_layer(stage: Stage, level_up: bool) -> bool {
     stage == Stage::Animal || level_up
 }
 
+/// `FUN_004b4e48` (research/183) : le prédicat qui retire les éléments du HUD
+/// (`FUN_004b4ba0`) exige `*(int *)(FUN_006430a0() + 0x954) < 1`. Le champ est
+/// 0-basé (niveau affiché − 1) : la barre supérieure n'apparaît donc qu'au
+/// niveau 2, celui qui suit l'achat du paresseux. Le second terme du même
+/// prédicat, `UI+0xa33 == 0` (drapeau du tutoriel), n'est pas modélisé : U029.
+const BAR_FIRST_LEVEL: u32 = 2;
+// Fiches 0, 1 et 3 de 19_000, parent 103 : fond `24_004` frame 539 en
+// `(441, 0)`, puis les deux champs de montant `28_001` frame 35 en
+// `(619, 35)` et `(802, 35)`. Fiches 2 et 4 (zones tactiles 149×20) restent
+// sans effet ici : aucun appui de HUD n'ouvre la boutique dans ce module.
+const BAR_ROOT: usize = 0;
+const BAR_ROWS: [usize; 3] = [0, 1, 3];
+
+fn bar_visible(level: u32) -> bool {
+    level >= BAR_FIRST_LEVEL
+}
+
+// 005536bc : la racine de la barre est la fiche 0 elle-même, son X glisse de
+// `x·w/960 − x` comme la racine 134 de P19 (market.rs).
+fn bar_position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
+    let row = &rows[i];
+    let x = i32::from(rows[BAR_ROOT][2]);
+    vec2(
+        f32::from(row[2]) + (x * width / 960 - x) as f32,
+        f32::from(row[3]),
+    )
+}
+
 pub(in crate::loading) struct Habitat {
     rows: Vec<Vec<i16>>,
     buttons: Sprite,
@@ -98,6 +126,9 @@ pub(in crate::loading) struct Habitat {
     second_dialogue: std::cell::RefCell<Option<super::Dialogue>>,
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
+    /// Barre supérieure du HUD : fond 19_000 fiche 0 et champs 1 et 3.
+    bar_back: Option<Sprite>,
+    bar_fields: Option<Sprite>,
     /// `21_003`, pour `006c9af0` (quêtes offertes après la montée de niveau).
     quests: Vec<reborn_formats::quests::QuestDef>,
     /// Quête offerte en attente d'acceptation (`+0x52`) : acteur QuestNPC qui
@@ -328,6 +359,10 @@ impl Habitat {
         // Panneau 0xb (P=11, 19_011) : son absence ne prive pas le HUD.
         let level_up = level_up::LevelUp::load(cache, index, lang);
         let portrait = Sprite::load(cache, rows[107][5], &[usize::try_from(rows[107][6]).ok()?])?;
+        // Barre supérieure (19_000 fiches 0, 1 et 3) : son absence ne prive
+        // pas le HUD du reste de P0.
+        let bar_back = Sprite::load(cache, rows[0][5], &[usize::try_from(rows[0][6]).ok()?]);
+        let bar_fields = Sprite::load(cache, rows[1][5], &[usize::try_from(rows[1][6]).ok()?]);
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
@@ -440,6 +475,8 @@ impl Habitat {
             buttons,
             portrait,
             bubble,
+            bar_back,
+            bar_fields,
             labels,
             messages,
             market,
@@ -566,6 +603,21 @@ impl Habitat {
         let center =
             |i: usize| pos(i) + vec2((self.rows[i][5] >> 1) as f32, (self.rows[i][6] >> 1) as f32);
         let frame = |i: usize| self.rows[i][6] as usize;
+        // 0055e500 peint les fiches par indice croissant : la barre
+        // supérieure (0, 1, 3) passe avant le reste de P0. Visible au seul
+        // niveau 2 et au-delà (FUN_004b4e48, champ `+0x954`).
+        if bar_visible(self.game.borrow().level) {
+            for i in BAR_ROWS {
+                let sprite = if i == BAR_ROOT {
+                    &self.bar_back
+                } else {
+                    &self.bar_fields
+                };
+                if let Some(sprite) = sprite {
+                    sprite.draw(0, bar_position(&self.rows, i, w as i32) * unit, unit);
+                }
+            }
+        }
         let Some(labels) = self.labels.font() else {
             return;
         };
@@ -1211,6 +1263,28 @@ mod tests {
         assert!(draws_p0_layer(Stage::Animal, true));
         assert!(!draws_p0_layer(Stage::Placement, false));
         assert!(!draws_p0_layer(Stage::Market, false));
+    }
+
+    /// `FUN_004b4e48` masque les éléments du HUD tant que
+    /// `*(int *)(FUN_006430a0() + 0x954) < 1` : champ 0-basé, donc la barre
+    /// supérieure (19_000 fiches 0, 1 et 3) est absente au niveau 1 et
+    /// présente au niveau 2, celui qui suit l'achat du paresseux.
+    #[test]
+    fn the_top_bar_shows_from_level_two() {
+        assert!(!bar_visible(1));
+        assert!(bar_visible(2));
+        // Fiches 0, 1 et 3 du panneau P0 (19_000), repère 960.
+        let rows = vec![
+            vec![1, 178, 441, 0, 25, 4, 539, -1],
+            vec![1, 189, 619, 35, 25, 201, 35, 1],
+            vec![1, 190, 0, 0, 25, 0, 0, 0],
+            vec![1, 191, 802, 35, 25, 201, 35, 1],
+        ];
+        assert_eq!(bar_position(&rows, 0, 960), vec2(441., 0.));
+        assert_eq!(bar_position(&rows, 1, 960), vec2(619., 35.));
+        assert_eq!(bar_position(&rows, 3, 960), vec2(802., 35.));
+        // À 1280 la racine 0 glisse de 441·1280/960 − 441 = 147.
+        assert_eq!(bar_position(&rows, 3, 1280), vec2(949., 35.));
     }
 
     /// 006c57b8 au chargement : 006c9af0 ouvre la quête du niveau et
