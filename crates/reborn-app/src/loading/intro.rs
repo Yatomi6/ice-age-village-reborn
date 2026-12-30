@@ -277,6 +277,20 @@ fn wrap(text: &str, width: f32, font: &Font<'_>) -> Option<String> {
 // présente dans les 22 langues du cache et dans le `.so` (research/193).
 const QUEST_GIVER_LINES: [(&str, usize); 1] = [("TutorialsTutorial_Quest_QuestGiver", 0)];
 
+#[cfg(test)]
+mod quest_giver_tests {
+    /// La réplique de Sid est bien la clé du widget de quête : aucune autre
+    /// clé `Tutorials*Quest*` ne parle de la quête (research/213, relevé des
+    /// 31 clés `TutorialsTutorial_Quest_*` du cache du propriétaire).
+    #[test]
+    fn la_replique_de_sid_garde_la_cle_du_widget_de_quete() {
+        assert_eq!(
+            super::QUEST_GIVER_LINES,
+            [("TutorialsTutorial_Quest_QuestGiver", 0)]
+        );
+    }
+}
+
 impl Dialogue {
     pub(super) fn load(
         cache: &Path,
