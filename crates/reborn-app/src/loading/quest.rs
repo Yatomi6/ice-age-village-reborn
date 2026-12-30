@@ -1,97 +1,101 @@
-//! Consigne de la quête ouverte par `006c57b8` → `006c9af0` → `006ca48c`
-//! (research/135). Le HUD P0 porte déjà la surface de consigne : portrait
-//! 107, bulle 109, bouton 110, texte 113 (research/79 et 86).
+//! Bulle orange de quête au-dessus du personnage (acteur du circuit QuestNPC).
+//!
+//! Sources Ghidra (`~/tmp/reborn-exports/all.txt`), résumées dans
+//! `research/137-suite-apres-dialogue-3.md` :
+//!
+//! - `0071e1f8`, le constructeur des acteurs que `006cc45c` crée, appelle le
+//!   slot `+0xd0` de la table `01934c40` (`0071e3bc`) : le sprite `+0x128` est
+//!   pris dans `/24` entrée 4 (`24_004`, `006e1844`), puis `0085664c(sprite,
+//!   0x30, 0, 0)` arme l'animation **48** ;
+//! - `0071eae8` (appelé par `006cc798`) cherche, pour chaque acteur, la
+//!   définition de quête dont le champ `+0x104` vaut le numéro d'acteur
+//!   `+0x340` (`006cc45c` écrit ce numéro, 0..11 comme `006cd5c8` qui indexe
+//!   une table de douze entrées par le même champ). Quête en attente
+//!   (`+0x52` non nul) → `+0x2a6 = 1`, sinon `+0x2a6 = 0` et `+0x2a7 = 1` ;
+//! - `0073c2bc` (slot `+0x80` de `01934d90`) dessine ce sprite quand `+0x2a6`
+//!   est non nul : position projetée de l'acteur (`+0x240`, `+0x244` par
+//!   `00869bcc`), puis `008565dc`/`008565f4(0xff)`/`008565e4(0x3f800000)`,
+//!   c'est-à-dire **échelle 1,0** — le corps du marcheur, lui, passe par
+//!   `0071c050` et son facteur 0,75 ;
+//! - `0073cb08` rend 1 quand le doigt est dans le rectangle de ce même sprite
+//!   (`005522d0` le consulte pour désigner l'élément sous le curseur) ;
+//! - `0071f160` sert le clic : `006c89b0(gestionnaire, +0x344, 1, 0)` ouvre la
+//!   confirmation de la quête (`006f36cc`, texte `Quest_Intro_<Nom>`), puis
+//!   `004973e0(UI, 9)`.
+//!
+//! Rien n'est peint ici : le dessin appartient au dessin de l'acteur
+//! (`village.rs`, hors de ce lot). Les constantes ci-dessous sont la source
+//! prête à poser.
 use reborn_formats::quests::QuestDef;
 
-/// Fiche 52 du HUD P0 : c'est l'onglet des quêtes, son libellé vient de la clé
-/// `.LANG` `MessageHUD_Quest` (« GOALS » / « OBJECTIFS », `hud.rs`). La flèche
-/// de la consigne le désigne : une quête vient d'être ouverte pour le joueur.
-pub(super) const TAB_ROW: usize = 52;
+/// `006e1844(gestionnaire, "/24", 4)` : la ressource `24_004`.
+pub(super) const SHEET: u16 = 4;
 
-/// Animation de pointage de la table 01673110 (objet cible nul, direction 1),
-/// celle du pas 0 du tutoriel Habitat (research/79). Le pas 1 utilise 53.
-pub(super) const POINTER_ANIM: usize = 52;
+/// `0085664c(sprite, 0x30, 0, 0)` : animation 48 de `24_004`, une seule
+/// image (image 70, bornes −42, −100, 85 × 104 : la bulle est ancrée 100 px
+/// au-dessus du point de l'acteur).
+pub(super) const ANIMATION: usize = 0x30;
 
-/// `006f8860` : le point de visée est la position de la fiche visée moins
-/// `01658690` (50) fois le facteur global, ici 1. Même règle en Y que le pas 0.
-pub(super) const POINTER_LIFT: f32 = 50.;
+/// `008565e4(0x3f800000, sprite)` : échelle fixe 1,0, sans le zoom du corps.
+pub(super) const SCALE: f32 = 1.;
 
-/// `005540c4` : la fiche 109 prend la frame 99 pour moins de deux lignes, et
-/// 98 sinon (même règle que les consignes du tutoriel Habitat, `hud.rs`).
-pub(super) fn bubble_frame(lines: usize) -> usize {
-    if lines < 2 {
-        99
-    } else {
-        98
-    }
-}
+/// `0071eae8` borne les numéros d'acteur à douze (`006cd5c8` : table
+/// `01671fe0` de douze entrées, repli `0x1f` au-delà).
+pub(super) const ACTORS: u32 = 12;
 
-/// Clé `.LANG` de la consigne d'une quête : le champ `loc_hint` de `21_003`
-/// (`Quest_Hint_<Nom>`), la phrase de consigne de la quête.
-///
-/// Les champs `loc_title` (`Quest_Title_<Nom>`) et `loc_end` sont le nom de la
-/// quête et son texte de fin : ils appartiennent au panneau de quête
-/// (`006ce860`, panneau 8, non décodé) et ne sont pas écrits ici.
-pub(super) fn consigne_key(def: &QuestDef) -> Option<&str> {
-    (!def.loc_hint.is_empty()).then_some(def.loc_hint.as_str())
-}
-
-/// Consigne prête à peindre : texte replié et frame de la bulle.
-pub(super) struct Consigne {
-    pub text: String,
-    pub bubble: usize,
+/// Numéro d'acteur QuestNPC qui porte la bulle de cette quête : le champ
+/// `+0x104` de la définition, comparé au `+0x340` de l'acteur par `0071eae8`.
+/// C'est le champ `intro_flag` de `21_003` (les entiers de la définition sont
+/// rangés `a` `+0xf0`, `b` `+0xf4`, récompenses `+0xf8`/`+0xfc`/`+0x100`,
+/// `intro_flag` `+0x104`, `quest_id` `+0x108`).
+pub(super) fn carrier(def: &QuestDef) -> Option<u32> {
+    (def.intro_flag < ACTORS).then_some(def.intro_flag)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn def(hint: &str) -> QuestDef {
+    fn def(intro_flag: u32) -> QuestDef {
         QuestDef {
             name: "Breeding1".to_owned(),
-            a: 0,
+            a: 36,
             b: 0,
             prereqs: Vec::new(),
             tasks: Vec::new(),
-            reward_a: 0,
+            reward_a: 1000,
             reward_b: 0,
-            reward_c: 0,
+            reward_c: 5,
             entity: String::new(),
             loc_intro: "Quest_Intro_Breeding1".to_owned(),
-            intro_flag: 0,
+            intro_flag,
             loc_title: "Quest_Title_Breeding1".to_owned(),
-            loc_hint: hint.to_owned(),
+            loc_hint: "Quest_Hint_Breeding1".to_owned(),
             loc_end: "Quest_End_Breeding1".to_owned(),
-            quest_id: 0,
-            condition: String::new(),
-            flags: [0; 4],
+            quest_id: 23287,
+            condition: "0_Always".to_owned(),
+            flags: [1; 4],
             extra_u16: Vec::new(),
             tail: [0; 2],
         }
     }
 
-    /// La consigne d'une quête est son champ `loc_hint`, jamais son titre.
+    /// `0071eae8` : le porteur est le champ `+0x104` de la définition.
     #[test]
-    fn consigne_comes_from_the_hint_field_only() {
-        let breeding = def("Quest_Hint_Breeding1");
-        assert_eq!(consigne_key(&breeding), Some("Quest_Hint_Breeding1"));
-        assert_eq!(consigne_key(&def("")), None);
+    fn the_carrier_is_the_definition_field() {
+        assert_eq!(carrier(&def(0)), Some(0));
+        assert_eq!(carrier(&def(11)), Some(11));
+        // `006cd5c8` refuse au-delà de douze acteurs.
+        assert_eq!(carrier(&def(12)), None);
+        assert_eq!(carrier(&def(0x1f)), None);
     }
 
-    /// `005540c4` : une ligne → 99, deux lignes ou plus → 98.
+    /// `0071e3bc` et `0073c2bc` : ressource `/24` entrée 4, animation 48,
+    /// échelle 1,0 (le corps du marcheur garde son 0,75, `0071c050`).
     #[test]
-    fn bubble_frame_follows_the_line_count() {
-        assert_eq!(bubble_frame(0), 99);
-        assert_eq!(bubble_frame(1), 99);
-        assert_eq!(bubble_frame(2), 98);
-        assert_eq!(bubble_frame(5), 98);
-    }
-
-    /// La cible de la flèche est l'onglet des quêtes du HUD P0.
-    #[test]
-    fn pointer_targets_the_quest_tab() {
-        assert_eq!(TAB_ROW, 52);
-        assert_eq!(POINTER_ANIM, 52);
-        assert_eq!(POINTER_LIFT, 50.);
+    fn the_bubble_sprite_is_the_one_0071e3bc_builds() {
+        assert_eq!(SHEET, 4);
+        assert_eq!(ANIMATION, 48);
+        assert_eq!(SCALE, 1.);
     }
 }
