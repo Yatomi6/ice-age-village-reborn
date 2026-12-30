@@ -2003,6 +2003,33 @@ mod tests {
         assert_eq!(bar_wallet([17, 20, 0]), [17, 20]);
     }
 
+    /// Re-contrôle de la référence propriétaire par masque de couleur
+    /// (research/219) : les deux montants du portefeuille sont centrés à
+    /// 619 et 800 unités de table — mesuré 623 et 794 u (texte clair des
+    /// montants 59/60, ± 4 u), les centres bleus des barres-monnaie à 612 /
+    /// 794 u. La mesure confirme donc `bar_amount_center` (619 / 800) et
+    /// infirme le relevé « 608 / 792 » de research/211, qui visait le fond
+    /// bleu et non le texte.
+    #[test]
+    fn the_top_bar_amount_centers_match_the_reference() {
+        let mut rows = vec![vec![0i16; 30]; 100];
+        let row = |a: [i16; 8]| {
+            let mut v = vec![0i16; 30];
+            v[..8].copy_from_slice(&a);
+            v
+        };
+        rows[59] = row([7, 15, 558, 18, 11, 122, 20, 1]);
+        rows[60] = row([7, 16, 745, 18, 11, 110, 20, 1]);
+        assert_eq!(
+            bar_amount_center(&rows, 59, 1280),
+            vec2(619., 28.)
+        );
+        assert_eq!(
+            bar_amount_center(&rows, 60, 1280),
+            vec2(800., 28.)
+        );
+    }
+
     /// 0054313c : taille peinte des fiches de la barre. Sans drapeau dans
     /// `word[28]`, `fVar10 = fVar11 = 1.0` : la plaque 269 (`24_004`, bounds
     /// `(2, 0, 232, 57)`) est peinte 232 × 57 unités, l'avatar 464 (bounds
