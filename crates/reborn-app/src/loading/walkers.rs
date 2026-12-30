@@ -629,15 +629,21 @@ impl Herd {
         }
     }
 
+    /// 0071e1f8 et 0071e350 : `+0x320` (arrêt) et `+0x2c8` (horloge sociale)
+    /// portent l'instant du **chargement**, `007298d4` en ms. 0071ee64 compare
+    /// `now − +0x320` à `0xfa1` : chez le binaire le compte court pendant
+    /// l'intro et le panneau de niveau, donc le premier pas tombe dès que le
+    /// village est à l'écran. Le client reposait l'horloge au premier dessin,
+    /// ce qui ajoutait `0xfa1` ms d'immobilité que le binaire n'a pas.
+    pub(super) fn stamp(&mut self, now: u64) {
+        for walker in &mut self.list {
+            walker.idle_since = now;
+            walker.social_since = now;
+        }
+    }
+
     /// 00551770 puis 0071ee64 : toutes les images du village vivant.
     pub(super) fn update(&mut self, now: u64) {
-        if self.last.is_none() {
-            // 006cc798 et 0071ed8c : la pose fixe les horodatages.
-            for walker in &mut self.list {
-                walker.idle_since = now;
-                walker.social_since = now;
-            }
-        }
         let dt = self.last.map_or(0, |last| now.saturating_sub(last));
         self.last = Some(now);
         for index in 0..self.list.len() {
@@ -1208,6 +1214,22 @@ mod tests {
             assert_ne!(herd.list[0].direction, 0, "0071ed0c pose +0x2b8");
             assert_ne!(herd.list[0].world, before, "0071b508 fait un pas");
         }
+    }
+
+    /// 0071e1f8 et 0071e350 : `+0x320` part du chargement. Le premier dessin
+    /// du village tombe plus tard (intro, panneau de niveau) : l'acteur a déjà
+    /// dépassé `0xfa1` ms et 0071ee64 choisit une direction tout de suite,
+    /// sans les 4 s que le client ajoutait.
+    #[test]
+    fn the_stop_clock_starts_at_load() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        herd.stamp(0);
+        // Premier dessin 9 s après le chargement : aucun délai de plus.
+        herd.update(9000);
+        assert_ne!(
+            herd.list[0].direction, 0,
+            "0071ed0c choisit dès que now − +0x320 dépasse 0xfa1"
+        );
     }
 
     /// 006cc45c : l'acteur créé porte +0x310 nul, la machine d'état

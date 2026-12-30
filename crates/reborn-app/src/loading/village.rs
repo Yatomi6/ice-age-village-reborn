@@ -1028,7 +1028,10 @@ impl Projection {
             .duration_since(std::time::UNIX_EPOCH)
             .ok()?
             .as_millis() as u32;
-        let herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
+        let mut herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
+        // 0071e1f8 et 0071e350 : l'horloge d'arrêt part du chargement du
+        // village, pas du premier dessin (même horloge que `Projection::draw`).
+        herd.stamp((get_time() * 1000.) as u64);
         for (rang, walker) in herd.list.iter().enumerate() {
             actifs += 1;
             let sheet = match sheets.entry(walker.slot) {
