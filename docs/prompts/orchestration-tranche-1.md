@@ -8,6 +8,16 @@ d'écriture **disjoints** (un seul écrivain par chemin).
 **Validé par le propriétaire le 30 décembre : M1 et M2** (cadenas *Amis*,
 nurserie vide sans œuf). Retirés du reste à faire.
 
+## Règles de cadrage (30 décembre, soir)
+
+1. **Un écart = un lot.** Une consigne ne couvre qu'une seule ligne du
+   [relevé](../progress/ecarts-tutoriel.md). Les lots à cinq écarts
+   (`boutique-cartes`) ont produit de la reconnaissance sur cinq fronts et un
+   seul point livré, faux.
+2. **`./dev check` seulement à la fin.** Pendant le travail, la boucle est
+   `cargo test --locked -p reborn-core <filtre>` (quelques secondes), pas le
+   contrôle complet.
+
 ## Règle de vérification
 
 **Les agents ne vérifient pas visuellement.** Ils n'ont ni à capturer l'écran

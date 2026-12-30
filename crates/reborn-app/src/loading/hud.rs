@@ -234,7 +234,7 @@ impl Habitat {
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
             let model = models.iter().find(|m| m.name == "ani_sloth")?;
-            let [first, second] = initial?.prices();
+            let [_, second] = initial?.prices();
             let panel = companion::Panel::load(
                 cache,
                 lang,
@@ -242,15 +242,14 @@ impl Habitat {
                 CoinPrice::load(cache, lang, second, 182, true)?,
             )?;
             validate(&panel.price.number, &font, header)?;
-            let price = CoinPrice::load(cache, lang, first, 22, false)?;
-            validate(&price.number, &font, header)?;
             validate(&panel.title, &font, header)?;
             validate(&panel.buy, &font, header)?;
             frames.extend(panel.icons());
             frames.extend([58, 59, 60, 61, 321]);
-            let market =
-                market::Market::load(cache, model, lang, &panel.title, &font, price, initial?)?;
-            validate(&market.category, &font, header)?;
+            let market = market::Market::load(cache, &models, lang, &font, header, initial?)?;
+            for (_, text) in &market.categories {
+                validate(text, &font, header)?;
+            }
             (Some(panel), Some(market))
         } else {
             (None, None)
@@ -297,7 +296,7 @@ impl Habitat {
             texts,
         };
         if let Some(market) = &market {
-            market.info.validate(&labels, mapping)?;
+            market.validate_cards(&labels, mapping)?;
         }
         if let Some(panel) = &panel {
             if labels.header.frames.len() != mapping.len() {

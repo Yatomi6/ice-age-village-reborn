@@ -95,6 +95,68 @@ pub fn tutorial_categories() -> Vec<ShopCategory> {
     active_categories(true)
 }
 
+/// 006aea64 puis 00621a90, seules les offres ordinaires déjà accessibles
+/// au premier village sans habitant ni promotion. Voir research/104.
+pub fn initial_animals<'a>(
+    models: &'a [reborn_formats::tables::ElementDef],
+    offers: &'a [reborn_formats::tables::ShopEntry],
+    settings: &[reborn_formats::tables::IndexedFloat],
+    level: u16,
+) -> Option<
+    Vec<(
+        &'a reborn_formats::tables::ElementDef,
+        &'a reborn_formats::tables::ShopEntry,
+    )>,
+> {
+    let get = |id| {
+        settings
+            .iter()
+            .find(|s| s.index == id)
+            .map(|s| s.value)
+            .filter(|v| v.is_finite())
+    };
+    let rank = f32::from(level);
+    if rank >= get(823)? || rank > get(817)? || rank > get(831)? || rank >= get(838)? {
+        return None;
+    }
+    let ceiling = get(824)? as i32;
+    let coins = get(834)?;
+    let premium = get(841)?;
+    let mut list = Vec::new();
+    for offer in offers {
+        let threshold = offer.category as i16;
+        if i32::from(threshold) > ceiling
+            || i32::from(threshold) > i32::from(level)
+            || !matches!(offer.flags, 0 | 1)
+        {
+            continue;
+        }
+        let Some(m) = models.iter().find(|m| m.name == offer.name) else {
+            continue;
+        };
+        if m.type_ != 0
+            || m.flag143 != 0
+            || m.b60 != 0
+            || m.flags_a[2] != 0
+            || m.flags_a[3] != 0
+            || m.v138 & 6 != 6
+            || !m.list_a.contains(&0)
+        {
+            continue;
+        }
+        if threshold == 0
+            && m.flags_a[0] == 0
+            && ((offer.flags == 0 && offer.price as f32 > coins)
+                || (offer.flags == 1 && offer.field_48 as f32 >= premium))
+        {
+            continue;
+        }
+        list.push((m, offer));
+    }
+    list.sort_by_key(|(_, offer)| offer.tag as i32);
+    Some(list)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

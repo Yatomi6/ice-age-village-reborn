@@ -22,33 +22,52 @@ pub(super) struct Market {
     rows: Vec<Vec<i16>>,
     layers: BTreeMap<i16, Sprite>,
     press: Cell<Option<Vec2>>,
+    cards: Vec<Card>,
+    pub(super) categories: Vec<(usize, String)>,
+    heading: Labels,
+    balances: Labels,
+    marker: bool,
+    info_press: Cell<Option<usize>>,
+}
+
+struct Card {
+    row: usize,
     picture: Texture2D,
     header: BspriteHeader,
     frame: usize,
     scale: f32,
     shift: Vec2,
     title: String,
-    pub(super) category: String,
-    heading: Labels,
-    balances: Labels,
-    marker: bool,
-    pub(super) info: market_info::Info,
-    info_press: Cell<bool>,
-
+    info: market_info::Info,
     price: CoinPrice,
+}
+impl Card {
+    fn info_row(&self) -> usize {
+        self.row + if self.info.back() { 3 } else { 4 }
+    }
 }
 
 impl Market {
     pub(super) fn load(
         cache: &Path,
-        model: &reborn_formats::tables::ElementDef,
+        models: &[reborn_formats::tables::ElementDef],
         lang: &LoadedLang,
-        title: &str,
         font: &Font,
-        price: CoinPrice,
+        font_header: &BspriteHeader,
         initial: FirstFamily,
     ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
+        let offers = reborn_formats::tables::parse_shop_entries(
+            &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
+        )?;
+        let settings = reborn_formats::tables::parse_indexed_floats(
+            &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
+        )?;
+        let catalog = reborn_core::shop::initial_animals(models, &offers, &settings, FRESH_LEVEL)?;
+        let model = catalog.first()?.0;
+        if model.name != "ani_sloth" {
+            return None;
+        }
         let mut frames = BTreeMap::<i16, Vec<usize>>::new();
         let base = rows.first()?;
         if base.len() != 30 || base[1] != 95 || base[26] != 5 {
@@ -127,8 +146,20 @@ impl Market {
             }
         }
         // 0049541c → 00494468, profil type 0 et offre standard.
-        let category = lang.get("Mainstore_category_animals")?.to_owned();
-        if rows[173][7] != 1 || font.line_width(&category) <= 0. {
+        // 005663a4 → 005facec, fenêtre au repos (research/104).
+        let mut categories = Vec::new();
+        for (i, category) in (85..=89).zip(reborn_core::shop::tutorial_categories()) {
+            let r = rows.get(i)?;
+            if r.len() != 16 || r[0] != 7 || r[11] != base[1] || r[7] != 1 {
+                return None;
+            }
+            let text = lang.get(category.label_key)?;
+            if font.line_width(text) <= 0. {
+                return None;
+            }
+            categories.push((if category.id == 0 { 173 } else { i }, text.to_owned()));
+        }
+        if rows[173][7] != 1 || rows[147].len() != 16 || rows[147][0] != 7 {
             return None;
         }
         let button = rows.get(36)?;
@@ -153,50 +184,102 @@ impl Market {
             return None;
         }
         frames.entry(button[5]).or_default().extend([78, 79]);
-        let info = market_info::Info::load(cache, model, lang, frames.get_mut(&201)?)?;
+        let mut cards = Vec::new();
+        let mut textures = BTreeMap::new();
+        // 005f1edc, première page sous le filtre de défilement du tutoriel.
+        for (row, (model, offer)) in [32, 37, 42, 51, 56, 61].into_iter().zip(catalog) {
+            for j in 0..5 {
+                let r = rows.get(row + j)?;
+                let expected = &rows[32 + j];
+                if r.len() != expected.len()
+                    || r[0] != expected[0]
+                    || r[5..7] != expected[5..7]
+                    || r.last() != expected.last()
+                {
+                    return None;
+                }
+            }
+            let title = lang.get(&model.loc_key)?.to_owned();
+            validate(&title, font, font_header)?;
+            let title=wrap(&title, f32::from(rows[96][5]),font)?;
+            let value = if row == 32 {
+                initial.prices()[0]
+            } else {
+                i64::from(offer.price)
+            };
+            let icon = match offer.flags {
+                0 => 22,
+                1 => 29,
+                _ => return None,
+            };
+            let price = CoinPrice::load(cache, lang, value, icon, false)?;
+            validate(&price.number, font, font_header)?;
+            let info = market_info::Info::load(cache, model, lang, frames.get_mut(&201)?)?;
+            let factor = match model.v12c {
+                100 => 1.,
+                101..=114 => 1.33,
+                _ => return None,
+            };
+            let file = reborn_formats::tables::sprite_archive(model.v12c)?;
+            let name = file.strip_suffix(".bin")?;
+            let mut header = load_header(cache, name)?;
+            let picture = if let Some(t) = textures.get(name) {
+                Texture2D::clone(t)
+            } else {
+                let t = load_texture(&cache.join(format!("textures/{name}.png")))?;
+                textures.insert(name.to_owned(), t.clone());
+                t
+            };
+            let anim = header.anims.get(usize::from(model.v12e) + 2)?;
+            if anim.aframe_count == 0 {
+                return None;
+            }
+            let frame = reborn_formats::bsprite::aframe_index(
+                header.aframes.get(usize::from(anim.first_aframe))?,
+            );
+            if header.frames.get(frame)?.rect_count < 2 {
+                return None;
+            }
+            let start: usize = header.frames[..frame]
+                .iter()
+                .map(|f| usize::from(f.rect_count))
+                .sum();
+            let rect = header.rects.get(start + 1)?;
+            if rect.w == 0 || rect.h == 0 {
+                return None;
+            }
+            let size = vec2(f32::from(rows[94][5]), f32::from(rows[94][6]));
+            let scale = (size.x / rect.w as f32)
+                .min(size.y / rect.h as f32)
+                .min(factor);
+            let shift = vec2(
+                axis_shift(rect.x.into(), rect.w.into()),
+                axis_shift(rect.y.into(), rect.h.into()),
+            ) * scale;
+            // UI+a21, 005fc958 et 0078c268. Cette feuille est privée à P19.
+            let preview = header.frames.get_mut(frame)?;
+            preview.first_fmodule = preview.first_fmodule.checked_add(1)?;
+            preview.fmodule_count = preview.fmodule_count.checked_sub(1)?;
+
+            cards.push(Card {
+                row,
+                picture,
+                header,
+                frame,
+                scale,
+                shift,
+                title,
+                info,
+                price,
+            });
+        }
         let mut layers = BTreeMap::new();
         for (id, indices) in frames {
             layers.insert(id, Sprite::load(cache, id, &indices)?);
         }
-        let reference = rows.get(93)?;
-        if reference.len() != 30
-            || reference[27] != base[1]
-            || font.line_width(title) > f32::from(rows[96][5])
-        {
+        if rows[93].len() != 30 || rows[93][27] != base[1] {
             return None;
         }
-        let file = reborn_formats::tables::sprite_archive(model.v12c)?;
-        let name = file.strip_suffix(".bin")?;
-        let mut header = load_header(cache, name)?;
-        let picture = load_texture(&cache.join(format!("textures/{name}.png")))?;
-        let anim = header.anims.get(usize::from(model.v12e) + 2)?;
-        if anim.aframe_count == 0 {
-            return None;
-        }
-        let frame = reborn_formats::bsprite::aframe_index(
-            header.aframes.get(usize::from(anim.first_aframe))?,
-        );
-        if header.frames.get(frame)?.rect_count < 2 {
-            return None;
-        }
-        let start: usize = header.frames[..frame]
-            .iter()
-            .map(|f| usize::from(f.rect_count))
-            .sum();
-        let rect = header.rects.get(start + 1)?;
-        if rect.w == 0 || rect.h == 0 {
-            return None;
-        }
-        let size = vec2(f32::from(rows[94][5]), f32::from(rows[94][6]));
-        let scale = (size.x / rect.w as f32).min(size.y / rect.h as f32).min(1.);
-        let shift = vec2(
-            axis_shift(rect.x.into(), rect.w.into()),
-            axis_shift(rect.y.into(), rect.h.into()),
-        ) * scale;
-        // UI+a21, 005fc958 et 0078c268. Cette feuille est privée à P19.
-        let preview = header.frames.get_mut(frame)?;
-        preview.first_fmodule = preview.first_fmodule.checked_add(1)?;
-        preview.fmodule_count = preview.fmodule_count.checked_sub(1)?;
         let face = load_header(cache, "1_003")?;
         let heading = Labels {
             texture: load_font_texture(&cache.join("textures/1_003.png"), &face)?,
@@ -212,19 +295,12 @@ impl Market {
         // overlay was the unrelated P13 inventory/collection panel.
         Some(Self {
             rows,
-            picture,
-            header,
-            frame,
-            scale,
-            shift,
-            title: title.to_owned(),
-            category,
+            cards,
+            categories,
             heading,
             balances,
             marker,
-            info,
-            info_press: Cell::new(false),
-            price,
+            info_press: Cell::new(None),
             layers,
             press: Cell::new(None),
         })
@@ -237,7 +313,7 @@ impl Market {
         };
         let x = i32::from(self.rows[root][2]);
         let row = &self.rows[i];
-        let offset = if matches!(i, 32..=34) {
+        let offset = if matches!(i, 32..=34|37..=39|42..=44|51..=53|56..=58|61..=63) {
             INITIAL_SCROLL
         } else {
             0.
@@ -246,6 +322,35 @@ impl Market {
             f32::from(row[2]) + (x * w / 960 - x) as f32,
             f32::from(row[3]) + offset,
         )
+    }
+    fn clip(&self, i: usize, w: i32, unit: Vec2) {
+        let p = self.pos(i, w) * unit;
+        let r = &self.rows[i];
+        let end = p + vec2(f32::from(r[5]), f32::from(r[6])) * unit;
+        set_clip(Some((
+            p.x as i32,
+            p.y as i32,
+            end.x as i32 - p.x as i32,
+            end.y as i32 - p.y as i32,
+        )));
+    }
+    fn draw_category(
+        &self,
+        screen: &LoadingScreen,
+        view: Viewport,
+        font: &Font,
+        w: i32,
+        i: usize,
+        text: &str,
+    ) {
+        let row = &self.rows[i];
+        let scale = (f32::from(self.rows[173][5]) / font.line_width(text)).min(1.);
+        let center = self.pos(i, w)
+            + vec2(
+                f32::from(row[5] >> 1),
+                f32::from(row[6] >> 1) + baseline(&screen.font_header, scale),
+            );
+        text_layer(screen, view, &screen.font_atlas, font, text, center, scale);
     }
     fn hit(&self, p: Vec2, w: i32) -> bool {
         let clip = &self.rows[143];
@@ -261,18 +366,17 @@ impl Market {
         let d = p - self.pos(34, w) - vec2(b.x as f32, b.y as f32);
         d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
     }
-    fn info_row(&self) -> usize {
-        if self.info.back() {
-            35
-        } else {
-            36
+    pub(super) fn validate_cards(&self, labels: &Labels, mapping: &[Option<u32>]) -> Option<()> {
+        for c in &self.cards {
+            c.info.validate(labels, mapping)?;
         }
+        Some(())
     }
-    fn info_hit(&self, p: Vec2, w: i32) -> bool {
-        if self.info.busy() {
+    fn info_hit(&self, card: &Card, p: Vec2, w: i32) -> bool {
+        if card.info.busy() {
             return false;
         }
-        let i = self.info_row();
+        let i = card.info_row();
         let row = &self.rows[i];
         let at = self.pos(i, w) + vec2(3., INITIAL_SCROLL);
         let clip = self.pos(145, w);
@@ -286,10 +390,11 @@ impl Market {
         d.cmpge(Vec2::ZERO).all() && d.cmple(vec2(b.w as f32, b.h as f32)).all()
     }
     pub(super) fn release(&self, p: Vec2, w: i32, ms: u64) -> Release {
-        if self.info_press.replace(false) {
+        if let Some(index) = self.info_press.take() {
+            let card = &self.cards[index];
             self.press.set(None);
-            if self.info_hit(p, w) {
-                self.info.turn(ms);
+            if self.info_hit(card, p, w) {
+                card.info.turn(ms);
                 return Release::Turn;
             }
             return Release::Ignored;
@@ -312,27 +417,43 @@ impl Market {
         // P19 shell and target card: table 19_019 (research/81, /83).
         let p = Vec2::from(mouse_position()) / unit;
         if is_mouse_button_pressed(MouseButton::Left) {
-            let button = self.info_hit(p, w);
+            let button = self.cards.iter().position(|c| self.info_hit(c, p, w));
             self.info_press.set(button);
-            let busy = self.info.busy();
+            let busy = self.cards.iter().any(|c| c.info.busy());
             self.press
-                .set((!button && !busy && self.hit(p, w)).then_some(p));
+                .set((button.is_none() && !busy && self.hit(p, w)).then_some(p));
         } else if self.press.get() != Some(p) {
             self.press.set(None);
         }
-        let anchor = self.pos(33, w);
-        let mut turning = false;
+
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+
         for &i in STATIC_ROWS {
-            if i == 32 {
-                turning = self.info.animate(&self.layers[&201], anchor, unit, ms);
+            if i == 161 {
+                self.clip(147, w, unit);
+                for (i, text) in &self.categories {
+                    if *i != 173 {
+                        self.draw_category(screen, view, &font, w, *i, text);
+                    }
+                }
+                set_clip(None);
             }
-            if turning && matches!(i, 32 | 34) {
+            if matches!(i, 32 | 34) {
                 continue;
             }
             let row = &self.rows[i];
             self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, unit);
         }
-        let back = self.info_row() == 35;
+
         if let Some(face) = self.balances.font() {
             for (i, text) in (150..=152).zip(&self.balances.texts) {
                 let row = &self.rows[i];
@@ -360,82 +481,55 @@ impl Market {
                 f32::from(self.rows[94][6] >> 1),
             );
         let delta = center - reference;
-        if back && !turning {
-            self.info.draw(
-                screen,
-                &hud.labels,
-                view,
-                unit,
-                anchor + vec2(0., delta.y),
-                self.rows[94][5],
-            );
-        } else if !turning {
-            let origin = anchor + vec2(-delta.x, delta.y) + self.shift;
-            let mut item = Item::new(
-                Content::Frame(
-                    Atlas {
-                        id: 2,
-                        header: &self.header,
-                    },
-                    self.frame,
-                ),
-                origin.to_array(),
-            );
-            item.scale = [self.scale; 2];
-            screen.paint(&compose(view, &[item]), [1.; 3], &self.picture);
-        }
-        // 00601900 → 00601bb0, titre latin sur une ligne, alignement 0x11.
-        let font = Font::new(
-            Atlas {
-                id: 2,
-                header: &screen.font_header,
-            },
-            screen.mapping.as_deref(),
-            &screen.advances,
-            hud.space,
-            hud.line_height,
-        );
-        // 00561270–005612b8 → 005a1b2c, libellé de la catégorie courante
-        // (research/92). La visibilité de la fiche 173 (type 7, parent 95) est
-        // vérifiée au chargement ; ce lecteur ne donne pas les catégories
-        // inactives, dont le rôle reste à établir (research/103).
-        let row = &self.rows[173];
-        let scale = (f32::from(row[5]) / font.line_width(&self.category)).min(1.);
-        let center = self.pos(173, w)
-            + vec2(
-                f32::from(row[5] >> 1),
-                f32::from(row[6] >> 1) + baseline(&screen.font_header, scale),
-            );
-        text_layer(
-            screen,
-            view,
-            &screen.font_atlas,
-            &font,
-            &self.category,
-            center,
-            scale,
-        );
-        if !turning {
-            let top = anchor + self.pos(96, w) - reference;
-            let y =
-                screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize].y;
-            let pen = top
-                + vec2(
-                    f32::from(self.rows[96][5] >> 1)
-                        - ((font.line_width(&self.title) as i32) >> 1) as f32,
-                    -f32::from(y),
+        self.clip(145, w, unit);
+        for (index, card) in self.cards.iter().enumerate() {
+            let anchor = self.pos(card.row + 1, w);
+            if card.info.animate(&self.layers[&201], anchor, unit, ms) {
+                continue;
+            }
+            for i in [card.row, card.row + 2] {
+                let row = &self.rows[i];
+                self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, unit);
+            }
+            let back = card.info.back();
+            if back {
+                card.info.draw(
+                    screen,
+                    &hud.labels,
+                    view,
+                    unit,
+                    anchor + vec2(0., delta.y),
+                    self.rows[94][5],
                 );
-            let title = Item::new(
-                Content::Text(&font, &self.title, Align::Left),
-                pen.to_array(),
-            );
-            screen.paint(
-                &compose(view, &[title]),
-                [34. / 255., 150. / 255., 201. / 255.],
-                &screen.font_atlas,
-            );
+            } else {
+                let origin = anchor + vec2(-delta.x, delta.y) + card.shift;
+                let mut item = Item::new(
+                    Content::Frame(
+                        Atlas {
+                            id: 2,
+                            header: &card.header,
+                        },
+                        card.frame,
+                    ),
+                    origin.to_array(),
+                );
+                item.scale = [card.scale; 2];
+                screen.paint(&compose(view, &[item]), [1.; 3], &card.picture);
+            }
+            // 00601aa8–00601bb0, 00790dc8 (research/104).
+            let top = anchor + self.pos(96, w) - reference;
+            let markers=&screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize..];
+            let y=f32::from(markers[0].y);
+            let height=f32::from(markers[1].y)-y;
+            let leading=f32::from(markers[2].y)-f32::from(markers[1].y);
+            for (line,text) in card.title.lines().enumerate(){
+                let pen=top+vec2(f32::from(self.rows[96][5]>>1)-((font.line_width(text) as i32)>>1) as f32,
+                    -y+line as f32*(height+(leading*0.5).trunc()));
+                let title=Item::new(Content::Text(&font,text,Align::Left),pen.to_array());
+                screen.paint(&compose(view,&[title]),[34./255.,150./255.,201./255.],&screen.font_atlas);
+            }
             // 00603e90, la référence X inclut le décalage de 005fb8fc.
-            self.price.draw(
+            card.price.draw(
                 screen,
                 view,
                 &font,
@@ -443,17 +537,21 @@ impl Market {
                 hud.space,
             );
             // 00608cb8, slot 3 normal, état +fa8 nul.
-            let i = self.info_row();
+            let i = card.info_row();
             let info = self.pos(i, w) + vec2(3., INITIAL_SCROLL);
             let clip = self.pos(145, w);
             let extent = vec2(f32::from(self.rows[145][5]), f32::from(self.rows[145][6]));
             if info.cmpge(clip).all() && info.cmple(clip + extent).all() {
                 let row = &self.rows[i];
-                let frame = row[if self.info_press.get() { 20 } else { 6 }];
+                let frame = row[if self.info_press.get() == Some(index) {
+                    20
+                } else {
+                    6
+                }];
                 self.layers[&row[5]].draw(frame as usize, info * unit, unit);
             }
             // 00606178–0060621c, fiche 113 et caractère 01719a90.
-            if self.marker && !back {
+            if index == 0 && self.marker && !back {
                 let r = &self.rows[113];
                 let at = anchor + self.pos(113, w) - reference - vec2(3., 0.);
                 self.layers[&r[5]].draw(r[6] as usize, at * unit, unit);
@@ -462,6 +560,12 @@ impl Market {
                     let label = loading_text(&face, "!", pen.to_array());
                     screen.paint(&compose(view, &[label]), [1.; 3], &self.balances.texture);
                 }
+            }
+        }
+        set_clip(None);
+        for (i, text) in &self.categories {
+            if *i == 173 {
+                self.draw_category(screen, view, &font, w, *i, text);
             }
         }
         // 005c282c–005c2880, alignement 4 (origine gauche, haut).
@@ -502,4 +606,12 @@ fn axis_shift(origin: i32, extent: i32) -> f32 {
     } else {
         origin + half
     }) as f32
+}
+
+// SAFETY: uniquement durant le dessin sur le thread macroquad, sans conserver
+// de référence au contexte entre deux appels de rendu.
+fn set_clip(rect: Option<(i32, i32, i32, i32)>) {
+    unsafe {
+        macroquad::window::get_internal_gl().quad_gl.scissor(rect);
+    }
 }
