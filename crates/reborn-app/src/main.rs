@@ -187,9 +187,12 @@ async fn main() {
     }
     let startup = ecran_demarrage::EcranDemarrage::load(&cache);
     if startup.is_some() {
+        // L'image studios ne vient pas de l'APK (recherche 179) : c'est une
+        // capture proprietaire hors depot, lue seulement si elle est presente.
         event!(
             3,
-            "logos studios : image du downloader extraite de l'APK sur fond blanc"
+            "ecran studios : capture proprietaire recentree sur fond blanc ({})",
+            cache.join("splash/studios.png").display()
         );
     } else {
         event!(
