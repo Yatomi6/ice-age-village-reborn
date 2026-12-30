@@ -150,9 +150,8 @@ docs/prompts/relais-suite-niveau2.md: missing local link '84-suite-dialogue.md'
 
 Ce lien cassé est déjà présent dans la base `2c9bbd4` (ligne 39 du prompt),
 qui n'est pas dans les fichiers autorisés du lot et n'a pas été modifié.
-Correctif proposé à l'intégrateur : remplacer `[84](84-suite-dialogue.md)`
-par `[84](../../research/84-suite-dialogue.md)` dans
-`docs/prompts/relais-suite-niveau2.md`.
+Corrigé par l'intégrateur : le lien du prompt pointe désormais sur
+`../../research/84-suite-dialogue.md` (commit `1b5a3ed`).
 
 Tous les autres contrôles de `tools/check.sh` passent séparément :
 
