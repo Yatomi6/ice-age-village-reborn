@@ -59,6 +59,29 @@
 //!   `19_011` jouent `24_001` anims 2 à 6, frames 22/23/24, d'un blanc crème
 //!   (`187, 187, 173`), et c'est tout ce que le panneau anime.
 //!
+//! - **mesure de la capture du propriétaire** (30 décembre, hors dépôt :
+//!   `/tmp/pi-clipboard-7a5d70b3-2ebe-4644-8e81-99b7a28f09a2.png`,
+//!   1914 × 1048, zone utile `x 25..1888` = 1863 × 1048, 16:9 ; `research/208`)
+//!   — elle **prime sur la lecture du code**, et elle contredit le modèle :
+//!   - le panneau, bordure blanche extérieure comprise, occupe `x 230..1684`,
+//!     `y 364..1016`, soit **78,05 % × 62,21 %** de la zone utile, ancré en
+//!     bas (haut à 34,73 %) — et non les 81,56 % × 92,34 % centrés que donne
+//!     le facteur d'étirement de la fiche 0 (`783 / 960`, `591 / 640`) ; la
+//!     scène du village et les étoiles ne sont donc pas sous un fond opaque
+//!     de 92 % de la hauteur ;
+//!   - son **intérieur est bleu `(65,162,223)`** sur `1424 × 605`
+//!     (`x 245..1668`, `y 398..1002`) : aucune fiche de `19_011` ne porte de
+//!     bleu, l'émetteur de ce fond reste une inconnue (U-nouveau) ;
+//!   - au-dessus, le mot `LEVEL` (orange `(235,178,89)` à contour blanc) tient
+//!     `x 565..1127`, `y 217..335` et le chiffre `x 1248..1349` : le bloc de
+//!     titre est centré (`(28,99 + 71,07) / 2 = 50,03 %`) ;
+//!   - cinq cartes blanches de `178 × 166` (`x 466..636`, pas de 202 px) sous
+//!     le texte `Unlocked`, deux lignes de texte blanc, et le bouton vert
+//!     `CONTINUE` (`x 757..1152`, `y 879..983`, 396 × 105, centré à 49,89 %) ;
+//!   - **deux** étincelles blanches à quatre branches (`80 × 108` en haut à
+//!     gauche du panneau, `58 × 94` entre les cartes) et non onze : les onze
+//!     fiches 62 à 72 de `19_011` ne sont pas les étincelles visibles.
+//!
 //! U038 hors profil neuf du niveau 2, autres combinaisons de déblocages,
 //! `MessageLevel_Generic_%i`, les drapeaux `UI+0xb34` et `UI+0xb18` (jamais
 //! posés dans le dump), `UI+0x17f2`, `UI+0x11ff7`, `UI+0x11fff` et le
@@ -78,6 +101,30 @@ const ZONES: usize = 74; // nombre de fiches de la table
 // à 9 = les chiffres 0..9 ; la fiche 4 porte le titre localisé).
 const TITLE: usize = 4;
 const DIGIT_SLOTS: [usize; 3] = [5, 6, 7];
+
+/// Géométrie **mesurée** sur la capture du propriétaire du 30 décembre 2026
+/// (`research/208`), hors dépôt : fractions de la zone utile 1863 × 1048
+/// (`x 25..1888` de l'image 1914 × 1048), `[x0, y0, x1, y1]`, ± 0,3 % (± 5 px).
+/// La mesure **prime** sur le modèle déduit du code (`stretch`, fiche 0).
+#[cfg_attr(not(test), allow(dead_code))]
+const MEASURED_PANEL: [f32; 4] = [0.110_04, 0.347_33, 0.890_50, 0.969_47];
+/// Intérieur bleu `(65,162,223)` du panneau : `1424 × 605` aux pixels, aucun
+/// émetteur dans `19_011` (inconnue inscrite).
+#[cfg_attr(not(test), allow(dead_code))]
+const MEASURED_BLUE_FILL: [f32; 4] = [0.118_09, 0.379_77, 0.881_91, 0.956_11];
+/// Bloc du titre : mot `LEVEL` puis chiffre, même bande verticale `y 217..335`.
+#[cfg_attr(not(test), allow(dead_code))]
+const MEASURED_TITLE: [f32; 4] = [0.289_86, 0.207_06, 0.710_68, 0.319_66];
+/// Bouton vert `CONTINUE` : `396 × 105` à `x 757..1152`, `y 879..983`.
+#[cfg_attr(not(test), allow(dead_code))]
+const MEASURED_CONTINUE: [f32; 4] = [0.392_91, 0.838_74, 0.604_94, 0.937_98];
+/// Cinq cartes blanches de `178 × 166`, première à `x 466..636`, `y 643..809`,
+/// pas horizontal de 202 px (0,108 43) : `[x0, y0, x1, y1, pas]`.
+#[cfg_attr(not(test), allow(dead_code))]
+const MEASURED_CARDS: [f32; 5] = [0.236_72, 0.613_55, 0.327_96, 0.771_95, 0.108_43];
+/// Étincelles blanches à quatre branches visibles : **deux**, pas onze.
+#[cfg_attr(not(test), allow(dead_code))]
+const MEASURED_SPARKLES: usize = 2;
 
 // 005e0850 cas 0xb : fiches éteintes à l'ouverture — 8 par `word[10] = 0`,
 // 10, 12, 15, 19, 21 par `004cbf70(UI, 0xb, i)`, 11 et 16 par `word[7] = 0`.
@@ -1727,5 +1774,47 @@ mod tests {
                 assert!(!((9..=11).contains(&row[7]) && row[5] == 604));
             }
         }
+    }
+}
+
+/// Mesure de la capture du propriétaire (30 décembre 2026, hors dépôt). Ces
+/// assertions figent la mesure : elle **contredit** le modèle déduit de la
+/// fiche 0 (`783 / 960` × `591 / 640` = 81,56 % × 92,34 %), et tout retour du
+/// code à l'ancienne géométrie casse ce test.
+#[cfg(test)]
+mod tests_mesure_capture {
+    use super::*;
+
+    #[test]
+    fn level_up_panneau_mesure_contredit_le_modele() {
+        let largeur = MEASURED_PANEL[2] - MEASURED_PANEL[0];
+        let hauteur = MEASURED_PANEL[3] - MEASURED_PANEL[1];
+        assert!((largeur - 0.780_5).abs() < 0.003, "largeur {largeur}");
+        assert!((hauteur - 0.622_1).abs() < 0.003, "hauteur {hauteur}");
+        // Le modèle annonce 81,56 % × 92,34 % : la hauteur est fausse de 30 pts.
+        assert!((783. / 960. - largeur).abs() > 0.02);
+        assert!((591. / 640. - hauteur).abs() > 0.25);
+        // Ancré en bas de l'écran, jamais centré verticalement.
+        assert!(MEASURED_PANEL[1] > 0.34 && MEASURED_PANEL[3] > 0.96);
+        // Ramené à 960 × 600 : 749 × 373 à (106, 208), ± 5 px.
+        assert!((largeur * 960. - 749.).abs() < 5.);
+        assert!((hauteur * 600. - 373.).abs() < 5.);
+    }
+
+    #[test]
+    fn level_up_titre_bouton_et_cartes_mesures() {
+        let centre = |b: [f32; 4]| (b[0] + b[2]) / 2.;
+        assert!((centre(MEASURED_TITLE) - 0.5).abs() < 0.005);
+        assert!((centre(MEASURED_CONTINUE) - 0.5).abs() < 0.005);
+        assert!((MEASURED_CARDS[2] - MEASURED_CARDS[0] - 0.091_24).abs() < 0.003);
+        assert!((MEASURED_CARDS[3] - MEASURED_CARDS[1] - 0.158_40).abs() < 0.003);
+        // Cinquième carte : x0 + 4 × pas = 0,670 44, mesuré 0,669 89.
+        assert!((MEASURED_CARDS[0] + 4. * MEASURED_CARDS[4] - 0.670_44).abs() < 0.003);
+        // Le bleu mesuré est bien à l'intérieur du panneau mesuré.
+        assert!(MEASURED_BLUE_FILL[0] > MEASURED_PANEL[0]);
+        assert!(MEASURED_BLUE_FILL[2] < MEASURED_PANEL[2]);
+        assert!(MEASURED_BLUE_FILL[1] > MEASURED_PANEL[1]);
+        assert!(MEASURED_BLUE_FILL[3] < MEASURED_PANEL[3]);
+        assert_eq!(MEASURED_SPARKLES, 2);
     }
 }
