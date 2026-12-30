@@ -23,6 +23,10 @@
 //!   `MessageLevelUpUnlock`, sous condition que la liste des déblocages
 //!   `UI+0x1d40` soit non vide ; fiche 25 →
 //!   `MessageLevel_Number`, ancrée hors écran à `(-722, -410)` ;
+//! - couverture : `0054313c` étire un sprite dont `word[28]` porte le bit 0
+//!   (`UI+0x824 = DAT_01986960 / 960`) ou le bit 1 (`UI+0x828 = DAT_0198695c
+//!   / 640`) ; dans `19_011`, seule la fiche 0 (fond `30_001`, `word[28] = 3`)
+//!   les porte (research/151) ;
 //! - fermeture : `005e0850` enregistre `004d1858` par `006563b4` uniquement
 //!   sur le bouton `17` (zone `18`, `168 × 71`). `00553e64` est la boucle de
 //!   mise à jour par fiche (`word[7] != 0` appelle `005540c4`), pas un
@@ -65,6 +69,28 @@ const ANIM_TICK_MS: u64 = 40;
 
 fn open_alpha(elapsed_ms: u64) -> f32 {
     (elapsed_ms as f32 / OPEN_FADE_MS as f32).clamp(0., 1.)
+}
+
+/// `0054313c` : `word[28]` bit 0 étire le sprite sur la largeur logique
+/// (`UI+0x824 = DAT_01986960 / 960`), bit 1 sur la hauteur logique
+/// (`UI+0x828 = DAT_0198695c / 640`). Les deux quotients sont divisés par
+/// `DAT_019860d0` (1,0 hors profil compact ; `Hud::draw` refuse déjà le profil
+/// bas). Dans `19_011`, seule la fiche 0 (fond `30_001`, `word[28] = 3`) porte
+/// ces bits : c'est l'image qui couvre la largeur de l'écran.
+fn stretch(rows: &[Vec<i16>], i: usize, width: i32, height: i32) -> Vec2 {
+    let flags = rows[i][28];
+    vec2(
+        if flags & 1 != 0 {
+            width as f32 / 960.
+        } else {
+            1.
+        },
+        if flags & 2 != 0 {
+            height as f32 / 640.
+        } else {
+            1.
+        },
+    )
 }
 
 /// 00553e64 : avance dans `header.anims[anim]` en boucle (40 ms / unité).
@@ -825,7 +851,8 @@ impl LevelUp {
                     let drawn_frame = anim
                         .and_then(|a| anim_frame(&self.sprites[*slot].header, a, elapsed_ms))
                         .unwrap_or(*frame);
-                    draw_sprite_alpha(&self.sprites[*slot], drawn_frame, pos * unit, unit, alpha);
+                    let scale = unit * stretch(&self.rows, *row, width, height);
+                    draw_sprite_alpha(&self.sprites[*slot], drawn_frame, pos * unit, scale, alpha);
                 }
                 // 005e0850 cas 0xb : la frame du chiffre vient du niveau, et
                 // la place reste éteinte quand le niveau n'a pas ce chiffre.
@@ -835,7 +862,8 @@ impl LevelUp {
                     };
                     let Some(xs) = *positions else { return };
                     let pos = vec2(xs[*place + 1] as f32, origin(*row).y);
-                    draw_sprite_alpha(&self.sprites[*slot], frame, pos * unit, unit, alpha);
+                    let scale = unit * stretch(&self.rows, *row, width, height);
+                    draw_sprite_alpha(&self.sprites[*slot], frame, pos * unit, scale, alpha);
                 }
                 Piece::Label { row, text } => {
                     // Le texte est centré sur la fiche : x + w/2, y + h/2.
@@ -1305,6 +1333,147 @@ mod tests {
         // La frame vide reste la pose de repos de la boucle : le dessin n'en
         // trace aucun fmodule.
         assert_eq!(anim_frame(&header, 0, 0), Some(0));
+    }
+
+    /// `0054313c` : le fond (fiche 0, `word[28] = 3`) est étiré sur la
+    /// largeur et la hauteur logiques ; la planche (fiche 9, `word[28] = 0`)
+    /// garde l'échelle 1. Au canevas de référence 960 × 640, l'étirement est
+    /// neutre.
+    #[test]
+    fn level_up_background_stretches_to_the_logical_canvas() {
+        let rows = table();
+        assert_eq!(rows[BACKGROUND][28], 3);
+        assert_eq!(stretch(&rows, BACKGROUND, 960, 640), vec2(1., 1.));
+        assert_eq!(stretch(&rows, PLATE, 960, 640), vec2(1., 1.));
+        let wide = stretch(&rows, BACKGROUND, 1137, 640);
+        assert!((wide.x - 1137. / 960.).abs() < 1e-6);
+        assert_eq!(wide.y, 1.);
+        // Le fond reste centré : l'ancre ne bouge pas, seule l'échelle suit.
+        assert_eq!(anchor(&rows, BACKGROUND, 1137, 640).x, 568.5 - 0.5);
+        // Une fiche sans bit d'étirement n'est jamais étirée sur écran large.
+        assert_eq!(stretch(&rows, PLATE, 1137, 640), vec2(1., 1.));
+    }
+
+    /// `19_011` fiches 62 à 72 : les onze étincelles portent chacune leur
+    /// animation (`word[7]`). Aucune n'est laissée sans animation, et les
+    /// autres fiches du panneau n'en reçoivent pas.
+    #[test]
+    fn level_up_every_sparkle_fichier_gets_its_animation() {
+        let mut rows = table();
+        // (fiche, id, x, y, sprite, frame, anim) lus dans `blobs/19_011.bin`.
+        let sparkles: [(usize, i16, i16, i16, i16, usize); 11] = [
+            (62, 17, 644, 138, 22, 2),
+            (63, 20, 85, 289, 23, 3),
+            (64, 27, 543, 474, 24, 4),
+            (65, 28, 365, 206, 24, 5),
+            (66, 29, 257, 139, 23, 6),
+            (67, 30, 395, 398, 23, 6),
+            (68, 31, 581, 209, 24, 2),
+            (69, 32, 294, 474, 24, 3),
+            (70, 33, 418, 400, 24, 4),
+            (71, 34, 529, 469, 22, 6),
+            (72, 35, 661, 424, 23, 6),
+        ];
+        for (row, id, x, y, frame, anim) in sparkles {
+            rows[row] = vec![
+                1,
+                id,
+                x,
+                y,
+                25,
+                1,
+                frame,
+                anim as i16,
+                0,
+                0,
+                1,
+                0,
+                0,
+                0,
+                0,
+                0,
+                0,
+                100,
+                0,
+                1,
+                10,
+                0,
+                0,
+                0,
+                1,
+                0,
+                0,
+                24,
+                0,
+                0,
+            ];
+        }
+        let (pieces, _) = compose(&rows);
+        for (row, _, _, _, _, anim) in sparkles {
+            let got = pieces.iter().find_map(|p| match p {
+                Piece::Image { row: r, anim, .. } if *r == row => Some(*anim),
+                _ => None,
+            });
+            assert_eq!(got, Some(Some(anim)), "fiche {row}");
+        }
+        // Les autres sprites du panneau restent figés sur leur frame.
+        for row in [BACKGROUND, 4, PLATE, DECOR, BUTTON] {
+            let got = pieces.iter().find_map(|p| match p {
+                Piece::Image { row: r, anim, .. } if *r == row => Some(*anim),
+                _ => None,
+            });
+            assert_eq!(got, Some(None), "fiche {row}");
+        }
+    }
+
+    /// `24_001` anim 2 (fiches 62 et 68) : repos vide de 320 ms, puis
+    /// 24 / 22 / 23 / 24, puis 1600 ms de repos ; cycle 2240 ms. La frame 5
+    /// n'a pas de fmodule : la boucle la traverse sans s'arrêter.
+    #[test]
+    fn level_up_sparkle_cycle_crosses_the_empty_rest_frame() {
+        use reborn_formats::bsprite::{AFrame, Anim, BspriteHeader};
+        let aframe = |frame, time| AFrame {
+            frame,
+            time,
+            x: 0,
+            y: 0,
+            flags: 0,
+        };
+        let header = BspriteHeader {
+            flags: 0,
+            modules: vec![],
+            fmodules: vec![],
+            frames: vec![],
+            rects: vec![],
+            aframes: vec![
+                aframe(5, 8),
+                aframe(24, 1),
+                aframe(22, 4),
+                aframe(23, 2),
+                aframe(24, 1),
+                aframe(5, 40),
+            ],
+            anims: vec![Anim {
+                aframe_count: 6,
+                first_aframe: 0,
+            }],
+            width: 0,
+            height: 0,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        let at = |t| anim_frame(&header, 0, t);
+        assert_eq!((at(0), at(319)), (Some(5), Some(5)));
+        assert_eq!((at(320), at(359)), (Some(24), Some(24)));
+        assert_eq!((at(360), at(519)), (Some(22), Some(22)));
+        assert_eq!((at(520), at(599)), (Some(23), Some(23)));
+        assert_eq!((at(600), at(639)), (Some(24), Some(24)));
+        assert_eq!((at(640), at(2239)), (Some(5), Some(5)));
+        // 2240 ms plus tard, le cycle recommence par la frame de repos.
+        assert_eq!((at(2240), at(2240 + 320)), (Some(5), Some(24)));
+        assert_eq!(at(100_000), at(100_000 % 2240));
     }
 
     #[test]
