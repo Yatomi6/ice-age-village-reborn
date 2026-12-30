@@ -95,6 +95,29 @@ struct Placement {
 /// (00497fc8 ne pose 2 que pour le modèle 0x10063).
 const HABITAT_PRIORITY: i32 = 3;
 
+/// 00552ddc est appelé en tête de 005e0850 cas 0x13, donc à l'ouverture de
+/// P19 (00497640) : il pose `DAT_019ac320 = 0x3f333333` (0,7) quand
+/// `UI+0x11fe8` est nul, mémorise l'ancienne valeur en `UI+0x11e6c` et lève
+/// le drapeau `UI+0x1204f`. Le même couple avec 0 (00552ddc, cas de fermeture)
+/// rend la valeur mémorisée et abaisse le drapeau : la bascule est réversible.
+///
+/// `DAT_019ac320` est le facteur d'échelle du monde : 0052adb0 le passe à
+/// 0052b70c pour les tuiles (`0,7 × UI+0x11e50`) et à 0078bf54 pour le décor,
+/// et 0073beac–0073c094 l'appliquent à la projection des objets. Pendant que
+/// `UI+0x1204f` est levé, 0052ba68 (décor de type 99) n'est plus appelé et
+/// 00551f60 saute les éléments nommés panorama, ld_fish*, ld_ice*,
+/// dino_tree*, rocks* et river* (start.data n'en porte aucun).
+const SHOP_WORLD_SCALE: f32 = 0.7;
+
+/// Échelle du monde à l'étape `stage`. Au repos, `zoom` seul (01658680).
+fn world_zoom(stage: Stage, zoom: f32) -> f32 {
+    if stage == Stage::Market {
+        zoom * SHOP_WORLD_SCALE
+    } else {
+        zoom
+    }
+}
+
 /// 0073b768 : dès que le pas change la clé d'un élément (`+0x274` comparé au
 /// slot `+0xa8` par 0071ee64), l'élément est retiré puis réinséré dans la
 /// liste triée, qui est aussi l'ordre de dessin. Sans cela, un marcheur garde
@@ -911,6 +934,9 @@ impl Projection {
         playing: bool,
     ) -> Option<(Option<u64>, Option<Vec2>)> {
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
+        // P19 ouvert : 00552ddc a posé DAT_019ac320 = 0,7, que 0052adb0
+        // applique à toute la projection du monde.
+        let zoom = world_zoom(stage, zoom);
         let (extra, center) = if habitat_stage(stage) {
             let (item, _) = self.candidate.as_ref()?;
             (Some(item), self.pan.get()?.center.to_array())
@@ -1384,6 +1410,34 @@ mod tests {
         let [x, y] = tile_world(0, 0);
         assert_eq!(tile_world(0, 1), [x + 336., y]);
         assert_eq!(tile_world(1, 0), [x, y + 168.]);
+    }
+
+    /// Écart B4 : le fond derrière P19 n'est pas celui du village seul.
+    ///
+    /// 00552ddc(UI, 1), en tête de 005e0850 cas 0x13, pose DAT_019ac320 =
+    /// 0,7 (0x3f333333) et lève UI+0x1204f ; 0052adb0 applique ce facteur au
+    /// monde entier. 00552ddc(UI, 0) rend la valeur mémorisée : à la
+    /// fermeture de P19, le village revient à son échelle.
+    #[test]
+    fn the_shop_scales_the_world_and_the_close_restores_it() {
+        // P19 est ouvert à l'étape Market seule (006faf54, 0049437c).
+        assert_eq!(world_zoom(Stage::Market, 2.2), 1.54);
+        assert_eq!(world_zoom(Stage::Market, 1.), SHOP_WORLD_SCALE);
+        // Avant l'ouverture, et après la fermeture (Placement), l'échelle
+        // est celle du passage : aucun reste du facteur de P19.
+        for stage in [
+            Stage::Tools,
+            Stage::Shop,
+            Stage::Placement,
+            Stage::HabitatDelay(0),
+            Stage::Animal,
+            Stage::Exhausted,
+        ] {
+            assert_eq!(world_zoom(stage, 2.2), 2.2, "échelle modifiée à {stage:?}");
+            assert_eq!(world_zoom(stage, 1.), 1.);
+        }
+        // Le drapeau 0x3f333333 est exactement 0,7.
+        assert_eq!(f32::from_bits(0x3f33_3333), SHOP_WORLD_SCALE);
     }
 
     #[test]
