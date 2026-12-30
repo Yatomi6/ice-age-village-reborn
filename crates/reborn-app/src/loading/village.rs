@@ -1597,6 +1597,20 @@ impl Projection {
             // l'ancrent cent pixels au-dessus du personnage.
             let offer = self.quest_marker.get();
             if carries_marker(offer, self.actor_of(index, &herd)) {
+                // 0071e6bc : le point de la bulle est celui de l'acteur relevé de
+                // `rect.y × monde × zoom`, où `rect` est le rectangle 0 de
+                // l'image courante du **corps** (research/175). Sans ce lift la
+                // bulle se pose sur le PNJ au lieu d'être au-dessus.
+                let body_y = sheet
+                    .header
+                    .frames
+                    .get(animation)
+                    .and_then(|frame| frame.bounds)
+                    .map_or(0, |bounds| bounds.y);
+                let pivot = [
+                    pivot[0],
+                    pivot[1] + quest::marker_lift(i32::from(body_y), zoom),
+                ];
                 let marker = &self.sheets[&quest::SHEET_KEY];
                 let atlas = Atlas {
                     id: u32::from(quest::SHEET_KEY),
