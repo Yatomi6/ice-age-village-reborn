@@ -541,6 +541,7 @@ impl Habitat {
                     view,
                     unit,
                     w as i32,
+                    REFERENCE_HEIGHT as i32,
                     self.game.borrow().level,
                     self.space,
                     self.line_height,
@@ -677,8 +678,8 @@ impl Habitat {
     }
 
     /// 004bcc38(UI, 0xb) puis 004d1858 → 004e7784 cas 2. La commande native
-    /// est le bouton CONTINUE (fiche 17, zone 168 × 71 de la fiche 18) :
-    /// 00553e64 → 005540c4, le rappel 004d1858 enregistré par 005e0850.
+    /// est la zone cliquable du bouton CONTINUE (fiche 18, 168 × 71 sous le
+    /// sprite 17) : 00553e64 → 005540c4 cas 0xb → 004d1858.
     fn release_exit(&mut self, elapsed: u64, point: Vec2, width: i32) -> Option<bool> {
         if let Some(second) = self.second.borrow_mut().as_mut() {
             return Some(second.release());
@@ -692,7 +693,7 @@ impl Habitat {
         if !self
             .level_up
             .as_ref()
-            .is_some_and(|panel| panel.hit(point, width))
+            .is_some_and(|panel| panel.hit(point, width, REFERENCE_HEIGHT as i32))
         {
             return Some(false);
         }

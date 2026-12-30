@@ -358,7 +358,6 @@ impl LoadingScreen {
                 return false;
             };
             let advanced = dialogue.advance();
-            eprintln!("DBG release_at dialogue avant={} ({:?} {:?})", advanced, point, size);
             if advanced && dialogue.closed() {
                 // 006f4180 / 004bcc38 retirent P55 : les relâchements
                 // suivants vont au HUD P0, plus au dialogue.
