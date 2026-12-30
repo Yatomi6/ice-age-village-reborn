@@ -27,8 +27,12 @@
   ~/apks/iav-orig-resign.apk /var/tmp/reborn-p55.qVWSpREh` : réussi.
 - Les deux logos et neuf ressources de chargement extraits dans le cache privé
   sont identiques octet pour octet aux entrées correspondantes de l'APK.
+- `rustfmt --edition 2021 --config skip_children=true --check` passe sur les
+  deux fichiers Rust du client modifiés.
+- `./dev check` : code de sortie 0; build et Clippy réussis, 367 tests Rust
+  réussis (2 ignorés) et 85 tests Python, `OK`.
 - Pas de capture, comparaison visuelle ni essai propriétaire dans ce lot.
-- `./dev check` reste à exécuter à la fin du lot.
+- Les avertissements Rust/Clippy existants restent non bloquants.
 
 ## Inconnues à transmettre à l'intégrateur
 

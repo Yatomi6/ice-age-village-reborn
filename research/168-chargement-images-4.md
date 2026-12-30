@@ -67,6 +67,8 @@ de fin d'écran.
 - `cargo test --locked -p reborn-app` : 120 tests réussis.
 - `cargo test --locked -p reborn-import` : 8 tests unitaires et 5 tests
   d'intégration réussis.
+- `./dev check` : code de sortie 0; build et Clippy réussis, 367 tests Rust
+  réussis (2 ignorés) et 85 tests Python, `OK`.
 - L'import sur `/var/tmp/reborn-p55.qVWSpREh` réussit. Les deux logos et les
   neuf ressources de chargement du cache correspondent octet pour octet aux
   membres APK. Aucun asset n'a été ajouté au dépôt.
