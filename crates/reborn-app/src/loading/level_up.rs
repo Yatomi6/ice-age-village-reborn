@@ -69,9 +69,19 @@
 //!     le facteur d'étirement de la fiche 0 (`783 / 960`, `591 / 640`) ; la
 //!     scène du village et les étoiles ne sont donc pas sous un fond opaque
 //!     de 92 % de la hauteur ;
-//!   - son **intérieur est bleu `(65,162,223)`** sur `1424 × 605`
-//!     (`x 245..1668`, `y 398..1002`) : aucune fiche de `19_011` ne porte de
-//!     bleu, l'émetteur de ce fond reste une inconnue (U-nouveau) ;
+//!   - son **intérieur est bleu `(41,172,255)`** sur `1424 × 605`
+//!     (`x 245..1668`, `y 398..1002`) ; le (65,162,223) des notes
+//!     précédentes était un artefact de masque trop large ;
+//!   - **émetteur du bleu trouvé** : `FUN_0073de04` pose
+//!     `FUN_00856608(0x3e23d70a, 0x3f2d9168, 0x3f800000)` = `(0,1598,
+//!     0,6781, 1,0)` = **`(41, 172, 255)`** quand `UI+0x11fe8 == 0`, sinon
+//!     `(0,8159, 0,8863, 0,2549)` = `(208, 226, 65)`. Elle trace une étoile à
+//!     quatre branches (deux quads croisés, deux traits, quatre quads décalés
+//!     de `DAT_019ac320 × f32[UI+0x11e50]`) — la mesure le confirme : le
+//!     pixel `(272, 455)` de la capture vaut `(41, 172, 254)`. Elle est
+//!     appelée par `FUN_00721d20` (rendu de fiche : test `UI+0x2a3`, méthode
+//!     virtuelle `+200`, positions par `0072a95c` / `0072a9c0` / `0072aa88`).
+//!     Le même bleu sert de fond au panneau : sa frame reste à identifier ;
 //!   - au-dessus, le mot `LEVEL` (orange `(235,178,89)` à contour blanc) tient
 //!     `x 565..1127`, `y 217..335` et le chiffre `x 1248..1349` : le bloc de
 //!     titre est centré (`(28,99 + 71,07) / 2 = 50,03 %`) ;
@@ -108,8 +118,9 @@ const DIGIT_SLOTS: [usize; 3] = [5, 6, 7];
 /// La mesure **prime** sur le modèle déduit du code (`stretch`, fiche 0).
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_PANEL: [f32; 4] = [0.110_04, 0.347_33, 0.890_50, 0.969_47];
-/// Intérieur bleu `(65,162,223)` du panneau : `1424 × 605` aux pixels, aucun
-/// émetteur dans `19_011` (inconnue inscrite).
+/// Intérieur bleu `(41,172,255)` du panneau : `1424 × 605` aux pixels. Couleur
+/// émise par `FUN_0073de04` (`0x3e23d70a`, `0x3f2d9168`, `0x3f800000`), même
+/// valeur que l'étoile à quatre branches ; la frame du fond reste inconnue.
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_BLUE_FILL: [f32; 4] = [0.118_09, 0.379_77, 0.881_91, 0.956_11];
 /// Bloc du titre : mot `LEVEL` puis chiffre, même bande verticale `y 217..335`.
