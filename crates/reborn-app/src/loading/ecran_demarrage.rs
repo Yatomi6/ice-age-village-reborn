@@ -17,6 +17,14 @@ const BAR_WIDTH: f32 = 200.0;
 const BAR_RADIUS: f32 = 2.0;
 const BAR_HEIGHT: f32 = BAR_RADIUS * 2.0;
 const BAR_BOTTOM_MARGIN: f32 = 16.0;
+// Écran studios : la seule source est une **capture propriétaire hors dépôt**
+// de l'original sous Waydroid, pas un asset de l'APK (recherche 179). Le bloc
+// logos y mesure 1361 px de large dans un viewport de jeu de 1863 px, soit
+// 1361/1863 = 0,730541 de la largeur de l'écran. La hauteur n'est jamais une
+// constante : elle suit le ratio de l'image chargée. Fichier : `splash/studios.png`.
+const STUDIOS_BLOCK_VIEWPORT_WIDTH: f32 = 1863.0;
+const STUDIOS_BLOCK_WIDTH: f32 = 1361.0;
+const STUDIOS_BLOCK_WIDTH_RATIO: f32 = STUDIOS_BLOCK_WIDTH / STUDIOS_BLOCK_VIEWPORT_WIDTH;
 // loadingbg.xml : texte blanc 12 sp, padding et marge basse de 8 dp.
 const TEXT_SIZE: u16 = 12;
 const TEXT_PADDING: f32 = 8.0;
@@ -86,6 +94,9 @@ pub struct EcranDemarrage {
     loading_background: Texture2D,
     loading_overlay: Texture2D,
     loading_text: String,
+    /// Image de l'écran studios, si `splash/studios.png` est présent dans le
+    /// cache local (capture propriétaire hors dépôt, recherche 179).
+    studios: Option<Texture2D>,
 }
 
 impl EcranDemarrage {
@@ -98,17 +109,36 @@ impl EcranDemarrage {
             loading_background: Texture2D::from_file_with_format(&background, None),
             loading_overlay: Texture2D::from_file_with_format(&overlay, None),
             loading_text,
+            studios: studios_image_bytes(cache)
+                .map(|bytes| Texture2D::from_file_with_format(&bytes, None)),
         })
     }
 
-    /// Écran studios (logos Fox Digital Entertainment / Blue Sky Studios observés
-    /// par le propriétaire sur fond blanc). Le drawable correspondant **n'existe
-    /// pas** dans l'APK ni dans les données extraites : `splash/logo.png`
-    /// (`data_downloader_spash_logo.png`) est le logo GAMELOFT + « 25 » du layout
-    /// `gi_layout_logo.xml`, pas cet écran. Aucun visuel n'est donc peint ici :
-    /// seul le fond blanc observé est posé (U014).
+    /// Écran studios (logos Fox Digital Entertainment / Blue Sky Studios sur fond
+    /// blanc). Le drawable correspondant **n'existe pas dans l'APK** : la seule
+    /// source est la **capture propriétaire hors dépôt** de l'original sous
+    /// Waydroid, découpée dans le cache local en `splash/studios.png`
+    /// (recherche 179). `splash/logo.png` (`data_downloader_spash_logo.png`) est
+    /// le logo GAMELOFT + « 25 » de `gi_layout_logo.xml`, pas cet écran, et n'est
+    /// donc jamais peint ici. Sans le fichier : fond blanc seul (U014).
     pub fn draw_studios(&self) {
         clear_background(WHITE);
+        let size = self.studios.as_ref().map(|t| (t.width(), t.height()));
+        let Some(rect) = studios_block_geometry(vec2(screen_width(), screen_height()), size) else {
+            return;
+        };
+        if let Some(studios) = &self.studios {
+            draw_texture_ex(
+                studios,
+                rect.x,
+                rect.y,
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(vec2(rect.w, rect.h)),
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     pub fn draw_loading(&self, progress: f32) {
@@ -169,6 +199,37 @@ impl EcranDemarrage {
             WHITE,
         );
     }
+}
+
+/// Octets de `splash/studios.png` s'il existe. Le fichier vient d'une capture
+/// propriétaire hors dépôt : son absence n'est pas une erreur, l'écran studios
+/// retombe alors sur le fond blanc sans inventer de repli (U014).
+fn studios_image_bytes(cache: &Path) -> Option<Vec<u8>> {
+    std::fs::read(cache.join("splash/studios.png"))
+        .inspect_err(|err| {
+            eprintln!(
+                "splash/studios.png absent du cache local ({err}) : écran studios blanc (U014)."
+            );
+        })
+        .ok()
+}
+
+/// Rectangle centré du bloc logos, largeur = 1361/1863 de la largeur de l'écran
+/// (mesure de la capture) et hauteur déduite du ratio de l'image. `None` quand
+/// l'image studios est absente : rien n'est peint au-delà du fond blanc.
+fn studios_block_geometry(screen: Vec2, studios_size: Option<(f32, f32)>) -> Option<Rect> {
+    let (width, height) = studios_size?;
+    if width <= 0.0 || height <= 0.0 {
+        return None;
+    }
+    let block_width = screen.x * STUDIOS_BLOCK_WIDTH_RATIO;
+    let block_height = block_width * height / width;
+    Some(Rect::new(
+        (screen.x - block_width) * 0.5,
+        (screen.y - block_height) * 0.5,
+        block_width,
+        block_height,
+    ))
 }
 
 fn progress_bar_geometry(width: f32, height: f32) -> Rect {
@@ -241,5 +302,56 @@ mod tests {
         let bar = progress_bar_geometry(1_280.0, 720.0);
 
         assert_eq!(bar, Rect::new(540.0, 700.0, 200.0, 4.0));
+    }
+
+    // Mesure de la capture : bloc 1361x216 dans un viewport de jeu 1863x1048.
+    const MEASURED_STUDIOS_SIZE: (f32, f32) = (1361.0, 216.0);
+
+    #[test]
+    fn studios_block_uses_the_measured_width_ratio_on_a_960x600_screen() {
+        let rect = studios_block_geometry(vec2(960.0, 600.0), Some(MEASURED_STUDIOS_SIZE))
+            .expect("image studios présente");
+
+        assert!((rect.w - 701.32).abs() < 0.01, "largeur {}", rect.w);
+        assert!((rect.h - 111.30).abs() < 0.01, "hauteur {}", rect.h);
+        assert!((rect.x - (960.0 - rect.w) * 0.5).abs() < 0.001);
+        assert!((rect.y - (600.0 - rect.h) * 0.5).abs() < 0.001);
+    }
+
+    #[test]
+    fn studios_block_stays_centered_on_a_955x522_screen() {
+        let rect = studios_block_geometry(vec2(955.0, 522.0), Some(MEASURED_STUDIOS_SIZE))
+            .expect("image studios présente");
+
+        assert!((rect.w - 697.66).abs() < 0.01, "largeur {}", rect.w);
+        assert!((rect.h - 110.72).abs() < 0.01, "hauteur {}", rect.h);
+        assert!(rect.x > 0.0 && rect.x + rect.w < 955.0);
+        assert!(rect.y > 0.0 && rect.y + rect.h < 522.0);
+    }
+
+    #[test]
+    fn studios_screen_stays_blank_when_the_image_is_absent() {
+        assert!(studios_block_geometry(vec2(960.0, 600.0), None).is_none());
+        assert!(studios_block_geometry(vec2(960.0, 600.0), Some((0.0, 216.0))).is_none());
+    }
+
+    #[test]
+    fn studios_image_is_read_from_the_local_cache_only_when_present() {
+        let empty = std::env::temp_dir().join("reborn-studios-absent");
+        let _ = std::fs::remove_dir_all(&empty);
+        std::fs::create_dir_all(empty.join("splash")).expect("dossier temporaire");
+        assert!(studios_image_bytes(&empty).is_none());
+
+        let with_file = std::env::temp_dir().join("reborn-studios-present");
+        let _ = std::fs::remove_dir_all(&with_file);
+        std::fs::create_dir_all(with_file.join("splash")).expect("dossier temporaire");
+        std::fs::write(with_file.join("splash/studios.png"), b"png").expect("écriture");
+        assert_eq!(
+            studios_image_bytes(&with_file).as_deref(),
+            Some(&b"png"[..])
+        );
+
+        let _ = std::fs::remove_dir_all(&empty);
+        let _ = std::fs::remove_dir_all(&with_file);
     }
 }
