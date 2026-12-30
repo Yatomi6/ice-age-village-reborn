@@ -15,14 +15,14 @@
 
 | Point | Source |
 |---|---|
-| `+0x254` est bien le facteur de pavage de la feuille | [165](165-b4-eau-animee-3.md) |
+| `+0x254` est bien le facteur de pavage de la feuille | [165](../../research/165-b4-eau-animee-3.md) |
 | seul écrivain du champ | `00795324` (`appelée par 0x006e1844, 0x006e21f8`) |
 | valeur pour `/58` entrée 6 | `0x40000000` = 2,0f, deux chemins |
 
 ## Ouvert
 
 Rien sur ce point. Le litige de composition du fond (P19 924 × 555, eau visible
-dans 14 px de marge) reste celui de [165](165-b4-eau-animee-3.md) : il ne vient
+dans 14 px de marge) reste celui de [165](../../research/165-b4-eau-animee-3.md) : il ne vient
 pas du facteur `+0x254`.
 
 ## UNKNOWNS
