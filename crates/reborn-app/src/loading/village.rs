@@ -1408,7 +1408,8 @@ impl Projection {
         };
         if stage == Stage::Market {
             // 0052adb0 : le village n'est pas dessiné, 0052b70c remplit l'écran
-            // avec la frame 32 de 58_006 (voir SHOP_BACKDROP_SPRITE).
+            // avec 58_006 (voir SHOP_BACKDROP_SPRITE), image de l'animation 2
+            // que le lecteur UI+0x1d80 fait tourner (image 32 → 47).
             let sheet = self.sheets.get(&SHOP_BACKDROP_SPRITE)?;
             let atlas = Atlas {
                 id: u32::from(SHOP_BACKDROP_SPRITE),
@@ -1431,6 +1432,8 @@ impl Projection {
             let corners = shop_backdrop_corners(center, zoom, anchor);
             // L'animation du fond démarre à l'ouverture de P19 : l'horloge du
             // lecteur (`+0x24`) est remise à zéro par 0085664c dans 004c8b64.
+            // 008569e8 l'avance de time × 33 ms par aframe, en boucle sur les
+            // seize aframes de l'animation 2 (1 584 ms par tour).
             let opened = *self.shop_opened.borrow();
             let opened = match opened {
                 Some(start) => start,
