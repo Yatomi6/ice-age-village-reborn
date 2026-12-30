@@ -87,15 +87,44 @@ fn draws_p0_layer(stage: Stage, level_up: bool) -> bool {
 /// niveau 2, celui qui suit l'achat du paresseux. Le second terme du même
 /// prédicat, `UI+0xa33 == 0` (drapeau du tutoriel), n'est pas modélisé : U029.
 const BAR_FIRST_LEVEL: u32 = 2;
-// Fiches 0, 1 et 3 de 19_000, parent 103 : fond `24_004` frame 539 en
-// `(441, 0)`, puis les deux champs de montant `28_001` frame 35 en
-// `(619, 35)` et `(802, 35)`. Fiches 2 et 4 (zones tactiles 149×20) restent
-// sans effet ici : aucun appui de HUD n'ouvre la boutique dans ce module.
-const BAR_ROOT: usize = 0;
-const BAR_ROWS: [usize; 3] = [0, 1, 3];
+// Barre supérieure du HUD, groupe 103 de 19_000. `FUN_0055e500` ne peint une
+// fiche type 1 que si son mot 10 est non nul : le blob donne visibles les
+// fiches 5 (93, `24_004` 3 barre pièces + glands), 6 (2, `24_004` 45 bouton
+// + des pièces), 7 (113, `24_004` 269 plaque gauche), 11 (3, `24_004` 45
+// bouton + des glands), 12 (92, `24_004` 1 étoile de niveau), 13 (227,
+// `24_004` 57), 15 (229, `24_004` 356 petite étoile), 67 (210, `24_004` 159
+// plaque VIP), 93 (230, `24_004` 464 fond d'avatar) et 94 (226, `42_003` 0
+// image d'avatar). Les fiches 0, 1 et 3 (fond `24_004` 539 et deux plaques
+// rouges `28_001` 35) sont, elles, masquées dans le blob : `FUN_004c92c4` ne
+// les allume que sous la fenêtre horaire `UI+0x12005`/`UI+0x12006`, au
+// niveau 1 (U046). Fiches 2 et 4 (zones 149×20) restent sans effet : aucun
+// appui de HUD n'ouvre la boutique dans ce module.
+const BAR_ROOT: usize = 7;
+const BAR_ROWS: [usize; 10] = [5, 6, 7, 11, 12, 13, 15, 67, 93, 94];
+const BAR_AVATAR_ROW: usize = 94;
+// Fiches 59 et 60 de 19_000 (éléments 15 et 16, type 7, 122×20 en
+// `(558, 18)` et 110×20 en `(745, 18)`), dont le centre tombe sur celui des
+// deux champs 1 et 3. `FUN_004c92c4` pose leur mot 7 à 1 (armement texte et
+// appui) et `FUN_0055e820` les peint au centre `x+w/2, y+h/2`. Elles portent
+// les deux montants du portefeuille : `00808580(0)` et `00808580(1)`
+// (`UI+0x4d8 → +0x18 → +0 / +4`, research/98).
+const BAR_AMOUNT_ROWS: [usize; 2] = [59, 60];
 
 fn bar_visible(level: u32) -> bool {
     level >= BAR_FIRST_LEVEL
+}
+
+// 00808580 : la barre montre les cases 0 et 1 du portefeuille (pièces et
+// seconde monnaie), pas la case 2 (research/98).
+fn bar_wallet(balances: [i64; 3]) -> [i64; 2] {
+    [balances[0], balances[1]]
+}
+
+// 0055e820 peint les fiches type 7 au centre `x + w/2, y + h/2`, dans la
+// même translation de groupe que les champs 1 et 3 (racine 0).
+fn bar_amount_center(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
+    let row = &rows[i];
+    bar_position(rows, i, width) + vec2(f32::from(row[5] >> 1), f32::from(row[6] >> 1))
 }
 
 // 005536bc : la racine de la barre est la fiche 0 elle-même, son X glisse de
@@ -139,9 +168,13 @@ pub(in crate::loading) struct Habitat {
     quest_diag: Cell<u8>,
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
-    /// Barre supérieure du HUD : fond 19_000 fiche 0 et champs 1 et 3.
-    bar_back: Option<Sprite>,
-    bar_fields: Option<Sprite>,
+    /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
+    bar_plate: Option<Sprite>,
+    bar_avatar: Option<Sprite>,
+    /// Police des deux montants de la barre : slot `0x51b` = `1_001`
+    /// (research/98), palette 0, alignement 3, opacité 255. Optionnelle : son
+    /// absence laisse les cadres sans texte plutôt que de priver le HUD.
+    bar_balance_font: Option<Labels>,
     /// `21_003`, pour `006c9af0` (quêtes offertes après la montée de niveau).
     quests: std::cell::RefCell<reborn_core::quests::QuestLog>,
     habitat_entity: Option<String>,
@@ -157,6 +190,12 @@ pub(in crate::loading) struct Habitat {
     /// 006cd734 / 004e5fac : la fermeture de P8 en phase `Tasks` demande le
     /// recentrage sur le premier habitat (006faa3c).
     guide_habitat: Cell<bool>,
+    /// Tutoriel 6, vtable 01932dd0 (recherche 190) : 0 inactif, 1 attend le
+    /// clic sur l'habitat cible (+0x68, 006fad2c), 2 attend P6 fiche 3
+    /// (006fad40, écran 6).
+    guide6: Cell<u8>,
+    /// Empreinte écran de l'habitat cible, relevée au dessin (0073c548).
+    guide_polygon: Cell<Option<[[f32; 2]; 4]>>,
     quest_cache: std::path::PathBuf,
     quest_lang: LoadedLang,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
@@ -379,10 +418,29 @@ impl Habitat {
         // Panneau 0xb (P=11, 19_011) : son absence ne prive pas le HUD.
         let level_up = level_up::LevelUp::load(cache, index, lang);
         let portrait = Sprite::load(cache, rows[107][5], &[usize::try_from(rows[107][6]).ok()?])?;
-        // Barre supérieure (19_000 fiches 0, 1 et 3) : son absence ne prive
-        // pas le HUD du reste de P0.
-        let bar_back = Sprite::load(cache, rows[0][5], &[usize::try_from(rows[0][6]).ok()?]);
-        let bar_fields = Sprite::load(cache, rows[1][5], &[usize::try_from(rows[1][6]).ok()?]);
+        // Barre supérieure (fiches visibles du groupe 103 de 19_000) : son
+        // absence ne prive pas le HUD du reste de P0.
+        let bar_frames = BAR_ROWS
+            .iter()
+            .filter(|&&i| i != BAR_AVATAR_ROW)
+            .filter_map(|&i| usize::try_from(rows.get(i)?[6]).ok())
+            .collect::<Vec<_>>();
+        let bar_plate = rows
+            .get(BAR_ROWS[0])
+            .and_then(|r| Sprite::load(cache, r[5], &bar_frames));
+        let bar_avatar = rows
+            .get(BAR_AVATAR_ROW)
+            .and_then(|r| Sprite::load(cache, r[5], &[usize::try_from(r[6]).ok()?]));
+        let bar_balance_font = load_header(cache, "1_001").and_then(|face| {
+            let texture = load_font_texture(&cache.join("textures/1_001.png"), &face)?;
+            let (advances, _) = font_metrics(&face);
+            Some(Labels {
+                header: face,
+                texture,
+                advances,
+                texts: Vec::new(),
+            })
+        });
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
@@ -495,8 +553,9 @@ impl Habitat {
             buttons,
             portrait,
             bubble,
-            bar_back,
-            bar_fields,
+            bar_plate,
+            bar_avatar,
+            bar_balance_font,
             labels,
             messages,
             market,
@@ -511,6 +570,8 @@ impl Habitat {
             quest_panel: std::cell::RefCell::new(None),
             quest_def: Cell::new(None),
             guide_habitat: Cell::new(false),
+            guide6: Cell::new(0),
+            guide_polygon: Cell::new(None),
             quest_cache: cache.to_owned(),
             quest_lang: lang.clone(),
             rate,
@@ -605,6 +666,12 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if self.guide6.get() == GUIDE6_TARGET {
+            if let Some(scene) = &screen.projection {
+                self.guide_polygon
+                    .set(scene.guide_target_polygon(w, (get_time() * 1000.) as u64));
+            }
+        }
         {
             let mut guard = self.quest_panel.borrow_mut();
             if let Some(panel) = guard.as_mut() {
@@ -668,13 +735,45 @@ impl Habitat {
         // niveau 2 et au-delà (FUN_004b4e48, champ `+0x954`).
         if bar_visible(self.game.borrow().level) {
             for i in BAR_ROWS {
-                let sprite = if i == BAR_ROOT {
-                    &self.bar_back
+                let sprite = if i == BAR_AVATAR_ROW {
+                    &self.bar_avatar
                 } else {
-                    &self.bar_fields
+                    &self.bar_plate
                 };
                 if let Some(sprite) = sprite {
-                    sprite.draw(0, bar_position(&self.rows, i, w as i32) * unit, unit);
+                    sprite.draw(
+                        self.rows[i][6] as usize,
+                        bar_position(&self.rows, i, w as i32) * unit,
+                        unit,
+                    );
+                }
+            }
+            // 00730534 : les deux montants du portefeuille du profil
+            // (`00808580(0)` et `(1)`, 5000 / 20 sur profil neuf, 0080834c),
+            // formatés comme les soldes de P19 puis centrés dans les fiches
+            // 59 et 60 (police 0x51b = 1_001, palette 0, alignement 3,
+            // opacité 255, research/98).
+            if let (Some(face), Some(wallet)) = (
+                self.bar_balance_font.as_ref(),
+                self.family.get().map(|f| bar_wallet(f.market_balances())),
+            ) {
+                if let Some(font) = face.font() {
+                    for (i, value) in BAR_AMOUNT_ROWS.into_iter().zip(wallet) {
+                        if let Some(text) = coin_price::amount(&self.quest_lang, value) {
+                            let scale =
+                                (f32::from(self.rows[i][5]) / font.line_width(&text)).min(1.);
+                            text_layer(
+                                screen,
+                                view,
+                                &face.texture,
+                                &font,
+                                &text,
+                                bar_amount_center(&self.rows, i, w as i32)
+                                    + vec2(0., baseline(&face.header, scale)),
+                                scale,
+                            );
+                        }
+                    }
                 }
             }
         }
@@ -1272,6 +1371,9 @@ impl Habitat {
             Some(QuestAction::Close { guide }) => {
                 *self.quest_panel.borrow_mut() = None;
                 self.guide_habitat.set(guide);
+                // 006faa3c passe l'entrée au compteur 1 : le pan absorbe
+                // l'événement, puis 006fad2c attend le clic sur +0x68.
+                self.guide6.set(if guide { GUIDE6_TARGET } else { 0 });
                 return true;
             }
             Some(QuestAction::AcceptIntro) => {
@@ -1281,6 +1383,22 @@ impl Habitat {
                 return true;
             }
             None => {}
+        }
+        // 006fad2c : compteur 1, la cible +0x68 doit être non nulle et
+        // identique à l'objet cliqué. Le clic sur l'habitat cible passe le
+        // filtre ; 006fa8d4 (cas 2 de 006fa7c4) masque la bulle, pointe la
+        // flèche sur P6 fiche 3 (écran 6, décalage 232×36, animation 51) et
+        // inscrit UI+964/968 = (6,3), puis 006fad40 attend P6 fiche 3.
+        if self.guide6.get() == GUIDE6_TARGET {
+            if let Some(polygon) = self.guide_polygon.get() {
+                if guide6_target_hit(polygon, p) {
+                    self.guide6.set(GUIDE6_PANEL);
+                    eprintln!(
+                        "Tutoriel 6 : clic sur l'habitat (006fad2c), flèche P6 fiche 3 (006fad40)."
+                    );
+                    return true;
+                }
+            }
         }
         // 0073cb08 puis 0071f160 : le clic sur la bulle de quête entre dans
         // 006c89b0(gestionnaire, +0x344, 1, 0), seule entrée du panneau : la
@@ -1358,6 +1476,28 @@ impl Habitat {
             false
         }
     }
+}
+
+const GUIDE6_TARGET: u8 = 1;
+const GUIDE6_PANEL: u8 = 2;
+
+// 0073c548 → 007399fc : comptage par parité des intersections vers la
+// droite, Y minimum exclu et maximum inclus (même règle que hit_animal).
+fn guide6_target_hit(polygon: [[f32; 2]; 4], p: Vec2) -> bool {
+    let p = p.trunc();
+    let mut inside = false;
+    for i in 0..4 {
+        let a = Vec2::from_array(polygon[i]);
+        let b = Vec2::from_array(polygon[(i + 1) % 4]);
+        if a.y.min(b.y) < p.y
+            && p.y <= a.y.max(b.y)
+            && p.x <= a.x.max(b.x)
+            && p.x <= a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y)
+        {
+            inside = !inside;
+        }
+    }
+    inside
 }
 
 impl Labels {
@@ -1470,6 +1610,20 @@ mod tests {
         });
     }
 
+    /// 006fad2c : le clic doit tomber dans l'empreinte de l'habitat cible
+    /// (+0x68) ; un clic hors de l'empreinte n'avance pas le compteur.
+    #[test]
+    fn tutorial6_target_click_requires_the_habitat_footprint() {
+        let polygon = [[100., 100.], [140., 100.], [150., 160.], [90., 160.]];
+        assert!(guide6_target_hit(polygon, vec2(120., 130.)));
+        // 007399fc : Y minimum exclu, Y maximum inclus.
+        assert!(!guide6_target_hit(polygon, vec2(120., 100.)));
+        assert!(guide6_target_hit(polygon, vec2(120., 160.)));
+        assert!(!guide6_target_hit(polygon, vec2(120., 162.)));
+        assert!(!guide6_target_hit(polygon, vec2(80., 130.)));
+        assert!(!guide6_target_hit(polygon, vec2(160., 130.)));
+    }
+
     /// FUN_00492a4c : UI+0xcd0 cumule les deltas UI+0xcc0 bornés à 200 ms ;
     /// 004aca24 lit le bit 1 de l'octet UI+0xcd1, soit le bit 9 du compteur.
     #[test]
@@ -1536,24 +1690,21 @@ mod tests {
 
     /// `FUN_004b4e48` masque les éléments du HUD tant que
     /// `*(int *)(FUN_006430a0() + 0x954) < 1` : champ 0-basé, donc la barre
-    /// supérieure (19_000 fiches 0, 1 et 3) est absente au niveau 1 et
-    /// présente au niveau 2, celui qui suit l'achat du paresseux.
+    /// supérieure est absente au niveau 1 et présente au niveau 2, celui qui
+    /// suit l'achat du paresseux.
     #[test]
     fn the_top_bar_shows_from_level_two() {
         assert!(!bar_visible(1));
         assert!(bar_visible(2));
-        // Fiches 0, 1 et 3 du panneau P0 (19_000), repère 960.
-        let rows = vec![
-            vec![1, 178, 441, 0, 25, 4, 539, -1],
-            vec![1, 189, 619, 35, 25, 201, 35, 1],
-            vec![1, 190, 0, 0, 25, 0, 0, 0],
-            vec![1, 191, 802, 35, 25, 201, 35, 1],
-        ];
-        assert_eq!(bar_position(&rows, 0, 960), vec2(441., 0.));
-        assert_eq!(bar_position(&rows, 1, 960), vec2(619., 35.));
-        assert_eq!(bar_position(&rows, 3, 960), vec2(802., 35.));
-        // À 1280 la racine 0 glisse de 441·1280/960 − 441 = 147.
-        assert_eq!(bar_position(&rows, 3, 1280), vec2(949., 35.));
+        // Fiches 5 et 7 de 19_000 (groupe 103), repère 960 : la racine est la
+        // fiche 7 (x = 7, plaque gauche).
+        let mut rows = vec![vec![0i16; 16]; 100];
+        rows[5] = vec![1, 93, 683, 0, 25, 4, 3, -1];
+        rows[7] = vec![1, 113, 7, 0, 25, 4, 269, -1];
+        assert_eq!(bar_position(&rows, 5, 960), vec2(683., 0.));
+        assert_eq!(bar_position(&rows, 7, 960), vec2(7., 0.));
+        // À 1280 la racine 7 glisse de 7·1280/960 − 7 = 2.
+        assert_eq!(bar_position(&rows, 5, 1280), vec2(685., 0.));
     }
 
     /// 006c57b8 au chargement : 006c9af0 ouvre la quête du niveau et
@@ -1653,5 +1804,29 @@ mod tests {
         assert_eq!(next_step(Stage::Shop, true, false, false, 0), None);
         // Cas 2 : bulle masquée, aucune transition supplémentaire ici.
         assert_eq!(next_step(Stage::Market, true, true, true, 0), None);
+    }
+
+    #[test]
+    fn the_top_bar_amounts_sit_on_the_two_fields() {
+        // Fiches 59 et 60 de 19_000 : boîtes 122×20 en (558, 18) et 110×20
+        // en (745, 18), dans les deux champs blancs de la fiche 5
+        // (24_004 3, x 464..892) ; centres (619, 28) et (800, 28).
+        let mut rows = vec![vec![0i16; 16]; 61];
+        rows[5] = vec![1, 93, 683, 0, 25, 4, 3, -1];
+        rows[7] = vec![1, 113, 7, 0, 25, 4, 269, -1];
+        rows[59] = vec![7, 15, 558, 18, 11, 122, 20, 1];
+        rows[60] = vec![7, 16, 745, 18, 11, 110, 20, 1];
+        assert_eq!(bar_amount_center(&rows, 59, 960), vec2(619., 28.));
+        assert_eq!(bar_amount_center(&rows, 60, 960), vec2(800., 28.));
+        // Les montants restent sur les champs quand la barre glisse.
+        assert_eq!(bar_amount_center(&rows, 59, 1280), vec2(621., 28.));
+    }
+
+    /// 0080834c : le portefeuille du profil neuf vaut 5000 et 20 ; 00808580
+    /// n'affiche que les cases 0 et 1 (research/98).
+    #[test]
+    fn the_top_bar_amounts_come_from_the_profile_wallet() {
+        assert_eq!(bar_wallet([5000, 20, 0]), [5000, 20]);
+        assert_eq!(bar_wallet([17, 20, 0]), [17, 20]);
     }
 }
