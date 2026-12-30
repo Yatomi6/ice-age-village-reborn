@@ -1,5 +1,12 @@
 //! Sous-ensemble de P6 au repos, profil de research/87.
 use super::*;
+use crate::loading::p6_clock;
+use reborn_formats::bsprite::{aframe_index, fmodule_index, Module, Rect};
+
+// État `+0xec` de l'objet sélectionné sur le profil neuf (research/86, 98).
+const FRESH_SELECTION_STATE: u16 = 1;
+// 0059f608 : modèle de la fiche 16 et icône pièce de 24_000.
+const YIELD_TEMPLATE_ICON: usize = 182;
 
 pub(super) struct Panel {
     pub(super) captions: [String; 2],
@@ -9,6 +16,18 @@ pub(super) struct Panel {
     pub(super) price: CoinPrice,
     pub(super) title: String,
     pub(super) buy: String,
+    picture: Sprite,
+    picture_frame: usize,
+    picture_rect: Rect,
+    icons: Sprite,
+    yield_advance: f32,
+    yield_text: Option<String>,
+    timer_icon: Option<usize>,
+    timer_advance: Option<f32>,
+    timer_duration_ms: i64,
+    ready: Option<String>,
+    second_singular: Option<String>,
+    second_plural: Option<String>,
 }
 
 impl Panel {
@@ -33,9 +52,9 @@ impl Panel {
                 return None;
             }
         }
-        for i in [10, 13, 17, 18] {
+        for i in [10, 13, 14, 15, 16, 17, 18] {
             let row = rows.get(i)?;
-            if row.len() != 16 || row[11] != base[1] {
+            if row.len() != 16 || row[11] != base[1] || row[5] <= 0 || row[6] <= 0 {
                 return None;
             }
         }
@@ -47,6 +66,32 @@ impl Panel {
         let background = Sprite::load(cache, base[5], &[base[6] as usize])?;
         let controls = Sprite::load(cache, rows[3][5], &frames)?;
         controls.header.frames[frames[1]].bounds?;
+        let picture_name = {
+            let file = reborn_formats::tables::sprite_archive(model.v12c)?;
+            let stem = file.strip_suffix(".bin")?;
+            if cache.join("meta").join(&file).is_file() {
+                stem.to_owned()
+            } else {
+                stem.replacen('_', ".pak_", 1)
+            }
+        };
+        let picture = load_named_sprite(cache, &picture_name)?;
+        let (picture_frame, picture_rect) = picture_frame_and_rect(
+            &picture.header,
+            model,
+            FRESH_SELECTION_STATE,
+        )?;
+        let timer_icon = timer_icon_frame(lang);
+        let mut icon_frames = vec![YIELD_TEMPLATE_ICON];
+        if let Some(frame) = timer_icon {
+            if frame != YIELD_TEMPLATE_ICON {
+                icon_frames.push(frame);
+            }
+        }
+        let icons = Sprite::load(cache, 0, &icon_frames)?;
+        let yield_advance = frame_advance(&icons, YIELD_TEMPLATE_ICON)?;
+        let timer_advance = timer_icon.and_then(|frame| frame_advance(&icons, frame));
+        let yield_value = reborn_core::breeding::habitat_yield(i64::from(model.ints[4]), 0);
         Some(Self {
             price,
             title: lang.get(&model.loc_key)?.to_owned(),
@@ -58,6 +103,18 @@ impl Panel {
             background,
             controls,
             buy: lang.get("MessageContextButtonBuy")?.to_owned(),
+            picture,
+            picture_frame,
+            picture_rect,
+            icons,
+            yield_advance,
+            yield_text: amount(lang, yield_value).map(|value| format!("+{value}")),
+            timer_icon,
+            timer_advance,
+            timer_duration_ms: i64::from(model.ints[0]),
+            ready: lang.get("MessageReady").map(str::to_owned),
+            second_singular: lang.get("GameTimeShortSecond").map(str::to_owned),
+            second_plural: lang.get("GameTimeShortSeconds").map(str::to_owned),
         })
     }
     pub(super) fn icons(&self) -> [usize; 3] {
@@ -147,8 +204,89 @@ impl Panel {
             pos(13) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1)),
             hud.space,
         );
-        // 00573258 et 00573350, police 0x51f et alignement 3.
+        // 005733a4, fiche 14 : vignette du modèle sélectionné.
+        let r = &self.rows[14];
+        let center = pos(14) + vec2((r[5] >> 1) as f32, (r[6] >> 1) as f32);
+        let rect = self.picture_rect;
+        let scale = (f32::from(r[5]) / f32::from(rect.w))
+            .min(f32::from(r[6]) / f32::from(rect.h))
+            .min(1.);
+        let shift = vec2(
+            axis_shift(rect.x.into(), rect.w.into()),
+            axis_shift(rect.y.into(), rect.h.into()),
+        );
+        self.picture.draw_flags(
+            self.picture_frame,
+            (center + shift * scale) * unit,
+            unit * scale,
+            0,
+        );
+        // 005733e4 et 00572dbc, fiches 15 et 16, police 0x51f.
         if let Some(labels) = hud.labels.font_with_map(screen.mapping.as_deref()) {
+            let r = &self.rows[15];
+            let timer_center = pos(15)
+                + vec2(
+                    (r[5] >> 1) as f32,
+                    (r[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
+                );
+            let start = p6_clock::placement_start().unwrap_or(0) as i64;
+            let remaining = reborn_core::breeding::production_remaining_ms(
+                self.timer_duration_ms,
+                start,
+                crate::now_ms() as i64,
+            );
+            if remaining < 1 {
+                if let Some(ready) = &self.ready {
+                    text_layer(
+                        screen,
+                        view,
+                        &hud.labels.texture,
+                        &labels,
+                        ready,
+                        timer_center,
+                        1.,
+                    );
+                }
+            } else if let (Some(frame), Some(advance)) =
+                (self.timer_icon, self.timer_advance)
+            {
+                if let Some(time) = format_timer(
+                    remaining,
+                    self.second_singular.as_deref(),
+                    self.second_plural.as_deref(),
+                ) {
+                    icon_text(
+                        screen,
+                        view,
+                        &self.icons,
+                        frame,
+                        advance,
+                        &labels,
+                        &hud.labels.texture,
+                        &time,
+                        timer_center,
+                    );
+                }
+            }
+            if let Some(value) = &self.yield_text {
+                let r = &self.rows[16];
+                let yield_center = pos(16)
+                    + vec2(
+                        (r[5] >> 1) as f32,
+                        (r[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
+                    );
+                icon_text(
+                    screen,
+                    view,
+                    &self.icons,
+                    YIELD_TEMPLATE_ICON,
+                    self.yield_advance,
+                    &labels,
+                    &hud.labels.texture,
+                    value,
+                    yield_center,
+                );
+            }
             for (i, text) in [17, 18].into_iter().zip(&self.captions) {
                 let row = &self.rows[i];
                 let center = pos(i)
@@ -169,5 +307,269 @@ impl Panel {
                     .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
         }
+    }
+}
+
+// 00543434, recentrage du rectangle de la frame (même formule que P19).
+fn axis_shift(origin: i32, extent: i32) -> f32 {
+    let half = extent >> 1;
+    (if origin < 0 {
+        -origin - half
+    } else {
+        origin + half
+    }) as f32
+}
+
+fn picture_animation(v12e: u16, state: u16) -> Option<u16> {
+    match state {
+        1 | 4 => v12e.checked_add(2),
+        2 | 3 => Some(v12e),
+        _ => None,
+    }
+}
+
+fn picture_frame_and_rect(
+    header: &reborn_formats::bsprite::BspriteHeader,
+    model: &reborn_formats::tables::ElementDef,
+    state: u16,
+) -> Option<(usize, Rect)> {
+    let anim_index = usize::from(picture_animation(model.v12e, state)?);
+    let anim = header.anims.get(anim_index)?;
+    if anim.aframe_count == 0 {
+        return None;
+    }
+    let af = header.aframes.get(usize::from(anim.first_aframe))?;
+    let frame = aframe_index(af);
+    let f = header.frames.get(frame)?;
+    if f.rect_count == 0 {
+        return None;
+    }
+    let start: usize = header.frames[..frame]
+        .iter()
+        .map(|f| usize::from(f.rect_count))
+        .sum();
+    let rect = *header.rects.get(start)?;
+    let first = usize::from(f.first_fmodule);
+    for fm in header.fmodules.get(first..first + usize::from(f.fmodule_count))? {
+        if !matches!(
+            header.modules.get(fmodule_index(fm))?,
+            Module::Image { .. } | Module::FillRect { .. } | Module::Marker { .. }
+        ) {
+            return None;
+        }
+    }
+    Some((frame, rect))
+}
+
+fn load_named_sprite(cache: &Path, name: &str) -> Option<Sprite> {
+    let header = load_header(cache, name)?;
+    let texture = load_texture(&cache.join(format!("textures/{name}.png")))?;
+    let extra_flags = reborn_formats::bsprite::parse_bsprite_extra_flags(
+        &std::fs::read(cache.join("meta").join(format!("{name}.bin"))).ok()?,
+    )?;
+    Some(Sprite {
+        texture,
+        header,
+        extra_flags,
+    })
+}
+
+// 0078eb28 : avance d'une icône inline (un seul module).
+fn frame_advance(sprite: &Sprite, frame: usize) -> Option<f32> {
+    let f = sprite.header.frames.get(frame)?;
+    if f.fmodule_count != 1 {
+        return None;
+    }
+    let fm = sprite.header.fmodules.get(usize::from(f.first_fmodule))?;
+    Some(f32::from(fm.x).abs() + f32::from(f.bounds?.w))
+}
+
+// 00730534, dupliqué de coin_price.rs (fichier réservé à un autre agent).
+fn amount(lang: &LoadedLang, value: i64) -> Option<String> {
+    let digits = u32::try_from(value).ok()?.to_string();
+    let key = match value {
+        ..=999 => return Some(digits),
+        1000..=9999 => "MainNumberSeperator1000",
+        _ => "MainNumberSeperator10000",
+    };
+    let separator = match lang.get(key)? {
+        "SPACE" => " ",
+        "NONE" => "",
+        text => text,
+    };
+    let mut result = String::new();
+    for (i, digit) in digits.char_indices() {
+        if i != 0 && (digits.len() - i).is_multiple_of(3) {
+            result.push_str(separator);
+        }
+        result.push(digit);
+    }
+    Some(result)
+}
+
+// MessageContextButtonTimer : \[nn]%s.
+fn timer_icon_frame(lang: &LoadedLang) -> Option<usize> {
+    let raw = lang.get("MessageContextButtonTimer")?;
+    let rest = raw.strip_prefix("\\[")?;
+    let (number, tail) = rest.split_once(']')?;
+    if tail != "%s" {
+        return None;
+    }
+    number.parse().ok()
+}
+
+// 0072cb8c(out, lang, ms, 0, 0, 0, 1, 1), research/98.
+fn format_timer(ms: i64, singular: Option<&str>, plural: Option<&str>) -> Option<String> {
+    if ms < 0 {
+        return Some(String::new());
+    }
+    let total_seconds = ms / 1000;
+    let seconds = total_seconds % 60;
+    let minutes = (total_seconds / 60) % 60;
+    let hours = ms / 3_600_000;
+    let mut out = String::new();
+    if hours >= 1 {
+        out.push_str(&hours.to_string());
+        out.push(':');
+        if minutes < 10 {
+            out.push('0');
+        }
+        out.push_str(&minutes.to_string());
+        out.push(':');
+    } else if minutes != 0 {
+        out.push_str(&minutes.to_string());
+        out.push(':');
+    }
+    if seconds < 10 {
+        out.push('0');
+    }
+    out.push_str(&seconds.to_string());
+    if hours == 0 && minutes == 0 {
+        out.push(' ');
+        let label = if seconds < 2 { singular? } else { plural? };
+        out.push_str(label);
+    }
+    Some(out)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn icon_text(
+    screen: &LoadingScreen,
+    view: Viewport,
+    icons: &Sprite,
+    icon_frame: usize,
+    advance: f32,
+    font: &Font<'_>,
+    text_texture: &Texture2D,
+    text: &str,
+    center: Vec2,
+) {
+    let width = (advance + font.line_width(text)) as i32;
+    let origin = center + vec2(-(width >> 1) as f32, 0.);
+    for (delta, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., [1.; 3], 1.)] {
+        let pos = origin + Vec2::splat(delta);
+        let mut icon = Item::new(
+            Content::Frame(
+                Atlas {
+                    id: 2,
+                    header: &icons.header,
+                },
+                icon_frame,
+            ),
+            pos.to_array(),
+        );
+        icon.effect.alpha = alpha;
+        screen.paint(&compose(view, &[icon]), tint, &icons.texture);
+        let mut number = Item::new(
+            Content::Text(font, text, Align::Left),
+            (pos + vec2(advance, 0.)).to_array(),
+        );
+        number.effect.alpha = alpha;
+        screen.paint(&compose(view, &[number]), tint, text_texture);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn picture_animation_follows_selection_state() {
+        assert_eq!(picture_animation(0, 1), Some(2));
+        assert_eq!(picture_animation(0, 4), Some(2));
+        assert_eq!(picture_animation(3, 2), Some(3));
+        assert_eq!(picture_animation(3, 3), Some(3));
+        assert_eq!(picture_animation(0, 0), None);
+        assert_eq!(picture_animation(u16::MAX, 1), None);
+    }
+
+    #[test]
+    fn amounts_use_localized_thresholds() {
+        let mut lang = LoadedLang { entries: vec![] };
+        assert_eq!(amount(&lang, 50).as_deref(), Some("50"));
+        assert!(amount(&lang, 1_000).is_none());
+        lang.entries
+            .push(("MainNumberSeperator1000".into(), String::new()));
+        lang.entries
+            .push(("MainNumberSeperator10000".into(), "SPACE".into()));
+        assert_eq!(amount(&lang, 1_000).as_deref(), Some("1000"));
+        assert_eq!(amount(&lang, 1_234_567).as_deref(), Some("1 234 567"));
+    }
+
+    #[test]
+    fn timer_icon_is_read_from_language_template() {
+        let mut lang = LoadedLang {
+            entries: vec![("MessageContextButtonTimer".into(), "\\[183]%s".into())],
+        };
+        assert_eq!(timer_icon_frame(&lang), Some(183));
+        lang.entries[0].1 = "No icon".into();
+        assert_eq!(timer_icon_frame(&lang), None);
+        lang.entries.clear();
+        assert_eq!(timer_icon_frame(&lang), None);
+    }
+
+    #[test]
+    fn timer_format_matches_the_native_branches() {
+        let fr = (Some("s"), Some("s"));
+        assert_eq!(format_timer(30_239, fr.0, fr.1).as_deref(), Some("30 s"));
+        assert_eq!(format_timer(5_000, fr.0, fr.1).as_deref(), Some("05 s"));
+        assert_eq!(format_timer(65_000, fr.0, fr.1).as_deref(), Some("1:05"));
+        assert_eq!(
+            format_timer(3_600_000, fr.0, fr.1).as_deref(),
+            Some("1:00:00")
+        );
+        assert_eq!(
+            format_timer(129_600_000, fr.0, fr.1).as_deref(),
+            Some("36:00:00")
+        );
+        let en = (Some("sec"), Some("secs"));
+        assert_eq!(format_timer(1_000, en.0, en.1).as_deref(), Some("01 sec"));
+        assert_eq!(format_timer(30_239, en.0, en.1).as_deref(), Some("30 secs"));
+        // U017 : clé absente masquée, sans repli anglais.
+        assert_eq!(format_timer(30_239, None, None), None);
+        // Au-delà d'une minute, aucune clé de libellé n'est utilisée.
+        assert_eq!(format_timer(65_000, None, None).as_deref(), Some("1:05"));
+    }
+
+    #[test]
+    fn remaining_time_updates_with_injected_now() {
+        let mut lang = LoadedLang {
+            entries: vec![(
+                "MessageContextButtonTimer".into(),
+                "\\[183]%s".into(),
+            )],
+        };
+        assert_eq!(timer_icon_frame(&lang), Some(183));
+        let duration = 30_239;
+        let start = 100_000;
+        let at = |now_ms: i64| {
+            let remaining =
+                reborn_core::breeding::production_remaining_ms(duration, start, now_ms);
+            (remaining, format_timer(remaining, Some("s"), Some("s")))
+        };
+        assert_eq!(at(start).1.as_deref(), Some("30 s"));
+        assert_eq!(at(start + 15_239).1.as_deref(), Some("15 s"));
+        assert_eq!(at(start + duration).0, 0);
+        lang.entries.clear();
     }
 }
