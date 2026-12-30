@@ -28,6 +28,7 @@ comparaison privée et l’essai propriétaire avant de fermer une ligne.
 | B6 | Le bouton d’information retourne chaque carte et présente les statistiques de l’animal correspondant. | [Retournement](../../research/98-b6.md) et retour contrôlés sur le paresseux. Étendre le contrôle aux autres cartes dès B2. |
 | H1 | L’emplacement proposé pour l’habitat diffère de la proposition actuelle. **(rejeu du 30 déc. toujours `(8, 3)` : écart ouvert, U034–U036)** | [Recherche de place](../../research/81-marche-placement.md). Rejouer l’occupation et l’ordre de recherche depuis le profil neuf. |
 | H2 | La croix d’annulation est indisponible pendant cette pose guidée. | Vérifier séparément visibilité et zone cliquable, puis contrôler la pose libre. |
+| H3 | Pendant le tutoriel, on doit pouvoir **déplacer l’habitat où l’on veut** (choisir la case), pas seulement le poser à la case imposée. **Essai 30 déc. : signalé par le propriétaire.** | Relire la pose guidée : `0073b768`/`0070f130` et le déplacement par glisser ; comparer avec la pose libre. |
 | P1 | Le panneau de recherche d’un compagnon affiche la vignette de l’animal. | [P6](../../research/88-p6.md). Résoudre le modèle et la frame dans le contexte de la sélection. |
 | P2 | Le rendement de l’habitat est affiché. | Suivre le calcul, l’unité et le format localisé depuis le modèle vers P6. |
 | P3 | Le temps de production est affiché. | Identifier l’origine du temps, le format et la fréquence de mise à jour de P6. |
