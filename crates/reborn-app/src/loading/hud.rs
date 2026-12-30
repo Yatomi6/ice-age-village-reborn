@@ -221,6 +221,14 @@ pub(in crate::loading) struct Habitat {
     sid_glide: Cell<bool>,
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
+    /// P30 (`0x1e`), table `19_030` : nurserie ouverte par `004cc148`
+    /// depuis P6 fiche 3 (research/212).
+    nursery_panel: Option<companion::NurseryPanel>,
+    /// Trois emplacements de nurserie (`00670858`), profil neuf :
+    /// emplacement 0 libre (`state == 1`, recherche 22).
+    nursery: std::cell::RefCell<reborn_core::breeding::Nursery>,
+    /// Débit de l'adoption (`008087d0`), retiré du solde affiché.
+    nursery_spent: Cell<i64>,
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
     bar_plate: Option<Sprite>,
     bar_avatar: Option<Sprite>,
@@ -537,6 +545,27 @@ impl Habitat {
         } else {
             (None, None, None)
         };
+        let nursery_panel = if placement_preview {
+            companion::NurseryPanel::load(cache)
+        } else {
+            None
+        };
+        if placement_preview {
+            eprintln!(
+                "P30 : {}",
+                if nursery_panel.is_some() {
+                    "19_030 chargé (28 fiches images, 22 fiches texte non peintes, U039)"
+                } else {
+                    "19_030 ou sprites absents (U039)"
+                }
+            );
+        }
+        let mut breeding = reborn_formats::breeding::BreedingFile {
+            slots: std::array::from_fn(|_| reborn_formats::breeding::NurserySlot::empty()),
+            padding: vec![0, 0, 0],
+        };
+        breeding.slots[0].state = 1;
+        let nursery = reborn_core::breeding::Nursery::new(breeding);
         // Palier de déblocage Social : 21_018, FUN_00526f88 (research 28 §5.1).
         let social_unlock = reborn_formats::tables_extra::parse_21_018(
             &std::fs::read(cache.join("tables/21_018.bin")).ok()?,
@@ -627,6 +656,9 @@ impl Habitat {
             messages,
             market,
             panel,
+            nursery_panel,
+            nursery: std::cell::RefCell::new(nursery),
+            nursery_spent: Cell::new(0),
             family: Cell::new(None),
             confirm_press: Cell::new(None),
             game: std::cell::RefCell::new(game),
@@ -808,6 +840,13 @@ impl Habitat {
                 return;
             }
         }
+        // P30 (`0x1e`) : nurserie ouverte par `004cc148` (research/212).
+        if self.guide6.get() == GUIDE6_P30 {
+            if let Some(panel) = &self.nursery_panel {
+                panel.draw(unit, w as i32);
+                return;
+            }
+        }
         if let Some(family) = self.family.get() {
             if family.stage == Stage::AnimalPanel && !family.busy() {
                 if let Some(panel) = &self.panel {
@@ -876,7 +915,11 @@ impl Habitat {
             // opacité 255, research/98).
             if let (Some(face), Some(wallet)) = (
                 self.bar_balance_font.as_ref(),
-                self.family.get().map(|f| bar_wallet(f.market_balances())),
+                self.family.get().map(|f| {
+                    let mut wallet = f.market_balances();
+                    wallet[0] = (wallet[0] - self.nursery_spent.get()).max(0);
+                    bar_wallet(wallet)
+                }),
             ) {
                 if let Some(font) = face.font() {
                     for (i, value) in BAR_AMOUNT_ROWS.into_iter().zip(wallet) {
@@ -1396,6 +1439,57 @@ impl Habitat {
     /// UI+a27 est nul ; pas 1 → (0, 0x57). Voir research 79 et 80.
     /// `elapsed` est le temps écoulé depuis l'ouverture de P0, pour que la
     /// nouvelle animation de flèche reparte de son rang zéro à chaque cas.
+    // 004e2fc8 → 00670858 : paie le bébé (008087d0) puis l'adopte dans le
+    // premier emplacement libre. Prix : 0049ab18 clé 800 (état +0xec 3) puis
+    // 0049ac34, déjà porté par FirstFamily::prices()[1] (prix P6).
+    fn adopt_baby(&self, elapsed: u64) -> bool {
+        let Some(family) = self.family.get() else {
+            return false;
+        };
+        let price = family.prices()[1];
+        let coins = family.coins() - self.nursery_spent.get();
+        if coins < price {
+            eprintln!(
+                "Tutoriel 6 : achat bébé refusé, solde {coins} < prix {price} (008087d0 ; dialogue de 004e2fc8 absent, U039)."
+            );
+            return false;
+        }
+        let Some(species) = self.habitat_entity.clone() else {
+            return false;
+        };
+        let baby = reborn_core::breeding::Baby {
+            species: species.clone(),
+            baby_id: 0,           // U039 : 00825060 non reproduit
+            template_value_a: -1, // U039 : nid +0xec non décodé
+            template_value_b: -1, // U039 : nid +0xf0 non décodé
+            value_90: (-price) as u32,
+            action_code: 0, // 004e2fc8 : *(char*)(entrée +0x6c) = 0 (pièces)
+        };
+        let mut nursery = self.nursery.borrow_mut();
+        let result = self.quests.borrow_mut().adopt(&mut nursery, baby, elapsed);
+        match result {
+            Ok((slot, quest)) => {
+                drop(nursery);
+                self.nursery_spent.set(self.nursery_spent.get() + price);
+                eprintln!(
+                    "Tutoriel 6 : adoption validée (00670858) : {species} emplacement {slot}, prix {price}, solde {}.",
+                    coins - price
+                );
+                if let Some(quest) = quest {
+                    eprintln!("Tutoriel 6 : quête {quest} terminée (événement 10).");
+                }
+                // États 6 à 10 du guidage non décodés (U039) : le panneau
+                // se ferme et la partie reprend après l'adoption.
+                self.guide6.set(0);
+                true
+            }
+            Err(error) => {
+                eprintln!("Tutoriel 6 : adoption refusée ({error:?}).");
+                false
+            }
+        }
+    }
+
     pub(in crate::loading) fn release_at(
         &mut self,
         size: [u32; 2],
@@ -1502,7 +1596,7 @@ impl Habitat {
                         Some(Guide6Step::OpenP30) => {
                             self.guide6.set(GUIDE6_P30);
                             eprintln!(
-                                "Tutoriel 6 : clic P6 fiche 3 (005e0850), 004e2368 → P30 (004cc148), rendu P30 absent (U039)."
+                                "Tutoriel 6 : clic P6 fiche 3 (005e0850), 004e2368 ferme P6 → P30 (004cc148), table 19_030."
                             );
                         }
                         _ => eprintln!(
@@ -1511,6 +1605,24 @@ impl Habitat {
                     }
                     return true;
                 }
+            }
+        }
+        // 006fad18 (état 5) : seule la fiche 5 de P30 (19_030) passe ; elle
+        // mène à 004e1838 → 004e2368 → 004e2fc8 (paiement puis adoption
+        // 00670858 dans le premier emplacement libre).
+        if self.guide6.get() == GUIDE6_P30 {
+            if let Some(panel) = &self.nursery_panel {
+                if let Some(fiche) = panel.fiche_at(p, w) {
+                    match guide6_step(GUIDE6_P30, false, Some(fiche)) {
+                        Some(Guide6Step::Adopt) => {
+                            self.adopt_baby(elapsed);
+                        }
+                        _ => eprintln!(
+                            "Tutoriel 6 : fiche P30 {fiche} refusée (006f7e3c, 006fad18 attend 0x1e,5)."
+                        ),
+                    }
+                }
+                return true;
             }
         }
         // 0073cb08 puis 0071f160 : le clic sur la bulle de quête entre dans
@@ -1599,15 +1711,21 @@ const GUIDE6_P30: u8 = 3;
 enum Guide6Step {
     OpenPanel,
     OpenP30,
+    Adopt,
     Deny,
 }
 
-// 006fad2c (état 1, cible +0x68), 006fad40 (état 2, P6/3) puis 004cc148.
+// 006fad2c (état 1, cible +0x68), 006fad40 (état 2, P6/3), 006fad18
+// (état 5, P30 fiche 5) puis 004e1838 / 004e2fc8.
 fn guide6_step(state: u8, target_hit: bool, panel_fiche: Option<i32>) -> Option<Guide6Step> {
     match state {
         GUIDE6_TARGET if target_hit => Some(Guide6Step::OpenPanel),
         GUIDE6_PANEL => Some(match panel_fiche {
             Some(3) => Guide6Step::OpenP30,
+            _ => Guide6Step::Deny,
+        }),
+        GUIDE6_P30 => Some(match panel_fiche {
+            Some(5) => Guide6Step::Adopt,
             _ => Guide6Step::Deny,
         }),
         _ => None,
@@ -1786,7 +1904,14 @@ mod tests {
             guide6_step(GUIDE6_PANEL, false, Some(0)),
             Some(Guide6Step::Deny)
         );
-        assert_eq!(guide6_step(GUIDE6_P30, false, Some(3)), None);
+        assert_eq!(
+            guide6_step(GUIDE6_P30, false, Some(5)),
+            Some(Guide6Step::Adopt)
+        );
+        assert_eq!(
+            guide6_step(GUIDE6_P30, false, Some(3)),
+            Some(Guide6Step::Deny)
+        );
         assert_eq!(companion::GUIDE6_SELECTION_STATE, 3);
     }
 

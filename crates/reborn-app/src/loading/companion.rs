@@ -25,6 +25,112 @@ const FICHE_ORDER: [usize; 5] = [0, 1, 3, 4, 7];
 // Fiches cliquables : le bouton « déplacer » (fiche 3) et la croix (fiche 0).
 const BUTTON_FICHES: [usize; 2] = [3, 0];
 
+// 0049ab18 : clé de réglage (FUN_0067cd78 sur FUN_00643000) remise par
+// l'état `+0xec` ; 1 → 0x31e (798), 2 → 799, 3 → 800, autre → pas de remise.
+pub(super) fn discount_key(state: u16) -> Option<u32> {
+    match state {
+        1 => Some(0x31e),
+        2 => Some(799),
+        3 => Some(800),
+        _ => None,
+    }
+}
+
+// 0049ab18 : fVar3 = valeur * 0.01 ; prix -= (int)(fVar3 * prix).
+pub(super) fn price_after_discount(price: i64, percent: i64) -> i64 {
+    price - ((percent as f32 * 0.01) * price as f32) as i64
+}
+
+/// P30 (`0x1e`), table `19_030`, 50 fiches (28 type 1, 22 type 7),
+/// ouverte par `004cc148` (`00497640(UI, 0x1e, 0, 1)`). Voir research/212.
+/// Les modalités de la fiche 5 et de `004e2fc8` sont dans research/212.
+pub(super) struct NurseryPanel {
+    rows: Vec<Vec<i16>>,
+    images: Vec<(usize, Sprite, usize)>,
+}
+
+impl NurseryPanel {
+    pub(super) fn load(cache: &Path) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("blobs/19_030.bin")).ok()?)?;
+        if rows.len() != 50 {
+            return None;
+        }
+        let mut images = Vec::new();
+        for (i, row) in rows.iter().enumerate() {
+            if row.len() != 30 || row[0] != 1 {
+                continue;
+            }
+            let frame = usize::try_from(row[6]).ok()?;
+            // Frames 495 de 24_004 (lignes 44 à 46) : 0 module, 0×0, aucune
+            // primitive à peindre (même cas que 24_001 frame 5, intro.rs).
+            let name = format!("{}_{:03}", 24 + 2 * (row[5] / 100), row[5] % 100);
+            let empty = load_header(cache, &name).is_some_and(|h| {
+                h.frames.get(frame).is_some_and(|f| {
+                    f.fmodule_count == 0 && f.bounds.is_some_and(|b| b.w == 0 && b.h == 0)
+                })
+            });
+            if empty {
+                continue;
+            }
+            let sprite = Sprite::load(cache, row[5], &[frame])?;
+            images.push((i, sprite, frame));
+        }
+        Some(Self { rows, images })
+    }
+
+    // 005536bc : position de la fiche i (largeur logique w, hauteur 640,
+    // DAT_019860d0 = 1,0). Masque d'ancrage word[26], échelle word[28].
+    fn pos(&self, i: usize, w: i32) -> Vec2 {
+        let r = &self.rows[i];
+        let (x, y) = (f32::from(r[2]), f32::from(r[3]));
+        let mut dx = 0.;
+        if r[28] & 1 != 0 {
+            dx = w as f32 * x / 960. - x;
+        }
+        if r[26] & 2 != 0 {
+            dx = w as f32 - 960.;
+        }
+        if r[26] & 1 != 0 {
+            dx = w as f32 * x / 960. - x;
+        }
+        vec2(x + dx, y)
+    }
+
+    // 0055e500 : ordre croissant des fiches. Les fiches type 7 (zones de
+    // texte dynamiques) ne sont pas peintes ici (U039).
+    pub(super) fn draw(&self, unit: Vec2, w: i32) {
+        for (i, sprite, frame) in &self.images {
+            sprite.draw(*frame, self.pos(*i, w) * unit, unit);
+        }
+    }
+
+    /// Fiche cliquable sous le point (colonne 9 de la table = 1) : ligne.
+    pub(super) fn fiche_at(&self, p: Vec2, w: i32) -> Option<i32> {
+        for (i, sprite, frame) in &self.images {
+            if self.rows[*i][9] != 1 {
+                continue;
+            }
+            let f = sprite.header.frames.get(*frame)?;
+            let Some(bounds) = f.bounds else {
+                continue;
+            };
+            let rect = (f.rect_count != 0)
+                .then(|| {
+                    let start: usize = sprite.header.frames[..*frame]
+                        .iter()
+                        .map(|f| usize::from(f.rect_count))
+                        .sum();
+                    sprite.header.rects.get(start).copied()
+                })
+                .flatten();
+            if fiche_hit(self.pos(*i, w), bounds, rect, p) {
+                return Some(*i as i32);
+            }
+        }
+        None
+    }
+}
+
 pub(super) struct Panel {
     pub(super) captions: [String; 2],
     rows: Vec<Vec<i16>>,
@@ -601,6 +707,17 @@ fn icon_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0049ab18 : clés 798/799/800 par état `+0xec` 1/2/3, remise en pourcentage.
+    #[test]
+    fn price_discount_follows_the_selection_state() {
+        assert_eq!(discount_key(1), Some(0x31e));
+        assert_eq!(discount_key(2), Some(799));
+        assert_eq!(discount_key(3), Some(800));
+        assert_eq!(discount_key(4), None);
+        assert_eq!(price_after_discount(100, 25), 75);
+        assert_eq!(price_after_discount(100, 0), 100);
+    }
 
     // 0055e500 : boucle croissante sur l'indice de fiche. La croix de
     // fermeture (fiche 0, 19_006) est donc sous le fond (fiche 1).
