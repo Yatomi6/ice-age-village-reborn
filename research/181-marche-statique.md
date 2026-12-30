@@ -57,7 +57,31 @@ Manny) : ce n'est pas une question de délai.
 (aucune preuve n'a demandé `village.rs` : la boucle de mise à jour y était
 déjà appelée chaque image).
 
-## 4. Limites
+## 4. Le délai de démarrage restant (retour du 30 décembre, 2ᵉ passe)
+
+« Ils mettent toujours un peu de temps à démarrer. » `0071e350` écrit
+`+0x320 = 007298d4()` : l'instant **absolu** du chargement (relais
+`marche-depart`, point 1 et 3). `0071ee64` compare `now − +0x320` à `0xfa1`.
+Chez le binaire le compte court dès `006cc45c`, donc pendant l'intro P55, le
+panneau de niveau et le second dialogue : quand le village revient à l'écran,
+les acteurs partent à l'image suivante.
+
+Le client remettait l'horloge à zéro au **premier dessin** du village
+(`Herd::update`, `if self.last.is_none()`), ce qui ajoutait `0xfa1` ms que le
+binaire n'a pas.
+
+Correction :
+
+- `Herd::stamp(now)` pose `+0x320` et `+0x2c8` sur chaque acteur ;
+- `Projection::load` (`village.rs`) l'appelle juste après `walkers::load` avec
+  `(get_time() * 1000.)`, la même horloge que `Projection::draw` ;
+- `Herd::update` ne réinitialise plus ni `idle_since` ni `social_since`.
+- test `the_stop_clock_starts_at_load` : horloge posée à `0`, premier `update`
+  à `9 000 ms` → direction non nulle. Échoue avec l'ancienne remise à zéro.
+
+`cargo test --locked -p reborn-app` : 129 réussis.
+
+## 5. Limites
 
 - Pas de vérification à l'écran : `xvfb-run` est absent de cet environnement,
   `./dev run` ne peut pas ouvrir de fenêtre. Le propriétaire juge la marche.

@@ -31,8 +31,23 @@ Sources : [181-marche-statique.md](../../research/181-marche-statique.md),
     direction non nulle et position changée. Échoue avec `active: false`
     (vérifié), passe avec le correctif.
 - `cargo test --locked -p reborn-app` : 128 réussis.
-- `village.rs` non modifié : la boucle `Herd::update` y était déjà appelée à
-  chaque image (`Projection::draw`).
+- `village.rs` modifié en 2ᵉ passe pour le seul appel `herd.stamp` (la boucle
+  `Herd::update` y était déjà appelée à chaque image, `Projection::draw`).
+
+## 2ᵉ passe — le délai de démarrage qui restait
+
+Retour propriétaire : « ils mettent toujours un peu de temps à démarrer ».
+`0071e350` pose `+0x320 = 007298d4()` (instant absolu) au chargement ;
+0071ee64 compare `now − +0x320` à `0xfa1`, donc le compte court pendant
+l'intro et le panneau. Le client remettait l'horloge à zéro au premier dessin
+(`Herd::update`), d'où `0xfa1` ms de plus.
+
+- `walkers.rs` : `Herd::stamp(now)` pose `+0x320` et `+0x2c8` ; `Herd::update`
+  ne les réinitialise plus ; test `the_stop_clock_starts_at_load` (échoue avec
+  l'ancienne remise à zéro, vérifié).
+- `village.rs` : `Projection::load` appelle
+  `herd.stamp((get_time() * 1000.) as u64)` juste après `walkers::load`.
+- `cargo test --locked -p reborn-app` : 129 réussis.
 
 ## Limites
 
