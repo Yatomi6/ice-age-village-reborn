@@ -323,17 +323,11 @@ impl Dialogue {
         keys: &[(&str, usize)],
         who: &str,
     ) -> Option<Self> {
-        // Chaque sortie par `None` est journalisée avec sa cause : sans ce
-        // journal, un widget P55 absent ne se distingue pas d'un widget qui
-        // ne s'ouvre jamais (U042).
         macro_rules! need {
             ($value:expr, $why:expr) => {
                 match $value {
                     Some(value) => value,
-                    None => {
-                        eprintln!("U042 · P55 · {who} : {}", $why);
-                        return None;
-                    }
+                    None => return None,
                 }
             };
         }
@@ -362,16 +356,13 @@ impl Dialogue {
             || rows[5][11] != rows[0][1]
             || rows[5][7] != 1
         {
-            eprintln!("U042 · P55 · {who} : structure du panneau 19_055 inattendue");
             return None;
         }
         let Some(first) = header.frames.first() else {
-            eprintln!("U042 · P55 · {who} : planche 19_055 sans frame");
             return None;
         };
         let start = first.first_fmodule as usize;
         if first.fmodule_count < 3 {
-            eprintln!("U042 · P55 · {who} : planche 19_055 sans ligne de base");
             return None;
         }
         let markers = need!(
@@ -406,7 +397,6 @@ impl Dialogue {
                 if frame.fmodule_count == 0
                     || header.fmodules.get(frame.first_fmodule as usize)?.module != 0
                 {
-                    eprintln!("U042 · P55 · {who} : glyphe {c:?} sans module de police");
                     return None;
                 }
             }

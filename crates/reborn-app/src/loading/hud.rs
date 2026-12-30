@@ -164,9 +164,10 @@ pub(in crate::loading) struct Habitat {
     quest_dialogue: std::cell::RefCell<Option<super::Dialogue>>,
     /// La réplique a déjà été montrée : elle ne revient pas après sa fermeture.
     quest_greeting: Cell<bool>,
-    /// Diagnostic de la réplique de Sid : u8::MAX au départ, puis la dernière
-    /// combinaison journalisée (`retour`, `offerte`, `montrée`).
-    quest_diag: Cell<u8>,
+    /// Le glissement `00869bcc` vers Sid a été armé : `004e8604` →
+    /// `006f3dfc(0)` → `006f611c` (research/206). C'est le signal qui rend la
+    /// réplique de Sid due **pendant** le mouvement de caméra.
+    sid_glide: Cell<bool>,
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
@@ -581,7 +582,7 @@ impl Habitat {
             second_dialogue: std::cell::RefCell::new(second_dialogue),
             quest_dialogue: std::cell::RefCell::new(quest_dialogue),
             quest_greeting: Cell::new(false),
-            quest_diag: Cell::new(u8::MAX),
+            sid_glide: Cell::new(false),
             level_up,
             exit_clock: Cell::new(0),
             exit_last: Cell::new(0),
@@ -609,17 +610,7 @@ impl Habitat {
         elapsed: u64,
         animal_arrow: Option<Vec2>,
     ) {
-        // Chaque sortie anticipée de `draw` porte un numéro : le journal dit
-        // ainsi où la réplique de Sid est masquée (U042).
-        let mut point = |code: u8| {
-            let code = code | 0x80;
-            if self.quest_diag.replace(code) != code {
-                eprintln!("U042 · draw : point {code:#x}");
-            }
-        };
-        point(1);
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
-            point(2);
             return;
         }
         // 0071eae8 puis 0073cb08 : la scène porte la bulle de quête de
@@ -644,6 +635,12 @@ impl Habitat {
             if let (Some(actor), Some(scene)) = (second.actor(), &screen.projection) {
                 if self.focused_actor.replace(Some(actor)) != Some(actor) {
                     scene.focus_story_actor(actor);
+                    // 004e8604 → 006f3dfc(0) : la sortie commune de la file P55
+                    // ancre la caméra sur Sid (acteur 0) et `00869bcc` la fait
+                    // glisser. La réplique de Sid est due pendant ce glissement.
+                    if arms_the_sid_glide(actor) {
+                        self.sid_glide.set(true);
+                    }
                 }
             }
             // 006c7be0 : la file P55 finie (`006f56ac`), la caméra ancrée sur
@@ -658,8 +655,30 @@ impl Habitat {
                 // Même horloge que `Habitat::update` (temps de la scène),
                 // celle de l'ouverture de la file : `opened_ms` la porte.
                 second.draw(screen, size, elapsed);
-                point(3);
                 return;
+            }
+        }
+        // Réplique de Sid qui dit de cliquer sur la bulle de quête (capture
+        // propriétaire du 30 décembre, research/193 et 206) : widget P55 d'une
+        // seule ligne, posé sur le village, le clic la referme sans ouvrir P24.
+        // Elle est due **pendant** le glissement de la caméra vers Sid
+        // (`00869bcc`), pas au retour au village : elle est donc posée ici,
+        // avant les couches du tutoriel (panneau 0xb, marché, barre) qui
+        // sortent de `draw` plus bas — c'étaient ces sorties qui la masquaient.
+        let returned = self.sid_glide.get();
+        let armed = self.quest_offer.get().is_some();
+        let shown = self.quest_greeting.get();
+        if quest_greeting_due(returned, armed, shown) {
+            if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
+                dialogue.reopen(elapsed);
+                self.quest_greeting.set(true);
+            }
+        }
+        if self.quest_greeting.get() {
+            if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
+                if !dialogue.closed() {
+                    dialogue.draw_widget(screen, size, elapsed);
+                }
             }
         }
         let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
@@ -683,11 +702,9 @@ impl Habitat {
                     eprintln!("U038 : mise à jour des compteurs P8 impossible.");
                 }
                 panel.draw(screen, view, unit, w as i32);
-                point(4);
                 return;
             }
         }
-        point(5);
         if let Some(family) = self.family.get() {
             if family.stage == Stage::AnimalPanel && !family.busy() {
                 if let Some(panel) = &self.panel {
@@ -704,14 +721,12 @@ impl Habitat {
                         view,
                     );
                 }
-                point(6);
                 return;
             }
             // 00497640 : le panneau 0xb est un panneau de la pile, posé
             // au-dessus de P0 (bras 563060 et 565c88). En fin de file
             // (`Stage::Exhausted`), la couche P0 reste donc peinte sous lui.
             if !draws_p0_layer(family.stage, self.level_up_open()) {
-                point(7);
                 return;
             }
         }
@@ -779,9 +794,7 @@ impl Habitat {
                 }
             }
         }
-        point(8);
         let Some(labels) = self.labels.font() else {
-            point(9);
             return;
         };
         if self.drawer_open {
@@ -850,38 +863,6 @@ impl Habitat {
                 );
             }
             return;
-        }
-        // Retour au village, file P55 finie : la réplique de Sid qui dit de
-        // cliquer sur la quête (capture propriétaire du 30 décembre,
-        // research/193). Widget P55 d'une seule ligne, posé sur le village ;
-        // le clic la referme et n'ouvre pas P24.
-        let returned = self
-            .second
-            .borrow()
-            .as_ref()
-            .is_some_and(|second| !second.shows_lines());
-        let armed = self.quest_offer.get().is_some();
-        let shown = self.quest_greeting.get();
-        let key = u8::from(returned) | u8::from(armed) << 1 | u8::from(shown) << 2;
-        if self.quest_diag.replace(key) != key {
-            eprintln!(
-                "U042 · réplique de Sid : retour={returned} offerte={armed} montrée={shown} \
-                 widget={}",
-                self.quest_dialogue.borrow().is_some()
-            );
-        }
-        if quest_greeting_due(returned, armed, shown) {
-            if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
-                dialogue.reopen(elapsed);
-                self.quest_greeting.set(true);
-            }
-        }
-        if self.quest_greeting.get() {
-            if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
-                if !dialogue.closed() {
-                    dialogue.draw_widget(screen, size, elapsed);
-                }
-            }
         }
         // Cas 2 (006faf54) : 006f6830(manager, 0) masque la bulle ; le
         // panneau 0x13 ouvert par FUN_00494228 n'est pas encore décodé (U030).
@@ -1521,8 +1502,15 @@ impl Labels {
     }
 }
 
-/// Retour au village, file P55 finie, quête offerte : la réplique de Sid est
-/// due une fois. Capture du propriétaire du 30 décembre (research/193).
+/// `006f3dfc(0)` (004e8604), le retour de la caméra sur Sid : ce geste arme le
+/// glissement `00869bcc` qui suit le dialogue Manny ↔ Sid (research/206).
+fn arms_the_sid_glide(actor: u32) -> bool {
+    actor == 0
+}
+
+/// Glissement armé, quête offerte (la bulle à désigner existe) : la réplique
+/// de Sid est due une fois, **pendant** le mouvement de caméra. Capture du
+/// propriétaire du 30 décembre (research/193 et 206).
 fn quest_greeting_due(returned: bool, armed: bool, shown: bool) -> bool {
     returned && armed && !shown
 }
@@ -1561,18 +1549,22 @@ mod tests {
         assert_eq!(clicked_panel_phase(true, None), None);
     }
 
-    /// Retour au village : la réplique de Sid est due une seule fois, et
-    /// seulement quand la quête est offerte. Elle se referme au clic sans
+    /// Glissement de la caméra vers Sid : la réplique est due une seule fois,
+    /// et seulement quand la quête est offerte. Elle se referme au clic sans
     /// ouvrir P24, que le clic sur la bulle continue d'ouvrir.
     #[test]
-    fn the_sid_greeting_comes_once_at_the_village_return() {
+    fn the_sid_greeting_comes_once_while_the_camera_slides_to_sid() {
         assert!(quest_greeting_due(true, true, false));
-        // Avant la fin de la file P55 : rien.
+        // Pendant le dialogue Manny ↔ Sid, avant le glissement : rien.
         assert!(!quest_greeting_due(false, true, false));
         // Sans quête offerte : rien.
         assert!(!quest_greeting_due(true, false, false));
         // Déjà montrée (donc fermée au clic) : elle ne revient pas.
         assert!(!quest_greeting_due(true, true, true));
+        // Seul `006f3dfc(0)` (004e8604) arme le glissement ; `006f3dfc(1)`
+        // (004e7864, acteur 1, avant l'attente de 1000 ms) ne l'arme pas.
+        assert!(arms_the_sid_glide(0));
+        assert!(!arms_the_sid_glide(1));
         // La porte de P24 ne dépend pas de la réplique.
         assert_eq!(
             clicked_panel_phase(true, Some(0)),
