@@ -532,6 +532,55 @@ fn zip(apk: &Path, names: &[String]) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
+const LOADING_ASSETS: [(&str, &str); 9] = [
+    ("res/drawable/loading_bg.png", "loading_bg.png"),
+    (
+        "res/drawable/data_downloader_slideshow_image_1.png",
+        "data_downloader_slideshow_image_1.png",
+    ),
+    (
+        "res/drawable/data_downloader_slideshow_image_2.png",
+        "data_downloader_slideshow_image_2.png",
+    ),
+    (
+        "res/drawable/data_downloader_slideshow_image_3.png",
+        "data_downloader_slideshow_image_3.png",
+    ),
+    (
+        "res/drawable/data_downloader_slideshow_image_4.png",
+        "data_downloader_slideshow_image_4.png",
+    ),
+    (
+        "res/drawable/data_downloader_background.9.png",
+        "data_downloader_background.9.png",
+    ),
+    (
+        "res/drawable/data_downloader_background_nexus9.9.png",
+        "data_downloader_background_nexus9.9.png",
+    ),
+    ("res/layout/loadingbg.xml", "loadingbg.xml"),
+    (
+        "res/drawable/progress_bar_blue.xml",
+        "progress_bar_blue.xml",
+    ),
+];
+
+fn extract_loading_assets(apk: &Path, cache: &Path) -> Result<()> {
+    let splash = subdir(cache, "splash")?;
+    let out = subdir(&splash, "loading")?;
+    for (resource, name) in LOADING_ASSETS {
+        let member = format!("@{resource}");
+        let bytes = zip(apk, &[member]).map_err(|error| {
+            format!("ressource Android absente ou illisible ({resource}) : {error}")
+        })?;
+        if bytes.is_empty() {
+            return Err(format!("ressource Android vide : {resource}").into());
+        }
+        publish(&out.join(name), &bytes)?;
+    }
+    Ok(())
+}
+
 fn extract_splash(apk: &Path, cache: &Path) -> Result<()> {
     let out = subdir(cache, "splash")?;
     let logo = zip(apk, &["@res/drawable/data_downloader_spash_logo.png".to_string()])?;
@@ -552,6 +601,7 @@ fn extract_splash(apk: &Path, cache: &Path) -> Result<()> {
         .into());
     }
     publish(&out.join("background.json"), &output.stdout)?;
+    extract_loading_assets(apk, cache)?;
     Ok(())
 }
 
@@ -742,12 +792,10 @@ fn run() -> Result<()> {
     }
     if args.first().is_some_and(|p| p == Path::new("--splash")) {
         let apk = args.get(1).ok_or("APK requis pour --splash")?;
-        let cache = args.get(2).cloned().unwrap_or(home("iav-cache")?);
-        if !cache.try_exists()? {
-            fs::create_dir(&cache)?;
-        }
-        let cache = fs::canonicalize(&cache)?;
-        if cache.join(".git").try_exists()? || cache.join(".import-v1").try_exists()? {
+        let target = args.get(2).cloned().unwrap_or(home("iav-cache")?);
+        let cache = directory(&target)
+            .map_err(|e| format!("cache {} : {e}", target.display()))?;
+        if cache.join(".import-v1").try_exists()? {
             return Err(format!("dossier de cache refusé : {}", cache.display()).into());
         }
         extract_splash(apk, &cache)?;
@@ -814,6 +862,84 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temporary_directory() -> PathBuf {
+        let stamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let dir = std::env::temp_dir().join(format!(
+            "reborn-import-loading-{}-{stamp}",
+            std::process::id()
+        ));
+        fs::create_dir(&dir).unwrap();
+        dir
+    }
+
+    fn synthetic_apk(path: &Path, omit: Option<&str>) {
+        let mut command = Command::new("python3");
+        command
+            .args([
+                "-I",
+                "-c",
+                "import sys,zipfile\nwith zipfile.ZipFile(sys.argv[1], 'w') as z:\n    for name in sys.argv[2:]: z.writestr(name, name.encode())\n",
+            ])
+            .arg(path);
+        command.args(
+            LOADING_ASSETS
+                .iter()
+                .map(|(resource, _)| *resource)
+                .filter(|resource| Some(*resource) != omit),
+        );
+        assert!(command.status().unwrap().success());
+    }
+
+    #[test]
+    fn copies_loading_assets_and_android_layout_to_the_cache() {
+        let root = temporary_directory();
+        let apk = root.join("synthetic.apk");
+        let cache = root.join("cache");
+        fs::create_dir(&cache).unwrap();
+        synthetic_apk(&apk, None);
+
+        extract_loading_assets(&apk, &cache).unwrap();
+
+        let loading = cache.join("splash/loading");
+        for (resource, name) in LOADING_ASSETS {
+            assert_eq!(fs::read(loading.join(name)).unwrap(), resource.as_bytes());
+        }
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reports_the_missing_loading_resource_by_apk_path() {
+        let root = temporary_directory();
+        let apk = root.join("synthetic.apk");
+        let cache = root.join("cache");
+        fs::create_dir(&cache).unwrap();
+        let missing = "res/drawable/loading_bg.png";
+        synthetic_apk(&apk, Some(missing));
+
+        let error = extract_loading_assets(&apk, &cache).unwrap_err();
+
+        assert!(error.to_string().contains(missing));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn refuses_splash_cache_inside_the_repository() {
+        let cache = std::env::current_dir()
+            .unwrap()
+            .join(format!(
+                "target/reborn-splash-cache-guard-{}",
+                std::process::id()
+            ));
+
+        let error = directory(&cache).unwrap_err();
+
+        assert!(error.to_string().contains("cache interdit dans un dépôt Git"));
+        assert!(!cache.exists());
+    }
 
     #[test]
     fn distinguishes_missing_pixels_from_missing_dimensions() {

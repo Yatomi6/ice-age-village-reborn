@@ -181,6 +181,12 @@ async fn main() {
     let splash = load_splash(&cache);
     if splash.is_some() {
         event!(3, "écran de démarrage : fond + logo extraits de l'APK");
+    } else {
+        event!(
+            2,
+            "splash indisponible : {} absent ou illisible ; extraire depuis l'APK avec reborn-import --splash <APK> [cache]",
+            cache.join("splash").display()
+        );
     }
     let mut loading: Option<loading::LoadingScreen> = None;
     let mut show_loading = false;
@@ -299,5 +305,6 @@ mod shell_tests {
         let missing = Path::new("/nonexistent-reborn-cache");
         assert_eq!(count_files(missing, "png"), 0);
         assert!(cache_summary(missing).starts_with("0 textures"));
+        assert!(load_splash(missing).is_none());
     }
 }
