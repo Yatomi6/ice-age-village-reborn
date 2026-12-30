@@ -53,6 +53,11 @@ des éléments du HUD est le mécanisme séparé `FUN_004b4e48` → `FUN_004b4ba
 
 - Aucune capture d'écran produite (hors dépôt) : le rendu réel reste à l'essai
   du propriétaire ; `./dev check` et les tests font foi ici.
+- Sonde temporaire retirée après essai : le client démarre bien au niveau 1
+  (`U038 : aucune offre unique au niveau 1.`, journal du 12 s sous
+  `REBORN_HUD_PREVIEW=market`) ; `Habitat::draw` ne dépasse pas la file P55
+  sans clic, donc le niveau 2 n'a pas été observé à l'exécution ici — seul le
+  test déterministe l'établit (`award_exit_xp` → `level == 2`).
 - Les montants de la barre (fiches 1 et 3) restent non peints (U041) ; les zones
   tactiles 2 et 4 sans effet (U044).
 
