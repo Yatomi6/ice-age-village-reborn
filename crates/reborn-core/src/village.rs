@@ -360,6 +360,33 @@ mod placement_tests {
         assert_eq!(grid.market_anchor(target, WALL), Some((8, 3)));
     }
 
+    /// 004bba68 avec le filtre de création actif (`param_3 & 1`) : les objets
+    /// proches de l'origine ne sont pas créés, il ne reste que les parcelles.
+    /// Départ caméra (4, 7) : la cible 4 × 4 passe à (4, 3) au lieu de (8, 3).
+    /// Source : research/127.
+    #[test]
+    fn filtered_replay_proposes_4_3() {
+        let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98]).unwrap();
+        for (x, y) in [(0, 0), (7, 0)] {
+            grid.release(
+                Rect {
+                    x,
+                    y,
+                    width: 7,
+                    height: 7,
+                },
+                0x400,
+            );
+        }
+        let target = Rect {
+            x: 4,
+            y: 7,
+            width: 4,
+            height: 4,
+        };
+        assert_eq!(grid.market_anchor(target, WALL), Some((4, 3)));
+    }
+
     /// 004d68c0 relance 0065d4f0 avec la limite 100 quand la première passe
     /// échoue : la seconde parcelle reste atteignable.
     #[test]
