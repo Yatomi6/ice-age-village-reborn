@@ -290,12 +290,12 @@ mod tests {
             production_remaining_ms(duration, start, start + duration),
             0
         );
-        assert_eq!(
-            production_remaining_ms(duration, start, start + 100_000),
-            0
-        );
+        assert_eq!(production_remaining_ms(duration, start, start + 100_000), 0);
         // Horloge antérieure : 0073d19c réinitialise au présent.
-        assert_eq!(production_remaining_ms(duration, start, start - 5), duration);
+        assert_eq!(
+            production_remaining_ms(duration, start, start - 5),
+            duration
+        );
     }
 
     #[test]

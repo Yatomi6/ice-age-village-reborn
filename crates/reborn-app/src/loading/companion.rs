@@ -76,11 +76,8 @@ impl Panel {
             }
         };
         let picture = load_named_sprite(cache, &picture_name)?;
-        let (picture_frame, picture_rect) = picture_frame_and_rect(
-            &picture.header,
-            model,
-            FRESH_SELECTION_STATE,
-        )?;
+        let (picture_frame, picture_rect) =
+            picture_frame_and_rect(&picture.header, model, FRESH_SELECTION_STATE)?;
         let timer_icon = timer_icon_frame(lang);
         let mut icon_frames = vec![YIELD_TEMPLATE_ICON];
         if let Some(frame) = timer_icon {
@@ -233,7 +230,7 @@ impl Panel {
             let remaining = reborn_core::breeding::production_remaining_ms(
                 self.timer_duration_ms,
                 start,
-                crate::now_ms() as i64,
+                p6_clock::now_ms() as i64,
             );
             if remaining < 1 {
                 if let Some(ready) = &self.ready {
@@ -247,9 +244,7 @@ impl Panel {
                         1.,
                     );
                 }
-            } else if let (Some(frame), Some(advance)) =
-                (self.timer_icon, self.timer_advance)
-            {
+            } else if let (Some(frame), Some(advance)) = (self.timer_icon, self.timer_advance) {
                 if let Some(time) = format_timer(
                     remaining,
                     self.second_singular.as_deref(),
@@ -350,7 +345,10 @@ fn picture_frame_and_rect(
         .sum();
     let rect = *header.rects.get(start)?;
     let first = usize::from(f.first_fmodule);
-    for fm in header.fmodules.get(first..first + usize::from(f.fmodule_count))? {
+    for fm in header
+        .fmodules
+        .get(first..first + usize::from(f.fmodule_count))?
+    {
         if !matches!(
             header.modules.get(fmodule_index(fm))?,
             Module::Image { .. } | Module::FillRect { .. } | Module::Marker { .. }
@@ -531,9 +529,16 @@ mod tests {
     #[test]
     fn timer_format_matches_the_native_branches() {
         let fr = (Some("s"), Some("s"));
+        assert_eq!(format_timer(0, fr.0, fr.1).as_deref(), Some("00 s"));
+        assert_eq!(format_timer(1_000, fr.0, fr.1).as_deref(), Some("01 s"));
         assert_eq!(format_timer(30_239, fr.0, fr.1).as_deref(), Some("30 s"));
         assert_eq!(format_timer(5_000, fr.0, fr.1).as_deref(), Some("05 s"));
+        assert_eq!(format_timer(60_000, fr.0, fr.1).as_deref(), Some("1:00"));
         assert_eq!(format_timer(65_000, fr.0, fr.1).as_deref(), Some("1:05"));
+        assert_eq!(
+            format_timer(3_661_000, fr.0, fr.1).as_deref(),
+            Some("1:01:01")
+        );
         assert_eq!(
             format_timer(3_600_000, fr.0, fr.1).as_deref(),
             Some("1:00:00")
@@ -554,17 +559,13 @@ mod tests {
     #[test]
     fn remaining_time_updates_with_injected_now() {
         let mut lang = LoadedLang {
-            entries: vec![(
-                "MessageContextButtonTimer".into(),
-                "\\[183]%s".into(),
-            )],
+            entries: vec![("MessageContextButtonTimer".into(), "\\[183]%s".into())],
         };
         assert_eq!(timer_icon_frame(&lang), Some(183));
         let duration = 30_239;
         let start = 100_000;
         let at = |now_ms: i64| {
-            let remaining =
-                reborn_core::breeding::production_remaining_ms(duration, start, now_ms);
+            let remaining = reborn_core::breeding::production_remaining_ms(duration, start, now_ms);
             (remaining, format_timer(remaining, Some("s"), Some("s")))
         };
         assert_eq!(at(start).1.as_deref(), Some("30 s"));

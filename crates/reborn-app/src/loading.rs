@@ -388,7 +388,7 @@ impl LoadingScreen {
             let advanced = hud.release_at(size, point, hud_elapsed, scene.family());
             if advanced && before == reborn_core::tutorial::Stage::Placement {
                 // 004dcfd0 → 0073d19c : le placement fixe l'origine du temps.
-                p6_clock::note_placement_start(crate::now_ms());
+                p6_clock::note_placement_start(p6_clock::now_ms());
             }
             if advanced {
                 eprintln!(

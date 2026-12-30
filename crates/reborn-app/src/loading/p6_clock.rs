@@ -6,16 +6,21 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static PLACEMENT_START_MS: AtomicU64 = AtomicU64::new(u64::MAX);
 
+/// Horloge murale en millisecondes epoch, équivalent de `00825060`.
+/// Définie ici pour que `loading.rs` compile aussi comme module d'exemple.
+pub(crate) fn now_ms() -> u64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0)
+}
+
 /// Mémorise l'instant du placement validé. Le premier instant conservé est
 /// celui de la confirmation ; les appels suivants du même cadre sont sans
 /// effet tant que la valeur n'a pas été remise à l'état vide.
 pub(crate) fn note_placement_start(now_ms: u64) {
-    let _ = PLACEMENT_START_MS.compare_exchange(
-        u64::MAX,
-        now_ms,
-        Ordering::Relaxed,
-        Ordering::Relaxed,
-    );
+    let _ =
+        PLACEMENT_START_MS.compare_exchange(u64::MAX, now_ms, Ordering::Relaxed, Ordering::Relaxed);
 }
 
 pub(crate) fn placement_start() -> Option<u64> {
