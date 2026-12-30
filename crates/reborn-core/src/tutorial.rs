@@ -191,6 +191,53 @@ impl PlacementClock {
     }
 }
 
+/// 004d5a1c (LAB_004d68c0) → 006f0a28 : la croix est le bouton 2 du panneau
+/// de pose (24_004). L'option 2, qui remplace ses frames normales 61/323 par
+/// la frame grisée 399, est ajoutée quand le pas courant n'est pas un
+/// LiveOpsTutorialStep (vtable 01933520) et UI+0xa30 == 0. UI+a30 passe à 1
+/// à la sortie de la file initiale (006f6aac, research/82) : la pose libre
+/// garde la croix active (frame 61). `ui_a30` vrai = tutoriel terminé.
+pub const PLACEMENT_CROSS_FRAME: usize = 61;
+pub const PLACEMENT_CROSS_DISABLED_FRAME: usize = 399;
+
+pub fn placement_cancel_frame(ui_a30: bool, liveops_step: bool) -> usize {
+    if liveops_step || ui_a30 {
+        PLACEMENT_CROSS_FRAME
+    } else {
+        PLACEMENT_CROSS_DISABLED_FRAME
+    }
+}
+
+/// 006f0d04 / 006642c0 : zone d'appui d'un bouton du panneau de pose,
+/// centrée sur son origine avec une marge de 2 px. Les frames 61 (active) et
+/// 399 (grisée) ont les mêmes bornes (-32, -34, 67, 68) : la géométrie de la
+/// zone ne dépend pas de la disponibilité, seul le clic actif la consulte.
+pub fn placement_button_hit(origin: [f32; 2], size: [f32; 2], point: [f32; 2]) -> bool {
+    let half = [(size[0] as i32 >> 1) as f32, (size[1] as i32 >> 1) as f32];
+    let delta = [
+        point[0] - origin[0] + half[0],
+        point[1] - origin[1] + half[1],
+    ];
+    (-2.0..=size[0] + 2.0).contains(&delta[0]) && (-2.0..=size[1] + 2.0).contains(&delta[1])
+}
+
+#[test]
+fn placement_cross_is_disabled_in_guided_tutorial_and_available_free() {
+    // Pose guidée : tutoriel initial en cours (UI+a30 == 0), pas LiveOps.
+    assert_eq!(placement_cancel_frame(false, false), 399);
+    // Pose libre hors tutoriel (UI+a30 == 1).
+    assert_eq!(placement_cancel_frame(true, false), 61);
+    // Pas LiveOps : la croix reste active même avec UI+a30 == 0.
+    assert_eq!(placement_cancel_frame(false, true), 61);
+    // Zone identique pour les deux frames : centre et marge de 2 px.
+    let size = [67., 68.];
+    assert!(placement_button_hit([100., 200.], size, [100., 200.]));
+    assert!(placement_button_hit([100., 200.], size, [65., 164.]));
+    assert!(placement_button_hit([100., 200.], size, [136., 236.]));
+    assert!(!placement_button_hit([100., 200.], size, [64., 200.]));
+    assert!(!placement_button_hit([100., 200.], size, [100., 237.]));
+}
+
 #[test]
 fn placement_checks_previous_value_and_charges_transition_tick_once() {
     use PlacementClock::*;
