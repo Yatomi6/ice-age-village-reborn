@@ -22,6 +22,7 @@ pub(super) struct Market {
     title: String,
     pub(super) category: String,
     heading: Labels,
+    balances: Labels,
 
     price: CoinPrice,
 }
@@ -34,6 +35,7 @@ impl Market {
         title: &str,
         font: &Font,
         price: CoinPrice,
+        amounts: [i64; 3],
     ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
         let mut frames = BTreeMap::<i16, Vec<usize>>::new();
@@ -48,6 +50,29 @@ impl Market {
         let strip = rows.get(134)?;
         if strip.len() != 30 || strip[1] != 92 || strip[26] != 1 || strip[27] != 0 {
             return None;
+        }
+        // 005a195c, 005a19f4 et 005a1c40, voir research/98-soldes.
+        let face = load_header(cache, "1_001")?;
+        let mut balances = Labels {
+            texture: load_font_texture(&cache.join("textures/1_001.png"), &face)?,
+            advances: font_metrics(&face).0,
+            header: face,
+            texts: Vec::new(),
+        };
+        for (i, value) in (150..=152).zip(amounts) {
+            let r = rows.get(i)?;
+            if r.len() != 16
+                || r[0] != 7
+                || r[7] != 1
+                || r[11] != strip[1]
+                || r[5] <= 0
+                || r[6] <= 0
+            {
+                return None;
+            }
+            let text = coin_price::amount(lang, value)?;
+            validate(&text, &balances.font()?, &balances.header)?;
+            balances.texts.push(text);
         }
         for &i in STATIC_ROWS {
             let r = rows.get(i)?;
@@ -158,13 +183,18 @@ impl Market {
             title: title.to_owned(),
             category,
             heading,
+            balances,
             price,
             layers,
             press: Cell::new(None),
         })
     }
     fn pos(&self, i: usize, w: i32) -> Vec2 {
-        let root = if matches!(i, 134..=137) { 134 } else { 0 };
+        let root = if matches!(i, 134..=137 | 150..=152) {
+            134
+        } else {
+            0
+        };
         let x = i32::from(self.rows[root][2]);
         let row = &self.rows[i];
         let offset = if matches!(i, 32..=34) {
@@ -213,6 +243,26 @@ impl Market {
         for &i in STATIC_ROWS {
             let row = &self.rows[i];
             self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, unit);
+        }
+        if let Some(face) = self.balances.font() {
+            for (i, text) in (150..=152).zip(&self.balances.texts) {
+                let row = &self.rows[i];
+                let scale = (f32::from(row[5]) / face.line_width(text)).min(1.);
+                let center = self.pos(i, w)
+                    + vec2(
+                        f32::from(row[5] >> 1),
+                        f32::from(row[6] >> 1) + baseline(&self.balances.header, scale),
+                    );
+                text_layer(
+                    screen,
+                    view,
+                    &self.balances.texture,
+                    &face,
+                    text,
+                    center,
+                    scale,
+                );
+            }
         }
         let anchor = self.pos(33, w);
         let reference = self.pos(93, w);

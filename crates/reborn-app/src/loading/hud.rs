@@ -248,7 +248,15 @@ impl Habitat {
             validate(&panel.buy, &font, header)?;
             frames.extend(panel.icons());
             frames.extend([58, 59, 60, 61, 321]);
-            let market = market::Market::load(cache, model, lang, &panel.title, &font, price)?;
+            let market = market::Market::load(
+                cache,
+                model,
+                lang,
+                &panel.title,
+                &font,
+                price,
+                initial?.market_balances(),
+            )?;
             validate(&market.category, &font, header)?;
             (Some(panel), Some(market))
         } else {

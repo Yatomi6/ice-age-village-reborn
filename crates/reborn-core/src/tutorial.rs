@@ -256,6 +256,11 @@ impl FirstFamily {
     pub fn prices(&self) -> [i64; 2] {
         [self.habitat, self.companion]
     }
+    /// P19, fiches 150–152 du profil neuf (research/98-soldes).
+    /// Seules les pièces changent pendant les deux achats guidés.
+    pub fn market_balances(&self) -> [i64; 3] {
+        [self.coins, 20, 0]
+    }
     pub fn coins(&self) -> i64 {
         self.coins
     }
@@ -354,10 +359,10 @@ fn first_family_debits_once_at_each_native_gate() {
     assert!(!f.framing_purchase());
     f.update(1302);
     assert!(f.framing_purchase());
-    assert_eq!(f.coins(), 17);
+    assert_eq!(f.market_balances(), [17, 20, 0]);
     f.update(1303);
     assert!(!f.framing_purchase());
-    assert_eq!(f.coins(), 7);
+    assert_eq!(f.market_balances(), [7, 20, 0]);
     f.update(1333);
     assert_eq!(f.stage, Placement);
     f.update(1334);
@@ -367,7 +372,7 @@ fn first_family_debits_once_at_each_native_gate() {
     f.update(2335);
     assert!(f.select_habitat(2335));
     assert!(f.confirm(2335));
-    assert_eq!(f.coins(), 0);
+    assert_eq!(f.market_balances(), [0, 20, 0]);
     assert!(!f.confirm(2336));
     f.update(2636);
     f.update(3637);

@@ -10,7 +10,7 @@ pub(super) struct CoinPrice {
 }
 
 // 00730534. Une clé présente avec chaîne vide est distincte d'une clé absente.
-fn amount(lang: &LoadedLang, value: i64) -> Option<String> {
+pub(super) fn amount(lang: &LoadedLang, value: i64) -> Option<String> {
     let digits = u32::try_from(value).ok()?.to_string();
     let key = match value {
         ..=999 => return Some(digits),
