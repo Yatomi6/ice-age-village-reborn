@@ -73,3 +73,19 @@ résolution native, **aucun rééchantillonnage**. Résultat vérifié :
   du ratio **de la texture** (`tex.h / tex.w`) — pas de valeur en dur de hauteur.
 - Phases, durées, écran Gameloft et chargement : **inchangés**. `splash/logo.png`
   n'est toujours pas utilisé ici (c'est le logo Gameloft, cf. lot 5).
+
+## Contrôle visuel de l'écran rendu (hors dépôt)
+
+Client lancé 3 s sur la session Wayland courante, capture de la seule fenêtre du
+jeu (`hyprctl clients` + `grim -g`) à 12 instants ; la fenêtre mesure 476 × 259
+après mise à l'échelle du compositeur. À l'image studios :
+
+| Grandeur | Prévu (calcul) | Mesuré |
+|---|---|---|
+| largeur du bloc | 476 × 1361/1863 = 347,7 | **348** |
+| hauteur du bloc | 347,7 / 6,3009 = 55,2 | **55** |
+| position | (64,1 ; 101,9) | **(64 ; 102)** |
+| moyenne du bloc | 0,680 ; 0,788 ; 0,871 | 0,679 ; 0,788 ; 0,871 |
+
+Les logos **FOX DIGITAL ENTERTAINMENT** et **Blue Sky STUDIOS** sont bien peints,
+centrés, sur fond blanc. Captures de travail supprimées après contrôle.
