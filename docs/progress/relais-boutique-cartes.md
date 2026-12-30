@@ -36,7 +36,7 @@ cp -a /home/yatomi/tmp/ghidra_proj_shop /tmp/ghidra_proj_shop
 
 `./dev check` s'arrête avant le build sur un lien Markdown local cassé qui
 n'appartient pas à ce lot : `docs/prompts/relais-suite-niveau2.md` ligne 39
-référence `[84](84-suite-dialogue.md)` (au lieu de
+référence le lien Markdown relatif `84-suite-dialogue.md` (au lieu de
 `../../research/84-suite-dialogue.md`). Ce fichier est réservé à
 l'intégrateur ; à corriger côté intégration.
 
