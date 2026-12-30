@@ -1,63 +1,68 @@
-# Relais · tuto-achat-bebe-3 (P30, prix ajusté, confirmation, adoption)
+# Relais · tuto-achat-bebe-3 (P30, prix ajusté, adoption)
 
 Suite de [relais -2](relais-tuto-achat-bebe-2.md). Sources :
-[212](../../research/212-tuto-achat-bebe-3.md). Lot arrêté à mi-fenêtre
-(budget de 20 appels) : décodage du blocage + helper de remise commités,
-P30 / confirmation / adoption restent à implémenter.
+[212](../../research/212-tuto-achat-bebe-3.md).
 
-## Ce qui est établi et commité
+## Ce qui est établi et implémenté
 
-- `004cc148` : ouvre P30 (`0x1e`) par `00497640(UI, 0x1e, 0, 1)`, applique
-  `006fada8(0xf)`, remet `+0x1dc` et `+0x1200c` à 0 si `0x1200b` est nul,
-  puis `00457600()+0x294 = 3`. Table `19_030` présente dans le cache
-  (2 384 octets, première fiche `type 1`, `n = 25`).
-- Prix ajusté `0049ab18(ui, +0xec, &prix)` : clé 798 (`0x31e`) pour 1,
-  799 pour 2, 800 pour 3 ; `prix -= (int)((valeur*0.01) * prix)`. Helper
-  `companion::discount_key` / `price_after_discount` ajouté avec test
-  `price_discount_follows_the_selection_state`. Le prix affiché n'est pas
-  encore changé : la valeur des clés 798/799/800 n'est pas décodée.
-- Adoption `00670858(ui, index, nom, cout, action)` : premier emplacement
-  libre des 3 (`+0xc0 + i*4 == 1`), `+0x90 = cout`, `+0x9c = action`,
-  mémorise nid `+0xec/+0xf0`, décrémente `+0xb4`, appelle
-  `006c6428(..., 10, 1, 1, nom, ...)`.
+- **P30** (`0x1e`, table `19_030`, 50 fiches) : `companion::NurseryPanel`
+  charge les 28 fiches type 1 (25 images + 3 frames vides `24_004` 495) et
+  les peint par indice croissant à la position `005536bc` (maskes `word[26]`
+  et `word[28]`). `hud.rs` l'affiche en `guide6 == GUIDE6_P30` (profil
+  market) ; journal `P30 : 19_030 chargé ...`. Les 22 fiches type 7
+  (textes dynamiques) ne sont pas peintes (U039).
+- **Prix** : `0049ab18` (état `+0xec` 1/2/3 → clé 798/799/800 de `21_000`)
+  puis `0049ac34` : même prix que P6 (`FirstFamily::prices()[1]`). Helper
+  `companion::discount_key` / `price_after_discount` testé.
+- **Adoption** : clic P30 fiche 5 (`006fad18` état 5) → `adopt_baby` :
+  vérifie le solde (`008087d0`), appelle `QuestLog::adopt` → `Nursery::adopt`
+  (premier emplacement libre état 1, recherche 22) + événement 10, débite le
+  solde de la barre (`nursery_spent`) et journalise
+  `Tutoriel 6 : adoption validée (00670858) : ani_sloth emplacement 0, ...`.
+  Puis `guide6 = 0` : la partie reprend.
+- **Confirmation** : `004e2fc8` n'est pas une confirmation avant achat ; la
+  chaîne `MessageCashConfirmYes/Cancel` + `MessageBreedingMenu_Full/Full2`
+  est le dialogue d'échec (solde insuffisant ou nurserie pleine).
 
 ## Ce qui reste (blocage exact)
 
-1. **P30** : charger et dessiner `19_030` (50 fiches, fiche 5 ; mêmes
-   mécanismes que P6 : `cost`, ancres, frames) ; `006fad18` exige P30
-   fiche 5 en état 5.
-2. **Prix ajusté** : lire les clés 798/799/800 (config `00643000` /
-   `0067cd78`) et passer le prix P6/P30 dans `price_after_discount`.
-3. **Confirmation** `004e2fc8` : relire les 269 lignes (oui →
-   `0049ab18` + achat ; non → `004bcc38`), chaînes `MessageCashConfirmYes`
-   / `Cancel`, `MessageBreedingMenu_Full` / `Full2`, sons `sfx_ui_select` /
-   `sfx_ui_denied`.
-4. **Adoption** : brancher `00670858` après confirmation ; afficher le
-   compteur/état HUD (événement 10) pour que l'achat se voie.
-5. **Branche `00589bd4`** autour de `00670618` (nids / état 4) :
-   confirmer le libellé (`Buy` plutôt que `ani_sloth`).
-6. **Croix P6** (fiche 0) en guide : relire ce que fait le binaire
-   (fermeture) au lieu du refus actuel.
+1. **Fiches type 7 de P30** : textes/prix/noms des 3 nids (22 lignes).
+2. **Dialogue d'échec** `004e2fc8` : solde insuffisant (`004da2e0`) ou
+   nurserie pleine (`MessageBreedingMenu_Full/Full2`) non rendu.
+3. **États 6 à 10 du guidage** (vtable 01932dd0, `016731e0` : 006fa978,
+   006fa984, 006fab60, 006fa87c) non décodés : `guide6` passe à 0 après
+   l'adoption.
+4. **Valeurs d'adoption** : `baby_id` (`00825060`) mis à 0, nid
+   `+0xec/+0xf0` mis à -1 (U039).
+5. **Branche `00589bd4`** / libellé `Buy` vs `ani_sloth` (U040) et croix P6
+   en guide (fiche 0) : inchangés.
+6. Le dialogue `004e2fc8` plein (`+0x17be`) et `00671f6c`
+   (`MessageBreedingMenu_AskInstant`) non relus.
 
 ## Besoin `reborn-core` (interdit à ce lot)
 
-État/nom des nids (`00643ad8`, états 2/3/4), espèce et `+0xec` de l'habitat,
-solde, prix ajusté (clés 798/799/800), résultat d'adoption (`Baby`,
-emplacement parmi 3, coût, action, événement de journal).
+Aucun nouveau : `Nursery::adopt`, `QuestLog::adopt`, `FirstFamily::prices`
+et `coins` suffisent. Il manque un moyen de débiter des pièces hors
+`FirstFamily` (le HUD tient `nursery_spent`) et de générer `baby_id`.
 
 ## Entrées UNKNOWNS pour l'intégrateur
 
-- U039 (reprend le relais -2) · Tutoriel 6 après P6 fiche 3 : rendu P30
-  (`19_030`, fiche 5), valeurs des clés de remise 798/799/800, confirmation
-  `004e2fc8` (oui/non), adoption `00670858` et journal HUD non implémentés.
-- U040 (inchangée) · Branche `00573104` `+0xec` 2/3 et libellé `00589bd4`.
-- U041 (nouvelle) · `004cc148` écrit `+0x294 = 3` sur l'objet `00457600` ;
-  effet de ce champ non décodé.
+- U039 (reprend le relais -2) · Tutoriel 6 : fiches type 7 de P30, dialogue
+  d'échec `004e2fc8`, états 6–10 du guidage, `baby_id`/nid `+0xec/+0xf0`
+  de l'adoption.
+- U040 (inchangée) · Branche `00573104` `+0xec` 2/3, libellé `00589bd4`
+  (`Buy` vs `ani_sloth`), croix P6 fiche 0 en guide.
+- U041 (inchangée) · `004cc148` écrit `+0x294 = 3` sur l'objet `00457600`.
 
-## Essai
+## Contrôles
 
-Voir la réponse du lot : le clic P6 fiche 3 journalise toujours la demande
-P30 et P30 n'est pas encore affiché.
+- `cargo test --locked -p reborn-app loading::` : 140 réussis, 0 échec,
+  2 ignorés.
+- `./dev check` lancé une seule fois en fin de lot (voir réponse).
+- Vérifié sur le cache local (hors dépôt) : `19_030` donne 25 images
+  valides + 3 frames vides ; fiche 5 = `28_001` frame 9 en (372, 377),
+  bornes `(-107, -154, 214×308)`. Je n'ai pas pu ouvrir la fenêtre
+  (xvfb-run absent du PATH).
 
 ```bash
 bash tools/agent.sh env env REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
