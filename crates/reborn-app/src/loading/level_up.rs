@@ -32,6 +32,22 @@
 //!   mise à jour par fiche (`word[7] != 0` appelle `005540c4`), pas un
 //!   répartiteur de clic. `004d1858` → `004bcc38(UI, 0xb)` puis `004e7784`
 //!   (second dialogue) avec `sfx_ui_confirm`.
+//! - ce qui couvre le reste de l'écran (research/162) : rien de plus que
+//!   `19_011` fiche 0. `005f68d0` (rendu de la pile des panneaux) range `0xb`
+//!   dans le groupe `case 2, 5, …, 0xb, …` qui sort sans rectangle : aucun
+//!   voile. Aucune autre fiche de `19_011` ne porte `word[28]` ; la fiche 14
+//!   pointe `28_002` frame 85, de bornes nulles. Le fond `30_001` n'a qu'une
+//!   frame (`783 × 591`, opaque) : la marge de 18 % en largeur et 7,7 % en
+//!   hauteur est celle de l'image, et c'est la scène du village et la couche
+//!   P0 (`19_000`) qui s'y voient — la pile les peint encore, `005f68d0`
+//!   appelant `0055e500` pour le panneau `0` puis pour `0xb`.
+//! - étoiles bleues (research/162) : les animations `24_001` 7 à 19 ne sont
+//!   portées que par `19_094` fiche 2, `19_101` fiches 1 à 8 et `19_106`
+//!   fiche 93 (panneaux `0x5e`, `0x65`, `0x6a`) ; `36_004` porte trois
+//!   animations d'étoile bleue (9 : frames 23–41, 10 : 42–60, 11 : 61–79)
+//!   qu'aucune fiche de `19_*.bin` ne cite. Les onze fiches 62 à 72 de
+//!   `19_011` jouent `24_001` anims 2 à 6, frames 22/23/24, d'un blanc crème
+//!   (`187, 187, 173`), et c'est tout ce que le panneau anime.
 //!
 //! U038 hors profil neuf du niveau 2, autres combinaisons de déblocages,
 //! `MessageLevel_Generic_%i`, les drapeaux `UI+0xb34` et `UI+0xb18` (jamais
@@ -1540,5 +1556,90 @@ mod tests {
             _ => None,
         });
         assert_eq!(anim_bg, None);
+    }
+
+    /// research/162 : dans `19_011`, seule la fiche 0 porte un drapeau
+    /// d'étirement (`word[28] = 3`) ; toutes les autres restent à l'échelle 1
+    /// sur les deux axes, à toutes les résolutions.
+    #[test]
+    fn level_up_only_the_background_stretches_with_the_screen() {
+        let rows = table();
+        for (i, row) in rows.iter().enumerate() {
+            let flag = if row[0] == 1 { row[28] } else { 0 };
+            if i == BACKGROUND {
+                assert_eq!(flag, 3, "fiche {i}");
+            } else {
+                assert_eq!(flag, 0, "fiche {i}");
+            }
+        }
+        // Profils courants : aucun diviseur, le fond suit la largeur logique.
+        for (w, h) in [(960, 640), (1137, 640), (1422, 640)] {
+            assert_eq!(stretch_divisor(w, h), 1.);
+            assert_eq!(stretch(&rows, BACKGROUND, w, h), vec2(w as f32 / 960., 1.));
+            for i in [PLATE, DECOR, BUTTON, 4, 5, 6, 7] {
+                assert_eq!(stretch(&rows, i, w, h), vec2(1., 1.), "fiche {i}");
+            }
+        }
+        // Au-delà de 2047 px de canevas logique, `DAT_019860d0` divise le fond.
+        assert_eq!(stretch_divisor(2048, 640), 2.);
+        assert_eq!(
+            stretch(&rows, BACKGROUND, 2048, 640),
+            vec2(2048. / 960. / 2., 0.5)
+        );
+    }
+
+    /// research/162 : les étoiles bleues ne sont pas dans la table du panneau.
+    /// Les onze fiches 62 à 72 jouent `24_001` anims 2 à 6 (frames 22/23/24,
+    /// blanc crème) ; ni les anims 7 à 19 de `24_001` (étoiles bleues de
+    /// `19_094`, `19_101`, `19_106`) ni les anims 9 à 11 de `36_004` (étoiles
+    /// bleues 23–41, 42–60, 61–79) n'y figurent. La fiche 4 (mot LEVEL) reste
+    /// figée sur `36_004`.
+    #[test]
+    fn level_up_has_no_blue_star_animation_in_its_table() {
+        let mut rows = table();
+        for (row, frame, anim) in [
+            (62, 22, 2),
+            (63, 23, 3),
+            (64, 24, 4),
+            (65, 24, 5),
+            (66, 23, 6),
+            (67, 23, 6),
+            (68, 24, 2),
+            (69, 24, 3),
+            (70, 24, 4),
+            (71, 22, 6),
+            (72, 23, 6),
+        ] {
+            rows[row] = vec![
+                1, 17, 644, 138, 25, 1, frame, anim, 0, 0, 1, 0, 0, 0, 0, 0, 0, 100, 0, 1, 10, 0,
+                0, 0, 1, 0, 0, 24, 0, 0,
+            ];
+        }
+        let (pieces, _) = compose(&rows);
+        for piece in &pieces {
+            if let Piece::Image { row, anim, .. } = piece {
+                let Some(a) = anim else { continue };
+                // 19_011 : sprite 1 (24_001) anims 2..=6, rien d'autre.
+                assert_eq!((rows[*row][5], *a), (1, *a), "fiche {row}");
+                assert!((2..=6).contains(a), "fiche {row} anim {a}");
+            }
+            // La fiche du mot LEVEL ne joue jamais d'animation.
+            if let Piece::Image {
+                row,
+                anim: anim @ Some(_),
+                ..
+            } = piece
+            {
+                assert_ne!(rows[*row][5], 604, "fiche {row}");
+                let _ = anim;
+            }
+        }
+        // Aucune fiche de la table ne porte les animations d'étoile bleue.
+        for row in &rows {
+            if row[0] == 1 {
+                assert!(!((7..=19).contains(&row[7]) && row[5] == 1));
+                assert!(!((9..=11).contains(&row[7]) && row[5] == 604));
+            }
+        }
     }
 }
