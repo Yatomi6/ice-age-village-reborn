@@ -161,7 +161,9 @@ pub fn building_key(
 }
 
 impl Grid {
-    /// 004da8c4, 00531dc4 puis 004d692c. Voir research/81.
+    /// 004da8c4 (borne, 00531dc4 puis 0065d4f0), appelée par 004d68c0 et
+    /// 00498d84, suivie du second 0065d4f0 de limite 100. Voir research/81
+    /// et research/97.
     pub fn market_anchor(&self, mut rect: Rect, mask: Mask) -> Option<(i32, i32)> {
         let xmax = self.width.checked_sub(i32::try_from(rect.width).ok()?)?;
         let ymax = self.height.checked_sub(i32::try_from(rect.height).ok()?)?;
@@ -181,7 +183,9 @@ impl Grid {
                 }
             }
         }
-        let (_, x, y) = nearest?;
+        // 00531dc4 renvoie l'origine bornée quand aucune empreinte n'est
+        // libre de 0x400 ; la recherche de collision enchaîne ensuite.
+        let (x, y) = nearest.map_or((x0, y0), |(_, x, y)| (x, y));
         rect.x = x;
         rect.y = y;
         let limit = (rect.width.max(rect.height) + 1).max(4);
@@ -215,5 +219,194 @@ mod market_tests {
         grid.occupy(Rect { x: 6, ..r }, 2);
         grid.release(Rect { x: 11, ..r }, 0x400);
         assert_eq!(grid.market_anchor(r, m), Some((11, 5)));
+    }
+}
+
+#[cfg(test)]
+mod placement_tests {
+    use super::*;
+
+    // Masque 00665054/0073b570 d'un modèle de type 0 (ani_sloth).
+    const WALL: Mask = Mask::Object(0x46);
+
+    fn cell(x: i32, y: i32) -> Rect {
+        Rect {
+            x,
+            y,
+            width: 1,
+            height: 1,
+        }
+    }
+
+    /// 0065d4f0 : i de 0 à limite exclu, j de 0 à limite inclus, ordre
+    /// (+i,+j), (-i,+j), (+i,-j), (-i,-j). Colonne privilégiée, sans
+    /// minimiser la distance (research/26).
+    #[test]
+    fn probe_order_visits_column_first_then_positive_side() {
+        let mut grid = Grid::new(12, 12, vec![0x46; 144]).unwrap();
+        let origin = cell(5, 5);
+        assert_eq!(grid.first_free(origin, WALL, 4), None);
+        // Même i, j = 1 : +j avant -j.
+        let mut g = grid.clone();
+        g.release(cell(5, 6), 0x46);
+        g.release(cell(5, 4), 0x46);
+        assert_eq!(g.first_free(origin, WALL, 4), Some((5, 6)));
+        // Même j : +i avant -i.
+        let mut g = grid.clone();
+        g.release(cell(6, 5), 0x46);
+        g.release(cell(4, 5), 0x46);
+        assert_eq!(g.first_free(origin, WALL, 4), Some((6, 5)));
+        // i croissant passe avant j croissant.
+        let mut g = grid.clone();
+        g.release(cell(5, 4), 0x46);
+        g.release(cell(6, 5), 0x46);
+        assert_eq!(g.first_free(origin, WALL, 4), Some((5, 4)));
+    }
+
+    /// Limite nulle, i exclu et j inclus.
+    #[test]
+    fn search_limit_is_exclusive_in_i_and_inclusive_in_j() {
+        let mut grid = Grid::new(12, 12, vec![0x46; 144]).unwrap();
+        let origin = cell(5, 5);
+        grid.release(cell(6, 5), 0x46);
+        assert_eq!(grid.first_free(origin, WALL, 0), None);
+        assert_eq!(grid.first_free(origin, WALL, 1), None);
+        assert_eq!(grid.first_free(origin, WALL, 2), Some((6, 5)));
+        let mut grid = Grid::new(12, 12, vec![0x46; 144]).unwrap();
+        grid.release(cell(5, 8), 0x46);
+        assert_eq!(grid.first_free(origin, WALL, 3), Some((5, 8)));
+        assert_eq!(grid.first_free(origin, WALL, 2), None);
+    }
+
+    /// Mode strict : l'empreinte hors grille est bloquée (0065d178).
+    #[test]
+    fn strict_bounds_reject_a_footprint_outside_the_grid() {
+        let grid = Grid::new(10, 10, vec![1; 100]).unwrap();
+        let rect = Rect {
+            x: 8,
+            y: 8,
+            width: 3,
+            height: 3,
+        };
+        assert!(grid.blocked(rect, WALL, Bounds::Strict));
+        assert!(!grid.blocked(rect, WALL, Bounds::Clip));
+        assert_eq!(grid.first_free(rect, WALL, 4), Some((7, 7)));
+    }
+
+    /// 00531dc4 : balayage x puis y, minimum strict, bit 0x400 seul.
+    #[test]
+    fn nearest_cell_keeps_the_first_minimum_across_a_tie() {
+        let mut grid = Grid::new(12, 12, vec![0x401; 144]).unwrap();
+        grid.release(
+            Rect {
+                x: 0,
+                y: 0,
+                width: 2,
+                height: 2,
+            },
+            0x400,
+        );
+        grid.release(
+            Rect {
+                x: 2,
+                y: 2,
+                width: 2,
+                height: 2,
+            },
+            0x400,
+        );
+        // (1,1) et (2,2) sont à distance 1 de (1,2) : x le plus petit gagne.
+        assert_eq!(grid.market_anchor(cell(1, 2), WALL), Some((1, 1)));
+    }
+
+    /// Forme du profil neuf : grille 98 x 98 à 0x401, deux parcelles 7 x 7
+    /// en (0,0) et (7,0), mur 3 x 3 en (4,3), routes en x = 7 et y = 6.
+    /// Départ caméra (4,7) : 00497504 sur (-56,147), cible ani_sloth 4 x 4.
+    #[test]
+    fn fresh_profile_replay_proposes_8_3() {
+        let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98]).unwrap();
+        for (x, y) in [(0, 0), (7, 0)] {
+            grid.release(
+                Rect {
+                    x,
+                    y,
+                    width: 7,
+                    height: 7,
+                },
+                0x400,
+            );
+        }
+        grid.occupy(
+            Rect {
+                x: 4,
+                y: 3,
+                width: 3,
+                height: 3,
+            },
+            0x46,
+        );
+        for y in 3..=6 {
+            grid.occupy(cell(7, y), 0x802);
+        }
+        for x in 0..=7 {
+            grid.occupy(cell(x, 6), 0x802);
+        }
+        let target = Rect {
+            x: 4,
+            y: 7,
+            width: 4,
+            height: 4,
+        };
+        assert_eq!(grid.market_anchor(target, WALL), Some((8, 3)));
+    }
+
+    /// 004d68c0 relance 0065d4f0 avec la limite 100 quand la première passe
+    /// échoue : la seconde parcelle reste atteignable.
+    #[test]
+    fn second_search_uses_limit_100_when_the_first_fails() {
+        let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98]).unwrap();
+        grid.release(
+            Rect {
+                x: 0,
+                y: 0,
+                width: 7,
+                height: 7,
+            },
+            0x400,
+        );
+        grid.occupy(
+            Rect {
+                x: 3,
+                y: 0,
+                width: 4,
+                height: 7,
+            },
+            0x46,
+        );
+        grid.occupy(
+            Rect {
+                x: 0,
+                y: 3,
+                width: 3,
+                height: 4,
+            },
+            0x46,
+        );
+        grid.release(
+            Rect {
+                x: 20,
+                y: 20,
+                width: 7,
+                height: 7,
+            },
+            0x400,
+        );
+        let target = Rect {
+            x: 4,
+            y: 7,
+            width: 4,
+            height: 4,
+        };
+        assert_eq!(grid.market_anchor(target, WALL), Some((20, 20)));
     }
 }
