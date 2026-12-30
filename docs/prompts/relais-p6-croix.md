@@ -1,4 +1,4 @@
-# Consigne · lot `p6-croix` — la croix de fermeture de P6 ne tient pas dans le panneau
+# Consigne · lot `p6-croix` — croix de fermeture et contraste des textes de P6
 
 Worktree `agent/p6-croix`. Tranche 1 ouverte. **Un seul point.**
 
@@ -15,8 +15,14 @@ de l'APK. Le propriétaire juge l'écran.
 > elle ne rentre pas bien dans l'interface**, peut-être un problème de
 > superposition. »
 
-Le reste du panneau P6 est validé (vignette, rendement, temps). **Une seule
-chose à corriger : la croix de fermeture.**
+Deux points, et deux seulement :
+
+1. **La croix de fermeture** ne rentre pas bien dans l'interface (superposition ?).
+2. **Les textes du rendement et du temps restant** n'ont pas la bonne couleur ou
+   la bonne police — en tout cas **trop peu de contraste avec le fond du
+   panneau**. Le temps s'affiche désormais, mais il se lit mal.
+
+Le reste de P6 est validé (vignette, valeurs, décompte vivant).
 
 ## Point de départ dans le code
 
@@ -31,7 +37,22 @@ et le dessine avec `Sprite::draw_flags`. Le facteur d'échelle vient de
 `Sheet::factor` / `axis_shift` (voir `village.rs`), et la superposition dépend
 de l'ordre de dessin.
 
-## À établir par le binaire
+## Point 2 — couleur et police des textes (rendement, temps restant)
+
+Le code de ce lot écrit ces deux textes : regarde **la couleur passée à
+`screen.paint`** et **la police utilisée**.
+
+- Dans le binaire, la palette et la police viennent des tables de rendu : pour
+  P19 le titre utilise déjà une couleur littérale
+  (`[34/255, 150/255, 201/255]`, `06/001900` → `00601bb0`) ; pour P6, cherche
+  l'équivalent — **couleur (palette 0 ou index) et police `0x520`**, comme le
+  titre `005657e0`.
+- Vérifie aussi le **calque** : les textes sont-ils dessinés *au-dessus* du fond
+  du panneau (ordre de dessin) ou dessous ?
+- Si la source ne donne pas la couleur, le disent : **pas de valeur inventée**,
+  entrée `UNKNOWNS` et le texte reste tel quel.
+
+## Point 1 — à établir par le binaire
 
 1. **Quelle frame est la croix** parmi `[0, 3, 4, 7]`, et à quelle fiche elle
    correspond dans `19_006` (position `x`, `y`, taille `l`, `h`, parent).
