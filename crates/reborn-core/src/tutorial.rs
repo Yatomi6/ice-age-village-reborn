@@ -206,6 +206,7 @@ pub fn first_habitat_anchor_filtered(
     }
     // 0048c754 et 0065bdbc
     let mut grid = Grid::new(CELLS, CELLS, vec![0x401; (CELLS * CELLS) as usize])?;
+    // 004bba68, boucle des parcelles : `0065cf68(grille, x, y, 7, 7, 0x400)`.
     for &(x, y) in &map.plots {
         grid.release(
             Rect {
@@ -213,6 +214,22 @@ pub fn first_habitat_anchor_filtered(
                 y,
                 width: 7,
                 height: 7,
+            },
+            0x400,
+        );
+    }
+    // 004c743c (appelée par 00536708, 005060c8 et 00537514) reprend chaque
+    // marqueur `land_lock` laissé par 004bba68 avec `+0xe4 = 1` et libère le
+    // bit 0x400 avec l'empreinte du modèle (99,0) : `0065cf68(grille, x, y,
+    // modèle+0x13c = 7, modèle+0x13a = 14, 0x400)` (0068455c, research 126).
+    // La parcelle ouverte descend donc jusqu'à `y + 13`, pas `y + 6`.
+    for &(x, y) in &map.plots {
+        grid.release(
+            Rect {
+                x,
+                y,
+                width: 7,
+                height: 14,
             },
             0x400,
         );
