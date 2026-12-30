@@ -124,19 +124,26 @@ fn world_zoom(stage: Stage, zoom: f32) -> f32 {
 // alors 0052b70c, qui remplit l'écran avec la frame 32 de la ressource `/58`
 // entrée 6 (sprite 606, anim 2 posée par 0085664c dans 004c8c90) : deux bandes
 // d'eau de 168 × 42 pixels, répétées au pas de 0078b830/0078b868(0x20) ×
-// l'échelle de la scène (`DAT_019ac320 × UI+0x11e50`, soit 0,7 en boutique).
+// `DAT_019ac320 × UI+0x11e50` (0,7 en boutique). Ces deux fonctions rendent
+// la taille du fmodule **déjà multipliée** par le facteur `+0x254` de la
+// feuille, que 006e21f8 fixe à 2,0 pour `/58` entrée 6 : le pas vaut
+// 168 × 2 × 0,7 = 235,2 sur 58,8, exactement la taille de la tuile peinte
+// par 008565e4(param_1). `004c78b8` (0,5) n'entre pas dans ce bras.
 // Le rectangle couvert est celui des coins de carte de 00662980 et 00663794
 // — cellules (−48, 18) et (105, 18) en monde glace — puis borné à l'écran.
 // Ce fond est donc le décor de la boutique, derrière la pile P0 puis P19 que
 // 005f68d0 parcourt ensuite. Voir research/140.
 const SHOP_BACKDROP_SPRITE: u16 = 606; // 006e17c8("/58", 6)
 const SHOP_BACKDROP_FRAME: usize = 32; // anim 2, aframe 0
+/// Taille du fmodule `0x20` dans l'atlas (`58.pak_006`, image 168 × 42) : le
+/// facteur `+0x254` de la feuille s'ajoute au pas comme à la taille peinte.
 const SHOP_BACKDROP_TILE: [f32; 2] = [168., 42.]; // 0078b830, 0078b868 sur 0x20
 /// 00662980 et 00663794 en monde glace (UI+0x11fe8 nul, UI+0xa10 hors 2, 3, 4).
 const SHOP_BACKDROP_CORNERS: [[f32; 2]; 2] = [[-48., 18.], [105., 18.]];
 
 /// 0052b70c : origines des tuiles du fond, du coin projeté de la carte
-/// jusqu'au coin opposé, au pas de `168 × 42 × scale`, bornées à l'écran.
+/// jusqu'au coin opposé, au pas de `0078b830/0078b868(0x20) × scale` — soit
+/// `168 × 42 × facteur de la feuille × 0,7` — bornées à l'écran.
 fn shop_backdrop_tiles(
     origin: [f32; 2],
     end: [f32; 2],
@@ -1130,9 +1137,14 @@ impl Projection {
                 id: u32::from(SHOP_BACKDROP_SPRITE),
                 header: &sheet.header,
             };
-            // 004c78b8 (0,5) × 006e21f8("/58", 6) = 0,5 × 2,0 : l'échelle de
-            // la tuile est celle de la scène, sans autre facteur.
-            let scale = zoom * 0.5 * sheet.factor;
+            // 0052b70c reçoit `DAT_019ac320 × UI+0x11e50` (0,7 en boutique) et
+            // l'applique tel quel : le pas de la boucle est la taille du
+            // fmodule rendue par 0078b830/0078b868, qui multiplient déjà par
+            // le facteur `+0x254` de la feuille (2,0 pour /58 entrée 6 par
+            // 006e21f8), et 008565e4 pose la même valeur comme échelle de
+            // dessin. 004c78b8 (0,5) n'est pas appelé dans ce bras : la tuile
+            // fait 168 × 2 × 0,7 = 235,2 de large, pas 117,6.
+            let scale = zoom * sheet.factor;
             let corners = SHOP_BACKDROP_CORNERS
                 .map(|c| GRID.project(c).map(|v| v as f32))
                 .map(|c| screen(c, center, zoom, anchor));
@@ -1733,21 +1745,33 @@ mod tests {
 
     #[test]
     fn the_shop_backdrop_tiles_the_water_sprite_over_the_screen() {
-        // 0052b70c : pas de 168 × 42 pixels de module (0078b830/0078b868 sur
-        // 0x20), multiplié par l'échelle de la scène 0,7 (DAT_019ac320).
+        // 0052b70c : pas de 168 × 42 pixels d'atlas (0078b830/0078b868 sur
+        // 0x20), déjà multipliés par le facteur +0x254 de la feuille (2,0 pour
+        // /58 entrée 6 par 006e21f8), puis par DAT_019ac320 = 0,7.
         assert_eq!(SHOP_BACKDROP_SPRITE, 606);
         assert_eq!(SHOP_BACKDROP_TILE, [168., 42.]);
         // Coins 00662980 / 00663794 en monde glace, projetés par 0065bfd0 et
         // 0065c000 : (−48, 18) → (−1584, −360), (105, 18) → (2088, 1476).
         assert_eq!(GRID.project(SHOP_BACKDROP_CORNERS[0]), [-1584, -360]);
         assert_eq!(GRID.project(SHOP_BACKDROP_CORNERS[1]), [2088, 1476]);
-        let scale = SHOP_WORLD_SCALE;
+        // Facteur de la feuille /58 entrée 6 (006e21f8, 004bfba0) : le dessin
+        // le porte aussi, sinon la tuile de 117,6 laisserait un vide de même
+        // largeur entre deux pas. La projection, elle, garde le zoom 0,7.
+        let zoom = SHOP_WORLD_SCALE;
+        let sheet_factor: f32 = 2.;
+        let scale = zoom * sheet_factor;
+        assert!((scale - 1.4).abs() < 1e-6);
         let anchor = [480., 320.];
         let corners = SHOP_BACKDROP_CORNERS
             .map(|c| GRID.project(c).map(|v| v as f32))
-            .map(|c| screen(c, CENTER, scale, anchor));
+            .map(|c| screen(c, CENTER, zoom, anchor));
         let step = SHOP_BACKDROP_TILE.map(|v| v * scale);
-        assert!((step[0] - 117.6).abs() < 0.01 && (step[1] - 29.4).abs() < 0.01);
+        // 235,2 × 58,8 : la tuile peinte et le pas ont la même taille ; la
+        // frame 32 empile deux bandes de 42 à 42 d'écart, soit 58,8 après
+        // facteur, donc chaque pas en y recouvre exactement une bande.
+        assert!((step[0] - 235.2).abs() < 0.01 && (step[1] - 58.8).abs() < 0.01);
+        // Le canevas de référence 1170 × 640 demande 5 colonnes et 11 rangées
+        // utiles : 5 × 235,2 = 1176 et 11 × 58,8 = 646,8.
         let tiles = shop_backdrop_tiles(corners[0], corners[1], scale, [960., 640.]);
         // La grille garde la phase du coin projeté : chaque tuile est à un
         // nombre entier de pas de ce coin.
@@ -1774,6 +1798,24 @@ mod tests {
         assert!(tiles
             .iter()
             .all(|t| t[0] + step[0] >= 0. && t[0] <= 960. && t[1] + step[1] >= 0. && t[1] <= 640.));
+        // Le canevas réel 1170 × 640 (fenêtre 955 × 522) est couvert par le
+        // même pavage : 5 colonnes de 235,2 et 11 rangées de 58,8.
+        let wide = shop_backdrop_tiles(corners[0], corners[1], scale, [1170., 640.]);
+        for p in [
+            [0., 0.],
+            [1169., 0.],
+            [585., 320.],
+            [0., 639.],
+            [1169., 639.],
+        ] {
+            assert!(
+                wide.iter().any(|t| t[0] <= p[0]
+                    && p[0] < t[0] + step[0]
+                    && t[1] <= p[1]
+                    && p[1] < t[1] + step[1]),
+                "{p:?} hors du fond"
+            );
+        }
     }
 
     #[test]
