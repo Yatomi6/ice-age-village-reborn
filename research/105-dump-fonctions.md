@@ -94,3 +94,29 @@ On retrouve en une requête les champs `UI+0xff0..+0xff8` (liste d'offres) et
 - Le dump ne remplace pas l'analyse : il donne la case, pas la preuve. La
   règle d'or et la vérification des branches ne changent pas.
 - Aucun contenu du dump n'entre dans Git : seul l'outil est versionné.
+
+## Résumés en une ligne (`tools/resumes.py`)
+
+Les 3 513 fonctions du jeu de 200 octets ou plus ont un résumé français,
+produit par lots de sous-agents (`docs/prompts/resume-fonctions.md`) :
+
+    resumes.py --prepare --size 40 --min-size 600   # 28 lots
+    resumes.py --merge
+    resumes.py --query prix
+
+Résultat : **3 513 résumés, 19 sans résumé exploitable (0,5 %)** dans
+`~/tmp/reborn-exports/resumes.json` (hors dépôt). Un résumé est une **piste**,
+jamais une preuve.
+
+## Table de correspondance (`tools/correspondance.py`)
+
+`docs/evidence/correspondance.json` relie une adresse d'origine à sa
+réimplémentation :
+
+    correspondance.py --lookup 0x4cff30
+    0x004cff30 · réimplémenté
+      rust : crates/reborn-core/src/shop.rs
+      note : research/95, research/104, research/105
+
+**1 447 adresses**, dont **277 réimplémentées** et 1 170 citées seulement dans
+`research/`. Régénérer avec `correspondance.py --build` après un lot.
