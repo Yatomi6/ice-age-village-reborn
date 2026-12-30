@@ -1,14 +1,14 @@
-//! Ice Age Village: Reborn — coquille de développement (étape 0).
+//! Ice Age Village: Reborn — coquille Linux de reconstruction.
 //!
-//! L'interface et les scènes inventées hors sources ont été retirées.
-//! Aucun écran de jeu n'est affiché tant qu'une fonction décodée et ses
-//! ressources d'origine ne le justifient pas. Ce binaire ne sert qu'à vérifier
-//! la chaîne locale (cache, journal, mods, banc de mesure).
+//! Les écrans de démarrage utilisent les ressources de l'APK extrait et P55
+//! utilise les données du cache local. Les autres écrans restent diagnostics.
 //!
 //! Consulter UNKNOWNS.md pour la liste des éléments encore inconnus.
 
 mod diagnostics;
 mod loading;
+#[path = "loading/ecran_demarrage.rs"]
+mod ecran_demarrage;
 
 macro_rules! event {
     ($level:expr, $($arg:tt)*) => { crate::diagnostics::log($level, format_args!($($arg)*)) };
@@ -20,113 +20,18 @@ mod mutations;
 mod transaction;
 
 use macroquad::prelude::*;
-use serde::Deserialize;
 use std::path::{Path, PathBuf};
 
 const NOTICE: &str = "Interface inventée retirée. Reconstruction à partir des fonctions décodées.";
 
-/// Fond de l'écran de démarrage, extrait de `res/drawable/logo_background_color.xml`
-/// (APK) par `reborn-import --splash`. Aucune valeur n'est choisie par le client.
-#[derive(Deserialize)]
-struct SplashBackground {
-    shape: u32,
-    #[serde(rename = "type")]
-    kind: u32,
-    angle: f32,
-    start: [u8; 3],
-    end: [u8; 3],
-}
-
 struct Splash {
     texture: Texture2D,
-    background: SplashBackground,
 }
 
 fn load_splash(cache: &Path) -> Option<Splash> {
-    let dir = cache.join("splash");
-    let background: SplashBackground =
-        serde_json::from_slice(&std::fs::read(dir.join("background.json")).ok()?).ok()?;
-    if background.shape != 0 || background.kind != 0 {
-        event!(
-            2,
-            "splash: forme {} ou type {} non géré",
-            background.shape,
-            background.kind
-        );
-        return None;
-    }
-    if background.angle != 0.0 && background.angle != 90.0 {
-        event!(2, "splash: angle {} non géré", background.angle);
-        return None;
-    }
-    let bytes = std::fs::read(dir.join("logo.png")).ok()?;
+    let bytes = std::fs::read(cache.join("splash/logo.png")).ok()?;
     let texture = Texture2D::from_file_with_format(&bytes, None);
-    Some(Splash {
-        texture,
-        background,
-    })
-}
-
-fn lerp_channel(from: u8, to: u8, t: f32) -> u8 {
-    (f32::from(from) + (f32::from(to) - f32::from(from)) * t).round() as u8
-}
-
-fn gradient_color(background: &SplashBackground, t: f32) -> Color {
-    // Android : angle 90 = bas → haut (startColor en bas). angle 0 = gauche → droite.
-    let (from, to, t) = if background.angle == 90.0 {
-        (&background.end, &background.start, t)
-    } else {
-        (&background.start, &background.end, t)
-    };
-    Color::from_rgba(
-        lerp_channel(from[0], to[0], t),
-        lerp_channel(from[1], to[1], t),
-        lerp_channel(from[2], to[2], t),
-        255,
-    )
-}
-
-fn draw_splash(splash: &Splash) {
-    let width = screen_width();
-    let height = screen_height();
-    if splash.background.angle == 90.0 {
-        for y in 0..height as u32 {
-            let t = y as f32 / (height - 1.0).max(1.0);
-            draw_rectangle(
-                0.0,
-                y as f32,
-                width,
-                1.0,
-                gradient_color(&splash.background, t),
-            );
-        }
-    } else {
-        for x in 0..width as u32 {
-            let t = x as f32 / (width - 1.0).max(1.0);
-            draw_rectangle(
-                x as f32,
-                0.0,
-                1.0,
-                height,
-                gradient_color(&splash.background, t),
-            );
-        }
-    }
-    // Layout `gi_layout_logo.xml` : ImageView plein écran, scaleType=6 (centerCrop).
-    let tex_w = splash.texture.width();
-    let tex_h = splash.texture.height();
-    let scale = (width / tex_w).max(height / tex_h);
-    let dest = vec2(tex_w * scale, tex_h * scale);
-    draw_texture_ex(
-        &splash.texture,
-        (width - dest.x) * 0.5,
-        (height - dest.y) * 0.5,
-        WHITE,
-        DrawTextureParams {
-            dest_size: Some(dest),
-            ..Default::default()
-        },
-    );
+    Some(Splash { texture })
 }
 
 fn home() -> PathBuf {
@@ -136,7 +41,7 @@ fn home() -> PathBuf {
 fn now_ms() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
+        .map(|duration| duration.as_millis() as u64)
         .unwrap_or(0)
 }
 
@@ -180,59 +85,63 @@ async fn main() {
     event!(3, "cache {}: {}", cache.display(), summary);
     let splash = load_splash(&cache);
     if splash.is_some() {
-        event!(3, "écran de démarrage : fond + logo extraits de l'APK");
+        event!(3, "logos studios : image extraite de l'APK sur fond blanc");
     } else {
         event!(
             2,
-            "splash indisponible : {} absent ou illisible ; extraire depuis l'APK avec reborn-import --splash <APK> [cache]",
-            cache.join("splash").display()
+            "logos studios indisponibles : {} absent ou illisible ; extraire avec reborn-import --splash <APK> [cache]",
+            cache.join("splash/logo.png").display()
         );
     }
-    let mut loading: Option<loading::LoadingScreen> = None;
-    let mut show_loading = false;
-    // Le logo reste affiché tant que les ressources de l'écran suivant ne
-    // sont pas chargées ; il se ferme ensuite automatiquement, comme dans
-    // l'original (`PackageUtils::CloseLogo` après chargement, U026).
-    let mut splash_preloaded = false;
+    let startup = ecran_demarrage::EcranDemarrage::load(&cache);
+    if startup.is_none() {
+        event!(
+            2,
+            "écran de chargement indisponible : ressources absentes de {}",
+            cache.join("splash/loading").display()
+        );
+    }
+    let mut loading = if splash.is_some() && startup.is_some() {
+        loading::LoadingScreen::load(&cache)
+    } else {
+        None
+    };
+    if loading.is_none() && splash.is_some() && startup.is_some() {
+        event!(2, "écran P55 indisponible : ressources absentes du cache");
+    }
+    let mut sequence = loading
+        .as_ref()
+        .map(|_| ecran_demarrage::Sequence::new((get_time() * 1_000.0) as u64));
     loop {
-        if !show_loading {
-            if let Some(splash) = &splash {
-                draw_splash(splash);
-                extensions.draw();
-                if monitor.frame(None, None, 0.0, Vec2::ZERO) {
-                    break;
+        if let (Some(sequence), Some(splash), Some(startup)) =
+            (sequence.as_mut(), splash.as_ref(), startup.as_ref())
+        {
+            let now = (get_time() * 1_000.0) as u64;
+            let phase = sequence.advance(now);
+            match phase {
+                ecran_demarrage::Phase::Logos => startup.draw_logos(&splash.texture),
+                ecran_demarrage::Phase::Loading => {
+                    startup.draw_loading(sequence.progress_percent(now));
                 }
-                if is_key_pressed(KeyCode::Escape) {
-                    break;
-                }
-                // Préchargement de l'écran décodé pendant le logo, puis
-                // fermeture automatique dès qu'il est prêt (aucun délai
-                // arbitraire : la condition réelle reste U026).
-                if !splash_preloaded {
-                    splash_preloaded = true;
-                    loading = loading::LoadingScreen::load(&cache);
-                    if loading.is_none() {
-                        event!(2, "écran de chargement : ressources absentes du cache");
+                ecran_demarrage::Phase::P55 => {
+                    if let Some(screen) = &mut loading {
+                        screen.draw();
+                        if is_mouse_button_released(MouseButton::Left) {
+                            let (x, y) = mouse_position();
+                            screen.release_at(
+                                [
+                                    screen_width().max(1.0) as u32,
+                                    screen_height().max(1.0) as u32,
+                                ],
+                                vec2(x, y),
+                            );
+                        }
                     }
-                } else if loading.is_some() {
-                    show_loading = true;
                 }
-                next_frame().await;
-                continue;
             }
-        } else if let Some(screen) = &mut loading {
-            screen.draw();
-            if is_mouse_button_released(MouseButton::Left) {
-                let (x, y) = mouse_position();
-                screen.release_at(
-                    [
-                        screen_width().max(1.0) as u32,
-                        screen_height().max(1.0) as u32,
-                    ],
-                    vec2(x, y),
-                );
+            if phase == ecran_demarrage::Phase::P55 {
+                extensions.draw();
             }
-            extensions.draw();
             if monitor.frame(None, None, 0.0, Vec2::ZERO) {
                 break;
             }
@@ -262,7 +171,6 @@ async fn main() {
         }
         next_frame().await;
     }
-    let _ = now_ms;
 }
 
 fn window_conf() -> Conf {
@@ -278,27 +186,6 @@ fn window_conf() -> Conf {
 #[cfg(test)]
 mod shell_tests {
     use super::*;
-
-    #[test]
-    fn gradient_hits_the_decoded_endpoints() {
-        let bg = SplashBackground {
-            shape: 0,
-            kind: 0,
-            angle: 90.0,
-            start: [4, 191, 251],
-            end: [3, 143, 250],
-        };
-        let top = gradient_color(&bg, 0.0);
-        let bottom = gradient_color(&bg, 1.0);
-        assert_eq!(
-            [top.r, top.g, top.b],
-            [3.0 / 255.0, 143.0 / 255.0, 250.0 / 255.0]
-        );
-        assert_eq!(
-            [bottom.r, bottom.g, bottom.b],
-            [4.0 / 255.0, 191.0 / 255.0, 251.0 / 255.0]
-        );
-    }
 
     #[test]
     fn missing_cache_counts_zero() {
