@@ -1,5 +1,12 @@
 # Instructions permanentes pour agents IA
 
+> **OBLIGATOIRE avant de terminer un lot** : recopier dans ta réponse finale la
+> commande de lancement du jeu et ce que le propriétaire doit voir :
+> `REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+> (depuis la racine du dépôt). Sans elle, le propriétaire ne peut pas juger ton
+> travail. Ajoute aussi le SHA complet de ton dernier commit.
+
+
 ## Mission
 Faire de **Ice Age Village: Reborn** une réimplémentation **1:1 en Rust** d'Ice Age Village : mêmes visuels (assets, polices et sons originaux), même comportement, mêmes chiffres, mêmes sauvegardes. Cible 1 : application Linux ; cible 2 : APK Android.
 
