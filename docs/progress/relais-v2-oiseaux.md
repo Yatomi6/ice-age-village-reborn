@@ -70,3 +70,30 @@ sed -n '467154,467205p;467369,467505p;489743,489824p;490299,490338p;492994,49303
 bash tools/agent.sh env cargo run --locked -p reborn-formats --example bsprite_probe -- /var/tmp/reborn-p55.qVWSpREh/meta/46_007.bin
 ./dev check
 ```
+
+## Suite du 30 décembre — apparition occasionnelle
+
+[Enquête 4](../../research/115-v2-oiseaux.md) — Critter type 0 relie
+un compteur, des formations possibles dans /58 entrée 2, une translation
+sans grille et une clé de priorité 7. Le type 2 au délai plus long
+sélectionne des animations statiques. Aucun changement du client, aucune
+capture. Le propriétaire ne verra pas de nouveau vol.
+
+À reporter dans UNKNOWNS par l'intégrateur — V2 : identifier les sujets
+des animations 0–2 et 4 de 58.pak_002, vérifier les gardes du tutoriel,
+les bornes de 00677468 et le cycle de vie avant tout portage.
+
+Contrôles depuis le worktree, en complément de la lecture du dump et
+du relevé des étapes par le parseur Rust hors dépôt :
+
+```bash
+b=~/apks/iav_work/lib/arm64-v8a/libiceage.so
+readelf -rW "$b" | grep -E '^0+1833f(38|50|a0|e8) |^0+1834048 '
+llvm-objdump -d --start-address=0x613788 --stop-address=0x613e80 "$b"
+sed -n '387150,387425p;387700,387816p;486340,486410p' ~/tmp/reborn-exports/all.txt
+for i in 2 3; do
+  bash tools/agent.sh env cargo run --locked -p reborn-formats --example bsprite_probe -- "/var/tmp/reborn-p55.qVWSpREh/meta/58.pak_00$i.bin"
+done
+./dev check
+REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+```
