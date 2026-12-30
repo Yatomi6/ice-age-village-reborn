@@ -79,3 +79,21 @@ ce qui reste non vérifié, inconnues proposées). Commits par responsabilité.
 ```bash
 REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
 ```
+
+## Précision du propriétaire (essai du 30 décembre)
+
+> « Les oiseaux identifiés **ne sont pas les bons**. Ceux qu'il faut identifier
+> **volent occasionnellement au-dessus du village** — ce ne sont **pas des
+> animaux à habitats**. »
+
+Trois exclusions à ajouter aux pistes déjà écartées (`research/115`) :
+
+- ce n'est **pas** un animal d'habitat (`ani_*` de `21_001`) ;
+- ce n'est **pas** le décor ambiant de la neige (atlas `17_000`) ;
+- ce n'est **pas** `env_footprintbird` (empreintes au sol).
+
+C'est donc une **apparition occasionnelle au-dessus du village** : cherche un
+**déclencheur temporel ou aléatoire** (un délai, une table de tirages) qui pose
+un groupe d'objets au-dessus de la carte, puis une **trajectoire** (souvent une
+translation ou une interpolation sur quelques secondes), puis la couche de
+dessin (au-dessus du village, donc hors tri des bâtiments).
