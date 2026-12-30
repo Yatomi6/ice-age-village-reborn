@@ -171,7 +171,9 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let row = &rows[i];
     let x = i32::from(rows[107][2]);
     let dx = match i {
-        52 | 58 => 0,
+        // 005536bc : drapeau d'ancre nul pour les fiches 39 à 51 (tiroir
+        // GOALS de 19_000 : bouton animé, six icônes et leurs libellés).
+        39..=51 | 52 | 58 => 0,
         78 | 79 | 82 | 87 | 90 | 86 | 84 | 100 | 98 | 101 | 102 => width - 960,
         _ => x * width / 960 - x,
     };
@@ -1266,6 +1268,25 @@ mod tests {
         assert_eq!(position(&rows, 109, 1200).x, 330.);
         assert!(check_panel(&rows).is_none());
         assert!(check_panel(&[]).is_none());
+    }
+
+    /// 005536bc : les fiches 39 à 51 du tiroir GOALS (drapeau 0) gardent
+    /// leur x de table, quel que soit le repère horizontal.
+    #[test]
+    fn quest_drawer_anchors_keep_table_x() {
+        let mut rows = vec![vec![0; 30]; 114];
+        rows[107][2] = 120;
+        rows[39][2] = 61;
+        rows[40][2] = -248;
+        rows[50][2] = -250;
+        rows[51][2] = -278;
+        rows[52][2] = 60;
+        assert_eq!(position(&rows, 39, 1138).x, 61.);
+        assert_eq!(position(&rows, 40, 1138).x, -248.);
+        assert_eq!(position(&rows, 50, 1138).x, -250.);
+        assert_eq!(position(&rows, 51, 1138).x, -278.);
+        assert_eq!(position(&rows, 40, 960).x, -248.);
+        assert_eq!(position(&rows, 52, 1138).x, 60.);
     }
 
     #[test]
