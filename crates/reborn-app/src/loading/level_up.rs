@@ -1795,7 +1795,7 @@ mod tests_mesure_capture {
         assert!((783. / 960. - largeur).abs() > 0.02);
         assert!((591. / 640. - hauteur).abs() > 0.25);
         // Ancré en bas de l'écran, jamais centré verticalement.
-        assert!(MEASURED_PANEL[1] > 0.34 && MEASURED_PANEL[3] > 0.96);
+        const { assert!(MEASURED_PANEL[1] > 0.34 && MEASURED_PANEL[3] > 0.96) };
         // Ramené à 960 × 600 : 749 × 373 à (106, 208), ± 5 px.
         assert!((largeur * 960. - 749.).abs() < 5.);
         assert!((hauteur * 600. - 373.).abs() < 5.);
