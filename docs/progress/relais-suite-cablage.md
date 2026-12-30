@@ -77,4 +77,8 @@ répliques. Aucune capture, aucune comparaison visuelle.
 
 ## État `./dev check`
 
-Voir la sortie en fin de session (rapportée dans le message de livraison).
+Code de sortie **0** : `guard.py`, `links.py`, `cargo build --workspace
+--locked`, `cargo test --workspace --locked`, `cargo clippy --workspace
+--all-targets --locked` (avertissements existants seulement) et 85 tests
+Python, tous OK. `rustfmt --check` ne signale plus rien dans `hud.rs`,
+`intro.rs` et `village.rs` (le reste du dépôt garde sa dette).
