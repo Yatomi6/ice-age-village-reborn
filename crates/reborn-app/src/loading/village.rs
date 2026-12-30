@@ -23,6 +23,14 @@ const GRID: IsoGrid = IsoGrid {
 };
 const CENTER: [f32; 2] = [-56., 147.]; // 004c51dc et 01658680
 
+/// 00552ddc(UI, 1) : `DAT_019acfa4/019acfb0 = DAT_019860d0 × (−159, −370)`,
+/// recopiés dans l'ancre par `008699d4(&DAT_019ac2e8, …)` (copie des deux
+/// premiers flottants = centre caméra). `DAT_019860d0` vaut 1,0 en profil
+/// standard (valeur initiale `0000803f` de la bibliothèque ; `004a6240` la
+/// passe à 0,5 sous 321 px et la branche `0x7ff` à 2,0 au-delà de 2047 px).
+/// C'est le cadrage de tous les panneaux de la famille boutique, dont P19.
+const SHOP_CENTER: [f32; 2] = [-159., -370.];
+
 // 00552ddc, ouverture d'un panneau de la famille boutique (0x0d/0x13/0x15/0x1d).
 // Le compteur UI+0x11fe0 monte, le **centre caméra** DAT_019ac348 reçoit l'ancre
 // courante DAT_019ac2e8, puis l'ancre part sur le cadrage du panneau :
@@ -1131,6 +1139,11 @@ impl Projection {
         let (extra, center) = if habitat_stage(stage) {
             let (item, _) = self.candidate.as_ref()?;
             (Some(item), self.pan.get()?.center.to_array())
+        } else if stage == Stage::Market {
+            // 00552ddc(UI, 1) a recopié le cadrage du panneau dans l'ancre :
+            // tout le monde, acteurs compris, est projeté autour de
+            // (−159, −370) et non autour du centre du village.
+            (None, SHOP_CENTER)
         } else {
             (None, CENTER)
         };
@@ -1784,9 +1797,17 @@ mod tests {
         let tile = SHOP_BACKDROP_TILE.map(|v| v * scale);
         assert!((tile[0] - 117.6).abs() < 0.01 && (tile[1] - 29.4).abs() < 0.01);
         let anchor = [480., 320.];
+        // P19 ouvert : 00552ddc(UI, 1) a posé le cadrage (−159, −370) dans
+        // l'ancre, pas le centre du village. Les coins sont donc projetés
+        // autour de SHOP_CENTER.
+        assert_eq!(SHOP_CENTER, [-159., -370.]);
         let corners = SHOP_BACKDROP_CORNERS
             .map(|c| GRID.project(c).map(|v| v as f32))
-            .map(|c| screen(c, CENTER, zoom, anchor));
+            .map(|c| screen(c, SHOP_CENTER, zoom, anchor));
+        // (−1584, −360) → −517,5 sur 327 : le pavage part du coin projeté et
+        // ne remonte pas, comme la boucle de 0052b70c.
+        assert!((corners[0][0] + 517.5).abs() < 0.01, "{:?}", corners[0]);
+        assert!((corners[0][1] - 327.).abs() < 0.01, "{:?}", corners[0]);
         // Pas : 0078b830/0078b868(0x20) × 2,0 × 0,7 = 235,2 × 58,8.
         let step = SHOP_BACKDROP_TILE.map(|v| v * zoom * SHOP_BACKDROP_METRIC);
         assert!((step[0] - 235.2).abs() < 0.01 && (step[1] - 58.8).abs() < 0.01);
@@ -1809,9 +1830,14 @@ mod tests {
                 "{t:?}"
             );
         }
-        // Le canevas de référence 960 × 640 est couvert : chaque côté et le
-        // centre tombent dans une tuile.
-        for p in [[0., 0.], [480., 320.], [959., 639.]] {
+        // La première rangée est celle du coin projeté (y = 327) : avec le
+        // cadrage de P19, le haut du canevas n'est pas peint par 0052b70c,
+        // la boucle ne remontant jamais au-dessus de son origine.
+        assert!(tiles.iter().all(|t| t[1] >= 327. - 1e-3));
+        assert!(tiles.iter().any(|t| (t[1] - 327.).abs() < 0.01));
+        // Le bas du canevas de référence 960 × 640 est couvert : 327 + 6 × 58,8
+        // = 679,8, donc les rangées 327 … 621 tombent dans l'écran.
+        for p in [[0., 639.], [480., 639.], [959., 639.]] {
             assert!(
                 tiles.iter().any(|t| t[0] <= p[0]
                     && p[0] < t[0] + step[0]
@@ -1824,16 +1850,11 @@ mod tests {
         assert!(tiles
             .iter()
             .all(|t| t[0] + step[0] >= 0. && t[0] <= 960. && t[1] + step[1] >= 0. && t[1] <= 640.));
-        // Le canevas réel 1170 × 640 (fenêtre 955 × 522) est couvert par le
-        // même pavage : 5 colonnes de 235,2 et 11 rangées de 58,8.
+        // Le canevas réel 1170 × 640 (fenêtre 955 × 522) : le coin projeté
+        // tombe à −412,5, la même grille couvre le bas de l'écran.
         let wide = shop_backdrop_tiles(corners[0], corners[1], step, [1170., 640.]);
-        for p in [
-            [0., 0.],
-            [1169., 0.],
-            [585., 320.],
-            [0., 639.],
-            [1169., 639.],
-        ] {
+        assert!(wide.iter().all(|t| t[1] >= 327. - 1e-3));
+        for p in [[0., 639.], [1169., 639.], [585., 639.]] {
             assert!(
                 wide.iter().any(|t| t[0] <= p[0]
                     && p[0] < t[0] + step[0]
