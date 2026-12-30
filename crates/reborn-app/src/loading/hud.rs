@@ -129,6 +129,11 @@ pub(in crate::loading) struct Habitat {
     second: std::cell::RefCell<Option<super::SecondScreen>>,
     /// P55 chargé avec la file du second dialogue, pris à son ouverture.
     second_dialogue: std::cell::RefCell<Option<super::Dialogue>>,
+    /// Réplique de Sid au retour au village : widget P55 d'une seule ligne
+    /// sur le village, fermée par le clic (research/193).
+    quest_dialogue: std::cell::RefCell<Option<super::Dialogue>>,
+    /// La réplique a déjà été montrée : elle ne revient pas après sa fermeture.
+    quest_greeting: Cell<bool>,
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
     /// Barre supérieure du HUD : fond 19_000 fiche 0 et champs 1 et 3.
@@ -365,6 +370,9 @@ impl Habitat {
         // 004e7784 cas 2 : le second dialogue réutilise P55 avec la file
         // `SECOND_STORY_LINES`. Son absence ne prive pas le client du HUD.
         let second_dialogue = super::Dialogue::load(cache, lang, header, mapping, advances, true);
+        // Réplique de Sid au retour au village (capture du 30 décembre,
+        // research/193) : le même widget P55, une seule ligne.
+        let quest_dialogue = super::Dialogue::quest_giver(cache, lang, header, mapping, advances);
         // Panneau 0xb (P=11, 19_011) : son absence ne prive pas le HUD.
         let level_up = level_up::LevelUp::load(cache, index, lang);
         let portrait = Sprite::load(cache, rows[107][5], &[usize::try_from(rows[107][6]).ok()?])?;
@@ -506,6 +514,8 @@ impl Habitat {
             exit: std::cell::RefCell::new(None),
             second: std::cell::RefCell::new(None),
             second_dialogue: std::cell::RefCell::new(second_dialogue),
+            quest_dialogue: std::cell::RefCell::new(quest_dialogue),
+            quest_greeting: Cell::new(false),
             level_up,
             exit_clock: Cell::new(0),
             exit_last: Cell::new(0),
@@ -718,6 +728,30 @@ impl Habitat {
                 );
             }
             return;
+        }
+        // Retour au village, file P55 finie : la réplique de Sid qui dit de
+        // cliquer sur la quête (capture propriétaire du 30 décembre,
+        // research/193). Widget P55 d'une seule ligne, posé sur le village ;
+        // le clic la referme et n'ouvre pas P24.
+        if quest_greeting_due(
+            self.second
+                .borrow()
+                .as_ref()
+                .is_some_and(|second| !second.shows_lines()),
+            self.quest_offer.get().is_some(),
+            self.quest_greeting.get(),
+        ) {
+            if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
+                dialogue.reopen(elapsed);
+                self.quest_greeting.set(true);
+            }
+        }
+        if self.quest_greeting.get() {
+            if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
+                if !dialogue.closed() {
+                    dialogue.draw_widget(screen, size, elapsed);
+                }
+            }
         }
         // Cas 2 (006faf54) : 006f6830(manager, 0) masque la bulle ; le
         // panneau 0x13 ouvert par FUN_00494228 n'est pas encore décodé (U030).
@@ -1163,6 +1197,16 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
+        // La réplique de Sid se ferme au premier clic, quel qu'il soit : elle
+        // n'ouvre pas P24 (research/193).
+        if self.quest_greeting.get() {
+            if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
+                if !dialogue.closed() {
+                    dialogue.advance();
+                    return true;
+                }
+            }
+        }
         // 005e0850 cas 24 : seule la zone 3 commande 004dbf04.
         // 005e0850 cas 24 : bulle ou panneau ouvert : l'action est décidée
         // sous l'emprunt, puis appliquée après l'avoir relâché.
@@ -1306,6 +1350,12 @@ impl Labels {
     }
 }
 
+/// Retour au village, file P55 finie, quête offerte : la réplique de Sid est
+/// due une fois. Capture du propriétaire du 30 décembre (research/193).
+fn quest_greeting_due(returned: bool, armed: bool, shown: bool) -> bool {
+    returned && armed && !shown
+}
+
 /// `0073cb08` puis `0071f160` : le clic sur la bulle de quête est la **seule**
 /// entrée du panneau P24. `006c7be0`, au retour au village (`006f56ac` puis
 /// `006f611c`), appelle aussi `006c89b0(gestionnaire, +0x344, 0, 0)`, mais son
@@ -1335,6 +1385,22 @@ mod tests {
         assert_eq!(clicked_panel_phase(false, None), None);
         assert_eq!(clicked_panel_phase(true, Some(1)), None);
         assert_eq!(clicked_panel_phase(true, None), None);
+    }
+
+    /// Retour au village : la réplique de Sid est due une seule fois, et
+    /// seulement quand la quête est offerte. Elle se referme au clic sans
+    /// ouvrir P24, que le clic sur la bulle continue d'ouvrir.
+    #[test]
+    fn the_sid_greeting_comes_once_at_the_village_return() {
+        assert!(quest_greeting_due(true, true, false));
+        // Avant la fin de la file P55 : rien.
+        assert!(!quest_greeting_due(false, true, false));
+        // Sans quête offerte : rien.
+        assert!(!quest_greeting_due(true, false, false));
+        // Déjà montrée (donc fermée au clic) : elle ne revient pas.
+        assert!(!quest_greeting_due(true, true, true));
+        // La porte de P24 ne dépend pas de la réplique.
+        assert_eq!(clicked_panel_phase(true, Some(0)), Some(quest::Phase::Intro));
     }
 
     /// FUN_00492a4c : UI+0xcd0 cumule les deltas UI+0xcc0 bornés à 200 ms ;

@@ -268,6 +268,12 @@ fn wrap(text: &str, width: f32, font: &Font<'_>) -> Option<String> {
     (!lines.is_empty()).then(|| lines.join("\n"))
 }
 
+// Réplique de Sid au retour au village : c'est le même widget P55 (19_055)
+// qu'une seule ligne, celle que la capture du propriétaire du 30 décembre
+// montre en anglais. Clé `.LANG` `TutorialsTutorial_Quest_QuestGiver`,
+// présente dans les 22 langues du cache et dans le `.so` (research/193).
+const QUEST_GIVER_LINES: [(&str, usize); 1] = [("TutorialsTutorial_Quest_QuestGiver", 0)];
+
 impl Dialogue {
     pub(super) fn load(
         cache: &Path,
@@ -277,7 +283,29 @@ impl Dialogue {
         advances: &[f32],
         second_story: bool,
     ) -> Option<Self> {
-        let keys = script(second_story);
+        Self::build(cache, lang, header, mapping, advances, script(second_story))
+    }
+
+    /// Le dialogue de Sid qui dit de cliquer sur la quête : même widget, une
+    /// seule réplique, du côté gauche (portrait à gauche, bulle à droite).
+    pub(super) fn quest_giver(
+        cache: &Path,
+        lang: &LoadedLang,
+        header: &BspriteHeader,
+        mapping: &[Option<u32>],
+        advances: &[f32],
+    ) -> Option<Self> {
+        Self::build(cache, lang, header, mapping, advances, &QUEST_GIVER_LINES)
+    }
+
+    fn build(
+        cache: &Path,
+        lang: &LoadedLang,
+        header: &BspriteHeader,
+        mapping: &[Option<u32>],
+        advances: &[f32],
+        keys: &[(&str, usize)],
+    ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("panels/19_055.bin")).ok()?)?;
         if rows.len() != 12
             || rows[..5].iter().any(|r| r[0] != 1)
@@ -406,7 +434,6 @@ impl Dialogue {
         let Some(viewport) = Viewport::new([w, 640], size) else {
             return;
         };
-        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let root = &self.rows[0];
         let x = i64::from(root[2]) * i64::from(w) / 960;
         let dx = x as f32 - root[2] as f32;
@@ -425,6 +452,22 @@ impl Dialogue {
         bg.scale = [HD * w as f32 / 960., HD];
         clear_background(BLACK);
         screen.render(&compose(viewport, &[bg]), [1.; 3]);
+        self.draw_widget(screen, size, now);
+    }
+
+    /// Le widget seul : portrait, queue, bulle, flèche et texte, sans le fond
+    /// P55. C'est ce que montre la capture du propriétaire du 30 décembre :
+    /// la réplique de Sid se pose sur le village.
+    pub(super) fn draw_widget(&self, screen: &LoadingScreen, size: [u32; 2], now: u64) {
+        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+        let Some(viewport) = Viewport::new([w, 640], size) else {
+            return;
+        };
+        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        let root = &self.rows[0];
+        let x = i64::from(root[2]) * i64::from(w) / 960;
+        let dx = x as f32 - root[2] as f32;
+        let pos = |r: &[i16]| vec2(r[2] as f32 + dx, r[3] as f32);
         // `FUN_004bfba0`: /27_003=0, flags /26_003 extraFlags=0x200.
         // `FUN_004a5bb0` active DAT_019ac290 sous 321 px; dans ce profil le
         // chargeur applique 0,5, sinon `FUN_007933ac` laisse l'échelle à 1.
