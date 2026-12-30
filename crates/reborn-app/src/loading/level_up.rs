@@ -32,6 +32,16 @@
 //!   mise à jour par fiche (`word[7] != 0` appelle `005540c4`), pas un
 //!   répartiteur de clic. `004d1858` → `004bcc38(UI, 0xb)` puis `004e7784`
 //!   (second dialogue) avec `sfx_ui_confirm`.
+//! - le canevas projeté sur l'écran (research/167) : `00743f98` fixe la
+//!   hauteur logique (`0x280 = 640`, `0x300 = 768` ou `0x2d0 = 720` pour six
+//!   résolutions) et en déduit la largeur, `w × H_log / h`. Le canevas couvre
+//!   tout l'écran : `fit` par la hauteur, ni bande ni rognage (`0073f004`
+//!   projette un rectangle logique par `DAT_01986954 / DAT_01986960` et
+//!   `DAT_01986958 / DAT_0198695c`). Sur un écran 960 × 600 le canevas est
+//!   donc 1024 × 640, et le fond du panneau y occupe `y 24 → 615` : la marge
+//!   verticale est de 24 px en haut et 25 px en bas, pas les 4,5 px que
+//!   donnerait un rognage. Le client applique la même formule
+//!   (`w = screen[0] × 640 / screen[1]`, `Viewport::new([w, 640], screen)`).
 //! - ce qui couvre le reste de l'écran (research/162) : rien de plus que
 //!   `19_011` fiche 0. `005f68d0` (rendu de la pile des panneaux) range `0xb`
 //!   dans le groupe `case 2, 5, …, 0xb, …` qui sort sans rectangle : aucun
@@ -85,6 +95,32 @@ const ANIM_TICK_MS: u64 = 40;
 
 fn open_alpha(elapsed_ms: u64) -> f32 {
     (elapsed_ms as f32 / OPEN_FADE_MS as f32).clamp(0., 1.)
+}
+
+/// `00743f98` : le canevas logique du jeu. La hauteur logique est fixée
+/// (`0x280 = 640`), sauf six résolutions où elle vaut `0x300 = 768`
+/// (320 × …, 1024 × 768, 2048 × 1536, 2560 × 1800) ou `0x2d0 = 720`
+/// (1024 × 720, 1280 × 960) ; la largeur logique est déduite du rapport de
+/// l'écran, `w × H_log / h`. Le canevas couvre donc **tout** l'écran : c'est
+/// un `fit` par la hauteur, sans bande et **sans rognage** — `0073f004`
+/// (`glScissor`) projette un rectangle logique par `DAT_01986954 /
+/// DAT_01986960` en X et `DAT_01986958 / DAT_0198695c` en Y, l'inverse exact.
+/// Le client applique la même formule (`w = screen[0] × 640 / screen[1]`,
+/// `Viewport::new([w, 640], screen)`), au cas `H_log = 640` près ; aux six
+/// résolutions spéciales la part couverte par une fiche étirée est la même
+/// (`research/155` §1.2, `research/167` §1.3).
+#[cfg_attr(not(test), allow(dead_code))]
+fn logical_canvas(width: i32, height: i32) -> (i32, i32) {
+    let logical_height = match (width, height) {
+        (0x140, _) | (0x400, 0x300) | (0x800, 0x600) | (0xa00, 0x708) => 0x300,
+        (0x400, 0x2d0) | (0x500, 0x3c0) => 0x2d0,
+        _ => 0x280,
+    };
+    if height == 0 {
+        return (0, logical_height);
+    }
+    let logical_width = (width as f32 * (logical_height as f32 / height as f32)) as i32;
+    (logical_width, logical_height)
 }
 
 /// `DAT_019860d0`, posé une fois à l'initialisation (004a62…, ligne 240879) :
@@ -1586,6 +1622,56 @@ mod tests {
             stretch(&rows, BACKGROUND, 2048, 640),
             vec2(2048. / 960. / 2., 0.5)
         );
+    }
+
+    /// research/167 §1 : `00743f98` fixe la hauteur logique (640, sauf six
+    /// résolutions où elle vaut 768 ou 720) et en déduit la largeur,
+    /// `w × H_log / h`. Le canevas couvre tout l'écran : `fit` par la hauteur,
+    /// ni bande ni rognage. Le client suit la même formule.
+    #[test]
+    fn level_up_logical_canvas_matches_00743f98() {
+        // Cas courant : hauteur 640, largeur déduite du rapport de l'écran.
+        assert_eq!(logical_canvas(960, 640), (960, 640));
+        assert_eq!(logical_canvas(1137, 640), (1137, 640));
+        assert_eq!(logical_canvas(1422, 640), (1422, 640));
+        assert_eq!(logical_canvas(960, 600), (1024, 640));
+        // Les six résolutions spéciales relèvent la hauteur logique.
+        assert_eq!(logical_canvas(320, 480), (512, 768));
+        assert_eq!(logical_canvas(1024, 768), (1024, 768));
+        assert_eq!(logical_canvas(1024, 720), (1024, 720));
+        assert_eq!(logical_canvas(2048, 1536), (1024, 768));
+        assert_eq!(logical_canvas(1280, 960), (960, 720));
+        assert_eq!(logical_canvas(2560, 1800), (1092, 768));
+    }
+
+    /// research/167 §1.2 : sur un écran 960 × 600, le canevas est 1024 × 640 et
+    /// le fond `30_001` (`783 × 591`, module 0 à `(-391, -295)`) occupe
+    /// `x 94,9 → 930,1` et `y 24 → 615`. La marge verticale est de 24 px en
+    /// haut et 25 px en bas (92,34 % de la hauteur) : la piste du rognage, qui
+    /// annonçait 4,5 px et 98,5 %, est réfutée.
+    #[test]
+    fn level_up_background_margin_on_a_960x600_screen() {
+        let rows = table();
+        let (canvas_w, canvas_h) = logical_canvas(960, 600);
+        assert_eq!((canvas_w, canvas_h), (1024, 640));
+        let anchor = anchor(&rows, BACKGROUND, canvas_w, canvas_h);
+        let scale = stretch(&rows, BACKGROUND, canvas_w, canvas_h);
+        assert_eq!(anchor, vec2(512., 319.));
+        assert!((scale.x - 1024. / 960.).abs() < 1e-6);
+        assert_eq!(scale.y, 1.);
+        // Module 0 de `30_001` frame 0 : `(-391, -295)`, `783 × 591`.
+        let left = anchor.x + scale.x * -391.;
+        let top = anchor.y + scale.y * -295.;
+        let width = scale.x * 783.;
+        let height = scale.y * 591.;
+        assert!((left - 94.93).abs() < 0.05, "bord gauche {left}");
+        assert!((canvas_w as f32 - (left + width) - 93.93).abs() < 0.1);
+        assert_eq!(top, 24.);
+        assert_eq!(canvas_h as f32 - (top + height), 25.);
+        assert!((height / canvas_h as f32 - 591. / 640.).abs() < 1e-6);
+        assert!((height / canvas_h as f32 - 0.9234375).abs() < 1e-6);
+        // Une marge de 4,5 px (canevas 960 × 600 rogné) donnerait 98,5 %.
+        assert!((top - 4.5).abs() > 1.);
     }
 
     /// research/162 : les étoiles bleues ne sont pas dans la table du panneau.
