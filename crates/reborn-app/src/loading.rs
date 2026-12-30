@@ -15,6 +15,8 @@ const FONT_ATLAS: &str = "1_000";
 
 #[path = "loading/intro.rs"]
 mod intro;
+#[path = "loading/p6_clock.rs"]
+mod p6_clock;
 #[path = "loading/village.rs"]
 mod village;
 
@@ -382,7 +384,12 @@ impl LoadingScreen {
             let Some(hud_elapsed) = scene.passage.sample(now).and_then(|(_, _, hud)| hud) else {
                 return false;
             };
+            let before = hud.step();
             let advanced = hud.release_at(size, point, hud_elapsed, scene.family());
+            if advanced && before == reborn_core::tutorial::Stage::Placement {
+                // 004dcfd0 → 0073d19c : le placement fixe l'origine du temps.
+                p6_clock::note_placement_start(p6_clock::now_ms());
+            }
             if advanced {
                 eprintln!(
                     "Tutoriel Habitat {:?} (006faf54), UI+a27={}. Profil local sans sauvegarde (U030).",

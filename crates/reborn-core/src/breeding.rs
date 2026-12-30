@@ -134,6 +134,28 @@ pub fn apply_family_member_discount(price: i32, benefit_value: i32) -> i32 {
     price + ((price as f32 * benefit_value as f32) / 100.0) as i32
 }
 
+/// Rendement en pièces au ramassage, `FUN_00572dbc` (research/98, 24 §3.4).
+/// `base` est `ints[4]` du modèle, `bonus_percent` le bonus de décoration
+/// stocké sur l'objet (`+0x27c`). La division entière tronque vers zéro.
+pub fn habitat_yield(base: i64, bonus_percent: i64) -> i64 {
+    base + (base * bonus_percent) / 100
+}
+
+/// Temps de production restant en millisecondes, `FUN_0073dba0` et
+/// `FUN_0072cb8c` (research/98, `UI+0x920 = 1` sur profil neuf).
+/// L'origine `start_ms` est l'instant de placement stocké en `objet+8`.
+pub fn production_remaining_ms(duration_ms: i64, start_ms: i64, now_ms: i64) -> i64 {
+    if now_ms < start_ms {
+        return duration_ms.max(0);
+    }
+    let elapsed = now_ms - start_ms;
+    if duration_ms <= elapsed {
+        0
+    } else {
+        duration_ms - elapsed
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,6 +267,35 @@ mod tests {
     fn family_discount_uses_signed_table_value_as_percent() {
         assert_eq!(apply_family_member_discount(1_000, -15), 850);
         assert_eq!(apply_family_member_discount(1_000, -30), 700);
+    }
+
+    #[test]
+    fn habitat_yield_adds_floor_decoration_percent() {
+        assert_eq!(habitat_yield(50, 0), 50);
+        assert_eq!(habitat_yield(50, 20), 60);
+        assert_eq!(habitat_yield(301, 25), 376);
+        assert_eq!(habitat_yield(50, -10), 45);
+    }
+
+    #[test]
+    fn production_remaining_is_a_pure_function_of_injected_now() {
+        let duration = 30_239;
+        let start = 1_000_000;
+        assert_eq!(production_remaining_ms(duration, start, start), duration);
+        assert_eq!(
+            production_remaining_ms(duration, start, start + 3_000),
+            27_239
+        );
+        assert_eq!(
+            production_remaining_ms(duration, start, start + duration),
+            0
+        );
+        assert_eq!(production_remaining_ms(duration, start, start + 100_000), 0);
+        // Horloge antérieure : 0073d19c réinitialise au présent.
+        assert_eq!(
+            production_remaining_ms(duration, start, start - 5),
+            duration
+        );
     }
 
     #[test]
