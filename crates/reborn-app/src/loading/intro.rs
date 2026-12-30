@@ -75,6 +75,15 @@ impl Sprite {
         for &i in frames {
             let frame = header.frames.get(i)?;
             let start = frame.first_fmodule as usize;
+            // 00553e64, P11 : repos vide des animations 2 à 6. Aucune
+            // primitive à charger ou à peindre (research/148).
+            if name == "24_001"
+                && i == 5
+                && frame.fmodule_count == 0
+                && frame.bounds.is_some_and(|b| b.w == 0 && b.h == 0)
+            {
+                continue;
+            }
             if frame.bounds?.h == 0 {
                 return None;
             }
@@ -268,24 +277,7 @@ impl Dialogue {
         advances: &[f32],
         second_story: bool,
     ) -> Option<Self> {
-        let keys: Vec<(String, usize)> = script(second_story)
-            .iter()
-            .map(|(key, side)| ((*key).to_owned(), *side))
-            .collect();
-        Self::load_keys(cache, lang, header, mapping, advances, &keys)
-    }
-
-    /// La même surface P55 (`19_055`, `005e1844` cas 55) pour une file
-    /// arbitraire de clés `.LANG` : `006c89b0` y met le texte `loc_intro` de
-    /// la quête (`006f36cc`, `param_13 = 3`).
-    pub(super) fn load_keys(
-        cache: &Path,
-        lang: &LoadedLang,
-        header: &BspriteHeader,
-        mapping: &[Option<u32>],
-        advances: &[f32],
-        keys: &[(String, usize)],
-    ) -> Option<Self> {
+        let keys = script(second_story);
         let rows = records(&std::fs::read(cache.join("panels/19_055.bin")).ok()?)?;
         if rows.len() != 12
             || rows[..5].iter().any(|r| r[0] != 1)
@@ -324,8 +316,7 @@ impl Dialogue {
             (height + leading) as f32,
         );
         let mut lines = Vec::with_capacity(keys.len());
-        for (key, side) in keys {
-            let side = *side;
+        for &(key, side) in keys {
             let text = lang.get(key)?;
             for c in text.chars().chain([' ']).filter(|&c| c != '\n') {
                 let frame = header.frames.get(font.glyph(c)?)?;
@@ -549,50 +540,6 @@ impl Dialogue {
     }
 }
 
-/// `006f36cc` : le dialogue de la quête. `006c89b0`, sur la branche `+0x52`
-/// non nul (quête en attente), construit cette file avec
-/// - le texte `loc_intro` de la définition (`+0x78`, `006c89b0` le passe à
-///   `0072ea74` et `006f36cc` le reçoit en `param_6`) ;
-/// - `param_13 = 3`, la sorte de dialogue que `006f4ae8` lit en `+0x80` pour
-///   choisir l'état des commandes ;
-/// - `param_14 = +0x104` de la définition, le numéro d'acteur QuestNPC ;
-/// - les deux libellés `MessageCashConfirmCancel` (`param_24`) et
-///   `MessageCashConfirmYes` (`param_25`) ;
-/// - `param_5 = +0xf0`, l'animation de l'icône de la quête.
-///
-/// La surface est la même que le second dialogue (`005e1844` cas 55,
-/// `panels/19_055.bin`).
-pub(super) struct QuestScreen {
-    dialogue: Dialogue,
-    pub(super) key: String,
-    pub(super) yes: String,
-    pub(super) cancel: String,
-    pub(super) actor: u32,
-}
-
-impl QuestScreen {
-    pub(super) fn open(dialogue: Dialogue, key: &str, actor: u32) -> Self {
-        Self {
-            dialogue,
-            key: key.to_owned(),
-            yes: "MessageCashConfirmYes".to_owned(),
-            cancel: "MessageCashConfirmCancel".to_owned(),
-            actor,
-        }
-    }
-
-    pub(super) fn draw(&self, screen: &LoadingScreen, size: [u32; 2], now: u64) {
-        self.dialogue.draw(screen, size, now);
-    }
-
-    /// 006f56ac : le relâchement valide la réplique ; `006f3618` referme la
-    /// file quand il n'y en a plus. Rend vrai à la fermeture (la branche
-    /// `MessageCashConfirmYes` de `006f36cc`).
-    pub(super) fn release(&mut self) -> bool {
-        self.dialogue.advance() && self.dialogue.closed()
-    }
-}
-
 /// Second dialogue de l'histoire (004e7784 cas 2) : l'attente de 1000 ms par
 /// 006f3c24, puis les sept répliques de `SECOND_STORY_LINES`. Il n'est ouvert
 /// que lorsqu'un `TutorialExit` passe à `SecondStory`, sans le diagnostic
@@ -618,15 +565,10 @@ impl SecondScreen {
         })
     }
 
-    /// 004e7864 avant l'attente, 004e8604 en queue, y compris si +b34.
     pub(super) fn actor(&self) -> Option<u32> {
         self.exit
             .second_story()
-            .and_then(|story| match story.state() {
-                reborn_core::tutorial::SecondDialogue::Waiting => Some(1),
-                reborn_core::tutorial::SecondDialogue::Lines { .. } => None,
-                reborn_core::tutorial::SecondDialogue::Done => Some(0),
-            })
+            .and_then(|story| story_actor(story.state()))
     }
 
     /// 006f3c24 : l'attente de 1000 ms précède le premier 006f36cc.
@@ -671,6 +613,16 @@ impl SecondScreen {
     }
 }
 
+// 004e7864 avant l'attente, 004e8604 en queue, y compris si +b34.
+fn story_actor(state: reborn_core::tutorial::SecondDialogue) -> Option<u32> {
+    use reborn_core::tutorial::SecondDialogue;
+    match state {
+        SecondDialogue::Waiting => Some(1),
+        SecondDialogue::Lines { .. } => None,
+        SecondDialogue::Done => Some(0),
+    }
+}
+
 #[cfg(test)]
 mod profile_tests {
     use super::*;
@@ -684,6 +636,22 @@ mod profile_tests {
         }
         assert_eq!(cursor, Cursor::Closed);
         assert!(!cursor.activate(INTRO_LINES.len()));
+    }
+
+    #[test]
+    fn story_focus_brackets_the_seven_lines() {
+        for skip in [false, true] {
+            let mut story = reborn_core::tutorial::SecondStory::open(0, 2, skip, false).unwrap();
+            assert_eq!(story_actor(story.state()), Some(1));
+            story.update(1000);
+            if !skip {
+                for _ in script(true) {
+                    assert_eq!(story_actor(story.state()), None);
+                    assert!(story.activate_line());
+                }
+            }
+            assert_eq!(story_actor(story.state()), Some(0));
+        }
     }
 
     #[test]
