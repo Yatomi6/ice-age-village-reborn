@@ -309,13 +309,21 @@ fn badge_pose(
 
 /// Position écran de la pastille : point projeté de l'habitat (`0073c1b0`,
 /// 008565dc) plus le déplacement de l'aframe fois l'échelle de l'objet, qui
-/// vaut 1,0 (`008565e4`, `quest::SCALE`). Le terme vertical
-/// `DAT_019ac320 × UI+0x11e50 × [objet+0x350]` de `0070d28c` reste hors de ce
-/// calcul : voir `research/149-pastille-position.md`.
-fn badge_point(pivot: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
+/// vaut 1,0 (`008565e4`, `quest::SCALE`).
+///
+/// `0070d28c` ajoute en plus, **sur `y` seulement**, le terme
+/// `DAT_019ac320 × UI+0x11e50 × [objet+0x350]` (`fadd s1, s9, s0` à l'ELF
+/// `60d350`, sans négation : un terme positif descend). `label_height` est ce
+/// terme, déjà converti en pixels écran : l'échelle `DAT_019ac320` est celle de
+/// la projection elle-même (00869bcc, `[monde+0x38]`), `UI+0x11e50` est le zoom,
+/// et `[objet+0x350]` la hauteur mesurée de l'étiquette de nom (`0070bdd0`).
+/// Cette hauteur n'est pas démontrable sans les tables de métriques de la
+/// police de l'étiquette : voir `research/150-pastille-position-2.md` et
+/// l'`UNKNOWNS` proposé. Le client ne dessine pas cette étiquette et passe 0.
+fn badge_point(pivot: [f32; 2], offset: [f32; 2], label_height: f32) -> [f32; 2] {
     [
         pivot[0] + offset[0] * quest::SCALE,
-        pivot[1] + offset[1] * quest::SCALE,
+        pivot[1] + offset[1] * quest::SCALE + label_height,
     ]
 }
 
@@ -1440,7 +1448,10 @@ impl Projection {
                             },
                             frame,
                         ),
-                        badge_point(pivot, offset),
+                        // `[objet+0x350]` (hauteur de l'étiquette de nom,
+                        // `0070bdd0`) non reproduite : terme laissé à zéro
+                        // plutôt que d'inventer une hauteur (research/150).
+                        badge_point(pivot, offset, 0.),
                     );
                     item.scale = [quest::SCALE; 2];
                     items.push(item);
@@ -1620,7 +1631,7 @@ mod tests {
         let header = badge_header();
         let pivot = [320., 480.];
         let (frame, offset) = super::badge_pose(&header, 0).unwrap();
-        let point = super::badge_point(pivot, offset);
+        let point = super::badge_point(pivot, offset, 0.);
         assert_eq!(point, [320., 446.]);
         let atlas = reborn_render::Atlas {
             id: 0,
@@ -1641,6 +1652,23 @@ mod tests {
         // La pièce d'or, à `−18, −19` du point.
         assert_eq!(views[1].destination.origin, [302., 427.]);
         assert_eq!(views[1].destination.size, [39., 38.]);
+    }
+
+    /// `0070d28c` (ELF `60d340`–`60d354`) : `y' = y_projeté + DAT_019ac320 ×
+    /// UI+0x11e50 × [objet+0x350]`, `x` inchangé, `fadd s1, s9, s0` sans
+    /// négation. Le terme déplace la pastille verticalement, dans le sens de son
+    /// signe : une hauteur positive descend, un bord haut d'étiquette au-dessus
+    /// du pivot (métrique négative) lève la pastille.
+    #[test]
+    fn the_ready_badge_point_moves_vertically_with_the_label_height() {
+        let offset = [0., -34.];
+        assert_eq!(super::badge_point([320., 480.], offset, 0.), [320., 446.]);
+        // Terme négatif : la pastille monte ; terme positif : elle descend.
+        assert_eq!(super::badge_point([320., 480.], offset, -12.), [320., 434.]);
+        assert_eq!(super::badge_point([320., 480.], offset, 12.), [320., 458.]);
+        // L'abscisse ne prend jamais le terme.
+        let [x, y] = super::badge_point([320., 480.], [5., -34.], -12.);
+        assert_eq!([x, y], [325., 434.]);
     }
 
     /// 0073c2bc et 0073cb08 : la bulle est ancrée par les bornes de son image
