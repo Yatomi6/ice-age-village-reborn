@@ -2,9 +2,9 @@
 
 **Mise à jour du 30 décembre 2026 :** le propriétaire a contrôlé **M1 et M2**
 sur le client (cadenas *Amis* au départ, nursery vide sans œuf) et les a
-**validés**. Ils sont retirés du reste à faire. **B1** est avancé (six onglets
-localisés rendus par `research/95-boutique-cartes.md`), les autres points
-restent ouverts ou en cours dans leur lot.
+**validés**. Ils sont retirés du reste à faire. La [refonte](../../research/103-boutique-refonte.md)
+limite B1 à la catégorie active. B3, B5 et B6 ont un contrôle privé
+sur le paresseux, en attente de comparaison et d’essai propriétaire.
 
 La colonne centrale reprend l’essai du propriétaire. Elle indique quoi
 comparer, sans fixer les valeurs à coder.
@@ -21,10 +21,10 @@ comparaison privée et l’essai propriétaire avant de fermer une ligne.
 | M2 | ~~La nurserie vide n’affiche aucun œuf.~~ **validé propriétaire** | Distinguer icône et indicateur conditionnel. Vérifier vide puis occupée. |
 | B1 | Toutes les sections présentes à cette étape sont visibles, dont nouveautés, animaux et divertissements. | [P19](../../research/92-boutique.md). Résoudre la liste active, son ordre, les libellés et les états de sélection. |
 | B2 | Le catalogue affiche tous les animaux attendus au tutoriel. | [Filtrage et tri](../../research/83-p19.md) par 006aea64 et 006afecc. Vérifier la pagination et les emplacements. |
-| B3 | Les soldes réels figurent dans la barre supérieure. | Relier la barre au [portefeuille](../../research/84-suite-dialogue.md) avant et après dépense. Écarter les effets de la version modifiée. |
+| B3 | Les soldes réels figurent dans la barre supérieure. | [Soldes](../../research/98-soldes.md) visibles sur profil neuf. Contrôler le retour après dépense quand il sera accessible. |
 | B4 | Le fond derrière la boutique diffère du village seul. | Tracer les passes de dessin autour de P19 et leur ordre. Identifier la couche exacte. |
-| B5 | Un point d’exclamation surmonte le bouton d’information du paresseux. | Décoder la condition et l’ancrage du marqueur sur la [carte](../../research/89-carte.md). |
-| B6 | Le bouton d’information retourne chaque carte et présente les statistiques de l’animal correspondant. | Suivre le rappel du bouton, le changement de face, les champs et le retour. Tester plusieurs cartes sans déclencher d’achat. |
+| B5 | Un point d’exclamation surmonte le bouton d’information du paresseux. | [Marqueur](../../research/98-marqueur.md) visible au recto. Vérifier la réouverture de la liste. |
+| B6 | Le bouton d’information retourne chaque carte et présente les statistiques de l’animal correspondant. | [Retournement](../../research/98-b6.md) et retour contrôlés sur le paresseux. Étendre le contrôle aux autres cartes dès B2. |
 | H1 | L’emplacement proposé pour l’habitat diffère de la proposition actuelle. **(rejeu du 30 déc. toujours `(8, 3)` : écart ouvert, U034–U036)** | [Recherche de place](../../research/81-marche-placement.md). Rejouer l’occupation et l’ordre de recherche depuis le profil neuf. |
 | H2 | La croix d’annulation est indisponible pendant cette pose guidée. | Vérifier séparément visibilité et zone cliquable, puis contrôler la pose libre. |
 | P1 | Le panneau de recherche d’un compagnon affiche la vignette de l’animal. | [P6](../../research/88-p6.md). Résoudre le modèle et la frame dans le contexte de la sélection. |

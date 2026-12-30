@@ -1,5 +1,15 @@
 # Tranche 1 · Relais du 30 décembre 2026
 
+## 30 décembre — boutique, profil neuf
+
+[Soldes](../../research/98-soldes.md), [marqueur](../../research/98-marqueur.md)
+et [retournement](../../research/98-b6.md) contrôlés sur le paresseux en français
+et en anglais à 955 × 522. Le recto retrouve la même empreinte après
+retour. En anglais, un appui sur le prix pendant la rotation ne lance
+pas la pose. Après retour, le prix lance la pose dans les deux langues.
+Essai propriétaire et comparaison à l’original en attente. Autres
+cartes et retour en boutique après dépense non vérifiés.
+
 **Essai propriétaire non concluant**, à l'exception de **M1 et M2**
 (cadenas *Amis*, nurserie vide), validés le 30 décembre 2026. Garder la
 tranche ouverte. Le
@@ -30,13 +40,12 @@ automatique de démarrage reste suivi dans U028.
 
 ## Où reprendre
 
-Commencer par M1 et M2 dans [le relevé](ecarts-tutoriel.md). Retrouver
-les conditions d’affichage du menu et vérifier leurs deux états. Traiter
-ensuite les autres écarts du même parcours. En cas de blocage, consigner
+M1 et M2 sont validés. Reprendre [le relevé](ecarts-tutoriel.md) pour les
+autres écarts du même parcours. En cas de blocage, consigner
 la branche manquante et avancer sur un autre point indépendant.
 
 Dans `crates/reborn-app/src/loading/`, suivre `hud.rs` pour le menu,
-`village.rs` pour le monde, `market.rs` et `coin_price.rs` pour P19,
+`village.rs` pour le monde, `market.rs`, `market_info.rs` et `coin_price.rs` pour P19,
 `companion.rs` pour P6. La file locale est dans
 `crates/reborn-core/src/tutorial.rs`. Pour la suite, relier la progression
 du profil à [la branche niveau 2](../../research/92-marcheurs.md) puis

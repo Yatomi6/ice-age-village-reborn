@@ -1,5 +1,15 @@
 # État d'avancement
 
+## 30 décembre — boutique, profil neuf
+
+[Soldes](research/98-soldes.md), [marqueur](research/98-marqueur.md)
+et [retournement](research/98-b6.md) contrôlés sur le paresseux en français
+et en anglais à 955 × 522. Le recto retrouve la même empreinte après
+retour. En anglais, un appui sur le prix pendant la rotation ne lance
+pas la pose. Après retour, le prix lance la pose dans les deux langues.
+Essai propriétaire et comparaison à l’original en attente. Autres
+cartes et retour en boutique après dépense non vérifiés.
+
 ## 30 décembre — retour propriétaire
 
 La tranche 1 reste ouverte. Le [relevé de 16 écarts](docs/progress/ecarts-tutoriel.md)

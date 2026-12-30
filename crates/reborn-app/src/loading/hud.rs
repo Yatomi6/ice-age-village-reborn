@@ -296,6 +296,9 @@ impl Habitat {
             advances,
             texts,
         };
+        if let Some(market) = &market {
+            market.info.validate(&labels, mapping)?;
+        }
         if let Some(panel) = &panel {
             if labels.header.frames.len() != mapping.len() {
                 return None;
@@ -636,13 +639,20 @@ impl Habitat {
             return true;
         }
         if let (Some(market), Some(mut family)) = (&self.market, initial) {
-            if self.step.accepts_widget(19, 32, self.drawer_open)
-                && market.release(p, w)
-                && family.choose(elapsed)
-            {
-                self.step = family.stage;
-                self.family.set(Some(family));
-                return true;
+            if self.step == Stage::Market {
+                let ms = elapsed.saturating_sub(self.step_started.get());
+                match market.release(p, w, ms) {
+                    market::Release::Turn => return true,
+                    market::Release::Purchase
+                        if self.step.accepts_widget(19, 32, self.drawer_open)
+                            && family.choose(elapsed) =>
+                    {
+                        self.step = family.stage;
+                        self.family.set(Some(family));
+                        return true;
+                    }
+                    _ => return false,
+                }
             }
         }
         let delta = w - 960;

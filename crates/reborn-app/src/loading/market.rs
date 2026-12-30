@@ -1,5 +1,7 @@
 //! Contrôle isolé P19, branche sans défilement. Voir research/81.
 use super::*;
+#[path = "market_info.rs"]
+mod market_info;
 use std::{cell::Cell, collections::BTreeMap};
 
 // 0055e500, 19_019 au repos. Les lecteurs dynamiques restent séparés.
@@ -9,6 +11,12 @@ const STATIC_ROWS: &[usize] = &[
 
 // 00494594–004945ac, UI+848 au premier affichage.
 const INITIAL_SCROLL: f32 = 50.;
+
+pub(super) enum Release {
+    Ignored,
+    Turn,
+    Purchase,
+}
 
 pub(super) struct Market {
     rows: Vec<Vec<i16>>,
@@ -24,6 +32,8 @@ pub(super) struct Market {
     heading: Labels,
     balances: Labels,
     marker: bool,
+    pub(super) info: market_info::Info,
+    info_press: Cell<bool>,
 
     price: CoinPrice,
 }
@@ -131,6 +141,19 @@ impl Market {
             return None;
         }
         frames.entry(button[5]).or_default().extend([76, 77]);
+        // Les rappels info et retour ont leur propre routage (research/98-b6).
+        let back = rows.get(35)?;
+        if back.len() != 30
+            || back[5] != button[5]
+            || back[6] != 78
+            || back[20] != 79
+            || back[27] != base[1]
+            || rows[32][5] != 201
+        {
+            return None;
+        }
+        frames.entry(button[5]).or_default().extend([78, 79]);
+        let info = market_info::Info::load(cache, model, lang, frames.get_mut(&201)?)?;
         let mut layers = BTreeMap::new();
         for (id, indices) in frames {
             layers.insert(id, Sprite::load(cache, id, &indices)?);
@@ -199,6 +222,8 @@ impl Market {
             heading,
             balances,
             marker,
+            info,
+            info_press: Cell::new(false),
             price,
             layers,
             press: Cell::new(None),
@@ -236,8 +261,44 @@ impl Market {
         let d = p - self.pos(34, w) - vec2(b.x as f32, b.y as f32);
         d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
     }
-    pub(super) fn release(&self, p: Vec2, w: i32) -> bool {
-        self.press.take() == Some(p) && self.hit(p, w)
+    fn info_row(&self) -> usize {
+        if self.info.back() {
+            35
+        } else {
+            36
+        }
+    }
+    fn info_hit(&self, p: Vec2, w: i32) -> bool {
+        if self.info.busy() {
+            return false;
+        }
+        let i = self.info_row();
+        let row = &self.rows[i];
+        let at = self.pos(i, w) + vec2(3., INITIAL_SCROLL);
+        let clip = self.pos(145, w);
+        if at.y < clip.y || at.y > clip.y + f32::from(self.rows[145][6]) {
+            return false;
+        }
+        let Some(b) = self.layers[&row[5]].header.frames[row[6] as usize].bounds else {
+            return false;
+        };
+        let d = p - at - vec2(b.x as f32, b.y as f32);
+        d.cmpge(Vec2::ZERO).all() && d.cmple(vec2(b.w as f32, b.h as f32)).all()
+    }
+    pub(super) fn release(&self, p: Vec2, w: i32, ms: u64) -> Release {
+        if self.info_press.replace(false) {
+            self.press.set(None);
+            if self.info_hit(p, w) {
+                self.info.turn(ms);
+                return Release::Turn;
+            }
+            return Release::Ignored;
+        }
+        if self.press.take() == Some(p) && self.hit(p, w) {
+            Release::Purchase
+        } else {
+            Release::Ignored
+        }
     }
     pub(super) fn draw(
         &self,
@@ -251,14 +312,27 @@ impl Market {
         // P19 shell and target card: table 19_019 (research/81, /83).
         let p = Vec2::from(mouse_position()) / unit;
         if is_mouse_button_pressed(MouseButton::Left) {
-            self.press.set(self.hit(p, w).then_some(p));
+            let button = self.info_hit(p, w);
+            self.info_press.set(button);
+            let busy = self.info.busy();
+            self.press
+                .set((!button && !busy && self.hit(p, w)).then_some(p));
         } else if self.press.get() != Some(p) {
             self.press.set(None);
         }
+        let anchor = self.pos(33, w);
+        let mut turning = false;
         for &i in STATIC_ROWS {
+            if i == 32 {
+                turning = self.info.animate(&self.layers[&201], anchor, unit, ms);
+            }
+            if turning && matches!(i, 32 | 34) {
+                continue;
+            }
             let row = &self.rows[i];
             self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, unit);
         }
+        let back = self.info_row() == 35;
         if let Some(face) = self.balances.font() {
             for (i, text) in (150..=152).zip(&self.balances.texts) {
                 let row = &self.rows[i];
@@ -279,7 +353,6 @@ impl Market {
                 );
             }
         }
-        let anchor = self.pos(33, w);
         let reference = self.pos(93, w);
         let center = self.pos(94, w)
             + vec2(
@@ -287,20 +360,30 @@ impl Market {
                 f32::from(self.rows[94][6] >> 1),
             );
         let delta = center - reference;
-        let origin = anchor + vec2(-delta.x, delta.y) + self.shift;
-        let mut item = Item::new(
-            Content::Frame(
-                Atlas {
-                    id: 2,
-                    header: &self.header,
-                },
-                self.frame,
-            ),
-            origin.to_array(),
-        );
-        item.scale = [self.scale; 2];
-        screen.paint(&compose(view, &[item]), [1.; 3], &self.picture);
-
+        if back && !turning {
+            self.info.draw(
+                screen,
+                &hud.labels,
+                view,
+                unit,
+                anchor + vec2(0., delta.y),
+                self.rows[94][5],
+            );
+        } else if !turning {
+            let origin = anchor + vec2(-delta.x, delta.y) + self.shift;
+            let mut item = Item::new(
+                Content::Frame(
+                    Atlas {
+                        id: 2,
+                        header: &self.header,
+                    },
+                    self.frame,
+                ),
+                origin.to_array(),
+            );
+            item.scale = [self.scale; 2];
+            screen.paint(&compose(view, &[item]), [1.; 3], &self.picture);
+        }
         // 00601900 → 00601bb0, titre latin sur une ligne, alignement 0x11.
         let font = Font::new(
             Atlas {
@@ -332,47 +415,53 @@ impl Market {
             center,
             scale,
         );
-        let top = anchor + self.pos(96, w) - reference;
-        let y = screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize].y;
-        let pen = top
-            + vec2(
-                f32::from(self.rows[96][5] >> 1)
-                    - ((font.line_width(&self.title) as i32) >> 1) as f32,
-                -f32::from(y),
+        if !turning {
+            let top = anchor + self.pos(96, w) - reference;
+            let y =
+                screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize].y;
+            let pen = top
+                + vec2(
+                    f32::from(self.rows[96][5] >> 1)
+                        - ((font.line_width(&self.title) as i32) >> 1) as f32,
+                    -f32::from(y),
+                );
+            let title = Item::new(
+                Content::Text(&font, &self.title, Align::Left),
+                pen.to_array(),
             );
-        let title = Item::new(
-            Content::Text(&font, &self.title, Align::Left),
-            pen.to_array(),
-        );
-        screen.paint(
-            &compose(view, &[title]),
-            [34. / 255., 150. / 255., 201. / 255.],
-            &screen.font_atlas,
-        );
-        // 00603e90, la référence X inclut le décalage de 005fb8fc.
-        self.price.draw(
-            screen,
-            view,
-            &font,
-            anchor + self.pos(99, w) - reference - vec2(3., 0.),
-            hud.space,
-        );
-        // 00608cb8, slot 3 normal, état +fa8 nul.
-        let info = self.pos(36, w) + vec2(3., INITIAL_SCROLL);
-        let clip = self.pos(145, w);
-        let extent = vec2(f32::from(self.rows[145][5]), f32::from(self.rows[145][6]));
-        if info.cmpge(clip).all() && info.cmple(clip + extent).all() {
-            self.layers[&self.rows[36][5]].draw(76, info * unit, unit);
-        }
-        // 00606178–0060621c, fiche 113 et caractère 01719a90.
-        if self.marker {
-            let r = &self.rows[113];
-            let at = anchor + self.pos(113, w) - reference - vec2(3., 0.);
-            self.layers[&r[5]].draw(r[6] as usize, at * unit, unit);
-            if let Some(face) = self.balances.font() {
-                let pen = at + vec2(0., baseline(&self.balances.header, 1.));
-                let label = loading_text(&face, "!", pen.to_array());
-                screen.paint(&compose(view, &[label]), [1.; 3], &self.balances.texture);
+            screen.paint(
+                &compose(view, &[title]),
+                [34. / 255., 150. / 255., 201. / 255.],
+                &screen.font_atlas,
+            );
+            // 00603e90, la référence X inclut le décalage de 005fb8fc.
+            self.price.draw(
+                screen,
+                view,
+                &font,
+                anchor + self.pos(99, w) - reference - vec2(3., 0.),
+                hud.space,
+            );
+            // 00608cb8, slot 3 normal, état +fa8 nul.
+            let i = self.info_row();
+            let info = self.pos(i, w) + vec2(3., INITIAL_SCROLL);
+            let clip = self.pos(145, w);
+            let extent = vec2(f32::from(self.rows[145][5]), f32::from(self.rows[145][6]));
+            if info.cmpge(clip).all() && info.cmple(clip + extent).all() {
+                let row = &self.rows[i];
+                let frame = row[if self.info_press.get() { 20 } else { 6 }];
+                self.layers[&row[5]].draw(frame as usize, info * unit, unit);
+            }
+            // 00606178–0060621c, fiche 113 et caractère 01719a90.
+            if self.marker && !back {
+                let r = &self.rows[113];
+                let at = anchor + self.pos(113, w) - reference - vec2(3., 0.);
+                self.layers[&r[5]].draw(r[6] as usize, at * unit, unit);
+                if let Some(face) = self.balances.font() {
+                    let pen = at + vec2(0., baseline(&self.balances.header, 1.));
+                    let label = loading_text(&face, "!", pen.to_array());
+                    screen.paint(&compose(view, &[label]), [1.; 3], &self.balances.texture);
+                }
             }
         }
         // 005c282c–005c2880, alignement 4 (origine gauche, haut).
