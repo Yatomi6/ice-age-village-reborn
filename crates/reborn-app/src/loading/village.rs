@@ -1169,22 +1169,22 @@ impl Projection {
         })
     }
 
-    /// 004e7784 cas 2 : acteur 0 en (8, 7) par 0073cdfc(0065bfd0, 0065c000),
-    /// puis 0071ed54 et 0071ed8c(.., 1) pour les directions 3 et 2.
+    /// 004e7784 cas 2 (ELF 0x3e77c0 → 0x3e7850, research/187) : acteur 0 posé
+    /// en (8, 7) par 0073cdfc(0065bfd0, 0065c000), puis 0071ed54 (marche de la
+    /// direction : 3 pour Sid, 2 pour Manny), 0071b24c (cible relue de la
+    /// case) et 0071ed8c (arrêt sur la direction quittée, `+0x320 = now`).
+    ///
+    /// Le binaire n'a **aucun** trajet : la position est écrite en clair. Ce
+    /// qui faisait glisser Sid, c'était la direction de marche laissée en
+    /// place (0071b508 continuait ses pas sur une frame d'arrêt).
     pub(super) fn place_second_story(&self) {
+        let now = (get_time() * 1000.) as u64;
         let mut herd = self.walkers.borrow_mut();
         for (actor, &direction) in SECOND_STORY_DIRECTIONS.iter().enumerate() {
-            let Some(walker) = herd.list.iter_mut().find(|w| w.actor == actor as u32) else {
-                continue;
-            };
-            if actor == 0 {
-                let [x, y] = SECOND_STORY_POSITION_ACTOR0;
-                walker.world = GRID.project([x as f32, y as f32]).map(|v| v as f32);
-            }
-            // 0071ed8c laisse le lecteur sur l'arrêt de la direction posée.
-            if let Some(frame) = walkers::animation(0, direction as u32, 0) {
-                walker.animation = frame as usize;
-            }
+            let actor = actor as u32;
+            let at = (actor == 0).then_some(SECOND_STORY_POSITION_ACTOR0);
+            herd.story_walk(actor, direction as u32, at);
+            herd.story_stop(actor, now);
         }
     }
 
