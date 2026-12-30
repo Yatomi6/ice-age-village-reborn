@@ -21,8 +21,6 @@ pub(super) struct Market {
     shift: Vec2,
     title: String,
     pub(super) category: String,
-    tabs: Vec<String>,
-    selected: usize,
     heading: Labels,
 
     price: CoinPrice,
@@ -83,33 +81,6 @@ impl Market {
         let category = lang.get("Mainstore_category_animals")?.to_owned();
         if rows[173][7] != 1 || font.line_width(&category) <= 0. {
             return None;
-        }
-        // 004cff30 et 0049437c : liste active des catégories, six onglets
-        // ancrés sur les fiches texte 84..89 (research/95).
-        let active = reborn_core::shop::tutorial_categories();
-        if active.is_empty() {
-            return None;
-        }
-        let mut tabs = Vec::with_capacity(active.len());
-        let mut selected = usize::MAX;
-        for (index, entry) in active.iter().enumerate() {
-            let text = lang.get(entry.label_key)?.to_owned();
-            if font.line_width(&text) <= 0. {
-                return None;
-            }
-            if entry.id == 0 {
-                selected = index;
-            }
-            tabs.push(text);
-        }
-        if tabs.len() > 6 || selected == usize::MAX {
-            return None;
-        }
-        for i in 84..=89 {
-            let r = rows.get(i)?;
-            if r.len() != 16 || r[0] != 7 || r[11] != base[1] || r[5] <= 0 || r[6] <= 0 {
-                return None;
-            }
         }
         let button = rows.get(36)?;
         if button.len() != 30
@@ -186,8 +157,6 @@ impl Market {
             shift,
             title: title.to_owned(),
             category,
-            tabs,
-            selected,
             heading,
             price,
             layers,
@@ -278,20 +247,6 @@ impl Market {
             hud.space,
             hud.line_height,
         );
-        // 005a1b2c–005a1c0c, libellés des six onglets actifs (research/95).
-        // La fiche 173 reste la source du texte de la catégorie courante ;
-        // l'état visuel sélectionné n'est pas encore décodé.
-        for (index, text) in self.tabs.iter().enumerate() {
-            let row = &self.rows[84 + index];
-            let scale = (f32::from(row[5]) / font.line_width(text)).min(1.);
-            let center = self.pos(84 + index, w)
-                + vec2(
-                    f32::from(row[5] >> 1),
-                    f32::from(row[6] >> 1) + baseline(&screen.font_header, scale),
-                );
-            text_layer(screen, view, &screen.font_atlas, &font, text, center, scale);
-        }
-        let _ = self.selected;
         let top = anchor + self.pos(96, w) - reference;
         let y = screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize].y;
         let pen = top
