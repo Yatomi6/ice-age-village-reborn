@@ -382,3 +382,283 @@ fn first_family_debits_once_at_each_native_gate() {
     f.update(4699);
     assert_eq!(f.stage, Exhausted);
 }
+
+// Sortie du tutoriel et second dialogue (research/99).
+// 004cc21c pose UI+11ff6 quand le niveau est < 2 ; 004aca24 accorde
+// alors 1 XP a la file de panneaux dont P0 est au sommet.
+pub const TUTORIAL_EXIT_XP: u64 = 1;
+pub const LEVEL_UP_PANEL: i32 = 0xb;
+pub const SECOND_STORY_WAIT_MS: u64 = 1000;
+/// Arguments de 0065bfd0(8, 7) et 0065c000(8, 7) pour 0073cdfc.
+pub const SECOND_STORY_POSITION_ACTOR0: [i32; 2] = [8, 7];
+/// Directions passees a 0071ed54 pour les acteurs 0 puis 1.
+pub const SECOND_STORY_DIRECTIONS: [i32; 2] = [3, 2];
+/// 006f36cc : type 4, fond 303, cotes alternes 1/0 (research/84, 99).
+pub const SECOND_STORY_DIALOGUE_TYPE: i32 = 4;
+pub const SECOND_STORY_BACKGROUND: i32 = 303;
+pub const SECOND_STORY_LINES: [(&str, usize); 7] = [
+    ("Dialog_NewStoryDialog_2_1", 1),
+    ("Dialog_NewStoryDialog_2_2", 0),
+    ("Dialog_NewStoryDialog_2_3", 1),
+    ("Dialog_NewStoryDialog_2_4", 0),
+    ("Dialog_NewStoryDialog_2_6", 1),
+    ("Dialog_NewStoryDialog_2_7", 0),
+    ("Dialog_NewStoryDialog_2_8", 1),
+];
+
+/// 004e7784, branche niveau 2 : attente, puis sept repliques.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum SecondDialogue {
+    Waiting,
+    Lines { shown: u8 },
+    Done,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SecondStory {
+    since: u64,
+    skip: bool,
+    ui_17f2: bool,
+    state: SecondDialogue,
+}
+
+impl SecondStory {
+    /// 004e7784 ne traite ce bloc que pour le niveau 2.
+    /// skip = UI+0xb34 != 0 ; ui_17f2 = UI+0x17f2 != 0 (queue commune).
+    pub fn open(now: u64, level: u32, skip: bool, ui_17f2: bool) -> Option<Self> {
+        if level != 2 {
+            return None;
+        }
+        Some(Self {
+            since: now,
+            skip,
+            ui_17f2,
+            state: SecondDialogue::Waiting,
+        })
+    }
+
+    /// 006f3dfc + 006f3c24(1000) : l'attente finit apres 1000 ms.
+    /// Avec UI+0xb34, on passe directement a la liberation de la file.
+    pub fn update(&mut self, now: u64) {
+        if self.state == SecondDialogue::Waiting
+            && now >= self.since.saturating_add(SECOND_STORY_WAIT_MS)
+        {
+            self.state = if self.skip {
+                SecondDialogue::Done
+            } else {
+                SecondDialogue::Lines { shown: 0 }
+            };
+        }
+    }
+
+    pub fn state(&self) -> SecondDialogue {
+        self.state
+    }
+
+    pub fn lines(&self) -> &'static [(&'static str, usize)] {
+        &SECOND_STORY_LINES
+    }
+
+    /// Active la replique affichee (006f56ac) ; la septieme termine la file.
+    pub fn activate_line(&mut self) -> bool {
+        let SecondDialogue::Lines { shown } = self.state else {
+            return false;
+        };
+        self.state = if usize::from(shown) + 1 >= SECOND_STORY_LINES.len() {
+            SecondDialogue::Done
+        } else {
+            SecondDialogue::Lines { shown: shown + 1 }
+        };
+        true
+    }
+
+    pub fn done(&self) -> bool {
+        self.state == SecondDialogue::Done
+    }
+
+    /// Queue commune 003f6a98 : 0050b734(UI, 2, 0) si UI+0x17f2 == 0.
+    pub fn calls_level_step_tail(&self) -> bool {
+        self.done() && !self.ui_17f2
+    }
+}
+
+/// Chaine 006f6aac -> 004cc21c -> 004a9328 -> 00510318 -> 00526f88
+/// -> 004bcc38(0xb) -> 004d1858 -> 004e7784.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TutorialExit {
+    XpArmed,
+    LevelUpPanel,
+    LevelUpClosing,
+    SecondStory(SecondStory),
+    Done,
+}
+
+impl TutorialExit {
+    /// 006f6aac + 004cc21c : UI+11ff6 n'est arme que si le gestionnaire
+    /// existe et que le niveau est inferieur a 2.
+    pub fn at_queue_exhausted(has_manager: bool, level: u32) -> Self {
+        if has_manager && level < 2 {
+            Self::XpArmed
+        } else {
+            Self::Done
+        }
+    }
+
+    /// 004aca24 : P0 au sommet, UI+11ff6 et bit 1 de UI+0xcd1.
+    /// L'appel 00510318(UI, 1, 1) passe le niveau a 2 et ouvre P0xb.
+    pub fn award_exit_xp(
+        &mut self,
+        top_panel: Option<i32>,
+        cd1_bit1: bool,
+        game: &mut crate::Game,
+    ) -> bool {
+        if *self != Self::XpArmed || top_panel != Some(0) || !cd1_bit1 {
+            return false;
+        }
+        game.add_xp(TUTORIAL_EXIT_XP);
+        if game.level >= 2 {
+            *self = Self::LevelUpPanel;
+            return true;
+        }
+        false
+    }
+
+    /// 004bcc38(UI, 0xb) pose UI+0xabe = 0x100.
+    pub fn close_panel(&mut self, panel: i32) -> bool {
+        if *self == Self::LevelUpPanel && panel == LEVEL_UP_PANEL {
+            *self = Self::LevelUpClosing;
+            return true;
+        }
+        false
+    }
+
+    /// Handler de fermeture UI (004d1708 et equivalents) -> 004d1858.
+    pub fn after_level_panel_close(
+        &mut self,
+        now: u64,
+        skip_flag_b34: bool,
+        ui_17f2: bool,
+    ) -> bool {
+        if *self != Self::LevelUpClosing {
+            return false;
+        }
+        let Some(story) = SecondStory::open(now, 2, skip_flag_b34, ui_17f2) else {
+            return false;
+        };
+        *self = Self::SecondStory(story);
+        true
+    }
+
+    pub fn second_story(&self) -> Option<&SecondStory> {
+        match self {
+            Self::SecondStory(story) => Some(story),
+            _ => None,
+        }
+    }
+
+    pub fn second_story_mut(&mut self) -> Option<&mut SecondStory> {
+        match self {
+            Self::SecondStory(story) => Some(story),
+            _ => None,
+        }
+    }
+}
+
+#[test]
+fn tutorial_exit_level_up_opens_panel_then_second_story() {
+    use reborn_formats::village::Village;
+    let mut game = crate::Game::new(&Village {
+        bounds: [0, 0, 10, 10],
+        plots: vec![],
+        objects: vec![],
+    });
+    assert!(game.set_level_steps(vec![1, 3, 5]));
+    let mut exit = TutorialExit::at_queue_exhausted(true, 1);
+    assert_eq!(exit, TutorialExit::XpArmed);
+    // Sans P0 au sommet ou sans bit 1 de UI+0xcd1, pas d'XP.
+    assert!(!exit.award_exit_xp(Some(1), true, &mut game));
+    assert!(!exit.award_exit_xp(None, true, &mut game));
+    assert!(!exit.award_exit_xp(Some(0), false, &mut game));
+    assert_eq!((game.level, game.xp), (1, 0));
+    assert!(exit.award_exit_xp(Some(0), true, &mut game));
+    assert_eq!((game.level, game.xp), (2, 0));
+    assert_eq!(exit, TutorialExit::LevelUpPanel);
+    assert!(!exit.award_exit_xp(Some(0), true, &mut game));
+    // Fermeture d'un autre panneau : aucun effet.
+    assert!(!exit.close_panel(0x2b));
+    assert!(!exit.after_level_panel_close(10_000, false, false));
+    assert!(exit.close_panel(LEVEL_UP_PANEL));
+    assert_eq!(exit, TutorialExit::LevelUpClosing);
+    assert!(exit.after_level_panel_close(10_000, false, false));
+    let story = exit.second_story().copied().unwrap();
+    assert_eq!(story.state(), SecondDialogue::Waiting);
+    assert!(exit.second_story_mut().is_some());
+}
+
+#[test]
+fn second_story_waits_1000_ms_and_has_seven_lines() {
+    let mut story = SecondStory::open(500, 2, false, false).unwrap();
+    assert_eq!(story.lines(), &SECOND_STORY_LINES);
+    assert_eq!(SECOND_STORY_DIRECTIONS, [3, 2]);
+    assert_eq!(SECOND_STORY_POSITION_ACTOR0, [8, 7]);
+    assert_eq!(
+        (SECOND_STORY_DIALOGUE_TYPE, SECOND_STORY_BACKGROUND),
+        (4, 303)
+    );
+    story.update(1499);
+    assert_eq!(story.state(), SecondDialogue::Waiting);
+    assert!(!story.activate_line());
+    story.update(1500);
+    assert_eq!(story.state(), SecondDialogue::Lines { shown: 0 });
+    for shown in 1..SECOND_STORY_LINES.len() {
+        assert!(story.activate_line());
+        assert_eq!(story.state(), SecondDialogue::Lines { shown: shown as u8 });
+        assert!(!story.done());
+    }
+    assert!(story.activate_line());
+    assert!(story.done());
+    assert!(!story.activate_line());
+    assert!(story.calls_level_step_tail());
+}
+
+#[test]
+fn second_story_skip_and_no_tail_cases() {
+    // UI+b34 non nul : apres l'attente, aucune replique.
+    let mut story = SecondStory::open(0, 2, true, false).unwrap();
+    story.update(999);
+    assert_eq!(story.state(), SecondDialogue::Waiting);
+    story.update(1000);
+    assert!(story.done());
+    assert!(story.calls_level_step_tail());
+    // UI+17f2 non nul : pas d'appel 0050b734.
+    let mut story = SecondStory::open(0, 2, false, true).unwrap();
+    story.update(1000);
+    assert!(story.activate_line());
+    for _ in 0..SECOND_STORY_LINES.len() {
+        let _ = story.activate_line();
+    }
+    assert!(story.done());
+    assert!(!story.calls_level_step_tail());
+    // Un autre niveau n'ouvre pas ce bloc.
+    assert_eq!(SecondStory::open(0, 1, false, false), None);
+    assert_eq!(SecondStory::open(0, 3, false, false), None);
+}
+
+#[test]
+fn tutorial_exit_requires_manager_and_level_below_two() {
+    assert_eq!(
+        TutorialExit::at_queue_exhausted(false, 1),
+        TutorialExit::Done
+    );
+    assert_eq!(
+        TutorialExit::at_queue_exhausted(true, 2),
+        TutorialExit::Done
+    );
+    assert_eq!(
+        TutorialExit::at_queue_exhausted(true, 1),
+        TutorialExit::XpArmed
+    );
+    let mut done = TutorialExit::Done;
+    assert!(!done.close_panel(LEVEL_UP_PANEL));
+    assert!(!done.after_level_panel_close(0, false, false));
+}
