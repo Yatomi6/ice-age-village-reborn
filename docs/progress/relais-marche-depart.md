@@ -44,3 +44,18 @@ Sources : [174-marche-depart.md](../../research/174-marche-depart.md),
   jamais écrit ailleurs dans le dump, rôle inconnu, non reproduit.
 - U040 — `00856934` (« animation d'arrêt finie », branche courte de `0071ee64`)
   et `0071c0fc` pendant l'arrêt : non repris.
+
+## Suite — acteurs figés jusqu'après le niveau 2
+
+- Cause trouvée : le binaire active le porteur de quête **au chargement**
+  (`004c8b64` : `006cc45c` puis `006c57b8` → `006c9af0` → `006cc798` →
+  `006cd254`), alors que le client ne posait `quest_offer` qu'à la fermeture du
+  panneau de niveau (`release_exit`). `+0x310` restait donc nul : Manny et Sid
+  ne bougeaient qu'après le premier panneau franchi.
+- Correction (`crates/reborn-app/src/loading/hud.rs`) : ouverture extraite en
+  `Habitat::open_quests` et appelée aussi en fin de `Habitat::load`. Test
+  `the_opened_quest_gives_the_bubble_carrier`. `cargo test --locked -p
+  reborn-app` : 126 réussis.
+- Écart restant : la scène n'a pas pu être lancée ici (`./dev run` ne produit
+  aucun journal dans cet environnement, pas de `xvfb-run`), donc l'écran n'est
+  pas vérifié : le propriétaire juge le départ des acteurs.
