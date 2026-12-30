@@ -532,6 +532,11 @@ fn zip(apk: &Path, names: &[String]) -> Result<Vec<u8>> {
     Ok(output.stdout)
 }
 
+const SPLASH_LOGOS: [(&str, &str); 2] = [
+    ("res/drawable/gameloft_logo.png", "gameloft_logo.png"),
+    ("res/drawable/data_downloader_spash_logo.png", "logo.png"),
+];
+
 const LOADING_ASSETS: [(&str, &str); 9] = [
     ("res/drawable/loading_bg.png", "loading_bg.png"),
     (
@@ -581,13 +586,24 @@ fn extract_loading_assets(apk: &Path, cache: &Path) -> Result<()> {
     Ok(())
 }
 
+fn extract_splash_logos(apk: &Path, cache: &Path) -> Result<()> {
+    let splash = subdir(cache, "splash")?;
+    for (resource, name) in SPLASH_LOGOS {
+        let member = format!("@{resource}");
+        let bytes = zip(apk, &[member]).map_err(|error| {
+            format!("ressource Android absente ou illisible ({resource}) : {error}")
+        })?;
+        if bytes.is_empty() {
+            return Err(format!("logo de démarrage absent de l’APK : {resource}").into());
+        }
+        publish(&splash.join(name), &bytes)?;
+    }
+    Ok(())
+}
+
 fn extract_splash(apk: &Path, cache: &Path) -> Result<()> {
     let out = subdir(cache, "splash")?;
-    let logo = zip(apk, &["@res/drawable/data_downloader_spash_logo.png".to_string()])?;
-    if logo.is_empty() {
-        return Err("logo de démarrage absent de l’APK".into());
-    }
-    publish(&out.join("logo.png"), &logo)?;
+    extract_splash_logos(apk, cache)?;
     let output = Command::new("python3")
         .args(["-I", "-c", SPLASH])
         .arg(apk)
@@ -888,12 +904,49 @@ mod tests {
             ])
             .arg(path);
         command.args(
-            LOADING_ASSETS
+            SPLASH_LOGOS
                 .iter()
                 .map(|(resource, _)| *resource)
+                .chain(LOADING_ASSETS.iter().map(|(resource, _)| *resource))
                 .filter(|resource| Some(*resource) != omit),
         );
         assert!(command.status().unwrap().success());
+    }
+
+    #[test]
+    fn copies_gameloft_and_downloader_logos_to_distinct_cache_files() {
+        let root = temporary_directory();
+        let apk = root.join("synthetic.apk");
+        let cache = root.join("cache");
+        fs::create_dir(&cache).unwrap();
+        synthetic_apk(&apk, None);
+
+        extract_splash_logos(&apk, &cache).unwrap();
+
+        let splash = cache.join("splash");
+        for (resource, name) in SPLASH_LOGOS {
+            assert_eq!(fs::read(splash.join(name)).unwrap(), resource.as_bytes());
+        }
+        assert_ne!(
+            fs::read(splash.join("gameloft_logo.png")).unwrap(),
+            fs::read(splash.join("logo.png")).unwrap()
+        );
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn reports_a_missing_gameloft_logo_by_apk_path() {
+        let root = temporary_directory();
+        let apk = root.join("synthetic.apk");
+        let cache = root.join("cache");
+        fs::create_dir(&cache).unwrap();
+        let missing = "res/drawable/gameloft_logo.png";
+        synthetic_apk(&apk, Some(missing));
+
+        let error = extract_splash_logos(&apk, &cache).unwrap_err();
+
+        assert!(error.to_string().contains(missing));
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]
