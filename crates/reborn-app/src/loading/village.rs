@@ -307,32 +307,66 @@ fn badge_pose(
     ))
 }
 
+/// Métrique `y` du **second** créneau (`k = 1`) de la police de l'étiquette de
+/// nom, en pixels de police, négative : le bord haut d'une ligne est 22 px
+/// au-dessus de son pivot.
+///
+/// `m_k = 0078b8e8(font, glyphe, k)` (ELF `68b8e8`) :
+/// `index = ((i16 *)font+0x1f0)[glyphe] + k`, puis la métrique signée
+/// `((i16 *)font+0x210)[index]` (drapeau `font+0x2c1` bit 2 levé : `0x0d` dans
+/// l'en-tête `0x28090d39`), multipliée par `font+0x254` et tronquée.
+///
+/// Table décodée dans le blob de police ASCII du cache (`blobs/1_000.bin`, la
+/// police de l'étiquette de nom : `def+0xb8` = famille, `def+0x12c` = 100 →
+/// `006e1f58` = créneau 0 de l'archive 46 = `1_000`) :
+///
+/// - section des métriques (`00789b74`) à l'octet **2146** : 763
+///   enregistrements de 6 octets `[u8, u16 x, u16 y, u8]` ;
+/// - section d'index (`0078a11c`) à l'octet **6726** : 312 enregistrements
+///   `[u8 lignes, u16 base]` ; la métrique du glyphe `p` au créneau `k` est
+///   `y[base(p) + k]`.
+///
+/// Valeurs : `y` vaut **0 pour 311 des 312 glyphes à `k = 0`** et **-22 pour
+/// 175 d'entre eux à `k = 1`** (les autres créneaux : -17, -24, -25, -23…).
+/// La table `x` du même enregistrement porte les avances, contrôlées sur les
+/// largeurs connues (`i` = 6, `W` = 21, `m` = 20, `I` = 5) : le décodage est
+/// aligné sur les enregistrements. Les sept autres polices latines donnent
+/// -25 / -28 / -40 / -11 / -21 / -23 / -8 pour le même créneau `k = 1`.
+const LABEL_METRIC_Y: f32 = -22.;
+
 /// Hauteur mesurée de l'étiquette de nom (`[objet+0x350]`, écrite par
-/// `0070bdd0`), en pixels de la police de l'étiquette et **négative** : le bord
-/// haut de l'étiquette est au-dessus du pivot.
+/// `0070bdd0`), en pixels de police et **négative** : le bord haut de
+/// l'étiquette est au-dessus du pivot.
 ///
-/// `0070bdd0` (fin) prend le minimum de trois candidats : le `y` du rectangle
-/// du glyphe mesuré par `0078baac`, puis `m_dernière + m_0` et
-/// `m_dernière + m_1`, où `m_k = 0078b8e8(font, glyphe, k)` lit la table de
-/// métriques `y` de la police (`font+0x210`, `u16` signés, indexés par
-/// `font+0x1f0` puis multipliés par `font+0x254`) et `m_dernière` la même
-/// métrique pour la dernière ligne (`0078b638` = nombre de lignes).
+/// `0070bdd0` (fin, `0070c0d0`–`0070c470`) prend le **minimum** de trois
+/// candidats :
 ///
-/// Table décodée dans le blob de police ASCII du cache (`blobs/1_000.bin`,
-/// même disposition que `00789b74` puis `0078a11c`) : pour un glyphe latin,
-/// la métrique `y` vaut `0` à l'indice `k = 0` et `-22` à `k = 1` (une ligne) ;
-/// `-25` pour `1_001`, `-28` pour `1_002`, `-40` pour `1_003`, `-11` pour
-/// `1_004`, `-21` pour `1_005`, `-23` pour `1_006`, `-8` pour `1_009` — les
-/// huit polices latines du cache. La table `x` du même enregistrement porte les
-/// avances, contrôlées sur les largeurs connues (`i` = 6, `W` = 21, `m` = 20,
-/// `I` = 5) : le décodage est donc bien aligné sur les enregistrements.
+/// - `rect.y` du glyphe, `0078baac(sprite +0x110, glyphe, 0, rect, 0)` :
+///   `rect[1]` est la position **dans l'atlas** du feuillet (`font+0x1f8`,
+///   `i16 × font+0x254`), donc positive — elle ne l'emporte jamais ;
+/// - `m_dernière + m_0` et `m_dernière + m_1`, où `m_0` / `m_1` sont les deux
+///   premiers créneaux du glyphe de **`def+0x132`** (`00666220`) dans la police
+///   `def+0xd0` / `def+0x130`, et `m_dernière` le créneau `(1 < lignes)` du
+///   glyphe `def+0x12e + 2` dans la police de l'étiquette.
 ///
-/// Une étiquette d'une ligne donne `min(0 + 0, 0 + (-22)) = -22` (le rectangle
-/// du glyphe du corps, positif, ne l'emporte pas) : la pastille monte de
-/// `|h| × DAT_019ac320 × zoom`, soit 22 px à l'échelle 1 et 15,4 px en
-/// boutique. Le glyphe exact de la définition (`+0x132` + 2, emballé par
-/// `0078b9a0`) reste à confirmer : voir `research/154-pastille-position-3.md`.
-const BADGE_LABEL_HEIGHT: f32 = -22.;
+/// **Le créneau de `m_dernière` est `k = 1`, pas `k = 0`.** `lignes` vient de
+/// `0078b638` (ELF `78b638`) : `*(u8 *)(*(long *)(font + 0x98) + glyphe)`, et
+/// `0078a11c` remplit `font+0x98` avec le **premier octet de chaque
+/// enregistrement d'index** — la valeur 2 pour tous les glyphes ordinaires du
+/// blob `1_000` (3 pour le premier, 0/4 pour quelques-uns). `1 < 2` est vrai :
+/// `m_dernière = y(k = 1) = -22`, et non `y(k = 0) = 0`.
+///
+/// Le lot `pastille-position-3` avait lu `lignes = 1` et donc `k = 0` : il
+/// obtenait `min(rect.y, 0 + 0, 0 + (-22)) = -22`. Avec `k = 1` :
+///
+/// ```text
+/// m_dernière = -22, m_0 = 0, m_1 = -22
+/// h = min(rect.y, -22 + 0, -22 + (-22)) = min(rect.y, -22, -44) = -44
+/// ```
+///
+/// Soit **deux hauteurs de ligne** : 44 px à l'échelle 1 et 30,8 px en boutique
+/// (`× 0,7`), au lieu de 22 et 15,4. Voir `research/160-pastille-position-4.md`.
+const BADGE_LABEL_HEIGHT: f32 = 2. * LABEL_METRIC_Y;
 
 /// Position écran de la pastille : point projeté de l'habitat (`0073c1b0`,
 /// 008565dc) plus le déplacement de l'aframe fois l'échelle de l'objet, qui
@@ -345,6 +379,11 @@ const BADGE_LABEL_HEIGHT: f32 = -22.;
 /// `DAT_019ac320` est celle de la projection elle-même (00869bcc,
 /// `[monde+0x38]`), `UI+0x11e50` est le zoom, et `[objet+0x350]` la hauteur
 /// mesurée de l'étiquette de nom (`BADGE_LABEL_HEIGHT`).
+///
+/// Vérifié en désassemblage brut (ELF `60d28c`–`60d3fb`) : **un seul `fadd`**
+/// (`60d350`, `fadd s1, s9, s0`) et `mov v0.16b, v8.16b` pour l'abscisse. Aucun
+/// second terme (hauteur du module 221) : la bulle de 60 × 61 est posée par ses
+/// propres offsets de fmodule (`−29, −30`), pas par un décalage ajouté ici.
 fn badge_point(pivot: [f32; 2], offset: [f32; 2], label_height: f32) -> [f32; 2] {
     [
         pivot[0] + offset[0] * quest::SCALE,
@@ -1711,31 +1750,51 @@ mod tests {
         assert_eq!([x, y], [325., 434.]);
     }
 
+    /// `0070bdd0` : `h = min(rect.y, m_dernière + m_0, m_dernière + m_1)` avec
+    /// `m_dernière = y(k = 1) = -22` (le nombre de lignes lu par `0078b638`
+    /// vaut 2 pour un glyphe ordinaire, donc `1 < lignes` est vrai), `m_0 = 0`
+    /// et `m_1 = -22` : `h = -44`, deux hauteurs de ligne. Le rectangle du
+    /// glyphe (position dans l'atlas, positive) ne l'emporte pas.
+    #[test]
+    fn the_label_height_is_the_last_line_plus_the_second_metric() {
+        assert_eq!(super::LABEL_METRIC_Y, -22.);
+        assert_eq!(super::BADGE_LABEL_HEIGHT, -44.);
+        assert_eq!(super::BADGE_LABEL_HEIGHT, 2. * super::LABEL_METRIC_Y);
+        // Les trois candidats de 0070c0d0 : `rect.y` (atlas, positif), puis
+        // `m_dernière + m_0` et `m_dernière + m_1`.
+        let rect_y: f32 = 640.;
+        let m_last = super::LABEL_METRIC_Y;
+        let (m0, m1) = (0., super::LABEL_METRIC_Y);
+        let h = rect_y.min(m_last + m0).min(m_last + m1);
+        assert_eq!(h, super::BADGE_LABEL_HEIGHT);
+        assert_eq!(h, -44.);
+    }
+
     /// `0070d28c` au complet : le terme vaut `[objet+0x350] × DAT_019ac320 ×
     /// UI+0x11e50`, donc la hauteur de l'étiquette multipliée par la même
     /// échelle que la projection (`world_zoom` : 0,7 en boutique, × le zoom
     /// ailleurs). Au pivot de test `[320, 480]`, échelle 1 : `[320, 480 − 34 −
-    /// 22] = [320, 424]`, soit la bulle 22 px plus haut que sans le terme.
+    /// 44] = [320, 402]`, soit la bulle 44 px plus haut que sans le terme.
     #[test]
     fn the_ready_badge_rises_by_the_label_height_at_the_world_scale() {
-        assert_eq!(super::BADGE_LABEL_HEIGHT, -22.);
+        assert_eq!(super::BADGE_LABEL_HEIGHT, -44.);
         let pivot = [320., 480.];
         let offset = [0., -34.];
         let scale = world_zoom(Stage::Animal, 1.);
         assert_eq!(
             super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * scale),
-            [320., 424.]
+            [320., 402.]
         );
         // En boutique le monde est à 0,7 : le terme suit le même facteur.
         let shop = world_zoom(Stage::Market, 1.);
         assert!((shop - 0.7).abs() < 1e-6);
         let [x, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * shop);
         assert_eq!(x, 320.);
-        assert!((y - (480. - 34. - 15.4)).abs() < 1e-4, "y = {y}");
+        assert!((y - (480. - 34. - 30.8)).abs() < 1e-4, "y = {y}");
         // Zoom 2,2 : le terme double comme la projection.
         let zoomed = world_zoom(Stage::Animal, 2.2);
         let [_, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * zoomed);
-        assert!((y - (480. - 34. - 48.4)).abs() < 1e-3, "y = {y}");
+        assert!((y - (480. - 34. - 96.8)).abs() < 1e-3, "y = {y}");
     }
 
     /// `0073c23c` : un objet **posé** prend le coin bas de son empreinte,
