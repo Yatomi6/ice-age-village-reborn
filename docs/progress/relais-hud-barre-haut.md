@@ -1,7 +1,7 @@
 # Relais — lot `hud-barre-haut` (écart V5)
 
 Branche `agent/hud-barre-haut`, base `main` = `2cfb9fde`. Travail en français.
-Détail : [183](../research/183-hud-barre-haut.md).
+Détail : [183](../../research/183-hud-barre-haut.md).
 
 ## Fait
 
