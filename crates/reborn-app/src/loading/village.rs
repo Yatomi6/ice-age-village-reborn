@@ -171,7 +171,60 @@ fn world_zoom(stage: Stage, zoom: f32) -> f32 {
 // Ce fond est donc le décor de la boutique, derrière la pile P0 puis P19 que
 // 005f68d0 parcourt ensuite. Voir research/140, 147 et 152.
 const SHOP_BACKDROP_SPRITE: u16 = 606; // 006e17c8("/58", 6)
-const SHOP_BACKDROP_FRAME: usize = 32; // anim 2, aframe 0
+/// Animation jouée par le lecteur du fond : `0085664c(*(UI+0x1d80), 2,
+/// 0xffffffff, 0)` en tête du cas d'ouverture de P19 (`004c8b64`, 0x4c8cc8).
+/// `+0x2c = 0xffffffff − 1` = boucle infinie (`008569e8` : `iVar1 < 1` remet
+/// l'aframe à 0) ; `+0x1c = 2` est l'index d'animation dans la planche.
+const SHOP_BACKDROP_ANIM: usize = 2;
+/// `00856494` : le lecteur `GLLibPlayer` reçoit `*(u64*)(0x157d230) =
+/// {0, 0xff, 1, 0x21}` aux offsets `+0x24..+0x30`. `+0x30 = 0x21 = 33` est le
+/// multiplicateur de durée d'une aframe (`008568e8` : `param_1[6] ×
+/// 0078b60c(sheet, anim, aframe)`), en millisecondes. `time = 3` sur les
+/// seize aframes de l'animation 2 → 99 ms par image, 1 584 ms par tour.
+const SHOP_BACKDROP_UNIT_MS: u64 = 33;
+/// Première image de l'animation 2 : aframe 32, `frame` 32. C'est la valeur
+/// `0x20` que `0052b70c` passe à `0078b830/0078b868` pour le pas, et l'image
+/// que la boutique peint tant que le lecteur n'a pas avancé.
+const SHOP_BACKDROP_FRAME: usize = 32;
+
+/// `008569e8` : le lecteur du fond avance d'une aframe dès que l'écoulé
+/// atteint `time × 33` ms, et repart à l'aframe 0 à la fin (boucle).
+/// L'horloge `+0x24` part de zéro quand `004c8b64` arme l'animation
+/// (`0085664c` remet `+0x20` et `+0x24` à 0) : elle n'est donc pas celle du
+/// passage, mais celle de l'ouverture de P19.
+fn shop_backdrop_frame(header: &reborn_formats::bsprite::BspriteHeader, ms: u64) -> Option<usize> {
+    let anim = header.anims.get(SHOP_BACKDROP_ANIM)?;
+    let first = usize::from(anim.first_aframe);
+    let count = usize::from(anim.aframe_count);
+    if count == 0 {
+        return None;
+    }
+    let duration = |k: usize| -> Option<u64> {
+        let af = header.aframes.get(first + k)?;
+        Some(u64::from(af.time) * SHOP_BACKDROP_UNIT_MS)
+    };
+    let mut cycle = 0u64;
+    for k in 0..count {
+        cycle += duration(k)?;
+    }
+    if cycle == 0 {
+        return None;
+    }
+    // Boucle : `008569e8` retire la durée tant que l'écoulé la dépasse et
+    // ramène l'index à 0 en fin de tour (`+0x2c` négatif).
+    let mut left = ms % cycle;
+    let mut k = 0usize;
+    while k < count {
+        let d = duration(k)?;
+        if left < d {
+            break;
+        }
+        left -= d;
+        k += 1;
+    }
+    let af = header.aframes.get(first + k.min(count - 1))?;
+    Some(reborn_formats::bsprite::aframe_index(af))
+}
 /// Taille du fmodule `0x20` dans l'atlas (`58.pak_006`, image 168 × 42) : base
 /// du pas et de la bande peinte, toutes deux multipliées par le facteur de
 /// feuille.
@@ -570,6 +623,10 @@ pub(super) struct Projection {
     /// 0071e3bc : image de l'animation `0x30` de `24_004`.
     marker_frame: usize,
     sky: std::cell::RefCell<birds::Sky>,
+    /// Instant d'ouverture de P19 : `004c8b64` crée le lecteur du fond et
+    /// `0085664c` remet son horloge `+0x24` à zéro. Sert de base à l'animation
+    /// de l'eau (008569e8). Vidée hors boutique.
+    shop_opened: std::cell::RefCell<Option<u64>>,
     /// Empreinte de l'habitat, appliquée une fois à l'arrivée.
     habitat: Option<Footprint>,
     /// 0070f130 n'est appelé qu'au début de l'effet (0070bdd0).
@@ -1051,6 +1108,7 @@ impl Projection {
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
             habitat,
             occupied: Default::default(),
+            shop_opened: std::cell::RefCell::new(None),
             passage: Passage::default(),
             family,
         })
@@ -1392,7 +1450,8 @@ impl Projection {
         };
         if stage == Stage::Market {
             // 0052adb0 : le village n'est pas dessiné, 0052b70c remplit l'écran
-            // avec la frame 32 de 58_006 (voir SHOP_BACKDROP_SPRITE).
+            // avec 58_006 (voir SHOP_BACKDROP_SPRITE), image de l'animation 2
+            // que le lecteur UI+0x1d80 fait tourner (image 32 → 47).
             let sheet = self.sheets.get(&SHOP_BACKDROP_SPRITE)?;
             let atlas = Atlas {
                 id: u32::from(SHOP_BACKDROP_SPRITE),
@@ -1413,17 +1472,33 @@ impl Projection {
             let scale = zoom * sheet.factor;
             let step = SHOP_BACKDROP_TILE.map(|v| v * zoom * SHOP_BACKDROP_METRIC);
             let corners = shop_backdrop_corners(center, zoom, anchor);
+            // L'animation du fond démarre à l'ouverture de P19 : l'horloge du
+            // lecteur (`+0x24`) est remise à zéro par 0085664c dans 004c8b64.
+            // 008569e8 l'avance de time × 33 ms par aframe, en boucle sur les
+            // seize aframes de l'animation 2 (1 584 ms par tour).
+            let opened = *self.shop_opened.borrow();
+            let opened = match opened {
+                Some(start) => start,
+                None => {
+                    let start = now;
+                    *self.shop_opened.borrow_mut() = Some(start);
+                    start
+                }
+            };
+            let frame = shop_backdrop_frame(&sheet.header, now.saturating_sub(opened))
+                .unwrap_or(SHOP_BACKDROP_FRAME);
             for pivot in shop_backdrop_tiles(
                 corners[0],
                 corners[1],
                 step,
                 [width as f32, REFERENCE_HEIGHT],
             ) {
-                let mut item = Item::new(Content::Frame(atlas, SHOP_BACKDROP_FRAME), pivot);
+                let mut item = Item::new(Content::Frame(atlas, frame), pivot);
                 item.scale = [scale; 2];
                 items.push(item);
             }
         } else {
+            *self.shop_opened.borrow_mut() = None;
             for (row, line) in self.ground_frames.iter().enumerate() {
                 for (col, &frame) in line.iter().enumerate() {
                     let pivot = screen(tile_world(row as i32, col as i32), center, zoom, anchor);
@@ -2417,6 +2492,99 @@ mod tests {
                     && p[1] < t[1] + step[1]),
                 "{p:?} hors de l'eau"
             );
+        }
+    }
+
+    /// Planche `58.pak_006` réduite à ses animations, telles que lues dans
+    /// `meta/58.pak_006.bin` : huit animations, les quatre premières de seize
+    /// aframes (`frame` = index, `time` 3, offsets nuls), les quatre dernières
+    /// d'une seule.
+    fn water_header() -> reborn_formats::bsprite::BspriteHeader {
+        use reborn_formats::bsprite::{AFrame, Anim, BspriteHeader};
+        let mut anims = Vec::new();
+        let mut aframes = Vec::new();
+        for (index, count) in [16usize, 16, 16, 16, 1, 1, 1, 1].into_iter().enumerate() {
+            anims.push(Anim {
+                aframe_count: count as u16,
+                first_aframe: aframes.len() as u16,
+            });
+            let _ = index;
+            for k in 0..count {
+                let frame = aframes.len();
+                aframes.push(AFrame {
+                    frame: frame as u8,
+                    time: if count == 1 { 1 } else { 3 },
+                    x: 0,
+                    y: 0,
+                    flags: 0,
+                });
+                let _ = k;
+            }
+        }
+        BspriteHeader {
+            flags: 0,
+            modules: Vec::new(),
+            fmodules: Vec::new(),
+            rects: Vec::new(),
+            frames: Vec::new(),
+            aframes,
+            anims,
+            width: 0,
+            height: 0,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        }
+    }
+
+    /// L'eau de la boutique n'est pas une image fixe : `004c8b64` arme
+    /// `0085664c(lecteur, 2, 0xffffffff, 0)`, donc l'animation 2 de `/58`
+    /// entrée 6 (seize aframes, `frame` 32 à 47), et `008569e8` l'avance de
+    /// `time × 33` ms (`+0x30 = 0x21` posé par 00856494) en bouclant.
+    #[test]
+    fn the_shop_water_animation_runs_sixteen_frames_at_99_ms() {
+        assert_eq!(SHOP_BACKDROP_ANIM, 2);
+        assert_eq!(SHOP_BACKDROP_UNIT_MS, 0x21);
+        assert_eq!(SHOP_BACKDROP_FRAME, 32);
+        let header = water_header();
+        // 3 × 33 = 99 ms par image, 16 × 99 = 1 584 ms par tour.
+        let per_frame = 3 * SHOP_BACKDROP_UNIT_MS;
+        assert_eq!(per_frame, 99);
+        let cycle = 16 * per_frame;
+        assert_eq!(cycle, 1584);
+        // La première image est bien celle que 0052b70c dimensionne (0x20).
+        assert_eq!(shop_backdrop_frame(&header, 0), Some(SHOP_BACKDROP_FRAME));
+        // Chaque aframe tient exactement 99 ms.
+        for (k, ms) in [(0, 0), (1, 99), (2, 198), (15, 15 * 99)] {
+            let expected = SHOP_BACKDROP_FRAME + k;
+            assert_eq!(shop_backdrop_frame(&header, ms), Some(expected), "{ms}");
+            assert_eq!(
+                shop_backdrop_frame(&header, ms + 98),
+                Some(expected),
+                "{ms} + 98"
+            );
+        }
+        // Boucle : la 16e aframe dure jusqu'à 1 583 ms, puis on repart à 32.
+        assert_eq!(shop_backdrop_frame(&header, 15 * 99 + 98), Some(47));
+        assert_eq!(shop_backdrop_frame(&header, cycle), Some(32));
+        assert_eq!(shop_backdrop_frame(&header, cycle + 99), Some(33));
+        assert_eq!(shop_backdrop_frame(&header, 10 * cycle + 5 * 99), Some(37));
+        // Le tour complet montre les seize images de l'animation 2, dans
+        // l'ordre, sans en sauter ni en répéter hors boucle.
+        let mut seen = Vec::new();
+        for step in 0..16u64 {
+            seen.push(shop_backdrop_frame(&header, step * per_frame).unwrap());
+        }
+        assert_eq!(seen, (32..48).collect::<Vec<usize>>());
+        // Aucune image hors de la planche (68 frames) n'est demandée.
+        assert!(seen.iter().all(|f| *f < 68));
+        // Les offsets d'aframe de l'animation 2 sont nuls : le pivot de chaque
+        // tuile ne bouge pas d'une image à l'autre.
+        let anim = &header.anims[SHOP_BACKDROP_ANIM];
+        for k in 0..usize::from(anim.aframe_count) {
+            let af = &header.aframes[usize::from(anim.first_aframe) + k];
+            assert_eq!((af.x, af.y, af.flags), (0, 0, 0));
         }
     }
 
