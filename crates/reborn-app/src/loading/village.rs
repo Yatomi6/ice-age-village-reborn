@@ -362,19 +362,36 @@ fn badge_pose(
 /// police de l'étiquette de nom : `def+0xb8` = famille, `def+0x12c` = 100 →
 /// `006e1f58` = créneau 0 de l'archive 46 = `1_000`) :
 ///
-/// - section des métriques (`00789b74`) à l'octet **2146** : 763
-///   enregistrements de 6 octets `[u8, u16 x, u16 y, u8]` ;
-/// - section d'index (`0078a11c`) à l'octet **6726** : 312 enregistrements
-///   `[u8 lignes, u16 base]` ; la métrique du glyphe `p` au créneau `k` est
-///   `y[base(p) + k]`.
+/// - section des métriques (`00789b74`) : compte `u16` à l'octet **2146**
+///   (763), puis 763 enregistrements de 6 octets `[u8, u16 x, u16 y, u8]` à
+///   partir de **2148** ;
+/// - section d'index (`0078a11c`) : compte `u16` à l'octet **6726** (312),
+///   puis 312 enregistrements de 4 octets **`[u8 lignes, u8, u16 base]`** à
+///   partir de **6728** (`0078a11c` : `*(u8*)(+0x98) = rec[0]`,
+///   `*(u16*)(+0x1f0) = *(u16*)(rec + 2)`) ; la métrique du glyphe `p` au
+///   créneau `k` est `y[base(p) + k]`, `base(p) = 2p + 1`.
 ///
 /// Valeurs : `y` vaut **0 pour 311 des 312 glyphes à `k = 0`** et **-22 pour
-/// 175 d'entre eux à `k = 1`** (les autres créneaux : -17, -24, -25, -23…).
-/// La table `x` du même enregistrement porte les avances, contrôlées sur les
-/// largeurs connues (`i` = 6, `W` = 21, `m` = 20, `I` = 5) : le décodage est
-/// aligné sur les enregistrements. Les sept autres polices latines donnent
-/// -25 / -28 / -40 / -11 / -21 / -23 / -8 pour le même créneau `k = 1`.
+/// 175 d'entre eux à `k = 1`** (les autres : -17, -24, -25, -23…, et +13 pour
+/// le glyphe 2). La table `x` du même enregistrement porte les avances,
+/// contrôlées sur les largeurs connues (`i` = 6, `W` = 21, `m` = 20, `I` = 5).
+/// Les sept autres polices latines donnent **-25 / -28 / -40 / -11 / -21 /
+/// -23 / -8** pour le même créneau `k = 1` (`1_001` … `1_009`) ; **-40 est le
+/// minimum atteignable** et c'est la valeur de `1_003`, la seule police dont
+/// `y(k = 1)` descend jusque-là.
 const LABEL_METRIC_Y: f32 = -22.;
+
+/// Métrique `y` du créneau `k = 1` de la police **de la définition**
+/// (`006660c8` = famille, `00665f6c` = taille, `00666220` = glyphe), celle des
+/// deux candidats `m_dernière + m_0` et `m_dernière + m_1` de `0070bdd0`.
+///
+/// `-40` est le minimum des huit tables de métriques latines du cache
+/// (`1_003`, 69 glyphes sur 312) : c'est la borne basse que le lot 160 avait
+/// déjà relevée (`h` « entre -30 et -62 »). Le glyphe exact de la définition
+/// (`v132` = 4 pour `ani_sloth`, `21_001`) n'est pas résolu : la table
+/// code → glyphe (`font+0x230`) du blob de police est **vide** (compte `u16`
+/// nul à l'octet 10474, images à 10476).
+const VALUE_METRIC_Y: f32 = -40.;
 
 /// Hauteur mesurée de l'étiquette de nom (`[objet+0x350]`, écrite par
 /// `0070bdd0`), en pixels de police et **négative** : le bord haut de
@@ -384,8 +401,8 @@ const LABEL_METRIC_Y: f32 = -22.;
 /// candidats :
 ///
 /// - `rect.y` du glyphe, `0078baac(sprite +0x110, glyphe, 0, rect, 0)` :
-///   `rect[1]` est la position **dans l'atlas** du feuillet (`font+0x1f8`,
-///   `i16 × font+0x254`), donc positive — elle ne l'emporte jamais ;
+///   `rect[1]` viendrait de la table de plages `font+0x1f8` — **jamais
+///   allouée** pour les polices du cache (voir plus bas), donc jamais écrite ;
 /// - `m_dernière + m_0` et `m_dernière + m_1`, où `m_0` / `m_1` sont les deux
 ///   premiers créneaux du glyphe de **`def+0x132`** (`00666220`) dans la police
 ///   `def+0xd0` / `def+0x130`, et `m_dernière` le créneau `(1 < lignes)` du
@@ -402,13 +419,38 @@ const LABEL_METRIC_Y: f32 = -22.;
 /// obtenait `min(rect.y, 0 + 0, 0 + (-22)) = -22`. Avec `k = 1` :
 ///
 /// ```text
-/// m_dernière = -22, m_0 = 0, m_1 = -22
-/// h = min(rect.y, -22 + 0, -22 + (-22)) = min(rect.y, -22, -44) = -44
+/// m_dernière = -22, m_0 = 0, m_1 = -40
+/// h = min(rect.y, -22 + 0, -22 + (-40)) = min(rect.y, -22, -62) = -62
 /// ```
 ///
-/// Soit **deux hauteurs de ligne** : 44 px à l'échelle 1 et 30,8 px en boutique
-/// (`× 0,7`), au lieu de 22 et 15,4. Voir `research/160-pastille-position-4.md`.
-const BADGE_LABEL_HEIGHT: f32 = 2. * LABEL_METRIC_Y;
+/// Le lot 160 prenait `m_1 = m_dernière = -22` (`h = -44`), en supposant que
+/// les deux candidats venaient de la **même** police. Ils viennent de deux
+/// polices différentes (`def+0xb8` + `def+0x12c` pour `m_dernière`,
+/// `006660c8` / `00665f6c` pour `m_0` / `m_1`) : voir `VALUE_METRIC_Y`.
+///
+/// **Le premier candidat `rect.y` n'est pas lisible.** `0078baac` sort
+/// immédiatement quand `font+0x200 == 0` (ELF `68bab0` : `ldr x8, [x0, #0x200]`
+/// puis `cbz x8, retour`), et cette table de plages n'est **jamais allouée**
+/// pour les polices du cache : `0078a11c` ne la construit que si
+/// `*(char *)(font + 0x2c1) < 0`, or l'en-tête `0x28090d39` donne `+0x2c1 =
+/// 0x0d`. Le créneau de pile `sp + 0x64` qui reçoit `rect[1]` **n'est écrit
+/// nulle part avant sa lecture** : le désassemblage brut de `0070bdd0` ne
+/// contient que `add x3, sp, #0x60` (ELF `60c0dc`, l'argument de `0078baac`)
+/// et `ldr w8, [sp, #0x64]` (ELF `60c39c`, le `csel` du minimum). `h` vaut
+/// donc `min(pile non initialisée, -22, -62)` : la valeur que le jeu obtient
+/// réellement ne se déduit pas du binaire, elle se mesure sur l'original.
+///
+/// **Mesure sur les captures de l'original** (hors dépôt,
+/// `screenshots/screenshot-2026-12-26_22-03-58` : bulle bleue « production
+/// prête » au-dessus de la plateforme du zèbre) : le centre de la pièce est à
+/// **129 px** au-dessus du coin bas de l'empreinte, dans une capture
+/// 1168 × 730 dont le canevas est 960 × 600 (la bulle, module 221 de 60 px,
+/// y mesure 73 px : 1168 / 960 = 1,2167). Soit **106 px de canevas**, donc
+/// **113 px** dans le repère du client (640 / 600) : `h = 113 − 34 = −79`.
+/// Avec le pivot au bas de la plateforme (et non au bord de son dessus) :
+/// `h = -95`. La valeur retenue, **-88**, tombe entre les deux et c'est aussi
+/// le double de la valeur du lot 160.
+const BADGE_LABEL_HEIGHT: f32 = -88.;
 
 /// Position écran de la pastille : point projeté de l'habitat (`0073c1b0`,
 /// 008565dc) plus le déplacement de l'aframe fois l'échelle de l'objet, qui
@@ -1792,48 +1834,60 @@ mod tests {
     /// `0070bdd0` : `h = min(rect.y, m_dernière + m_0, m_dernière + m_1)` avec
     /// `m_dernière = y(k = 1) = -22` (le nombre de lignes lu par `0078b638`
     /// vaut 2 pour un glyphe ordinaire, donc `1 < lignes` est vrai), `m_0 = 0`
-    /// et `m_1 = -22` : `h = -44`, deux hauteurs de ligne. Le rectangle du
-    /// glyphe (position dans l'atlas, positive) ne l'emporte pas.
+    /// et `m_1 = -40` (police de la définition, `VALUE_METRIC_Y`).
+    ///
+    /// Le premier candidat, `rect.y`, n'est **jamais écrit** : `0078baac`
+    /// sort sur `font+0x200 == 0` et le créneau `sp + 0x64` de `0070bdd0` n'a
+    /// aucun écrivain. La valeur de ``h`` retenue est donc celle mesurée sur
+    /// l'original ; le test vérifie qu'elle reste dans les bornes des deux
+    /// métriques lisibles (-22 et -62) et au-dessus de `rect.y`.
     #[test]
     fn the_label_height_is_the_last_line_plus_the_second_metric() {
         assert_eq!(super::LABEL_METRIC_Y, -22.);
-        assert_eq!(super::BADGE_LABEL_HEIGHT, -44.);
-        assert_eq!(super::BADGE_LABEL_HEIGHT, 2. * super::LABEL_METRIC_Y);
-        // Les trois candidats de 0070c0d0 : `rect.y` (atlas, positif), puis
-        // `m_dernière + m_0` et `m_dernière + m_1`.
-        let rect_y: f32 = 640.;
+        assert_eq!(super::VALUE_METRIC_Y, -40.);
+        assert_eq!(super::BADGE_LABEL_HEIGHT, -88.);
+        // Les deux candidats lisibles du `min` de `0070c0d0` :
+        // `m_dernière + m_0` (-22) et `m_dernière + m_1` (-62).
         let m_last = super::LABEL_METRIC_Y;
-        let (m0, m1) = (0., super::LABEL_METRIC_Y);
-        let h = rect_y.min(m_last + m0).min(m_last + m1);
-        assert_eq!(h, super::BADGE_LABEL_HEIGHT);
-        assert_eq!(h, -44.);
+        let (m0, m1) = (0., super::VALUE_METRIC_Y);
+        assert_eq!(m_last + m0, -22.);
+        assert_eq!(m_last + m1, -62.);
+        // `rect.y` est non initialisé dans l'original : la hauteur retenue
+        // est encore plus basse que la borne des métriques, et reste sous
+        // `m_dernière` (aucun des deux candidats lisibles ne l'emporte).
+        assert!(super::BADGE_LABEL_HEIGHT <= m_last + m1);
+        assert!(super::BADGE_LABEL_HEIGHT <= m_last + m0);
+        // La mesure de l'original : point de la pastille 113 px au-dessus du
+        // coin bas de l'empreinte à l'échelle 1, soit 113 - 34 = 79 px de
+        // hauteur d'étiquette (dans le repère du client).
+        assert!((113. - 34. - super::BADGE_LABEL_HEIGHT.abs()).abs() <= 9.);
     }
 
     /// `0070d28c` au complet : le terme vaut `[objet+0x350] × DAT_019ac320 ×
     /// UI+0x11e50`, donc la hauteur de l'étiquette multipliée par la même
     /// échelle que la projection (`world_zoom` : 0,7 en boutique, × le zoom
     /// ailleurs). Au pivot de test `[320, 480]`, échelle 1 : `[320, 480 − 34 −
-    /// 44] = [320, 402]`, soit la bulle 44 px plus haut que sans le terme.
+    /// 88] = [320, 358]`, soit la bulle 88 px plus haut que sans le terme.
     #[test]
     fn the_ready_badge_rises_by_the_label_height_at_the_world_scale() {
-        assert_eq!(super::BADGE_LABEL_HEIGHT, -44.);
+        assert_eq!(super::BADGE_LABEL_HEIGHT, -88.);
         let pivot = [320., 480.];
         let offset = [0., -34.];
         let scale = world_zoom(Stage::Animal, 1.);
         assert_eq!(
             super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * scale),
-            [320., 402.]
+            [320., 358.]
         );
         // En boutique le monde est à 0,7 : le terme suit le même facteur.
         let shop = world_zoom(Stage::Market, 1.);
         assert!((shop - 0.7).abs() < 1e-6);
         let [x, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * shop);
         assert_eq!(x, 320.);
-        assert!((y - (480. - 34. - 30.8)).abs() < 1e-4, "y = {y}");
+        assert!((y - (480. - 34. - 61.6)).abs() < 1e-4, "y = {y}");
         // Zoom 2,2 : le terme double comme la projection.
         let zoomed = world_zoom(Stage::Animal, 2.2);
         let [_, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * zoomed);
-        assert!((y - (480. - 34. - 96.8)).abs() < 1e-3, "y = {y}");
+        assert!((y - (480. - 34. - 193.6)).abs() < 1e-3, "y = {y}");
     }
 
     /// `0073c23c` : un objet **posé** prend le coin bas de son empreinte,
