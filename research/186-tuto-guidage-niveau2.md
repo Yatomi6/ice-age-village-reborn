@@ -13,3 +13,8 @@ Profil neuf, nid libre (22, 00675044). Vtable 01932dd0, +10 → 006fa474 filtre 
 006fa524 écrit la cible. +ec différent de 4 conserve l’état initial 0 (006fa3f0), 4 saute à 8 (006fa6d0).
 +28 → 006fa7c4, état 0 → 1, table 016731e0 → 006faa3c. 006faab4 lit 0078b968, rang 4.
 Centre = pivot monde moins en Y la hauteur mise à l’échelle × UI+11e50 (profil 0,5 de 79/91), seuil nul, sans FOCUS_LIFT.
+
+006facac, table 0167320c : état 1 → 006fad2c exige l’objet +68, état 2 → 006fad40 exige P6 fiche 3.
+005e0850, branche +ec ≠ 4 → 004e1838, filtrage 006f7e3c puis 004e2368 direct ou via 006f36cc.
+004e2368 ferme P6, contrôle UI+710 et compare pour 2/3 les espèces des nids. Correspondance → 004e250c.
+Sinon 004cc148 → 00497640(0x1e,0,1), P30. État 5 → 006fad18 exige P30 fiche 5. Aucun achat sur le pan.
