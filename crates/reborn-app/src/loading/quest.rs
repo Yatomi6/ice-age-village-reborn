@@ -572,6 +572,18 @@ impl Panel {
         Some(())
     }
 
+    // Profil neuf seulement (recherche 186) : le bouton est construit par
+    // go_to_available pour la tâche 10 de l’habitat déjà placé.
+    pub(super) fn guides_first_family(&self, log: &QuestLog) -> bool {
+        let Some(list) = &self.list else { return false };
+        let Some(def) = log.active_def().filter(|d| d.name == list.quest) else {
+            return false;
+        };
+        list.objectives.iter().zip(&def.tasks).any(|(obj, key)| {
+            obj.go_to.is_some() && !log.is_task_done(&list.quest, key)
+        })
+    }
+
     pub(super) fn go_to_habitat(&self, point: Vec2, width: i32, log: &QuestLog) -> bool {
         let Some(list) = &self.list else { return false };
         let Some(def) = log.active_def().filter(|d| d.name == list.quest) else {
@@ -1137,13 +1149,24 @@ mod tests {
                 let start = origin(&panel.rows, 11, width as i32).unwrap();
                 let button = row_pivot(&panel.rows, start, list.frame.half_size().unwrap(), 0)
                     + row_offset(&panel.rows, 19);
-                let pixel = button * vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.);
+                let unit = vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.);
+                let close = origin(&panel.rows, panel.zone, width as i32).unwrap();
+                assert!(panel.hit(close, width as i32));
+                assert!(!panel.go_to_habitat(close, width as i32, &log));
                 let hud = screen.preview.as_mut().unwrap();
                 assert!(hud.quests.get_mut().accept(&def.name, 100));
-                hud.quest_panel.replace(Some(panel));
-                assert!(hud.release_at(size, pixel, 101, None));
-                assert!(hud.quest_panel.borrow().is_none());
-                assert_eq!(hud.quests.get_mut().remaining_tasks(&def.name), 2);
+                let scene = screen.projection.as_mut().unwrap();
+                scene.passage.begin(0);
+                scene.update_camera(3000, reborn_core::tutorial::Stage::Exhausted, false).unwrap();
+                let reopened = Panel::load(&cache, &lang, def, &log, Phase::Tasks, habitat).unwrap();
+                for (panel, point) in [(panel, button), (reopened, close)] {
+                    hud.quest_panel.replace(Some(panel));
+                    assert!(hud.release_at(size, point * unit, 101, None));
+                    assert!(hud.quest_panel.borrow().is_none());
+                    assert!(hud.guide_habitat.replace(false));
+                    scene.guide_to_habitat(3000).unwrap();
+                    assert_eq!(hud.quests.get_mut().remaining_tasks(&def.name), 2);
+                }
             }
         });
     }

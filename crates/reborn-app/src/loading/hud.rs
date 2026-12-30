@@ -144,6 +144,9 @@ pub(in crate::loading) struct Habitat {
     /// `006c9af0` pose `+0x52` sur la définition ouverte ; `006c7be0` la relit
     /// au retour au village, une seule fois par quête ouverte.
     quest_intro: std::cell::Cell<bool>,
+    /// 006cd734 / 004e5fac : la fermeture de P8 en phase `Tasks` demande le
+    /// recentrage sur le premier habitat (006faa3c).
+    guide_habitat: Cell<bool>,
     quest_cache: std::path::PathBuf,
     quest_lang: LoadedLang,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
@@ -495,6 +498,7 @@ impl Habitat {
             quest_panel: std::cell::RefCell::new(None),
             quest_intro: std::cell::Cell::new(false),
             quest_def: Cell::new(None),
+            guide_habitat: Cell::new(false),
             quest_cache: cache.to_owned(),
             quest_lang: lang.clone(),
             rate,
@@ -535,6 +539,9 @@ impl Habitat {
         // l'acteur, et son rectangle sert au test de clic. `draw` de la scène
         // tourne avant celui-ci, la bulle apparaît donc à l'image suivante.
         if let Some(scene) = &screen.projection {
+            if self.guide_habitat.replace(false) {
+                scene.guide_to_habitat((get_time() * 1000.) as u64);
+            }
             scene.set_quest_marker(self.quest_offer.get());
             self.quest_rect.set(scene.quest_marker_rect());
         }
@@ -1163,7 +1170,7 @@ impl Habitat {
         // sous l'emprunt, puis appliquée après l'avoir relâché.
         enum QuestAction {
             Stay,
-            Close,
+            Close { guide: bool },
             AcceptIntro,
         }
         let action = {
@@ -1171,14 +1178,18 @@ impl Habitat {
             match guard.as_mut() {
                 None => None,
                 Some(panel) => {
-                    // 006cd734 → 004e6018 : retour au village, sans achat implicite.
-                    if panel.go_to_habitat(p, w, self.quests.get_mut()) {
-                        Some(QuestAction::Close)
-                    } else if panel.hit(p, w) {
-                        match panel.phase() {
-                            quest::Phase::Intro => Some(QuestAction::AcceptIntro),
-                            quest::Phase::Tasks => Some(QuestAction::Close),
+                    // GO (006cd734) et croix (004e5fac) -> 004e6018 -> 004e5130.
+                    if panel.phase() == quest::Phase::Tasks {
+                        let log = self.quests.get_mut();
+                        if panel.hit(p, w) || panel.go_to_habitat(p, w, log) {
+                            Some(QuestAction::Close {
+                                guide: panel.guides_first_family(log),
+                            })
+                        } else {
+                            Some(QuestAction::Stay)
                         }
+                    } else if panel.hit(p, w) {
+                        Some(QuestAction::AcceptIntro)
                     } else {
                         Some(QuestAction::Stay)
                     }
@@ -1187,8 +1198,9 @@ impl Habitat {
         };
         match action {
             Some(QuestAction::Stay) => return true,
-            Some(QuestAction::Close) => {
+            Some(QuestAction::Close { guide }) => {
                 *self.quest_panel.borrow_mut() = None;
+                self.guide_habitat.set(guide);
                 return true;
             }
             Some(QuestAction::AcceptIntro) => {
