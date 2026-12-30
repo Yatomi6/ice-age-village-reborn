@@ -6,6 +6,8 @@ Tranche 1 encore **ouverte** après l'essai propriétaire du 30 décembre 2026.
 
 Travaille **en français**. Lis, dans cet ordre, avant d'écrire une ligne :
 
+**Commence par ton digest** (une page par écart, déjà établi + ce qui reste ouvert) : [V1-marcheurs](../evidence/V1-marcheurs.md), [V2-oiseaux](../evidence/V2-oiseaux.md), [V3-ocean](../evidence/V3-ocean.md), [B4-fond-boutique](../evidence/B4-fond-boutique.md), [H2-croix](../evidence/H2-croix.md).
+
 **Aucune vérification visuelle n'est demandée** : tu n'as pas à capturer l'écran ni à comparer à l'original. Toutes tes valeurs viennent des fichiers de l'APK (binaire décompilé, tables, `.LANG`, assets). C'est **le propriétaire** qui juge le rendu à l'écran et signale ce qui ne va pas : ton rôle est de rendre chaque valeur traçable jusqu'à sa source.
 
 

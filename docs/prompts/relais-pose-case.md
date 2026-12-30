@@ -6,6 +6,8 @@ Tranche 1 encore **ouverte**.
 
 Travaille **en français**. Lis, dans cet ordre, avant d'écrire une ligne :
 
+**Commence par ton digest** (une page par écart, déjà établi + ce qui reste ouvert) : [H1-pose](../evidence/H1-pose.md).
+
 1. `AGENTS.md` — règles absolues (aucun asset ni texte propriétaire dans Git,
    rien d'inventé).
 2. `docs/progress/board.md`, `docs/progress/reprise-tranche-1.md`.

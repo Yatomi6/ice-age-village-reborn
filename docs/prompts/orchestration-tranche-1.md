@@ -18,6 +18,14 @@ nurserie vide sans œuf). Retirés du reste à faire.
    `cargo test --locked -p reborn-core <filtre>` (quelques secondes), pas le
    contrôle complet.
 
+## Digests de preuves
+
+Chaque écart a un **digest d'une page** dans
+[`docs/evidence/`](../evidence/README.md) : ce qui est déjà établi (adresses,
+champs, faits), ce qui reste ouvert, le fichier à modifier. La consigne d'un
+lot commence par le digest au lieu des 6 notes `research/` (~2 000 lignes).
+Un digest est un point de départ, jamais une preuve.
+
 ## Outils communs (30 décembre, soir)
 
 **Chercher dans le dump, pas dans Ghidra.** Toutes les fonctions décompilées

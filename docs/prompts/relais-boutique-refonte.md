@@ -6,6 +6,8 @@ Tranche 1 encore **ouverte**.
 
 Travaille **en français**. Lis, dans cet ordre, avant d'écrire une ligne :
 
+**Commence par ton digest** (une page par écart, déjà établi + ce qui reste ouvert) : [B1-categories](../evidence/B1-categories.md), [B2-catalogue](../evidence/B2-catalogue.md), [B3-soldes](../evidence/B3-soldes.md), [B5-marqueur](../evidence/B5-marqueur.md), [B6-verso](../evidence/B6-verso.md).
+
 1. `AGENTS.md` — règles absolues (aucun asset ni texte propriétaire dans Git,
    rien d'inventé).
 2. `docs/progress/board.md`, `docs/progress/reprise-tranche-1.md`.
