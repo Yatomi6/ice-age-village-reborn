@@ -27,6 +27,27 @@ Le lot précédent a corrigé deux choses et en a écarté une :
   et **la moitié haute de l'écran reste au fond d'effacement** (noir avant,
   bleu maintenant). Le lot l'a donc **retiré**.
 
+## Ce que le propriétaire a décrit de l'original (capture privée, hors dépôt)
+
+La composition attendue, décrite par le propriétaire, du haut vers le bas :
+
+| Zone | Contenu |
+|---|---|
+| **haut ≈ 45 % de la hauteur** | **ciel** : dégradé bleu, plus clair en haut, plus pâle vers l'horizon |
+| **ligne d'horizon ≈ 45 %** | séparation nette ciel / mer |
+| **dessous, ≈ 47 %** | **mer** bleu foncé texturée (vagues), jusqu'au bas |
+| **bas ≈ 8 %** | **bande de neige / banquise**, avec des blocs de glace aux deux coins bas |
+| **acteurs** | **aucun** : ni Manny ni Sid visibles derrière le panneau |
+
+Le panneau P19 occupe le centre-droit (liste de catégories verticale à gauche,
+grille 3 × 2 de fiches à droite) — le décor n'est donc visible qu'autour.
+
+C'est **exactement** ce que produit le cadrage `00552ddc(UI, 1)` =
+`(−159, −370)` : la carte descend, le haut reste au **clear bleu ciel** (le ciel),
+l'eau pavée occupe le milieu, la neige est le bas de la carte. **Le ciel n'est
+donc pas un défaut : c'est le décor.** À toi de confirmer par la source que la
+neige et la mer viennent bien de la carte et le ciel du `glClear`.
+
 ## L'hypothèse à vérifier
 
 **Ce bleu ciel en haut de l'écran est peut-être le bon résultat.** Le binaire
