@@ -764,6 +764,23 @@ fn village_cells(map: &Village, elements: &[ElementDef]) -> Option<Vec<u32>> {
             collision(model)?,
         );
     }
+    // 004c743c : chaque `land_lock` créé par 004bba68 (+0xe4 = 1) rouvre
+    // 0x400 avec l'empreinte du modèle (99,0) : 7 × 14 (0068455c via
+    // 004bd1a8, largeur +0x13c = 7, hauteur +0x13a = 14). La grille réelle
+    // descend donc à y = 13, pas y = 6 (research 142). Les objets déjà posés
+    // gardent leur masque (occupy a retiré 0x01, release ne touche pas au
+    // reste).
+    for &(x, y) in &map.plots {
+        grid.release(
+            Rect {
+                x,
+                y,
+                width: 7,
+                height: 14,
+            },
+            0x400,
+        );
+    }
     Some(grid.cells().to_vec())
 }
 
@@ -1428,12 +1445,17 @@ mod tests {
         let _ = now;
     }
 
-    /// 0065d4f0 puis 0073c23c sur la grille du cache : Sid (acteur 0, slot 5,
-    /// 46_005) finit sur (10,6), Manny (acteur 1, slot 3, 46_003) sur (4,6).
-    /// 0073c23c projette la case augmentée de l'emprise 1 × 1 (0073b304,
-    /// 0073d0ec sans modèle) : le monde est `project(x + 1, y + 1)`.
+    /// Grille réelle du cache : 004bba68 ouvre 7 × 7, pose les objets, puis
+    /// 004c743c rouvre chaque parcelle sur 7 × 14 (modèle (99,0), +0xe4 = 1).
+    /// Les origines 006cc798 de Sid (acteur 0, slot 5, 46_005) en (10,7) et de
+    /// Manny (acteur 1, slot 3, 46_003) en (4,13) sont alors libres (0x001) et
+    /// 0071f2d8 les déclare franchissables : le premier 0071ee64 ne lance ni
+    /// 0065d4f0 ni 0073c23c. 006cc798 → 006cd254 → 0073cdfc pose le monde à
+    /// `project(case)` pour les deux ; les deux gardent leur arrêt d'origine
+    /// (anim 6 dir 3 pour Sid, anim 5 dir 2 pour Manny) et 0071b7f4 remplace
+    /// la cible par la voisine franchissable.
     #[test]
-    fn actors_start_on_their_first_free_cells_and_world() {
+    fn actors_stay_on_their_free_origins_once_parcels_expand_to_y13() {
         const S: i32 = 14;
         let mut cells = vec![0x401_u32; (S * S) as usize];
         for x in 0..=7 {
@@ -1445,17 +1467,77 @@ mod tests {
         for y in 3..=5 {
             cells[(4 + S * y) as usize] = 0x46;
         }
+        // 004bba68 : 7 × 7 par parcelle (les objets ci-dessus sont posés
+        // après cette passe).
+        let release = |cells: &mut Vec<u32>, width: i32, height: i32| {
+            for (px, py) in [(0, 0), (7, 0)] {
+                for y in py..py + height {
+                    for x in px..px + width {
+                        let i = (x + S * y) as usize;
+                        cells[i] = (cells[i] & !0x400).max(1);
+                    }
+                }
+            }
+        };
+        let mut closed = cells.clone();
+        release(&mut closed, 7, 7);
+        // État d'avant 004c743c : (10,7) et (4,13) sont hors parcelle, donc
+        // 0065d4f0 y rendait (10,6) et (4,6).
+        let grid = Grid::new(S, S, closed).unwrap();
+        let probe = Rect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        };
+        assert_eq!(
+            grid.first_free(
+                Rect {
+                    x: 10,
+                    y: 7,
+                    ..probe
+                },
+                reborn_core::village::Mask::Override(0x6f4),
+                100
+            ),
+            Some((10, 6))
+        );
+        assert_eq!(
+            grid.first_free(
+                Rect {
+                    x: 4,
+                    y: 13,
+                    ..probe
+                },
+                reborn_core::village::Mask::Override(0x6f4),
+                100
+            ),
+            Some((4, 6))
+        );
+        // 004c743c : 7 × 14, après les objets.
+        release(&mut cells, 7, 14);
+        assert_eq!(cells[(10 + S * 7) as usize], 0x001);
+        assert_eq!(cells[(4 + S * 13) as usize], 0x001);
         let origins = [[10, 7], [4, 13]];
         let slots = [5_u16, 3];
         let dirs = [3_u32, 2];
         let mut list = Vec::new();
-        for (index, (&[x, y], &slot)) in origins.iter().zip(&slots).enumerate() {
-            let mut w = walker([x, y]);
-            w.slot = slot;
+        for (index, &origin) in origins.iter().enumerate() {
+            let found = search(&cells, S, S, origin, SEARCH_MASK).unwrap();
+            assert_eq!(found, origin, "0065d37c rend l'origine libre");
+            let mut w = walker(found);
+            w.slot = slots[index];
             w.world = super::super::GRID
-                .project([x as f32, y as f32])
+                .project([found[0] as f32, found[1] as f32])
                 .map(|v| v as f32);
-            w.target = cell_target([x, y]);
+            w.target = cell_target(found);
+            let neighbour = match dirs[index] {
+                3 => [found[0], found[1] + 1],
+                _ => [found[0] + 1, found[1]],
+            };
+            if passable(cells[(neighbour[0] + S * neighbour[1]) as usize]) {
+                w.target = cell_target(neighbour);
+            }
             w.animation = usize::try_from(animation(0, dirs[index], 0).unwrap()).unwrap();
             w.speed = SPEEDS[index].unwrap();
             list.push(w);
@@ -1470,23 +1552,25 @@ mod tests {
             last: None,
             list,
         };
-        assert_eq!(herd.first_free([10, 7]), Some([10, 6]));
-        assert_eq!(herd.first_free([4, 13]), Some([4, 6]));
         herd.update(0);
-        // Sid : (10,6) → project(11,7) = (96,216), arrêt dir 3 → anim 6.
-        assert_eq!(herd.list[0].cell, [10, 6]);
-        assert_eq!(herd.list[0].world, [96., 216.]);
+        // Sid : (10,7) reste, monde project(10,7) = (72,204), arrêt dir 3 →
+        // anim 6, cible (10,8) = (48,228).
+        assert_eq!(herd.list[0].cell, [10, 7]);
+        assert_eq!(herd.list[0].world, [72., 204.]);
         assert_eq!(herd.list[0].animation, 6);
         assert_eq!(herd.list[0].direction, 0);
-        assert_eq!(herd.list[0].target, [72., 216.]);
-        // Manny : (4,6) → project(5,7) = (-48,144), arrêt dir 2 → anim 5.
-        assert_eq!(herd.list[1].cell, [4, 6]);
-        assert_eq!(herd.list[1].world, [-48., 144.]);
+        assert_eq!(herd.list[0].target, [48., 228.]);
+        // Manny : (4,13) reste, monde project(4,13) = (-216,204), arrêt
+        // dir 2 → anim 5, cible (5,13) = (-192,228).
+        assert_eq!(herd.list[1].cell, [4, 13]);
+        assert_eq!(herd.list[1].world, [-216., 204.]);
         assert_eq!(herd.list[1].animation, 5);
         assert_eq!(herd.list[1].direction, 0);
-        assert_eq!(herd.list[1].target, [-216., 216.]);
-        assert_eq!(herd.cell_value([10, 6]), 0x001);
+        assert_eq!(herd.list[1].target, [-192., 228.]);
+        // La route et le mur gardent leur masque après 004c743c.
         assert_eq!(herd.cell_value([4, 6]), 0x802);
+        assert_eq!(herd.cell_value([4, 4]), 0x46);
+        assert_eq!(herd.cell_value([10, 6]), 0x001);
     }
 
     /// 0071b508 et 0071b70c : la table direction → (dx,dy) de la case et son
@@ -1544,3 +1628,4 @@ mod tests {
         assert_eq!(walks[2], 0);
     }
 }
+
