@@ -25,6 +25,22 @@ const FICHE_ORDER: [usize; 5] = [0, 1, 3, 4, 7];
 // Fiches cliquables : le bouton « déplacer » (fiche 3) et la croix (fiche 0).
 const BUTTON_FICHES: [usize; 2] = [3, 0];
 
+// 0049ab18 : clé de réglage (FUN_0067cd78 sur FUN_00643000) remise par
+// l'état `+0xec` ; 1 → 0x31e (798), 2 → 799, 3 → 800, autre → pas de remise.
+pub(super) fn discount_key(state: u16) -> Option<u32> {
+    match state {
+        1 => Some(0x31e),
+        2 => Some(799),
+        3 => Some(800),
+        _ => None,
+    }
+}
+
+// 0049ab18 : fVar3 = valeur * 0.01 ; prix -= (int)(fVar3 * prix).
+pub(super) fn price_after_discount(price: i64, percent: i64) -> i64 {
+    price - ((percent as f32 * 0.01) * price as f32) as i64
+}
+
 pub(super) struct Panel {
     pub(super) captions: [String; 2],
     rows: Vec<Vec<i16>>,
@@ -601,6 +617,17 @@ fn icon_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0049ab18 : clés 798/799/800 par état `+0xec` 1/2/3, remise en pourcentage.
+    #[test]
+    fn price_discount_follows_the_selection_state() {
+        assert_eq!(discount_key(1), Some(0x31e));
+        assert_eq!(discount_key(2), Some(799));
+        assert_eq!(discount_key(3), Some(800));
+        assert_eq!(discount_key(4), None);
+        assert_eq!(price_after_discount(100, 25), 75);
+        assert_eq!(price_after_discount(100, 0), 100);
+    }
 
     // 0055e500 : boucle croissante sur l'indice de fiche. La croix de
     // fermeture (fiche 0, 19_006) est donc sous le fond (fiche 1).
