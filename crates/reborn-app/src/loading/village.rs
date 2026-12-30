@@ -268,8 +268,10 @@ fn plot_layers(plots: &[(i32, i32)]) -> Vec<([f32; 2], usize)> {
             if !open[row][col] {
                 continue;
             }
+            // 004bd1a8 → 0068455c → 0073d0ec : modèle standard 7 × 14.
+            let origin = [x + 7 * (col as i32 - 1), y + 7 * (row as i32 - 1)];
             let pivot = GRID
-                .project([(x + 7 * col as i32) as f32, (y + 7 * row as i32) as f32])
+                .project([(origin[0] + 7) as f32, (origin[1] + 14) as f32])
                 .map(|v| v as f32);
             let mut draw = |frame| layers.push((pivot, frame));
             let prev = open[row][col - 1];
@@ -1075,6 +1077,16 @@ mod tests {
         assert_eq!(draw_order(&keys), vec![1, 0, 2]);
         keys[1] = 400;
         assert_eq!(draw_order(&keys), vec![0, 2, 1]);
+    }
+
+    #[test]
+    fn ground_plot_pivots_use_standard_land_lock_dimensions() {
+        let layers = plot_layers(&[(0, 0), (7, 0)]);
+        let pivots: Vec<_> = layers
+            .iter()
+            .filter_map(|&(pivot, frame)| matches!(frame, 39 | 40).then_some(pivot))
+            .collect();
+        assert_eq!(pivots, [[-168., 252.], [0., 336.]]);
     }
 
     #[test]

@@ -12,9 +12,18 @@ laissent le même fond dans cette passe, indépendamment des icônes.
 La frame 16 de 17_000 mesure 336 × 168. Les pas projetés (+168,+84)
 et (−168,+84) correspondent à sept cases sur X et Y. 0073c23c projette
 la position augmentée des dimensions (+288/+28c, virtuel +48 de
-01935ae8 → 0073d0ec). Pour le profil initial on utilise l'empreinte
-7 × 7 de 004bba68. La fiche du modèle land_lock est absente de la table
-21_001 locale, donc le décalage exact reste à confirmer par le propriétaire.
+01935ae8 → 0073d0ec). Le modèle absent de 21_001 est créé en mémoire. Après 0068472c,
+004bc508–004bc574 appelle 004bd1a8 avant le chargement de start.data.
+Sur la branche standard (UI+11fe8 nul, 004bd2e8–004bd34f), le modèle
+(99,0) reçoit 7 et 14 en paramètres 17 et 18 de 0068455c. Cette fonction
+écrit respectivement +13c et +13a. La branche alternative reçoit 7 et 7.
+
+0073b144 appelle le virtuel +48 (relocalisation ELF 01835b30 → 0063d0ec,
+base Ghidra +100000 hexadécimal). Sans retournement, 0073d0ec copie
++13c vers +288 et +13a vers +28c. Ainsi 0073c23c projette (x+7,y+14)
+dans +240/+244, lus en 00551b58. Les pivots initiaux sont (−168,252)
+et (0,336) avant caméra. Le rectangle 7 × 7 de 004bba68 règle la collision.
+L'utiliser pour le pivot décalait la neige de (+168,−84).
 
 00551b38 dessine à zoom × UI+11e50 avec les voisins X−, X+, Y−, Y+.
 Les deux premières frames sont 39/40 et 41/42 selon X− et Y−,

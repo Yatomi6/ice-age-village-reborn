@@ -6,11 +6,11 @@ après le fond, avant les objets. Les deux ouvertures doivent former une
 zone claire continue autour du chemin. Le terrain verrouillé ou sans
 parcelle ouverte conserve le fond bleu pâle.
 
-- `cargo test --locked -p reborn-app ground_` réussit (4 tests).
+- `cargo test --locked -p reborn-app ground_` réussit (5 tests).
 - `REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
   lancé avec limite de 30 secondes, compilation réussie. Aucune capture.
   Essai propriétaire en attente.
-- U003 à reporter par l'intégrateur dans [UNKNOWNS](../../UNKNOWNS.md).
-  Confirmer les dimensions +13c/+13a du modèle (99,0) utilisé par 0073d0ec
-  pour le pivot. Le profil initial utilise le rectangle 7 × 7 de 004bba68.
-  Le traitement des sauvegardes et du rendu en surface reste hors lot.
+- Après le signalement du décalage, le pivot est corrigé selon
+  004bd1a8 et 0068455c (7 × 14 dans le village standard). Le modèle
+  est créé en mémoire. La question du pivot dans U003 est résolue
+  pour ce profil. Nouvel essai propriétaire nécessaire.
