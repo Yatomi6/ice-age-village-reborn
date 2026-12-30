@@ -593,16 +593,21 @@ impl Herd {
         }
     }
 
-    /// 00499958 : `0071ed54` deux fois puis `0071b7fc` sur l'acteur porteur
-    /// de la quête offerte. `0071ed54` remet la direction à zéro
-    /// (`0071b45c(param_1, 0)`) ; `0071b7fc` retire la durée du trajet.
-    pub(super) fn stop(&mut self, actor: u32, now: u64) {
+    /// 00499958 : `0071ed54(acteur, 2)`, `0071ed54(acteur, 0)` puis
+    /// `0071b7fc` sur l'acteur porteur de la quête offerte. `0071ed54`
+    /// (dump, ligne 491588) n'appelle que `0071b45c`, `0071b7f4` et
+    /// `0085664c` : la direction repasse à zéro, la cible est reposée et
+    /// l'animation d'arrêt jouée. `0071b7fc` écrit `+0x330`. **Aucune** des
+    /// deux ne touche `+0x320` : l'horloge d'arrêt garde sa dernière valeur,
+    /// donc un acteur déjà arrêté depuis plus de `0xfa1` ms repart au tick
+    /// suivant. Remettre `+0x320` ici ajoutait 4001 ms d'immobilité que le
+    /// binaire ne connaît pas.
+    pub(super) fn stop(&mut self, actor: u32, _now: u64) {
         for index in 0..self.list.len() {
             if self.list[index].actor != actor {
                 continue;
             }
             self.set_direction(index, 0);
-            self.list[index].idle_since = now;
             self.list[index].walk_ms = WALK_MS + u64::from(self.draw() % WALK_JITTER);
         }
     }
@@ -1206,6 +1211,24 @@ mod tests {
         herd.update(4001);
         assert_ne!(herd.list[0].direction, 0, "0071ed0c doit poser +0x2b8");
         assert!((0..=4).contains(&herd.list[0].animation));
+    }
+
+    /// 00499958 : `0071ed54` (deux fois) puis `0071b7fc` ne touchent pas
+    /// `+0x320` ; l'acteur arrêté repart au tick suivant dès que
+    /// `now − +0x320` dépasse déjà `0xfa1`, sans attendre 4001 ms de plus.
+    #[test]
+    fn a_stop_keeps_the_idle_clock() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        herd.update(0);
+        herd.update(4001);
+        assert_ne!(herd.list[0].direction, 0, "0071ed0c a choisi une direction");
+        let started = herd.list[0].idle_since;
+        assert_eq!(started, 4001, "0071ed0c pose +0x320 = maintenant");
+        herd.stop(0, 9000);
+        assert_eq!(herd.list[0].direction, 0, "0071ed54 remet +0x2b8 à zéro");
+        assert_eq!(herd.list[0].idle_since, started, "+0x320 n'est pas touché");
+        herd.update(9001);
+        assert_ne!(herd.list[0].direction, 0);
     }
 
     /// 0071b508 : une seconde de marche, vitesse 0.6 pour l'acteur 0.
