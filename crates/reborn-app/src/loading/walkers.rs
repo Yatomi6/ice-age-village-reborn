@@ -81,6 +81,44 @@ fn distance_squared(a: [f32; 2], b: [f32; 2]) -> f32 {
     dx * dx + dy * dy
 }
 
+/// 007297f4 et 0072ac14 : état LCG et tirage modulo 0x7fffffff.
+fn draw(state: &mut u32) -> u32 {
+    *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
+    *state % 0x7fff_ffff
+}
+
+/// 0065c030 et 0065c044 : la cible d'une case porte le demi-pas de y.
+fn cell_target(cell: [i32; 2]) -> [f32; 2] {
+    let [x, y] = cell;
+    [HALF[0] * (x - y) as f32, HALF[1] * (x + y) as f32 + HALF[1]]
+}
+
+/// Tirages consommés au chargement avant le premier 0071bbb4 :
+/// 006cc45c crée trois acteurs, chacun un tirage dans 0071e1f8 ; puis
+/// 006cc798 est appelé deux fois (fin de 006cc45c, puis 006c57b8) et chaque
+/// passage active les deux acteurs visibles : 006cd254 appelle 0071ed8c
+/// (tirage) puis 0071ed54, et 0071ed8c est rappelé en sortie de boucle
+/// (tirage). Le dernier tirage de chaque acteur est la durée +0x330.
+fn load_walks(state: &mut u32) -> [u64; ACTORS] {
+    for _ in 0..ACTORS {
+        draw(state);
+    }
+    let mut walks = [0_u64; ACTORS];
+    for pass in 0..2 {
+        for (acteur, &(_, enabled)) in SLOTS.iter().enumerate() {
+            if !enabled {
+                continue;
+            }
+            draw(state);
+            let last = draw(state);
+            if pass == 1 {
+                walks[acteur] = WALK_MS + u64::from(last % WALK_JITTER);
+            }
+        }
+    }
+    walks
+}
+
 pub(super) struct Walker {
     /// Indice /46, qui est aussi l'identifiant de sprite du chargeur.
     pub(super) slot: u16,
@@ -140,8 +178,7 @@ impl Herd {
 
     /// 007297f4 puis 0072ac14 : tirage modulo 0x7fffffff.
     fn draw(&mut self) -> u32 {
-        self.rand = self.rand.wrapping_mul(1664525).wrapping_add(1013904223);
-        self.rand % 0x7fff_ffff
+        draw(&mut self.rand)
     }
 
     /// 0065ca88 : la valeur de la case, 0 hors grille.
@@ -158,8 +195,7 @@ impl Herd {
 
     /// 0065c030 et 0065c044, avec le demi-pas de 0065c044 sur y.
     fn world_of(&self, cell: [i32; 2]) -> [f32; 2] {
-        let [x, y] = cell;
-        [HALF[0] * (x - y) as f32, HALF[1] * (x + y) as f32 + HALF[1]]
+        cell_target(cell)
     }
 
     /// 0071b508 et 0071c0fc : rayon d'arrivée `DAT_0198684c >> 2`, soit 6.
@@ -404,13 +440,17 @@ impl Herd {
         Some([x, y])
     }
 
-    /// 0073c23c : l'acteur est posé sur une case, emprise nulle.
+    /// 0073c23c : +0xe0/+0xe2 = case, et le monde projette la case augmentée
+    /// de l'emprise +0x288/+0x28c (1 × 1 pour un acteur, 0073b304 et 0073d0ec
+    /// sans modèle) : `project(x + 1, y + 1)`, soit le coin bas de la case.
     fn teleport(&mut self, index: usize, cell: [i32; 2]) {
         self.list[index].cell = cell;
-        self.list[index].world = [
-            HALF[0] * (cell[0] - cell[1]) as f32,
-            HALF[1] * (cell[0] + cell[1]) as f32,
-        ];
+        self.list[index].world = super::GRID
+            .project([
+                (cell[0] + ACTOR_SIZE[0]) as f32,
+                (cell[1] + ACTOR_SIZE[1]) as f32,
+            ])
+            .map(|v| v as f32);
         self.list[index].key = villager_key(
             PRIORITY,
             self.list[index].world[0],
@@ -693,9 +733,12 @@ pub(super) fn load(
         .ok()?
         .as_millis() as u32;
     let mut rand = seed;
-    let drawn = |state: &mut u32| {
-        *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
-        *state % 0x7fff_ffff
+    let walks = load_walks(&mut rand);
+    let cell_value = |cell: [i32; 2]| -> u32 {
+        if cell[0] < 0 || cell[1] < 0 || cell[0] >= SIDE || cell[1] >= SIDE {
+            return 0;
+        }
+        cells[(cell[0] + SIDE * cell[1]) as usize]
     };
     let mut list = Vec::new();
     for (acteur, &(slot, enabled)) in SLOTS.iter().enumerate() {
@@ -716,6 +759,19 @@ pub(super) fn load(
         let Some(animation) = animation(0, direction, 0) else {
             continue;
         };
+        // 0071b24c pose la cible sur la case trouvée ; 0071ed54 appelle
+        // 0071b7f4 (0071b70c, 1), qui la remplace par la voisine si elle est
+        // franchissable. 0071ed8c ne retouche pas la cible.
+        let mut target = cell_target([x, y]);
+        let neighbour = match direction {
+            3 => [x, y + 1],
+            2 => [x + 1, y],
+            1 => [x - 1, y],
+            _ => [x, y - 1],
+        };
+        if passable(cell_value(neighbour)) {
+            target = cell_target(neighbour);
+        }
         list.push(Walker {
             slot,
             world,
@@ -723,14 +779,14 @@ pub(super) fn load(
             key: villager_key(PRIORITY, world[0], world[1]),
             cell: [x, y],
             // 0071b24c puis 0071b7fc : cible et durée du premier trajet.
-            target: [HALF[0] * (x - y) as f32, HALF[1] * (x + y) as f32 + HALF[1]],
+            target,
             direction: 0,
             variant: 0,
             speed: SPEEDS.get(acteur).copied().flatten()?,
             idle_since: 0,
             check_since: 0,
             social_since: 0,
-            walk_ms: WALK_MS + u64::from(drawn(&mut rand) % WALK_JITTER),
+            walk_ms: walks[acteur],
             steps: 0,
         });
     }
@@ -1282,5 +1338,121 @@ mod tests {
         herd.list[1].cell = [4, 7];
         assert!(!herd.overlaps(0, 1));
         let _ = now;
+    }
+
+    /// 0065d4f0 puis 0073c23c sur la grille du cache : Sid (acteur 0, slot 5,
+    /// 46_005) finit sur (10,6), Manny (acteur 1, slot 3, 46_003) sur (4,6).
+    /// 0073c23c projette la case augmentée de l'emprise 1 × 1 (0073b304,
+    /// 0073d0ec sans modèle) : le monde est `project(x + 1, y + 1)`.
+    #[test]
+    fn actors_start_on_their_first_free_cells_and_world() {
+        const S: i32 = 14;
+        let mut cells = vec![0x401_u32; (S * S) as usize];
+        for x in 0..=7 {
+            cells[(x + S * 6) as usize] = 0x802;
+        }
+        for x in 8..=13 {
+            cells[(x + S * 6) as usize] = 0x001;
+        }
+        for y in 3..=5 {
+            cells[(4 + S * y) as usize] = 0x46;
+        }
+        let origins = [[10, 7], [4, 13]];
+        let slots = [5_u16, 3];
+        let dirs = [3_u32, 2];
+        let mut list = Vec::new();
+        for (index, (&[x, y], &slot)) in origins.iter().zip(&slots).enumerate() {
+            let mut w = walker([x, y]);
+            w.slot = slot;
+            w.world = super::super::GRID
+                .project([x as f32, y as f32])
+                .map(|v| v as f32);
+            w.target = cell_target([x, y]);
+            w.animation = usize::try_from(animation(0, dirs[index], 0).unwrap()).unwrap();
+            w.speed = SPEEDS[index].unwrap();
+            list.push(w);
+        }
+        let mut herd = Herd {
+            cells,
+            width: S,
+            height: S,
+            radius: 2,
+            social_ms: 60_000,
+            rand: 0,
+            last: None,
+            list,
+        };
+        assert_eq!(herd.first_free([10, 7]), Some([10, 6]));
+        assert_eq!(herd.first_free([4, 13]), Some([4, 6]));
+        herd.update(0);
+        // Sid : (10,6) → project(11,7) = (96,216), arrêt dir 3 → anim 6.
+        assert_eq!(herd.list[0].cell, [10, 6]);
+        assert_eq!(herd.list[0].world, [96., 216.]);
+        assert_eq!(herd.list[0].animation, 6);
+        assert_eq!(herd.list[0].direction, 0);
+        assert_eq!(herd.list[0].target, [72., 216.]);
+        // Manny : (4,6) → project(5,7) = (-48,144), arrêt dir 2 → anim 5.
+        assert_eq!(herd.list[1].cell, [4, 6]);
+        assert_eq!(herd.list[1].world, [-48., 144.]);
+        assert_eq!(herd.list[1].animation, 5);
+        assert_eq!(herd.list[1].direction, 0);
+        assert_eq!(herd.list[1].target, [-216., 216.]);
+        assert_eq!(herd.cell_value([10, 6]), 0x001);
+        assert_eq!(herd.cell_value([4, 6]), 0x802);
+    }
+
+    /// 0071b508 et 0071b70c : la table direction → (dx,dy) de la case et son
+    /// équivalent écran (`screen` garde y vers le bas, 00869bcc).
+    /// Haut-droite est la direction 4 = (x+1, y−1), pas y+1.
+    #[test]
+    fn screen_frame_directions_follow_the_projection() {
+        let expected = [
+            (1_u32, [-1, 0], [-1.0_f32, -1.0_f32]),
+            (2, [1, 0], [1.0, 1.0]),
+            (3, [0, 1], [-1.0, 1.0]),
+            (4, [0, -1], [1.0, -1.0]),
+        ];
+        for (dir, next_delta, screen_sign) in expected {
+            let mut herd = herd(0x001, [4, 4], 2);
+            herd.list[0].world = cell_target([4, 4]);
+            herd.list[0].target = cell_target([4, 4]);
+            herd.update(0);
+            herd.set_direction(0, dir);
+            herd.set_target(0);
+            assert_eq!(
+                herd.next_cell(0),
+                Some([4 + next_delta[0], 4 + next_delta[1]]),
+                "direction {dir}"
+            );
+            let before = herd.list[0].world;
+            let (moved, _) = herd.advance(0, 1000);
+            assert!(moved, "direction {dir}");
+            let delta = [
+                herd.list[0].world[0] - before[0],
+                herd.list[0].world[1] - before[1],
+            ];
+            assert!(delta[0] * screen_sign[0] > 0., "direction {dir} x");
+            assert!(delta[1] * screen_sign[1] > 0., "direction {dir} y");
+        }
+        // L'axe y+1 est bas-gauche (direction 3), pas haut-droite.
+        assert_eq!(animation(4, 0, 0), Some(2));
+        assert_eq!(animation(3, 0, 0), Some(1));
+    }
+
+    /// 0071e1f8 (3 constructeurs) puis deux passages de 006cc798 (deux
+    /// 0071ed8c par acteur actif) : onze tirages avant le premier 0071bbb4.
+    #[test]
+    fn load_consumes_eleven_draws_before_the_first_direction() {
+        let mut manual = 2_u32;
+        let mut all = Vec::new();
+        for _ in 0..11 {
+            all.push(draw(&mut manual));
+        }
+        let mut state = 2_u32;
+        let walks = load_walks(&mut state);
+        assert_eq!(state, manual);
+        assert_eq!(walks[0], WALK_MS + u64::from(all[8] % WALK_JITTER));
+        assert_eq!(walks[1], WALK_MS + u64::from(all[10] % WALK_JITTER));
+        assert_eq!(walks[2], 0);
     }
 }
