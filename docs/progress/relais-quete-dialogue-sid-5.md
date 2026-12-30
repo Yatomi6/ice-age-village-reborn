@@ -17,7 +17,7 @@
   obtenues** : il faut atteindre le niveau 2 et revenir au village en interactif (ou
   réutiliser le test ignoré `the_sid_greeting_widget_loads_from_the_cache` avec
   `REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh`).
-- Aucun code Rust modifié, donc `./dev check` n'a pas été lancé. Les sondes `point`,
+- Aucun code Rust modifié : `./dev check` a été lancé après ce commit (voir la réponse du lot). Les sondes `point`,
   `quest_diag` et les `eprintln!("U042 …")` sont laissées en place, c'est l'instrument du
   relais suivant.
 
