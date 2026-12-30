@@ -352,6 +352,18 @@ impl Herd {
         (true, next != cell)
     }
 
+    /// 0073bdf4 puis 0065ced4 : empreinte d'un élément posé, cases hors
+    /// grille ignorées et aucun compteur par occupant (`0065ce10` fait un OU
+    /// avec le masque puis retire le bit vide 0x01 si le résultat dépasse 1).
+    /// Appelé par 0070f130 depuis 0070bdd0, au début de l'effet d'arrivée de
+    /// l'habitat : l'aperçu seul (00714304) ne touche pas la grille.
+    pub(super) fn occupy(&mut self, rect: Rect, mask: u32) {
+        if let Some(mut grid) = Grid::new(self.width, self.height, self.cells.clone()) {
+            grid.occupy(rect, mask);
+            self.cells = grid.cells().to_vec();
+        }
+    }
+
     /// 0065d4f0 : première case libre autour de l'acteur, masque 0x6f0 et
     /// surcharge 0x6f4, limite 100.
     fn first_free(&self, cell: [i32; 2]) -> Option<[i32; 2]> {
@@ -585,6 +597,12 @@ fn collision(model: &ElementDef) -> Option<u32> {
         (0..=4, _) | (99, 1) => Some(0x46),
         _ => None,
     }
+}
+
+/// 0073b304 et 0073b570 : masque de la grille porté par un modèle (`+0x290`
+/// de l'objet). Un habitat (type 0) vaut 0x46, une route (2, 2) 0x802.
+pub(super) fn mask(model: &ElementDef) -> Option<u32> {
+    collision(model)
 }
 
 /// Grille de collision de start.data : cases 0x401, parcelles 7 × 7 libérées
@@ -900,6 +918,53 @@ mod tests {
         herd.set_target(0);
         let (moved, _) = herd.advance(0, 1000);
         assert!(moved, "une case libre reste franchissable");
+    }
+
+    /// 0070bdd0, 0070f130 puis 0073bdf4 : dès le début de l'effet d'arrivée,
+    /// l'habitat occupe son empreinte (masque 0x46 de 0073b304) ; le pas qui
+    /// y entre est refusé, une route posée à côté reste franchissable.
+    #[test]
+    fn a_placed_habitat_occupies_the_grid_and_stops_the_step() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        // Empreinte 2 × 2 de l'habitat, case (5, 4) dans l'axe de marche.
+        herd.occupy(
+            Rect {
+                x: 5,
+                y: 3,
+                width: 2,
+                height: 2,
+            },
+            0x46,
+        );
+        for (x, y) in [(5, 3), (6, 3), (5, 4), (6, 4)] {
+            assert_eq!(herd.cell_value([x, y]), 0x46, "0065ce10 pose le masque");
+            assert!(!passable(herd.cell_value([x, y])));
+        }
+        // Le bit vide disparaît, les cases voisines gardent leur valeur.
+        assert_eq!(herd.cell_value([4, 4]), 0x001);
+        assert_eq!(herd.cell_value([4, 3]), 0x001);
+        herd.update(0);
+        herd.set_direction(0, 2);
+        herd.set_target(0);
+        let (moved, _) = herd.advance(0, 1000);
+        assert!(!moved, "0071f2d8 refuse l'empreinte de l'habitat");
+        assert_eq!(herd.list[0].cell, [4, 4]);
+        assert_eq!(herd.cell_value(herd.list[0].cell), 0x001);
+        // Une route (2, 2) → 0x802 reste franchissable sur la même grille.
+        herd.occupy(
+            Rect {
+                x: 5,
+                y: 3,
+                width: 1,
+                height: 1,
+            },
+            0x802,
+        );
+        assert!(passable(herd.cell_value([5, 3])));
+        assert!(
+            !passable(herd.cell_value([5, 4])),
+            "le reste de l'habitat tient"
+        );
     }
 
     /// Un acteur posé sur `cell`, sur une grille de `W × H` cases.

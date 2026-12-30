@@ -108,6 +108,22 @@ struct Residents {
     second_offset_ms: u64,
 }
 
+/// Empreinte que l'habitat posé par le joueur occupe sur la grille.
+///
+/// 00714304 (aperçu) et 0073d0ec (bâtiments de carte) prennent la largeur
+/// dans `modèle+0x13c` et la hauteur dans `modèle+0x13a` ; l'objet les range
+/// en `+0x288` et `+0x28c`, et `0073c23c` projette le pivot en
+/// `(x + largeur, y + hauteur)` — même choix que `prepare` ci-dessous. Le
+/// masque `+0x290` vient de 0073b304 (0073b570 sur le modèle).
+///
+/// L'aperçu du panneau (00714304, vtable 019341a0) n'écrit jamais la grille :
+/// seul 0070bdd0, au début de l'effet d'arrivée, appelle 0070f130 et donc
+/// 0073bdf4 → 0065ced4.
+struct Footprint {
+    rect: reborn_core::village::Rect,
+    mask: u32,
+}
+
 // 00869888 et 008699fc, profil sans durée personnalisée (research/91-camera).
 #[derive(Clone, Copy)]
 struct Pan {
@@ -155,6 +171,10 @@ pub(super) struct Projection {
     candidate: Option<(Placement, [f32; 2])>,
     /// 00551770 et 0071ee64 : la marche des acteurs, mise à jour au dessin.
     walkers: std::cell::RefCell<walkers::Herd>,
+    /// Empreinte de l'habitat, appliquée une fois à l'arrivée.
+    habitat: Option<Footprint>,
+    /// 0070f130 n'est appelé qu'au début de l'effet (0070bdd0).
+    occupied: std::cell::Cell<bool>,
     pub(super) passage: Passage,
     family: Option<reborn_core::tutorial::FirstFamily>,
 }
@@ -359,6 +379,7 @@ impl Projection {
         let mut keys: Vec<i32> = objects.iter().map(|(key, _)| *key).collect();
         let mut ordered: Vec<Placement> = objects.into_iter().map(|(_, item)| item).collect();
         let mut residents = None;
+        let mut habitat = None;
         let candidate = if market {
             let shop = reborn_formats::tables::parse_shop_entries(
                 &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
@@ -411,6 +432,16 @@ impl Projection {
                 arrival_ms: duration(idle + 1)?,
                 arrival: Default::default(),
                 second_offset_ms,
+            });
+            // 0073b304 : masque de collision de l'habitat, 0x46 pour un type 0.
+            habitat = Some(Footprint {
+                rect: reborn_core::village::Rect {
+                    x,
+                    y,
+                    width: u32::from(model.height),
+                    height: u32::from(model.width),
+                },
+                mask: walkers::mask(model)?,
             });
             sheets.insert(model.v12c, sheet);
             sheets.insert(0, Sheet::load(cache, 0)?);
@@ -473,6 +504,8 @@ impl Projection {
             objects: ordered,
             candidate,
             walkers: std::cell::RefCell::new(herd),
+            habitat,
+            occupied: Default::default(),
             passage: Passage::default(),
             family,
         })
@@ -497,9 +530,18 @@ impl Projection {
         }
     }
 
+    /// 0070bdd0 : l'effet d'arrivée de l'habitat commence, puis 0070f130
+    /// occupe la grille (0073bdf4 → 0065ced4) avec l'empreinte et le masque
+    /// de l'habitat. Sans cela, les marcheurs traversent le bâtiment :
+    /// l'aperçu (00714304) ne l'occupe pas, mais l'habitat arrivé, si.
     pub(super) fn begin_arrival(&self, effect: usize, start: u64) {
         if let Some(r) = &self.residents {
             r.arrival.set(Some((effect, start)));
+        }
+        if let Some(habitat) = &self.habitat {
+            if !self.occupied.replace(true) {
+                self.walkers.borrow_mut().occupy(habitat.rect, habitat.mask);
+            }
         }
     }
 
