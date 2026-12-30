@@ -316,9 +316,10 @@ impl QuestLog {
     }
 
     /// Entity match + delta (`FUN_006c6428`): kinds 1, 4, 10, 11, 18, 29,
-    /// 50, 51, 52 and special case 48. Only the documented `c == 2` string
-    /// comparison is implemented; `c == 0` / `c == 1` need numeric event ids
-    /// that the engine does not provide yet. Target is `TaskDef::e`. Kinds
+    /// 50, 51, 52 and special case 48. For 10/11, see research/178: f0 is the
+    /// comparison mode and c the target. For other kinds, the existing string
+    /// comparison requires c == 2 and uses e as target. Numeric event ids
+    /// are unavailable. Kinds
     /// handled elsewhere (2, 9, 19, 12) and unknown kinds are inert.
     pub fn on_entity_event(
         &mut self,
@@ -338,10 +339,16 @@ impl QuestLog {
                 continue;
             }
             let Some(td) = self.tasks.get(t) else { continue };
-            if td.kind != kind || td.c != 2 || td.entity != entity {
+            if td.kind != kind || td.entity != entity {
                 continue;
             }
-            let target = td.e;
+            let target = match kind {
+                // 21_004, forme vérifiée pour les deux tâches de reproduction.
+                10 | 11 if td.f0 == 2 && td.d == 0 && td.e == 0 && td.c != 0 => u32::from(td.c),
+                10 | 11 => continue,
+                _ if td.c == 2 => td.e,
+                _ => continue,
+            };
             let next = self
                 .progress
                 .get(t)
@@ -664,6 +671,28 @@ pub(crate) mod tests {
         td.e = e;
         td.entities.clear();
         log
+    }
+
+    #[test]
+    fn breeding_advances_on_purchase_then_placement() {
+        let mut log = one_task(10, 1, "animal", 0);
+        let first = log.tasks.get_mut("Test1_Task1").unwrap();
+        first.f0 = 2;
+        first.d = 0;
+        let mut second = first.clone();
+        second.kind = 11;
+        second.name = "second".into();
+        log.defs[0].tasks.push(second.name.clone());
+        log.tasks.insert(second.name.clone(), second);
+        let quest = log.active.clone().unwrap();
+        assert_eq!(log.on_entity_event(10, "other", 1, 1), None);
+        assert_eq!(log.active_remaining_tasks(), 2);
+        assert_eq!(log.on_entity_event(10, "animal", 1, 2), None);
+        assert_eq!(log.active_remaining_tasks(), 1);
+        assert_eq!(log.progress["Test1_Task1"], 1);
+        assert_eq!(log.on_entity_event(10, "animal", 1, 3), None);
+        assert_eq!(log.on_entity_event(11, "animal", 1, 4), Some(quest.clone()));
+        assert_eq!(&log.status(&quest).unwrap().raw[24..27], &[1, 1, 0]);
     }
 
     #[test]
