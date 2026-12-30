@@ -94,6 +94,33 @@ fn anim_frame(header: &BspriteHeader, anim: usize, elapsed_ms: u64) -> Option<us
     Some(reborn_formats::bsprite::aframe_index(&aframes[0]))
 }
 
+/// Frames qu'une animation fait réellement dessiner, dans l'ordre de ses
+/// aframes (`00553e64`). Les frames sans aire (bornes nulles, aucun fmodule —
+/// le repos de `24_001` anims 2 à 6, frame 5) sont dessinées par le client
+/// comme un vide : elles ne sont pas chargées, car `Sprite::load` refuse une
+/// frame sans bornes, ce qui rendait tout le panneau 0xb indisponible.
+fn anim_frames(header: &BspriteHeader, anim: usize) -> Vec<usize> {
+    let Some(a) = header.anims.get(anim) else {
+        return Vec::new();
+    };
+    let start = usize::from(a.first_aframe);
+    let end = start + usize::from(a.aframe_count);
+    let Some(aframes) = header.aframes.get(start..end) else {
+        return Vec::new();
+    };
+    aframes
+        .iter()
+        .map(reborn_formats::bsprite::aframe_index)
+        .filter(|idx| {
+            header
+                .frames
+                .get(*idx)
+                .and_then(|f| f.bounds)
+                .is_some_and(|b| b.w != 0 && b.h != 0)
+        })
+        .collect()
+}
+
 /// Dessin d'une frame de `Sprite` avec l'alpha d'ouverture (`UI+0x81c`).
 fn draw_sprite_alpha(sprite: &Sprite, index: usize, pos: Vec2, scale: Vec2, alpha: f32) {
     let Some(frame) = sprite.header.frames.get(index) else {
@@ -668,16 +695,9 @@ impl LevelUp {
                         let id = rows[*row][5];
                         let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
                         if let Some(header) = load_header(cache, &name) {
-                            if let Some(a) = header.anims.get(*anim) {
-                                let start = usize::from(a.first_aframe);
-                                let end = start + usize::from(a.aframe_count);
-                                if let Some(aframes) = header.aframes.get(start..end) {
-                                    for af in aframes {
-                                        let idx = reborn_formats::bsprite::aframe_index(af);
-                                        if !frames[*slot].contains(&idx) {
-                                            frames[*slot].push(idx);
-                                        }
-                                    }
+                            for idx in anim_frames(&header, *anim) {
+                                if !frames[*slot].contains(&idx) {
+                                    frames[*slot].push(idx);
                                 }
                             }
                         }
@@ -1222,6 +1242,69 @@ mod tests {
         assert_eq!(anim_frame(&header, 0, 199), Some(11));
         assert_eq!(anim_frame(&header, 0, 200), Some(10));
         assert_eq!(anim_frame(&header, 1, 0), None);
+    }
+
+    /// `24_001` anims 2 à 6 : le repos est la frame 5, sans aire (bornes
+    /// nulles, aucun fmodule). Elle est dessinée comme un vide mais ne doit
+    /// pas entrer dans la liste passée à `Sprite::load`, qui refuse une frame
+    /// sans bornes — le panneau 0xb entier devenait alors indisponible.
+    #[test]
+    fn level_up_animation_frames_skip_the_empty_ones() {
+        use reborn_formats::bsprite::{AFrame, Anim, BspriteHeader, Frame, Rect};
+        let empty = Frame {
+            fmodule_count: 0,
+            first_fmodule: 0,
+            rect_count: 0,
+            bounds: Some(Rect {
+                x: 0,
+                y: 0,
+                w: 0,
+                h: 0,
+            }),
+            collision: None,
+        };
+        let full = Frame {
+            fmodule_count: 1,
+            first_fmodule: 0,
+            rect_count: 0,
+            bounds: Some(Rect {
+                x: -39,
+                y: -54,
+                w: 79,
+                h: 109,
+            }),
+            collision: None,
+        };
+        let aframe = |frame: u8| AFrame {
+            frame,
+            time: 1,
+            x: 0,
+            y: 0,
+            flags: 0,
+        };
+        let header = BspriteHeader {
+            flags: 0,
+            modules: vec![],
+            fmodules: vec![],
+            rects: vec![],
+            frames: vec![empty, full, full, empty],
+            aframes: vec![aframe(0), aframe(1), aframe(3), aframe(2)],
+            anims: vec![Anim {
+                aframe_count: 4,
+                first_aframe: 0,
+            }],
+            width: 0,
+            height: 0,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        assert_eq!(anim_frames(&header, 0), vec![1, 2]);
+        assert!(anim_frames(&header, 1).is_empty());
+        // La frame vide reste la pose de repos de la boucle : le dessin n'en
+        // trace aucun fmodule.
+        assert_eq!(anim_frame(&header, 0, 0), Some(0));
     }
 
     #[test]
