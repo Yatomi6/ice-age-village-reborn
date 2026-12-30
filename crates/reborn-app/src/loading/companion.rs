@@ -7,6 +7,14 @@ use reborn_formats::bsprite::{aframe_index, fmodule_index, Module, Rect};
 const FRESH_SELECTION_STATE: u16 = 1;
 // 0059f608 : modèle de la fiche 16 et icône pièce de 24_000.
 const YIELD_TEMPLATE_ICON: usize = 182;
+// 0053f910 cas 1 : couleur de palette des fiches 15 et 16 (index 1 sur le
+// profil standard, UI+0x11fe8 nul — 005733e4 et 005ae9dc, `csel w2` 10/1).
+const LABEL_TINT: [f32; 3] = [34. / 255., 150. / 255., 201. / 255.];
+// 0055e500 : les fiches d'un panneau sont dessinées dans l'ordre de leur
+// indice. La croix (fiche 0) passe donc avant le fond (fiche 1).
+const FICHE_ORDER: [usize; 5] = [0, 1, 3, 4, 7];
+// Fiches cliquables : le bouton « déplacer » (fiche 3) et la croix (fiche 0).
+const BUTTON_FICHES: [usize; 2] = [3, 0];
 
 pub(super) struct Panel {
     pub(super) captions: [String; 2],
@@ -125,11 +133,18 @@ impl Panel {
         )
     }
     pub(super) fn hit(&self, p: Vec2, w: i32) -> bool {
-        let Some(b) = self.controls.header.frames[self.rows[3][6] as usize].bounds else {
-            return false;
-        };
-        let d = p - self.pos(3, w) - vec2(b.x as f32, b.y as f32);
-        d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
+        BUTTON_FICHES.into_iter().any(|i| {
+            let Some(bounds) = self
+                .controls
+                .header
+                .frames
+                .get(self.rows[i][6] as usize)
+                .and_then(|f| f.bounds)
+            else {
+                return false;
+            };
+            fiche_hit(self.pos(i, w), bounds, p)
+        })
     }
     pub(super) fn draw(
         &self,
@@ -142,9 +157,13 @@ impl Panel {
     ) {
         let pos = |i| self.pos(i, w);
         let frame = |i: usize| self.rows[i][6] as usize;
-        self.background.draw(frame(1), pos(1) * unit, unit * HD);
-        for i in [3, 4, 7, 0] {
-            self.controls.draw(frame(i), pos(i) * unit, unit);
+        for i in FICHE_ORDER {
+            if i == 1 {
+                // Le fond est à l'échelle du groupe /28 (006e1844, indice 2).
+                self.background.draw(frame(1), pos(1) * unit, unit * HD);
+            } else {
+                self.controls.draw(frame(i), pos(i) * unit, unit);
+            }
         }
         for i in [6, 8, 9] {
             hud.buttons
@@ -234,7 +253,7 @@ impl Panel {
             );
             if remaining < 1 {
                 if let Some(ready) = &self.ready {
-                    text_layer(
+                    text_layer_tinted(
                         screen,
                         view,
                         &hud.labels.texture,
@@ -242,6 +261,7 @@ impl Panel {
                         ready,
                         timer_center,
                         1.,
+                        LABEL_TINT,
                     );
                 }
             } else if let (Some(frame), Some(advance)) = (self.timer_icon, self.timer_advance) {
@@ -260,6 +280,7 @@ impl Panel {
                         &hud.labels.texture,
                         &time,
                         timer_center,
+                        LABEL_TINT,
                     );
                 }
             }
@@ -280,6 +301,7 @@ impl Panel {
                     &hud.labels.texture,
                     value,
                     yield_center,
+                    LABEL_TINT,
                 );
             }
             for (i, text) in [17, 18].into_iter().zip(&self.captions) {
@@ -303,6 +325,13 @@ impl Panel {
             }
         }
     }
+}
+
+// 0054313c : la fiche est dessinée à son origine, ses modules en relatif ;
+// le rectangle de la frame (bounds) est donc la zone couverte.
+fn fiche_hit(origin: Vec2, bounds: Rect, p: Vec2) -> bool {
+    let d = p - origin - vec2(bounds.x as f32, bounds.y as f32);
+    d.x >= 0. && d.y >= 0. && d.x <= bounds.w as f32 && d.y <= bounds.h as f32
 }
 
 // 00543434, recentrage du rectangle de la frame (même formule que P19).
@@ -450,6 +479,27 @@ fn format_timer(ms: i64, singular: Option<&str>, plural: Option<&str>) -> Option
     Some(out)
 }
 
+// 00542f48 : ombre noire décalée d'un pixel (alpha/3), puis texte à la
+// couleur de palette passée en paramètre.
+#[allow(clippy::too_many_arguments)]
+fn text_layer_tinted(
+    screen: &LoadingScreen,
+    view: Viewport,
+    texture: &Texture2D,
+    font: &Font<'_>,
+    text: &str,
+    center: Vec2,
+    scale: f32,
+    color: [f32; 3],
+) {
+    for (delta, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., color, 1.)] {
+        let mut item = loading_text(font, text, (center + Vec2::splat(delta)).to_array());
+        item.scale = [scale; 2];
+        item.effect.alpha = alpha;
+        screen.paint(&compose(view, &[item]), tint, texture);
+    }
+}
+
 #[allow(clippy::too_many_arguments)]
 fn icon_text(
     screen: &LoadingScreen,
@@ -461,10 +511,11 @@ fn icon_text(
     text_texture: &Texture2D,
     text: &str,
     center: Vec2,
+    color: [f32; 3],
 ) {
     let width = (advance + font.line_width(text)) as i32;
     let origin = center + vec2(-(width >> 1) as f32, 0.);
-    for (delta, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., [1.; 3], 1.)] {
+    for (delta, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., color, 1.)] {
         let pos = origin + Vec2::splat(delta);
         let mut icon = Item::new(
             Content::Frame(
@@ -490,6 +541,54 @@ fn icon_text(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0055e500 : boucle croissante sur l'indice de fiche. La croix de
+    // fermeture (fiche 0, 19_006) est donc sous le fond (fiche 1).
+    #[test]
+    fn fiches_are_drawn_in_ascending_index_order() {
+        assert!(FICHE_ORDER.windows(2).all(|w| w[0] < w[1]));
+        assert_eq!(FICHE_ORDER[0], 0);
+        assert_eq!(FICHE_ORDER[1], 1);
+    }
+
+    // 0054313c : la fiche 0 de 19_006 est dessinée à (627, 321) ; la frame 49
+    // de 28_000 y pose un FillRect 36x36 en (-18, -18). La zone cliquable est
+    // ce même rectangle.
+    #[test]
+    fn cross_hit_zone_matches_the_drawn_square() {
+        let origin = vec2(627., 321.);
+        let bounds = Rect {
+            x: -18,
+            y: -18,
+            w: 36,
+            h: 36,
+        };
+        for (x, y) in [(609., 303.), (645., 339.), (627., 321.)] {
+            assert!(fiche_hit(origin, bounds, vec2(x, y)), "{x},{y}");
+        }
+        for (x, y) in [(608.9, 303.), (645.1, 339.), (627., 302.9), (627., 339.1)] {
+            assert!(!fiche_hit(origin, bounds, vec2(x, y)), "{x},{y}");
+        }
+        // Le bouton « déplacer » (fiche 3, frame 48) garde sa propre zone.
+        let move_bounds = Rect {
+            x: 0,
+            y: 0,
+            w: 314,
+            h: 87,
+        };
+        assert!(fiche_hit(vec2(317., 396.), move_bounds, vec2(317., 396.)));
+        assert!(!fiche_hit(vec2(317., 396.), move_bounds, vec2(631.1, 396.)));
+    }
+
+    // 0053f910 cas 1 : la palette 1 vaut 0x3e088889, 0x3f169697, 0x3f49c9ca,
+    // soit (34, 150, 201) — la couleur des fiches 15 et 16.
+    #[test]
+    fn yield_and_timer_use_palette_index_one() {
+        assert_eq!(LABEL_TINT[0], 34. / 255.);
+        assert_eq!(LABEL_TINT[1], 150. / 255.);
+        assert_eq!(LABEL_TINT[2], 201. / 255.);
+        assert_eq!(BUTTON_FICHES, [3, 0]);
+    }
 
     #[test]
     fn picture_animation_follows_selection_state() {
