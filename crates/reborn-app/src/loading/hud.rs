@@ -81,12 +81,13 @@ fn draws_p0_layer(stage: Stage, level_up: bool) -> bool {
     matches!(stage, Stage::Animal | Stage::Exhausted) || level_up
 }
 
-/// `FUN_004b4e48` (research/183) : le prédicat qui retire les éléments du HUD
-/// (`FUN_004b4ba0`) exige `*(int *)(FUN_006430a0() + 0x954) < 1`. Le champ est
-/// 0-basé (niveau affiché − 1) : la barre supérieure n'apparaît donc qu'au
-/// niveau 2, celui qui suit l'achat du paresseux. Le second terme du même
-/// prédicat, `UI+0xa33 == 0` (drapeau du tutoriel), n'est pas modélisé : U029.
-const BAR_FIRST_LEVEL: u32 = 2;
+/// La barre supérieure n'est **pas** conditionnée à un niveau : le lot
+/// `hud-barre-haut-3` a réfuté `FUN_004b4e48`/`FUN_004b4ba0` comme prédicat du
+/// HUD (ils vident `UI+0x8e0` et annulent des travaux asynchrones, ils ne
+/// retirent aucune fiche de P0). La seule source de visibilité est le mot 10
+/// du blob de 19_000, dont `BAR_ROWS` porte déjà la liste exacte : la barre est
+/// donc peinte dès le niveau 1, comme demandé à l'essai du 30 décembre.
+const BAR_FIRST_LEVEL: u32 = 1;
 // Barre supérieure du HUD, groupe 103 de 19_000. `FUN_0055e500` ne peint une
 // fiche type 1 que si son mot 10 est non nul : le blob donne visibles les
 // fiches 5 (93, `24_004` 3 barre pièces + glands), 6 (2, `24_004` 45 bouton
@@ -712,8 +713,9 @@ impl Habitat {
             |i: usize| pos(i) + vec2((self.rows[i][5] >> 1) as f32, (self.rows[i][6] >> 1) as f32);
         let frame = |i: usize| self.rows[i][6] as usize;
         // 0055e500 peint les fiches par indice croissant : la barre
-        // supérieure (0, 1, 3) passe avant le reste de P0. Visible au seul
-        // niveau 2 et au-delà (FUN_004b4e48, champ `+0x954`).
+        // supérieure (0, 1, 3) passe avant le reste de P0. Ses dix fiches
+        // visibles du groupe 103 sont peintes à tout niveau (aucun prédicat de
+        // niveau dans le dump : `FUN_004b4e48` ne touche pas P0).
         if bar_visible(self.game.borrow().level) {
             for i in BAR_ROWS {
                 let sprite = if i == BAR_AVATAR_ROW {
@@ -1659,13 +1661,14 @@ mod tests {
         assert!(bar_visible(2));
     }
 
-    /// `FUN_004b4e48` masque les éléments du HUD tant que
-    /// `*(int *)(FUN_006430a0() + 0x954) < 1` : champ 0-basé, donc la barre
-    /// supérieure est absente au niveau 1 et présente au niveau 2, celui qui
-    /// suit l'achat du paresseux.
+    /// Retour du propriétaire (essai du 30 décembre) : « au niveau 1, l'HUD
+    /// doit être visible aussi ». La condition de niveau venait de
+    /// `FUN_004b4e48`, réfuté par le lot `hud-barre-haut-3` : la barre est
+    /// peinte dès le niveau 1, la visibilité restant portée par le mot 10 du
+    /// blob de 19_000 (`BAR_ROWS`).
     #[test]
-    fn the_top_bar_shows_from_level_two() {
-        assert!(!bar_visible(1));
+    fn the_top_bar_shows_from_level_one() {
+        assert!(bar_visible(1));
         assert!(bar_visible(2));
         // Fiches 5 et 7 de 19_000 (groupe 103), repère 960 : la racine est la
         // fiche 7 (x = 7, plaque gauche).
