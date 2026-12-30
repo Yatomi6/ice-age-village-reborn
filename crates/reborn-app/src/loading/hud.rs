@@ -11,7 +11,9 @@ mod level_up;
 #[path = "market.rs"]
 mod market;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
-use reborn_core::tutorial::{FirstFamily, Stage, TutorialExit, LEVEL_UP_PANEL};
+use reborn_core::tutorial::{
+    unlocked_quests, FirstFamily, RatePrompt, Stage, TutorialExit, LEVEL_UP_PANEL,
+};
 use std::cell::Cell;
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
@@ -93,6 +95,10 @@ pub(in crate::loading) struct Habitat {
     second_dialogue: std::cell::RefCell<Option<super::Dialogue>>,
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
+    /// `21_003`, pour `006c9af0` (quêtes ouvertes après la montée de niveau).
+    quests: Vec<reborn_formats::quests::QuestDef>,
+    /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
+    rate: Option<RatePrompt>,
     exit_clock: Cell<u32>,
     exit_last: Cell<u64>,
     /// 004e7784 cas 2 déjà appliqué à la scène (acteurs 0 et 1).
@@ -280,6 +286,27 @@ impl Habitat {
         if !game.set_level_steps(reborn_formats::tables::level_steps(&levels)?) {
             return None;
         }
+        // 006c9af0 après la montée de niveau : conditions des quêtes 21_003.
+        let quests = reborn_formats::quests::parse_quests(
+            &std::fs::read(cache.join("tables/21_003.bin")).ok()?,
+        )?;
+        // 0050b734 : réglages 0x142 (premier palier) et 0x143 (pas).
+        let settings = reborn_formats::tables::parse_indexed_floats(
+            &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
+        )?;
+        let setting = |key: u32| {
+            settings
+                .iter()
+                .find(|record| record.index == key)
+                .map(|record| record.value)
+        };
+        let rate = match (setting(0x142), setting(0x143)) {
+            (Some(first), Some(step)) if first >= 0. && step >= 0. => Some(RatePrompt {
+                first_level: first as u32,
+                step: step as u32,
+            }),
+            _ => None,
+        };
         // 004e7784 cas 2 : le second dialogue réutilise P55 avec la file
         // `SECOND_STORY_LINES`. Son absence ne prive pas le client du HUD.
         let second_dialogue = super::Dialogue::load(cache, lang, header, mapping, advances, true);
@@ -405,6 +432,8 @@ impl Habitat {
             family: Cell::new(None),
             confirm_press: Cell::new(None),
             game: std::cell::RefCell::new(game),
+            quests,
+            rate,
             exit: std::cell::RefCell::new(None),
             second: std::cell::RefCell::new(None),
             second_dialogue: std::cell::RefCell::new(second_dialogue),
@@ -628,8 +657,27 @@ impl Habitat {
     }
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
-        if let Some(second) = self.second.borrow_mut().as_mut() {
-            second.update(elapsed);
+        let tail = self
+            .second
+            .borrow_mut()
+            .as_mut()
+            .and_then(|second| second.update(elapsed));
+        if tail.is_some() {
+            // 004e7784, queue commune 003f6a98 : 0050b734(UI, 2, 0) est la
+            // relance « notez le jeu », pas une étape du tutoriel.
+            match self.rate {
+                Some(rate) if rate.fires(2) => {
+                    eprintln!(
+                        "0050b734(UI, 2, 0) : palier {} → relance « notez le jeu » (IOS_RateGame_Rate_MSG).",
+                        rate.first_level
+                    );
+                }
+                Some(rate) => eprintln!(
+                    "0050b734(UI, 2, 0) : niveau 2 sous le palier {} (21_000 0x142), sortie sans effet.",
+                    rate.first_level
+                ),
+                None => eprintln!("0050b734 : réglages 0x142/0x143 absents (U038)."),
+            }
         }
         let Some(mut family) = self.family.get() else {
             return;
@@ -713,6 +761,18 @@ impl Habitat {
         }
         if !exit.close_panel(LEVEL_UP_PANEL) {
             return None;
+        }
+        // 004d1858 appelle 006c57b8 avant 004e7784 : `004bcc38(UI, 0xb)` a
+        // posé `UI+0xabe = 0x100`, dont l'octet bas est nul, donc la garde
+        // `*(char *)(UI+0xabe) == 0` passe (`UI+0xac0` est nul ici).
+        // 006c9af0 → 006ca0c0 (mode 1/2) → 006ca48c : la quête ouverte à ce
+        // niveau devient active avec le message `Quest_NewQuest`.
+        let level = self.game.borrow().level;
+        for quest in unlocked_quests(&self.quests, level, &[]) {
+            eprintln!(
+                "006c9af0 : quête « {} » ouverte au niveau {} (006ca48c, message Quest_NewQuest).",
+                quest.name, level
+            );
         }
         if !exit.after_level_panel_close(elapsed, EXIT_SKIP_B34, EXIT_UI_17F2) {
             return None;
