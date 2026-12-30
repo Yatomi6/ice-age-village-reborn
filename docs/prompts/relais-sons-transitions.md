@@ -6,6 +6,9 @@ Tranche 1 encore **ouverte**.
 
 Travaille **en français**. Lis, dans cet ordre, avant d'écrire une ligne :
 
+**Aucune vérification visuelle n'est demandée** : tu n'as pas à capturer l'écran ni à comparer à l'original. Toutes tes valeurs viennent des fichiers de l'APK (binaire décompilé, tables, `.LANG`, assets). C'est **le propriétaire** qui juge le rendu à l'écran et signale ce qui ne va pas : ton rôle est de rendre chaque valeur traçable jusqu'à sa source.
+
+
 1. `AGENTS.md` — règles absolues (aucun asset ni texte propriétaire dans Git,
    rien d'inventé).
 2. `docs/progress/board.md` et `docs/progress/reprise-tranche-1.md`.

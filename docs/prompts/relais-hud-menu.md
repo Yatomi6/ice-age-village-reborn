@@ -6,6 +6,9 @@ Tranche 1 encore **ouverte** après l'essai propriétaire du 30 décembre 2026.
 
 Travaille **en français**. Lis, dans cet ordre, avant d'écrire une ligne :
 
+**Aucune vérification visuelle n'est demandée** : tu n'as pas à capturer l'écran ni à comparer à l'original. Toutes tes valeurs viennent des fichiers de l'APK (binaire décompilé, tables, `.LANG`, assets). C'est **le propriétaire** qui juge le rendu à l'écran et signale ce qui ne va pas : ton rôle est de rendre chaque valeur traçable jusqu'à sa source.
+
+
 1. `AGENTS.md` — règles absolues (aucun asset ni texte propriétaire dans Git,
    rien d'inventé).
 2. `docs/progress/board.md` — l'état des tranches.
@@ -101,7 +104,7 @@ les changements souhaités dans `docs/progress/relais-hud-menu.md` :
 1. Le correctif dans le client, avec tests unitaires déterministes.
 2. `research/94-hud-menu.md` : adresses, branches, chaîne de preuve, limites.
 3. `docs/progress/relais-hud-menu.md` : résultat, commandes exactes lancées,
-   ce qui a été comparé visuellement, ce qui reste non vérifié, entrées
+   ce qui reste non vérifié, entrées
    `UNKNOWNS` proposées, changements souhaités sur les fichiers partagés.
 4. `./dev check` vert (build, tests, Clippy, garde Git, liens, tests Python).
 5. Commits **par responsabilité** sur `agent/hud-menu` : preuve de recherche

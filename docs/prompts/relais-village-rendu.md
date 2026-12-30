@@ -6,6 +6,9 @@ Tranche 1 encore **ouverte** après l'essai propriétaire du 30 décembre 2026.
 
 Travaille **en français**. Lis, dans cet ordre, avant d'écrire une ligne :
 
+**Aucune vérification visuelle n'est demandée** : tu n'as pas à capturer l'écran ni à comparer à l'original. Toutes tes valeurs viennent des fichiers de l'APK (binaire décompilé, tables, `.LANG`, assets). C'est **le propriétaire** qui juge le rendu à l'écran et signale ce qui ne va pas : ton rôle est de rendre chaque valeur traçable jusqu'à sa source.
+
+
 1. `AGENTS.md` — règles absolues (aucun asset ni texte propriétaire dans Git,
    rien d'inventé).
 2. `docs/progress/board.md`.
@@ -114,7 +117,7 @@ les changements souhaités dans ton fichier de progression :
    (ordre de dessin, admissibilité des cases, visibilité de la croix).
 2. `research/96-village-rendu.md`.
 3. `docs/progress/relais-village-rendu.md` : résultat par ID (V1, V2, V3,
-   B4, H2), commandes exactes, comparaison visuelle privée, ce qui reste non
+   B4, H2), commandes exactes, ce qui reste non
    vérifié, entrées `UNKNOWNS` proposées, changements souhaités ailleurs.
 4. `./dev check` vert. Lance aussi `xvfb-run -a ./dev smoke` si disponible.
 5. Commits **par responsabilité** sur `agent/village-rendu`. Termine par

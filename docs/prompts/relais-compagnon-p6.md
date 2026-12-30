@@ -6,6 +6,9 @@ Tranche 1 encore **ouverte** après l'essai propriétaire du 30 décembre 2026.
 
 Travaille **en français**. Lis, dans cet ordre, avant d'écrire une ligne :
 
+**Aucune vérification visuelle n'est demandée** : tu n'as pas à capturer l'écran ni à comparer à l'original. Toutes tes valeurs viennent des fichiers de l'APK (binaire décompilé, tables, `.LANG`, assets). C'est **le propriétaire** qui juge le rendu à l'écran et signale ce qui ne va pas : ton rôle est de rendre chaque valeur traçable jusqu'à sa source.
+
+
 1. `AGENTS.md` — règles absolues (aucun asset ni texte propriétaire dans Git,
    rien d'inventé).
 2. `docs/progress/board.md`.
@@ -104,7 +107,7 @@ les changements souhaités dans ton fichier de progression :
    (calcul de rendement, formatage du temps avec `now_fn` injecté).
 2. `research/98-compagnon-p6.md`.
 3. `docs/progress/relais-compagnon-p6.md` : résultat par ID (P1, P2, P3),
-   commandes exactes, comparaison visuelle privée, ce qui reste non vérifié,
+   commandes exactes, ce qui reste non vérifié,
    entrées `UNKNOWNS` proposées.
 4. `./dev check` vert.
 5. Commits **par responsabilité** sur `agent/compagnon-p6`. Termine par

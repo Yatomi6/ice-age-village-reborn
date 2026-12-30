@@ -6,6 +6,9 @@ Tranche 1 encore **ouverte** après l'essai propriétaire du 30 décembre 2026.
 
 Travaille **en français**. Lis, dans cet ordre, avant d'écrire une ligne :
 
+**Aucune vérification visuelle n'est demandée** : tu n'as pas à capturer l'écran ni à comparer à l'original. Toutes tes valeurs viennent des fichiers de l'APK (binaire décompilé, tables, `.LANG`, assets). C'est **le propriétaire** qui juge le rendu à l'écran et signale ce qui ne va pas : ton rôle est de rendre chaque valeur traçable jusqu'à sa source.
+
+
 1. `AGENTS.md` — règles absolues (aucun asset ni texte propriétaire dans Git,
    rien d'inventé).
 2. `docs/progress/board.md`.
@@ -103,7 +106,7 @@ les changements souhaités dans `docs/progress/relais-boutique-cartes.md` :
    (filtrage, tri, pagination, formatage localisé des soldes).
 2. `research/95-boutique-cartes.md`.
 3. `docs/progress/relais-boutique-cartes.md` : résultat par ID (B1…B6),
-   commandes exactes, comparaison visuelle faite en privé, ce qui reste non
+   commandes exactes, ce qui reste non
    vérifié, entrées `UNKNOWNS` proposées.
 4. `./dev check` vert.
 5. Commits **par responsabilité** sur `agent/boutique-cartes`. Termine par
