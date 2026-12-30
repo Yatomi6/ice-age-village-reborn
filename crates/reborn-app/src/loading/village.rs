@@ -1343,6 +1343,10 @@ impl Projection {
 
     /// 006f611c → 00499958, exécuté une fois par action de la file.
     /// 0071ed54 puis 0071b7fc précèdent la copie directe 008699d4.
+    ///
+    /// La file du niveau 2 enfile cette action deux fois : `006f3dfc(1)` en
+    /// `004e7864` (acteur 1, avant l'attente de 1000 ms) et `006f3dfc(0)` en
+    /// `004e8604` (acteur 0, sortie commune, saut compris) — research/184.
     pub(super) fn focus_story_actor(&self, actor: u32) {
         let now = (get_time() * 1000.) as u64;
         let mut herd = self.walkers.borrow_mut();
@@ -1351,10 +1355,13 @@ impl Projection {
         };
         let [x, y] = walker.world;
         herd.stop(actor, now);
-        if let Some(zoom) = self.passage.last_zoom.get() {
-            let center = vec2(x, y - quest::FOCUS_LIFT as f32 / zoom);
+        let zoom = self.passage.last_zoom.get();
+        if let Some(center) = Self::focus_anchor([x, y], zoom) {
             self.pan.set(Some(Pan::new(center)));
-            eprintln!("006f611c → 00499958 : acteur {actor} arrêté, ancre 008699d4 ({:.0}, {:.0}), zoom {zoom}.", center.x,center.y);
+            eprintln!(
+                "006f611c → 00499958 : acteur {actor} arrêté, ancre 008699d4 ({:.0}, {:.0}), zoom {zoom:?}.",
+                center.x, center.y
+            );
         }
     }
 
@@ -1362,6 +1369,18 @@ impl Projection {
     /// `0073cb08` ; `None` quand aucune bulle n'a été dessinée.
     pub(super) fn quest_marker_rect(&self) -> Option<[f32; 4]> {
         self.marker_rect.get()
+    }
+
+    /// 00499958, `bl 008699d4` à l'ELF `0x399a60` (Ghidra `0x499a60`) : l'ancre
+    /// reçoit `(x, y − (DAT_0198695c >> 2) / DAT_019ac320)` depuis les deux
+    /// flottants de l'acteur (`+0x240`). `008699d4` est une copie immédiate de deux
+    /// flottants, sans seuil ni lissage ; `00497444` projette les cases avec cette
+    /// ancre (`(px − DAT_01986960 >> 1) / DAT_019ac320`), donc la vue saute sur
+    /// l'acteur. C'est l'action que la file enfile en `004e7864` (acteur 1) et en
+    /// `004e8604` (acteur 0) : research/184.
+    fn focus_anchor(world: [f32; 2], zoom: Option<f32>) -> Option<Vec2> {
+        let zoom = zoom?;
+        Some(vec2(world[0], world[1] - quest::FOCUS_LIFT as f32 / zoom))
     }
 
     /// 0071e6bc : image de l'animation d'icône (`+0x358`), première aframe.
@@ -1743,6 +1762,24 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 00499958 : l'ancre du dialogue est la position de l'acteur relevée de
+    /// `FOCUS_LIFT / zoom` (`640 >> 2` par `DAT_0198695c >> 2`), copiée telle
+    /// quelle par `008699d4` : la vue du niveau 2 est donc recentrée, une fois
+    /// sur Manny (`004e7864`), une fois sur Sid (`004e8604`). research/184.
+    #[test]
+    fn the_focus_anchor_lifts_the_actor_by_a_quarter_of_the_view() {
+        let actor = [812.5_f32, 1240.];
+        assert_eq!(
+            super::Projection::focus_anchor(actor, Some(1.)),
+            Some(vec2(812.5, 1080.))
+        );
+        let lifted = super::Projection::focus_anchor(actor, Some(1.884)).unwrap();
+        assert_eq!(lifted.x, 812.5);
+        assert!((lifted.y - (1240. - 160. / 1.884)).abs() < 1e-3);
+        // `DAT_019ac320` est le diviseur : sans zoom, aucune ancre écrite.
+        assert_eq!(super::Projection::focus_anchor(actor, None), None);
+    }
 
     /// 0071eae8 : seul l'acteur porteur a une bulle. Sans porteur, ou pour un
     /// objet sans numéro d'acteur (décor, habitat, oiseau), il n'y en a pas.
