@@ -242,6 +242,30 @@ struct Residents {
     arrival_ms: u64,
     arrival: std::cell::Cell<Option<(usize, u64)>>,
     second_offset_ms: u64,
+    /// Durée de production du modèle (`ints[0]` de `21_001`, la même que la
+    /// fiche 15 de P6 lit par `0073b5fc` → `+0xe8`).
+    production_ms: i64,
+}
+
+/// `0070fd9c` : l'animation `0x2e` de `24_004` porte la pastille de production
+/// prête, bulle (module 221) et pièce d'or (module 79). Pendant la production
+/// (`0070f1f4` rend 1) le drapeau `+0x2a6` est abaissé et rien n'est dessiné.
+const BADGE_ANIMATION: usize = 0x2e;
+
+/// `0070f1f4` puis `0070fd9c` : image de la pastille, absente tant que le temps
+/// de production restant n'est pas retombé à zéro (`0073dba0` borne le restant
+/// par le bas, il ne devient jamais négatif).
+fn badge_frame(
+    header: &reborn_formats::bsprite::BspriteHeader,
+    remaining_ms: i64,
+) -> Option<usize> {
+    if remaining_ms >= 1 {
+        return None;
+    }
+    let anim = *header.anims.get(BADGE_ANIMATION)?;
+    Some(usize::from(
+        header.aframes.get(usize::from(anim.first_aframe))?.frame,
+    ))
 }
 
 /// Empreinte que l'habitat posé par le joueur occupe sur la grille.
@@ -675,6 +699,7 @@ impl Projection {
                 arrival_ms: duration(idle + 1)?,
                 arrival: Default::default(),
                 second_offset_ms,
+                production_ms: i64::from(model.ints[0]),
             });
             // 0073b304 : masque de collision de l'habitat, 0x46 pour un type 0.
             habitat = Some(Footprint {
@@ -1286,9 +1311,41 @@ impl Projection {
             // 0070c830 et 0070b34c : les occupants et l'effet de l'habitat
             // suivent sa propre entrée dans la liste triée, donc un marcheur
             // placé devant lui passe par-dessus.
+            let mut habitat_pivot = None;
             if let Some(obj) = self.objects.get(index).filter(|obj| obj.residents) {
                 let pivot = screen(obj.world, center, zoom, anchor);
+                habitat_pivot = Some(pivot);
                 self.draw_residents(&mut items, obj, pivot, zoom * 0.5, now, playing)?;
+            }
+            // 0070d28c (slot `+0x80`) : la pastille de production prête suit le
+            // corps de l'habitat dans la liste triée. 0070fd9c ne lève `+0x2a6`
+            // que pour l'état 2 de 0070f1f4, c'est-à-dire quand 0073dba0 ne rend
+            // plus de temps ; pendant la production le drapeau reste abaissé.
+            // 008565e4 pose l'échelle 1,0, sans le zoom du corps.
+            if let (Some(pivot), Some(production)) = (
+                habitat_pivot,
+                self.residents.as_ref().map(|r| r.production_ms),
+            ) {
+                let remaining = reborn_core::breeding::production_remaining_ms(
+                    production,
+                    p6_clock::placement_start().unwrap_or(0) as i64,
+                    p6_clock::now_ms() as i64,
+                );
+                let sheet = &self.sheets[&quest::SHEET_KEY];
+                if let Some(frame) = badge_frame(&sheet.header, remaining) {
+                    let mut item = Item::new(
+                        Content::Frame(
+                            Atlas {
+                                id: u32::from(quest::SHEET_KEY),
+                                header: &sheet.header,
+                            },
+                            frame,
+                        ),
+                        pivot,
+                    );
+                    item.scale = [quest::SCALE; 2];
+                    items.push(item);
+                }
             }
         }
         // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
@@ -1347,6 +1404,55 @@ mod tests {
         assert!(!super::carries_marker(None, Some(0)));
         assert!(super::carries_marker(offer, Some(0)));
         assert!(!super::carries_marker(offer, Some(1)));
+    }
+
+    /// 0070f1f4 puis 0070fd9c : la pastille de production prête n'existe que
+    /// lorsque le temps restant de 0073dba0 est retombé à zéro. Elle prend
+    /// alors l'animation `0x2e` de `24_004` (unique aframe, image 185 : bulle et
+    /// pièce, bornes −29, −30, 60 × 61).
+    #[test]
+    fn the_ready_badge_only_exists_when_production_is_over() {
+        let mut anims = vec![
+            reborn_formats::bsprite::Anim {
+                aframe_count: 1,
+                first_aframe: 0,
+            };
+            0x30
+        ];
+        anims[super::BADGE_ANIMATION] = reborn_formats::bsprite::Anim {
+            aframe_count: 1,
+            first_aframe: 0,
+        };
+        let header = reborn_formats::bsprite::BspriteHeader {
+            flags: 0,
+            modules: Vec::new(),
+            fmodules: Vec::new(),
+            rects: Vec::new(),
+            frames: Vec::new(),
+            aframes: vec![reborn_formats::bsprite::AFrame {
+                frame: 185,
+                time: 64,
+                x: 0,
+                y: -34,
+                flags: 0,
+            }],
+            anims,
+            width: 2048,
+            height: 1024,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        // Production en cours : rien, même une milliseconde avant la fin.
+        let running = reborn_core::breeding::production_remaining_ms(5_000, 1_000, 5_999);
+        assert_eq!(running, 1);
+        assert_eq!(super::badge_frame(&header, running), None);
+        // Terminée : la pastille est là, et le restant ne descend pas sous 0.
+        let over = reborn_core::breeding::production_remaining_ms(5_000, 1_000, 6_000);
+        assert_eq!(over, 0);
+        assert_eq!(super::badge_frame(&header, over), Some(185));
+        assert_eq!(super::badge_frame(&header, -1), Some(185));
     }
 
     /// 0073c2bc et 0073cb08 : la bulle est ancrée par les bornes de son image
