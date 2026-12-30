@@ -146,9 +146,6 @@ pub(in crate::loading) struct Habitat {
     /// 006c89b0 : le rang est conservé dans UI+11f2c pour 004e5064.
     quest_def: Cell<Option<usize>>,
     quest_panel: std::cell::RefCell<Option<quest::Panel>>,
-    /// `006c9af0` pose `+0x52` sur la définition ouverte ; `006c7be0` la relit
-    /// au retour au village, une seule fois par quête ouverte.
-    quest_intro: std::cell::Cell<bool>,
     /// 006cd734 / 004e5fac : la fermeture de P8 en phase `Tasks` demande le
     /// recentrage sur le premier habitat (006faa3c).
     guide_habitat: Cell<bool>,
@@ -501,7 +498,6 @@ impl Habitat {
             quest_offer: Cell::new(None),
             quest_rect: Cell::new(None),
             quest_panel: std::cell::RefCell::new(None),
-            quest_intro: std::cell::Cell::new(false),
             quest_def: Cell::new(None),
             guide_habitat: Cell::new(false),
             quest_cache: cache.to_owned(),
@@ -566,15 +562,12 @@ impl Habitat {
             }
             // 006c7be0 : la file P55 finie (`006f56ac`), la caméra ancrée sur
             // Sid (`006f611c` → `00499958`, `008699d4`) et le village revenu,
-            // `006c89b0(gestionnaire, +0x344, 0, 0)` ouvre la présentation qui
-            // dit de cliquer sur la quête. Le drapeau `+0x52` de la définition
-            // a été posé par `006c9af0` (ici `open_quests`), pas avant la file.
-            if second.actor() == Some(0)
-                && self.quest_offer.get().is_some()
-                && !self.quest_intro.replace(true)
-            {
-                self.show_quest(quest::OFFER_PHASE);
-            }
+            // `006c89b0(gestionnaire, +0x344, 0, 0)` est appelée, mais son
+            // troisième argument n'est pas lu dans le corps de `006c89b0` :
+            // aucune surface P24 n'est ouverte ici. Le panneau n'appartient
+            // qu'au clic sur la bulle (`0071f160`). La fenêtre de dialogue qui
+            // devrait prendre sa place n'est pas sourçable : research/189 et
+            // UNKNOWNS U038.
             if second.shows_lines() {
                 // Même horloge que `Habitat::update` (temps de la scène),
                 // celle de l'ouverture de la file : `opened_ms` la porte.
@@ -1217,21 +1210,23 @@ impl Habitat {
             None => {}
         }
         // 0073cb08 puis 0071f160 : le clic sur la bulle de quête entre dans
-        // 006c89b0(gestionnaire, +0x344, 1, 0), phase `Tasks` ; la présentation
-        // `Intro` a déjà été ouverte par 006c7be0 au retour au village.
+        // 006c89b0(gestionnaire, +0x344, 1, 0), seule entrée du panneau : la
+        // présentation de la quête (titre, texte d'introduction, bouton
+        // d'acceptation), qui mène aux tâches par `QuestAction::AcceptIntro`.
         // 0071f160 sort aussi quand un panneau est ouvert (006f71dc).
-        let story_done = self
+        let story_actor = self
             .second
             .borrow()
             .as_ref()
-            .is_some_and(|second| second.actor() == Some(0));
-        if story_done {
-            if let (Some(_), Some(rect)) = (self.quest_offer.get(), self.quest_rect.get()) {
-                if quest::inside(rect, p.x, p.y) {
-                    self.show_quest(quest::CLICK_PHASE);
-                    return true;
-                }
-            }
+            .and_then(|second| second.actor());
+        let bubble = self
+            .quest_offer
+            .get()
+            .zip(self.quest_rect.get())
+            .is_some_and(|(_, rect)| quest::inside(rect, p.x, p.y));
+        if let Some(phase) = clicked_panel_phase(bubble, story_actor) {
+            self.show_quest(phase);
+            return true;
         }
         // Sortie du tutoriel : panneau 0xb puis second dialogue.
         if let Some(done) = self.release_exit(elapsed, p, w) {
@@ -1311,9 +1306,36 @@ impl Labels {
     }
 }
 
+/// `0073cb08` puis `0071f160` : le clic sur la bulle de quête est la **seule**
+/// entrée du panneau P24. `006c7be0`, au retour au village (`006f56ac` puis
+/// `006f611c`), appelle aussi `006c89b0(gestionnaire, +0x344, 0, 0)`, mais son
+/// troisième argument n'est pas lu dans le corps de `006c89b0` : rien ne
+/// s'ouvre sans clic. Voir research/189.
+fn clicked_panel_phase(bubble_hit: bool, story_actor: Option<u32>) -> Option<quest::Phase> {
+    if bubble_hit && story_actor == Some(0) {
+        Some(quest::CLICK_PHASE)
+    } else {
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Retour au village (`006c7be0` → `006c89b0(…, 0, 0)`), file P55 finie et
+    /// caméra ancrée sur Sid : aucun panneau ne s'ouvre sans clic. Seul le clic
+    /// sur la bulle (`0071f160` → `006c89b0(…, 1, 0)`) entre dans la
+    /// présentation de la quête.
+    #[test]
+    fn the_quest_panel_opens_on_the_bubble_click_only() {
+        assert_eq!(clicked_panel_phase(false, Some(0)), None);
+        assert_eq!(clicked_panel_phase(true, Some(0)), Some(quest::Phase::Intro));
+        // Hors de la bulle, ou avant la fin de la file P55 : rien.
+        assert_eq!(clicked_panel_phase(false, None), None);
+        assert_eq!(clicked_panel_phase(true, Some(1)), None);
+        assert_eq!(clicked_panel_phase(true, None), None);
+    }
 
     /// FUN_00492a4c : UI+0xcd0 cumule les deltas UI+0xcc0 bornés à 200 ms ;
     /// 004aca24 lit le bit 1 de l'octet UI+0xcd1, soit le bit 9 du compteur.

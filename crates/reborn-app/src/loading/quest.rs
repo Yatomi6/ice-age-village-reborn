@@ -133,13 +133,18 @@ pub(super) enum Phase {
     Tasks,
 }
 
-/// `006c7be0` → `006c89b0(gestionnaire, +0x344, 0, 0)` : la présentation s'ouvre
-/// au retour au village, la file P55 finie.
-pub(super) const OFFER_PHASE: Phase = Phase::Intro;
-
 /// `0071f160` → `006c89b0(gestionnaire, +0x344, 1, 0)` : le clic sur la bulle
-/// réentre avec l'autre phase.
-pub(super) const CLICK_PHASE: Phase = Phase::Tasks;
+/// est la seule entrée de la présentation P24 (`Phase::Intro`).
+///
+/// `006c7be0` (retour au village) appelle la même fonction avec `0` en
+/// troisième argument, mais ce troisième argument n'est **pas lu** dans le
+/// corps de `006c89b0` (revu le 30 décembre : aucune occurrence de `param_3`
+/// dans les 519 lignes du corps) : les deux entrées ouvrent le même panneau,
+/// dont la fiche dépend de l'état de la quête, pas de l'appelant. Le retour au
+/// village n'ouvre donc aucun panneau ici : c'est le clic de la bulle qui
+/// entre dans la présentation, dont le bouton d'acceptation mène aux tâches
+/// (`QuestAction::AcceptIntro`). Voir research/189.
+pub(super) const CLICK_PHASE: Phase = Phase::Intro;
 
 struct Picture {
     sprite: Sprite,
@@ -948,14 +953,12 @@ mod tests {
         assert!((marker_lift(-74, 1.884) - (-139.416)).abs() < 1e-2);
     }
 
-    /// `006c7be0` et `0071f160` : les deux entrées de `006c89b0` ne donnent pas
-    /// la même phase. Le retour au village ouvre la présentation (0), le clic
-    /// sur la bulle entre dans les tâches (1).
+    /// `0071f160` : le clic sur la bulle entre dans la présentation (titre,
+    /// texte d'introduction, bouton d'acceptation) ; l'acceptation mène aux
+    /// tâches. Rien n'ouvre P24 au retour au village (research/189).
     #[test]
-    fn the_offer_opens_the_intro_and_the_click_the_tasks() {
-        assert_eq!(OFFER_PHASE, Phase::Intro);
-        assert_eq!(CLICK_PHASE, Phase::Tasks);
-        assert_ne!(OFFER_PHASE, CLICK_PHASE);
+    fn the_bubble_click_opens_the_intro_phase() {
+        assert_eq!(CLICK_PHASE, Phase::Intro);
     }
 
     /// `0073cb08` : bornes comprises, comme le test du binaire.
