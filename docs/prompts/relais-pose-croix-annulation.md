@@ -57,7 +57,6 @@ boutique (écart B7, autre fichier), les acteurs et la grille.
 ```bash
 python3 tools/cases.py --addr 0x4d1394 --show --lines 40
 python3 tools/cases.py --addr 0x498d84 --show --lines 40
-python3 tools/--help 2>/dev/null | head
 python3 tools/resumes.py --query annulation | head -20
 python3 tools/resumes.py --query pose | head -20
 ```
