@@ -51,6 +51,7 @@ inventée). Voir la décision
 | U034 | Habitat / pose H1 | Valeurs de `UI+0xa14` et de `w20` (`004c45xx`) au démarrage d'un profil neuf : elles décident si le filtre de création de `004bba68` s'applique et avec quel seuil (41/55/69/97). Si la branche filtrée est prise, la proposition devient `(4, 3)` au lieu de `(8, 3)`. | Lecture des deux champs au premier lancement ou trace ; [97](research/97-pose-habitat.md) | ouvert |
 | U035 | Habitat / pose H1 | Exécution de `004c6014` (`00832a04`/`00832a34`) sur un profil neuf : un déverrouillage supplémentaire déplacerait la case la plus proche. | Trace ou lecture du retour de `004ba74c` sur une sauvegarde neuve | ouvert |
 | U036 | Habitat / pose H1 | La case réellement attendue par l'original : le rejeu décodé rend `(8, 3)` et le propriétaire signale un écart. Aucune valeur chiffrée de référence n'est consignée. | Relevé de la case proposée dans le jeu original, puis comparaison au rejeu | ouvert |
+| U037 | Boutique P19 / catégories B1 | Rôle des fiches texte `84` à `89` de `19_019` et lien avec la fiche `173`. Nombre et ordre des catégories visibles sur un profil neuf, libellés, géométrie, état de sélection et défilement. `004cff30` donne la liste active et `0049437c` une table de frames, mais le lecteur qui les dessine n'est pas établi : `00561270` ne rattache `005a1b2c` qu'à la fiche `173`. | Correspondance entre chaque fiche et son lecteur visible sur le chemin du tutoriel, au repos puis au glissement ; [103](research/103-boutique-refonte.md) | ouvert |
 
 ## Convention dans le code
 

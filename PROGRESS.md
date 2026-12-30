@@ -241,3 +241,18 @@ Le déroulement à l’exécution reste à vérifier.
 Le diagnostic market passe par les contrôles de fonds et la coche à
 l'origine proposée. La durée de chaque effet est lue dans 46_000.
 Rendu des effets et étape Animal à compléter. Le parcours normal reste au cas 2.
+
+## 30 décembre 2026 — tranche 1 : M1/M2 validés, P19 remis à sa source
+
+- **Validé par le propriétaire** : cadenas *Amis* (M1) et nurserie vide sans
+  œuf (M2).
+- P19 : les six libellés de catégories affectés sans preuve aux fiches `84` à
+  `89` sont **retirés**. Seule la catégorie courante est de nouveau dessinée
+  depuis la fiche `173` (`00561270` → `005a1b2c`, [92](research/92-boutique.md)).
+  La liste active (`004cff30`) et la table de frames (`0049437c`) restent
+  décodées dans `reborn-core/src/shop.rs` mais ne sont plus rendues.
+- Catégories visibles, ordre, sélection et défilement : **U037**
+  ([103](research/103-boutique-refonte.md)). Soldes : U032. Marqueur et verso :
+  U033.
+- H1 : le rejeu de la pose rend toujours `(8, 3)` ; l'écart reste ouvert
+  (U034–U036, [97](research/97-pose-habitat.md)).

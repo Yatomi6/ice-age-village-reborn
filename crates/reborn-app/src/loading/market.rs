@@ -247,6 +247,26 @@ impl Market {
             hud.space,
             hud.line_height,
         );
+        // 00561270–005612b8 → 005a1b2c, libellé de la catégorie courante
+        // (research/92). La visibilité de la fiche 173 (type 7, parent 95) est
+        // vérifiée au chargement ; ce lecteur ne donne pas les catégories
+        // inactives, dont le rôle reste à établir (research/103).
+        let row = &self.rows[173];
+        let scale = (f32::from(row[5]) / font.line_width(&self.category)).min(1.);
+        let center = self.pos(173, w)
+            + vec2(
+                f32::from(row[5] >> 1),
+                f32::from(row[6] >> 1) + baseline(&screen.font_header, scale),
+            );
+        text_layer(
+            screen,
+            view,
+            &screen.font_atlas,
+            &font,
+            &self.category,
+            center,
+            scale,
+        );
         let top = anchor + self.pos(96, w) - reference;
         let y = screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize].y;
         let pen = top
