@@ -6,7 +6,7 @@
 //!   fiches 10, 12, 15, 19, 21 éteintes par `004cbf70`, zones 11 et 16 éteintes
 //!   (`word[7] = 0`), zone 18 (CONTINUE) activée, fiche 17 rallumée par
 //!   `004e3c54(UI, 0xb, 0x11)` ;
-//! - dessin : bras `563060` (fiches 47 à 61, cases de déblocage : U038) et
+//! - dessin : bras `563060` (fiches 47 à 61, voir recherche 138) et
 //!   `565c88` (fiches 0xb à 0x19, textes) ; les sprites de type 1 sont
 //!   dessinés par la boucle par fiche à la position `word[2..4]`, frame
 //!   `word[6]`, sprite `word[5]` ;
@@ -19,7 +19,7 @@
 //! - textes du bras `565c88` : fiche 18 → `MainContinue`, fiche 23 →
 //!   `MessageLevel_%i` (niveau < 0x6f) ou `MessageLevel_Generic_%i`, centrés
 //!   sur la fiche (`x + w/2`, `y + h/2`) par `0053f500` à l'échelle `1.0`
-//!   avec la largeur de la fiche pour boîte ; fiche 14 →
+//!   avec la largeur de la fiche pour boîte ; fiche 61 →
 //!   `MessageLevelUpUnlock`, sous condition que la liste des déblocages
 //!   `UI+0x1d40` soit non vide ; fiche 25 →
 //!   `MessageLevel_Number`, ancrée hors écran à `(-722, -410)` ;
@@ -30,9 +30,7 @@
 //! - fermeture : `004d1858` → `004bcc38(UI, 0xb)` puis `004e7784` (second
 //!   dialogue) avec `sfx_ui_confirm`.
 //!
-//! Ce qui n'est **pas** modélisé faute de source (U038) : les sept cases de
-//! déblocage (fiches 47 à 60) et leur bandeau (fiche 61), le texte
-//! `MessageLevelUpUnlock` et la liste `UI+0x1d40` (`006b0210` / `006aea64`),
+//! U038 hors profil neuf du niveau 2, autres combinaisons de déblocages,
 //! `MessageLevel_Generic_%i`, les drapeaux `UI+0xb34` et `UI+0xb18` (jamais
 //! posés dans le dump), `UI+0x17f2`, `UI+0x11ff7`, `UI+0x11fff` et le
 //! battement `UI+0xcd1` bit 1.
@@ -140,22 +138,43 @@ fn title_positions(
     ])
 }
 
-/// `005536bc` : ancrage proportionnel. Une fiche de type 7 dont le bit 0 de
-/// `word[10]` est posé suit la largeur d'écran (`x * width / 960`), le bit 1
-/// la hauteur (`y * height / 640`). Une fiche de type 1 lit les mêmes bits
-/// dans `word[28]`. Le fond porte les deux bits dans 19_011.
+/// 0055332c → 00553678 → 005536bc, échelle logique 1. Les fiches
+/// enfants héritent du déplacement du fond (0165b7a0, recherche 138).
 fn anchor(rows: &[Vec<i16>], i: usize, width: i32, height: i32) -> Vec2 {
     let row = &rows[i];
-    let flags = match row[0] {
-        1 => row[28],
-        7 => row[10],
+    let parent = match row[0] {
+        1 => row[27],
+        7 => row[11],
         _ => 0,
     };
-    let x = i32::from(row[2]);
-    let y = i32::from(row[3]);
-    let x = if flags & 1 != 0 { x * width / 960 } else { x };
-    let y = if flags & 2 != 0 { y * height / 640 } else { y };
-    vec2(x as f32, y as f32)
+    let base = if parent > 0 {
+        rows.iter()
+            .find(|r| r[1] == parent)
+            .unwrap_or(&rows[BACKGROUND])
+    } else {
+        row
+    };
+    let (flags, proportional) = match base[0] {
+        1 => (base[26], base[28]),
+        7 => (base[10], base[12]),
+        _ => (0, 0),
+    };
+    let delta = |value: i16, screen: i32, reference: i32, bit: i16| {
+        let v = i32::from(value);
+        if flags & bit != 0 {
+            v * screen / reference - v
+        } else if flags & (bit << 1) != 0 {
+            screen - reference
+        } else if proportional & (if bit == 1 { 1 } else { 2 }) != 0 {
+            v * screen / reference - v
+        } else {
+            0
+        }
+    };
+    vec2(
+        f32::from(row[2]) + delta(base[2], width, 960, 1) as f32,
+        f32::from(row[3]) + delta(base[3], height, 640, 4) as f32,
+    )
 }
 
 /// `005e0850` cas 0xb : les fiches réellement affichées après l'init.
@@ -245,7 +264,210 @@ fn compose(rows: &[Vec<i16>]) -> (Vec<Piece>, Vec<usize>) {
     (pieces, zones)
 }
 
+// 00526f88, branche du tutoriel uniquement. Refuser les autres branches
+// du barème plutôt que leur appliquer la présentation du niveau 2.
+fn amounts(get: impl Fn(u32) -> Option<f32>) -> Option<[i32; 2]> {
+    let level = 2.;
+    if get(844)? as i32 <= 2 || get(1010)? <= level || get(1008)? <= level {
+        return None;
+    }
+    let nuts = get(1007)?;
+    let coins = (level / get(845)?).powf(1. / (1. - get(846)?));
+    // 00530b04, argument -1. 005adac0 choisit 0x62 jusqu'à un gland.
+    if !(0. ..=100.).contains(&coins) || !(0. ..=1.).contains(&nuts) {
+        return None;
+    }
+    Some([nuts as i32, ((coins / 10.).round() * 10.) as i32])
+}
+
+// 00543434, param_12 impair. Le décalage se calcule sur le rectangle
+// 0078baac, qui peut différer des limites de la frame.
+struct Icon {
+    sprite: Sprite,
+    frame: usize,
+    shift: Vec2,
+    size: Vec2,
+}
+
+impl Icon {
+    fn new(sprite: Sprite, frame: usize, model: bool) -> Option<Self> {
+        let header = &sprite.header;
+        let f = header.frames.get(frame)?;
+        let index = usize::from(model);
+        if usize::from(f.rect_count) <= index {
+            return None;
+        }
+        let start: usize = header.frames[..frame]
+            .iter()
+            .map(|f| usize::from(f.rect_count))
+            .sum();
+        let rect = header.rects.get(start + index)?;
+        let axis = |x: i16, w: u16| {
+            let half = i32::from(w) >> 1;
+            (if x < 0 {
+                -i32::from(x) - half
+            } else {
+                i32::from(x) + half
+            }) as f32
+        };
+        let shift = vec2(axis(rect.x, rect.w), axis(rect.y, rect.h));
+        let bounds = if model { rect } else { &f.bounds? };
+        let size = vec2(bounds.w.into(), bounds.h.into());
+        if size.min_element() <= 0. {
+            return None;
+        }
+        Some(Self {
+            sprite,
+            frame,
+            shift,
+            size,
+        })
+    }
+
+    fn model(cache: &Path, m: &reborn_formats::tables::ElementDef) -> Option<Self> {
+        // 005c0d24 (animal), 005c97c4 et 005cc258 (monde 0).
+        let (id, anim) = if m.type_ == 0 {
+            (m.v12c, m.v12e.checked_add(2)?)
+        } else {
+            (m.sprite_id, m.anim)
+        };
+        let file = reborn_formats::tables::sprite_archive(id)?;
+        let name = file.strip_suffix(".bin")?;
+        let name = if cache.join("meta").join(&file).is_file() {
+            name.to_owned()
+        } else {
+            name.replacen('_', ".pak_", 1)
+        };
+        let header = load_header(cache, &name)?;
+        let animation = header.anims.get(usize::from(anim))?;
+        if animation.aframe_count == 0 {
+            return None;
+        }
+        let frame = reborn_formats::bsprite::aframe_index(
+            header.aframes.get(usize::from(animation.first_aframe))?,
+        );
+        let f = header.frames.get(frame)?;
+        let start = usize::from(f.first_fmodule);
+        for module in header
+            .fmodules
+            .get(start..start + usize::from(f.fmodule_count))?
+        {
+            header.modules.get(fmodule_index(module))?;
+        }
+        let sprite = Sprite {
+            header,
+            texture: load_texture(&cache.join(format!("textures/{name}.png")))?,
+            extra_flags: reborn_formats::bsprite::parse_bsprite_extra_flags(
+                &std::fs::read(cache.join(format!("meta/{name}.bin"))).ok()?,
+            )?,
+        };
+        Self::new(sprite, frame, true)
+    }
+}
+
+struct Rewards {
+    borders: Sprite,
+    icons: [Icon; 5],
+    labels: [String; 3],
+}
+
+impl Rewards {
+    fn load(cache: &Path, lang: &LoadedLang, rows: &[Vec<i16>]) -> Option<Self> {
+        use reborn_formats::{tables, tables_extra};
+        let read = |i: u8| std::fs::read(cache.join(format!("tables/21_{i:03}.bin"))).ok();
+        // 00526f88 : aucun palier de fonctionnalité (+b08) à ce niveau.
+        if tables_extra::parse_21_018(&read(18)?)?
+            .iter()
+            .any(|t| t.unlock_level() == 2)
+        {
+            return None;
+        }
+        let values = tables::parse_indexed_floats(&read(0)?)?;
+        let get = |i| values.iter().find(|v| v.index == i).map(|v| v.value);
+        let [nuts, coins] = amounts(get)?;
+        if get(817)? < 2. || get(824)? < 2. {
+            return None;
+        }
+        let models = tables::parse_elements(&read(1)?)?;
+        let offers = tables::parse_shop_entries(&read(2)?)?;
+        // 006aea64, 006afb3c et 006b0210. Ce profil neuf n'a qu'une
+        // offre de chaque type. 006b0450 impose l'ordre 0,1,2.
+        let mut selected = [None; 3];
+        for offer in offers.iter().filter(|o| o.category == 2) {
+            let m = models.iter().find(|m| m.name == offer.name)?;
+            if offer.flags != 0
+                || offer.field_44 != 0
+                || m.flags_a != [0; 4]
+                || m.v138 & 6 != 6
+                || m.list_a != [0]
+                || m.flag143 != 0
+                || selected.get_mut(usize::from(m.type_))?.replace(m).is_some()
+            {
+                return None;
+            }
+        }
+        if rows[27..=31].iter().any(|r| r[0] != 1 || r[5] != 4)
+            || rows[49..=61].iter().any(|r| r[0] != 7)
+        {
+            return None;
+        }
+        Some(Self {
+            // 005eaf58 et 00553c5c : trois offres, monde 0 seul.
+            borders: Sprite::load(cache, rows[27][5], &[0x207, 0x1f2])?,
+            icons: [
+                Icon::new(Sprite::load(cache, 0, &[0x62])?, 0x62, false)?, // 005adb54
+                Icon::new(Sprite::load(cache, 0, &[0xd])?, 0xd, false)?,   // 005b39c8
+                Icon::model(cache, selected[0]?)?,                         // 005b3790
+                Icon::model(cache, selected[1]?)?,                         // 005bed58
+                Icon::model(cache, selected[2]?)?,                         // 005bf7c0
+            ],
+            // 005b4644, 005b25c0 (01660e6a) et 005ac3a4.
+            labels: [
+                format!("x{nuts}"),
+                format!("x{coins}"),
+                lang.get("MessageLevelUpUnlock")?.to_owned(),
+            ],
+        })
+    }
+
+    fn draw(
+        &self,
+        rows: &[Vec<i16>],
+        unit: Vec2,
+        origin: impl Fn(usize) -> Vec2,
+        label: impl Fn(&str, Vec2),
+    ) {
+        // 005e0850 cas 0xb, +1d60 − +1d58 = 0x18, +b08 nul.
+        for i in 27..=31 {
+            self.borders
+                .draw(if i <= 28 { 0x207 } else { 0x1f2 }, origin(i) * unit, unit);
+        }
+        // 00563060, table 0165a418. 47 et 59 restent sans contenu.
+        for (i, row) in rows.iter().enumerate().take(62).skip(49) {
+            let size = vec2(row[5].into(), row[6].into());
+            let center = origin(i) + (size * 0.5).trunc();
+            match i {
+                49 | 51 | 53 | 55 | 57 => {
+                    let icon = &self.icons[(i - 49) / 2];
+                    let scale = (size / icon.size).min_element().min(1.);
+                    icon.sprite.draw(
+                        icon.frame,
+                        (center + icon.shift * scale) * unit,
+                        unit * scale,
+                    );
+                }
+                50 => label(&self.labels[0], center),
+                52 => label(&self.labels[1], center),
+                61 => label(&self.labels[2], center),
+                _ => {}
+            }
+        }
+    }
+}
+
 pub(in crate::loading) struct LevelUp {
+    rewards: Option<Rewards>,
+    number: Option<String>,
     rows: Vec<Vec<i16>>,
     sprites: Vec<Sprite>,
     pieces: Vec<Piece>,
@@ -342,6 +564,11 @@ impl LevelUp {
             }
         }
         Some(Self {
+            rewards: Rewards::load(cache, lang, &rows).or_else(|| {
+                eprintln!("Panneau 0xb : récompenses de niveau 2 indisponibles (U038).");
+                None
+            }),
+            number: lang.get("MessageLevel_Number").map(str::to_owned),
             rows,
             sprites,
             pieces,
@@ -391,17 +618,34 @@ impl LevelUp {
         );
         let digits = digit_frames(level);
         let mut positions = None;
-        for piece in &self.pieces {
+        let origin = |i| anchor(&self.rows, i, width, height);
+        let label = |content: &str, center: Vec2| {
+            text_layer(
+                screen,
+                view,
+                &screen.font_atlas,
+                &font,
+                content,
+                center + vec2(0., baseline(&screen.font_header, 1.)),
+                1.,
+            )
+        };
+        let split = self.pieces.partition_point(|p| match p {
+            Piece::Image { row, .. } | Piece::Digit { row, .. } | Piece::Label { row, .. } => {
+                *row < 25
+            }
+        });
+        let paint = |piece: &Piece, positions: &mut Option<[i32; 4]>| {
             match piece {
                 Piece::Image { row, slot, frame } => {
-                    let mut pos = anchor(&self.rows, *row, width, height);
+                    let mut pos = origin(*row);
                     if *row == TITLE {
-                        positions = title_positions(width, *frame, digits, |i| {
+                        *positions = title_positions(width, *frame, digits, |i| {
                             Some(i32::from(
                                 self.sprites[*slot].header.frames.get(i)?.bounds?.w,
                             ))
                         });
-                        let Some(xs) = positions else { continue };
+                        let Some(xs) = *positions else { return };
                         pos.x = xs[0] as f32;
                     }
                     self.sprites[*slot].draw(*frame, pos * unit, unit);
@@ -410,17 +654,17 @@ impl LevelUp {
                 // la place reste éteinte quand le niveau n'a pas ce chiffre.
                 Piece::Digit { row, slot, place } => {
                     let Some(frame) = digits[*place] else {
-                        continue;
+                        return;
                     };
-                    let Some(xs) = positions else { continue };
-                    let pos = vec2(xs[*place + 1] as f32, f32::from(self.rows[*row][3]));
+                    let Some(xs) = *positions else { return };
+                    let pos = vec2(xs[*place + 1] as f32, origin(*row).y);
                     self.sprites[*slot].draw(frame, pos * unit, unit);
                 }
                 Piece::Label { row, text } => {
                     // Le texte est centré sur la fiche : x + w/2, y + h/2.
                     let row_data = &self.rows[*row];
-                    let center = anchor(&self.rows, *row, width, height)
-                        + vec2(f32::from(row_data[5]) / 2., f32::from(row_data[6]) / 2.);
+                    let center =
+                        origin(*row) + vec2((row_data[5] / 2).into(), (row_data[6] / 2).into());
                     let content = match text {
                         Text::Continue => Some(self.continue_label.as_str()),
                         Text::Level => self
@@ -428,21 +672,35 @@ impl LevelUp {
                             .get(level as usize)
                             .and_then(|text| text.as_deref()),
                     };
-                    let Some(content) = content else {
-                        continue;
-                    };
-                    // 0053f500 reçoit l'échelle 1.0 : pas de rétrécissement.
-                    text_layer(
-                        screen,
-                        view,
-                        &screen.font_atlas,
-                        &font,
-                        content,
-                        center + vec2(0., baseline(&screen.font_header, 1.)),
-                        1.,
-                    );
+                    if let Some(content) = content {
+                        label(content, center);
+                    }
                 }
             }
+        };
+        for piece in &self.pieces[..split] {
+            paint(piece, &mut positions);
+        }
+        // 005871cc → 0059cb34, deux passes à 1,6 (0165878c).
+        if let Some(template) = &self.number {
+            let row = &self.rows[25];
+            if row[0] == 7 && shown(&self.rows, 25) {
+                let center = origin(25) + vec2((row[5] / 2).into(), (row[6] / 2).into());
+                let content = template.replace("%d", &level.to_string());
+                for (offset, tint) in [(2., [0.75; 3]), (-1., [0.984, 0.494, 0.])] {
+                    let pos =
+                        center + Vec2::splat(offset) + vec2(0., baseline(&screen.font_header, 1.6));
+                    let mut item = loading_text(&font, &content, pos.to_array());
+                    item.scale = [1.6; 2];
+                    screen.paint(&super::compose(view, &[item]), tint, &screen.font_atlas);
+                }
+            }
+        }
+        if let (2, Some(rewards)) = (level, &self.rewards) {
+            rewards.draw(&self.rows, unit, origin, label);
+        }
+        for piece in &self.pieces[split..] {
+            paint(piece, &mut positions);
         }
     }
 }
@@ -488,17 +746,48 @@ mod tests {
         rows
     }
 
-    /// 005536bc : la fiche 23 (bit 0 de word[10]) suit la largeur d'écran ;
-    /// le bouton (type 1, sans drapeau) reste à sa position brute.
+    #[test]
+    fn level_up_amounts_require_the_known_branch() {
+        let setting = |i| match i {
+            844 | 1008 | 1010 => Some(12.),
+            1007 => Some(1.),
+            845 => Some(0.25),
+            846 => Some(0.5),
+            _ => None,
+        };
+        assert_eq!(amounts(setting), Some([1, 60]));
+        assert_eq!(amounts(|i| if i == 845 { None } else { setting(i) }), None);
+        assert_eq!(
+            amounts(|i| if i == 1008 { Some(2.) } else { setting(i) }),
+            None
+        );
+        assert_eq!(
+            amounts(|i| if i == 845 { Some(0.24) } else { setting(i) }),
+            Some([1, 70])
+        );
+    }
+
+    #[test]
+    fn level_up_parent_moves_button_and_hit_area_together() {
+        let rows = table();
+        for i in [BUTTON, ZONE, MESSAGE, PLATE] {
+            assert_eq!(
+                anchor(&rows, i, 1280, 640) - anchor(&rows, i, 960, 640),
+                vec2(160., 0.)
+            );
+        }
+    }
+
+    /// 0055332c : le texte et le bouton suivent le fond.
     #[test]
     fn level_up_anchors_follow_the_960_flag() {
         let rows = table();
         assert_eq!(anchor(&rows, BACKGROUND, 960, 640).x, 480.);
         assert_eq!(anchor(&rows, MESSAGE, 960, 640).x, 83.);
-        // 1137 = 1280 × 640 / 720 : le bandeau garde sa proportion.
+        // 1137 = 1280 × 640 / 720 : tous les enfants suivent le fond.
         assert_eq!(anchor(&rows, BACKGROUND, 1137, 640).x, 568.);
-        assert_eq!(anchor(&rows, MESSAGE, 1137, 640).x, 98.);
-        assert_eq!(anchor(&rows, BUTTON, 1137, 640).x, 483.);
+        assert_eq!(anchor(&rows, MESSAGE, 1137, 640).x, 171.);
+        assert_eq!(anchor(&rows, BUTTON, 1137, 640).x, 571.);
         assert_eq!(anchor(&rows, MESSAGE, 960, 640).y, 248.);
     }
 
