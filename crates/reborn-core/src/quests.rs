@@ -103,9 +103,14 @@ impl QuestLog {
     pub fn from_data(quest_data: &[u8], task_data: &[u8]) -> Result<Self, String> {
         let defs = parse_quests(quest_data).ok_or("21_003 parse failed")?;
         let task_list = parse_tasks(task_data).ok_or("21_004 parse failed")?;
+        Ok(Self::from_definitions(defs, task_list))
+    }
+
+    /// Build the same indexes for already decoded quest and task tables.
+    pub fn from_definitions(defs: Vec<QuestDef>, task_list: Vec<TaskDef>) -> Self {
         let by_name = defs.iter().enumerate().map(|(i, q)| (q.name.clone(), i)).collect();
         let tasks = task_list.into_iter().map(|t| (t.name.clone(), t)).collect();
-        Ok(Self {
+        Self {
             defs,
             by_name,
             tasks,
@@ -114,7 +119,7 @@ impl QuestLog {
             progress: HashMap::new(),
             done_tasks: HashMap::new(),
             active: None,
-        })
+        }
     }
 
     /// Provide the original `IceAgeQuestStatuses` entries and pick the active
@@ -258,6 +263,19 @@ impl QuestLog {
             self.active = self.pick_active();
         }
         true
+    }
+
+    /// 00670858 : seul un emplacement attribué valide l’achat (type 10).
+    /// Le propriétaire du portefeuille applique la récompense éventuelle.
+    pub fn adopt(
+        &mut self,
+        nursery: &mut crate::breeding::Nursery,
+        baby: crate::breeding::Baby,
+        now_ms: u64,
+    ) -> Result<(usize, Option<String>), crate::breeding::AdoptionError> {
+        let species = baby.species.clone();
+        let slot = nursery.adopt(baby)?;
+        Ok((slot, self.on_entity_event(10, &species, 1, now_ms)))
     }
 
     /// An element was acquired/placed: completes kind-2 tasks of the active quest.
