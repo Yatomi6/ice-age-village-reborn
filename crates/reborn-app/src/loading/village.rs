@@ -67,6 +67,19 @@ struct Placement {
     /// binaire garde l'objet lui-même dans la liste triée : son identité ne
     /// dépend donc pas de sa position, qu'une insertion devant lui décale.
     walker: Option<usize>,
+    /// Clé +0x274 de l'élément fixe ; pour un marcheur, la clé courante est
+    /// celle de son Walker (0071c298, slot +0xa8).
+    key: i32,
+}
+
+/// 0073b768 : dès que le pas change la clé d'un élément (`+0x274` comparé au
+/// slot `+0xa8` par 0071ee64), l'élément est retiré puis réinséré dans la
+/// liste triée, qui est aussi l'ordre de dessin. Sans cela, un marcheur garde
+/// la profondeur de sa case de chargement et traverse les éléments.
+fn draw_order(keys: &[i32]) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..keys.len()).collect();
+    order.sort_by_key(|&index| keys[index]);
+    order
 }
 
 /// 0052fd10 : insertion devant les clés égales. Chaque entrée garde son
@@ -321,6 +334,7 @@ impl Projection {
                 world,
                 scale: 0.5, // 004c78b8
                 walker: None,
+                key: 0,
             })
         };
         for o in &map.objects {
@@ -335,7 +349,9 @@ impl Projection {
                 (f32::from(model.height) * 0.5, f32::from(model.width) * 0.5),
                 GRID.half.into(),
             );
-            objects.push((key, prepare(&o.name, o.x, o.y)?));
+            let mut item = prepare(&o.name, o.x, o.y)?;
+            item.key = key;
+            objects.push((key, item));
         }
         // 0052fd10 insère avant les clés égales, 00551f60 parcourt vers +100.
         objects.reverse();
@@ -433,6 +449,7 @@ impl Projection {
                     world: walker.world,
                     scale: walkers::SCALE,
                     walker: Some(rang),
+                    key: walker.key,
                 },
             );
         }
@@ -710,7 +727,21 @@ impl Projection {
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
         self.walkers.borrow_mut().update(now);
         let herd = self.walkers.borrow();
-        for obj in self.objects.iter().chain(extra) {
+        // 0073b768 : la liste triée suit la clé courante de chaque élément.
+        let keys: Vec<i32> = self
+            .objects
+            .iter()
+            .map(
+                |obj| match obj.walker.and_then(|rank| herd.list.get(rank)) {
+                    Some(walker) => walker.key,
+                    None => obj.key,
+                },
+            )
+            .collect();
+        let ordered = draw_order(&keys)
+            .into_iter()
+            .map(|index| &self.objects[index]);
+        for obj in ordered.chain(extra) {
             let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
             let sheet = &self.sheets[&obj.sheet];
             let pivot = screen(world, center, zoom, anchor);
@@ -865,6 +896,7 @@ mod tests {
             world,
             scale: 0.75,
             walker,
+            key: 0,
         };
         let mut keys = vec![100];
         let mut ordered = vec![place(0, 0, [0., 0.], None)];
@@ -884,6 +916,23 @@ mod tests {
         let ranks: Vec<_> = ordered.iter().map(|p| p.walker).collect();
         assert_eq!(ranks, vec![None, Some(1), Some(0)]);
         assert_eq!(ordered[2].sheet, 5, "le premier acteur garde sa feuille");
+    }
+
+    /// 0073b768 : l'ordre de la liste triée (donc le dessin) suit la clé
+    /// courante du marcheur, pas sa clé de chargement.
+    #[test]
+    fn the_drawn_order_follows_the_walker_key() {
+        // Objet fixe 100, marcheur 0 chargé en 300, marcheur 1 en 200.
+        let mut keys = vec![100, 300, 200];
+        assert_eq!(draw_order(&keys), vec![0, 2, 1]);
+        // Le marcheur 0 recule sa clé à 50 : il passe devant l'objet fixe.
+        keys[1] = 50;
+        assert_eq!(draw_order(&keys), vec![1, 0, 2]);
+        // Le marcheur 1 avance à 350 : il passe après tout le monde.
+        keys[2] = 350;
+        assert_eq!(draw_order(&keys), vec![1, 0, 2]);
+        keys[1] = 400;
+        assert_eq!(draw_order(&keys), vec![0, 2, 1]);
     }
 
     #[test]
