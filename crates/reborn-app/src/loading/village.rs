@@ -230,8 +230,10 @@ fn shop_backdrop_frame(header: &reborn_formats::bsprite::BspriteHeader, ms: u64)
 /// feuille.
 const SHOP_BACKDROP_TILE: [f32; 2] = [168., 42.]; // 0078b830, 0078b868 sur 0x20
 /// Facteur `+0x254` de la feuille `/58` entrée 6 : 006e21f8 compare la chaîne à
-/// `/58` avec l'indice 6 et passe 0x40000000 à 00795324, qui l'écrit en +0x254
-/// (branche `DAT_01986044 == 1`, le cas des textures de l'APK). Lu par
+/// `/58` avec l'indice 6 et passe 0x40000000 à 00795324, qui l'écrit en +0x254.
+/// Les deux branches du test (indice 6 avec `DAT_01986044 == 1` ou non)
+/// convergent sur `0x40000000`, donc le facteur vaut 2,0 dans tous les cas
+/// ([169](../../../research/169-b4-eau-animee-4.md)). Lu par
 /// 0078b830/0078b868 (pas) **et** par 0078bf88 (échelle de dessin).
 const SHOP_BACKDROP_METRIC: f32 = 2.;
 /// 00662980 et 00663794 en monde glace (UI+0x11fe8 nul, UI+0xa10 hors 2, 3, 4).
