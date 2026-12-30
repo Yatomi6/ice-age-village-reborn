@@ -158,6 +158,15 @@ Le même cadrage déplace **tout le monde**, acteurs compris, de +72 px en x et
 `y = (147 + 370) × 0,7 + 320 = 681`, sous l'écran, et les autres sous le
 panneau. C'est aussi ce qui les fait disparaître.
 
+### Le haut de l'écran : bleu ciel, pas noir
+
+L'image est effacée à chaque tour en **bleu ciel** : `glClearColor(0x3e24a4a5,
+0x3f2dadae, 0x3f800000, 0x3f800000)` puis `glClear(0x4000)` (l. 513813), soit
+(0,1608 ; 0,6784 ; 1,0) = RVB (41, 173, 255). C'est ce que laisse voir la
+bande `y < 327` au-dessus de la première rangée d'eau ; le client effaçait en
+(18, 22, 28) et montrait donc une bande noire. `Projection::draw` appelle
+désormais `clear_background(SKY)`.
+
 ## 5. Ce qui les cache vraiment : le panneau
 
 `19_019` fiche 83 = `36_002` frame 0, à `(14, 57)`, **924 × 555** (module

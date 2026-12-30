@@ -41,6 +41,15 @@ let step = SHOP_BACKDROP_TILE.map(|v| v * zoom * SHOP_BACKDROP_METRIC);  // 235,
 C'était la même confusion que celle des marcheurs de [107](../../research/107-v1-taille.md) :
 le facteur de feuille avait été appliqué deux fois (au pas **et** au dessin).
 
+### La bande noire du haut : le fond d'effacement
+
+Le binaire efface l'image en bleu ciel à chaque tour :
+`glClearColor(0x3e24a4a5, 0x3f2dadae, 1.0, 1.0)` + `glClear(0x4000)`
+(l. 513813) = RVB (41, 173, 255). Le client effaçait en (18, 22, 28) : avec le
+cadrage de P19, la bande `y < 327` apparaissait donc noire. `Projection::draw`
+appelle maintenant `clear_background(SKY)` ; test
+`the_frame_is_cleared_with_the_sky_colour_of_the_binary`.
+
 ## Ce qui n'est pas corrigé, et pourquoi
 
 - **Les acteurs ne sont pas retirés du dessin.** C'est le comportement de
@@ -73,9 +82,9 @@ Non vérifié : le rendu à l'écran — le propriétaire juge l'écran.
 > **U-B4-4 — haut de l'écran en boutique.** Avec le cadrage de
 > `00552ddc(UI, 1)`, `0052b70c` ne peint l'eau qu'à partir de `y = 327` (coin
 > projeté de la cellule (−48, 18) à 0,7) : la boucle ne remonte jamais avant
-> son origine. Ce qui couvre `y < 327` dans l'original n'est pas établi :
-> `00740224` n'est appelé que si `DAT_019ac29a` est levé, ce qui n'est pas le
-> cas d'une installation normale.
+> son origine. La zone `y < 327` reste donc au fond d'effacement (bleu ciel,
+> l. 513813) ; aucun autre élément n'y est identifié, à part le panneau P19
+> (`19_019` fiche 83, à `(14, 57)`).
 
 ## Commande de lancement et ce que le propriétaire doit voir
 
@@ -89,4 +98,6 @@ cadrage de P19 — l'eau (`58_006` frame 32, bande peinte 117,6 × 29,4, pas
 235,2 × 58,8) ne commence plus qu'à **y = 327** et se voit sous le panneau, dans
 la bande du bas ; le village et ses acteurs sont descendus d'environ 156 px et
 passent **sous le panneau et sous l'écran** : plus de personnages qui marchent
-visible par le côté. Le panneau P19, ses textes et ses onglets sont inchangés.
+visible par le côté ; la bande du haut (au-dessus de la première rangée d'eau)
+est **bleu ciel** (41, 173, 255) et non plus noire. Le panneau P19, ses textes
+et ses onglets sont inchangés.
