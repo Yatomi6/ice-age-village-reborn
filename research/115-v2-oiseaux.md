@@ -159,3 +159,83 @@ initial. Il manque la résolution effective de /46 entrée 7 après
 téléchargement et l'état des gardes au moment observé. Impossible
 d'attribuer le vol observé à ces deux variantes avec certitude, ou
 d'affirmer que seul l'événement peut produire des oiseaux.
+
+## Quatrième enquête — les groupes de Critter du village
+
+Le propriétaire écarte les Villager étudiés plus haut. La piste la mieux
+étayée est le **type 0 de Critter, /58 entrée 2**. Le circuit est identifié,
+l'espèce reste à établir. Adresses Ghidra ci-dessous, sauf mention ELF
+(soustraire 0x100000 pour llvm-objdump). Sources privées du 30 décembre.
+
+### Deux modes de création
+
+- Dans all.txt, 006764f8 (387150–387231) arme le compteur +18 en ms
+  avec la troncature de 0,3 × trunc(4000 × r + 3000), r fourni par
+  0072ac1c. DAT_019b5747 non nul double le résultat. Ce délai concerne
+  la carte entière. Il ne mesure pas l'intervalle entre deux passages
+  visibles à la caméra.
+- L'appel 004ac614 mène à 0067672c. Après le retour anticipé possible
+  (+f56, +1ba0, 0085d0fc), le compteur perd UI+cc0. À expiration,
+  le type vaut 0 sauf si le booléen lu via 019b01d8 est vrai, UI+11fe8
+  nul et 3 × tirage inférieur à 1. Dans ce cas il vaut 1. Le compteur
+  est réarmé même si 00676b04 refuse la création (019ac29a ou UI+b70
+  non nul). Voir 387249–387277 et 387380–387410.
+- 00676b04 construit **un** objet de 0x2e0 octets via 00712dec puis
+  l'insère par 00497fc8. Le groupe peut tenir dans une seule animation.
+  Autre chemin, 004aa9f8 appelle 00677468 qui boucle 25 fois sur le
+  type 0 si les gardes le permettent (387717–387760). Il serait erroné
+  de générer 25 objets à chaque expiration.
+- Le compteur +8, trunc(20000 × r + 10000) avec le même doublement
+  éventuel, déclenche le type 2 si UI+11fe8 est nul. 004aaa10 mène
+  aussi à 00677638, cinq objets de type 2. Ce chemin utilise /58
+  entrée 3, vitesse (40, 0) et animations 2 à 4 à une seule étape
+  chacune. Il n'explique pas à lui seul un battement d'ailes.
+
+### Indices graphiques sans capture
+
+La clé 0165c6c9 contient /58 (ELF 0155c6c9). En 00712dec, type +2cc,
+les types 0 et 1 chargent l'entrée 2 par 006e1f58. Le lecteur +110
+reçoit par 0085664c respectivement trunc(3 × r) ou 4. Sur le cache de
+prévisualisation, parse_bsprite_header de 58.pak_002 donne 7 modules,
+119 frames et 5 animations. Pour chaque animation, lecture des AFrame
+depuis first_aframe et des FModule de la première frame.
+
+| Animation | Étapes | Somme des temps bruts | Modules de départ |
+|---|---:|---:|---|
+| 0 | 8 | 25 | 0 |
+| 1 | 8 | 25 | 0, 4 |
+| 2 | 8 | 25 | 0, 4, 2 |
+| 4 | 4 | 40 | 6 |
+
+La composition croissante est compatible avec une formation. Un module
+ne prouve pas un individu. Aucun nom d'espèce dans ces indices.
+
+### Translation et dessin
+
+Le décompilateur perd la seconde coordonnée. En ARM64, 00677304–00677360
+choisit selon trunc(2 × r) entre interpolation de Y et interpolation de X
+sur un bord (UI+11fe8 nul). 006773a8 et 006773ac renvoient s0 et s1,
+stockés en +240 et +244 par 00676bc8–00676bcc. Le couple +2c0/+2c4
+vaut (120, 60) pour 0 et (60, 30) pour 1.
+
+La vtable 01933f40 remonte par −8 au RTTI 01934040 dont le nom est
+7Critter (ELF 015743dc). Les relocations comblent trois trous du dump.
+
+- +10 → 00713788. X augmente de vx × (UI+cc0 / 1000), Y diminue de
+  vy × (UI+cc0 / 1000), diviseur ELF 0155865c. Aucune case consultée
+  dans ce calcul. Pour 0 et 1 avec UI+11fe8 nul, les seuils du gestionnaire
+  00642fb0 (+b8 et +bc) gouvernent +2d0 puis la demande de retrait
+  0073b6c8 (00713814–00713870).
+- +a8 → 00713e40. La clé additionne priorité décalée de 24 bits,
+  Y tronqué décalé de 12 bits et résultat de 004a4cc8 sur X tronqué.
+  00712dec initialise +284 à 7 pour 0 et 1. Le chemin ordinaire de
+  00497fc8 rejoint le tri décrit en [91](91-couches.md). Une priorité
+  haute explique la superposition sans supposer une passe hors tri.
+- +60 → 00713b44. Sous les gardes de visibilité (+2ac, slot +20,
+  +2a0), 0073c1b0 projette la position. Le lecteur reçoit le miroir
+  selon +2c8, l'échelle zoom × UI+11e50 puis le dessin 00856964
+  en 00713d00 pour ces types.
+
+Il manque une identification indépendante du contenu de /58 entrée 2,
+les gardes effectives du tutoriel et les bornes initiales exactes de
+00677468 (le pseudo-code perd des flottants). Aucun ajout au rendu.
