@@ -108,7 +108,7 @@ pub(in crate::loading) struct Habitat {
     quest_rect: Cell<Option<[f32; 4]>>,
     /// 006c89b0 : le rang est conservé dans UI+11f2c pour 004e5064.
     quest_def: Cell<Option<usize>>,
-    quest_panel: Option<quest::Panel>,
+    quest_panel: Option<std::cell::RefCell<quest::Panel>>,
     quest_cache: std::path::PathBuf,
     quest_lang: LoadedLang,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
@@ -515,6 +515,13 @@ impl Habitat {
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         if let Some(panel) = &self.quest_panel {
+            let mut panel = panel.borrow_mut();
+            if panel
+                .refresh_counts(&self.quests.borrow(), &self.quest_cache)
+                .is_none()
+            {
+                eprintln!("U038 : mise à jour des compteurs P8 impossible.");
+            }
             panel.draw(screen, view, unit, w as i32);
             return;
         }
@@ -940,7 +947,7 @@ impl Habitat {
         };
         self.quest_offer.set(None);
         self.quest_rect.set(None);
-        self.quest_panel = Some(panel);
+        self.quest_panel = Some(std::cell::RefCell::new(panel));
         eprintln!(
             "006c89b0 : {} → {:?}, acteur {}.",
             def.name, phase, def.intro_flag
@@ -1054,7 +1061,8 @@ impl Habitat {
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
         // 005e0850 cas 24 : seule la zone 3 commande 004dbf04.
-        if let Some(panel) = &self.quest_panel {
+        if let Some(panel) = &mut self.quest_panel {
+            let panel = panel.get_mut();
             if panel.hit(p, w) {
                 match panel.phase() {
                     quest::Phase::Intro => {

@@ -26,3 +26,9 @@ Simulation::adopt lie le succès de Nursery::adopt à 10. Un refus ne modifie au
 Les deux appels à Simulation::placed concernent le commerce ou la pose sur la grille.
 Ils ne retirent aucun bébé de la nurserie et ne prouvent donc pas l’événement 11 (recherche 178).
 La capture vide (recherche 22) fixe le slot 0 disponible. Aucun délai d’éclosion déduit.
+
+P8 conserve des légendes mises en page à l’ouverture. Une adoption ultérieure les laissait figées.
+Relire la quête affichée par son nom, même après le changement de sélection du moteur.
+Recomposer seulement les compteurs modifiés avec la police et la largeur déjà utilisées.
+Test client avec un emplacement libre puis occupé, sans injection directe de 10.
+L’événement 11 reste synthétique dans ce test. Il ne prouve aucune sortie de nurserie.

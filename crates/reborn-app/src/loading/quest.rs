@@ -298,9 +298,12 @@ struct Objective {
     icon: Picture,
     description: Caption,
     counter: Caption,
+    count: u32,
 }
 
 struct TaskList {
+    quest: String,
+    mapping: Vec<Option<u32>>,
     frame: Picture,
     objectives: Vec<Objective>,
 }
@@ -474,6 +477,30 @@ impl Panel {
         self.phase
     }
 
+    // Le moteur peut déjà avoir sélectionné la quête suivante. P8 conserve
+    // celle de son ouverture jusqu’à la fermeture du panneau.
+    pub(super) fn refresh_counts(&mut self, log: &QuestLog, cache: &Path) -> Option<()> {
+        let Some(list) = &mut self.list else {
+            return Some(());
+        };
+        let def = log.def(&list.quest)?;
+        for (objective, key) in list.objectives.iter_mut().zip(&def.tasks) {
+            let task = log.tasks.get(key)?;
+            let count = objective_count(log, def, task);
+            if count != objective.count {
+                objective.counter = Caption::load(
+                    cache,
+                    "1_000",
+                    &format!("{} / {}", count, task.c),
+                    self.rows[17][5],
+                    &list.mapping,
+                )?;
+                objective.count = count;
+            }
+        }
+        Some(())
+    }
+
     // 0055e1c8 → 006642c0, T1 active. Alignement 3 sur la frame
     // ou 0x14 sur le premier rectangle interne, marge 5 >> 1.
     pub(super) fn hit(&self, p: Vec2, width: i32) -> bool {
@@ -596,10 +623,11 @@ impl TaskList {
             if description.labels.texts[0].lines().count() != 1 {
                 return None;
             }
+            let count = objective_count(log, def, task);
             let counter = Caption::load(
                 cache,
                 "1_000",
-                &format!("{} / {}", objective_count(log, def, task), task.c),
+                &format!("{} / {}", count, task.c),
                 rows[17][5],
                 mapping,
             )?;
@@ -607,9 +635,15 @@ impl TaskList {
                 icon,
                 description,
                 counter,
+                count,
             });
         }
-        Some(Self { frame, objectives })
+        Some(Self {
+            quest: def.name.clone(),
+            mapping: mapping.to_vec(),
+            frame,
+            objectives,
+        })
     }
     fn draw(
         &self,
@@ -824,7 +858,38 @@ mod tests {
             |defs| QuestLog::from_definitions(defs, vec![task("buy", 10), task("install", 11)]);
         let mut log = build(vec![first.clone(), unrelated, next.clone()]);
         assert!(accept_offer(&mut log, Some(0), 100));
-        assert_eq!(log.on_entity_event(10, "test", 1, 101), None);
+        use reborn_core::breeding::{AdoptionError, Baby, Nursery};
+        use reborn_formats::breeding::{BreedingFile, NurserySlot};
+        let mut nursery = Nursery::new(BreedingFile {
+            slots: std::array::from_fn(|_| NurserySlot::empty()),
+            padding: vec![],
+        });
+        let baby = Baby {
+            species: "test".into(),
+            baby_id: 7,
+            template_value_a: 8,
+            template_value_b: 9,
+            value_90: 10,
+            action_code: 11,
+        };
+        assert_eq!(
+            log.adopt(&mut nursery, baby.clone(), 100),
+            Err(AdoptionError::NoFreeSlot)
+        );
+        assert_eq!(log.remaining_tasks(&first.name), 2);
+        let mut slots = nursery.slots().clone();
+        slots[0].state = 1;
+        slots[0].flag = 0;
+        nursery = Nursery::new(BreedingFile {
+            slots,
+            padding: vec![],
+        });
+        assert_eq!(log.adopt(&mut nursery, baby.clone(), 101), Ok((0, None)));
+        assert_eq!(nursery.slots()[0].baby_id, baby.baby_id);
+        assert_eq!(
+            log.adopt(&mut nursery, baby, 102),
+            Err(AdoptionError::NoFreeSlot)
+        );
         let active = log.active_def().unwrap();
         assert_eq!(objective_count(&log, active, &log.tasks["buy"]), 1);
         assert_eq!(objective_count(&log, active, &log.tasks["install"]), 0);
