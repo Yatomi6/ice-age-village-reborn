@@ -25,7 +25,7 @@ comparaison privée et l’essai propriétaire avant de fermer une ligne.
 | B4 | Le fond derrière la boutique diffère du village seul. | Tracer les passes de dessin autour de P19 et leur ordre. Identifier la couche exacte. |
 | B5 | Un point d’exclamation surmonte le bouton d’information du paresseux. | Décoder la condition et l’ancrage du marqueur sur la [carte](../../research/89-carte.md). |
 | B6 | Le bouton d’information retourne chaque carte et présente les statistiques de l’animal correspondant. | Suivre le rappel du bouton, le changement de face, les champs et le retour. Tester plusieurs cartes sans déclencher d’achat. |
-| H1 | L’emplacement proposé pour l’habitat diffère de la proposition actuelle. | [Recherche de place](../../research/81-marche-placement.md). Rejouer l’occupation et l’ordre de recherche depuis le profil neuf. |
+| H1 | L’emplacement proposé pour l’habitat diffère de la proposition actuelle. **(rejeu du 30 déc. toujours `(8, 3)` : écart ouvert, U034–U036)** | [Recherche de place](../../research/81-marche-placement.md). Rejouer l’occupation et l’ordre de recherche depuis le profil neuf. |
 | H2 | La croix d’annulation est indisponible pendant cette pose guidée. | Vérifier séparément visibilité et zone cliquable, puis contrôler la pose libre. |
 | P1 | Le panneau de recherche d’un compagnon affiche la vignette de l’animal. | [P6](../../research/88-p6.md). Résoudre le modèle et la frame dans le contexte de la sélection. |
 | P2 | Le rendement de l’habitat est affiché. | Suivre le calcul, l’unité et le format localisé depuis le modèle vers P6. |
