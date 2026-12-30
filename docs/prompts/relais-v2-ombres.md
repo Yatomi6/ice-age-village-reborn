@@ -39,6 +39,19 @@ suit au sol.
    éventuel échelle / opacité.
 5. Si le binaire **ne dessine aucune ombre** : le dis-le et rien n'est codé.
 
+## Budget de contexte — règles absolues
+
+1. Chaque commande bornée : `| head -40`, `--lines 40`, `grep -m 5`. Jamais
+   plus de 40 lignes de sortie.
+2. Jamais le corps d'une fonction décompilée en entier ; 40 lignes de la zone
+   utile, ou 40 instructions de désassemblage par tranche.
+3. Exploration longue déléguée à un `subagent` (`scout`, lecture seule),
+   réponse exigée en **10 lignes maximum**.
+4. Écris après chaque constat : 5 lignes dans `research/159-v2-ombres.md`
+   puis `git commit`. Jamais plus de 3 étapes sans commit.
+5. À la moitié de ta fenêtre (ou après 15 échanges) : arrête, écris, commite,
+   rends le relais avec ce qui est acquis.
+
 ## Outils
 
 ```bash
