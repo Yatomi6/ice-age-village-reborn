@@ -311,7 +311,7 @@ impl Habitat {
         // `SECOND_STORY_LINES`. Son absence ne prive pas le client du HUD.
         let second_dialogue = super::Dialogue::load(cache, lang, header, mapping, advances, true);
         // Panneau 0xb (P=11, 19_011) : son absence ne prive pas le HUD.
-        let level_up = level_up::LevelUp::load(cache, lang);
+        let level_up = level_up::LevelUp::load(cache, index, lang);
         let portrait = Sprite::load(cache, rows[107][5], &[usize::try_from(rows[107][6]).ok()?])?;
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
