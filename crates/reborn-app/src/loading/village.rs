@@ -26,12 +26,10 @@ const CENTER: [f32; 2] = [-56., 147.]; // 004c51dc et 01658680
 // Le compteur UI+0x11fe0 monte, le **centre caméra** DAT_019ac348 reçoit l'ancre
 // courante DAT_019ac2e8, puis l'ancre part sur le cadrage du panneau :
 // DAT_019acfa4/019acfb0 = DAT_019860d0 * -159/-370 (profil standard, 019860d0
-// = 1). 00497504 lit ce centre caméra : au deuxième panneau de la famille, le
-// départ de la pose est donc le cadrage du panneau, pas l'ancre du village.
-// Le tutoriel ouvre la boutique 0x13 (« Shop ») avant l'habitat 0x0d : le
-// départ est ce cadrage. La fermeture 00552ddc(UI,0) de 0x0d ne restaure rien
-// tant que le compteur reste positif.
-const PANEL_ANCHOR: [f32; 2] = [-159., -370.];
+// = 1). Ce cadrage n'est écrit que dans l'ancre : la fermeture
+// 00552ddc(UI, 0) restitue l'ancre mémorisée en UI+0x1e28 dès que le compteur
+// retombe à zéro. Le panneau de l'habitat s'ouvre avec le compteur à zéro
+// (research 142), donc 00497504 lit la case de l'ancre du village, (4, 7).
 const WAIT: u64 = 1000; // 00504e98, 006f62c8
 const MOVE: u64 = 1000; // 008699fc, 0167da40 et 0165b9d0
 #[cfg(test)]
@@ -528,9 +526,16 @@ impl Projection {
             family = Some(load_first_family(cache, offer)?);
             let model = elements.iter().find(|m| m.name == offer.name)?;
             // 00498d84 pose le pixel au centre de l'écran : le terme en
-            // pixels de 00497504 est nul et il reste (int)centre caméra, ici
-            // le cadrage laissé par le panneau précédent (00552ddc).
-            let cell = GRID.cell([PANEL_ANCHOR[0] as i32, PANEL_ANCHOR[1] as i32])?;
+            // pixels de 00497504 est nul et il reste (int)centre caméra.
+            // 00552ddc recopie l'ancre dans ce centre à l'ouverture du
+            // panneau (compteur 0 → 1). Le panneau 0x0d s'ouvre ici avec le
+            // compteur revenu à zéro : la fermeture du panneau précédent
+            // (`00552ddc(UI, 0)`) restitue l'ancre mémorisée en `UI+0x1e28`,
+            // c'est-à-dire l'ancre du village `(-56, 147)` (004c51dc), et non
+            // le cadrage `(-159, -370)` qu'elle vient de quitter. Le départ
+            // est donc la case de l'ancre, `(4, 7)` — case que l'on retrouve
+            // dans la sauvegarde d'origine (`ani_sloth (4, 7)`).
+            let cell = GRID.cell([CENTER[0] as i32, CENTER[1] as i32])?;
             let (x, y) = reborn_core::tutorial::first_habitat_anchor(&map, &elements, model, cell)?;
             eprintln!("Contrôle P19 depuis {cell:?} vers ({x},{y}), sans achat.");
             let mut building = prepare(&model.name, x, y)?;
