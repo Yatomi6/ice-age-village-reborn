@@ -32,3 +32,9 @@ Relire la quête affichée par son nom, même après le changement de sélection
 Recomposer seulement les compteurs modifiés avec la police et la largeur déjà utilisées.
 Test client avec un emplacement libre puis occupé, sans injection directe de 10.
 L’événement 11 reste synthétique dans ce test. Il ne prouve aucune sortie de nurserie.
+
+## P8 · commande de la première tâche
+006ce860, 19_008 : image 19 et texte 20 décalés du pivot 13, police 0x51b (1_001, recherche 76), Quest_GoToBTN.
+006cddc0 requiert une cible résolue (0050d0e4 en mode 2) et exclut le type 11 pour ani_sloth.
+006cd734 compare strictement les demi-dimensions de l’image 19 au relâchement sur la tâche inachevée.
+Pour Breeding1 type 10, 004e6018 ferme P8 (004bcc38) sans adoption. Le trajet générique 0050bf6c est exclu.
