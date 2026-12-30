@@ -14,3 +14,9 @@ Le client doit écarter cette sélection avant de tester les modes 1 et 2 de tut
 Les tests injectent les définitions synthétiques par le même constructeur que les tables.
 La transition exige une dépendance explicite, un niveau suffisant et une offre unique.
 Les autres gardes de 006ca0c0 et le moment de la récompense restent ouverts (U038).
+
+FirstFamily::update quitte Placement après notification 3. L’espèce vient de 21_001.
+Ce placement initial (type 2) précède P24. Le compagnon adulte ne vaut pas adoption.
+simulation.rs émet 10 après adoption et 11 après installation du bébé (recherche 178).
+Aucun de ces appels ni collecte jouable dans le HUD. Ne pas convertir un clic en succès.
+La succession testée sur statuts synthétiques ne prouve aucun délai ni affichage réel.

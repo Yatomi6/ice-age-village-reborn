@@ -314,6 +314,40 @@ pub(super) struct Panel {
     zone: usize,
 }
 
+// 006c9af0 : ne pas conserver le choix par ordre de table de pick_active.
+// Limiter la suite aux dépendances explicites de la quête qui vient de finir.
+pub(super) fn successor(
+    log: &mut QuestLog,
+    current: usize,
+    level: u32,
+    now: u64,
+) -> Option<(usize, Offer)> {
+    let done = log.defs.get(current)?.name.as_str();
+    if !log.is_completed(done) || log.remaining_tasks(done) != 0 {
+        return None;
+    }
+    log.active = None;
+    let completed: Vec<_> = log
+        .statuses
+        .iter()
+        .filter(|s| log.is_completed(&s.name))
+        .map(|s| s.name.as_str())
+        .collect();
+    let mut candidates = log.defs.iter().enumerate().filter(|(_, def)| {
+        !log.is_completed(&def.name)
+            && def.prereqs.iter().any(|p| p.required_quest() == Some(done))
+            && reborn_core::tutorial::quest_prereqs_met(def, level, &completed)
+    });
+    let (index, def) = candidates.next()?;
+    if candidates.next().is_some() {
+        return None;
+    }
+    let marker = offer(def)?;
+    log.active = Some(def.name.clone());
+    log.ensure_active_status(now);
+    Some((index, marker))
+}
+
 pub(super) fn accept_offer(log: &mut QuestLog, index: Option<usize>, now: u64) -> bool {
     let Some(def) = index.and_then(|i| log.defs.get(i)) else {
         return false;
@@ -747,5 +781,74 @@ mod tests {
         assert!(inside(rect, 25., 40.));
         assert!(!inside(rect, 9.9, 40.));
         assert!(!inside(rect, 25., 60.1));
+    }
+
+    #[test]
+    fn accepted_purchase_updates_p8_then_installation_unlocks_only_the_linked_offer() {
+        use reborn_formats::quests::Prereq;
+        let mut first = def(0);
+        first.tasks = vec!["buy".into(), "install".into()];
+        let mut next = def(1);
+        next.name = "next".into();
+        next.prereqs = vec![
+            Prereq {
+                mode: 1,
+                quest: first.name.clone(),
+                value: String::new(),
+                extra: 0,
+            },
+            Prereq {
+                mode: 2,
+                quest: String::new(),
+                value: "2".into(),
+                extra: 0,
+            },
+        ];
+        let mut unrelated = def(0);
+        unrelated.name = "unrelated".into();
+        let task = |name: &str, kind| TaskDef {
+            name: name.into(),
+            a: 0,
+            kind,
+            c: 1,
+            d: 0,
+            e: 0,
+            loc_key: String::new(),
+            f0: 2,
+            f1: 0,
+            pack: String::new(),
+            entity: "test".into(),
+            entities: vec![],
+        };
+        let build =
+            |defs| QuestLog::from_definitions(defs, vec![task("buy", 10), task("install", 11)]);
+        let mut log = build(vec![first.clone(), unrelated, next.clone()]);
+        assert!(accept_offer(&mut log, Some(0), 100));
+        assert_eq!(log.on_entity_event(10, "test", 1, 101), None);
+        let active = log.active_def().unwrap();
+        assert_eq!(objective_count(&log, active, &log.tasks["buy"]), 1);
+        assert_eq!(objective_count(&log, active, &log.tasks["install"]), 0);
+        assert_eq!(log.remaining_tasks(&active.name), 1);
+        assert_eq!(successor(&mut log, 0, 2, 102), None);
+        assert_eq!(
+            log.on_entity_event(11, "test", 1, 103),
+            Some(first.name.clone())
+        );
+        assert_eq!(successor(&mut log, 0, 1, 104), None);
+        assert!(log.active_def().is_none());
+        assert_eq!(
+            successor(&mut log, 0, 2, 105),
+            Some((2, offer(&next).unwrap()))
+        );
+        assert!(log.is_started("next"));
+        assert_eq!(log.active_def().unwrap().name, "next");
+        assert!(!accept_offer(&mut log, Some(0), 106));
+
+        let mut other = next.clone();
+        other.name = "other".into();
+        let mut ambiguous = build(vec![first, next, other])
+            .with_statuses(vec![log.status(&log.defs[0].name).unwrap().clone()]);
+        assert_eq!(successor(&mut ambiguous, 0, 2, 107), None);
+        assert!(ambiguous.active_def().is_none());
     }
 }

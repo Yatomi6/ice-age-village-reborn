@@ -98,7 +98,8 @@ pub(in crate::loading) struct Habitat {
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
     /// `21_003`, pour `006c9af0` (quêtes offertes après la montée de niveau).
-    quests: reborn_core::quests::QuestLog,
+    quests: std::cell::RefCell<reborn_core::quests::QuestLog>,
+    habitat_entity: Option<String>,
     /// Quête offerte en attente d'acceptation (`+0x52`) : acteur QuestNPC qui
     /// porte la bulle (`0071eae8`, champ `+0x104`) et animation de son icône
     /// (`0071e6bc`, champ `+0xf0`).
@@ -329,7 +330,7 @@ impl Habitat {
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
         // P19 is still incomplete. Only expose the isolated market profile.
-        let (panel, market) = if placement_preview {
+        let (panel, market, habitat_entity) = if placement_preview {
             let models = reborn_formats::tables::parse_elements(
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
@@ -350,9 +351,9 @@ impl Habitat {
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
             }
-            (Some(panel), Some(market))
+            (Some(panel), Some(market), Some(model.name.clone()))
         } else {
-            (None, None)
+            (None, None, None)
         };
         // Palier de déblocage Social : 21_018, FUN_00526f88 (research 28 §5.1).
         let social_unlock = reborn_formats::tables_extra::parse_21_018(
@@ -444,7 +445,8 @@ impl Habitat {
             family: Cell::new(None),
             confirm_press: Cell::new(None),
             game: std::cell::RefCell::new(game),
-            quests,
+            quests: std::cell::RefCell::new(quests),
+            habitat_entity,
             quest_offer: Cell::new(None),
             quest_rect: Cell::new(None),
             quest_panel: None,
@@ -729,6 +731,18 @@ impl Habitat {
     }
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
+        // Suivre la définition affichée, même si le moteur a déjà changé active.
+        if self.quest_panel.is_none() && self.quest_offer.get().is_none() {
+            if let Some(index) = self.quest_def.get() {
+                let mut log = self.quests.borrow_mut();
+                let level = self.game.borrow().level;
+                if let Some(next) = quest::successor(&mut log, index, level, elapsed) {
+                    self.quest_def.set(Some(next.0));
+                    self.quest_offer.set(Some(next.1));
+                    self.quest_rect.set(None);
+                }
+            }
+        }
         let tail = self
             .second
             .borrow_mut()
@@ -757,6 +771,13 @@ impl Habitat {
         let before = family.stage;
         family.update(elapsed);
         self.family.set(Some(family));
+        if before == Stage::Placement && family.stage != before {
+            // Notification 3 après l’effet de pose. Le compagnon adulte
+            // ne déclenche aucun événement de nurserie (10 ou 11).
+            if let Some(entity) = &self.habitat_entity {
+                self.quests.borrow_mut().on_placed(entity, elapsed);
+            }
+        }
         if family.stage != before {
             self.step_started.set(elapsed);
             eprintln!(
@@ -840,7 +861,8 @@ impl Habitat {
         // 006c9af0 → 006ca0c0 (mode 1/2) → 006ca48c : la quête ouverte à ce
         // niveau devient active avec le message `Quest_NewQuest`.
         let level = self.game.borrow().level;
-        let opened = unlocked_quests(&self.quests.defs, level, &[]);
+        let log = self.quests.borrow();
+        let opened = unlocked_quests(&log.defs, level, &[]);
         for quest in &opened {
             eprintln!(
                 "006c9af0 : quête « {} » ouverte au niveau {} (006ca48c, message Quest_NewQuest).",
@@ -856,9 +878,8 @@ impl Habitat {
         let carrier = selected.and_then(quest::offer);
         self.quest_offer.set(carrier);
         // 006c89b0 : préserver la même définition pour 004e5064.
-        self.quest_def.set(
-            selected.and_then(|def| self.quests.defs.iter().position(|q| std::ptr::eq(q, def))),
-        );
+        self.quest_def
+            .set(selected.and_then(|def| log.defs.iter().position(|q| std::ptr::eq(q, def))));
         match (selected, carrier) {
             (Some(def), Some(offer)) => eprintln!(
                 "Bulle de quête /24 entrée {} (24_{:03}) animation {} et icône /34 entrée {} animation {}, échelle {:.1}, sur l'acteur QuestNPC {} (0071e6bc, 0071eae8) pour « {} ».",
@@ -900,18 +921,17 @@ impl Habitat {
     /// 0071f160 ouvre P24 sur +52, 004e5064 réentre dans 006c89b0 avec
     /// +52 effacé. La définition vient du même rang aux deux passages.
     fn show_quest(&mut self, phase: quest::Phase) {
+        let log = self.quests.borrow();
         let def = match phase {
-            quest::Phase::Intro => self.quest_def.get().and_then(|i| self.quests.defs.get(i)),
-            quest::Phase::Tasks => self.quests.active_def(),
+            quest::Phase::Intro => self
+                .quest_def
+                .get()
+                .and_then(|i| log.defs.get(i).filter(|def| !log.is_completed(&def.name))),
+            quest::Phase::Tasks => log.active_def(),
         };
         let Some(def) = def else { return };
-        let Some(panel) = quest::Panel::load(
-            &self.quest_cache,
-            &self.quest_lang,
-            def,
-            &self.quests,
-            phase,
-        ) else {
+        let Some(panel) = quest::Panel::load(&self.quest_cache, &self.quest_lang, def, &log, phase)
+        else {
             eprintln!(
                 "U038 : composition {:?} indisponible pour {}.",
                 phase, def.name
@@ -1038,7 +1058,8 @@ impl Habitat {
             if panel.hit(p, w) {
                 match panel.phase() {
                     quest::Phase::Intro => {
-                        if quest::accept_offer(&mut self.quests, self.quest_def.get(), elapsed) {
+                        if quest::accept_offer(self.quests.get_mut(), self.quest_def.get(), elapsed)
+                        {
                             self.show_quest(quest::Phase::Tasks);
                         }
                     }
