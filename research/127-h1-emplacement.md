@@ -94,8 +94,8 @@ uVar8 = sVar2 < 4 ? 2 : (sVar2 <= 6 ? 3 : 4);
 ## 5. Rejeu mesuré (cache `/var/tmp/reborn-p55.qVWSpREh`)
 
 Grille `98 × 98` à `0x401`, parcelles `(0,0)` et `(7,0)` en `7 × 7`,
-759 objets de `start.data`, départ caméra `(4,7)`, cible `ani_sloth` `4 × 4`,
-masque `0x46` :
+759 objets de `start.data`, cible `ani_sloth` `4 × 4`, masque `0x46`.
+Départ `(4, 7)` (l'ancienne valeur, voir §6) :
 
 | Branche de `004bba68` | objets créés | proposition |
 |---|---|---|
@@ -108,30 +108,53 @@ masque `0x46` :
 
 Le filtre déplace donc la proposition de `(8, 3)` à `(4, 3)` **pour tous
 les seuils**, y compris quand il ne crée rien : ce n'est pas le seuil qui
-compte, seulement le fait que la branche filtrée est prise.
+compte, seulement le fait que la branche filtrée est prise. Depuis le
+centre caméra `(49, 49)` les deux branches rendent `(10, 3)` (§6).
 
-## 6. La caméra
+## 6. La caméra : c'est là qu'était l'écart
 
-`00497504` lit `DAT_019ac348`/`DAT_019ac34c`, pas l'ancre `DAT_019ac2e8`.
-Or `DAT_019ac348` n'est écrit que par recopie de l'ancre
-(`008699d4`, `00552ddc` à `0x552f60` et au geste de pincement) : la case de
-départ reste celle de l'ancre. L'étape de chargement la fixe à `(-56, 147)`
-en `004c51dc`, comme `004bb754` (`local_38 = 0x43130000c2600000`).
-`0065bf68(-56, 147)` rend `(4, 7)` : la constante `CENTER` du client est
-juste.
+`00497504` lit le **centre caméra** `DAT_019ac348`/`DAT_019ac34c`, pas
+l'ancre `DAT_019ac2e8`. Les deux structures sont distinctes :
 
-Sensibilité mesurée (profil neuf, sans filtre) : pour les départs
-`x ∈ 0..13`, `y ∈ 0..6`, la proposition varie — `(8, 3)` pour 36 départs,
-`(10, 3)` pour 16, `(8, 0..2)` pour 27, `(10, 0..2)`, `(9, *)`. Un simple
-décalage de caméra suffit donc à expliquer un écart, mais aucun des écrits
-de l'ancre n'est atteint avant l'ouverture du panneau.
+| Rôle | Adresses | Écrivains |
+|---|---|---|
+| ancre (rendu, `0065bfd0` des cases) | `DAT_019ac2e8` | `004c51dc` et `004bb754` → `(-56, 147)` ; `004d5a1c` après placement ; `00552ddc` au pincement |
+| centre caméra (conversion écran → monde) | `DAT_019ac348` | initialiseur statique `0x2c9e7c`, puis `00552ddc` au pincement seulement |
+
+L'initialiseur statique appelle `0086974c` avec
+`0065bfd0(49, 49)` et `0065c000(49, 49)` et le zoom `1.0` (constantes
+`0x31` chargées deux fois, `fmov s9, #1.0`). Le couple `(49, 49)` est le
+milieu de la grille `98 × 98`, et `0065bfd0`/`0065c000` sont les projections
+de case : `(0, 1176)` (`24 × (49 − 49)` et `12 × (49 + 49)`).
+
+`00497504` reçoit le pixel du centre de l'écran (`00498d84` pose
+`local_1b4 = DAT_01986960 >> 1`, `local_1b8 = DAT_0198695c >> 1`), donc
+le terme en pixels est nul et il reste `(int)centre caméra` = `(0, 1176)`,
+soit la case **`(49, 49)`** — le milieu de la carte. Aucun écrivain du
+centre caméra n'est atteint avant l'ouverture du panneau : ni le
+chargement, ni le tutoriel, ni le placement (seul le pincement de zoom
+le recopie depuis l'ancre).
+
+L'ancien rejeu prenait l'ancre `(-56, 147)` pour le centre caméra
+(`004c51dc`) et démarrait donc en `(4, 7)`. C'est de là que venait la
+proposition `(8, 3)`.
+
+Départs mesurés sur le cache (profil neuf, `start.data` complet) :
+
+| Départ | Proposition |
+|---|---|
+| `(4, 7)` (ancien, ancre) | `(8, 3)` |
+| `(49, 49)` (centre caméra) | **`(10, 3)`** |
+
+Avec le filtre de création actif (`param_3 = 1`, seuils 41 à 97) la
+proposition ne bouge pas depuis `(49, 49)` : `(10, 3)` dans les deux cas.
 
 ## 7. Limites
 
 - L'existence d'un fichier `IceAgeMap` au tout premier chargement d'un
-  profil neuf n'est pas observable ici : `004c4278` ne sauvegarde pas, et
-  les routines qui écrivent la carte (`0048d4fc`, `00834e44`, `004bb05c`,
-  `004b5114`) ne sont pas appelées par cette étape. En l'absence de fichier,
-  la branche est celle de `004c4628` et la proposition reste `(8, 3)`.
-- Aucune valeur chiffrée de la case attendue par l'original n'est consignée
-  dans le dépôt (`U036`).
+  profil neuf reste ouverte (`U037`) : `004c4278` ne sauvegarde pas, mais
+  `004b5114` est appelée en `004c4760` à la fin de la même étape — le
+  fichier existe donc dès la deuxième entrée dans le village. Avec le
+  centre caméra, les deux branches rendent de toute façon `(10, 3)`.
+- Le rendu du client utilise toujours l'ancre `(-56, 147)` comme origine
+  (`CENTER`) ; seule la conversion écran → case a été corrigée.

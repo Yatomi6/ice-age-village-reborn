@@ -321,9 +321,10 @@ mod placement_tests {
 
     /// Forme du profil neuf : grille 98 x 98 à 0x401, deux parcelles 7 x 7
     /// en (0,0) et (7,0), mur 3 x 3 en (4,3), routes en x = 7 et y = 6.
-    /// Départ caméra (4,7) : 00497504 sur (-56,147), cible ani_sloth 4 x 4.
+    /// Départ (49, 49) : 00497504 lit le centre caméra DAT_019ac348, construit
+    /// en 0086974c avec 0065bfd0/0065c000(49, 49). Cible ani_sloth 4 x 4.
     #[test]
-    fn fresh_profile_replay_proposes_8_3() {
+    fn fresh_profile_replay_proposes_10_3() {
         let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98]).unwrap();
         for (x, y) in [(0, 0), (7, 0)] {
             grid.release(
@@ -352,39 +353,12 @@ mod placement_tests {
             grid.occupy(cell(x, 6), 0x802);
         }
         let target = Rect {
-            x: 4,
-            y: 7,
+            x: 49,
+            y: 49,
             width: 4,
             height: 4,
         };
-        assert_eq!(grid.market_anchor(target, WALL), Some((8, 3)));
-    }
-
-    /// 004bba68 avec le filtre de création actif (`param_3 & 1`) : les objets
-    /// proches de l'origine ne sont pas créés, il ne reste que les parcelles.
-    /// Départ caméra (4, 7) : la cible 4 × 4 passe à (4, 3) au lieu de (8, 3).
-    /// Source : research/127.
-    #[test]
-    fn filtered_replay_proposes_4_3() {
-        let mut grid = Grid::new(98, 98, vec![0x401; 98 * 98]).unwrap();
-        for (x, y) in [(0, 0), (7, 0)] {
-            grid.release(
-                Rect {
-                    x,
-                    y,
-                    width: 7,
-                    height: 7,
-                },
-                0x400,
-            );
-        }
-        let target = Rect {
-            x: 4,
-            y: 7,
-            width: 4,
-            height: 4,
-        };
-        assert_eq!(grid.market_anchor(target, WALL), Some((4, 3)));
+        assert_eq!(grid.market_anchor(target, WALL), Some((10, 3)));
     }
 
     /// 004d68c0 relance 0065d4f0 avec la limite 100 quand la première passe

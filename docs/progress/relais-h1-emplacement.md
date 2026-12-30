@@ -1,12 +1,11 @@
 # Relais `h1-emplacement` — écart H1 (habitat au mauvais endroit)
 
-**Résultat : la valeur proposée ne change pas, `(8, 3)`.** Les trois pistes
-sont tranchées par lecture : le filtre de création de `004bba68` n'est pas
-actif sur un profil neuf (aucune carte sauvegardée), la branche
-`004c6014` est inatteignable, et la case de départ du client suit bien la
-caméra. La case attendue par l'original reste sans valeur chiffrée
-(`U036`) ; l'existence d'un `IceAgeMap` au premier chargement est la seule
-inconnue qui reste (`U037`).
+**Corrigé : la case proposée passe de `(8, 3)` à `(10, 3)`.** La cause
+n'était pas le filtre de création mais la **case de départ** : `00497504`
+lit le centre caméra `DAT_019ac348`, que l'initialiseur statique construit
+avec la projection de la case `(49, 49)` (le milieu de la carte). Le client
+lui passait l'ancre `(-56, 147)` écrite en `004c51dc`, d'où un départ en
+`(4, 7)` et une proposition décalée.
 
 Sources : [127-h1-emplacement.md](../../research/127-h1-emplacement.md).
 
@@ -20,56 +19,62 @@ REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 REBORN_BENCH_FRAMES=10 REBORN_MODE=0
   LIBGL_ALWAYS_SOFTWARE=1 ./target/debug/reborn-app /var/tmp/reborn-p55.qVWSpREh
 ```
 
-Sortie du diagnostic : `Contrôle P19 depuis [4, 7] vers (8,3), sans achat.`
+Sortie du diagnostic : `Contrôle P19 depuis [49, 49] vers (10,3), sans achat.`
 
 ## Ce qui a été fait
 
-1. **Relecture en assembleur de `004c4278`** (absente du dump : `llvm-objdump`
-   sur `0x3c4278`–`0x3c54f8`, adresses Ghidra = adresse fichier `+0x100000`).
-   Chaîne complète : `[UI+0xa10]` (`start.data`), `w20`, `004ba74c`, puis les
-   deux appels de `004bba68`.
-2. **`w20` = 0, démontré.** `00832968(UI+0xb8)` écrit `~isHDPlusData & 1`
-   dans l'octet `UI+0xe8`, relu par `00832a3c` ; les deux valeurs de
-   `isHDPlusData` mènent à `w20 = 0` (`004c4584` ou `csel` à `004c457c`).
-   Les branches `w20 == 1` (`004c59a0`) et `w20 == 2` (`004c6014`) ne sont
-   donc jamais prises ici.
-3. **U035 fermée.** `004c6014` n'a qu'un appelant dans toute la section
-   `.text` : `004c474c`, dans la branche `w20 == 2`. Elle est inatteignable.
-4. **U034 fermée par le code.** Le filtre de `004bba68` (`param_3 & 1`) n'est
-   actif que si `004ba74c` rend un contenu non vide (`IceAgeMap`) : sans
-   fichier, `004c4628` appelle `004bba68` avec `param_3 = 0`, donc création
-   de tous les objets — la valeur `(8, 3)` du client. Avec fichier,
-   `param_3 = 1` et `param_6 = [UI+0xa14]`, écrit seulement par `00667184`
-   avec 2, 3 ou 4.
-5. **Filtre implanté et testé** : `tutorial::static_map_creates` (004bba68,
-   `004bc028`–`004bc144`), `tutorial::first_habitat_anchor_filtered` et
-   `tutorial::CELLS`. `first_habitat_anchor` garde sa signature et son
-   résultat : elle appelle la variante filtrée avec les arguments du profil
-   neuf (`param_3 = 0`, `param_6 = -1`).
-6. **Rejeu mesuré sur le cache** : sans filtre 759 objets → `(8, 3)` ; avec
-   filtre, quel que soit le seuil (41, 55, 69, 97) et même sans aucun objet
-   créé → `(4, 3)`.
-7. **Caméra vérifiée** : `00497504` lit `DAT_019ac348`, recopié de l'ancre
-   `DAT_019ac2e8` (`00552ddc`) ; l'ancre vaut `(-56, 147)` depuis `004c51dc`.
-   `CENTER = [-56, 147]` et la case `(4, 7)` sont sourcées. La proposition
-   reste sensible au départ (36 départs sur 98 donnent `(8, 3)`, d'autres
-   `(10, 3)`, `(8, 0..2)`, `(9, *)`), mais aucun autre écrivain de l'ancre
-   n'est atteint avant l'ouverture du panneau.
+1. **Relecture de `004c4278`** (absente du dump) en `llvm-objdump`
+   (`0x3c4278`–`0x3c54f8`, adresse Ghidra = adresse fichier `+0x100000`).
+2. **U034 fermée.** `w20 = 0` dans tous les cas (`00832968` écrit
+   `~isHDPlusData & 1` dans `UI+0xe8`, relu par `00832a3c` ; `004c4584` ou
+   `csel` à `004c457c`). Le filtre de `004bba68` n'est actif que si
+   `004ba74c` rend un `IceAgeMap` non vide ; sans fichier, `004c4628`
+   appelle `004bba68` avec `param_3 = 0`.
+3. **U035 fermée.** `004c6014` n'a qu'un appelant (`004c474c`, branche
+   `w20 == 2`), inatteignable depuis cette étape.
+4. **La cause réelle : le centre caméra.**
+   - `00497504` lit `DAT_019ac348`/`DAT_019ac34c` ; l'ancre est
+     `DAT_019ac2e8` (deux structures distinctes).
+   - L'initialiseur statique (`0x2c9e7c`) appelle `0086974c` avec
+     `0065bfd0(49, 49)`, `0065c000(49, 49)` et le zoom `1.0` → centre
+     caméra `(0, 1176)`.
+   - `00498d84` pose le pixel au centre de l'écran : le terme en pixels de
+     `00497504` est nul, il reste `(int)centre caméra` → case `(49, 49)`.
+   - Aucun écrivain du centre caméra avant le panneau : seul le pincement
+     (`00552ddc`) le recopie depuis l'ancre.
+5. **Correctif** dans `crates/reborn-app/src/loading/village.rs` :
+   `CAMERA_CELL = [49, 49]` et
+   `let cell = GRID.cell(GRID.project(CAMERA_CELL))?;` à la place de
+   `GRID.cell(CENTER)`. `CENTER` (l'ancre) reste l'origine du rendu.
+6. **Filtre de création implanté** : `tutorial::static_map_creates`
+   (004bba68, `004bc028`–`004bc144`), `tutorial::first_habitat_anchor_filtered`,
+   `tutorial::CELLS`. Depuis `(49, 49)`, la branche filtrée et la branche
+   du profil neuf rendent toutes deux `(10, 3)`.
+7. **Tests déterministes** : `village::placement_tests::fresh_profile_replay_proposes_10_3`
+   (départ `(49, 49)`) et
+   `tutorial::tests::static_map_creation_filter_uses_the_four_thresholds`.
+
+## Rejeu mesuré (cache `/var/tmp/reborn-p55.qVWSpREh`)
+
+| Départ | Filtre | Proposition |
+|---|---|---|
+| `(4, 7)` (ancre, ancien) | non | `(8, 3)` |
+| `(4, 7)` | oui (41/55/69/97) | `(4, 3)` |
+| `(49, 49)` (centre caméra) | non | **`(10, 3)`** |
+| `(49, 49)` | oui (41/55/69/97) | **`(10, 3)`** |
 
 ## Ce qui reste ouvert
 
-- **U037 (nouveau)** — présence d'un `IceAgeMap` au tout premier chargement
-  du village sur un profil neuf. Si le jeu en écrit un avant `004c4278`, la
-  branche filtrée est prise et la proposition devient `(4, 3)` ; sinon elle
-  reste `(8, 3)`. `004c4278` ne sauvegarde pas lui-même, et ses voisins ne
-  le font pas non plus avant lui.
-- **U036** — case réellement attendue par l'original : toujours aucune
-  valeur chiffrée dans le dépôt.
+- **U037** — présence d'un `IceAgeMap` au tout premier chargement : sans
+  effet désormais, les deux branches rendent `(10, 3)` depuis `(49, 49)`.
+  `004b5114` est appelée en `004c4760`, à la fin de la même étape de
+  chargement, donc le fichier existe dès la deuxième entrée.
+- **U036** — case attendue par l'original : plus de valeur chiffrée
+  consignée, c'est l'essai du propriétaire qui tranche.
 - L'essai du propriétaire et la comparaison visuelle.
 
 ## Interface attendue côté client
 
-Aucune modification de `crates/reborn-app/src/loading/village.rs` :
-`tutorial::first_habitat_anchor` garde sa signature et rend toujours
-`(8, 3)` sur le cache. La variante `first_habitat_anchor_filtered` existe
-pour le jour où la branche filtrée sera prouvée nécessaire.
+`tutorial::first_habitat_anchor` garde sa signature ; seule la case de
+départ change dans `loading/village.rs`. Le journal affiche désormais
+`Contrôle P19 depuis [49, 49] vers (10,3), sans achat.`
