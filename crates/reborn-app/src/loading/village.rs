@@ -588,6 +588,9 @@ struct Pan {
     target: Vec2,
     center: Vec2,
     start: u64,
+    /// Glissement qui doit **arriver** sur sa cible (retour du dialogue), par
+    /// opposition au suivi de panneau qui garde son dernier échantillon.
+    landing: bool,
 }
 
 impl Pan {
@@ -597,7 +600,21 @@ impl Pan {
             target: center,
             center,
             start: 0,
+            landing: false,
         }
+    }
+
+    /// 00869bcc : la vue part de son centre courant et arrive sur la nouvelle
+    /// ancre en `MOVE` ms (008699fc) — le retour sur Sid après le dialogue ne
+    /// saute pas (008699d4) : il glisse.
+    fn glide(&mut self, target: Vec2, now: u64) {
+        if self.center == target {
+            return;
+        }
+        self.from = self.center;
+        self.target = target;
+        self.start = now;
+        self.landing = true;
     }
 
     fn sample(&mut self, now: u64, request: Option<(Vec2, f32)>) -> Vec2 {
@@ -605,6 +622,9 @@ impl Pan {
         if age < MOVE {
             let t = (age as f64 / MOVE as f64) as f32;
             self.center = self.target * t + self.from * (1. - t);
+        } else if self.landing {
+            self.center = self.target;
+            self.landing = false;
         }
         if let Some((target, threshold)) = request {
             if self.target != target
@@ -1293,21 +1313,26 @@ impl Projection {
     }
 
     pub(super) fn update_camera(&self, now: u64, stage: Stage, framing: bool) -> Option<()> {
-        let (obj, origin) = self.candidate.as_ref()?;
-        let mut pan = self
-            .pan
-            .get()
-            .unwrap_or_else(|| Pan::new(Vec2::from(*origin)));
-        let request = if framing || stage == Stage::Animal {
-            let (elapsed, _, _) = self.passage.sample(now)?;
-            let height = self.habitat_height(obj, elapsed)? * 0.5;
-            let (factor, threshold) = if framing { (1., 50.) } else { (1.5, 0.) };
-            Some((
-                vec2(obj.world[0], obj.world[1] - height * factor),
-                threshold,
-            ))
-        } else {
-            None
+        // Le glissement du retour de dialogue avance même sans aperçu
+        // d'habitat : `sample` est donc appelé dans tous les cas.
+        let mut pan = match self.pan.get() {
+            Some(pan) => pan,
+            None => {
+                let (_, origin) = self.candidate.as_ref()?;
+                Pan::new(Vec2::from(*origin))
+            }
+        };
+        let request = match self.candidate.as_ref() {
+            Some((obj, _)) if framing || stage == Stage::Animal => {
+                let (elapsed, _, _) = self.passage.sample(now)?;
+                let height = self.habitat_height(obj, elapsed)? * 0.5;
+                let (factor, threshold) = if framing { (1., 50.) } else { (1.5, 0.) };
+                Some((
+                    vec2(obj.world[0], obj.world[1] - height * factor),
+                    threshold,
+                ))
+            }
+            _ => None,
         };
         pan.sample(now, request);
         self.pan.set(Some(pan));
@@ -1343,6 +1368,10 @@ impl Projection {
 
     /// 006f611c → 00499958, exécuté une fois par action de la file.
     /// 0071ed54 puis 0071b7fc précèdent la copie directe 008699d4.
+    ///
+    /// La file du niveau 2 enfile cette action deux fois : `006f3dfc(1)` en
+    /// `004e7864` (acteur 1, avant l'attente de 1000 ms) et `006f3dfc(0)` en
+    /// `004e8604` (acteur 0, sortie commune, saut compris) — research/184.
     pub(super) fn focus_story_actor(&self, actor: u32) {
         let now = (get_time() * 1000.) as u64;
         let mut herd = self.walkers.borrow_mut();
@@ -1351,17 +1380,44 @@ impl Projection {
         };
         let [x, y] = walker.world;
         herd.stop(actor, now);
-        if let Some(zoom) = self.passage.last_zoom.get() {
-            let center = vec2(x, y - quest::FOCUS_LIFT as f32 / zoom);
-            self.pan.set(Some(Pan::new(center)));
-            eprintln!("006f611c → 00499958 : acteur {actor} arrêté, ancre 008699d4 ({:.0}, {:.0}), zoom {zoom}.", center.x,center.y);
-        }
+        let zoom = self.passage.last_zoom.get();
+        let Some(center) = Self::focus_anchor([x, y], zoom) else {
+            return;
+        };
+        // `006f3dfc(1)` (004e7864) copie l'ancre (008699d4) : la vue saute.
+        // `006f3dfc(0)` (004e8604), le retour sur Sid en fin de file, glisse
+        // depuis le centre courant (00869bcc) : le proprietaire l'a exige
+        // fluide le 30 decembre 2026.
+        let pan = match self.pan.get() {
+            Some(mut pan) if actor == 0 => {
+                pan.glide(center, now);
+                pan
+            }
+            _ => Pan::new(center),
+        };
+        self.pan.set(Some(pan));
+        eprintln!(
+            "006f611c → 00499958 : acteur {actor} arrêté, ancre 008699d4 ({:.0}, {:.0}), zoom {zoom:?}.",
+            center.x, center.y
+        );
     }
 
     /// Rectangle écran de la bulle du dernier dessin, pour le test de clic
     /// `0073cb08` ; `None` quand aucune bulle n'a été dessinée.
     pub(super) fn quest_marker_rect(&self) -> Option<[f32; 4]> {
         self.marker_rect.get()
+    }
+
+    /// 00499958, `bl 008699d4` à l'ELF `0x399a60` (Ghidra `0x499a60`) : l'ancre
+    /// reçoit `(x, y − (DAT_0198695c >> 2) / DAT_019ac320)` depuis les deux
+    /// flottants de l'acteur (`+0x240`). `008699d4` est une copie immédiate de deux
+    /// flottants, sans seuil ni lissage ; `00497444` projette les cases avec cette
+    /// ancre (`(px − DAT_01986960 >> 1) / DAT_019ac320`), donc la vue saute sur
+    /// l'acteur. C'est l'action que la file enfile en `004e7864` (acteur 1) et en
+    /// `004e8604` (acteur 0) : research/184.
+    fn focus_anchor(world: [f32; 2], zoom: Option<f32>) -> Option<Vec2> {
+        let zoom = zoom?;
+        Some(vec2(world[0], world[1] - quest::FOCUS_LIFT as f32 / zoom))
     }
 
     /// 0071e6bc : image de l'animation d'icône (`+0x358`), première aframe.
@@ -1744,6 +1800,24 @@ impl Projection {
 mod tests {
     use super::*;
 
+    /// 00499958 : l'ancre du dialogue est la position de l'acteur relevée de
+    /// `FOCUS_LIFT / zoom` (`640 >> 2` par `DAT_0198695c >> 2`), copiée telle
+    /// quelle par `008699d4` : la vue du niveau 2 est donc recentrée, une fois
+    /// sur Manny (`004e7864`), une fois sur Sid (`004e8604`). research/184.
+    #[test]
+    fn the_focus_anchor_lifts_the_actor_by_a_quarter_of_the_view() {
+        let actor = [812.5_f32, 1240.];
+        assert_eq!(
+            super::Projection::focus_anchor(actor, Some(1.)),
+            Some(vec2(812.5, 1080.))
+        );
+        let lifted = super::Projection::focus_anchor(actor, Some(1.884)).unwrap();
+        assert_eq!(lifted.x, 812.5);
+        assert!((lifted.y - (1240. - 160. / 1.884)).abs() < 1e-3);
+        // `DAT_019ac320` est le diviseur : sans zoom, aucune ancre écrite.
+        assert_eq!(super::Projection::focus_anchor(actor, None), None);
+    }
+
     /// 0071eae8 : seul l'acteur porteur a une bulle. Sans porteur, ou pour un
     /// objet sans numéro d'acteur (décor, habitat, oiseau), il n'y en a pas.
     #[test]
@@ -2065,6 +2139,27 @@ mod tests {
         let moved = super::marker_rect([240., 260.], bounds);
         assert!(!quest::inside(moved, 150., 250.));
         assert!(quest::inside(moved, 240., 210.));
+    }
+
+    /// Retour sur Sid après le dialogue : la vue glisse depuis son centre
+    /// courant et **arrive** sur l'ancre (00869bcc), au lieu de sauter comme
+    /// l'aller sur Manny (008699d4).
+    #[test]
+    fn the_return_to_sid_glides_and_lands_on_the_actor() {
+        let mut pan = Pan::new(vec2(0., 0.));
+        pan.glide(vec2(0., 100.), 0);
+        assert_eq!(pan.sample(0, None), vec2(0., 0.));
+        assert_eq!(pan.sample(500, None), vec2(0., 50.));
+        assert_eq!(pan.sample(1000, None), vec2(0., 100.));
+        // Arrivée définitive : la cible est atteinte, pas dépassée.
+        assert_eq!(pan.sample(4000, None), vec2(0., 100.));
+        // Le saut immédiat de l'aller reste immédiat.
+        let jump = Pan::new(vec2(0., 100.));
+        assert_eq!(jump.center, vec2(0., 100.));
+        // Glisser vers la cible déjà atteinte ne relance rien.
+        let mut still = Pan::new(vec2(0., 100.));
+        still.glide(vec2(0., 100.), 7);
+        assert_eq!(still.sample(100, None), vec2(0., 100.));
     }
 
     #[test]
