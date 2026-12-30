@@ -1,14 +1,34 @@
-# Relais V2 — vol ambiant non établi
+# Relais V2 — vol du type 0 implémenté, essai propriétaire attendu
 
-[Enquête 115](../../research/115-v2-oiseaux.md). Les premières références retrouvées
-concernent un événement et le mini-jeu. Aucun changement Rust. V2 reste ouvert.
+[Enquête 115](../../research/115-v2-oiseaux.md), cinquième enquête.
+Le client utilise /58 entrée 2 du cache. Les 25 créations initiales sont
+réparties sur la carte. Le compteur ajoute ensuite un groupe à la fois.
+Les groupes traversent le village vers le haut et la droite, avec leur
+propre horloge et une clé recalculée dans le tri du monde. Attendre dans
+le village après les dialogues. Le délai de création ne donne aucune
+garantie de passage dans le champ.
 
-## Entrée proposée à l’intégrateur pour UNKNOWNS.md
+```bash
+bash tools/agent.sh env cargo test --locked -p reborn-app birds
+./dev check
+REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+```
 
-V2 — Quel identifiant graphique correspond aux oiseaux du village ?
-Retrouver le créateur, le stockage des instances, la boucle et le temps
-de déplacement, puis la passe de dessin et, si liste 0, la priorité +284
-et la clé de tri. Aucun rattachement démontré aux marcheurs.
+Trois tests ciblés réussis, dont un passage dans le champ simulé.
+Contrôle global réussi avec avertissements. Démarrage testé sur Xvnc
+privé avec REBORN_BENCH_FRAMES=120, 761 placements chargés. Aucune
+capture ni validation visuelle.
+
+## Inconnues proposées à l’intégrateur pour UNKNOWNS.md
+
+V2 reste ouvert pour confirmer visuellement les silhouettes et la fréquence.
+Le client couvre le profil neuf ordinaire sans événement ni contexte
++1ba0 actif. Vérifier en exécution les transitions +f56/+1ba0, +b70,
+le doublement 019b5747 et les options événementielles. Les tirages ont
+un état propre au vol, sans synchronisation avec les autres consommateurs
+du jeu. Le pas est celui de la projection, sans trace comparative de +cc0.
+
+## Historique des recherches précédentes
 
 ## Reproduction
 
