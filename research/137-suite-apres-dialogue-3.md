@@ -145,6 +145,51 @@ enfin `004e7784(UI, &nom, −1)` — l'écran de dialogue du second dialogue.
 zéro que quand une tâche préalable manque) : la bulle reste donc armée pendant
 que le dialogue de la quête s'ouvre.
 
+### `0071e6bc` — le vrai dessin du QuestNPC (slot `+0x80` de `01934c40`)
+
+La surcharge du QuestNPC, absente du dump mais présente dans `.rela.dyn`
+(`0x1934cc0` → addend `0x61e6bc`), a été déassemblée
+(`llvm-objdump -d --start-address=0x61e6bc`). C'est elle qui dessine la bulle ;
+`0073c2bc` n'est que l'implémentation de base (`01934d90`).
+
+1. `004954a4(UI, 3)` vrai → `+0x2a6 = 0` (bulle éteinte) ;
+2. sort si `+0x128` est nul ou si l'entier 16 bits `+0x2a6` vaut 0 ou dépasse
+   `0xff` — l'octet bas est la visibilité, l'octet haut `+0x2a7` le drapeau
+   « déjà servie » ;
+3. `0073c1b0` (projection) donne le point, la hauteur de l'image du corps
+   (`0078baac`) l'ajuste, puis `008565dc` pose le sprite `+0x128` ;
+4. l'alpha est un fondu : `004929b8(UI, 0x58)` = 30 000, les champs `+0x34c`
+   (1 000 ms) et `+0x350` (1 000 ms) de l'acteur et le compteur
+   `gestionnaire+0xf8` donnent `w8 ∈ 0..255`, écrit par `008565f4` ;
+5. `0085686c(sprite, 0)`, `008565e4(1,0, sprite)`, `00856964(sprite)` — le
+   blit de la bulle ;
+6. **l'icône de la quête** : `006e1844(gestionnaire, "/34", 1)` = `34_001`,
+   `0078b868(icône, 0x46)` sur la bulle donne la hauteur de l'image 70 (104),
+   puis `0078bf54(icône, police UI+0xb60, animation, 0, x, y − trunc(0,5 ×
+   104), 1,0)`. L'animation est le champ **`+0x358`** de l'acteur, posé par
+   `0071eae8` depuis **`+0xf0` de la définition** (`QuestDef::a`), remplacée
+   par `0x42` (66) quand elle vaut 0.
+
+Contrôle sur le cache : `34_001` compte 367 animations ; l'animation **36**
+(le champ `a` de `Breeding1`) est une image 52 × 48 aux bornes
+`(−26, −25)` : un **œuf** — cohérent avec `Breeding1`.
+
+### `00499958(UI, n)` — l'acteur s'arrête et la caméra se pose sur lui
+
+Seul appelant `006f611c` (pas d'action du script de quête). Pour l'acteur dont
+`+0x340` vaut `n` :
+
+- `0071ed54(acteur, 2)` puis `0071ed54(acteur, 0)` : `0071b45c(param, 0)` remet
+  la direction à zéro (`+0x2b8`), c'est-à-dire **l'arrêt** ;
+- `0071b7fc(acteur)` : nouvelle durée de trajet ;
+- `008699d4(&DAT_019ac2e8, {x, y − (DAT_0198695c >> 2) / DAT_019ac320})` :
+  la copie de l'ancre caméra (translation seule, pas de changement d'échelle).
+  `DAT_0198695c = 640` (lu dans le `.so`), donc **160 px divisé par
+  l'échelle** au-dessus du point de l'acteur.
+
+Si l'acteur `n` n'existe pas, `006f3618` ferme le dialogue en cours et
+`UI+0xb28` retombe à zéro (`00499a7c`).
+
 ## 2. Ce qui est retiré du client
 
 Le lot `suite-quete` peignait, sur la couche P0 du HUD, le `loc_hint` de la
@@ -167,8 +212,12 @@ Le dessin de la bulle a été branché au lot suivant (`village.rs`,
 - Dans `Projection::draw`, pour le marcheur dont le numéro d'acteur
   (`walkers::Walker::actor`, `+0x340`) vaut le porteur : un `Item`
   `Content::Frame` de `24_004` est poussé **juste après** l'élément du
-  marcheur (même clé de tri), au même pivot, échelle `[1., 1.]`. Le rectangle
-  `pivot + bornes` est mémorisé.
+  marcheur (même clé de tri), au même pivot, échelle `[1., 1.]`, suivi de
+  l'icône `34_001` (animation du champ `+0xf0`) au point
+  `(x, y − trunc(0,5 × hauteur))`. Le rectangle `pivot + bornes` est mémorisé.
+- `00499958` : à la première image de l'offre, l'acteur porteur est arrêté
+  (`walkers::Herd::stop`) et `update_camera` pose la caméra sur lui
+  (`y − 160 / échelle`).
 - `hud.rs` pose le numéro d'acteur à l'ouverture de quête (`006c9af0`) et le
   passe à la scène au dessin ; un relâchement dans le rectangle (`0073cb08`)
   sert le clic (`0071f160`) : journal + `+0x52 = 0`, la bulle s'éteint.

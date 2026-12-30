@@ -511,6 +511,20 @@ impl Herd {
         }
     }
 
+    /// 00499958 : `0071ed54` deux fois puis `0071b7fc` sur l'acteur porteur
+    /// de la quête offerte. `0071ed54` remet la direction à zéro
+    /// (`0071b45c(param_1, 0)`) ; `0071b7fc` retire la durée du trajet.
+    pub(super) fn stop(&mut self, actor: u32, now: u64) {
+        for index in 0..self.list.len() {
+            if self.list[index].actor != actor {
+                continue;
+            }
+            self.set_direction(index, 0);
+            self.list[index].idle_since = now;
+            self.list[index].walk_ms = WALK_MS + u64::from(self.draw() % WALK_JITTER);
+        }
+    }
+
     /// 00551770 puis 0071ee64 : toutes les images du village vivant.
     pub(super) fn update(&mut self, now: u64) {
         if self.last.is_none() {

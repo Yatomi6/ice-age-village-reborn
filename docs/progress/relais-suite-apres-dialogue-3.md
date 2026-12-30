@@ -26,9 +26,22 @@ Deux commits sur la branche :
 | Fichier | Contenu |
 |---|---|
 | `crates/reborn-app/src/loading/quest.rs` | `SHEET`, `SHEET_KEY` (clé interne de la carte `sheets`), `ANIMATION`, `SCALE`, `ACTORS`, `carrier` (champ `+0x104`), `inside` (rectangle du clic) ; 3 tests. Module rendu visible par `loading/hud.rs` (`pub(in crate::loading)`), plus de copie dans `village.rs`. |
-| `crates/reborn-app/src/loading/walkers.rs` | `Walker::actor` : le numéro `+0x340` porté depuis `005328a4` (`acteur` de la boucle de `006cc45c`). |
-| `crates/reborn-app/src/loading/village.rs` | `Sheet::named` (archive chargée par nom, `sprite_archive` ne désigne pas 24) ; `Projection::marker_frame` (animation 48 → image 70) ; dans `draw`, la bulle est poussée juste après l'élément du marcheur porteur, au même pivot, échelle `[1., 1.]` ; `marker_rect` mémorise le rectangle ; `set_quest_marker` / `quest_marker_rect` ; 1 test. |
+| `crates/reborn-app/src/loading/walkers.rs` | `Walker::actor` : le numéro `+0x340` porté depuis `005328a4` (`acteur` de la boucle de `006cc45c`) ; `Herd::stop` (`0071ed54` + `0071b7fc`). |
+| `crates/reborn-app/src/loading/village.rs` | `Sheet::named` (archives chargées par nom : `24_004` et `34_001`, `sprite_archive` ne sait pas les désigner) ; `Projection::marker_frame` (animation 48 → image 70) ; dans `draw`, la bulle puis l'icône sont poussées juste après l'élément du marcheur porteur, au même pivot, échelle `[1., 1.]` ; `marker_rect` mémorise le rectangle ; `set_quest_marker` / `quest_marker_rect` ; arrêt de l'acteur à l'ouverture ; `focus_point` + requête de caméra dans `update_camera` ; 2 tests. |
 | `crates/reborn-app/src/loading/hud.rs` | `quest_actor` posé par `006c9af0` (porteur de la quête ouverte), passé à la scène au dessin ; le relâchement dans le rectangle sert le clic (`0071f160`) : journal, `+0x52 = 0`, bulle éteinte ; garde `shows_lines()` (0071f160 sort aussi quand un panneau est ouvert). |
+
+### Deuxième retour du propriétaire : icône, arrêt, cadrage
+
+Le vrai dessin du QuestNPC est `0071e6bc` (slot `+0x80` de `01934c40`), absent
+du dump mais lu dans `.rela.dyn` : il dessine la bulle **puis l'icône de la
+quête** (`/34` entrée 1 = `34_001`, animation `+0x358` = champ `+0xf0` de la
+définition, `0x42` si nul), au point `(x, y − trunc(0,5 × hauteur de la
+bulle))` — soit 52 px plus haut, au centre de la bulle. L'animation 36 de
+`34_001` (celle de `Breeding1`) est un **œuf**.
+
+`00499958(UI, n)` (action du pas `006f611c`) arrête l'acteur porteur
+(`0071ed54` ×2, `0071b7fc`) et pose la caméra sur lui
+(`y − (DAT_0198695c >> 2) / échelle`, 160 px divisé par le zoom).
 
 ### Correctif du 30 décembre
 

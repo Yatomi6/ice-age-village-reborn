@@ -99,9 +99,9 @@ const HABITAT_PRIORITY: i32 = 3;
 /// 0071eae8 : la bulle (`+0x2a6`) n'existe que pour l'acteur dont le numéro
 /// `+0x340` vaut le porteur de la quête ouverte. Un objet sans numéro d'acteur
 /// (décor, habitat, oiseau) n'en porte jamais.
-fn carries_marker(marker: Option<u32>, actor: Option<u32>) -> bool {
+fn carries_marker(marker: Option<quest::Offer>, actor: Option<u32>) -> bool {
     match (marker, actor) {
-        (Some(marker), Some(actor)) => marker == actor,
+        (Some(marker), Some(actor)) => marker.actor == actor,
         _ => false,
     }
 }
@@ -244,9 +244,11 @@ pub(super) struct Projection {
     candidate: Option<(Placement, [f32; 2])>,
     /// 00551770 et 0071ee64 : la marche des acteurs, mise à jour au dessin.
     walkers: std::cell::RefCell<walkers::Herd>,
-    /// 0071eae8 : numéro d'acteur dont la bulle de quête est visible
-    /// (`+0x2a6`), posé par le HUD quand `006c9af0` ouvre une quête.
-    quest_marker: std::cell::Cell<Option<u32>>,
+    /// 0071eae8 : la quête offerte (porteur et icône), posée par le HUD quand
+    /// `006c9af0` ouvre une quête et que la définition trouve son acteur.
+    quest_marker: std::cell::Cell<Option<quest::Offer>>,
+    /// Dernière offre pour laquelle l'acteur a été arrêté (`00499958`).
+    stopped_for: std::cell::Cell<Option<quest::Offer>>,
     /// 0073cb08 : rectangle écran de la bulle dessinée au dernier `draw`.
     marker_rect: std::cell::Cell<Option<[f32; 4]>>,
     /// 0071e3bc : image de l'animation `0x30` de `24_004`.
@@ -682,6 +684,8 @@ impl Projection {
             return None;
         }
         sheets.insert(quest::SHEET_KEY, marker);
+        // 0071e6bc : l'icône de la quête, `/34` entrée 1.
+        sheets.insert(quest::ICON_SHEET_KEY, Sheet::named(cache, "34_001", 1.)?);
         // 004bd030 et 00661f74, grille de 00662544.
         let snow = Sheet {
             texture: load_texture(&cache.join("textures/17_000.png"))?,
@@ -713,6 +717,7 @@ impl Projection {
             candidate,
             walkers: std::cell::RefCell::new(herd),
             quest_marker: std::cell::Cell::new(None),
+            stopped_for: std::cell::Cell::new(None),
             marker_rect: std::cell::Cell::new(None),
             marker_frame,
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
@@ -901,6 +906,11 @@ impl Projection {
         } else {
             None
         };
+        // 00499958 : la quête offerte recentre la caméra sur son acteur.
+        let request = match self.focus_point(now) {
+            Some(point) => Some((point, 0.)),
+            None => request,
+        };
         pan.sample(now, request);
         self.pan.set(Some(pan));
         Some(())
@@ -929,14 +939,40 @@ impl Projection {
     /// 0071eae8 : la bulle de quête est portée par l'acteur dont le numéro
     /// (`+0x340`) vaut le champ `+0x104` de la définition ouverte. Le HUD pose
     /// ce numéro à l'ouverture (`006c9af0`) ; rien n'est dessiné sans lui.
-    pub(super) fn set_quest_marker(&self, actor: Option<u32>) {
-        self.quest_marker.set(actor);
+    pub(super) fn set_quest_marker(&self, offer: Option<quest::Offer>) {
+        self.quest_marker.set(offer);
+    }
+
+    /// 00499958 : la caméra se pose sur l'acteur porteur, `FOCUS_LIFT`
+    /// (160) divisé par l'échelle au-dessus de son point du monde.
+    fn focus_point(&self, now: u64) -> Option<Vec2> {
+        let offer = self.quest_marker.get()?;
+        let herd = self.walkers.borrow();
+        let walker = herd.list.iter().find(|w| w.actor == offer.actor)?;
+        let (_, zoom, _) = self.passage.sample(now)?;
+        Some(vec2(
+            walker.world[0],
+            walker.world[1] - quest::FOCUS_LIFT as f32 / zoom,
+        ))
     }
 
     /// Rectangle écran de la bulle du dernier dessin, pour le test de clic
     /// `0073cb08` ; `None` quand aucune bulle n'a été dessinée.
     pub(super) fn quest_marker_rect(&self) -> Option<[f32; 4]> {
         self.marker_rect.get()
+    }
+
+    /// 0071e6bc : image de l'animation d'icône (`+0x358`), première aframe.
+    fn icon_frame(&self, animation: u32) -> Option<usize> {
+        let sheet = self.sheets.get(&quest::ICON_SHEET_KEY)?;
+        let anim = *sheet.header.anims.get(animation as usize)?;
+        Some(usize::from(
+            sheet
+                .header
+                .aframes
+                .get(usize::from(anim.first_aframe))?
+                .frame,
+        ))
     }
 
     /// Numéro d'acteur du placement dessiné à ce rang (None pour un oiseau).
@@ -1016,6 +1052,15 @@ impl Projection {
             item.scale = [zoom * 0.5; 2];
             items.push(item);
         }
+        // 00499958 : à l'ouverture de la quête, l'acteur porteur s'arrête
+        // (0071ed54 deux fois, puis 0071b7fc remet la durée du trajet).
+        let offer = self.quest_marker.get();
+        if offer != self.stopped_for.get() {
+            self.stopped_for.set(offer);
+            if let Some(offer) = offer {
+                self.walkers.borrow_mut().stop(offer.actor, now);
+            }
+        }
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
         self.walkers.borrow_mut().update(now);
         let herd = self.walkers.borrow();
@@ -1086,7 +1131,8 @@ impl Projection {
             // point projeté de l'acteur (+0x240/+0x244), offset nul, échelle
             // 1,0 : ce sont les bornes de la frame (−42, −100, 85 × 104) qui
             // l'ancrent cent pixels au-dessus du personnage.
-            if carries_marker(self.quest_marker.get(), self.actor_of(index, &herd)) {
+            let offer = self.quest_marker.get();
+            if carries_marker(offer, self.actor_of(index, &herd)) {
                 let marker = &self.sheets[&quest::SHEET_KEY];
                 let atlas = Atlas {
                     id: u32::from(quest::SHEET_KEY),
@@ -1097,13 +1143,34 @@ impl Projection {
                 items.push(item);
                 // 0073cb08 : le clic se teste sur le rectangle de cette même
                 // image, donc il suit l'acteur qui marche.
-                if let Some(b) = marker
+                let bounds = marker
                     .header
                     .frames
                     .get(self.marker_frame)
-                    .and_then(|f| f.bounds)
-                {
+                    .and_then(|f| f.bounds);
+                if let Some(b) = bounds {
                     self.marker_rect.set(Some(marker_rect(pivot, b)));
+                }
+                // 0071e6bc : l'icône de la quête, `/34` entrée 1, se blitte
+                // au-dessus de la bulle, au point `(x, y − trunc(0,5 × hauteur
+                // de l'image 70))`, échelle 1,0.
+                let icon = offer.and_then(|offer| self.icon_frame(offer.icon));
+                if let Some(icon) = icon {
+                    let icon_sheet = &self.sheets[&quest::ICON_SHEET_KEY];
+                    let half = f32::from(bounds.map_or(0, |b| b.h)).trunc() * 0.5;
+                    let point = [pivot[0], pivot[1] - half];
+                    let mut item = Item::new(
+                        Content::Frame(
+                            Atlas {
+                                id: u32::from(quest::ICON_SHEET_KEY),
+                                header: &icon_sheet.header,
+                            },
+                            icon,
+                        ),
+                        point,
+                    );
+                    item.scale = [quest::SCALE; 2];
+                    items.push(item);
                 }
             }
             // 0070c830 et 0070b34c : les occupants et l'effet de l'habitat
@@ -1164,11 +1231,12 @@ mod tests {
     /// objet sans numéro d'acteur (décor, habitat, oiseau), il n'y en a pas.
     #[test]
     fn only_the_carrier_actor_gets_a_marker() {
+        let offer = Some(quest::Offer { actor: 0, icon: 36 });
         assert!(!super::carries_marker(None, None));
-        assert!(!super::carries_marker(Some(0), None));
+        assert!(!super::carries_marker(offer, None));
         assert!(!super::carries_marker(None, Some(0)));
-        assert!(super::carries_marker(Some(0), Some(0)));
-        assert!(!super::carries_marker(Some(0), Some(1)));
+        assert!(super::carries_marker(offer, Some(0)));
+        assert!(!super::carries_marker(offer, Some(1)));
     }
 
     /// 0073c2bc et 0073cb08 : la bulle est ancrée par les bornes de son image

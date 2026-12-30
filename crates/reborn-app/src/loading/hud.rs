@@ -99,9 +99,10 @@ pub(in crate::loading) struct Habitat {
     level_up: Option<level_up::LevelUp>,
     /// `21_003`, pour `006c9af0` (quêtes offertes après la montée de niveau).
     quests: Vec<reborn_formats::quests::QuestDef>,
-    /// Quête offerte en attente d'acceptation (`+0x52`) : numéro de l'acteur
-    /// QuestNPC qui porte la bulle (`0071eae8`, champ `+0x104`).
-    quest_actor: Cell<Option<u32>>,
+    /// Quête offerte en attente d'acceptation (`+0x52`) : acteur QuestNPC qui
+    /// porte la bulle (`0071eae8`, champ `+0x104`) et animation de son icône
+    /// (`0071e6bc`, champ `+0xf0`).
+    quest_offer: Cell<Option<quest::Offer>>,
     /// Rectangle écran de la bulle au dernier dessin de la scène (`0073cb08`).
     quest_rect: Cell<Option<[f32; 4]>>,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
@@ -440,7 +441,7 @@ impl Habitat {
             confirm_press: Cell::new(None),
             game: std::cell::RefCell::new(game),
             quests,
-            quest_actor: Cell::new(None),
+            quest_offer: Cell::new(None),
             quest_rect: Cell::new(None),
             rate,
             exit: std::cell::RefCell::new(None),
@@ -473,7 +474,7 @@ impl Habitat {
         // l'acteur, et son rectangle sert au test de clic. `draw` de la scène
         // tourne avant celui-ci, la bulle apparaît donc à l'image suivante.
         if let Some(scene) = &screen.projection {
-            scene.set_quest_marker(self.quest_actor.get());
+            scene.set_quest_marker(self.quest_offer.get());
             self.quest_rect.set(scene.quest_marker_rect());
         }
         // 004e7784 cas 2 : le second dialogue occupe l'écran dès la première
@@ -828,15 +829,18 @@ impl Habitat {
         }
         // 0071eae8 : la bulle est portée par l'acteur dont le numéro `+0x340`
         // vaut le champ `+0x104` de la définition ouverte.
-        let carrier = opened.first().and_then(|def| quest::carrier(def));
-        self.quest_actor.set(carrier);
+        let carrier = opened.first().and_then(|def| quest::offer(def));
+        self.quest_offer.set(carrier);
         match (opened.first(), carrier) {
-            (Some(def), Some(actor)) => eprintln!(
-                "Bulle de quête /24 entrée {} (24_{:03}), animation {}, échelle {:.1} sur l'acteur QuestNPC {actor} (0071eae8, +0x2a6) pour « {} ».",
+            (Some(def), Some(offer)) => eprintln!(
+                "Bulle de quête /24 entrée {} (24_{:03}) animation {} et icône /34 entrée {} animation {}, échelle {:.1}, sur l'acteur QuestNPC {} (0071e6bc, 00499958) pour « {} ».",
                 quest::SHEET,
                 quest::SHEET,
                 quest::ANIMATION,
+                quest::ICON_SHEET,
+                offer.icon,
                 quest::SCALE,
+                offer.actor,
                 def.name
             ),
             (Some(_), None) => eprintln!(
@@ -964,11 +968,12 @@ impl Habitat {
             .as_ref()
             .is_some_and(|second| second.shows_lines());
         if !dialogue_open {
-            if let (Some(actor), Some(rect)) = (self.quest_actor.get(), self.quest_rect.get()) {
+            if let (Some(offer), Some(rect)) = (self.quest_offer.get(), self.quest_rect.get()) {
                 if quest::inside(rect, p.x, p.y) {
-                    self.quest_actor.set(None);
+                    self.quest_offer.set(None);
                     eprintln!(
-                        "0071f160 : clic sur la bulle de quête de l'acteur QuestNPC {actor} → 006c89b0, confirmation Quest_Intro_* et +0x52 remis à zéro (dialogue non décodé, U038)."
+                        "0071f160 : clic sur la bulle de quête de l'acteur QuestNPC {} → 006c89b0, confirmation Quest_Intro_* et +0x52 remis à zéro (dialogue non décodé, U038).",
+                        offer.actor
                     );
                     return true;
                 }

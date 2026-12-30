@@ -12,16 +12,24 @@
 //!   `+0x340` (`006cc45c` écrit ce numéro, 0..11 comme `006cd5c8` qui indexe
 //!   une table de douze entrées par le même champ). Quête en attente
 //!   (`+0x52` non nul) → `+0x2a6 = 1`, sinon `+0x2a6 = 0` et `+0x2a7 = 1` ;
-//! - `0073c2bc` (slot `+0x80` de `01934d90`) dessine ce sprite quand `+0x2a6`
-//!   est non nul : position projetée de l'acteur (`+0x240`, `+0x244` par
-//!   `00869bcc`), puis `008565dc`/`008565f4(0xff)`/`008565e4(0x3f800000)`,
-//!   c'est-à-dire **échelle 1,0** — le corps du marcheur, lui, passe par
-//!   `0071c050` et son facteur 0,75 ;
+//! - `0071e6bc` (slot `+0x80` de `01934c40`, la surcharge du QuestNPC, absente
+//!   du dump mais lue dans `.rela.dyn` et déassemblée) est le vrai dessin :
+//!   il sort si `+0x128` est nul ou si l'entier 16 bits `+0x2a6` vaut 0 ou
+//!   dépasse `0xff` (c'est-à-dire bulle éteinte ou déjà servie), pose le
+//!   sprite `+0x128` au point projeté de l'acteur **échelle 1,0**, écrit
+//!   l'alpha par `008565f4`, blitte `00856964`, puis blitte **l'icône de la
+//!   quête** : ressource `/34` entrée 1 (`34_001`), animation `+0x358`
+//!   (`= définition +0xf0`, `0071eae8` ; `0x42` si nul), au point
+//!   `(x, y − trunc(0,5 × hauteur de l'image 70))` (`0078b868`), échelle 1,0 ;
 //! - `0073cb08` rend 1 quand le doigt est dans le rectangle de ce même sprite
 //!   (`005522d0` le consulte pour désigner l'élément sous le curseur) ;
 //! - `0071f160` sert le clic : `006c89b0(gestionnaire, +0x344, 1, 0)` ouvre la
 //!   confirmation de la quête (`006f36cc`, texte `Quest_Intro_<Nom>`), puis
-//!   `004973e0(UI, 9)`.
+//!   `004973e0(UI, 9)` ;
+//! - `00499958(UI, numéro d'acteur)`, la seule action du pas `006f611c` :
+//!   `0071ed54` deux fois puis `0071b7fc` **arrêtent l'acteur**, et
+//!   `008699d4` pose la caméra sur lui (`y − (DAT_0198695c >> 2) / zoom`,
+//!   `DAT_0198695c = 640`, donc 160 divisé par l'échelle).
 //!
 //! Le dessin se fait dans le dessin de l'acteur (`village.rs`), au moment où
 //! `00551f60` appelle le slot `+0x60` (corps) puis le slot `+0x80` (bulle) du
@@ -47,6 +55,19 @@ pub(in crate::loading) const SCALE: f32 = 1.;
 /// `01671fe0` de douze entrées, repli `0x1f` au-delà).
 pub(in crate::loading) const ACTORS: u32 = 12;
 
+/// `006e1844(gestionnaire, "/34", 1)` : l'icône de la quête, `34_001`.
+pub(in crate::loading) const ICON_SHEET: u16 = 1;
+
+/// Clé interne de la carte `sheets` de `village.rs` pour `34_001`.
+pub(in crate::loading) const ICON_SHEET_KEY: u16 = u16::MAX - 1;
+
+/// `0071e6bc` : une animation d'icône nulle est remplacée par `0x42` (66).
+pub(in crate::loading) const ICON_FALLBACK: u32 = 0x42;
+
+/// `00499958` : la caméra se pose sur l'acteur, `DAT_0198695c >> 2` (640 / 4
+/// = 160) divisé par l'échelle au-dessus de son point.
+pub(in crate::loading) const FOCUS_LIFT: i32 = 640 >> 2;
+
 /// `0073cb08` : le doigt doit tomber dans le rectangle de la bulle, bornes
 /// comprises (`local_58 <= x && x <= local_50 && local_54 <= y && y <= local_4c`).
 pub(in crate::loading) fn inside(rect: [f32; 4], x: f32, y: f32) -> bool {
@@ -61,6 +82,21 @@ pub(in crate::loading) fn inside(rect: [f32; 4], x: f32, y: f32) -> bool {
 /// `intro_flag` `+0x104`, `quest_id` `+0x108`).
 pub(in crate::loading) fn carrier(def: &QuestDef) -> Option<u32> {
     (def.intro_flag < ACTORS).then_some(def.intro_flag)
+}
+
+/// Quête offerte : l'acteur qui porte la bulle et l'animation de son icône
+/// (`+0x358`, posé par `0071eae8` depuis le champ `+0xf0` de la définition).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(in crate::loading) struct Offer {
+    pub actor: u32,
+    pub icon: u32,
+}
+
+pub(in crate::loading) fn offer(def: &QuestDef) -> Option<Offer> {
+    Some(Offer {
+        actor: carrier(def)?,
+        icon: if def.a == 0 { ICON_FALLBACK } else { def.a },
+    })
 }
 
 #[cfg(test)]
@@ -89,6 +125,25 @@ mod tests {
             extra_u16: Vec::new(),
             tail: [0; 2],
         }
+    }
+
+    /// `0071eae8` et `0071e6bc` : porteur = champ `+0x104`, icône = champ
+    /// `+0xf0` de la définition, `0x42` quand il est nul.
+    #[test]
+    fn the_offer_carries_the_actor_and_the_icon_animation() {
+        let breeding = def(0);
+        assert_eq!(breeding.a, 36);
+        assert_eq!(offer(&breeding), Some(Offer { actor: 0, icon: 36 }));
+        let mut empty = def(0);
+        empty.a = 0;
+        assert_eq!(
+            offer(&empty),
+            Some(Offer {
+                actor: 0,
+                icon: ICON_FALLBACK
+            })
+        );
+        assert_eq!(offer(&def(12)), None);
     }
 
     /// `0071eae8` : le porteur est le champ `+0x104` de la définition.
