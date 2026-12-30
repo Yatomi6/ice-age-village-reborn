@@ -24,6 +24,7 @@ comparaison privée et l’essai propriétaire avant de fermer une ligne.
 | B3 | Les soldes réels figurent dans la barre supérieure. | [Soldes](../../research/98-soldes.md) visibles sur profil neuf. Contrôler le retour après dépense quand il sera accessible. |
 | B4 | Le fond derrière la boutique diffère du village seul. | Tracer les passes de dessin autour de P19 et leur ordre. Identifier la couche exacte. |
 | B5 | Un point d’exclamation surmonte le bouton d’information du paresseux. | [Marqueur](../../research/98-marqueur.md) visible au recto. Vérifier la réouverture de la liste. |
+| B7 | La croix de fermeture de la boutique n’est pas correcte au niveau UI. **Essai 30 déc. : signalé par le propriétaire.** | Repérer la fiche du bouton dans P19 (19_019), sa frame, son ancrage et son ordre de dessin. |
 | B6 | Le bouton d’information retourne chaque carte et présente les statistiques de l’animal correspondant. | [Retournement](../../research/98-b6.md) et retour contrôlés sur le paresseux. Étendre le contrôle aux autres cartes dès B2. |
 | H1 | L’emplacement proposé pour l’habitat diffère de la proposition actuelle. **(rejeu du 30 déc. toujours `(8, 3)` : écart ouvert, U034–U036)** | [Recherche de place](../../research/81-marche-placement.md). Rejouer l’occupation et l’ordre de recherche depuis le profil neuf. |
 | H2 | La croix d’annulation est indisponible pendant cette pose guidée. | Vérifier séparément visibilité et zone cliquable, puis contrôler la pose libre. |
