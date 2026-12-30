@@ -72,3 +72,17 @@ lot) :
 Ni l'un ni l'autre ne retire la copie d'ancre : la seule façon de faire
 « ne pas bouger la caméra » serait d'inventer contre `0x499a60`. Aucune
 capture de l'original ne permet de trancher — entrée `UNKNOWNS` proposée.
+
+## 4. 2ᵉ passe — le retour sur Sid est fluide (essai du propriétaire)
+
+Consigne du propriétaire après le premier jet : « la caméra doit se déplacer
+**fluide**ment sur Sid après le dialogue ». Le pas de sortie `006f3dfc(0)`
+(`004e8604`) écrit l'ancre (008699d4, copie immédiate) mais c'est le suivi
+`00869bcc` — `nouveau = (cible − courant) × cam[0xe] + cam[0x14]`, facteur
+0,4 et seuil 50 des appels de navigation `0050c79c` / `0050ce44` — qui ramène
+la vue, par glissement et non par saut. `Pan::glide` reprend ce suivi sur la
+durée `MOVE` (008699fc) et **arrive** sur l'ancre ; `Pan::new` (copie
+immédiate) reste réservé à l'aller sur Manny (`006f3dfc(1)`).
+
+`update_camera` échantillonne désormais le `pan` même sans aperçu d'habitat :
+sans cela le glissement n'aurait jamais avancé après le dialogue.

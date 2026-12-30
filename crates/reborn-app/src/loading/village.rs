@@ -588,6 +588,9 @@ struct Pan {
     target: Vec2,
     center: Vec2,
     start: u64,
+    /// Glissement qui doit **arriver** sur sa cible (retour du dialogue), par
+    /// opposition au suivi de panneau qui garde son dernier échantillon.
+    landing: bool,
 }
 
 impl Pan {
@@ -597,7 +600,21 @@ impl Pan {
             target: center,
             center,
             start: 0,
+            landing: false,
         }
+    }
+
+    /// 00869bcc : la vue part de son centre courant et arrive sur la nouvelle
+    /// ancre en `MOVE` ms (008699fc) — le retour sur Sid après le dialogue ne
+    /// saute pas (008699d4) : il glisse.
+    fn glide(&mut self, target: Vec2, now: u64) {
+        if self.center == target {
+            return;
+        }
+        self.from = self.center;
+        self.target = target;
+        self.start = now;
+        self.landing = true;
     }
 
     fn sample(&mut self, now: u64, request: Option<(Vec2, f32)>) -> Vec2 {
@@ -605,6 +622,9 @@ impl Pan {
         if age < MOVE {
             let t = (age as f64 / MOVE as f64) as f32;
             self.center = self.target * t + self.from * (1. - t);
+        } else if self.landing {
+            self.center = self.target;
+            self.landing = false;
         }
         if let Some((target, threshold)) = request {
             if self.target != target
@@ -1293,21 +1313,26 @@ impl Projection {
     }
 
     pub(super) fn update_camera(&self, now: u64, stage: Stage, framing: bool) -> Option<()> {
-        let (obj, origin) = self.candidate.as_ref()?;
-        let mut pan = self
-            .pan
-            .get()
-            .unwrap_or_else(|| Pan::new(Vec2::from(*origin)));
-        let request = if framing || stage == Stage::Animal {
-            let (elapsed, _, _) = self.passage.sample(now)?;
-            let height = self.habitat_height(obj, elapsed)? * 0.5;
-            let (factor, threshold) = if framing { (1., 50.) } else { (1.5, 0.) };
-            Some((
-                vec2(obj.world[0], obj.world[1] - height * factor),
-                threshold,
-            ))
-        } else {
-            None
+        // Le glissement du retour de dialogue avance même sans aperçu
+        // d'habitat : `sample` est donc appelé dans tous les cas.
+        let mut pan = match self.pan.get() {
+            Some(pan) => pan,
+            None => {
+                let (_, origin) = self.candidate.as_ref()?;
+                Pan::new(Vec2::from(*origin))
+            }
+        };
+        let request = match self.candidate.as_ref() {
+            Some((obj, _)) if framing || stage == Stage::Animal => {
+                let (elapsed, _, _) = self.passage.sample(now)?;
+                let height = self.habitat_height(obj, elapsed)? * 0.5;
+                let (factor, threshold) = if framing { (1., 50.) } else { (1.5, 0.) };
+                Some((
+                    vec2(obj.world[0], obj.world[1] - height * factor),
+                    threshold,
+                ))
+            }
+            _ => None,
         };
         pan.sample(now, request);
         self.pan.set(Some(pan));
@@ -1356,13 +1381,25 @@ impl Projection {
         let [x, y] = walker.world;
         herd.stop(actor, now);
         let zoom = self.passage.last_zoom.get();
-        if let Some(center) = Self::focus_anchor([x, y], zoom) {
-            self.pan.set(Some(Pan::new(center)));
-            eprintln!(
-                "006f611c → 00499958 : acteur {actor} arrêté, ancre 008699d4 ({:.0}, {:.0}), zoom {zoom:?}.",
-                center.x, center.y
-            );
-        }
+        let Some(center) = Self::focus_anchor([x, y], zoom) else {
+            return;
+        };
+        // `006f3dfc(1)` (004e7864) copie l'ancre (008699d4) : la vue saute.
+        // `006f3dfc(0)` (004e8604), le retour sur Sid en fin de file, glisse
+        // depuis le centre courant (00869bcc) : le proprietaire l'a exige
+        // fluide le 30 decembre 2026.
+        let pan = match self.pan.get() {
+            Some(mut pan) if actor == 0 => {
+                pan.glide(center, now);
+                pan
+            }
+            _ => Pan::new(center),
+        };
+        self.pan.set(Some(pan));
+        eprintln!(
+            "006f611c → 00499958 : acteur {actor} arrêté, ancre 008699d4 ({:.0}, {:.0}), zoom {zoom:?}.",
+            center.x, center.y
+        );
     }
 
     /// Rectangle écran de la bulle du dernier dessin, pour le test de clic
@@ -2102,6 +2139,27 @@ mod tests {
         let moved = super::marker_rect([240., 260.], bounds);
         assert!(!quest::inside(moved, 150., 250.));
         assert!(quest::inside(moved, 240., 210.));
+    }
+
+    /// Retour sur Sid après le dialogue : la vue glisse depuis son centre
+    /// courant et **arrive** sur l'ancre (00869bcc), au lieu de sauter comme
+    /// l'aller sur Manny (008699d4).
+    #[test]
+    fn the_return_to_sid_glides_and_lands_on_the_actor() {
+        let mut pan = Pan::new(vec2(0., 0.));
+        pan.glide(vec2(0., 100.), 0);
+        assert_eq!(pan.sample(0, None), vec2(0., 0.));
+        assert_eq!(pan.sample(500, None), vec2(0., 50.));
+        assert_eq!(pan.sample(1000, None), vec2(0., 100.));
+        // Arrivée définitive : la cible est atteinte, pas dépassée.
+        assert_eq!(pan.sample(4000, None), vec2(0., 100.));
+        // Le saut immédiat de l'aller reste immédiat.
+        let jump = Pan::new(vec2(0., 100.));
+        assert_eq!(jump.center, vec2(0., 100.));
+        // Glisser vers la cible déjà atteinte ne relance rien.
+        let mut still = Pan::new(vec2(0., 100.));
+        still.glide(vec2(0., 100.), 7);
+        assert_eq!(still.sample(100, None), vec2(0., 100.));
     }
 
     #[test]
