@@ -679,6 +679,9 @@ pub(super) struct Projection {
     /// de nul à non nul. Tant que l'offre reste posée (bulle sur Sid),
     /// l'arrêt de `00499958` tient.
     offer_posed: std::cell::Cell<Option<u32>>,
+    /// Acteur tenu immobile pendant la réplique de Sid : `0071ee64` ne tourne
+    /// pas pour lui tant qu'elle est ouverte (research/209).
+    held: std::cell::Cell<Option<u32>>,
     /// 0073cb08 : rectangle écran de la bulle dessinée au dernier `draw`.
     marker_rect: std::cell::Cell<Option<[f32; 4]>>,
     /// 0071e3bc : image de l'animation `0x30` de `24_004`.
@@ -1167,6 +1170,7 @@ impl Projection {
             walkers: std::cell::RefCell::new(herd),
             quest_marker: std::cell::Cell::new(None),
             offer_posed: std::cell::Cell::new(None),
+            held: std::cell::Cell::new(None),
             marker_rect: std::cell::Cell::new(None),
             marker_frame,
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
@@ -1425,6 +1429,12 @@ impl Projection {
         self.quest_marker.set(offer);
     }
 
+    /// Acteur que la réplique de Sid désigne : tant qu'elle est ouverte, la
+    /// marche de cet acteur est suspendue (`0071ee64` est sauté pour lui).
+    pub(super) fn hold_walker(&self, actor: Option<u32>) {
+        self.held.set(actor);
+    }
+
     /// 006f611c → 00499958, exécuté une fois par action de la file.
     /// 0071ed54 puis 0071b7fc précèdent la copie directe 008699d4.
     ///
@@ -1455,10 +1465,6 @@ impl Projection {
             _ => Pan::new(center),
         };
         self.pan.set(Some(pan));
-        eprintln!(
-            "006f611c → 00499958 : acteur {actor} arrêté, ancre 008699d4 ({:.0}, {:.0}), zoom {zoom:?}.",
-            center.x, center.y
-        );
     }
 
     /// Rectangle écran de la bulle du dernier dessin, pour le test de clic
@@ -1647,7 +1653,9 @@ impl Projection {
             self.offer_posed.set(None);
         }
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
-        self.walkers.borrow_mut().update(now);
+        self.walkers
+            .borrow_mut()
+            .update_holding(now, self.held.get());
         let herd = self.walkers.borrow();
         // 0073b768 : la liste triée suit la clé courante de chaque élément.
         let mut sky = self.sky.borrow_mut();

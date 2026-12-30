@@ -678,8 +678,32 @@ impl Habitat {
             if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
                 if !dialogue.closed() {
                     dialogue.draw_widget(screen, size, elapsed);
+                    // La flèche qui désigne la bulle de quête à cliquer
+                    // (capture du 30 décembre 2026) : planche 28_000,
+                    // animation 0 du widget P55, pointée sur la bulle de Sid.
+                    if let Some(rect) = self.quest_rect.get() {
+                        dialogue.draw_quest_arrow(screen, size, elapsed, rect);
+                    }
                 }
             }
+        }
+        // `0071ee64` relance le porteur dès que `now − +0x320` dépasse
+        // `0xfa1` ms (`IDLE_MS`) : c'est cette adresse qui remettait Sid en
+        // marche sous sa bulle. Tant que la réplique est ouverte, l'acteur
+        // qu'elle désigne est gelé. research/209.
+        let open = self.quest_greeting.get()
+            && self
+                .quest_dialogue
+                .borrow()
+                .as_ref()
+                .is_some_and(|dialogue| !dialogue.closed());
+        let held = if open {
+            self.quest_offer.get().map(|offer| offer.actor)
+        } else {
+            None
+        };
+        if let Some(scene) = &screen.projection {
+            scene.hold_walker(held);
         }
         let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let Some(view) = Viewport::new([w, 640], size) else {

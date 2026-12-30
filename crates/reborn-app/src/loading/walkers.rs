@@ -702,6 +702,24 @@ impl Herd {
             self.tick(index, now, dt);
         }
     }
+
+    /// `0071ee64` relance le porteur dès que `now − +0x320` dépasse `0xfa1` ms
+    /// (`IDLE_MS`) : c'est cette adresse qui remet Sid en marche sous sa bulle,
+    /// même après `00499958`. Tant que la réplique `QuestGiver` est ouverte,
+    /// l'acteur qu'elle désigne est gelé : sa position et sa direction rendues
+    /// sont celles d'avant l'image, comme si `0071ee64` n'avait pas tourné
+    /// pour lui. research/209.
+    pub(super) fn update_holding(&mut self, now: u64, held: Option<u32>) {
+        let before = held.and_then(|actor| {
+            let index = self.list.iter().position(|w| w.actor == actor)?;
+            Some((index, self.list[index].world, self.list[index].direction))
+        });
+        self.update(now);
+        if let Some((index, world, direction)) = before {
+            self.list[index].world = world;
+            self.list[index].direction = direction;
+        }
+    }
 }
 
 /// 0065d37c : première case de la grille portant le masque, en spirale depuis
@@ -1404,6 +1422,23 @@ mod tests {
         assert_eq!(herd.list[0].idle_since, started, "+0x320 n'est pas touché");
         herd.update(9001);
         assert_ne!(herd.list[0].direction, 0);
+    }
+
+    /// research/209 : pendant la réplique de Sid, `update_holding` rend la
+    /// position et la direction de l'acteur désigné inchangées, image après
+    /// image.
+    #[test]
+    fn a_held_walker_keeps_its_position_and_direction() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        herd.update(0);
+        herd.update(4001);
+        let world = herd.list[0].world;
+        let direction = herd.list[0].direction;
+        for step in 0..5u64 {
+            herd.update_holding(4002 + step * 1000, Some(0));
+            assert_eq!(herd.list[0].world, world);
+            assert_eq!(herd.list[0].direction, direction);
+        }
     }
 
     /// 0071b508 : une seconde de marche, vitesse 0.6 pour l'acteur 0.

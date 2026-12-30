@@ -8,6 +8,9 @@ use reborn_formats::bsprite::{aframe_index, fmodule_index, Module};
 // Profil HD, 006e1c60 et 006e1ebc.
 const HD: f32 = 1.33;
 const MARGIN: i32 = 30;
+/// Écart mesuré sur la capture du 30 décembre 2026 : la queue de la flèche
+/// `28_000` touche le bord haut de la bulle de quête qu'elle désigne.
+const QUEST_ARROW_GAP: f32 = 0.;
 const LOW_PROFILE_EDGE: u32 = 0x141;
 
 fn companion_ratio(bytes: &[u8]) -> Option<u32> {
@@ -632,6 +635,58 @@ impl Dialogue {
         let y = center_text.y + (center - block / 2 + self.height) as f32 - anchor.y;
         let item = loading_text(&font, &current.text, [center_text.x, y]);
         screen.render(&compose(viewport, &[item]), [1.; 3]);
+    }
+
+    /// La flèche qui dit de cliquer sur la bulle de quête (capture
+    /// propriétaire du 30 décembre 2026) : planche `28_000`, animation 0 du
+    /// widget P55, la même que `draw_widget`, mais posée **au-dessus de la
+    /// bulle** que porte Sid. `anchor` est le rectangle écran de la bulle dans
+    /// l'unité de `draw_widget` (hauteur 640) ; la pointe tombe au centre du
+    /// bord haut de la bulle. research/209.
+    pub(super) fn draw_quest_arrow(
+        &self,
+        screen: &LoadingScreen,
+        size: [u32; 2],
+        now: u64,
+        anchor: [f32; 4],
+    ) {
+        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+        let Some(viewport) = Viewport::new([w, 640], size) else {
+            return;
+        };
+        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        // UI+0x1758 : animation 0 jouée en boucle par 005f1250, avancée de
+        // delta par 0049d4c8 via 008569e8.
+        let Some(&anim) = self.arrow.header.anims.first() else {
+            return;
+        };
+        let Some(timeline) = Timeline::new(
+            anim,
+            &self.arrow.header.aframes,
+            self.arrow.header.frames.len(),
+            DEFAULT_TICK_MS,
+        ) else {
+            return;
+        };
+        let pose = timeline.sample(now.saturating_sub(self.opened_ms), 0);
+        let Some(frame) = pose.frame else {
+            return;
+        };
+        let height = self
+            .arrow
+            .header
+            .frames
+            .get(frame)
+            .and_then(|f| f.bounds)
+            .map_or(0., |b| b.h as f32 * HD);
+        let origin = vec2(
+            anchor[0] + anchor[2] * 0.5,
+            anchor[1] - QUEST_ARROW_GAP - height,
+        );
+        let (origin, flags) = pose.placement(origin.to_array(), [1.; 2], 1., 0);
+        self.arrow
+            .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+        let _ = viewport;
     }
 
     // FUN_0072a8ac(0) + FUN_0049c398 : le relâchement du doigt valide la
