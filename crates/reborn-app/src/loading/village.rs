@@ -63,6 +63,28 @@ struct Placement {
     world: [f32; 2],
     /// 004c78b8 pour la scène, 0071c050 pour les marcheurs.
     scale: f32,
+    /// Rang du marcheur dans le Herd (006cc45c) que ce placement porte. Le
+    /// binaire garde l'objet lui-même dans la liste triée : son identité ne
+    /// dépend donc pas de sa position, qu'une insertion devant lui décale.
+    walker: Option<usize>,
+}
+
+/// 0052fd10 : insertion devant les clés égales. Chaque entrée garde son
+/// identité propre : un marcheur reste repéré par son rang dans le Herd, pas
+/// par sa position dans la liste, qu'une insertion devant lui décale.
+fn insert_sorted(keys: &mut Vec<i32>, ordered: &mut Vec<Placement>, key: i32, item: Placement) {
+    let index = keys.partition_point(|&existing| existing < key);
+    keys.insert(index, key);
+    ordered.insert(index, item);
+}
+
+/// Position et animation affichées d'un placement : celles de son marcheur
+/// quand il en porte un (0071ee64), sinon celles de l'objet fixe.
+fn shown(herd: &walkers::Herd, rank: Option<usize>, fixed: ([f32; 2], usize)) -> ([f32; 2], usize) {
+    match rank.and_then(|rank| herd.list.get(rank)) {
+        Some(walker) => (walker.world, walker.animation),
+        None => fixed,
+    }
 }
 
 struct Residents {
@@ -298,6 +320,7 @@ impl Projection {
                 animation,
                 world,
                 scale: 0.5, // 004c78b8
+                walker: None,
             })
         };
         for o in &map.objects {
@@ -384,8 +407,8 @@ impl Projection {
         };
         // 006cc45c, 005328a4 puis 006cc798 : acteurs de la table 01934c40.
         let mut actifs = 0;
-        let mut herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
-        for walker in herd.list.iter_mut() {
+        let herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
+        for (rang, walker) in herd.list.iter().enumerate() {
             actifs += 1;
             let sheet = match sheets.entry(walker.slot) {
                 std::collections::btree_map::Entry::Vacant(slot) => slot.insert(
@@ -400,16 +423,16 @@ impl Projection {
                 h.frames.len(),
                 DEFAULT_TICK_MS,
             )?;
-            let index = keys.partition_point(|&key| key < walker.key);
-            keys.insert(index, walker.key);
-            walker.at = index;
-            ordered.insert(
-                index,
+            insert_sorted(
+                &mut keys,
+                &mut ordered,
+                walker.key,
                 Placement {
                     sheet: walker.slot,
                     animation: walker.animation,
                     world: walker.world,
                     scale: walkers::SCALE,
+                    walker: Some(rang),
                 },
             );
         }
@@ -686,25 +709,9 @@ impl Projection {
         }
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
         self.walkers.borrow_mut().update(now);
-        let live: Vec<(usize, [f32; 2], usize)> = self
-            .walkers
-            .borrow()
-            .list
-            .iter()
-            .map(|walker| (walker.at, walker.world, walker.animation))
-            .collect();
-        for (index, obj) in self
-            .objects
-            .iter()
-            .enumerate()
-            .chain(extra.map(|extra| (usize::MAX, extra)))
-        {
-            let (world, animation) = live
-                .iter()
-                .find(|(at, _, _)| *at == index)
-                .map_or((obj.world, obj.animation), |(_, world, animation)| {
-                    (*world, *animation)
-                });
+        let herd = self.walkers.borrow();
+        for obj in self.objects.iter().chain(extra) {
+            let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
             let sheet = &self.sheets[&obj.sheet];
             let pivot = screen(world, center, zoom, anchor);
             let atlas = Atlas {
@@ -845,6 +852,38 @@ mod tests {
         for (x, y, expected) in [(0, 0, 4), (1, 0, 5), (2, 0, 9), (2, -1, 10), (2, -2, 2)] {
             assert_eq!(road_animation(&roads, x, y), expected);
         }
+    }
+
+    /// 006cc45c : les deux acteurs restent deux placements, chacun attaché à
+    /// son marcheur. Le second, de clé plus petite, s'insère devant le
+    /// premier : l'identité d'un acteur ne peut donc pas être son rang.
+    #[test]
+    fn a_sorted_insert_keeps_each_actor_on_its_own_placement() {
+        let place = |sheet, animation, world, walker| Placement {
+            sheet,
+            animation,
+            world,
+            scale: 0.75,
+            walker,
+        };
+        let mut keys = vec![100];
+        let mut ordered = vec![place(0, 0, [0., 0.], None)];
+        insert_sorted(
+            &mut keys,
+            &mut ordered,
+            300,
+            place(5, 6, [72., 204.], Some(0)),
+        );
+        insert_sorted(
+            &mut keys,
+            &mut ordered,
+            200,
+            place(3, 5, [-216., 204.], Some(1)),
+        );
+        assert_eq!(keys, vec![100, 200, 300]);
+        let ranks: Vec<_> = ordered.iter().map(|p| p.walker).collect();
+        assert_eq!(ranks, vec![None, Some(1), Some(0)]);
+        assert_eq!(ordered[2].sheet, 5, "le premier acteur garde sa feuille");
     }
 
     #[test]
