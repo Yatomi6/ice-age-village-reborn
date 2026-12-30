@@ -83,7 +83,6 @@ impl Sequence {
 }
 
 pub struct EcranDemarrage {
-    studios_logo: Texture2D,
     loading_background: Texture2D,
     loading_overlay: Texture2D,
     loading_text: String,
@@ -91,36 +90,25 @@ pub struct EcranDemarrage {
 
 impl EcranDemarrage {
     pub fn load(cache: &Path) -> Option<Self> {
-        let studios_logo = std::fs::read(cache.join("splash/logo.png")).ok()?;
         let loading = cache.join("splash/loading");
         let background = std::fs::read(loading.join("loading_bg.png")).ok()?;
         let overlay = std::fs::read(loading.join("data_downloader_background.9.png")).ok()?;
         let loading_text = std::fs::read_to_string(loading.join("banner.txt")).ok()?;
         Some(Self {
-            studios_logo: Texture2D::from_file_with_format(&studios_logo, None),
             loading_background: Texture2D::from_file_with_format(&background, None),
             loading_overlay: Texture2D::from_file_with_format(&overlay, None),
             loading_text,
         })
     }
 
+    /// Écran studios (logos Fox Digital Entertainment / Blue Sky Studios observés
+    /// par le propriétaire sur fond blanc). Le drawable correspondant **n'existe
+    /// pas** dans l'APK ni dans les données extraites : `splash/logo.png`
+    /// (`data_downloader_spash_logo.png`) est le logo GAMELOFT + « 25 » du layout
+    /// `gi_layout_logo.xml`, pas cet écran. Aucun visuel n'est donc peint ici :
+    /// seul le fond blanc observé est posé (U014).
     pub fn draw_studios(&self) {
-        let width = screen_width().max(1.0);
-        let height = screen_height().max(1.0);
-        let texture_width = self.studios_logo.width().max(1.0);
-        let texture_height = self.studios_logo.height().max(1.0);
-        let geometry = center_crop_geometry(width, height, texture_width, texture_height);
         clear_background(WHITE);
-        draw_texture_ex(
-            &self.studios_logo,
-            geometry.origin.x,
-            geometry.origin.y,
-            WHITE,
-            DrawTextureParams {
-                dest_size: Some(geometry.size),
-                ..Default::default()
-            },
-        );
     }
 
     pub fn draw_loading(&self, progress: f32) {
@@ -183,35 +171,6 @@ impl EcranDemarrage {
     }
 }
 
-/// Géométrie `CENTER_CROP` (Android `scaleType = 6`, source :
-/// `res/layout/gi_layout_logo.xml` qui référence `data_downloader_spash_logo`
-/// avec `scaleType = 6`, image 1000 × 625) dans l'écran, centrée.
-///
-/// `scale = max(screen_w / tex_w, screen_h / tex_h)` : l'image couvre l'écran
-/// et déborde sur un axe ; le décalage centré reste négatif sur cet axe.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct CenterCropGeometry {
-    pub scale: f32,
-    pub size: Vec2,
-    pub origin: Vec2,
-}
-
-pub fn center_crop_geometry(
-    screen_w: f32,
-    screen_h: f32,
-    tex_w: f32,
-    tex_h: f32,
-) -> CenterCropGeometry {
-    let scale = (screen_w / tex_w).max(screen_h / tex_h);
-    let size = vec2(tex_w * scale, tex_h * scale);
-    let origin = vec2((screen_w - size.x) * 0.5, (screen_h - size.y) * 0.5);
-    CenterCropGeometry {
-        scale,
-        size,
-        origin,
-    }
-}
-
 fn progress_bar_geometry(width: f32, height: f32) -> Rect {
     Rect::new(
         (width - BAR_WIDTH) * 0.5,
@@ -262,52 +221,6 @@ mod tests {
         assert_eq!(sequence.progress_percent(2_250), 100.0);
         assert_eq!(format!("{:?}", sequence.advance(3_049)), "Loading");
         assert_eq!(format!("{:?}", sequence.advance(3_050)), "P55");
-    }
-
-    #[test]
-    fn studios_center_crop_scales_to_cover_the_screen() {
-        let wide = center_crop_geometry(960.0, 600.0, 1000.0, 625.0);
-        assert!((wide.scale - 0.96).abs() < 1e-6);
-        assert!((wide.size.x - 960.0).abs() < 1e-4);
-        assert!((wide.size.y - 600.0).abs() < 1e-4);
-        assert_eq!(wide.origin, vec2(0.0, 0.0));
-
-        let tall = center_crop_geometry(955.0, 522.0, 1000.0, 625.0);
-        assert!((tall.scale - 0.955).abs() < 1e-6);
-        assert!((tall.size.x - 955.0).abs() < 1e-4);
-        assert!((tall.size.y - 596.875).abs() < 1e-4);
-        assert!((tall.origin.x).abs() < 1e-6);
-        assert!((tall.origin.y + 37.4375).abs() < 1e-4);
-    }
-
-    #[test]
-    fn studios_content_box_after_center_crop_covers_about_a_third_of_the_height() {
-        // Boîte du contenu opaque mesurée : 568 × 188 à x 216..784, y 220..408.
-        let (bx, by, bw, bh) = (216.0_f32, 220.0_f32, 568.0_f32, 188.0_f32);
-        for (screen_w, screen_h) in [(960.0, 600.0), (955.0, 522.0)] {
-            let g = center_crop_geometry(screen_w, screen_h, 1000.0, 625.0);
-            let left = g.origin.x + bx * g.scale;
-            let top = g.origin.y + by * g.scale;
-            let width = bw * g.scale;
-            let height = bh * g.scale;
-            let height_ratio = height / screen_h;
-            assert!(
-                (0.28..=0.36).contains(&height_ratio),
-                "ratio {height_ratio} hors de la cible pour {screen_w}x{screen_h}"
-            );
-            // Le contenu reste entièrement dans l'écran.
-            assert!(left >= 0.0);
-            assert!(top >= 0.0);
-            assert!(left + width <= screen_w + 1e-3);
-            assert!(top + height <= screen_h + 1e-3);
-            // Il est centré horizontalement et verticalement (marge gauche = droite).
-            let right_margin = screen_w - (left + width);
-            assert!((left - right_margin).abs() < 1e-3);
-            // Le contenu est centré à 1,5 px près dans l'image (centre 314 pour
-            // 625 px), donc l'écart des marges vaut 2 × 1,5 px à l'échelle.
-            let bottom_margin = screen_h - (top + height);
-            assert!((top - bottom_margin).abs() <= 3.0 * g.scale + 1e-3);
-        }
     }
 
     #[test]

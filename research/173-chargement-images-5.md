@@ -1,63 +1,61 @@
-# 173 — Écran studios (`data_downloader_spash_logo`) en `CENTER_CROP`
+# 173 — Écran studios : l'image employée est un logo Gameloft (pas l'écran studios)
 
 Lot `chargement-images-5`, tranche 1 (démarrage), worktree
-`agent/chargement-images-5` sur `main` = `9524618`.
+`agent/chargement-images-5` sur `main` = `9524618`, corrigé après le retour du
+propriétaire : « l'écran studios ne contient pas Gameloft ».
 
-## État de départ
+## Constat 1 — l'image studios actuelle est le logo GAMELOFT + « 25 »
 
-- Le lot 4 affichait l'image studios entière à 50 % de la hauteur de l'écran.
-- L'image `splash/logo.png` fait 1000 × 625 ; son contenu opaque occupe
-  `568 × 188` à `x 216..784`, `y 220..408` (mesuré : `magick -trim` donne
-  `572x194+213+217`, bords anticrénelés compris). Le contenu tombait donc à
-  ~15 % de la hauteur : illisible, d'où le retour « pas le logo juste après ».
+- `splash/logo.png` du cache est **identique octet pour octet** à
+  `res/drawable/data_downloader_spash_logo.png` de l'APK (`cmp`, 60 700 octets).
+- Son contenu 568 × 188 (`x 216..784`, `y 220..408` dans une image 1000 × 625)
+  montre **deux marques** : le logotype `GAMELOFT` et l'emblème anniversaire
+  `25`. Ce n'est donc pas l'écran studios décrit par le propriétaire (fond
+  blanc, « FOX DIGITAL ENTERTAINMENT » à gauche, « Blue Sky STUDIOS » à
+  droite — [recherche 162](162-chargement-images-3.md)).
+- Le layout `res/layout/gi_layout_logo.xml` qui référence ce drawable
+  (`scaleType = 6` = `CENTER_CROP`) porte en outre
+  `@color/gi_gameloft_logo_background_color` : c'est la **planche Gameloft**,
+  cohérente avec le lot 4. Le lot précédent l'avait déjà noté ; la consigne du
+  lot 5 a nonetheless supposé que ce drawable était l'écran studios.
 
-## Source de la géométrie
+## Constat 2 — aucun drawable studios dans l'APK ni dans les données
 
-- `res/layout/gi_layout_logo.xml` : `ImageView` `src=@drawable/data_downloader_spash_logo`,
-  `scaleType = 6` = `CENTER_CROP` (déjà relevé au lot 4, recherche 168).
-- `draw_studios` applique donc `scale = max(screen_w / 1000, screen_h / 625)`,
-  image centrée sur fond blanc (`center_crop_geometry` dans
-  `crates/reborn-app/src/loading/ecran_demarrage.rs`).
-- Ce n'est plus une observation mais la géométrie du `scaleType` déclaré.
+- `unzip -l` : aucun `res/drawable*` avec `fox`, `blue`, `sky`, `studio`
+  (seuls des drawables publicitaires ou `libiceage.so`).
+- `classes*.dex` (8 dex) : aucune chaîne `spash_logo`, `blue sky`,
+  `fox_digital`, `bluesky`.
+- `~/tmp/reborn-exports/all.txt` (dump natif) : aucune occurrence de
+  `studio`, `blue sky`, `fox digital`, `spash`.
+- Données extraites : 275 textures (dont 70 `.pak`), aucune n'est un visuel à
+  dominante blanche avec logos (balayage luminance et montage visuel des 12
+  meilleures candidates : images de neige, onglets, éclats, aucune marque).
+  `blobs/` ne contient aucun PNG ; `panels/` un seul `.bin`.
+- Variantes qualifiées `data_downloader_title_logo.png` (défaut et `xlarge`)
+  et `gi_logo_tittle_horiz.png` : toutes des logos **Gameloft** monochromes.
+- Le slideshow `data_downloader_slideshow_image_4.png` est une scène de Sid
+  (pas un écran de logos).
 
-## Identité de l'image — vérifiée
+**Conclusion :** l'écran studios (Fox / Blue Sky) existe dans le jeu original
+mais son image **n'est pas livrée** dans l'APK ni dans les données extraites
+(probablement un asset du paquet de données en ligne). Rien ne doit être peint
+à sa place tant que l'asset n'est pas retrouvé : c'est l'entrée U014.
 
-- `unzip -p ~/apks/iav-orig-resign.apk res/drawable/data_downloader_spash_logo.png`
-  est **identique octet pour octet** à `splash/logo.png` du cache
-  (`cmp` : identique, 60 700 octets).
-- Le contenu 568 × 188 montre **deux marques côte à côte** : le logotype
-  `GAMELOFT` (emblème « G » + mot) et l'emblème anniversaire `25` en dégradé
-  arc-en-ciel. Ce n'est donc pas un logo « skydive » à proprement parler ;
-  c'est le seul drawable de logo après `gameloft_logo` et le seul référencé par
-  `gi_layout_logo.xml`. Le propriétaire l'appelle « logo skydive » ; identité
-  exacte consignée pour l'intégrateur (UNKNOWNS).
+## Ce qui a été fait
 
-## Boîte du contenu après `CENTER_CROP`
-
-| Écran | `scale` | `dest` | `origin` | boîte du contenu | part de hauteur |
-|---|---|---|---|---|---|
-| 960 × 600 | 0,96 | 960 × 600 | (0, 0) | x 207,36..752,64 ; y 211,20..391,68 (545,28 × 180,48) | 30,1 % |
-| 955 × 522 | 0,955 | 955 × 596,875 | (0, −37,4375) | x 206,28..748,72 ; y 172,66..352,20 (542,44 × 179,54) | 34,4 % |
-
-Le contenu est centré horizontalement (milieu de l'image = 500 px) et à 1,5 px
-près verticalement (milieu du contenu 314 px pour une image de 625 px).
-
-## Ce qui n'est pas touché
-
-- Phase Gameloft (dégradé APK + `gameloft_logo.png` en `CENTER_CROP`) et phase
-  chargement (Sid + bande + barre) : inchangées.
-- Minima de 1 000 ms par phase : inchangés (choix de lisibilité, U026).
-
-## Tests
-
-`bash tools/agent.sh env cargo test --locked -p reborn-app demarrage` : 5 tests
-réussis. Ajoutés : échelle et `dest`/`origin` du `CENTER_CROP` pour 960 × 600 et
-955 × 522, boîte du contenu (ratio de hauteur et confinement dans l'écran), et
-ordre des quatre phases Gameloft → Studios → Chargement → P55.
+- `crates/reborn-app/src/loading/ecran_demarrage.rs` : `draw_studios` ne peint
+  plus le logo Gameloft 25 ; il pose seulement le **fond blanc** observé par
+  le propriétaire (provenance : essai propriétaire, recherche 162), commenté
+  avec la référence de l'asset manquant. Le chargement de `splash/logo.png`
+  dans `EcranDemarrage::load` est retiré (il ne servait qu'à cet écran).
+- La phase `Studios` et ses 1 000 ms restent dans la séquence ; phases
+  Gameloft et chargement inchangées.
+- Tests : ordre Gameloft → Studios → Chargement → P55, et minima de 1 000 ms
+  par phase (`cargo test --locked -p reborn-app demarrage` : 3 réussis).
 
 ## Limites
 
-- Aucune comparaison visuelle avec l'original, aucun essai du propriétaire dans
-  ce lot.
-- La correspondance entre le nom donné par le propriétaire (« skydive ») et le
-  contenu réel (Gameloft + « 25 ») reste ouverte.
+- Aucun visuel de l'écran studios, donc écran blanc entre Gameloft et le
+  chargement dans le client ; à combler quand l'image source sera trouvée.
+- L'import extrait encore `splash/logo.png` (côté `reborn-import`, hors
+  périmètre de ce lot : à demander à l'intégrateur).
