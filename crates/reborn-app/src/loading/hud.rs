@@ -938,8 +938,23 @@ impl Habitat {
         let delta = point - left + vec2(f32::from(a.w >> 1), f32::from(a.h >> 1));
         let inside = (-2.0..=f32::from(a.w) + 2.).contains(&delta.x)
             && (-2.0..=f32::from(a.h) + 2.).contains(&delta.y);
+        // 0049cca0 : la croix grisée garde sa zone (mêmes bornes) mais le
+        // filtre 006f7e3c refuse l'annulation pendant le tutoriel.
+        let cancel = reborn_core::tutorial::placement_cancel_frame(false, false);
+        let cancel_enabled = cancel == reborn_core::tutorial::PLACEMENT_CROSS_FRAME;
+        let on_cross = reborn_core::tutorial::placement_button_hit(
+            [right.x, right.y],
+            [f32::from(c.w), f32::from(c.h)],
+            [point.x, point.y],
+        );
         if is_mouse_button_pressed(MouseButton::Left) {
-            self.confirm_press.set(inside.then_some(point));
+            if on_cross {
+                if !cancel_enabled {
+                    self.confirm_press.set(None);
+                }
+            } else {
+                self.confirm_press.set(inside.then_some(point));
+            }
         } else if self.confirm_press.get() != Some(point) || !inside {
             self.confirm_press.set(None);
         }
@@ -949,7 +964,9 @@ impl Habitat {
         } else {
             59
         };
-        for (frame, origin) in [(58, middle), (61, right), (check, left), (60, middle)] {
+        // 004d5a1c : pose guidée (UI+a30 == 0, pas LiveOps) → option 2,
+        // croix grisée 399 ; la pose libre garde la frame 61.
+        for (frame, origin) in [(58, middle), (cancel, right), (check, left), (60, middle)] {
             self.buttons.draw(frame, origin * unit, unit);
         }
     }
