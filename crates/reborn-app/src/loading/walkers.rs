@@ -79,8 +79,6 @@ pub(super) struct Walker {
     pub(super) world: [f32; 2],
     pub(super) animation: usize,
     pub(super) key: i32,
-    /// Indice dans la liste triée des placements, posé par village.rs.
-    pub(super) at: usize,
     /// +0xe0 et +0xe2, la case courante.
     cell: [i32; 2],
     /// +0x2f8 et +0x2fc, la case visée.
@@ -665,7 +663,6 @@ pub(super) fn load(
             world,
             animation: usize::try_from(animation).ok()?,
             key: villager_key(PRIORITY, world[0], world[1]),
-            at: 0,
             cell: [x, y],
             // 0071b24c puis 0071b7fc : cible et durée du premier trajet.
             target: [
@@ -815,7 +812,6 @@ mod tests {
             world,
             animation: 6,
             key: 0,
-            at: 0,
             cell,
             target: world,
             direction: 0,
@@ -926,6 +922,51 @@ mod tests {
         // Aucun axe libre : le repli 0065d6cc n'est pas reproduit, 0 = arrêt.
         let mut closed = herd(BUSY, [4, 4], 2);
         assert_eq!(closed.choose(0, false), 0);
+    }
+
+    /// 0071ee64 et 0071c0fc : les deux acteurs activés (cas 0 et 1 de
+    /// 005328a4) marchent, chacun depuis sa propre case, et chacun reste sur
+    /// sa case : 0073c23c et 0071b508 n'écrivent pas la grille de collision.
+    #[test]
+    fn both_actors_walk_from_distinct_cells() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        let mut second = walker([6, 4]);
+        second.speed = 0.56;
+        herd.list.push(second);
+        herd.update(0);
+        assert_eq!([herd.list[0].cell, herd.list[1].cell], [[4, 4], [6, 4]]);
+        let mut now = 0;
+        for _ in 0..60 {
+            now += 100;
+            herd.update(now);
+        }
+        assert_ne!(herd.list[0].cell, [4, 4], "l'acteur 0 a quitté sa case");
+        assert_ne!(herd.list[1].cell, [6, 4], "l'acteur 1 a quitté sa case");
+        assert_ne!(herd.list[0].cell, herd.list[1].cell);
+        assert_ne!(herd.list[0].world, herd.list[1].world);
+    }
+
+    /// 00551f60 : chaque placement affiche le marcheur qu'il porte.
+    #[test]
+    fn a_placement_shows_the_walker_it_carries() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        let mut second = walker([6, 4]);
+        second.world = [-216., 204.];
+        second.animation = 5;
+        herd.list.push(second);
+        assert_eq!(
+            super::super::shown(&herd, Some(1), ([0., 0.], 0)),
+            (herd.list[1].world, 5)
+        );
+        assert_eq!(
+            super::super::shown(&herd, Some(0), ([9., 9.], 3)),
+            (herd.list[0].world, 6)
+        );
+        // Un objet fixe n'a pas de marcheur : il garde sa pose.
+        assert_eq!(
+            super::super::shown(&herd, None, ([9., 9.], 3)),
+            ([9., 9.], 3)
+        );
     }
 
     /// 0071b84c : le voisinage se compte en cases, rayon 21_000 réglage 0xc1.
