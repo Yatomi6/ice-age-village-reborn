@@ -64,6 +64,23 @@ const SLOTS: [(u16, bool); ACTORS] = [(5, true), (3, true), (4, false)];
 /// 006cc798 : origines de recherche par acteur, acteur +0x340.
 const ORIGINS: [[i32; 2]; ACTORS] = [[10, 7], [4, 13], [7, 9]];
 
+/// 006cc45c puis 006cc798 : `+0x310` (`param[0x62]`) au chargement.
+///
+/// 006cc45c pose `+0x354 = 1` sur l'acteur dont le numéro (`+0x340`) vaut le
+/// `+0x104` d'une définition de quête (`iVar7`, puis le cas particulier
+/// `00533c8c(…, 5)`). La table 21_003 du cache cite les acteurs 0 et 1 (192 et
+/// 177 quêtes) : les deux marcheurs visibles portent donc `+0x354`. Le test
+/// d'entrée de 006cc798 saute l'acteur seulement quand
+/// `+0x344 == -1 && +0x354 == 0` ; les deux acteurs passent, et 006cd254 écrit
+/// `+0x310 = 1` (avec `0071e350`, `0073cdfc`, `0071b24c`, `0073d254`,
+/// `0071ed8c`). Sans ce passage, 0071ee64 saute la machine d'état : l'acteur
+/// reste figé jusqu'à ce qu'une quête ouverte le désigne comme porteur.
+fn load_active(acteur: usize) -> bool {
+    SLOTS
+        .get(acteur)
+        .is_some_and(|&(_, quest_actor)| quest_actor)
+}
+
 /// 0071f2d8 (slot `+0xf8`), relue à l'assembleur (`0x71f2d8`–`0x71f360`) :
 /// les quatre appels à `0065ca88` relisent la même case. Le bit 0x01 (case
 /// libre), le bit **0x800** (`tbnz w0,#0xb`) ou la valeur 2 ouvrent la case ;
@@ -612,15 +629,21 @@ impl Herd {
         }
     }
 
+    /// 0071e1f8 et 0071e350 : `+0x320` (arrêt) et `+0x2c8` (horloge sociale)
+    /// portent l'instant du **chargement**, `007298d4` en ms. 0071ee64 compare
+    /// `now − +0x320` à `0xfa1` : chez le binaire le compte court pendant
+    /// l'intro et le panneau de niveau, donc le premier pas tombe dès que le
+    /// village est à l'écran. Le client reposait l'horloge au premier dessin,
+    /// ce qui ajoutait `0xfa1` ms d'immobilité que le binaire n'a pas.
+    pub(super) fn stamp(&mut self, now: u64) {
+        for walker in &mut self.list {
+            walker.idle_since = now;
+            walker.social_since = now;
+        }
+    }
+
     /// 00551770 puis 0071ee64 : toutes les images du village vivant.
     pub(super) fn update(&mut self, now: u64) {
-        if self.last.is_none() {
-            // 006cc798 et 0071ed8c : la pose fixe les horodatages.
-            for walker in &mut self.list {
-                walker.idle_since = now;
-                walker.social_since = now;
-            }
-        }
         let dt = self.last.map_or(0, |last| now.saturating_sub(last));
         self.last = Some(now);
         for index in 0..self.list.len() {
@@ -870,8 +893,10 @@ pub(super) fn load(
             social_since: 0,
             walk_ms: walks[acteur],
             steps: 0,
-            // 006cc45c : `*(undefined1 *)(plVar2 + 0x62) = 0`.
-            active: false,
+            // 006cc45c écrit `+0x310` à zéro, puis 006cc798 → 006cd254 le
+            // repasse à 1 pour un acteur qui porte `+0x354` (voir
+            // `load_active`).
+            active: load_active(acteur),
         });
     }
     Some(Herd {
@@ -1159,6 +1184,52 @@ mod tests {
             steps: 0,
             active: true,
         }
+    }
+
+    /// 006cc45c → 006cc798 : l'acteur créé au chargement porte `+0x354` (la
+    /// table 21_003 cite les acteurs 0 et 1 comme porteurs de quête), donc
+    /// 006cd254 lui donne `+0x310 = 1`. Depuis son origine, sans qu'aucune
+    /// quête soit ouverte, 0071ee64 doit le faire partir après `0xfa1` ms :
+    /// c'est l'écart du retour propriétaire (acteurs figés après P55).
+    #[test]
+    fn an_actor_created_at_load_walks_after_4001_ms() {
+        // 005328a4 : les cas 0 et 1 des trois acteurs sont créés, le cas 2
+        // sort sans poser `+0x354` (006cc45c ne le retient pas non plus).
+        assert!(!load_active(2), "l'acteur 2 n'est pas créé au chargement");
+        for acteur in 0..2 {
+            // Grille de test : la case de départ réelle (10,7)/(4,13) est
+            // couverte par `actors_stay_on_their_free_origins_…`.
+            let mut herd = herd(0x001, [4, 4], 2);
+            herd.list[0].actor = acteur as u32;
+            herd.list[0].active = load_active(acteur);
+            assert!(
+                herd.list[0].active,
+                "+0x310 vaut 1 à la création pour l'acteur {acteur}"
+            );
+            herd.update(0);
+            let before = herd.list[0].world;
+            assert_eq!(herd.list[0].direction, 0, "l'acteur est à l'arrêt");
+            assert_eq!(herd.list[0].world, before);
+            herd.update(4002);
+            assert_ne!(herd.list[0].direction, 0, "0071ed0c pose +0x2b8");
+            assert_ne!(herd.list[0].world, before, "0071b508 fait un pas");
+        }
+    }
+
+    /// 0071e1f8 et 0071e350 : `+0x320` part du chargement. Le premier dessin
+    /// du village tombe plus tard (intro, panneau de niveau) : l'acteur a déjà
+    /// dépassé `0xfa1` ms et 0071ee64 choisit une direction tout de suite,
+    /// sans les 4 s que le client ajoutait.
+    #[test]
+    fn the_stop_clock_starts_at_load() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        herd.stamp(0);
+        // Premier dessin 9 s après le chargement : aucun délai de plus.
+        herd.update(9000);
+        assert_ne!(
+            herd.list[0].direction, 0,
+            "0071ed0c choisit dès que now − +0x320 dépasse 0xfa1"
+        );
     }
 
     /// 006cc45c : l'acteur créé porte +0x310 nul, la machine d'état
@@ -1651,4 +1722,3 @@ mod tests {
         assert_eq!(walks[2], 0);
     }
 }
-
