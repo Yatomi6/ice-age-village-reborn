@@ -283,7 +283,15 @@ impl Dialogue {
         advances: &[f32],
         second_story: bool,
     ) -> Option<Self> {
-        Self::build(cache, lang, header, mapping, advances, script(second_story))
+        Self::build(
+            cache,
+            lang,
+            header,
+            mapping,
+            advances,
+            script(second_story),
+            "file P55 du niveau 2",
+        )
     }
 
     /// Le dialogue de Sid qui dit de cliquer sur la quête : même widget, une
@@ -295,7 +303,15 @@ impl Dialogue {
         mapping: &[Option<u32>],
         advances: &[f32],
     ) -> Option<Self> {
-        Self::build(cache, lang, header, mapping, advances, &QUEST_GIVER_LINES)
+        Self::build(
+            cache,
+            lang,
+            header,
+            mapping,
+            advances,
+            &QUEST_GIVER_LINES,
+            "réplique de Sid",
+        )
     }
 
     fn build(
@@ -305,8 +321,28 @@ impl Dialogue {
         mapping: &[Option<u32>],
         advances: &[f32],
         keys: &[(&str, usize)],
+        who: &str,
     ) -> Option<Self> {
-        let rows = records(&std::fs::read(cache.join("panels/19_055.bin")).ok()?)?;
+        // Chaque sortie par `None` est journalisée avec sa cause : sans ce
+        // journal, un widget P55 absent ne se distingue pas d'un widget qui
+        // ne s'ouvre jamais (U042).
+        macro_rules! need {
+            ($value:expr, $why:expr) => {
+                match $value {
+                    Some(value) => value,
+                    None => {
+                        eprintln!("U042 · P55 · {who} : {}", $why);
+                        return None;
+                    }
+                }
+            };
+        }
+        let rows = need!(
+            std::fs::read(cache.join("panels/19_055.bin"))
+                .ok()
+                .and_then(|raw| records(&raw)),
+            "panels/19_055.bin absent ou illisible"
+        );
         if rows.len() != 12
             || rows[..5].iter().any(|r| r[0] != 1)
             || rows[5][0] != 7
@@ -326,16 +362,32 @@ impl Dialogue {
             || rows[5][11] != rows[0][1]
             || rows[5][7] != 1
         {
+            eprintln!("U042 · P55 · {who} : structure du panneau 19_055 inattendue");
             return None;
         }
-        let start = header.frames.first()?.first_fmodule as usize;
-        if header.frames.first()?.fmodule_count < 3 {
+        let Some(first) = header.frames.first() else {
+            eprintln!("U042 · P55 · {who} : planche 19_055 sans frame");
+            return None;
+        };
+        let start = first.first_fmodule as usize;
+        if first.fmodule_count < 3 {
+            eprintln!("U042 · P55 · {who} : planche 19_055 sans ligne de base");
             return None;
         }
-        let markers = header.fmodules.get(start..start + 3)?;
+        let markers = need!(
+            header.fmodules.get(start..start + 3),
+            "modules de police de 19_055 absents"
+        );
         let height = i32::from(markers[1].y) - i32::from(markers[0].y);
         let leading = i32::from(markers[2].y) - i32::from(markers[1].y);
-        let space = *advances.get(mapping.iter().position(|&cp| cp == Some(' ' as u32))?)?;
+        let space = need!(
+            mapping
+                .iter()
+                .position(|&cp| cp == Some(' ' as u32))
+                .and_then(|at| advances.get(at))
+                .copied(),
+            "avance de l'espace absente (police 1_000)"
+        );
         let font = Font::new(
             Atlas { id: 2, header },
             Some(mapping),
@@ -345,28 +397,42 @@ impl Dialogue {
         );
         let mut lines = Vec::with_capacity(keys.len());
         for &(key, side) in keys {
-            let text = lang.get(key)?;
+            let text = need!(lang.get(key), format!("clé .LANG absente : {key}"));
             for c in text.chars().chain([' ']).filter(|&c| c != '\n') {
-                let frame = header.frames.get(font.glyph(c)?)?;
+                let frame = need!(
+                    font.glyph(c).and_then(|glyph| header.frames.get(glyph)),
+                    format!("glyphe absent de 19_055 : {c:?}")
+                );
                 if frame.fmodule_count == 0
                     || header.fmodules.get(frame.first_fmodule as usize)?.module != 0
                 {
+                    eprintln!("U042 · P55 · {who} : glyphe {c:?} sans module de police");
                     return None;
                 }
             }
             let text_row = &rows[if side == 0 { 5 } else { 10 }];
+            let wrapped = need!(
+                wrap(text, text_row[5] as f32, &font),
+                format!("texte trop large pour {} : {key}", text_row[5])
+            );
             lines.push(DialogueLine {
-                text: wrap(text, text_row[5] as f32, &font)?,
+                text: wrapped,
                 side,
             });
         }
-        let arrow = Sprite::load(
-            cache,
-            rows[4][5],
-            &[rows[4][6] as usize, rows[9][6] as usize],
-        )?;
-        let anim = *arrow.header.anims.first()?;
-        let af = arrow.header.aframes.get(anim.first_aframe as usize)?;
+        let arrow = need!(
+            Sprite::load(
+                cache,
+                rows[4][5],
+                &[rows[4][6] as usize, rows[9][6] as usize],
+            ),
+            "sprite de flèche 28_000 absent du cache"
+        );
+        let anim = need!(arrow.header.anims.first().copied(), "flèche sans animation");
+        let af = need!(
+            arrow.header.aframes.get(anim.first_aframe as usize),
+            "animation de flèche sans première image"
+        );
         if anim.aframe_count == 0 || af.flags != 0 || aframe_index(af) != rows[4][6] as usize {
             return None;
         }
@@ -390,7 +456,10 @@ impl Dialogue {
             arrow.header.frames.len(),
             DEFAULT_TICK_MS,
         )?;
-        let bubble = Sprite::load(cache, rows[2][5], &[58, 59, 60])?;
+        let bubble = need!(
+            Sprite::load(cache, rows[2][5], &[58, 59, 60]),
+            "bulle 28_002 frames 58/59/60 absente du cache"
+        );
         let height_fixed = [58, 60]
             .map(|i| (bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32)
             .iter()
@@ -407,18 +476,29 @@ impl Dialogue {
                 return None;
             }
         }
-        let portrait = Sprite::load(cache, rows[1][5], &PORTRAIT_FRAMES)?;
-        let portrait_ratio = companion_ratio(&std::fs::read(cache.join("blobs/27_003.bin")).ok()?)?;
+        let portrait = need!(
+            Sprite::load(cache, rows[1][5], &PORTRAIT_FRAMES),
+            "portrait 26_003 frames 8/9 absent du cache"
+        );
+        let portrait_ratio = need!(
+            std::fs::read(cache.join("blobs/27_003.bin"))
+                .ok()
+                .and_then(|raw| companion_ratio(&raw)),
+            "blobs/27_003.bin absent du cache"
+        );
         Some(Self {
             space,
             arrow,
             portrait,
             portrait_ratio,
-            tail: Sprite::load(
-                cache,
-                rows[3][5],
-                &[rows[3][6] as usize, rows[8][6] as usize],
-            )?,
+            tail: need!(
+                Sprite::load(
+                    cache,
+                    rows[3][5],
+                    &[rows[3][6] as usize, rows[8][6] as usize],
+                ),
+                "queue 24_004 absente du cache"
+            ),
             bubble,
             rows,
             lines,
