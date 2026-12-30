@@ -98,7 +98,7 @@ pub(in crate::loading) struct Habitat {
     /// Panneau 0xb (P=11, 19_011), montée de niveau (research/114).
     level_up: Option<level_up::LevelUp>,
     /// `21_003`, pour `006c9af0` (quêtes offertes après la montée de niveau).
-    quests: Vec<reborn_formats::quests::QuestDef>,
+    quests: reborn_core::quests::QuestLog,
     /// Quête offerte en attente d'acceptation (`+0x52`) : acteur QuestNPC qui
     /// porte la bulle (`0071eae8`, champ `+0x104`) et animation de son icône
     /// (`0071e6bc`, champ `+0xf0`).
@@ -301,9 +301,7 @@ impl Habitat {
             return None;
         }
         // 006c9af0 après la montée de niveau : conditions des quêtes 21_003.
-        let quests = reborn_formats::quests::parse_quests(
-            &std::fs::read(cache.join("tables/21_003.bin")).ok()?,
-        )?;
+        let quests = reborn_core::quests::QuestLog::load(cache).ok()?;
         // 0050b734 : réglages 0x142 (premier palier) et 0x143 (pas).
         let settings = reborn_formats::tables::parse_indexed_floats(
             &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
@@ -842,7 +840,7 @@ impl Habitat {
         // 006c9af0 → 006ca0c0 (mode 1/2) → 006ca48c : la quête ouverte à ce
         // niveau devient active avec le message `Quest_NewQuest`.
         let level = self.game.borrow().level;
-        let opened = unlocked_quests(&self.quests, level, &[]);
+        let opened = unlocked_quests(&self.quests.defs, level, &[]);
         for quest in &opened {
             eprintln!(
                 "006c9af0 : quête « {} » ouverte au niveau {} (006ca48c, message Quest_NewQuest).",
@@ -858,8 +856,9 @@ impl Habitat {
         let carrier = selected.and_then(quest::offer);
         self.quest_offer.set(carrier);
         // 006c89b0 : préserver la même définition pour 004e5064.
-        self.quest_def
-            .set(selected.and_then(|def| self.quests.iter().position(|q| std::ptr::eq(q, def))));
+        self.quest_def.set(
+            selected.and_then(|def| self.quests.defs.iter().position(|q| std::ptr::eq(q, def))),
+        );
         match (selected, carrier) {
             (Some(def), Some(offer)) => eprintln!(
                 "Bulle de quête /24 entrée {} (24_{:03}) animation {} et icône /34 entrée {} animation {}, échelle {:.1}, sur l'acteur QuestNPC {} (0071e6bc, 0071eae8) pour « {} ».",
@@ -901,11 +900,18 @@ impl Habitat {
     /// 0071f160 ouvre P24 sur +52, 004e5064 réentre dans 006c89b0 avec
     /// +52 effacé. La définition vient du même rang aux deux passages.
     fn show_quest(&mut self, phase: quest::Phase) {
-        let Some(def) = self.quest_def.get().and_then(|i| self.quests.get(i)) else {
-            return;
+        let def = match phase {
+            quest::Phase::Intro => self.quest_def.get().and_then(|i| self.quests.defs.get(i)),
+            quest::Phase::Tasks => self.quests.active_def(),
         };
-        let Some(panel) = quest::Panel::load(&self.quest_cache, &self.quest_lang, def, phase)
-        else {
+        let Some(def) = def else { return };
+        let Some(panel) = quest::Panel::load(
+            &self.quest_cache,
+            &self.quest_lang,
+            def,
+            &self.quests,
+            phase,
+        ) else {
             eprintln!(
                 "U038 : composition {:?} indisponible pour {}.",
                 phase, def.name
@@ -1031,7 +1037,11 @@ impl Habitat {
         if let Some(panel) = &self.quest_panel {
             if panel.hit(p, w) {
                 match panel.phase() {
-                    quest::Phase::Intro => self.show_quest(quest::Phase::Tasks),
+                    quest::Phase::Intro => {
+                        if quest::accept_offer(&mut self.quests, self.quest_def.get(), elapsed) {
+                            self.show_quest(quest::Phase::Tasks);
+                        }
+                    }
                     quest::Phase::Tasks => self.quest_panel = None,
                 }
             }

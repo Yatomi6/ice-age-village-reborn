@@ -36,6 +36,7 @@
 //! même élément : la bulle suit donc l'acteur dans la liste triée.
 use super::super::Sprite;
 use super::*;
+use reborn_core::quests::QuestLog;
 use reborn_formats::quests::{QuestDef, TaskDef};
 use std::path::Path;
 
@@ -313,11 +314,28 @@ pub(super) struct Panel {
     zone: usize,
 }
 
+pub(super) fn accept_offer(log: &mut QuestLog, index: Option<usize>, now: u64) -> bool {
+    let Some(def) = index.and_then(|i| log.defs.get(i)) else {
+        return false;
+    };
+    let name = def.name.clone();
+    !log.is_completed(&name) && log.accept(&name, now)
+}
+
+fn objective_count(log: &QuestLog, def: &QuestDef, task: &TaskDef) -> u32 {
+    if log.is_task_done(&def.name, &task.name) {
+        u32::from(task.c)
+    } else {
+        log.progress.get(&task.name).copied().unwrap_or(0)
+    }
+}
+
 impl Panel {
     pub(super) fn load(
         cache: &Path,
         lang: &LoadedLang,
         def: &QuestDef,
+        log: &QuestLog,
         phase: Phase,
     ) -> Option<Self> {
         // 005e0850 cas 24 et 8 : +b1c indexe 0165b5b0. Seul le profil
@@ -402,10 +420,7 @@ impl Panel {
                     return None;
                 }
                 captions.push((10, title));
-                let tasks = reborn_formats::quests::parse_tasks(
-                    &std::fs::read(cache.join("tables/21_004.bin")).ok()?,
-                )?;
-                list = TaskList::load(cache, lang, def, &tasks, &rows, &mapping);
+                list = TaskList::load(cache, lang, def, log, &rows, &mapping);
                 if list.is_none() {
                     eprintln!("U038 : branche de tâches de 006ce860 non couverte.");
                 }
@@ -522,7 +537,7 @@ impl TaskList {
         cache: &Path,
         lang: &LoadedLang,
         def: &QuestDef,
-        tasks: &[TaskDef],
+        log: &QuestLog,
         rows: &[Vec<i16>],
         mapping: &[Option<u32>],
     ) -> Option<Self> {
@@ -530,9 +545,7 @@ impl TaskList {
         frame.half_size()?;
         let mut objectives = Vec::new();
         for key in &def.tasks {
-            let task = tasks.iter().find(|t| t.name == *key)?;
-            // 006c9af0 : compteurs initialisés par création. Le profil de
-            // sortie n'a encore déclenché aucun des événements 10 et 11.
+            let task = log.tasks.get(key)?;
             if !matches!(task.kind, 10 | 11)
                 || task.c == 0
                 || task.d != 0
@@ -552,7 +565,7 @@ impl TaskList {
             let counter = Caption::load(
                 cache,
                 "1_000",
-                &format!("{} / {}", 0, task.c),
+                &format!("{} / {}", objective_count(log, def, task), task.c),
                 rows[17][5],
                 mapping,
             )?;
