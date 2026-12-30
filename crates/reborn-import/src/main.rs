@@ -781,6 +781,13 @@ fn import_apk(apk: &Path, cache: &Path) -> Result<()> {
     convert(files, cache, true)
 }
 
+fn import_splash(apk: &Path, target: &Path) -> Result<PathBuf> {
+    let cache = directory(target)
+        .map_err(|error| format!("cache {} : {error}", target.display()))?;
+    extract_splash(apk, &cache)?;
+    Ok(cache)
+}
+
 fn run() -> Result<()> {
     let args: Vec<PathBuf> = std::env::args_os().skip(1).map(PathBuf::from).collect();
     if args
@@ -793,12 +800,7 @@ fn run() -> Result<()> {
     if args.first().is_some_and(|p| p == Path::new("--splash")) {
         let apk = args.get(1).ok_or("APK requis pour --splash")?;
         let target = args.get(2).cloned().unwrap_or(home("iav-cache")?);
-        let cache = directory(&target)
-            .map_err(|e| format!("cache {} : {e}", target.display()))?;
-        if cache.join(".import-v1").try_exists()? {
-            return Err(format!("dossier de cache refusé : {}", cache.display()).into());
-        }
-        extract_splash(apk, &cache)?;
+        let cache = import_splash(apk, &target)?;
         println!("splash extrait dans {}", cache.join("splash").display());
         return Ok(());
     }
@@ -939,6 +941,21 @@ mod tests {
 
         assert!(error.to_string().contains("cache interdit dans un dépôt Git"));
         assert!(!cache.exists());
+    }
+
+    #[test]
+    fn splash_import_accepts_an_existing_imported_cache() {
+        let root = temporary_directory();
+        let cache = root.join("cache");
+        fs::create_dir(&cache).unwrap();
+        fs::create_dir(cache.join(".import-v1")).unwrap();
+        let apk = root.join("invalid.apk");
+        fs::write(&apk, b"not an APK").unwrap();
+
+        let error = import_splash(&apk, &cache).unwrap_err().to_string();
+        fs::remove_dir_all(root).unwrap();
+
+        assert!(error.contains("APK illisible"));
     }
 
     #[test]
