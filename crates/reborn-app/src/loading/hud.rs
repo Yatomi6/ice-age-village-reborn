@@ -14,7 +14,15 @@ use std::cell::Cell;
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
 // le pas 1 dirigé vers 0x57 utilise 3 → 50 (006f6d24, research 79).
-const DRAWER: usize = 0x72; // 004954b4, UI+11fe8 nul
+// 004954b4 lignes 266-275 : ouverture, FUN_00675070()==3 (les 3 emplacements
+// < 2), UI+1200c et UI+12002 nuls, UI+11fe8 nul → animation 0x8e (142, nid
+// vide) ; la fiche 85 reçoit la frame 0x146 (326) et la variante 0x147 (327).
+const DRAWER: usize = 0x8e;
+// Fiche 102 (Amis, y=406) : frame 280 = module 263 (cadenas 70x80 @1133:439).
+const PADLOCK_FRAME: usize = 280;
+const SOCIAL_LOCK_ROW: usize = 102;
+// Profil neuf : niveau 1, aucun emplacement de nurserie occupé (FUN_00675070).
+const FRESH_LEVEL: u16 = 1;
 const ACTIONS: [(usize, &str); 5] = [
     (90, "MessageHUD_Tools_Shop"),
     (86, "MessageHUD_Tools_Breeding"),
@@ -47,6 +55,7 @@ pub(in crate::loading) struct Habitat {
     confirm_press: Cell<Option<Vec2>>,
     step: Stage,
     drawer_open: bool,
+    social_locked: bool,
     step_started: Cell<u64>,
     line_height: f32,
     space: f32,
@@ -98,7 +107,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let x = i32::from(rows[107][2]);
     let dx = match i {
         52 | 58 => 0,
-        78 | 79 | 82 | 87 | 90 | 86 | 84 | 100 | 98 => width - 960,
+        78 | 79 | 82 | 87 | 90 | 86 | 84 | 100 | 98 | 101 | 102 => width - 960,
         _ => x * width / 960 - x,
     };
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
@@ -245,6 +254,14 @@ impl Habitat {
         } else {
             (None, None)
         };
+        // Palier de déblocage Social : 21_018, FUN_00526f88 (research 28 §5.1).
+        let social_unlock = reborn_formats::tables_extra::parse_21_018(
+            &std::fs::read(cache.join("tables/21_018.bin")).ok()?,
+        )?
+        .into_iter()
+        .find(|record| record.name == "SOCIAL")?
+        .unlock_level();
+        let social_locked = FRESH_LEVEL < social_unlock;
         for pointer in POINTERS
             .into_iter()
             .chain([DRAWER])
@@ -263,6 +280,7 @@ impl Habitat {
         for i in [52, 79, 110] {
             frames.push(usize::try_from(rows[i][6]).ok()?);
         }
+        frames.push(PADLOCK_FRAME);
         let buttons = Sprite::load(cache, rows[79][5], &frames)?;
         let header = load_header(cache, "1_005")?;
         let texture = load_font_texture(&cache.join("textures/1_005.png"), &header)?;
@@ -324,6 +342,7 @@ impl Habitat {
             confirm_press: Cell::new(None),
             step: Stage::Tools,
             drawer_open: false,
+            social_locked,
             step_started: Cell::new(0),
             line_height,
             space,
@@ -398,6 +417,10 @@ impl Habitat {
             if let Some(frame) = pose.frame {
                 self.buttons
                     .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+            }
+            if pose.finished && self.social_locked {
+                self.buttons
+                    .draw(PADLOCK_FRAME, pos(SOCIAL_LOCK_ROW) * unit, unit);
             }
             // 005a4b90 teste la hauteur logique (640 ici), pas la fenêtre.
             if pose.finished {
