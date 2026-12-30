@@ -540,7 +540,7 @@ impl Dialogue {
         self.cursor == Cursor::Closed
     }
 
-    /// Réarme la file au premier rang : 006f3dfc vide la file puis 004e7784
+    /// Réarme le lecteur P55 au premier rang : 004e7784
     /// y remet les sept répliques, et l'animation de la flèche repart du rang
     /// zéro (005f1250).
     pub(super) fn reopen(&mut self, now: u64) {
@@ -616,6 +616,17 @@ impl SecondScreen {
             dialogue,
             tail: std::cell::Cell::new(false),
         })
+    }
+
+    /// 004e7864 avant l'attente, 004e8604 en queue, y compris si +b34.
+    pub(super) fn actor(&self) -> Option<u32> {
+        self.exit
+            .second_story()
+            .and_then(|story| match story.state() {
+                reborn_core::tutorial::SecondDialogue::Waiting => Some(1),
+                reborn_core::tutorial::SecondDialogue::Lines { .. } => None,
+                reborn_core::tutorial::SecondDialogue::Done => Some(0),
+            })
     }
 
     /// 006f3c24 : l'attente de 1000 ms précède le premier 006f36cc.

@@ -117,6 +117,7 @@ pub(in crate::loading) struct Habitat {
     exit_last: Cell<u64>,
     /// 004e7784 cas 2 déjà appliqué à la scène (acteurs 0 et 1).
     second_placed: Cell<bool>,
+    focused_actor: Cell<Option<u32>>,
     step: Stage,
     drawer_open: bool,
     social_locked: bool,
@@ -479,6 +480,7 @@ impl Habitat {
             exit_clock: Cell::new(0),
             exit_last: Cell::new(0),
             second_placed: Cell::new(false),
+            focused_actor: Cell::new(None),
             step: Stage::Tools,
             drawer_open: false,
             social_locked,
@@ -511,6 +513,12 @@ impl Habitat {
             if !self.second_placed.replace(true) {
                 if let Some(scene) = &screen.projection {
                     scene.place_second_story();
+                }
+            }
+            // 006f3fdc démarre chaque 006f3dfc une seule fois.
+            if let (Some(actor), Some(scene)) = (second.actor(), &screen.projection) {
+                if self.focused_actor.replace(Some(actor)) != Some(actor) {
+                    scene.focus_story_actor(actor);
                 }
             }
             if second.shows_lines() {
@@ -874,7 +882,7 @@ impl Habitat {
         );
         match (opened.first(), carrier) {
             (Some(def), Some(offer)) => eprintln!(
-                "Bulle de quête /24 entrée {} (24_{:03}) animation {} et icône /34 entrée {} animation {}, échelle {:.1}, sur l'acteur QuestNPC {} (0071e6bc, 00499958) pour « {} ».",
+                "Bulle de quête /24 entrée {} (24_{:03}) animation {} et icône /34 entrée {} animation {}, échelle {:.1}, sur l'acteur QuestNPC {} (0071e6bc, 0071eae8) pour « {} ».",
                 quest::SHEET,
                 quest::SHEET,
                 quest::ANIMATION,
@@ -1099,7 +1107,7 @@ impl Habitat {
             .second
             .borrow()
             .as_ref()
-            .is_some_and(|second| second.shows_lines());
+            .is_some_and(|second| second.actor() != Some(0));
         if !dialogue_open {
             if let (Some(offer), Some(rect)) = (self.quest_offer.get(), self.quest_rect.get()) {
                 if quest::inside(rect, p.x, p.y) {
