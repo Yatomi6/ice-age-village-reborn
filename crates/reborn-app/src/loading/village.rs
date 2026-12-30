@@ -307,19 +307,44 @@ fn badge_pose(
     ))
 }
 
+/// Hauteur mesurée de l'étiquette de nom (`[objet+0x350]`, écrite par
+/// `0070bdd0`), en pixels de la police de l'étiquette et **négative** : le bord
+/// haut de l'étiquette est au-dessus du pivot.
+///
+/// `0070bdd0` (fin) prend le minimum de trois candidats : le `y` du rectangle
+/// du glyphe mesuré par `0078baac`, puis `m_dernière + m_0` et
+/// `m_dernière + m_1`, où `m_k = 0078b8e8(font, glyphe, k)` lit la table de
+/// métriques `y` de la police (`font+0x210`, `u16` signés, indexés par
+/// `font+0x1f0` puis multipliés par `font+0x254`) et `m_dernière` la même
+/// métrique pour la dernière ligne (`0078b638` = nombre de lignes).
+///
+/// Table décodée dans le blob de police ASCII du cache (`blobs/1_000.bin`,
+/// même disposition que `00789b74` puis `0078a11c`) : pour un glyphe latin,
+/// la métrique `y` vaut `0` à l'indice `k = 0` et `-22` à `k = 1` (une ligne) ;
+/// `-25` pour `1_001`, `-28` pour `1_002`, `-40` pour `1_003`, `-11` pour
+/// `1_004`, `-21` pour `1_005`, `-23` pour `1_006`, `-8` pour `1_009` — les
+/// huit polices latines du cache. La table `x` du même enregistrement porte les
+/// avances, contrôlées sur les largeurs connues (`i` = 6, `W` = 21, `m` = 20,
+/// `I` = 5) : le décodage est donc bien aligné sur les enregistrements.
+///
+/// Une étiquette d'une ligne donne `min(0 + 0, 0 + (-22)) = -22` (le rectangle
+/// du glyphe du corps, positif, ne l'emporte pas) : la pastille monte de
+/// `|h| × DAT_019ac320 × zoom`, soit 22 px à l'échelle 1 et 15,4 px en
+/// boutique. Le glyphe exact de la définition (`+0x132` + 2, emballé par
+/// `0078b9a0`) reste à confirmer : voir `research/154-pastille-position-3.md`.
+const BADGE_LABEL_HEIGHT: f32 = -22.;
+
 /// Position écran de la pastille : point projeté de l'habitat (`0073c1b0`,
 /// 008565dc) plus le déplacement de l'aframe fois l'échelle de l'objet, qui
 /// vaut 1,0 (`008565e4`, `quest::SCALE`).
 ///
 /// `0070d28c` ajoute en plus, **sur `y` seulement**, le terme
 /// `DAT_019ac320 × UI+0x11e50 × [objet+0x350]` (`fadd s1, s9, s0` à l'ELF
-/// `60d350`, sans négation : un terme positif descend). `label_height` est ce
-/// terme, déjà converti en pixels écran : l'échelle `DAT_019ac320` est celle de
-/// la projection elle-même (00869bcc, `[monde+0x38]`), `UI+0x11e50` est le zoom,
-/// et `[objet+0x350]` la hauteur mesurée de l'étiquette de nom (`0070bdd0`).
-/// Cette hauteur n'est pas démontrable sans les tables de métriques de la
-/// police de l'étiquette : voir `research/150-pastille-position-2.md` et
-/// l'`UNKNOWNS` proposé. Le client ne dessine pas cette étiquette et passe 0.
+/// `60d350`, sans négation : un terme positif descend, un terme négatif monte).
+/// `label_height` est ce terme, déjà converti en pixels écran : l'échelle
+/// `DAT_019ac320` est celle de la projection elle-même (00869bcc,
+/// `[monde+0x38]`), `UI+0x11e50` est le zoom, et `[objet+0x350]` la hauteur
+/// mesurée de l'étiquette de nom (`BADGE_LABEL_HEIGHT`).
 fn badge_point(pivot: [f32; 2], offset: [f32; 2], label_height: f32) -> [f32; 2] {
     [
         pivot[0] + offset[0] * quest::SCALE,
@@ -327,13 +352,33 @@ fn badge_point(pivot: [f32; 2], offset: [f32; 2], label_height: f32) -> [f32; 2]
     ]
 }
 
+/// `0073c23c` : le point monde d'un objet **posé** est le coin bas de son
+/// empreinte, jamais la case seule.
+///
+/// `0073c23c` (ELF `63c23c`) écrit `+0x240 = 0065bfe4(x + [+0x288])` et
+/// `+0x244 = 0065c014(y + [+0x28c])`, où l'empreinte `+0x288/+0x28c` vient du
+/// modèle (`0073d0ec`, ou le constructeur d'aperçu `00714304`) : `modèle+0x13c`
+/// (notre `height`) sur l'axe `x` du monde, `modèle+0x13a` (notre `width`) sur
+/// l'axe `y`, orientation `+0xf1` nulle. `0073c1b0` projette ensuite ce point
+/// par `00869bcc` — c'est aussi le point de la pastille (`0070d28c`) et celui
+/// qu'emploient les acteurs, dont l'empreinte vaut 1 × 1 (`0073b304`).
+fn pose_world(x: i32, y: i32, width: u16, height: u16) -> Option<[f32; 2]> {
+    Some(
+        GRID.project([
+            f32::from(i16::try_from(x).ok()?) + f32::from(height),
+            f32::from(i16::try_from(y).ok()?) + f32::from(width),
+        ])
+        .map(|v| v as f32),
+    )
+}
+
 /// Empreinte que l'habitat posé par le joueur occupe sur la grille.
 ///
-/// 00714304 (aperçu) et 0073d0ec (bâtiments de carte) prennent la largeur
-/// dans `modèle+0x13c` et la hauteur dans `modèle+0x13a` ; l'objet les range
-/// en `+0x288` et `+0x28c`, et `0073c23c` projette le pivot en
-/// `(x + largeur, y + hauteur)` — même choix que `prepare` ci-dessous. Le
-/// masque `+0x290` vient de 0073b304 (0073b570 sur le modèle).
+/// 00714304 (aperçu) et 0073d0ec (bâtiments de carte) prennent `modèle+0x13c`
+/// (notre `height`) pour `+0x288` et `modèle+0x13a` (notre `width`) pour
+/// `+0x28c`, et `0073c23c` projette le pivot en `(x + [+0x288], y + [+0x28c])`
+/// — soit `project(x + height, y + width)`, le coin bas de l'empreinte, voir
+/// `pose_world`. Le masque `+0x290` vient de 0073b304 (0073b570 sur le modèle).
 ///
 /// L'aperçu du panneau (00714304, vtable 019341a0) n'écrit jamais la grille :
 /// seul 0070bdd0, au début de l'effet d'arrivée, appelle 0070f130 et donc
@@ -644,12 +689,7 @@ impl Projection {
                 }
             }
             // 0073c23c et 0073d134, orientation +f1 nulle.
-            let world = GRID
-                .project([
-                    f32::from(i16::try_from(x).ok()?) + f32::from(model.height),
-                    f32::from(i16::try_from(y).ok()?) + f32::from(model.width),
-                ])
-                .map(|v| v as f32);
+            let world = pose_world(x, y, model.width, model.height)?;
             Some(Placement {
                 sheet: id,
                 animation,
@@ -1449,9 +1489,9 @@ impl Projection {
                             frame,
                         ),
                         // `[objet+0x350]` (hauteur de l'étiquette de nom,
-                        // `0070bdd0`) non reproduite : terme laissé à zéro
-                        // plutôt que d'inventer une hauteur (research/150).
-                        badge_point(pivot, offset, 0.),
+                        // `0070bdd0`), déjà multipliée par `DAT_019ac320 ×
+                        // zoom` : `zoom` porte ici ce produit (`world_zoom`).
+                        badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom),
                     );
                     item.scale = [quest::SCALE; 2];
                     items.push(item);
@@ -1669,6 +1709,62 @@ mod tests {
         // L'abscisse ne prend jamais le terme.
         let [x, y] = super::badge_point([320., 480.], [5., -34.], -12.);
         assert_eq!([x, y], [325., 434.]);
+    }
+
+    /// `0070d28c` au complet : le terme vaut `[objet+0x350] × DAT_019ac320 ×
+    /// UI+0x11e50`, donc la hauteur de l'étiquette multipliée par la même
+    /// échelle que la projection (`world_zoom` : 0,7 en boutique, × le zoom
+    /// ailleurs). Au pivot de test `[320, 480]`, échelle 1 : `[320, 480 − 34 −
+    /// 22] = [320, 424]`, soit la bulle 22 px plus haut que sans le terme.
+    #[test]
+    fn the_ready_badge_rises_by_the_label_height_at_the_world_scale() {
+        assert_eq!(super::BADGE_LABEL_HEIGHT, -22.);
+        let pivot = [320., 480.];
+        let offset = [0., -34.];
+        let scale = world_zoom(Stage::Animal, 1.);
+        assert_eq!(
+            super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * scale),
+            [320., 424.]
+        );
+        // En boutique le monde est à 0,7 : le terme suit le même facteur.
+        let shop = world_zoom(Stage::Market, 1.);
+        assert!((shop - 0.7).abs() < 1e-6);
+        let [x, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * shop);
+        assert_eq!(x, 320.);
+        assert!((y - (480. - 34. - 15.4)).abs() < 1e-4, "y = {y}");
+        // Zoom 2,2 : le terme double comme la projection.
+        let zoomed = world_zoom(Stage::Animal, 2.2);
+        let [_, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * zoomed);
+        assert!((y - (480. - 34. - 48.4)).abs() < 1e-3, "y = {y}");
+    }
+
+    /// `0073c23c` : un objet **posé** prend le coin bas de son empreinte,
+    /// `project(x + height, y + width)` — jamais `project(case)`. Pour
+    /// l'habitat du paresseux (4 × 4 dans `21_001`) l'écart est de 96 px en `y`
+    /// à l'échelle 1 ; pour une case 1 × 1 c'est le décalage de 24 px des
+    /// acteurs (`0073b304`), ce qui montre que la pastille et le corps de
+    /// l'habitat partagent bien le même point.
+    #[test]
+    fn the_habitat_pose_is_the_footprint_corner() {
+        // Case (4, 7), empreinte 4 × 4 : `project(8, 11)`.
+        let corner = super::pose_world(4, 7, 4, 4).unwrap();
+        assert_eq!(corner, [-72., 228.]);
+        // La case seule, elle, vaut `project(4, 7)` : 96 px plus haut.
+        assert_eq!(GRID.project([4., 7.]).map(|v| v as f32), [-72., 132.]);
+        assert_eq!(corner[0], -72.);
+        assert_eq!(corner[1] - 132., 96.);
+        // Empreinte 1 × 1 (un acteur) : le coin bas est 24 px sous la case.
+        let actor = super::pose_world(4, 7, 1, 1).unwrap();
+        assert_eq!(actor, [-72., 156.]);
+        assert_eq!(actor[1] - 132., 24.);
+        // `project(case)` contre `project(case + (1, 1))` : 24 px en `y`, 0 en `x`.
+        let cell = GRID.project([10., 7.]).map(|v| v as f32);
+        let next = GRID.project([11., 8.]).map(|v| v as f32);
+        assert_eq!([next[0] - cell[0], next[1] - cell[1]], [0., 24.]);
+        // Empreinte non carrée : `height` sur l'axe `x` du monde, `width` sur `y`.
+        let flat = super::pose_world(0, 0, 2, 3).unwrap();
+        assert_eq!(flat, GRID.project([3., 2.]).map(|v| v as f32));
+        assert_eq!(flat, [24., 60.]);
     }
 
     /// 0073c2bc et 0073cb08 : la bulle est ancrée par les bornes de son image
