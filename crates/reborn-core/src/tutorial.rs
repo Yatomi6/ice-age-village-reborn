@@ -210,6 +210,8 @@ fn placement_checks_previous_value_and_charges_transition_tick_once() {
 pub struct FirstFamily {
     pub stage: Stage,
     coins: i64,
+    marker_threshold: u16,
+    marker_override: u32,
     offer: i64,
     habitat: i64,
     companion: i64,
@@ -245,6 +247,8 @@ impl FirstFamily {
             // 0080834c, profil neuf : premier solde lu par 00808484 = 5000
             // (research/82, exécution isolée du binaire local).
             coins: 5000,
+            marker_threshold: offer.category,
+            marker_override: offer.field_44,
             offer: base,
             habitat: i64::from(offer.price),
             companion,
@@ -260,6 +264,12 @@ impl FirstFamily {
     /// Seules les pièces changent pendant les deux achats guidés.
     pub fn market_balances(&self) -> [i64; 3] {
         [self.coins, 20, 0]
+    }
+    /// 00606104–58, offre normale du profil neuf (research/98-marqueur).
+    pub fn market_marker(&self, level: u16, unseen: bool) -> bool {
+        unseen
+            && ((self.marker_threshold != 0 && level >= self.marker_threshold)
+                || self.marker_override != 0)
     }
     pub fn coins(&self) -> i64 {
         self.coins
@@ -345,12 +355,17 @@ fn first_family_debits_once_at_each_native_gate() {
     let mut f = FirstFamily {
         stage: Market,
         coins: 17,
+        marker_threshold: 1,
+        marker_override: 0,
         offer: 10,
         habitat: 10,
         companion: 7,
         effects: [31, 59],
         pending: None,
     };
+    assert!(f.market_marker(1, true));
+    assert!(!f.market_marker(0, true));
+    assert!(!f.market_marker(1, false));
     assert!(!f.confirm(0));
     assert!(f.choose(0));
     assert!(f.confirm(0));

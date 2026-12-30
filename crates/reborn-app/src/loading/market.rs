@@ -23,6 +23,7 @@ pub(super) struct Market {
     pub(super) category: String,
     heading: Labels,
     balances: Labels,
+    marker: bool,
 
     price: CoinPrice,
 }
@@ -35,7 +36,7 @@ impl Market {
         title: &str,
         font: &Font,
         price: CoinPrice,
-        amounts: [i64; 3],
+        initial: FirstFamily,
     ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
         let mut frames = BTreeMap::<i16, Vec<usize>>::new();
@@ -59,7 +60,7 @@ impl Market {
             header: face,
             texts: Vec::new(),
         };
-        for (i, value) in (150..=152).zip(amounts) {
+        for (i, value) in (150..=152).zip(initial.market_balances()) {
             let r = rows.get(i)?;
             if r.len() != 16
                 || r[0] != 7
@@ -73,6 +74,19 @@ impl Market {
             let text = coin_price::amount(lang, value)?;
             validate(&text, &balances.font()?, &balances.header)?;
             balances.texts.push(text);
+        }
+        // Première liste, aucune clé consultée (006b09cc).
+        let marker = initial.market_marker(FRESH_LEVEL, true);
+        if marker {
+            let r = rows.get(113)?;
+            if model.flag143 != 0 || r.len() != 30 || r[0] != 1 || r[27] != base[1] {
+                return None;
+            }
+            frames
+                .entry(r[5])
+                .or_default()
+                .push(usize::try_from(r[6]).ok()?);
+            validate("!", &balances.font()?, &balances.header)?;
         }
         for &i in STATIC_ROWS {
             let r = rows.get(i)?;
@@ -184,6 +198,7 @@ impl Market {
             category,
             heading,
             balances,
+            marker,
             price,
             layers,
             press: Cell::new(None),
@@ -348,6 +363,17 @@ impl Market {
         let extent = vec2(f32::from(self.rows[145][5]), f32::from(self.rows[145][6]));
         if info.cmpge(clip).all() && info.cmple(clip + extent).all() {
             self.layers[&self.rows[36][5]].draw(76, info * unit, unit);
+        }
+        // 00606178–0060621c, fiche 113 et caractère 01719a90.
+        if self.marker {
+            let r = &self.rows[113];
+            let at = anchor + self.pos(113, w) - reference - vec2(3., 0.);
+            self.layers[&r[5]].draw(r[6] as usize, at * unit, unit);
+            if let Some(face) = self.balances.font() {
+                let pen = at + vec2(0., baseline(&self.balances.header, 1.));
+                let label = loading_text(&face, "!", pen.to_array());
+                screen.paint(&compose(view, &[label]), [1.; 3], &self.balances.texture);
+            }
         }
         // 005c282c–005c2880, alignement 4 (origine gauche, haut).
         if let Some(face) = self.heading.font() {
