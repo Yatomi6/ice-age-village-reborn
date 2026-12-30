@@ -10,6 +10,12 @@ const YIELD_TEMPLATE_ICON: usize = 182;
 // 0053f910 cas 1 : couleur de palette des fiches 15 et 16 (index 1 sur le
 // profil standard, UI+0x11fe8 nul — 005733e4 et 005ae9dc, `csel w2` 10/1).
 const LABEL_TINT: [f32; 3] = [34. / 255., 150. / 255., 201. / 255.];
+// 0059f608 / 005ae9dc : l'icône inline (`\[182]`, `\[183]`) est lue dans
+// l'atlas « /24 » (`24_000`, 006e1844) et blittée par 0078bf88 → 0078c64c, qui
+// prend sa teinte dans l'objet atlas (+0x248..+0x250). 0053f910 ne règle que
+// l'objet police (UI+0x1cf8) : la palette 1 ne touche donc que le texte et
+// l'icône garde les couleurs de son sprite.
+const ICON_TINT: [f32; 3] = [1.; 3];
 // 0055e500 : les fiches d'un panneau sont dessinées dans l'ordre de leur
 // indice. La croix (fiche 0) passe donc avant le fond (fiche 1).
 const FICHE_ORDER: [usize; 5] = [0, 1, 3, 4, 7];
@@ -134,16 +140,24 @@ impl Panel {
     }
     pub(super) fn hit(&self, p: Vec2, w: i32) -> bool {
         BUTTON_FICHES.into_iter().any(|i| {
-            let Some(bounds) = self
-                .controls
-                .header
-                .frames
-                .get(self.rows[i][6] as usize)
-                .and_then(|f| f.bounds)
-            else {
+            let frame = self.rows[i][6] as usize;
+            let Some(f) = self.controls.header.frames.get(frame) else {
                 return false;
             };
-            fiche_hit(self.pos(i, w), bounds, p)
+            let Some(bounds) = f.bounds else {
+                return false;
+            };
+            // 0078bbfc : nombre de sous-rectangles de la frame.
+            let rect = (f.rect_count != 0)
+                .then(|| {
+                    let start: usize = self.controls.header.frames[..frame]
+                        .iter()
+                        .map(|f| usize::from(f.rect_count))
+                        .sum();
+                    self.controls.header.rects.get(start).copied()
+                })
+                .flatten();
+            fiche_hit(self.pos(i, w), bounds, rect, p)
         })
     }
     pub(super) fn draw(
@@ -327,11 +341,19 @@ impl Panel {
     }
 }
 
-// 0054313c : la fiche est dessinée à son origine, ses modules en relatif ;
-// le rectangle de la frame (bounds) est donc la zone couverte.
-fn fiche_hit(origin: Vec2, bounds: Rect, p: Vec2) -> bool {
-    let d = p - origin - vec2(bounds.x as f32, bounds.y as f32);
-    d.x >= 0. && d.y >= 0. && d.x <= bounds.w as f32 && d.y <= bounds.h as f32
+// 0055e1c8 : zone tactile d'une fiche bouton (`+0x12 > 0`). Quand la frame a
+// des sous-rectangles (`0078bbfc` > 0), c'est le rectangle 0 (`0078baac`)
+// posé à l'origine de la fiche ; sinon `0078b830` / `0078b868` donnent la
+// taille de la frame, sans décalage. La croix (frame 49 de `28_000`, aucun
+// sous-rectangle, bounds `(-18, -18, 36, 36)`) est donc cliquable sur
+// `627..663 × 321..357`, pas sur le carré dessiné `609..645 × 303..339`.
+fn fiche_hit(origin: Vec2, bounds: Rect, rect: Option<Rect>, p: Vec2) -> bool {
+    let (offset, w, h) = match rect {
+        Some(r) => (vec2(r.x as f32, r.y as f32), r.w as f32, r.h as f32),
+        None => (vec2(0., 0.), bounds.w as f32, bounds.h as f32),
+    };
+    let d = p - origin - offset;
+    d.x >= 0. && d.y >= 0. && d.x <= w && d.y <= h
 }
 
 // 00543434, recentrage du rectangle de la frame (même formule que P19).
@@ -528,7 +550,7 @@ fn icon_text(
             pos.to_array(),
         );
         icon.effect.alpha = alpha;
-        screen.paint(&compose(view, &[icon]), tint, &icons.texture);
+        screen.paint(&compose(view, &[icon]), ICON_TINT, &icons.texture);
         let mut number = Item::new(
             Content::Text(font, text, Align::Left),
             (pos + vec2(advance, 0.)).to_array(),
@@ -551,11 +573,14 @@ mod tests {
         assert_eq!(FICHE_ORDER[1], 1);
     }
 
-    // 0054313c : la fiche 0 de 19_006 est dessinée à (627, 321) ; la frame 49
-    // de 28_000 y pose un FillRect 36x36 en (-18, -18). La zone cliquable est
-    // ce même rectangle.
+    // 0055e1c8 : la zone tactile d'une fiche bouton est le rectangle 0 de la
+    // frame (`0078baac`) quand elle a des sous-rectangles, sinon la taille de
+    // la frame (`0078b830` / `0078b868`) posée à l'origine de la fiche.
+    // La croix (fiche 0, frame 49 de 28_000, aucun sous-rectangle) est donc
+    // cliquable sur 627..663 x 321..357, alors que son carré rouge est dessiné
+    // sur 609..645 x 303..339.
     #[test]
-    fn cross_hit_zone_matches_the_drawn_square() {
+    fn cross_hit_zone_follows_the_button_rect_rule() {
         let origin = vec2(627., 321.);
         let bounds = Rect {
             x: -18,
@@ -563,21 +588,52 @@ mod tests {
             w: 36,
             h: 36,
         };
-        for (x, y) in [(609., 303.), (645., 339.), (627., 321.)] {
-            assert!(fiche_hit(origin, bounds, vec2(x, y)), "{x},{y}");
+        for (x, y) in [(627., 321.), (645., 339.), (663., 357.)] {
+            assert!(fiche_hit(origin, bounds, None, vec2(x, y)), "{x},{y}");
         }
-        for (x, y) in [(608.9, 303.), (645.1, 339.), (627., 302.9), (627., 339.1)] {
-            assert!(!fiche_hit(origin, bounds, vec2(x, y)), "{x},{y}");
+        for (x, y) in [(626.9, 321.), (663.1, 357.), (627., 320.9), (627., 357.1)] {
+            assert!(!fiche_hit(origin, bounds, None, vec2(x, y)), "{x},{y}");
         }
-        // Le bouton « déplacer » (fiche 3, frame 48) garde sa propre zone.
+        // Le bouton « déplacer » (fiche 3, frame 48) a un sous-rectangle, le
+        // premier de 28_000 : (2, -1, 308, 84) à l'origine (317, 396).
         let move_bounds = Rect {
             x: 0,
             y: 0,
             w: 314,
             h: 87,
         };
-        assert!(fiche_hit(vec2(317., 396.), move_bounds, vec2(317., 396.)));
-        assert!(!fiche_hit(vec2(317., 396.), move_bounds, vec2(631.1, 396.)));
+        let move_rect = Some(Rect {
+            x: 2,
+            y: -1,
+            w: 308,
+            h: 84,
+        });
+        assert!(fiche_hit(
+            vec2(317., 396.),
+            move_bounds,
+            move_rect,
+            vec2(319., 395.)
+        ));
+        assert!(!fiche_hit(
+            vec2(317., 396.),
+            move_bounds,
+            move_rect,
+            vec2(318.9, 395.)
+        ));
+        assert!(!fiche_hit(
+            vec2(317., 396.),
+            move_bounds,
+            move_rect,
+            vec2(627.1, 395.)
+        ));
+    }
+
+    // 0053f910 ne règle que l'objet police : l'icône inline (atlas /24, donc
+    // 24_000) garde les couleurs de son sprite, sans la palette des textes.
+    #[test]
+    fn inline_icons_keep_their_own_colors() {
+        assert_eq!(ICON_TINT, [1.; 3]);
+        assert_ne!(ICON_TINT, LABEL_TINT);
     }
 
     // 0053f910 cas 1 : la palette 1 vaut 0x3e088889, 0x3f169697, 0x3f49c9ca,
@@ -588,6 +644,8 @@ mod tests {
         assert_eq!(LABEL_TINT[1], 150. / 255.);
         assert_eq!(LABEL_TINT[2], 201. / 255.);
         assert_eq!(BUTTON_FICHES, [3, 0]);
+        // L'icône inline n'est pas teintée par cette palette.
+        assert_ne!(ICON_TINT, LABEL_TINT);
     }
 
     #[test]
