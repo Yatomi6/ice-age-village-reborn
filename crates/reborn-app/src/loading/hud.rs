@@ -395,6 +395,19 @@ mod coin_price;
 use coin_price::CoinPrice;
 
 impl Habitat {
+    /// Vrai quand la réplique `QuestGiver` de Sid occupe l'unique widget P55
+    /// (`panels/19_055.bin`, cas 55 de `005e1844`, ouvert par `006f4ae8` →
+    /// `00497640`) : c'est le même panneau que la file du premier dialogue,
+    /// un seul contenu peut être peint. research/218.
+    pub(crate) fn quest_reply_open(&self) -> bool {
+        self.quest_greeting.get()
+            && self
+                .quest_dialogue
+                .borrow()
+                .as_ref()
+                .is_some_and(|dialogue| !dialogue.closed())
+    }
+
     pub(in crate::loading) fn load(
         cache: &Path,
         index: u8,
@@ -743,12 +756,7 @@ impl Habitat {
         // `0xfa1` ms (`IDLE_MS`) : c'est cette adresse qui remettait Sid en
         // marche sous sa bulle. Tant que la réplique est ouverte, l'acteur
         // qu'elle désigne est gelé. research/209.
-        let open = self.quest_greeting.get()
-            && self
-                .quest_dialogue
-                .borrow()
-                .as_ref()
-                .is_some_and(|dialogue| !dialogue.closed());
+        let open = self.quest_reply_open();
         let held = if open {
             self.quest_offer.get().map(|offer| offer.actor)
         } else {
