@@ -57,6 +57,84 @@ const PLATE_FRAME: usize = 0xb7;
 // Bras 565c88, cas 0x17 : `MessageLevel_%i` si le niveau est sous 0x6f, sinon
 // `MessageLevel_Generic_%i` (index non établi, U038).
 const LAST_NUMBERED_LEVEL: u32 = 0x6e;
+// 00497640 cas 0xb pose UI+0x8f4 = 2, UI+0x8f8 = 0 ; 0055e500 calcule
+// UI+0x81c = t / 350.0 (alpha appliqué au rendu jusqu'à t >= 351 ms).
+const OPEN_FADE_MS: u64 = 350;
+// 00553e64 : iVar7 < iVar4 * 0x28 (40 ms par unité de `aframe.time`).
+const ANIM_TICK_MS: u64 = 40;
+
+fn open_alpha(elapsed_ms: u64) -> f32 {
+    (elapsed_ms as f32 / OPEN_FADE_MS as f32).clamp(0., 1.)
+}
+
+/// 00553e64 : avance dans `header.anims[anim]` en boucle (40 ms / unité).
+fn anim_frame(header: &BspriteHeader, anim: usize, elapsed_ms: u64) -> Option<usize> {
+    let a = header.anims.get(anim)?;
+    let count = usize::from(a.aframe_count);
+    let start = usize::from(a.first_aframe);
+    let aframes = header.aframes.get(start..start + count)?;
+    if aframes.is_empty() {
+        return None;
+    }
+    let total: u64 = aframes
+        .iter()
+        .map(|af| u64::from(af.time) * ANIM_TICK_MS)
+        .sum();
+    if total == 0 {
+        return Some(reborn_formats::bsprite::aframe_index(&aframes[0]));
+    }
+    let mut cursor = elapsed_ms % total;
+    for af in aframes {
+        let dur = u64::from(af.time) * ANIM_TICK_MS;
+        if cursor < dur {
+            return Some(reborn_formats::bsprite::aframe_index(af));
+        }
+        cursor -= dur;
+    }
+    Some(reborn_formats::bsprite::aframe_index(&aframes[0]))
+}
+
+/// Dessin d'une frame de `Sprite` avec l'alpha d'ouverture (`UI+0x81c`).
+fn draw_sprite_alpha(sprite: &Sprite, index: usize, pos: Vec2, scale: Vec2, alpha: f32) {
+    let Some(frame) = sprite.header.frames.get(index) else {
+        return;
+    };
+    let start = frame.first_fmodule as usize;
+    let tint = Color::new(1., 1., 1., alpha);
+    for fm in &sprite.header.fmodules[start..start + frame.fmodule_count as usize] {
+        match sprite.header.modules[fmodule_index(fm)] {
+            Module::Image { x, y, w, h } => {
+                let p = pos + scale * vec2(f32::from(fm.x), f32::from(fm.y));
+                draw_texture_ex(
+                    &sprite.texture,
+                    p.x,
+                    p.y,
+                    tint,
+                    DrawTextureParams {
+                        source: Some(Rect::new(x as f32, y as f32, w as f32, h as f32)),
+                        dest_size: Some(scale * vec2(w as f32, h as f32)),
+                        flip_x: fm.flags & 1 != 0,
+                        flip_y: fm.flags & 2 != 0,
+                        ..Default::default()
+                    },
+                );
+            }
+            Module::FillRect { color, w, h } => {
+                let [a, r, g, b] = color.to_be_bytes();
+                let p = pos + scale * vec2(f32::from(fm.x), f32::from(fm.y));
+                draw_rectangle(
+                    p.x,
+                    p.y,
+                    scale.x * w as f32,
+                    scale.y * h as f32,
+                    Color::from_rgba(r, g, b, (f32::from(a) * alpha) as u8),
+                );
+            }
+            Module::Marker { .. } => {}
+            _ => {}
+        }
+    }
+}
 
 /// Texte dessiné par le bras `565c88` sur une fiche de type 7.
 enum Text {
@@ -69,11 +147,12 @@ enum Text {
 /// Un élément de la composition, dans l'ordre de la table.
 enum Piece {
     /// Sprite d'une fiche de type 1 : `slot` dans `sprites`, `frame` de la
-    /// fiche (`word[6]`).
+    /// fiche (`word[6]`), `anim` optionnel (`word[7] >= 0`, joué par 00553e64).
     Image {
         row: usize,
         slot: usize,
         frame: usize,
+        anim: Option<usize>,
     },
     /// Chiffre du niveau : `place` dans `DIGIT_SLOTS` (0 centaines, 1
     /// dizaines, 2 unités). La frame n'est pas dans la table : `005e0850`
@@ -283,6 +362,7 @@ fn compose(rows: &[Vec<i16>]) -> (Vec<Piece>, Vec<usize>) {
                         row: i,
                         slot,
                         frame: rows[i][6].max(0) as usize,
+                        anim: usize::try_from(rows[i][7]).ok(),
                     }),
                 }
             }
@@ -470,13 +550,19 @@ impl Rewards {
         &self,
         rows: &[Vec<i16>],
         unit: Vec2,
+        alpha: f32,
         origin: impl Fn(usize) -> Vec2,
         label: impl Fn(&str, Vec2),
     ) {
         // 005e0850 cas 0xb, +1d60 − +1d58 = 0x18, +b08 nul.
         for i in 27..=31 {
-            self.borders
-                .draw(if i <= 28 { 0x207 } else { 0x1f2 }, origin(i) * unit, unit);
+            draw_sprite_alpha(
+                &self.borders,
+                if i <= 28 { 0x207 } else { 0x1f2 },
+                origin(i) * unit,
+                unit,
+                alpha,
+            );
         }
         // 00563060, table 0165a418. 47 et 59 restent sans contenu.
         for (i, row) in rows.iter().enumerate().take(62).skip(49) {
@@ -486,10 +572,12 @@ impl Rewards {
                 49 | 51 | 53 | 55 | 57 => {
                     let icon = &self.icons[(i - 49) / 2];
                     let scale = (size / icon.size).min_element().min(1.);
-                    icon.sprite.draw(
+                    draw_sprite_alpha(
+                        &icon.sprite,
                         icon.frame,
                         (center + icon.shift * scale) * unit,
                         unit * scale,
+                        alpha,
                     );
                 }
                 50 => label(&self.labels[0], center),
@@ -566,10 +654,33 @@ impl LevelUp {
         let mut frames: Vec<Vec<usize>> = vec![Vec::new(); slots];
         for piece in &pieces {
             match piece {
-                Piece::Image { row, slot, frame } => {
+                Piece::Image {
+                    row,
+                    slot,
+                    frame,
+                    anim,
+                } => {
                     ids[*slot] = rows[*row][5];
                     if !frames[*slot].contains(frame) {
                         frames[*slot].push(*frame);
+                    }
+                    if let Some(anim) = anim {
+                        let id = rows[*row][5];
+                        let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
+                        if let Some(header) = load_header(cache, &name) {
+                            if let Some(a) = header.anims.get(*anim) {
+                                let start = usize::from(a.first_aframe);
+                                let end = start + usize::from(a.aframe_count);
+                                if let Some(aframes) = header.aframes.get(start..end) {
+                                    for af in aframes {
+                                        let idx = reborn_formats::bsprite::aframe_index(af);
+                                        if !frames[*slot].contains(&idx) {
+                                            frames[*slot].push(idx);
+                                        }
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
                 Piece::Digit { row, slot, .. } => {
@@ -641,7 +752,9 @@ impl LevelUp {
         level: u32,
         space: f32,
         line_height: f32,
+        elapsed_ms: u64,
     ) {
+        let alpha = open_alpha(elapsed_ms);
         let font = Font::new(
             Atlas {
                 id: 2,
@@ -673,7 +786,12 @@ impl LevelUp {
         });
         let paint = |piece: &Piece, positions: &mut Option<[i32; 4]>| {
             match piece {
-                Piece::Image { row, slot, frame } => {
+                Piece::Image {
+                    row,
+                    slot,
+                    frame,
+                    anim,
+                } => {
                     let mut pos = origin(*row);
                     if *row == TITLE {
                         *positions = title_positions(width, *frame, digits, |i| {
@@ -684,7 +802,10 @@ impl LevelUp {
                         let Some(xs) = *positions else { return };
                         pos.x = xs[0] as f32;
                     }
-                    self.sprites[*slot].draw(*frame, pos * unit, unit);
+                    let drawn_frame = anim
+                        .and_then(|a| anim_frame(&self.sprites[*slot].header, a, elapsed_ms))
+                        .unwrap_or(*frame);
+                    draw_sprite_alpha(&self.sprites[*slot], drawn_frame, pos * unit, unit, alpha);
                 }
                 // 005e0850 cas 0xb : la frame du chiffre vient du niveau, et
                 // la place reste éteinte quand le niveau n'a pas ce chiffre.
@@ -694,7 +815,7 @@ impl LevelUp {
                     };
                     let Some(xs) = *positions else { return };
                     let pos = vec2(xs[*place + 1] as f32, origin(*row).y);
-                    self.sprites[*slot].draw(frame, pos * unit, unit);
+                    draw_sprite_alpha(&self.sprites[*slot], frame, pos * unit, unit, alpha);
                 }
                 Piece::Label { row, text } => {
                     // Le texte est centré sur la fiche : x + w/2, y + h/2.
@@ -733,7 +854,7 @@ impl LevelUp {
             }
         }
         if let (2, Some(rewards)) = (level, &self.rewards) {
-            rewards.draw(&self.rows, unit, origin, label);
+            rewards.draw(&self.rows, unit, alpha, origin, label);
         }
         for piece in &self.pieces[split..] {
             paint(piece, &mut positions);
@@ -1048,5 +1169,82 @@ mod tests {
             rows[i] = rows[if matches!(i, 11 | 16) { MESSAGE } else { PLATE }].clone();
             assert!(!shown(&rows, i));
         }
+    }
+
+    #[test]
+    fn level_up_open_fade_in_matches_350ms() {
+        assert_eq!(open_alpha(0), 0.0);
+        assert!((open_alpha(175) - 0.5).abs() < 1e-6);
+        assert_eq!(open_alpha(350), 1.0);
+        assert_eq!(open_alpha(500), 1.0);
+    }
+
+    #[test]
+    fn level_up_anim_frame_loops_at_40ms_per_unit() {
+        use reborn_formats::bsprite::{AFrame, Anim, BspriteHeader};
+        let header = BspriteHeader {
+            flags: 0,
+            modules: vec![],
+            fmodules: vec![],
+            frames: vec![],
+            rects: vec![],
+            aframes: vec![
+                AFrame {
+                    frame: 10,
+                    time: 2,
+                    x: 0,
+                    y: 0,
+                    flags: 0,
+                },
+                AFrame {
+                    frame: 11,
+                    time: 3,
+                    x: 0,
+                    y: 0,
+                    flags: 0,
+                },
+            ],
+            anims: vec![Anim {
+                aframe_count: 2,
+                first_aframe: 0,
+            }],
+            width: 0,
+            height: 0,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        };
+        // Durées : frame 10 pendant 80 ms, frame 11 pendant 120 ms (total 200 ms).
+        assert_eq!(anim_frame(&header, 0, 0), Some(10));
+        assert_eq!(anim_frame(&header, 0, 79), Some(10));
+        assert_eq!(anim_frame(&header, 0, 80), Some(11));
+        assert_eq!(anim_frame(&header, 0, 199), Some(11));
+        assert_eq!(anim_frame(&header, 0, 200), Some(10));
+        assert_eq!(anim_frame(&header, 1, 0), None);
+    }
+
+    #[test]
+    fn level_up_compose_keeps_sprite_animations() {
+        let mut rows = table();
+        rows[62] = vec![
+            1, 17, 644, 138, 25, 1, 22, 2, 0, 0, 1, 0, 0, 0, 0, 0, 0, 100, 0, 1, 10, 0, 0, 0, 1, 0,
+            0, 24, 0, 0,
+        ];
+        let (pieces, _) = compose(&rows);
+        let anim_62 = pieces.iter().find_map(|p| match p {
+            Piece::Image { row: 62, anim, .. } => *anim,
+            _ => None,
+        });
+        assert_eq!(anim_62, Some(2));
+        let anim_bg = pieces.iter().find_map(|p| match p {
+            Piece::Image {
+                row: BACKGROUND,
+                anim,
+                ..
+            } => *anim,
+            _ => None,
+        });
+        assert_eq!(anim_bg, None);
     }
 }
