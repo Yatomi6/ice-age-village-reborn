@@ -87,6 +87,20 @@ que le client anime.
   `0071c050` avec `DAT_019ac320 × UI+0x11e50 × 0,75` ;
 - corps `+0x110` dessiné avant, bulle après, dans le même appel de dessin.
 
+**Ancrage** : l'argument d'écran est le point projeté de l'acteur sans
+retouche (`param_2 = 0`), et `00856608` ne prend que le sprite (les trois
+floats que le décompilé lui attribue sont les `+0x250/+0x254/+0x258` de
+l'élément, laissés à 1,0 par `0073b144`). Ce sont donc les **bornes de
+l'image** qui placent la bulle : `−42, −100, 85 × 104` pour `24_004`
+animation 48, soit **100 px au-dessus du point de l'acteur**, la queue
+descendant à 4 px sous ce point. `+0x2a0` est remis à zéro par `0073b304` et
+ne sert que de verrou du corps (`0071c050`), pas à la bulle.
+
+**Couche** : `00551f60` parcourt la liste triée `+0x1de8` dans l'ordre et,
+pour chaque élément, appelle `+0x60` (corps) puis `+0x90` et `+0x80` (bulle)
+sur **le même élément**. La bulle est donc dessinée dans le passage de
+l'acteur, à sa profondeur — pas dans un calque au-dessus.
+
 ### `0073cb08` — le clic
 
 `0073cb08(acteur, 0, 0)` rend 1 si le doigt (`0072a9c0(0, &x, &y)`) tombe dans
@@ -95,6 +109,17 @@ le rectangle du **même sprite `+0x128`** (`0085678c` image courante,
 condition que `+0x2a7` soit nul et que `+0x2a6` soit non nul. Son seul
 appelant est `005522d0` (choix de l'élément sous le curseur), branche
 `+0x2ab ≠ 0 && 0073cb08(...) ≠ 0`.
+
+Le rectangle est `position du sprite + bornes de l'image`, bornes comprises
+(`local_58 <= x <= local_50 && local_54 <= y <= local_4c`), et la position est
+réécrite à chaque image par `008565dc` : la zone cliquable **suit l'acteur qui
+marche**. Le test du corps (`0073c548`) passe avant : un clic sur le
+personnage lui-même n'atteint pas la bulle.
+
+**État inverse** : `006c89b0` remet `+0x52` à zéro dès qu'il construit le
+dialogue, donc `0071eae8` éteint `+0x2a6` à l'image suivante. `0071ec94`
+(slot `+0xd8`) fait de même quand `006ca7c8` ne trouve plus la quête offerte
+et que `UI+0x950` vaut 2 ou que le drapeau 3 est posé.
 
 `0071f160` sert le clic : si `+0x344 ≠ −1` et `+0x2a7 = 0` →
 `006c89b0(gestionnaire, +0x344, 1, 0)`, `004973e0(UI, 9)`, puis `0071eae8`.
@@ -130,18 +155,32 @@ de le retirer sont celles de [135](135-suite-quete.md) §1 (message
 sans appelant). Fichiers repris : `loading/quest.rs` (constantes de la bulle),
 `loading/hud.rs` (consigne supprimée), `loading/intro.rs` (`done()` retiré).
 
-## 3. Reste ouvert (U038)
+Le dessin de la bulle a été branché au lot suivant (`village.rs`,
+`walkers.rs`) : voir §3.
 
-- **Le dessin de la bulle appartient à `village.rs`** (le dessin de l'acteur,
-  `00551f60` → slot `+0x80`), fichier interdit dans ce lot : la bulle n'est
-  donc pas encore peinte. Il faut, dans `Projection::draw`, après l'élément du
-  marcheur porteur : un `Item` avec `Content::Frame` du sprite `24_004`
-  (frame 70), au pivot `screen(walker.world, center, zoom, anchor)`, échelle
-  `[1., 1.]` (constante `quest::SCALE`, pas de zoom), quand la quête offerte a
-  `quest::carrier(def) == Some(rang de l'acteur)`.
+
+## 3. Ce que le client fait maintenant
+
+- `village.rs` charge `24_004` par nom (`Sheet::named`, `sprite_archive` ne
+  désigne pas l'archive 24), résout l'animation 48 en image (frame 70) et
+  garde ses bornes comme ancrage.
+- Dans `Projection::draw`, pour le marcheur dont le numéro d'acteur
+  (`walkers::Walker::actor`, `+0x340`) vaut le porteur : un `Item`
+  `Content::Frame` de `24_004` est poussé **juste après** l'élément du
+  marcheur (même clé de tri), au même pivot, échelle `[1., 1.]`. Le rectangle
+  `pivot + bornes` est mémorisé.
+- `hud.rs` pose le numéro d'acteur à l'ouverture de quête (`006c9af0`) et le
+  passe à la scène au dessin ; un relâchement dans le rectangle (`0073cb08`)
+  sert le clic (`0071f160`) : journal + `+0x52 = 0`, la bulle s'éteint.
+
+## 4. Reste ouvert (U038)
+
+- Le **dialogue d'acceptation** (`006f36cc`, `Quest_Intro_*`,
+  `MessageCashConfirmYes/Cancel`) n'est pas décodé : le clic sur la bulle
+  éteint la bulle et journalise, il n'ouvre pas encore l'écran.
 - L'état « quête en attente » (`+0x52`) n'est pas modélisé dans
-  `reborn-core` : `006c9af0` le pose, `006c89b0` le remet à zéro.
-- Le dialogue d'acceptation (`006f36cc`, `MessageCashConfirmYes/Cancel`) et
-  le clic sur la bulle (`0073cb08` → `0071f160`) ne sont pas branchés.
+  `reborn-core` : le client le porte dans le HUD (posé par `006c9af0`, effacé
+  par le clic). La sauvegarde `IceAgeQuestStatuses` ne contient pas ce drapeau.
+- `006cd5c8` et `006ce860` (panneau de quête) restent à décoder.
 - Le `param_2` de `0073c2bc` : nul dans le seul appelant du dump, à confirmer
-  quand la voie de dessin de la scène sera entièrement relue.
+  quand d'autres appelants seront relus.

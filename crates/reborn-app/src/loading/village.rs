@@ -1,4 +1,5 @@
 //! Projection de contrôle de start.data. Profil et limites dans research/79.
+use super::intro::hud::quest;
 use super::*;
 use reborn_core::anim::{screen, IsoGrid, Timeline, DEFAULT_TICK_MS};
 use reborn_core::tutorial::{Stage, SECOND_STORY_DIRECTIONS, SECOND_STORY_POSITION_ACTOR0};
@@ -94,6 +95,18 @@ struct Placement {
 /// arrivé) : +0x284 = 3. Aucun autre écrivain de +0x284 sur ces deux classes
 /// (00497fc8 ne pose 2 que pour le modèle 0x10063).
 const HABITAT_PRIORITY: i32 = 3;
+
+/// 0073cb08 : rectangle de la bulle de quête, `bounds` de l'image de
+/// l'animation 0x30 de `24_004` ajoutées au point projeté de l'acteur, à
+/// l'échelle 1,0 de `0073c2bc`. Rend `[gauche, haut, largeur, hauteur]`.
+fn marker_rect(pivot: [f32; 2], bounds: reborn_formats::bsprite::Rect) -> [f32; 4] {
+    [
+        pivot[0] + f32::from(bounds.x) * quest::SCALE,
+        pivot[1] + f32::from(bounds.y) * quest::SCALE,
+        f32::from(bounds.w) * quest::SCALE,
+        f32::from(bounds.h) * quest::SCALE,
+    ]
+}
 
 /// 0073b768 : dès que le pas change la clé d'un élément (`+0x274` comparé au
 /// slot `+0xa8` par 0071ee64), l'élément est retiré puis réinséré dans la
@@ -221,6 +234,13 @@ pub(super) struct Projection {
     candidate: Option<(Placement, [f32; 2])>,
     /// 00551770 et 0071ee64 : la marche des acteurs, mise à jour au dessin.
     walkers: std::cell::RefCell<walkers::Herd>,
+    /// 0071eae8 : numéro d'acteur dont la bulle de quête est visible
+    /// (`+0x2a6`), posé par le HUD quand `006c9af0` ouvre une quête.
+    quest_marker: std::cell::Cell<Option<u32>>,
+    /// 0073cb08 : rectangle écran de la bulle dessinée au dernier `draw`.
+    marker_rect: std::cell::Cell<Option<[f32; 4]>>,
+    /// 0071e3bc : image de l'animation `0x30` de `24_004`.
+    marker_frame: usize,
     sky: std::cell::RefCell<birds::Sky>,
     /// Empreinte de l'habitat, appliquée une fois à l'arrivée.
     habitat: Option<Footprint>,
@@ -250,8 +270,14 @@ impl Sheet {
         } else {
             stem.replacen('_', ".pak_", 1)
         };
+        Self::named(cache, &name, factor)
+    }
+
+    /// Chargeur par nom d'archive, pour les ressources que `sprite_archive` ne
+    /// désigne pas (archive 24, bulle de quête `0071e3bc`).
+    fn named(cache: &Path, name: &str, factor: f32) -> Option<Self> {
         Some(Self {
-            header: load_header(cache, &name)?,
+            header: load_header(cache, name)?,
             texture: load_texture(&cache.join(format!("textures/{name}.png")))?,
             factor,
         })
@@ -630,6 +656,22 @@ impl Projection {
                 },
             );
         }
+        // 0071e3bc : la bulle de quête des acteurs, `/24` entrée 4 (`24_004`),
+        // animation 0x30. 00856100 ne pose aucun facteur de groupe ici :
+        // `0073c2bc` écrit 1,0 en dur (`008565e4(0x3f800000)`).
+        let marker = Sheet::named(cache, "24_004", 1.)?;
+        let marker_anim = *marker.header.anims.get(quest::ANIMATION)?;
+        let marker_frame = usize::from(
+            marker
+                .header
+                .aframes
+                .get(usize::from(marker_anim.first_aframe))?
+                .frame,
+        );
+        if marker.header.frames.get(marker_frame)?.bounds.is_none() {
+            return None;
+        }
+        sheets.insert(quest::SHEET_KEY, marker);
         // 004bd030 et 00661f74, grille de 00662544.
         let snow = Sheet {
             texture: load_texture(&cache.join("textures/17_000.png"))?,
@@ -660,6 +702,9 @@ impl Projection {
             objects: ordered,
             candidate,
             walkers: std::cell::RefCell::new(herd),
+            quest_marker: std::cell::Cell::new(None),
+            marker_rect: std::cell::Cell::new(None),
+            marker_frame,
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
             habitat,
             occupied: Default::default(),
@@ -871,6 +916,28 @@ impl Projection {
         Some(height)
     }
 
+    /// 0071eae8 : la bulle de quête est portée par l'acteur dont le numéro
+    /// (`+0x340`) vaut le champ `+0x104` de la définition ouverte. Le HUD pose
+    /// ce numéro à l'ouverture (`006c9af0`) ; rien n'est dessiné sans lui.
+    pub(super) fn set_quest_marker(&self, actor: Option<u32>) {
+        self.quest_marker.set(actor);
+    }
+
+    /// Rectangle écran de la bulle du dernier dessin, pour le test de clic
+    /// `0073cb08` ; `None` quand aucune bulle n'a été dessinée.
+    pub(super) fn quest_marker_rect(&self) -> Option<[f32; 4]> {
+        self.marker_rect.get()
+    }
+
+    /// Numéro d'acteur du placement dessiné à ce rang (None pour un oiseau).
+    fn actor_of(&self, index: usize, herd: &walkers::Herd) -> Option<u32> {
+        self.objects
+            .get(index)?
+            .walker
+            .and_then(|rank| herd.list.get(rank))
+            .map(|walker| walker.actor)
+    }
+
     // 0073c548 et 007399fc. Le pivot et l'origine sont les coins opposés.
     pub(super) fn hit_animal(&self, p: Vec2, width: u32, now: u64) -> Option<bool> {
         let (obj, origin) = self.candidate.as_ref()?;
@@ -979,6 +1046,7 @@ impl Projection {
                 ))
             }
         });
+        self.marker_rect.set(None);
         for (index, id, world, animation, scale, age, alpha) in ordered {
             let sheet = &self.sheets[&id];
             let mut pivot = screen(world, center, zoom, anchor);
@@ -1002,6 +1070,32 @@ impl Projection {
             item.scale = [zoom * scale * sheet.factor; 2]; // 004c78b8, 0071c050
             item.effect.alpha = alpha;
             items.push(item);
+            // 00551f60 appelle le slot +0x60 (corps, 0071c050) puis le slot
+            // +0x80 (bulle, 0073c2bc) du même élément : la bulle reste à la
+            // profondeur du marcheur dans la liste triée. 0073c2bc la pose au
+            // point projeté de l'acteur (+0x240/+0x244), offset nul, échelle
+            // 1,0 : ce sont les bornes de la frame (−42, −100, 85 × 104) qui
+            // l'ancrent cent pixels au-dessus du personnage.
+            if self.quest_marker.get() == self.actor_of(index, &herd) {
+                let marker = &self.sheets[&quest::SHEET_KEY];
+                let atlas = Atlas {
+                    id: u32::from(quest::SHEET_KEY),
+                    header: &marker.header,
+                };
+                let mut item = Item::new(Content::Frame(atlas, self.marker_frame), pivot);
+                item.scale = [quest::SCALE; 2];
+                items.push(item);
+                // 0073cb08 : le clic se teste sur le rectangle de cette même
+                // image, donc il suit l'acteur qui marche.
+                if let Some(b) = marker
+                    .header
+                    .frames
+                    .get(self.marker_frame)
+                    .and_then(|f| f.bounds)
+                {
+                    self.marker_rect.set(Some(marker_rect(pivot, b)));
+                }
+            }
             // 0070c830 et 0070b34c : les occupants et l'effet de l'habitat
             // suivent sa propre entrée dans la liste triée, donc un marcheur
             // placé devant lui passe par-dessus.
@@ -1055,6 +1149,30 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 0073c2bc et 0073cb08 : la bulle est ancrée par les bornes de son image
+    /// (−42, −100, 85 × 104 pour l'animation 48 de `24_004`, échelle 1,0) et la
+    /// zone cliquable est ce même rectangle, donc collée à l'acteur.
+    #[test]
+    fn the_quest_marker_rect_follows_the_actor_point() {
+        let bounds = reborn_formats::bsprite::Rect {
+            x: -42,
+            y: -100,
+            w: 85,
+            h: 104,
+        };
+        let rect = super::marker_rect([200., 300.], bounds);
+        assert_eq!(rect, [158., 200., 85., 104.]);
+        assert!(quest::inside(rect, 200., 250.), "la bulle est au-dessus");
+        // La queue de la bulle descend jusqu'à 4 px sous le point de l'acteur.
+        assert!(quest::inside(rect, 200., 304.));
+        assert!(!quest::inside(rect, 200., 305.));
+        // L'acteur avance : le rectangle le suit.
+        let moved = super::marker_rect([240., 260.], bounds);
+        assert!(!quest::inside(moved, 150., 250.));
+        assert!(quest::inside(moved, 240., 210.));
+    }
+
     #[test]
     fn purchase_pan_observes_threshold_and_keeps_last_sample() {
         let mut pan = Pan::new(Vec2::ZERO);

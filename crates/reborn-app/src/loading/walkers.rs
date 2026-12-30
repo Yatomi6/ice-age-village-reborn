@@ -84,6 +84,9 @@ fn distance_squared(a: [f32; 2], b: [f32; 2]) -> f32 {
 pub(super) struct Walker {
     /// Indice /46, qui est aussi l'identifiant de sprite du chargeur.
     pub(super) slot: u16,
+    /// `+0x340` : numéro d'acteur, 0 à 11 (`006cc45c` et 0071e1f8).
+    /// `0071eae8` le compare au champ `+0x104` de la définition de quête.
+    pub(super) actor: u32,
     pub(super) world: [f32; 2],
     pub(super) animation: usize,
     pub(super) key: i32,
@@ -718,6 +721,7 @@ pub(super) fn load(
         };
         list.push(Walker {
             slot,
+            actor: acteur as u32,
             world,
             animation: usize::try_from(animation).ok()?,
             key: villager_key(PRIORITY, world[0], world[1]),
@@ -1003,6 +1007,7 @@ mod tests {
             .map(|v| v as f32);
         Walker {
             slot: 5,
+            actor: 0,
             world,
             animation: 6,
             key: 0,
