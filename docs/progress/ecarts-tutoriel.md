@@ -14,7 +14,7 @@ comparaison privée et l’essai propriétaire avant de fermer une ligne.
 
 | ID | Résultat à vérifier sur le parcours neuf | Premier contrôle technique |
 |---|---|---|
-| V1 | Les animaux marchent dans le village. | [Deux circuits](../../research/92-marcheurs.md). Vérifier la réactivation après 006cc708, les cases admissibles et le chargement effectif de 46_007. |
+| V1 | Les animaux marchent dans le village. **Essai 30 déc. : les deux occupants sont visibles, mais pas à la bonne taille et ils ne marchent pas.** | [Deux circuits](../../research/92-marcheurs.md). Vérifier la réactivation après 006cc708, les cases admissibles et le chargement effectif de 46_007. |
 | V2 | Les oiseaux volent. | Identifier le créateur, la mise à jour et la couche de dessin. Ne pas présumer qu’ils utilisent le circuit V1. |
 | V3 | Aucun océan visible au zoom initial du tutoriel. | Comparer carte du profil neuf, [caméra](../../research/91-camera.md) et [couches](../../research/91-couches.md) pendant tout le zoom. Éviter de masquer l’eau globalement. |
 | M1 | ~~Amis affiche un cadenas au départ.~~ **validé propriétaire** | [HUD](../../research/79-hud-habitat.md). Remonter au critère de déverrouillage et vérifier aussi l’état débloqué. |
