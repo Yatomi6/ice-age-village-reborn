@@ -136,6 +136,94 @@ const MEASURED_CARDS: [f32; 5] = [0.236_72, 0.613_55, 0.327_96, 0.771_95, 0.108_
 /// Étincelles blanches à quatre branches visibles : **deux**, pas onze.
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_SPARKLES: usize = 2;
+/// Mot `LEVEL` : `x 565..1127`, `y 217..335` mesurés (`research/208`).
+const MEASURED_TITLE_WORD: [f32; 4] = [0.303_27, 0.207_06, 0.605_05, 0.319_66];
+/// Chiffre du niveau (le `2` mesuré) : `x 1248..1349`, même bande verticale.
+const MEASURED_TITLE_DIGIT: [f32; 4] = [0.669_89, 0.207_06, 0.724_10, 0.319_66];
+/// Cartes blanches comptées sur la capture.
+const MEASURED_CARD_COUNT: usize = 5;
+/// Étoiles bleues à quatre branches relevées sur la capture : les deux boîtes
+/// des étincelles (`80 × 108` et `58 × 94`).
+#[cfg_attr(not(test), allow(dead_code))]
+const MEASURED_STARS: [[f32; 4]; MEASURED_SPARKLES] = [
+    [0.136_88, 0.381_68, 0.179_82, 0.484_73],
+    [0.333_33, 0.689_89, 0.364_46, 0.779_58],
+];
+
+/// Rectangle mesuré ramené en pixels de l'écran.
+fn measured_px(band: [f32; 4], width: i32, height: i32) -> [f32; 4] {
+    [
+        band[0] * width as f32,
+        band[1] * height as f32,
+        band[2] * width as f32,
+        band[3] * height as f32,
+    ]
+}
+
+/// Boîte mesurée d'une fiche de `19_011.bin`, quand la capture la donne. La
+/// mesure **remplace** le modèle déduit du code (`anchor`, `stretch`).
+fn measured_box(row: usize, width: i32, height: i32) -> Option<[f32; 4]> {
+    let band = match row {
+        BACKGROUND => MEASURED_PANEL,
+        TITLE => MEASURED_TITLE_WORD,
+        5 | 6 | 7 => MEASURED_TITLE_DIGIT,
+        PLATE => [
+            MEASURED_CARDS[0],
+            MEASURED_CARDS[1],
+            MEASURED_CARDS[2],
+            MEASURED_CARDS[3],
+        ],
+        BUTTON | ZONE => MEASURED_CONTINUE,
+        _ => return None,
+    };
+    Some(measured_px(band, width, height))
+}
+
+/// Place et échelle qui amènent la frame `frame` du sprite dans `rect`.
+fn fit_frame(header: &BspriteHeader, frame: usize, rect: [f32; 4]) -> Option<(Vec2, Vec2)> {
+    let bounds = header.frames.get(frame)?.bounds?;
+    let w = f32::from(bounds.w).max(1.);
+    let h = f32::from(bounds.h).max(1.);
+    Some((
+        vec2(rect[0], rect[1]),
+        vec2((rect[2] - rect[0]) / w, (rect[3] - rect[1]) / h),
+    ))
+}
+
+/// Fond mesuré du panneau `0xb` : intérieur bleu `(41,172,255)` — la couleur
+/// de `FUN_0073de04` (`0x3e23d70a`, `0x3f2d9168`, `0x3f800000`) — puis les
+/// cartes blanches relevées.
+fn paint_measured_backdrop(width: i32, height: i32, alpha: f32, unit: Vec2) {
+    let bleu = measured_px(MEASURED_BLUE_FILL, width, height);
+    draw_rectangle(
+        bleu[0] * unit.x,
+        bleu[1] * unit.y,
+        (bleu[2] - bleu[0]) * unit.x,
+        (bleu[3] - bleu[1]) * unit.y,
+        Color::new(41. / 255., 172. / 255., 1., alpha),
+    );
+    let carte = measured_px(
+        [
+            MEASURED_CARDS[0],
+            MEASURED_CARDS[1],
+            MEASURED_CARDS[2],
+            MEASURED_CARDS[3],
+        ],
+        width,
+        height,
+    );
+    let pas = MEASURED_CARDS[4] * width as f32;
+    for i in 0..MEASURED_CARD_COUNT {
+        let x = carte[0] + pas * i as f32;
+        draw_rectangle(
+            x * unit.x,
+            carte[1] * unit.y,
+            (carte[2] - carte[0]) * unit.x,
+            (carte[3] - carte[1]) * unit.y,
+            Color::new(1., 1., 1., alpha),
+        );
+    }
+}
 
 // 005e0850 cas 0xb : fiches éteintes à l'ouverture — 8 par `word[10] = 0`,
 // 10, 12, 15, 19, 21 par `004cbf70(UI, 0xb, i)`, 11 et 16 par `word[7] = 0`.
@@ -902,6 +990,13 @@ impl LevelUp {
     pub(in crate::loading) fn hit(&self, point: Vec2, width: i32, height: i32) -> bool {
         self.zones.iter().any(|i| {
             let row = &self.rows[*i];
+            // Zone mesurée du bouton CONTINUE quand la capture la donne.
+            if let Some(rect) = measured_box(*i, width, height) {
+                return point.x >= rect[0]
+                    && point.y >= rect[1]
+                    && point.x <= rect[2]
+                    && point.y <= rect[3];
+            }
             let origin = anchor(&self.rows, *i, width, height);
             let delta = point - origin;
             delta.x >= 0.
@@ -964,19 +1059,34 @@ impl LevelUp {
                     frame,
                     anim,
                 } => {
+                    let drawn_frame = anim
+                        .and_then(|a| anim_frame(&self.sprites[*slot].header, a, elapsed_ms))
+                        .unwrap_or(*frame);
+                    let header = &self.sprites[*slot].header;
+                    // La mesure prime sur le modèle (`research/208`).
+                    if let Some((pos, scale)) = measured_box(*row, width, height)
+                        .and_then(|rect| fit_frame(header, drawn_frame, rect))
+                    {
+                        // La mesure est en pixels logiques (`width` × `height`) ;
+                        // le dessin attend des pixels écran, comme le chemin
+                        // modèle qui fait `pos * unit` et `unit * stretch`.
+                        draw_sprite_alpha(
+                            &self.sprites[*slot],
+                            drawn_frame,
+                            pos * unit,
+                            scale * unit,
+                            alpha,
+                        );
+                        return;
+                    }
                     let mut pos = origin(*row);
                     if *row == TITLE {
                         *positions = title_positions(width, *frame, digits, |i| {
-                            Some(i32::from(
-                                self.sprites[*slot].header.frames.get(i)?.bounds?.w,
-                            ))
+                            Some(i32::from(header.frames.get(i)?.bounds?.w))
                         });
                         let Some(xs) = *positions else { return };
                         pos.x = xs[0] as f32;
                     }
-                    let drawn_frame = anim
-                        .and_then(|a| anim_frame(&self.sprites[*slot].header, a, elapsed_ms))
-                        .unwrap_or(*frame);
                     let scale = unit * stretch(&self.rows, *row, width, height);
                     draw_sprite_alpha(&self.sprites[*slot], drawn_frame, pos * unit, scale, alpha);
                 }
@@ -986,6 +1096,19 @@ impl LevelUp {
                     let Some(frame) = digits[*place] else {
                         return;
                     };
+                    let header = &self.sprites[*slot].header;
+                    if let Some((pos, scale)) = measured_box(*row, width, height)
+                        .and_then(|rect| fit_frame(header, frame, rect))
+                    {
+                        draw_sprite_alpha(
+                            &self.sprites[*slot],
+                            frame,
+                            pos * unit,
+                            scale * unit,
+                            alpha,
+                        );
+                        return;
+                    }
                     let Some(xs) = *positions else { return };
                     let pos = vec2(xs[*place + 1] as f32, origin(*row).y);
                     let scale = unit * stretch(&self.rows, *row, width, height);
@@ -1009,8 +1132,18 @@ impl LevelUp {
                 }
             }
         };
+        // Le fond mesuré suit le panneau et précède tout le reste.
+        let mut backdrop = false;
         for piece in &self.pieces[..split] {
+            let is_background = matches!(piece, Piece::Image { row: BACKGROUND, .. });
+            if !backdrop && !is_background {
+                paint_measured_backdrop(width, height, alpha, unit);
+                backdrop = true;
+            }
             paint(piece, &mut positions);
+        }
+        if !backdrop {
+            paint_measured_backdrop(width, height, alpha, unit);
         }
         // 005871cc → 0059cb34, deux passes à 1,6 (0165878c).
         if let Some(template) = &self.number {
@@ -1813,6 +1946,29 @@ mod tests_mesure_capture {
     }
 
     #[test]
+    fn level_up_peint_le_fond_mesure() {
+        let (w, h) = (1863., 1048.);
+        let panneau = measured_box(BACKGROUND, 1863, 1048).expect("panneau mesuré");
+        assert!((panneau[0] - 0.110_04 * w).abs() < 0.01);
+        assert!((panneau[1] - 0.347_33 * h).abs() < 0.01, "ancrage bas");
+        assert!((panneau[2] - 0.890_50 * w).abs() < 0.01);
+        assert!((panneau[3] - 0.969_47 * h).abs() < 0.01);
+        // Intérieur bleu : 1424 × 605 aux pixels, dans le panneau.
+        let bleu = measured_px(MEASURED_BLUE_FILL, 1863, 1048);
+        assert!((bleu[2] - bleu[0] - 1424.).abs() < 6.);
+        assert!((bleu[3] - bleu[1] - 605.).abs() < 6.);
+        // Titre, chiffres et bouton suivent aussi la mesure.
+        assert!(measured_box(TITLE, 1863, 1048).is_some());
+        assert!(measured_box(BUTTON, 1863, 1048).is_some());
+        for place in DIGIT_SLOTS {
+            assert!(measured_box(place, 1863, 1048).is_some());
+        }
+        // Une fiche sans mesure garde le modèle : rien n'est étendu par défaut.
+        assert!(measured_box(MESSAGE, 1863, 1048).is_none());
+        assert!(measured_box(DECOR, 1863, 1048).is_none());
+    }
+
+    #[test]
     fn level_up_titre_bouton_et_cartes_mesures() {
         let centre = |b: [f32; 4]| (b[0] + b[2]) / 2.;
         assert!((centre(MEASURED_TITLE) - 0.5).abs() < 0.005);
@@ -1829,5 +1985,47 @@ mod tests_mesure_capture {
             assert!(MEASURED_BLUE_FILL[3] < MEASURED_PANEL[3]);
             assert!(MEASURED_SPARKLES == 2);
         }
+    }
+}
+
+/// Écart trouvé au lot -7 : la mesure est une fraction du canevas **logique**
+/// (`width` × `height`), mais `draw_sprite_alpha` et `draw_rectangle` peignent
+/// en pixels **écran** — le chemin modèle y convertit par `unit` (`pos * unit`,
+/// `unit * stretch`). Sans cette conversion le panneau mesuré sortait à
+/// `1 / unit` de sa taille (1280 × 720 : 1,125 ; 1920 × 1080 : 1,69) et n'était
+/// donc pas ancré en bas. Ce test fige la conversion.
+#[cfg(test)]
+mod tests_conversion_unite {
+    use super::*;
+
+    fn boite_ecran(row: usize, width: i32, height: i32, unit: Vec2) -> [f32; 4] {
+        let b = measured_box(row, width, height).expect("boîte mesurée");
+        [b[0] * unit.x, b[1] * unit.y, b[2] * unit.x, b[3] * unit.y]
+    }
+
+    #[test]
+    fn level_up_panneau_mesure_couvre_les_memes_fractions_a_toute_resolution() {
+        // 00743f98 : canevas logique 640 en hauteur, largeur au rapport de l'écran.
+        for (ecran_w, ecran_h) in [(1280., 720.), (1920., 1080.), (2560., 1440.)] {
+            let w = (ecran_w * (640. / ecran_h)) as i32;
+            let unit = vec2(ecran_w / w as f32, ecran_h / 640.);
+            let b = boite_ecran(BACKGROUND, w, 640, unit);
+            assert!((b[0] / ecran_w - MEASURED_PANEL[0]).abs() < 0.002, "{ecran_w}");
+            assert!((b[1] / ecran_h - MEASURED_PANEL[1]).abs() < 0.002, "{ecran_w}");
+            assert!((b[2] / ecran_w - MEASURED_PANEL[2]).abs() < 0.002, "{ecran_w}");
+            assert!((b[3] / ecran_h - MEASURED_PANEL[3]).abs() < 0.002, "{ecran_w}");
+        }
+    }
+
+    #[test]
+    fn level_up_interieur_bleu_mesure_1424_605_sur_la_capture() {
+        // La capture de référence est en pixels écran : `unit = 1`.
+        let u = vec2(1., 1.);
+        let b = boite_ecran(BACKGROUND, 1863, 1048, u);
+        assert!((b[2] - b[0] - 1454.).abs() < 8.);
+        assert!((b[3] - b[1] - 652.).abs() < 8.);
+        let bleu = measured_px(MEASURED_BLUE_FILL, 1863, 1048);
+        assert!((bleu[2] - bleu[0] - 1424.).abs() < 6.);
+        assert!((bleu[3] - bleu[1] - 605.).abs() < 6.);
     }
 }
