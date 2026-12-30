@@ -94,6 +94,27 @@ class DumpTest(unittest.TestCase):
         text = self.run_tool("--addr", "0x400020", "--show", "--lines", "6")
         self.assertIn("void FUN_00400020", text)
 
+    def test_dossier_answers_one_term_in_one_call(self):
+        text = self.run_tool("--dossier", "0x86")
+        self.assertIn("constante 134 (0x86)", text)
+        self.assertIn("0x00400000", text)
+        missing = subprocess.run(
+            [sys.executable, str(ROOT / "cases.py"), "--dump", str(self.dump), "--dossier", "0xdead"],
+            capture_output=True, text=True,
+        )
+        self.assertEqual(missing.returncode, 1)
+        self.assertIn("aucune fonction", missing.stdout)
+
+    def test_tree_walks_calls_both_ways(self):
+        text = self.run_tool("--tree", "0x400000", "--depth", "1")
+        self.assertIn("↓ 0x00400010", text)
+        self.assertIn("↓ 0x00400020", text)
+        self.assertIn("↑ 0x00400000", self.run_tool("--tree", "0x400010", "--depth", "1"))
+
+    def test_grep_lists_function_names(self):
+        text = self.run_tool("--grep", "FUN_004000")
+        self.assertIn("3 fonction(s)", text)
+
     def test_addresses_accept_hex_and_bare_hex(self):
         self.assertEqual(parse_addr("0x5faf64"), 0x5FAF64)
         self.assertEqual(parse_addr("5faf64"), 0x5FAF64)

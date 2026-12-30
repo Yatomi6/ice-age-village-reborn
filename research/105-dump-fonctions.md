@@ -10,8 +10,10 @@ projet verrouillé en exclusif, copies de 744 Mo) pour retrouver une fonction.
 | Fonctions (`ListFns.java 0x100000 0x900000`) | **20 233** |
 | Code total | 3 974 524 octets, 196 octets par fonction en moyenne |
 | Débit de décompilation en une passe | 12 070 fonctions en 7 min |
-| Taille du dump complet | ~15–30 Mo de texte |
-| Échecs | 10 sur 15 450 (0,06 %) |
+| Taille du dump complet | **22,7 Mo** de texte, 20 233 blocs |
+| Temps du dump complet | 22,4 min en une passe |
+| Échecs | **12** sur 20 233 (0,06 %) |
+| Appels recensés dans le graphe | 34 300 |
 
 Le dump est un fichier texte unique, **hors du dépôt** :
 `~/tmp/reborn-exports/all.txt`. Format d'un bloc :
@@ -59,7 +61,15 @@ python3 tools/cases.py --addr 0x4cff30 --show --lines 40
 python3 tools/cases.py --find 0x86          # qui manipule la valeur 134
 python3 tools/cases.py --str Mainstore      # qui cite cette chaîne
 python3 tools/cases.py --called-by 0x5faf64 # qui appelle cette fonction
+python3 tools/cases.py --dossier 0x86       # tout sur un terme, en un seul appel
+python3 tools/cases.py --tree 0x4cff30 --depth 2   # graphe d'appels, ↓ et ↑
+python3 tools/cases.py --grep FUN_004c      # nom de fonction
 ```
+
+`--dossier` est la requête à préférer : elle reconnaît une constante, une
+fiche ou une chaîne, liste les fonctions concernées avec leur nombre d'appels
+et d'appelants, et les chaînes qu'elles citent — une seule réponse là où
+`loupe.py` + `appels.py` + `champs.py` en demandaient trois.
 
 Contrôle réel sur le dump partiel (jusqu'à 0x694378) :
 
