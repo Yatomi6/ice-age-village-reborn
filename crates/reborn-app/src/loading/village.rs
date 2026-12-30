@@ -259,20 +259,39 @@ struct Residents {
 /// (`0070f1f4` rend 1) le drapeau `+0x2a6` est abaissé et rien n'est dessiné.
 const BADGE_ANIMATION: usize = 0x2e;
 
-/// `0070f1f4` puis `0070fd9c` : image de la pastille, absente tant que le temps
-/// de production restant n'est pas retombé à zéro (`0073dba0` borne le restant
-/// par le bas, il ne devient jamais négatif).
-fn badge_frame(
+/// `0070f1f4` puis `0070fd9c` : image de la pastille et déplacement de son
+/// aframe, absents tant que le temps de production restant n'est pas retombé à
+/// zéro (`0073dba0` borne le restant par le bas, il ne devient jamais négatif).
+///
+/// L'aframe 157 de l'animation `0x2e` porte `(0, −34)` : `00856964` ajoute le
+/// déplacement de l'aframe à la position du sprite (`0078bdb4` avec pivot nul,
+/// `research/32`), soit **34 px au-dessus** du point de `0073c1b0`. Dessiner
+/// l'image 185 sans ce déplacement laissait la bulle 34 px trop bas.
+fn badge_pose(
     header: &reborn_formats::bsprite::BspriteHeader,
     remaining_ms: i64,
-) -> Option<usize> {
+) -> Option<(usize, [f32; 2])> {
     if remaining_ms >= 1 {
         return None;
     }
     let anim = *header.anims.get(BADGE_ANIMATION)?;
-    Some(usize::from(
-        header.aframes.get(usize::from(anim.first_aframe))?.frame,
+    let step = header.aframes.get(usize::from(anim.first_aframe))?;
+    Some((
+        reborn_core::anim::packed_index(step.frame, step.flags),
+        [f32::from(step.x), f32::from(step.y)],
     ))
+}
+
+/// Position écran de la pastille : point projeté de l'habitat (`0073c1b0`,
+/// 008565dc) plus le déplacement de l'aframe fois l'échelle de l'objet, qui
+/// vaut 1,0 (`008565e4`, `quest::SCALE`). Le terme vertical
+/// `DAT_019ac320 × UI+0x11e50 × [objet+0x350]` de `0070d28c` reste hors de ce
+/// calcul : voir `research/149-pastille-position.md`.
+fn badge_point(pivot: [f32; 2], offset: [f32; 2]) -> [f32; 2] {
+    [
+        pivot[0] + offset[0] * quest::SCALE,
+        pivot[1] + offset[1] * quest::SCALE,
+    ]
 }
 
 /// Empreinte que l'habitat posé par le joueur occupe sur la grille.
@@ -1361,7 +1380,8 @@ impl Projection {
             // corps de l'habitat dans la liste triée. 0070fd9c ne lève `+0x2a6`
             // que pour l'état 2 de 0070f1f4, c'est-à-dire quand 0073dba0 ne rend
             // plus de temps ; pendant la production le drapeau reste abaissé.
-            // 008565e4 pose l'échelle 1,0, sans le zoom du corps.
+            // 008565e4 pose l'échelle 1,0, sans le zoom du corps. Le point est
+            // celui du corps (`0073c1b0`), décalé par l'aframe (`00856964`).
             if let (Some(pivot), Some(production)) = (
                 habitat_pivot,
                 self.residents.as_ref().map(|r| r.production_ms),
@@ -1372,7 +1392,7 @@ impl Projection {
                     p6_clock::now_ms() as i64,
                 );
                 let sheet = &self.sheets[&quest::SHEET_KEY];
-                if let Some(frame) = badge_frame(&sheet.header, remaining) {
+                if let Some((frame, offset)) = badge_pose(&sheet.header, remaining) {
                     let mut item = Item::new(
                         Content::Frame(
                             Atlas {
@@ -1381,7 +1401,7 @@ impl Projection {
                             },
                             frame,
                         ),
-                        pivot,
+                        badge_point(pivot, offset),
                     );
                     item.scale = [quest::SCALE; 2];
                     items.push(item);
@@ -1452,6 +1472,22 @@ mod tests {
     /// pièce, bornes −29, −30, 60 × 61).
     #[test]
     fn the_ready_badge_only_exists_when_production_is_over() {
+        let header = badge_header();
+        // Production en cours : rien, même une milliseconde avant la fin.
+        let running = reborn_core::breeding::production_remaining_ms(5_000, 1_000, 5_999);
+        assert_eq!(running, 1);
+        assert_eq!(super::badge_pose(&header, running), None);
+        // Terminée : la pastille est là, et le restant ne descend pas sous 0.
+        let over = reborn_core::breeding::production_remaining_ms(5_000, 1_000, 6_000);
+        assert_eq!(over, 0);
+        assert_eq!(super::badge_pose(&header, over), Some((185, [0., -34.])));
+        assert_eq!(super::badge_pose(&header, -1), Some((185, [0., -34.])));
+    }
+
+    /// `24_004` réduite à ce que la pastille utilise : l'animation `0x2e`, son
+    /// aframe 157 `(0, −34)` et l'image 185 (bulle 60 × 61 en `−29, −30`,
+    /// pièce 39 × 38 en `−18, −19`), telles que lues dans `meta/24_004.bin`.
+    fn badge_header() -> reborn_formats::bsprite::BspriteHeader {
         let mut anims = vec![
             reborn_formats::bsprite::Anim {
                 aframe_count: 1,
@@ -1463,12 +1499,62 @@ mod tests {
             aframe_count: 1,
             first_aframe: 0,
         };
-        let header = reborn_formats::bsprite::BspriteHeader {
+        let mut modules = vec![reborn_formats::bsprite::Module::FiveBytes; 222];
+        modules[221] = reborn_formats::bsprite::Module::Image {
+            x: 1766,
+            y: 612,
+            w: 60,
+            h: 61,
+        };
+        modules[79] = reborn_formats::bsprite::Module::Image {
+            x: 3,
+            y: 859,
+            w: 39,
+            h: 38,
+        };
+        reborn_formats::bsprite::BspriteHeader {
             flags: 0,
-            modules: Vec::new(),
-            fmodules: Vec::new(),
+            modules,
+            fmodules: vec![
+                reborn_formats::bsprite::FModule {
+                    module: 221,
+                    x: -29,
+                    y: -30,
+                    flags: 0,
+                },
+                reborn_formats::bsprite::FModule {
+                    module: 79,
+                    x: -18,
+                    y: -19,
+                    flags: 0,
+                },
+            ],
             rects: Vec::new(),
-            frames: Vec::new(),
+            frames: {
+                let mut frames = vec![
+                    reborn_formats::bsprite::Frame {
+                        fmodule_count: 0,
+                        first_fmodule: 0,
+                        rect_count: 0,
+                        bounds: None,
+                        collision: None,
+                    };
+                    186
+                ];
+                frames[185] = reborn_formats::bsprite::Frame {
+                    fmodule_count: 2,
+                    first_fmodule: 0,
+                    rect_count: 1,
+                    bounds: Some(reborn_formats::bsprite::Rect {
+                        x: -29,
+                        y: -30,
+                        w: 60,
+                        h: 61,
+                    }),
+                    collision: None,
+                };
+                frames
+            },
             aframes: vec![reborn_formats::bsprite::AFrame {
                 frame: 185,
                 time: 64,
@@ -1483,16 +1569,39 @@ mod tests {
             tail_meta: 0,
             pixel_format: None,
             header_len: 0,
+        }
+    }
+
+    /// `0070d28c` pose la pastille au point du corps (`0073c1b0`, échelle 1,0)
+    /// et `00856964` y ajoute le déplacement de l'aframe : la bulle de l'image
+    /// 185 (module 221 en `−29, −30`) monte de 34 px au-dessus du pivot, donc
+    /// son bord haut à `pivot_y − 64` et son centre à `pivot_y − 34`.
+    #[test]
+    fn the_ready_badge_sits_above_the_habitat_pivot() {
+        let header = badge_header();
+        let pivot = [320., 480.];
+        let (frame, offset) = super::badge_pose(&header, 0).unwrap();
+        let point = super::badge_point(pivot, offset);
+        assert_eq!(point, [320., 446.]);
+        let atlas = reborn_render::Atlas {
+            id: 0,
+            header: &header,
         };
-        // Production en cours : rien, même une milliseconde avant la fin.
-        let running = reborn_core::breeding::production_remaining_ms(5_000, 1_000, 5_999);
-        assert_eq!(running, 1);
-        assert_eq!(super::badge_frame(&header, running), None);
-        // Terminée : la pastille est là, et le restant ne descend pas sous 0.
-        let over = reborn_core::breeding::production_remaining_ms(5_000, 1_000, 6_000);
-        assert_eq!(over, 0);
-        assert_eq!(super::badge_frame(&header, over), Some(185));
-        assert_eq!(super::badge_frame(&header, -1), Some(185));
+        let view = reborn_render::Viewport::new([640, 960], [640, 960]).unwrap();
+        let views = reborn_render::compose(
+            view,
+            &[reborn_render::Item::new(
+                reborn_render::Content::Frame(atlas, frame),
+                point,
+            )],
+        );
+        assert_eq!(views.len(), 2);
+        // La bulle, à `−29, −30` du point : bord haut 34 px au-dessus du pivot.
+        assert_eq!(views[0].destination.origin, [291., 416.]);
+        assert_eq!(views[0].destination.size, [60., 61.]);
+        // La pièce d'or, à `−18, −19` du point.
+        assert_eq!(views[1].destination.origin, [302., 427.]);
+        assert_eq!(views[1].destination.size, [39., 38.]);
     }
 
     /// 0073c2bc et 0073cb08 : la bulle est ancrée par les bornes de son image
