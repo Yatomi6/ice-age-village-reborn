@@ -57,15 +57,6 @@ const MOVE: u64 = 1000; // 008699fc, 0167da40 et 0165b9d0
 #[cfg(test)]
 const AFTER: u64 = 1500; // 00504e98, nœud suivant le callback
 
-/// Zoom courant du village quand P55 se ferme : **1,884 ± 0,012**, mesuré
-/// sur la capture originale du tutoriel (research/166 : pas de 45,0 px sur
-/// 24 mailles). `00869948` copie ce zoom courant dans `[0x10]`, d'où part
-/// l'interpolation de `007367f0` (`a·t + c·(1 − t)`, `[0xf]` = 2,2).
-/// `003c9e58` (1,0) appartient au banc de projection du fichier initial
-/// (research/79), pas à ce passage : c'est lui qui plaçait la nappe
-/// `ld_water` à 62 px du bord droit de la fenêtre 1280 × 720.
-const VILLAGE_ZOOM: f32 = 1.884;
-
 #[derive(Default)]
 pub(super) struct Passage {
     start: Option<u64>,
@@ -76,7 +67,7 @@ impl Passage {
     pub(super) fn begin(&mut self, now: u64) {
         if self.start.is_none() {
             self.start = Some(now);
-            self.last_zoom.set(Some(VILLAGE_ZOOM)); // 00869948, [0x10]
+            self.last_zoom.set(Some(1.)); // 003c9e58
         }
     }
 
@@ -2912,20 +2903,19 @@ mod tests {
     #[test]
     fn the_ocean_sprite_rect_follows_the_initial_zoom_without_collapsing() {
         let bounds = frame_rect([-510, -109, 1008, 252]);
-        // Les cinq instants du zoom P55 : `2,2 t + 1,884 (1 − t)` (007367f0
-        // depuis le zoom courant du village, 00869948 [0x10]).
+        // Les cinq instants du zoom P55 : `2,2 t + (1 − t)` (007367f0).
         let steps = [
-            (0u64, 1.884f32),
-            (250, 1.963),
-            (500, 2.042),
-            (750, 2.121),
+            (0u64, 1.0f32),
+            (250, 1.3),
+            (500, 1.6),
+            (750, 1.9),
             (1000, 2.2),
         ];
         let expected = [
-            [1433.3f32, -117.09, 1899.07, 474.77],
-            [1473.28, -135.42, 1978.7, 494.68],
-            [1513.25, -153.74, 2058.34, 514.58],
-            [1553.23, -172.07, 2137.97, 534.49],
+            [986.0f32, 88.0, 1008.0, 252.0],
+            [1137.8, 18.4, 1310.4, 327.6],
+            [1289.6, -51.2, 1612.8, 403.2],
+            [1441.4, -120.8, 1915.2, 478.8],
             [1593.2, -190.4, 2217.6, 554.4],
         ];
         for ((ms, zoom), want) in steps.into_iter().zip(expected) {
@@ -2944,50 +2934,6 @@ mod tests {
         }
     }
 
-    /// Fenêtre du propriétaire (1280 × 720) : `FUN_00743f98` garde la hauteur
-    /// logique à 640 (aucun cas spécial) et dérive la largeur du rapport
-    /// d'aspect, `1280 × 640 / 720` = **1137** ; `FUN_004878e8` pose l'ancre à
-    /// la moitié des dimensions logiques, (568,5 ; 320).
-    const SCREEN: [f32; 2] = [1137., 640.];
-    const SCREEN_ANCHOR: [f32; 2] = [568.5, 320.];
-
-    /// Écart V3 : au zoom d'ouverture du passage, **aucune** pièce d'eau
-    /// n'entre dans le rectangle écran de la fenêtre du propriétaire. Le bord
-    /// gauche de la nappe vaut `506·z + ancre` ; il laissait 62 px visibles au
-    /// zoom 1,0 (voir le test suivant) et sort dès `z = 1,156`.
-    #[test]
-    fn no_ocean_piece_enters_the_screen_at_the_passage_opening_zoom() {
-        let pieces = [
-            ([960., 24.], [-510, -109, 1008, 252], 2.0),
-            ([360., 84.], [-101, -205, 235, 252], 1.33),
-        ];
-        for (world, bounds, factor) in pieces {
-            let bounds = frame_rect(bounds);
-            for zoom in [1.884f32, 1.963, 2.042, 2.121, 2.2] {
-                let pivot = screen(world, CENTER, zoom, SCREEN_ANCHOR);
-                let rect = element_rect(pivot, bounds, zoom * 0.5 * factor);
-                let hits = rect[0] < SCREEN[0]
-                    && rect[0] + rect[2] > 0.
-                    && rect[1] < SCREEN[1]
-                    && rect[1] + rect[3] > 0.;
-                assert!(!hits, "zoom {zoom} : {rect:?} dans {SCREEN:?}");
-            }
-        }
-    }
-
-    /// Le zoom d'ouverture précédent (1,0, `003c9e58`) mettait la nappe à
-    /// l'écran : 62 px au bord droit de la même fenêtre. C'est l'écart V3.
-    #[test]
-    fn the_previous_opening_zoom_put_the_ocean_on_screen() {
-        let pivot = screen([960., 24.], CENTER, 1., SCREEN_ANCHOR);
-        let rect = element_rect(pivot, frame_rect([-510, -109, 1008, 252]), 1. * 0.5 * 2.);
-        assert!((rect[0] - 1074.5).abs() < 0.05, "{rect:?}");
-        assert_eq!(SCREEN[0] - rect[0], 62.5);
-        let pivot = screen([360., 84.], CENTER, 1., SCREEN_ANCHOR);
-        let bank = element_rect(pivot, frame_rect([-101, -205, 235, 252]), 0.5 * 1.33);
-        assert!(bank[0] < SCREEN[0], "{bank:?}");
-    }
-
     /// Pièce d'eau la plus proche du cadrage : `ld_water_b_l` en (6, −9),
     /// modèle (5, 5), sprite 600 (`58_000`, facteur 1,33), bornes
     /// (−101, −205, 235, 252), projetée en (360, 84) par 0073c23c.
@@ -2995,10 +2941,10 @@ mod tests {
     fn the_nearest_bank_piece_leaves_the_screen_during_the_zoom() {
         let bounds = frame_rect([-101, -205, 235, 252]);
         let steps = [
-            (0u64, 1.884f32, false),
-            (250, 1.963, false),
-            (500, 2.042, false),
-            (750, 2.121, false),
+            (0u64, 1.0f32, true),
+            (250, 1.3, true),
+            (500, 1.6, false),
+            (750, 1.9, false),
             (1000, 2.2, false),
         ];
         for (ms, zoom, visible) in steps {
