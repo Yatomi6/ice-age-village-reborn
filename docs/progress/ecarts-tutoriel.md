@@ -33,6 +33,8 @@ comparaison privée et l’essai propriétaire avant de fermer une ligne.
 | P1 | Le panneau de recherche d’un compagnon affiche la vignette de l’animal. | [P6](../../research/88-p6.md). Résoudre le modèle et la frame dans le contexte de la sélection. |
 | P2 | Le rendement de l’habitat est affiché. | Suivre le calcul, l’unité et le format localisé depuis le modèle vers P6. |
 | P3 | Le temps de production est affiché. | Identifier l’origine du temps, le format et la fréquence de mise à jour de P6. |
+| V5 | La **barre supérieure du HUD** (XP, ressources, niveau) doit être visible à un moment du tutoriel : **après l’achat du paresseux**, **après la montée au niveau 2**. (Signalé par le propriétaire le 30 décembre 2026.) | [HUD](../../research/79-hud-habitat.md), `UNKNOWNS` U029 : conditions d’affichage de la barre (`FUN_005e0850`, `FUN_005540c4`, `UI+0xa33`, `UI+0xa36`). Relever les champs du profil qui l’allument et le moment exact de son apparition. |
+| V6 | **Sid reste immobile** quand il faut cliquer sur la quête, après le niveau 2. (Signalé par le propriétaire le 30 décembre 2026.) | Le porteur doit rester arrêté pendant la fenêtre de dialogue : voir le relais [quete-bulle-sid-3](relais-quete-bulle-sid-3.md) §« À appliquer » (`herd.activate` relance Sid après `00499958`). |
 
 Conserver aussi les contrôles antérieurs de U030 sur l’apparition des
 deux occupants, leur orientation, les effets de pose et les raccords du sol.
