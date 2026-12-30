@@ -20,11 +20,12 @@ const CHECK_MS: u64 = 0x1389;
 /// 0071b7fc : tirage de la durée du trajet, `rand % 4000 + 8000`.
 const WALK_MS: u64 = 8000;
 const WALK_JITTER: u32 = 4000;
-/// 0065bfd0 et 0065c000 : une case vaut (12·(x−y), 6·(x+y)) dans le monde du
-/// binaire (DAT_01986850 et DAT_01986854, moitié de 24/12). La scène projette
-/// avec GRID (half 24/12), deux fois plus grand : cibles et vitesses suivent
-/// la même échelle.
-const CELL: [f32; 2] = [12., 6.];
+/// 0065bfd0, 0065c000, 0065c030 et 0065c044 : une case vaut (24·(x−y),
+/// 12·(x+y)) dans le monde, et (24·(x−y), 12·(x+y) + 12) pour une cible,
+/// c'est-à-dire projetée par GRID (DAT_01986850 = 24 et DAT_01986854 = 12,
+/// relus dans `libiceage.so` à 0x1986850 et 0x1986854 ; 0065c044 ajoute le
+/// demi-pas de DAT_01986854).
+const HALF: [f32; 2] = [24., 12.];
 /// 0071e58c, table à UI+0x728 indexée par le numéro d'acteur (+0x340).
 const SPEEDS: [Option<f32>; 12] = [
     Some(0.6),
@@ -44,6 +45,9 @@ const SPEEDS: [Option<f32>; 12] = [
 pub(super) const SEARCH_MASK: u32 = 0x801;
 /// 0073b304 : champ +0x284 de l'acteur.
 const PRIORITY: i32 = 3;
+/// 0073b304 : empreinte d'un acteur (`+0x288`, `+0x28c`) ; 0073d0ec ne la
+/// remplace pas, le nom d'un acteur est vide (00458174) donc 0073b5fc rend 0.
+const ACTOR_SIZE: [i32; 2] = [1, 1];
 /// 0071c050 pose l'échelle entière du sprite par 008565e4 : zoom × 0,75.
 /// 006e21f8 écrit 2,0 (0x40000000) dans +0x254 de la feuille /46 pour les
 /// indices 3 à 7, mais ce champ n'est lu que par 00878b830/00878b868 (taille
@@ -152,18 +156,15 @@ impl Herd {
         passable(self.cell_value(cell))
     }
 
-    /// Rapport entre la projection de la scène et celle du binaire.
-    fn scale(&self) -> f32 {
-        super::GRID.half[0] as f32 / CELL[0]
-    }
-
     /// 0065c030 et 0065c044, avec le demi-pas de 0065c044 sur y.
     fn world_of(&self, cell: [i32; 2]) -> [f32; 2] {
-        let k = self.scale();
-        [
-            CELL[0] * (cell[0] - cell[1]) as f32 * k,
-            (CELL[1] * (cell[0] + cell[1]) as f32 + CELL[1]) * k,
-        ]
+        let [x, y] = cell;
+        [HALF[0] * (x - y) as f32, HALF[1] * (x + y) as f32 + HALF[1]]
+    }
+
+    /// 0071b508 et 0071c0fc : rayon d'arrivée `DAT_0198684c >> 2`, soit 6.
+    fn reach(&self) -> f32 {
+        (super::GRID.full[1] >> 2) as f32
     }
 
     /// 0071b70c : la case voisine désignée par la direction courante.
@@ -288,15 +289,33 @@ impl Herd {
         0
     }
 
-    /// 0071b84c (tous les acteurs) et 0071b9b8 (ceux en marche). L'emprise
-    /// (+0x288, +0x28c) garde la valeur nulle du constructeur 0073b144.
-    fn neighbour(&self, index: usize, walking: bool) -> bool {
-        let own = &self.list[index];
-        self.list.iter().enumerate().any(|(other, walker)| {
+    /// 0071b970 : `règle 0xc0 < maintenant − (+0x2c8)` de l'autre acteur.
+    fn social_expired(&self, other: usize, now: u64) -> bool {
+        now.saturating_sub(self.list[other].social_since) > self.social_ms
+    }
+
+    /// 0071b910 : l'emprise de l'acteur (`+0x288`, `+0x28c` = 1 × 1 par
+    /// 0073b304, aucun modèle : 0073b5fc rend nul sur le nom vide posé par
+    /// 00458174) recouvre celle de l'autre, élargie du rayon `0xc1`.
+    fn overlaps(&self, index: usize, other: usize) -> bool {
+        let (a, b) = (&self.list[index], &self.list[other]);
+        let r = self.radius;
+        a.cell[0] < b.cell[0] + ACTOR_SIZE[0] + r
+            && b.cell[0] - r < a.cell[0] + ACTOR_SIZE[0]
+            && a.cell[1] < b.cell[1] + ACTOR_SIZE[1] + r
+            && b.cell[1] - r < a.cell[1] + ACTOR_SIZE[1]
+    }
+
+    /// 0071b84c (tous les acteurs, horloge sociale de l'autre expirée) et
+    /// 0071b9b8 (0071b9b8(param_1, 1) ne compte que les marcheurs). Le binaire
+    /// compte aussi les éléments de couche `+0x2b0` 0 et 1 (0071b84c), dont la
+    /// couche n'est pas connue ici : le test reste limité aux acteurs.
+    fn neighbour(&self, index: usize, now: u64, walking: bool) -> Option<usize> {
+        (0..self.list.len()).find(|&other| {
             other != index
-                && (!walking || walker.direction != 0)
-                && (own.cell[0] - walker.cell[0]).abs() < self.radius
-                && (own.cell[1] - walker.cell[1]).abs() < self.radius
+                && self.social_expired(other, now)
+                && (!walking || self.list[other].direction != 0)
+                && self.overlaps(index, other)
         })
     }
 
@@ -308,7 +327,7 @@ impl Herd {
         }
         let mut position = self.list[index].world;
         let cell = self.list[index].cell;
-        let reach = CELL[1] / 4. * self.scale();
+        let reach = self.reach();
         if distance_squared(self.list[index].target, position) < reach * reach
             && !self.next_cell(index).is_some_and(|c| self.passable_at(c))
         {
@@ -317,7 +336,11 @@ impl Herd {
         }
         let step = dt as f32 / 1000.;
         let speed = self.list[index].speed;
-        let (dx, dy) = (speed * 24. * self.scale(), speed * 12. * self.scale());
+        // +0x318 = vitesse × DAT_01986848 (48), +0x31c = vitesse × 24.
+        let (dx, dy) = (
+            speed * super::GRID.full[0] as f32,
+            speed * super::GRID.full[1] as f32,
+        );
         match direction {
             1 => {
                 position[0] -= step * dx;
@@ -383,11 +406,10 @@ impl Herd {
 
     /// 0073c23c : l'acteur est posé sur une case, emprise nulle.
     fn teleport(&mut self, index: usize, cell: [i32; 2]) {
-        let k = self.scale();
         self.list[index].cell = cell;
         self.list[index].world = [
-            CELL[0] * (cell[0] - cell[1]) as f32 * k,
-            CELL[1] * (cell[0] + cell[1]) as f32 * k,
+            HALF[0] * (cell[0] - cell[1]) as f32,
+            HALF[1] * (cell[0] + cell[1]) as f32,
         ];
         self.list[index].key = villager_key(
             PRIORITY,
@@ -421,7 +443,7 @@ impl Herd {
             self.set_target(index);
             return;
         }
-        let reach = CELL[1] / 4. * self.scale();
+        let reach = self.reach();
         if self.list[index].steps > 1
             && distance_squared(self.list[index].target, self.list[index].world) < reach * reach
         {
@@ -437,8 +459,19 @@ impl Herd {
     /// 0071ee64 : la mise à jour d'un acteur pour une image.
     fn tick(&mut self, index: usize, now: u64, dt: u64) {
         let social = now.saturating_sub(self.list[index].social_since) > self.social_ms
-            && self.neighbour(index, false);
-        if !social {
+            && self.neighbour(index, now, false).is_some();
+        if social {
+            // 0071e660 et 00721f44 : +0x2c8 = maintenant, arrêt par 0071b45c,
+            // animation d'attente (variante × 9 + 4), +0x320 = maintenant et
+            // +0x330 = 0071b7fc. La machine d'état est sautée comme dans le
+            // binaire (LAB_0071f080).
+            self.list[index].social_since = now;
+            self.set_direction(index, 0);
+            self.list[index].animation =
+                usize::try_from(self.list[index].variant * 9 + 4).unwrap_or(4);
+            self.list[index].idle_since = now;
+            self.list[index].walk_ms = WALK_MS + u64::from(self.draw() % WALK_JITTER);
+        } else {
             if self.list[index].direction == 0 {
                 if now.saturating_sub(self.list[index].idle_since) >= IDLE_MS {
                     let direction = self.choose(index, false);
@@ -450,7 +483,7 @@ impl Herd {
                 let mut stop = true;
                 if now.saturating_sub(self.list[index].idle_since) <= self.list[index].walk_ms {
                     if now.saturating_sub(self.list[index].check_since) < CHECK_MS
-                        || !self.neighbour(index, true)
+                        || self.neighbour(index, now, true).is_none()
                     {
                         stop = false;
                     } else {
@@ -664,7 +697,6 @@ pub(super) fn load(
         *state = state.wrapping_mul(1664525).wrapping_add(1013904223);
         *state % 0x7fff_ffff
     };
-    let k = super::GRID.half[0] as f32 / CELL[0];
     let mut list = Vec::new();
     for (acteur, &(slot, enabled)) in SLOTS.iter().enumerate() {
         if !enabled {
@@ -691,10 +723,7 @@ pub(super) fn load(
             key: villager_key(PRIORITY, world[0], world[1]),
             cell: [x, y],
             // 0071b24c puis 0071b7fc : cible et durée du premier trajet.
-            target: [
-                CELL[0] * (x - y) as f32 * k,
-                (CELL[1] * (x + y) as f32 + CELL[1]) * k,
-            ],
+            target: [HALF[0] * (x - y) as f32, HALF[1] * (x + y) as f32 + HALF[1]],
             direction: 0,
             variant: 0,
             speed: SPEEDS.get(acteur).copied().flatten()?,
@@ -1028,10 +1057,9 @@ mod tests {
         let before = herd.list[0].world;
         let (moved, changed) = herd.advance(0, 1000);
         assert!(moved && changed);
-        // 0.6 × 24 (DAT_01986848) par seconde, à l'échelle de la scène.
-        let k = super::super::GRID.half[0] as f32 / CELL[0];
-        assert!((herd.list[0].world[0] - before[0] - 0.6 * 24. * k).abs() < 0.01);
-        assert!((herd.list[0].world[1] - before[1] - 0.6 * 12. * k).abs() < 0.01);
+        // +0x318 = 0,6 × 48 (DAT_01986848) et +0x31c = 0,6 × 24 par seconde.
+        assert!((herd.list[0].world[0] - before[0] - 0.6 * 48.).abs() < 0.01);
+        assert!((herd.list[0].world[1] - before[1] - 0.6 * 24.).abs() < 0.01);
     }
 
     /// 0071b508 : une case fermée colle la position sur la cible et rend 0.
@@ -1134,19 +1162,125 @@ mod tests {
         );
     }
 
-    /// 0071b84c : le voisinage se compte en cases, rayon 21_000 réglage 0xc1.
+    /// 0071b84c, 0071b9b8 et 0071b910 : un autre acteur compte quand son
+    /// horloge sociale (+0x2c8, 0071b970) a expiré et que son emprise 1 × 1
+    /// recouvre la nôtre élargie du rayon 0xc1 = 2 (|dx| ≤ 2, |dy| ≤ 2).
     #[test]
-    fn a_neighbour_blocks_the_walk_update() {
+    fn a_neighbour_is_counted_within_the_radius_and_its_social_clock() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        let mut second = walker([6, 4]);
+        second.direction = 2;
+        herd.list.push(second);
+        herd.update(0);
+        // 0071b970 : à moins de 60 000 ms, l'autre n'est pas compté.
+        assert_eq!(herd.neighbour(0, 1000, false), None);
+        assert_eq!(herd.neighbour(0, 60_000, false), None);
+        let now = 60_001;
+        assert_eq!(herd.neighbour(0, now, false), Some(1));
+        assert_eq!(herd.neighbour(0, now, true), Some(1));
+        // 0071b9b8(param_1, 1) ne compte que les marcheurs.
+        herd.list[1].direction = 0;
+        assert_eq!(herd.neighbour(0, now, true), None);
+        assert_eq!(herd.neighbour(0, now, false), Some(1));
+        // 0071b910 : |dx| = 3 sort du rayon 2 + l'emprise 1.
+        herd.list[1].cell = [7, 4];
+        assert_eq!(herd.neighbour(0, now, false), None);
+        // |dy| = 2 tient encore, |dy| = 3 non.
+        herd.list[1].cell = [4, 6];
+        assert_eq!(herd.neighbour(0, now, false), Some(1));
+        herd.list[1].cell = [4, 7];
+        assert_eq!(herd.neighbour(0, now, false), None);
+        herd.list[1].cell = [5, 5];
+        assert_eq!(herd.neighbour(0, now, false), Some(1));
+    }
+
+    /// 0071bbb4 et 0071b70c ne consultent que la grille (slot +0xf8 =
+    /// 0071f2d8) : un acteur posé sur la case testée ne change ni la
+    /// direction rendue ni la cible.
+    #[test]
+    fn direction_and_target_tests_ignore_the_other_actors() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        // L'autre acteur occupe la case que 0071bbb4 vérifie en premier
+        // (tirage 0 : (x, y−1) puis (x, y−2)) et celle de la cible.
+        herd.list.push(walker([4, 3]));
+        herd.list.push(walker([5, 4]));
+        herd.update(0);
+        assert_eq!(herd.choose(0, false), 1);
+        herd.set_direction(0, 2);
+        herd.set_target(0);
+        assert_eq!(herd.list[0].target, herd.world_of([5, 4]));
+    }
+
+    /// 0071ee64 : un marcheur s'arrête quand la case voisine porte un autre
+    /// marcheur (0071b9b8(param_1, 1)) dont l'horloge sociale a expiré
+    /// (0071b970). Celle de l'acteur testé, fraîche, écarte la branche
+    /// sociale : c'est bien le test de distance qui arrête le pas.
+    #[test]
+    fn a_walking_neighbour_stops_the_step() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        let mut other = walker([5, 4]);
+        other.direction = 2;
+        herd.list.push(other);
+        herd.update(0);
+        herd.set_direction(0, 2);
+        herd.list[0].idle_since = 0;
+        herd.list[0].walk_ms = 100_000;
+        herd.list[0].check_since = 0;
+        herd.list[0].social_since = 60_000;
+        herd.update(60_001);
+        assert_eq!(herd.list[0].direction, 0, "0071b9b8 arrête le marcheur");
+        assert_eq!(herd.list[0].check_since, 60_001);
+        // Horloge de l'autre rafraîchie : 0071b970 le retire du compte.
+        herd.list[1].social_since = 60_000;
+        herd.list[0].direction = 2;
+        herd.list[0].idle_since = 60_001;
+        herd.list[0].check_since = 0;
+        herd.list[0].walk_ms = 100_000;
+        herd.update(70_000);
+        assert_ne!(herd.list[0].direction, 0, "plus de voisin compté");
+    }
+
+    /// 0071e660 et 00721f44 : la branche sociale (0071ee64) arrête l'acteur
+    /// sur l'animation d'attente `variante × 9 + 4`, remet +0x2c8 à
+    /// maintenant et +0x330 par 0071b7fc.
+    #[test]
+    fn the_social_branch_greets_and_resets_the_social_clock() {
         let mut herd = herd(0x001, [4, 4], 2);
         let mut second = walker([5, 4]);
         second.direction = 2;
         herd.list.push(second);
-        assert!(herd.neighbour(0, false));
-        assert!(herd.neighbour(0, true));
-        herd.list[1].direction = 0;
-        assert!(
-            !herd.neighbour(0, true),
-            "0071b9b8 ne compte que les marcheurs"
-        );
+        herd.update(0);
+        herd.set_direction(0, 2);
+        herd.list[0].variant = 1;
+        herd.list[0].social_since = 0;
+        // 60 000 ms écoulés et un voisin : la machine d'état est sautée.
+        herd.list[0].idle_since = 59_000;
+        herd.list[0].walk_ms = 60_000;
+        herd.update(60_001);
+        assert_eq!(herd.list[0].direction, 0, "0071b45c(param_1, 0)");
+        assert_eq!(herd.list[0].animation, 13, "variante 1 × 9 + 4");
+        assert_eq!(herd.list[0].social_since, 60_001);
+        assert!((8000..12_000).contains(&herd.list[0].walk_ms));
+        // Le tic suivant ne reprend pas la branche sociale : 0x2c8 est frais.
+        let before = herd.list[0].social_since;
+        herd.update(60_017);
+        assert_eq!(herd.list[0].social_since, before);
+    }
+
+    /// 0071b910 : l'emprise de l'acteur (1 × 1, 0073b304) décalée d'une case
+    /// sort du recouvrement, quelle que soit la direction.
+    #[test]
+    fn an_actor_keeps_its_one_cell_footprint() {
+        assert_eq!(ACTOR_SIZE, [1, 1]);
+        let mut herd = herd(0x001, [4, 4], 2);
+        herd.list.push(walker([4, 5]));
+        let now = 60_001;
+        herd.update(0);
+        assert!(herd.overlaps(0, 1));
+        herd.list[1].cell = [4, 6];
+        assert!(herd.overlaps(0, 1), "|dy| = 2 est encore dans le rayon");
+        herd.list[1].cell = [4, 7];
+        assert!(!herd.overlaps(0, 1));
+        let _ = now;
     }
 }

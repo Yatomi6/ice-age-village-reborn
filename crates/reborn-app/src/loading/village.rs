@@ -57,6 +57,7 @@ struct Sheet {
     factor: f32,
 }
 
+#[derive(Clone, Copy)]
 struct Placement {
     sheet: u16,
     animation: usize,
@@ -70,7 +71,16 @@ struct Placement {
     /// Clé +0x274 de l'élément fixe ; pour un marcheur, la clé courante est
     /// celle de son Walker (0071c298, slot +0xa8).
     key: i32,
+    /// L'habitat du panneau (aperçu 00714304, habitat arrivé 00709928) : les
+    /// occupants et l'effet sont dessinés juste après lui, dans la liste triée,
+    /// comme le slot +0x60 du binaire.
+    residents: bool,
 }
+
+/// 0073b304 par 0073b144, appelé par 00714304 (aperçu) et 00709928 (habitat
+/// arrivé) : +0x284 = 3. Aucun autre écrivain de +0x284 sur ces deux classes
+/// (00497fc8 ne pose 2 que pour le modèle 0x10063).
+const HABITAT_PRIORITY: i32 = 3;
 
 /// 0073b768 : dès que le pas change la clé d'un élément (`+0x274` comparé au
 /// slot `+0xa8` par 0071ee64), l'élément est retiré puis réinséré dans la
@@ -422,6 +432,7 @@ impl Projection {
                 scale: 0.5, // 004c78b8
                 walker: None,
                 key: 0,
+                residents: false,
             })
         };
         for o in &map.objects {
@@ -457,7 +468,20 @@ impl Projection {
             let cell = GRID.cell(CENTER.map(|v| v as i32))?;
             let (x, y) = reborn_core::tutorial::first_habitat_anchor(&map, &elements, model, cell)?;
             eprintln!("Contrôle P19 depuis {cell:?} vers ({x},{y}), sans achat.");
-            let building = prepare(&model.name, x, y)?;
+            let mut building = prepare(&model.name, x, y)?;
+            // 00497fc8 puis 0052fd10 : l'aperçu (00714304) et l'habitat arrivé
+            // (00709928) entrent dans la liste de la couche 0, triés par le
+            // slot +0xa8 = 0073dd6c : priorité +0x284 = 3 (0073b304), et
+            // +0x248/+0x24c = moitié de l'empreinte (0073d0ec). Ils passent
+            // donc devant ou derrière un marcheur selon leur clé, comme lui.
+            building.key = reborn_core::village::building_key(
+                HABITAT_PRIORITY,
+                (x as i16, y as i16),
+                (f32::from(model.height) * 0.5, f32::from(model.width) * 0.5),
+                GRID.half.into(),
+            );
+            building.residents = true;
+            insert_sorted(&mut keys, &mut ordered, building.key, building);
             // 0070be70, 0070bef0, 0070bbf8. Profil sans animation alternative.
             if model.v134 as i16 >= 0 || model.v12c != 100 {
                 return None;
@@ -548,6 +572,7 @@ impl Projection {
                     scale: walkers::SCALE,
                     walker: Some(rang),
                     key: walker.key,
+                    residents: false,
                 },
             );
         }
@@ -885,7 +910,7 @@ impl Projection {
         let ordered = draw_order(&keys)
             .into_iter()
             .map(|index| &self.objects[index]);
-        for obj in ordered.chain(extra) {
+        for obj in ordered {
             let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
             let sheet = &self.sheets[&obj.sheet];
             let pivot = screen(world, center, zoom, anchor);
@@ -905,16 +930,13 @@ impl Projection {
             );
             item.scale = [zoom * obj.scale * sheet.factor; 2]; // 004c78b8, 0071c050
             items.push(item);
-        }
-        if let Some(obj) = extra {
-            self.draw_residents(
-                &mut items,
-                obj,
-                screen(obj.world, center, zoom, anchor),
-                zoom * 0.5,
-                now,
-                playing,
-            )?;
+            // 0070c830 et 0070b34c : les occupants et l'effet de l'habitat
+            // suivent sa propre entrée dans la liste triée, donc un marcheur
+            // placé devant lui passe par-dessus.
+            if obj.residents && extra.is_some() {
+                let pivot = screen(obj.world, center, zoom, anchor);
+                self.draw_residents(&mut items, obj, pivot, zoom * 0.5, now, playing)?;
+            }
         }
         // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
         items.reverse();
@@ -1041,6 +1063,7 @@ mod tests {
             scale: 0.75,
             walker,
             key: 0,
+            residents: false,
         };
         let mut keys = vec![100];
         let mut ordered = vec![place(0, 0, [0., 0.], None)];
@@ -1077,6 +1100,92 @@ mod tests {
         assert_eq!(draw_order(&keys), vec![1, 0, 2]);
         keys[1] = 400;
         assert_eq!(draw_order(&keys), vec![0, 2, 1]);
+    }
+
+    /// 0073dd6c : l'aperçu (00714304) et l'habitat arrivé (00709928) portent
+    /// le slot +0xa8 des bâtiments. Leur clé vaut priorité 3 (0073b304) et
+    /// moitié d'empreinte (+0x248/+0x24c de 0073d0ec) : ani_sloth 4 × 4 en
+    /// (8, 3) donne u = 10, v = 5, y = 180, colonne 0, clé 0x030b4000.
+    #[test]
+    fn the_habitat_is_sorted_by_its_building_key() {
+        let habitat = reborn_core::village::building_key(
+            HABITAT_PRIORITY,
+            (8, 3),
+            (4. * 0.5, 4. * 0.5),
+            GRID.half.into(),
+        );
+        assert_eq!(habitat, 0x030b_4000);
+        // Marcheur derrière l'habitat : (8, 2), monde [144, 132].
+        let behind = reborn_core::village::villager_key(3, 144., 132.);
+        // Marcheur devant : (12, 4), monde [192, 204].
+        let front = reborn_core::village::villager_key(3, 192., 204.);
+        assert!(behind < habitat && habitat < front);
+        let mut keys = vec![behind];
+        let mut ordered = vec![Placement {
+            sheet: 5,
+            animation: 6,
+            world: [144., 132.],
+            scale: 0.75,
+            walker: Some(0),
+            key: behind,
+            residents: false,
+        }];
+        insert_sorted(
+            &mut keys,
+            &mut ordered,
+            front,
+            Placement {
+                sheet: 3,
+                animation: 5,
+                world: [192., 204.],
+                scale: 0.75,
+                walker: Some(1),
+                key: front,
+                residents: false,
+            },
+        );
+        insert_sorted(
+            &mut keys,
+            &mut ordered,
+            habitat,
+            Placement {
+                sheet: 0,
+                animation: 2,
+                world: [120., 228.],
+                scale: 0.5,
+                walker: None,
+                key: habitat,
+                residents: true,
+            },
+        );
+        assert_eq!(
+            draw_order(&keys),
+            vec![0, 1, 2],
+            "derrière, habitat, devant : la clé seule décide"
+        );
+        assert_eq!(keys, vec![behind, habitat, front]);
+        let residents: Vec<_> = ordered.iter().map(|p| p.residents).collect();
+        assert_eq!(residents, vec![false, true, false]);
+    }
+
+    /// 0073b304 : sans modèle, l'empreinte d'un acteur reste 1 × 1 et sa clé
+    /// prend la position monde (+0x240, +0x244) : 0071c298.
+    #[test]
+    fn a_walker_key_uses_its_world_position() {
+        // Marcheur sur la case (10, 7) : 0065bfd0 et 0065c000 donnent
+        // [24 · (10 − 7), 12 · (10 + 7)] = [72, 204].
+        assert_eq!(GRID.project([10., 7.]), [72, 204]);
+        assert_eq!(
+            reborn_core::village::villager_key(3, 72., 204.),
+            0x030c_c000
+        );
+        // Une case plus loin, cible 0065c044 : +12 sur y.
+        let target = [24. * 3., 12. * 17. + 12.];
+        assert_eq!(target, [72., 216.]);
+        assert_eq!(
+            reborn_core::village::villager_key(3, target[0], target[1]),
+            0x030d_8000
+        );
     }
 
     #[test]
