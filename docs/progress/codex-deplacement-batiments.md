@@ -43,6 +43,35 @@ Le pincement a été testé par calcul, sans appareil tactile.
 `cargo test --locked -p reborn-app` donne 209 réussites et 8 tests ignorés.
 DEP-SAVE concerne aussi l’orientation.
 
+## Clic, glissement, sélection et récolte
+
+[Sources et traitement des entrées](../../research/256-selection-village.md).
+Deux parcours du tutoriel et du village libre sur Xvnc 1280 × 720.
+Captures privées dans /tmp, aucune écriture de profil.
+
+- Glissement à gauche et vers le bas en H3, terrain fixe, losange de
+  pose bleu et flèches. Rotation par appui et levée sans délai. Coche
+  acceptée avec un écart de sept pixels horizontaux. En déplacement
+  libre, rotation puis annulation par la croix avec de légers écarts.
+- P6 et P7, contour bleu pendant la sélection. Contrôle du changement
+  de frame à l’appui sur les croix et les boutons de fiche. Enlever
+  reste sans action de rangement. Correction vérifiée sur P7 après
+  exclusion des icônes du contrôle des variantes de boutons.
+- Après le tutoriel, clic sur le corps de l’habitat prêt, solde passé
+  de 3 140 à 3 195, pastille retirée et aucune fiche. Au clic suivant
+  P6 montre le nouveau décompte. Sur le second parcours, clic sur
+  la pastille, solde passé de 3 139 à 3 193. Une fois les deux
+  productions prêtes, clic sur la paroi peinte, solde à 3 423 et
+  pastille toujours visible sur l’habitat.
+- Après ces essais, séparation de la disponibilité et du dessin de la
+  pastille, extraction et tests des calculs de pointage.
+  `cargo test --locked -p reborn-app` donne 212 réussites et 8 tests
+  ignorés. Les 11 tests ciblés de simulation du moteur passent aussi.
+
+La récolte couvre le profil jouable actuel, sans VIP, jusqu’au premier
+bébé. Les boutons de guidage du tutoriel gardent la priorité. Les
+modifications restent en mémoire, voir DEP-SAVE.
+
 ## UNKNOWNS à intégrer
 
 Le registre racine est réservé à l’intégrateur. Ces entrées sont ouvertes.
