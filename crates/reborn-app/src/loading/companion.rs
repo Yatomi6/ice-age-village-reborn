@@ -47,10 +47,14 @@ pub(super) fn price_after_discount(price: i64, percent: i64) -> i64 {
 pub(super) struct NurseryPanel {
     rows: Vec<Vec<i16>>,
     images: Vec<(usize, Sprite, usize)>,
+    heading: Labels,
+    open: String,
+    breed: String,
+    unlock: String,
 }
 
 impl NurseryPanel {
-    pub(super) fn load(cache: &Path) -> Option<Self> {
+    pub(super) fn load(cache: &Path, lang: &LoadedLang) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_030.bin")).ok()?)?;
         if rows.len() != 50 {
             return None;
@@ -75,7 +79,22 @@ impl NurseryPanel {
             let sprite = Sprite::load(cache, row[5], &[frame])?;
             images.push((i, sprite, frame));
         }
-        Some(Self { rows, images })
+        // 00584a98 : titre en 0x51d (1_003, research/76).
+        let face = load_header(cache, "1_003")?;
+        let heading = Labels {
+            texture: load_font_texture(&cache.join("textures/1_003.png"), &face)?,
+            advances: font_metrics(&face).0,
+            header: face,
+            texts: vec![lang.get("MessageBreedingMenu_Title")?.to_owned()],
+        };
+        Some(Self {
+            rows,
+            images,
+            heading,
+            open: lang.get("MessageOpenNest")?.to_owned(),
+            breed: lang.get("MessageBreedingMenu_Button_Breed")?.to_owned(),
+            unlock: lang.get("MessageBreedingMenu_Button_Unlock")?.to_owned(),
+        })
     }
 
     // 005536bc : position de la fiche i (largeur logique w, hauteur 640,
@@ -84,23 +103,88 @@ impl NurseryPanel {
         let r = &self.rows[i];
         let (x, y) = (f32::from(r[2]), f32::from(r[3]));
         let mut dx = 0.;
-        if r[28] & 1 != 0 {
+        let (anchor, scale) = if r[0] == 7 {
+            (r[12], r[14])
+        } else {
+            (r[26], r[28])
+        };
+        if scale & 1 != 0 {
             dx = w as f32 * x / 960. - x;
         }
-        if r[26] & 2 != 0 {
+        if anchor & 2 != 0 {
             dx = w as f32 - 960.;
         }
-        if r[26] & 1 != 0 {
+        if anchor & 1 != 0 {
             dx = w as f32 * x / 960. - x;
         }
         vec2(x + dx, y)
     }
 
-    // 0055e500 : ordre croissant des fiches. Les fiches type 7 (zones de
-    // texte dynamiques) ne sont pas peintes ici (U039).
-    pub(super) fn draw(&self, unit: Vec2, w: i32) {
-        for (i, sprite, frame) in &self.images {
-            sprite.draw(*frame, self.pos(*i, w) * unit, unit);
+    // 0055e500 : ordre croissant. Profil du guide avant la première adoption.
+    pub(super) fn draw(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        view: Viewport,
+        unit: Vec2,
+        w: i32,
+    ) {
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+        let nursery = hud.nursery.borrow();
+        let mut images = self.images.iter().peekable();
+        for (i, r) in self.rows.iter().enumerate() {
+            if let Some((_, sprite, frame)) = images.next_if(|(index, _, _)| *index == i) {
+                sprite.draw(*frame, self.pos(i, w) * unit, unit);
+                continue;
+            }
+            if r[0] != 7 {
+                continue;
+            }
+            let pos = self.pos(i, w);
+            let center = pos + vec2((r[5] >> 1) as f32, (r[6] >> 1) as f32);
+            if i == 25 {
+                if let Some(face) = self.heading.font() {
+                    text_layer(
+                        screen,
+                        view,
+                        &self.heading.texture,
+                        &face,
+                        &self.heading.texts[0],
+                        center + vec2(0., baseline(&self.heading.header, 1.)),
+                        1.,
+                    );
+                }
+                continue;
+            }
+            // 0056e07c et 0056dfc0, research/73 §4.2 et §5.
+            // Le guide ne présente que des nids libres ou verrouillés.
+            let text = match i {
+                34..=36 if nursery.slots()[i - 34].state == 1 => &self.open,
+                37..=39 => match nursery.slots()[i - 37].state {
+                    0 => &self.unlock,
+                    1 => &self.breed,
+                    _ => continue,
+                },
+                _ => continue,
+            };
+            let scale = (f32::from(r[5]) / font.line_width(text)).min(1.);
+            let origin = center + vec2(0., baseline(&screen.font_header, scale));
+            if i < 37 {
+                let mut item = loading_text(&font, text, origin.to_array());
+                item.scale = [scale; 2];
+                screen.paint(&compose(view, &[item]), ICON_TINT, &screen.font_atlas);
+            } else {
+                text_layer(screen, view, &screen.font_atlas, &font, text, origin, scale);
+            }
         }
     }
 

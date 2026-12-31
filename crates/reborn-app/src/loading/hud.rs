@@ -546,7 +546,7 @@ impl Habitat {
             (None, None, None)
         };
         let nursery_panel = if placement_preview {
-            companion::NurseryPanel::load(cache)
+            companion::NurseryPanel::load(cache, lang)
         } else {
             None
         };
@@ -554,7 +554,7 @@ impl Habitat {
             eprintln!(
                 "P30 : {}",
                 if nursery_panel.is_some() {
-                    "19_030 chargé (28 fiches images, 22 fiches texte non peintes, U039)"
+                    "19_030 chargé (titre et actions des nids, textes partiels U039)"
                 } else {
                     "19_030 ou sprites absents (U039)"
                 }
@@ -843,7 +843,7 @@ impl Habitat {
         // P30 (`0x1e`) : nurserie ouverte par `004cc148` (research/212).
         if self.guide6.get() == GUIDE6_P30 {
             if let Some(panel) = &self.nursery_panel {
-                panel.draw(unit, w as i32);
+                panel.draw(self, screen, view, unit, w as i32);
                 return;
             }
         }
