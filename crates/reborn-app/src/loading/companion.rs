@@ -519,6 +519,13 @@ pub(super) struct Panel {
     icons: Sprite,
     yield_advance: f32,
     yield_text: Option<String>,
+    /// Rendement de base (`ints[4]` du modèle, `FUN_00572dbc`) : sert à
+    /// recalculer le texte quand le bonus de décoration (`objet+0x27c`,
+    /// `FUN_00499c54`) de l'habitat placé est non nul.
+    yield_base: i64,
+    /// Séparateurs de milliers résolus (`00730534`), pour reformater le
+    /// rendement décoré sans le `.LANG` au dessin.
+    separators: Option<(String, String)>,
     timer_icon: Option<usize>,
     timer_advance: Option<f32>,
     timer_duration_ms: i64,
@@ -587,7 +594,9 @@ impl Panel {
         let icons = Sprite::load(cache, 0, &icon_frames)?;
         let yield_advance = frame_advance(&icons, YIELD_TEMPLATE_ICON)?;
         let timer_advance = timer_icon.and_then(|frame| frame_advance(&icons, frame));
-        let yield_value = reborn_core::breeding::habitat_yield(i64::from(model.ints[4]), 0);
+        let yield_base = i64::from(model.ints[4]);
+        let separators = number_separators(lang);
+        let yield_value = reborn_core::breeding::habitat_yield(yield_base, 0);
         Some(Self {
             price,
             title: lang.get(&model.loc_key)?.to_owned(),
@@ -614,6 +623,8 @@ impl Panel {
             icons,
             yield_advance,
             yield_text: amount(lang, yield_value).map(|value| format!("+{value}")),
+            yield_base,
+            separators,
             timer_icon,
             timer_advance,
             timer_duration_ms: i64::from(model.ints[0]),
@@ -664,6 +675,17 @@ impl Panel {
     }
     fn label(&self) -> &str {
         action_label(self.selection_state.get(), &self.buy, &self.species)
+    }
+    /// Fiche 16 : `FUN_00572dbc` avec le bonus de décoration cumulé de
+    /// l'habitat placé (`objet+0x27c`, `FUN_00499c54`). Bonus nul : texte
+    /// calculé au chargement, à l'identique.
+    fn yield_text_with(&self, bonus_pct: i64) -> Option<String> {
+        if bonus_pct == 0 {
+            return self.yield_text.clone();
+        }
+        let value = reborn_core::breeding::habitat_yield(self.yield_base, bonus_pct);
+        let formatted = amount_with(self.separators.as_ref()?, value)?;
+        Some(format!("+{formatted}"))
     }
     fn picture_bounds(&self) -> (usize, Rect) {
         match self.selection_state.get() {
@@ -809,7 +831,11 @@ impl Panel {
                     );
                 }
             }
-            if let Some(value) = &self.yield_text {
+            let bonus_pct = screen
+                .projection
+                .as_ref()
+                .map_or(0, |scene| i64::from(scene.deco_bonus_pct()));
+            if let Some(value) = self.yield_text_with(bonus_pct) {
                 let r = &self.rows[16];
                 let yield_center = pos(16)
                     + vec2(
@@ -824,7 +850,7 @@ impl Panel {
                     self.yield_advance,
                     &labels,
                     &hud.labels.texture,
-                    value,
+                    &value,
                     yield_center,
                     LABEL_TINT,
                 );
@@ -962,15 +988,51 @@ fn frame_advance(sprite: &Sprite, frame: usize) -> Option<f32> {
 // 00730534, dupliqué de coin_price.rs (fichier réservé à un autre agent).
 fn amount(lang: &LoadedLang, value: i64) -> Option<String> {
     let digits = u32::try_from(value).ok()?.to_string();
-    let key = match value {
-        ..=999 => return Some(digits),
-        1000..=9999 => "MainNumberSeperator1000",
-        _ => "MainNumberSeperator10000",
+    if value <= 999 {
+        return Some(digits);
+    }
+    let key = if value <= 9999 {
+        "MainNumberSeperator1000"
+    } else {
+        "MainNumberSeperator10000"
     };
-    let separator = match lang.get(key)? {
-        "SPACE" => " ",
-        "NONE" => "",
-        text => text,
+    let resolve = |key: &str| match lang.get(key)? {
+        "SPACE" => Some(" ".to_string()),
+        "NONE" => Some(String::new()),
+        text => Some(text.to_string()),
+    };
+    let separator = resolve(key)?;
+    let mut result = String::new();
+    for (i, digit) in digits.char_indices() {
+        if i != 0 && (digits.len() - i).is_multiple_of(3) {
+            result.push_str(&separator);
+        }
+        result.push(digit);
+    }
+    Some(result)
+}
+
+/// Séparateurs de milliers et de miriers résolus depuis `.LANG`
+/// (`MainNumberSeperator1000` / `MainNumberSeperator10000`).
+fn number_separators(lang: &LoadedLang) -> Option<(String, String)> {
+    let resolve = |key: &str| match lang.get(key)? {
+        "SPACE" => Some(" ".to_string()),
+        "NONE" => Some(String::new()),
+        text => Some(text.to_string()),
+    };
+    Some((
+        resolve("MainNumberSeperator1000")?,
+        resolve("MainNumberSeperator10000")?,
+    ))
+}
+
+/// Même rendu que `amount` à partir des séparateurs déjà résolus.
+fn amount_with(separators: &(String, String), value: i64) -> Option<String> {
+    let digits = u32::try_from(value).ok()?.to_string();
+    let separator = if value <= 9999 {
+        &separators.0
+    } else {
+        &separators.1
     };
     let mut result = String::new();
     for (i, digit) in digits.char_indices() {
