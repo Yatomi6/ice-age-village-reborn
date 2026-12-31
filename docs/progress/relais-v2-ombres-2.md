@@ -1,37 +1,40 @@
 # Relais · lot `v2-ombres-2` (écart V4 : ombre des oiseaux)
 
-**État : tranché par le binaire — le jeu d'origine ne dessine pas d'ombre d'oiseau. Aucun code écrit.**
+**État : l'ombre est dans le binaire (second rendu du Critter) ; il manque un seul
+facteur pour la placer. Aucun code d'affichage ajouté.**
 
-## Résultat
+## Ce qui est établi
 
-- `00713b44` (ELF `0x613b44`) est bien la fonction de dessin du Critter : elle est lue
-  intégralement par `llvm-objdump` (`0x613b44 → 0x613e34`, prologue + `ret` + `br x1` final).
-- **Un seul objet de rendu** y est manipulé : `[this + 0x110]`, rechargé à chaque étape.
-  Toutes les écritures (`position`, `échelle`, `alpha`, `switch 0..7`, drapeau de mise à jour,
-  update du transform) visent ce même et unique nœud → **un seul dessin**, pas de seconde planche.
-- Les helpers ont été identifiés par leur propre code (le `.so` est strippé) :
-  `0x7565dc` = position `stp s0,s1,[x0,#8]`, `0x7565e4` = échelle `[x0,#0x10]`,
-  `0x7565f4` = alpha `[x0,#0x28]`, `0x75686c` = mode `switch w1 0..7` (`[x0,#0x18]`),
-  `0x756608` = drapeau `[x0,#0x34]` + reset, `0x756964` = update du transform.
-- L'unique `setPosition` (`0x613d64`) ne fait que le flottement vertical de l'oiseau :
-  `y += [this+0x244] * [0x1558658] * global[0x1e50]`.
-- Conséquence : **rien à implémenter**. `crates/reborn-app/src/loading/birds.rs` non modifié →
-  le vol des oiseaux, la marche, la caméra, le HUD et le fond de la boutique sont intacts.
-- Note complète : `research/227-v2-ombres-2.md`.
+- `00713b44` fait **deux** rendus (`0x756964` appelé en `0x613d00` puis en
+  `0x613df0`), contrairement à ce que disait le relais précédent : le premier
+  dessine l'oiseau, le second dessine l'ombre.
+- L'ombre est le **même sprite, même animation**, avec la teinte
+  `(0.1372549, 0.0, 0.2196078)` (`.rodata` `0x15743a8` / `0x15743ac`) et une
+  alpha tirée de `[this+0x244]` : `≥ -200` → 100, `< -400` → 0, entre les deux
+  `(drift + 400) × 0.5`.
+- Elle est posée à `x = node.x`, `y = node.y + v × 300.0 × zoom`
+  (`[0x1558658]` = 300.0), puis la teinte revient à `(1,1,1)` et l'alpha à 255.
+- La teinte passe par `0x756608(node,r,g,b)` → `0x68e550` qui écrit
+  `r,g,b` en `[objet+0x248]`, `[+0x24c]`, `[+0x250]` et lève `[+0x31a]`.
 
-## Commandes exécutées
+## Ce qui manque (une seule valeur)
 
-```bash
-llvm-objdump -d --start-address=0x613b44 --stop-address=0x613e40 ~/apks/iav_work/lib/arm64-v8a/libiceage.so   # 197 lignes, 21 BL
-llvm-objdump -d --start-address=0x7565dc ... 0x756964   # identité des 6 helpers
-llvm-nm -D --defined-only libiceage.so | grep 0x756xxx  # vide : aucun symbole
-grep -n -m3 "0x7565dc|0x7565e4|..." ~/tmp/reborn-exports/all.txt   # vide : hors couverture du dump
-```
+`v = [*(0x1882358) + 0x38]` : la case se relocalise vers `0x18ac2e8`, en `.bss`,
+donc valeur posée à l'exécution — illisible dans `libiceage.so`. Elle sert aussi
+d'échelle au critter de type 2 (`v × zoom × 4.0`).
 
-## Limites / suite
+Et le rendu client n'a pas de teinte par item : `reborn-render` expose
+`Item.effect.alpha` seulement ; il faudrait peindre l'ombre avec un
+`Color { r: 35, g: 0, b: 56, .. }` comme `companion.rs` le fait pour ses textes.
 
-- Le seul dessin du Critter étant unique, l'ombre observée dans l'original (si elle existe)
-  ne vient pas de cette fonction : piste restante = le **propriétaire** de l'oiseau (boucle de
-  rendu du village, `docs/evidence/V2-oiseaux.md`) ou une planche de décor pré-rendue.
-  Aucune de ces deux pistes n'est explorée ici (hors périmètre du lot).
-- `UNKNOWNS` à ajouter par l'intégrateur : ombre des oiseaux sans source dans le binaire.
+## Retrait
+
+Le lot précédent ajoutait une créature « type 1, animation 4 » tirée une fois
+sur trois : c'est une **autre** créature (elle remplace l'oiseau), pas l'ombre.
+Annulé par `673e301`.
+
+## Prochaine étape utile
+
+Trouver `v` : soit par une capture de l'original (distance verticale oiseau →
+ombre en pixels, divisée par `300 × zoom`), soit en lisant la valeur en `.bss`
+dans un dump mémoire de l'application d'origine.
