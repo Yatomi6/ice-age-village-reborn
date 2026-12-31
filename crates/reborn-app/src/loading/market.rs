@@ -6,7 +6,7 @@ use std::{cell::Cell, collections::BTreeMap};
 
 // 0055e500, 19_019 au repos. Les lecteurs dynamiques restent séparés.
 const STATIC_ROWS: &[usize] = &[
-    2, 4, 5, 32, 34, 82, 83, 134, 135, 136, 137, 161, 162, 163, 170, 171, 172, 231,
+    2, 4, 32, 34, 83, 134, 135, 136, 137, 161, 162, 163, 170, 171, 172, 231,
 ];
 
 // 00494594–004945ac, UI+848 au premier affichage.
@@ -15,18 +15,17 @@ const INITIAL_SCROLL: f32 = 50.;
 // Croix de fermeture de P19 : fiche 5 de 19_019. id 12, x 919, y 52, parent 95,
 // mot +0x0a = 200 soit 28_000 (0066637c), frame 12 (54x54 : FillRect rouge
 // 0xffff0000 et deux images, research/157), frame appuyée +0x28 = 32
-// (research/117 pour la croix de P6). Elle est peinte a sa place dans
-// STATIC_ROWS, donc AVANT le fond du panneau (fiche 83) : la decoupe du panneau
-// rend le bouton rond de l'original (research/157 S7, essai du proprietaire).
+// (research/117). Les deux fiches du bouton sont réservées au dernier passage.
 const CLOSE_ROW: usize = 5;
 const CLOSE_SHEET: i16 = 200;
 const CLOSE_FRAME: usize = 12;
 const CLOSE_PRESSED: usize = 32;
 // Masque rond du bouton : fiche 82 de 19_019 (id 214, x 918, y 54), planche
 // 28_002, frame 102 = un seul module Image d'atlas 63x65 a (79, 288) : un
-// anneau blanc perce au centre (research/240). Peint PAR-DESSUS la croix :
-// il masque les coins du carre rouge et donne le bouton rond de l'original.
+// anneau blanc percé au centre (research/240 §6–8).
 const CLOSE_RING: usize = 82;
+// Rayon intérieur en unités P19, mesure fournie pour B7.
+const CLOSE_RADIUS: f32 = 18.;
 
 pub(super) enum Release {
     Ignored,
@@ -136,7 +135,7 @@ impl Market {
                 .push(usize::try_from(r[6]).ok()?);
             validate("!", &balances.font()?, &balances.header)?;
         }
-        for &i in STATIC_ROWS {
+        for i in STATIC_ROWS.iter().copied().chain([CLOSE_ROW, CLOSE_RING]) {
             let r = rows.get(i)?;
             let parent = match i {
                 134 => 0,
@@ -241,10 +240,7 @@ impl Market {
         {
             return None;
         }
-        frames
-            .entry(CLOSE_SHEET)
-            .or_default()
-            .extend([CLOSE_FRAME, CLOSE_PRESSED]);
+        frames.entry(CLOSE_SHEET).or_default().push(CLOSE_PRESSED);
         let mut cards = Vec::new();
         let mut textures = BTreeMap::new();
         // 005f1edc, première page sous le filtre de défilement du tutoriel.
@@ -429,8 +425,7 @@ impl Market {
         let d = p - self.pos(34, w) - vec2(b.x as f32, b.y as f32);
         d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
     }
-    /// 00552bd4 : la zone cliquable est le disque inscrit dans les bounds de la
-    /// frame 12 de 28_000 (la croix), pas le rectangle entier.
+    /// La cible inclut le bord blanc, au-delà du disque rouge.
     fn close_hit(&self, p: Vec2, w: i32) -> bool {
         // Bounds de l'anneau blanc (fiche 82, 63x65) : c'est le bouton visible.
         let ring = &self.rows[CLOSE_RING];
@@ -533,14 +528,7 @@ impl Market {
                 continue;
             }
             let row = &self.rows[i];
-            // Croix de fermeture : frame appuyée +0x28 = 32 pendant l'appui
-            // (même couple 12/32 que le bouton de fermeture de P13, research/71).
-            let frame = if i == CLOSE_ROW && self.close_press.get().is_some() {
-                CLOSE_PRESSED
-            } else {
-                row[6] as usize
-            };
-            self.layers[&row[5]].draw(frame, self.pos(i, w) * unit, unit);
+            self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, unit);
         }
 
         if let Some(face) = self.balances.font() {
@@ -710,22 +698,57 @@ impl Market {
                 buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
         }
-        // Bouton de fermeture, par-dessus le panneau : la croix (fiche 5, carre
-        // rouge + croix blanche) puis l'anneau blanc perce (fiche 82) qui
-        // masque les coins du carre et rend le bouton rond (research/240).
+        // Dernier passage de P19 (research/240 §8) : découper la fiche 5
+        // avant de poser l'anneau 82, dont les coins sont transparents.
         let frame = if self.close_press.get().is_some() {
             CLOSE_PRESSED
         } else {
             CLOSE_FRAME
         };
-        self.layers[&CLOSE_SHEET].draw(frame, self.pos(CLOSE_ROW, w) * unit, unit);
+        let center = self.pos(CLOSE_ROW, w) * unit;
+        // Le bord semi-transparent de 28_002 dépasse le trou de 18 u.
+        // Prolonger la couleur du fond sous ce bord avec le disque inscrit
+        // dans le FillRect de la frame courante (y compris pendant l'appui).
+        let sprite = &self.layers[&CLOSE_SHEET];
+        let first = sprite.header.frames[frame].first_fmodule as usize;
+        let module = fmodule_index(&sprite.header.fmodules[first]);
+        if let Module::FillRect { color, w, h } = sprite.header.modules[module] {
+            let [a, r, g, b] = color.to_be_bytes();
+            let size = unit * vec2(w as f32, h as f32) * 0.5;
+            draw_ellipse(
+                center.x,
+                center.y,
+                size.x,
+                size.y,
+                0.,
+                Color::from_rgba(r, g, b, a),
+            );
+        }
+        let radius = unit * CLOSE_RADIUS;
+        for y in (center.y - radius.y).floor() as i32..(center.y + radius.y).ceil() as i32 {
+            if let Some(span) = disc_span(center, radius, y) {
+                set_clip(Some(span));
+                sprite.draw(frame, center, unit);
+            }
+        }
+        set_clip(None);
         let ring = &self.rows[CLOSE_RING];
         self.layers[&ring[5]].draw(ring[6] as usize, self.pos(CLOSE_RING, w) * unit, unit);
     }
 }
 
-/// 00552bd4 : test d'un point dans le disque inscrit dans les bounds d'une
-/// frame. `offset` est le coin haut-gauche des bounds, `size` leur étendue.
+// Test au centre des pixels, après mise à l'échelle indépendante des deux axes.
+fn disc_span(center: Vec2, radius: Vec2, y: i32) -> Option<(i32, i32, i32, i32)> {
+    let dy = (y as f32 + 0.5 - center.y) / radius.y;
+    if dy.abs() > 1. {
+        return None;
+    }
+    let half = radius.x * (1. - dy * dy).sqrt();
+    let left = (center.x - half - 0.5).ceil() as i32;
+    let right = (center.x + half - 0.5).floor() as i32;
+    (left <= right).then_some((left, y, right - left + 1, 1))
+}
+
 fn disc_hit(offset: Vec2, size: Vec2, p: Vec2) -> bool {
     let center = offset + size * 0.5;
     let radius = size.x.min(size.y) * 0.5;
@@ -751,6 +774,36 @@ fn set_clip(rect: Option<(i32, i32, i32, i32)>) {
     }
 }
 
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn market_capture() {
+    use macroquad::prelude::*;
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    let mut conf = crate::window_conf();
+    conf.window_width = 1914;
+    conf.window_height = 1048;
+    conf.window_resizable = false;
+    macroquad::Window::from_config(conf, async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        hud.family.set(None);
+        hud.step = Stage::Market;
+        assert!(hud.market.is_some());
+        if std::env::var_os("REBORN_TEST_PRESSED").is_some() {
+            hud.market
+                .as_ref()
+                .unwrap()
+                .close_press
+                .set(Some(Vec2::ZERO));
+        }
+        clear_background(BLACK);
+        let size = [screen_width() as u32, screen_height() as u32];
+        hud.draw(&screen, size, 1000, None);
+        get_screen_data().export_png(&path);
+    });
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -768,17 +821,29 @@ mod tests {
     }
 
     #[test]
+    fn le_masque_suit_le_centre_des_pixels() {
+        let center = vec2(41.25, 30.75);
+        let radius = vec2(2., 1.5) * CLOSE_RADIUS;
+        for y in 0..60 {
+            let span = disc_span(center, radius, y);
+            for x in 0..80 {
+                let p = vec2(x as f32 + 0.5, y as f32 + 0.5);
+                assert_eq!(
+                    span.is_some_and(|(left, _, width, _)| (left..left + width).contains(&x)),
+                    ((p - center) / radius).length_squared() <= 1.
+                );
+            }
+        }
+    }
+
+    #[test]
     fn la_croix_reste_hors_du_panneau_et_au_dessus() {
         // Fiche 5 : x 919, y 52, parent 95 ; la racine 134..=137 ne
         // s'applique pas, et le panneau s'arrête avant la croix.
         assert_eq!(CLOSE_ROW, 5);
         assert_eq!(CLOSE_SHEET, 200);
         assert_eq!(CLOSE_FRAME, 12);
-        // La croix et son masque sont chargés avec la liste statique.
-        assert!(STATIC_ROWS.contains(&CLOSE_ROW));
-        assert!(STATIC_ROWS.contains(&CLOSE_RING));
-        // Fiche 82 : anneau blanc 63x65 percé au centre, peint après la croix.
-        assert_eq!(CLOSE_RING, 82);
-        assert!(CLOSE_RING > CLOSE_ROW, "l'anneau passe apres la croix");
+        assert!(!STATIC_ROWS.contains(&CLOSE_ROW));
+        assert!(!STATIC_ROWS.contains(&CLOSE_RING));
     }
 }
