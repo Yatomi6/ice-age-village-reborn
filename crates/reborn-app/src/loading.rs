@@ -428,26 +428,35 @@ impl LoadingScreen {
     /// Une image : saisie du nom du village, puis la scène, puis le panneau.
     pub fn draw(&mut self) {
         self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
-        self.draw_scene();
-        self.naming_draw();
-        if is_mouse_button_down(MouseButton::Left) && !self.naming.borrow().open {
+        let size = [screen_width() as u32, screen_height() as u32];
+        let mut gesture = None;
+        if !self.dialogue_open && !self.naming.borrow().open {
             if let (Some(hud), Some(scene)) = (&self.preview, &mut self.projection) {
                 let placing = hud.can_place() || scene.moving();
                 if (placing || hud.can_edit())
                     && scene.selected_habitat().is_none()
-                    && (!placing || hud.placement_button().is_none())
+                    && !scene.zoom_input(size)
+                    && is_mouse_button_down(MouseButton::Left)
                 {
-                    let size = [screen_width() as u32, screen_height() as u32];
-                    let (p, w) = village_point(size, mouse_position().into());
-                    scene.gesture(
-                        p,
-                        w,
-                        (get_time() * 1000.) as u64,
-                        is_mouse_button_pressed(MouseButton::Left),
-                        false,
-                        placing,
-                    );
+                    gesture = Some(placing);
                 }
+            }
+        }
+        self.draw_scene();
+        self.naming_draw();
+        if let (Some(placing), Some(hud), Some(scene)) =
+            (gesture, &self.preview, &mut self.projection)
+        {
+            if !placing || hud.placement_button().is_none() {
+                let (p, w) = village_point(size, mouse_position().into());
+                scene.gesture(
+                    p,
+                    w,
+                    (get_time() * 1000.) as u64,
+                    is_mouse_button_pressed(MouseButton::Left),
+                    false,
+                    placing,
+                );
             }
         }
     }
@@ -692,6 +701,9 @@ impl LoadingScreen {
                 return false;
             };
             let (p, w) = village_point(size, point);
+            if scene.pinching() {
+                return true;
+            }
             if let Some(habitat) = scene.selected_habitat() {
                 if let Some(take) = hud.selection_action(habitat, p, w) {
                     scene.select_action(take);

@@ -19,6 +19,8 @@ mod movement;
 pub(super) mod panorama;
 #[path = "walkers.rs"]
 mod walkers;
+#[path = "zoom.rs"]
+mod zoom;
 use movement::{Edit, Site};
 
 // 0052f40c, 0065bfd0, 0065c000, profil standard.
@@ -734,6 +736,7 @@ pub(super) struct Projection {
     model_labels: Vec<String>,
     edit: Edit,
     drag: Option<(Vec2, Vec2)>,
+    pinch: zoom::Pinch,
     candidate: Option<(Placement, [f32; 2])>,
     /// 00551770 et 0071ee64 : la marche des acteurs, mise à jour au dessin.
     walkers: std::cell::RefCell<walkers::Herd>,
@@ -1258,6 +1261,7 @@ impl Projection {
             model_labels: elements.into_iter().map(|m| m.loc_key).collect(),
             edit: Edit::Idle,
             drag: None,
+            pinch: Default::default(),
             candidate,
             walkers: std::cell::RefCell::new(herd),
             quest_marker: std::cell::Cell::new(None),
