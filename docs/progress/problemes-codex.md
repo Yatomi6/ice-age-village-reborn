@@ -126,7 +126,7 @@ Référence (hors dépôt, découpe de la barre au niveau 2, 1455 × 110,
 
 ---
 
-## 3. Fond derrière la boutique (B4) — le décor périphérique
+## 3. Fond derrière la boutique (B4) — **RÉSOLU** (lot `codex-fond-boutique`, `8a2adfb`→`253d642` : panorama AMZ, dégradé peint, neige étirée selon la fiche 2, filtre de dessin `00551f60` ; validé par le propriétaire)
 
 **Constat du propriétaire** : « le fond derrière la boutique ne ressemble
 toujours pas à l'original » (écart **B4**).
