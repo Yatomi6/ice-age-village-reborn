@@ -108,6 +108,11 @@ struct Placement {
     /// occupants et l'effet sont dessinés juste après lui, dans la liste triée,
     /// comme le slot +0x60 du binaire.
     residents: bool,
+    /// Durée de production du modèle (`21_001` `ints[0]`, lue par `0073b5fc`
+    /// → `+0xe8` dans `0073dba0`) : tout objet qui en porte une a son minuteur,
+    /// l'attraction comme l'habitat. Nulle pour un décor sans production
+    /// (`deco_*` : `ints[0] = 0`), `300002` ms pour `fun_stonedrawingwall`.
+    production_ms: i64,
 }
 
 /// 0073b304 par 0073b144, appelé par 00714304 (aperçu) et 00709928 (habitat
@@ -719,6 +724,10 @@ pub(super) struct Projection {
     focus_glide: std::cell::Cell<bool>,
     /// 0073cb08 : rectangle écran de la bulle dessinée au dernier `draw`.
     marker_rect: std::cell::Cell<Option<[f32; 4]>>,
+    /// Instant de naissance de l'objet d'un placement du fichier de départ
+    /// (`[objet+8]`, écrit par `0073d19c` et lu par `0073dba0`) : posé au
+    /// chargement du village, et reposé à la récolte.
+    attraction_start_ms: std::cell::Cell<Option<u64>>,
     /// 0071e3bc : image de l'animation `0x30` de `24_004`.
     marker_frame: usize,
     sky: std::cell::RefCell<birds::Sky>,
@@ -977,6 +986,7 @@ impl Projection {
                 walker: None,
                 key: 0,
                 residents: false,
+                production_ms: i64::from(model.ints[0]),
             })
         };
         for o in &map.objects {
@@ -1143,6 +1153,7 @@ impl Projection {
                     walker: Some(rang),
                     key: walker.key,
                     residents: false,
+                    production_ms: 0,
                 },
             );
         }
@@ -1209,6 +1220,7 @@ impl Projection {
             focus_world: std::cell::Cell::new(None),
             focus_glide: std::cell::Cell::new(false),
             marker_rect: std::cell::Cell::new(None),
+            attraction_start_ms: std::cell::Cell::new(Some(p6_clock::now_ms())),
             marker_frame,
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
             habitat,
@@ -1545,6 +1557,13 @@ impl Projection {
 
     /// Rectangle écran de la bulle du dernier dessin, pour le test de clic
     /// `0073cb08` ; `None` quand aucune bulle n'a été dessinée.
+    /// Récolte de l'attraction : `0073d19c(obj, 00825060())` repose l'origine
+    /// du minuteur (`+8`) à l'horloge courante, donc la production repart pour
+    /// un tour complet (`0073dba0` rend de nouveau la durée du modèle).
+    pub(super) fn harvest_attraction(&self, now_ms: u64) {
+        self.attraction_start_ms.set(Some(now_ms));
+    }
+
     pub(super) fn quest_marker_rect(&self) -> Option<[f32; 4]> {
         self.marker_rect.get()
     }
@@ -1935,6 +1954,41 @@ impl Projection {
                     items.push(item);
                 }
             }
+            // Attraction du profil neuf (`fun_stonedrawingwall` et les autres
+            // `fun_*` de `start.data`) : objet fixe, sans occupants. Le binaire
+            // lui donne le même minuteur qu'à l'habitat : `0073dba0` compare
+            // `+0xe8` du modèle divisé par `DAT_019ac2d8+0x920` au temps
+            // écoulé depuis `+8`, `0070f1f4` rend 2 dès que le restant est
+            // retombé à zéro, et `0070fd9c` lève alors la pastille `24_004`
+            // animation `0x2e`, posée par `0070d28c` au point `0073c1b0`
+            // décalé par l'aframe (`00856964`) et par
+            // `DAT_019ac320 × zoom × [objet+0x350]`.
+            if let Some(obj) = self.objects.get(index) {
+                if obj.production_ms > 0 && !obj.residents {
+                    let start = self.attraction_start_ms.get().unwrap_or(0) as i64;
+                    let remaining = reborn_core::breeding::production_remaining_ms(
+                        obj.production_ms,
+                        start,
+                        p6_clock::now_ms() as i64,
+                    );
+                    if let Some(sheet) = self.sheets.get(&quest::SHEET_KEY) {
+                        if let Some((frame, offset)) = badge_pose(&sheet.header, remaining) {
+                            let mut item = Item::new(
+                                Content::Frame(
+                                    Atlas {
+                                        id: u32::from(quest::SHEET_KEY),
+                                        header: &sheet.header,
+                                    },
+                                    frame,
+                                ),
+                                badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom),
+                            );
+                            item.scale = [quest::SCALE; 2];
+                            items.push(item);
+                        }
+                    }
+                }
+            }
         }
         // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
         items.reverse();
@@ -2040,6 +2094,33 @@ mod tests {
     /// alors l'animation `0x2e` de `24_004` (unique aframe, image 185 : bulle et
     /// pièce, bornes −29, −30, 60 × 61).
     #[test]
+    /// Minuteur de l'attraction : origine posée au chargement, échéance après
+    /// la durée du modèle (`21_001` `ints[0]`), puis relance à la récolte.
+    #[test]
+    fn the_attraction_timer_starts_at_load_and_restarts_after_harvest() {
+        let duration = 300_002_i64; // fun_stonedrawingwall, 21_001 ints[0]
+        let load = 1_000_000_i64;
+        let remaining = |start: i64, now: i64| {
+            reborn_core::breeding::production_remaining_ms(duration, start, now)
+        };
+        // Au chargement la production court : rien de prêt, pas de pastille.
+        assert!(remaining(load, load) > 0);
+        assert_eq!(
+            super::badge_pose(&badge_header(), remaining(load, load)),
+            None
+        );
+        // À l'échéance le restant est retombé à zéro : la pastille existe.
+        assert!(remaining(load, load + duration) <= 0);
+        assert!(super::badge_pose(&badge_header(), remaining(load, load + duration)).is_some());
+        // La récolte repose l'origine (`0073d19c`) : le minuteur repart.
+        let harvest = load + duration;
+        assert!(remaining(harvest, harvest + 1) > 0);
+        assert_eq!(
+            super::badge_pose(&badge_header(), remaining(harvest, harvest + 1)),
+            None
+        );
+    }
+
     fn the_ready_badge_only_exists_when_production_is_over() {
         let header = badge_header();
         // Production en cours : rien, même une milliseconde avant la fin.
@@ -2501,6 +2582,7 @@ mod tests {
             walker,
             key: 0,
             residents: false,
+            production_ms: 0,
         };
         let mut keys = vec![100];
         let mut ordered = vec![place(0, 0, [0., 0.], None)];
@@ -2566,6 +2648,7 @@ mod tests {
             walker: Some(0),
             key: behind,
             residents: false,
+            production_ms: 0,
         }];
         insert_sorted(
             &mut keys,
@@ -2579,6 +2662,7 @@ mod tests {
                 walker: Some(1),
                 key: front,
                 residents: false,
+                production_ms: 0,
             },
         );
         insert_sorted(
@@ -2593,6 +2677,7 @@ mod tests {
                 walker: None,
                 key: habitat,
                 residents: true,
+                production_ms: 0,
             },
         );
         assert_eq!(
@@ -2645,6 +2730,7 @@ mod tests {
             walker: Some(0),
             key: 0x0308_4001,
             residents: false,
+            production_ms: 0,
         }];
         insert_sorted(
             &mut keys,
@@ -2658,6 +2744,7 @@ mod tests {
                 walker: None,
                 key: 0x030b_4000,
                 residents: true,
+                production_ms: 0,
             },
         );
         assert_eq!(keys, vec![0x0308_4001, 0x030b_4000]);
