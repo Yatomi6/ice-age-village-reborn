@@ -741,7 +741,23 @@ impl Habitat {
             }
             // 006f3fdc démarre chaque 006f3dfc une seule fois.
             if let (Some(actor), Some(scene)) = (second.actor(), &screen.projection) {
-                if self.focused_actor.replace(Some(actor)) != Some(actor) {
+                // `00499958` pose l'ancre de caméra à `(y − 160 / échelle)` :
+                // l'acteur tombe alors 160 unités sous le milieu, à y = 480
+                // sur 640, en bas de l'écran — comme sur la capture de
+                // l'original du 31 décembre. Encore faut-il l'échelle : avant
+                // le passage (`00504e98`, zoom jusqu'à 2,2), `last_zoom` est
+                // nul, `focus_anchor` ne pose rien et la vue reste centrée
+                // sur l'acteur. On attend donc que le zoom soit établi
+                // (`sample` rend son `hud` une fois `WAIT + MOVE` écoulés).
+                let zoom_etabli = {
+                    let now = (get_time() * 1000.) as u64;
+                    scene
+                        .passage
+                        .sample(now)
+                        .and_then(|(_, _, hud)| hud)
+                        .is_some()
+                };
+                if zoom_etabli && self.focused_actor.replace(Some(actor)) != Some(actor) {
                     scene.focus_story_actor(actor);
                     // 004e8604 → 006f3dfc(0) : la sortie commune de la file P55
                     // ancre la caméra sur Sid (acteur 0) et `00869bcc` la fait

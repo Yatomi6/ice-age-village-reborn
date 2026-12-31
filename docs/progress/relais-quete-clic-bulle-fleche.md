@@ -57,8 +57,9 @@
 - Chez nous cette ancre n'est jamais posée : `village.rs::focus_story_actor` sort quand
   `passage.last_zoom` est nul, et `Passage::begin` n'est appelé **que dans les tests**.
   La vue reste centrée sur l'acteur (≈ 320) : bulle de quête à ≈ 299 au lieu de 421.
-- **Correctif hors lot** (à faire dans `village.rs`) : armer `Passage::begin` à l'entrée du
-  niveau 2 et recalculer l'ancre à chaque image avec l'échelle courante.
+- **Corrigé (hud.rs)** : `Passage::begin` est bien appelé en production (`loading.rs:384`) ;
+  le défaut était l'**ordre** — `focus_story_actor` partait avant `begin`. L'ancre n'est
+  maintenant posée qu'une fois le zoom du passage établi (échelle 2,2) : acteur à 480/640.
 
 ## Reste à faire
 - ~~Flèche orange~~ **résolu** : c'est la flèche de pointage du tutoriel (`POINTERS`,

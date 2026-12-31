@@ -113,3 +113,16 @@ dialogue qui la recouvre.
 niveau 2, et re-projeter l'ancre à chaque image avec l'échelle courante (le lift est
 `160 / zoom`, il glisse quand le zoom passe de 1 à 2,2). La limite basse ajoutée au panneau
 (§9) tombera alors d'elle-même et l'agencement de l'original sera retrouvé.
+
+### 10.1 Correction du 31 décembre (hud.rs) — l'ancre attend que le zoom soit établi
+Le paragraphe 10 se trompait sur un point : `Passage::begin` **est** appelé en production
+(`loading.rs:384`, la fermeture de la dernière réplique P55). Le vrai défaut est l'**ordre** :
+`hud.rs` appelait `scene.focus_story_actor(actor)` dès que l'acteur du second dialogue était
+connu, c'est-à-dire **avant** `begin` : `last_zoom` valait alors `None`, `focus_anchor`
+rendait `None` et l'ancre n'était jamais posée (la vue restait centrée sur l'acteur, ≈ 320,
+au lieu de 480). `focused_actor` étant ensuite armé, l'appel n'était plus refait.
+
+Correctif (fichier autorisé, `hud.rs`) : l'ancre n'est posée qu'une fois le zoom du passage
+**établi** — `scene.passage.sample(now)` rend son `hud` quand `WAIT + MOVE` sont écoulés
+(échelle 2,2). L'ancre vaut alors `y − 160 / 2,2`, soit l'acteur à `y = 480 / 640` en bas de
+l'écran, comme sur la capture de l'original.
