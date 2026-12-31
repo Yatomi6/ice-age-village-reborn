@@ -160,7 +160,7 @@ Les lots 4 et 5 ont relu sans succès `00494228`, `004cff30`, `004d0208`,
 
 ---
 
-## 4. Croix de fermeture de la boutique (B7)
+## 4. Croix de fermeture de la boutique (B7) — **RÉSOLU** (lot `codex-croix-boutique`, `545dfdd` : croix découpée au disque, anneau au premier plan avec le facteur HD de `28_002`, validé par le propriétaire)
 
 **Constat du propriétaire** : « la croix de fermeture de la boutique n'est pas
 correcte **au niveau UI** » — l'original montre, en **haut à droite, à cheval sur
