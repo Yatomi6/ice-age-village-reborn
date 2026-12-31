@@ -534,7 +534,7 @@ impl Habitat {
             validate(&panel.price.number, &font, header)?;
             validate(&panel.title, &font, header)?;
             validate(&panel.buy, &font, header)?;
-            validate(&panel.species, &font, header)?;
+            validate(&panel.complete, &font, header)?;
             frames.extend(panel.icons());
             frames.extend([58, 59, 60, 61, 321]);
             let market = market::Market::load(cache, &models, lang, &font, header, initial?)?;
@@ -1887,7 +1887,7 @@ mod tests {
     }
 
     /// Clic dans l'empreinte → P6 ouvert avec l'état +0xec 3 (libellé
-    /// ani_sloth, test companion) ; clic P6 fiche 3 → P30 demandé ; une
+    /// Complete, test companion) ; clic P6 fiche 3 → P30 demandé ; une
     /// autre fiche est refusée.
     #[test]
     fn tutorial6_target_click_opens_p6_then_button_three_requests_p30() {

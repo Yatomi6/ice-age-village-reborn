@@ -223,7 +223,7 @@ pub(super) struct Panel {
     pub(super) price: CoinPrice,
     pub(super) title: String,
     pub(super) buy: String,
-    pub(super) species: String,
+    pub(super) complete: String,
     selection_state: std::cell::Cell<u16>,
     picture: Sprite,
     picture_frame: usize,
@@ -312,7 +312,7 @@ impl Panel {
             background,
             controls,
             buy: lang.get("MessageContextButtonBuy")?.to_owned(),
-            species: model.name.clone(),
+            complete: lang.get("MessageContextButtonComplete")?.to_owned(),
             selection_state: std::cell::Cell::new(FRESH_SELECTION_STATE),
             picture,
             picture_frame,
@@ -370,7 +370,7 @@ impl Panel {
         self.selection_state.set(state);
     }
     fn label(&self) -> &str {
-        action_label(self.selection_state.get(), &self.buy, &self.species)
+        action_label(self.selection_state.get(), &self.buy, &self.complete)
     }
     fn picture_bounds(&self) -> (usize, Rect) {
         match self.selection_state.get() {
@@ -593,11 +593,11 @@ fn picture_animation(v12e: u16, state: u16) -> Option<u16> {
 }
 
 // 00573104 (ELF 0x473104) : fiche 12 de P6.
-// 1 → MessageContextButtonBuy (0059f0b4) ; 2/3 → nom brut du modèle
-// (00589bd4, copié depuis 0073b5fc) ; 4 → MessageContextButtonChangeHabitat.
-fn action_label<'a>(state: u16, buy: &'a str, species: &'a str) -> &'a str {
+// Profil neuf : aucun nid correspondant aux tests 00670618, 006704f8,
+// 00670738. 005b999c choisit Complete pour 2/3 (research/220).
+fn action_label<'a>(state: u16, buy: &'a str, complete: &'a str) -> &'a str {
     match state {
-        2 | 3 => species,
+        2 | 3 => complete,
         _ => buy,
     }
 }
@@ -899,9 +899,9 @@ mod tests {
 
     #[test]
     fn action_label_follows_habitat_state() {
-        assert_eq!(action_label(1, "Buy", "ani_sloth"), "Buy");
-        assert_eq!(action_label(2, "Buy", "ani_sloth"), "ani_sloth");
-        assert_eq!(action_label(3, "Buy", "ani_sloth"), "ani_sloth");
+        assert_eq!(action_label(1, "Buy", "Complete"), "Buy");
+        assert_eq!(action_label(2, "Buy", "Complete"), "Complete");
+        assert_eq!(action_label(3, "Buy", "Complete"), "Complete");
         assert_eq!(GUIDE6_SELECTION_STATE, 3);
     }
 
