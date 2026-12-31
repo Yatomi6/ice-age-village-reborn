@@ -2,8 +2,7 @@
 
 Situation : `docs/prompts/relais-renommage-village.md`, branche
 `agent/renommage-village`. Le **champ du profil** est établi et implémenté
-(`VillageName`, `crates/reborn-core/src/progression.rs`, 2 tests) ; **l'écran**
-reste non affichable faute de fiche de panneau dans le cache local.
+(`VillageName`, `crates/reborn-core/src/progression.rs`, 2 tests) ; les corrections du 31 décembre ci-dessous remplacent les hypothèses initiales.
 
 ## Établi (preuves dans `~/tmp/reborn-exports/all.txt`, hors dépôt)
 
@@ -51,8 +50,7 @@ type 1 sont le **cadre** du panneau et sont désormais peintes :
 Pour les fiches de **type 7** (les zones de texte), `[5]`/`[6]` sont bien
 largeur/hauteur. Les trois zones
 de type 7 sont centrées sur x ≈ 480 dans l'espace 960 × 640, ce qui donne
-l'empilement titre / champ / bouton. C'est ce que le client peint ; les six
-fiches de type 1 restent non attribuées.
+l'empilement titre / champ / bouton. C'est ce que le client peint.
 
 ## Implémenté
 
@@ -68,14 +66,14 @@ fiches de type 1 restent non attribuées.
   (`GUIDE6_COINS` → `GUIDE6_ACORNS` → 0, `currency_hint_next`) ; le clavier de la machine remplace le clavier logiciel
   Android (`FUN_004cac78` → `VirtualKeyboard::ShowKeyboard`) : saisie par
   `get_char_pressed`, `Retour arrière` pour effacer, `Entrée` ou clic sur la
-  zone du bouton pour valider ; `naming_draw` peint titre, champ (libellé
-  `MessageHUD_Name` tant que rien n'est tapé) et bouton `MainOKLabel`.
+  zone du bouton pour valider. `naming_draw` peint le titre, le champ
+  prérempli avec `MessageHUD_Name` puis modifiable jusqu’au vide et le
+  bouton `MainContinue`. La croix referme sans valider.
 - `crates/reborn-app/src/loading/hud.rs` : `metrics` passe de privé à
   `pub(in crate::loading)` pour que le panneau compose sa police ;
   `exit_award_blocked(stage, naming_open)` retient l'XP de sortie de tutoriel
   (`004aca24` lit le panneau du sommet, `UI+0x240`) tant que le panneau `0x33`
-  n'est pas refermé (garde de principe : avec le déclencheur corrigé, le
-  panneau arrive après la sortie de tutoriel). **Retour du propriétaire** : le
+  n'est pas refermé. **Retour du propriétaire** : le
   renommage ne vient ni à la file vidée ni à la montée au niveau 2 mais **après
   la nurserie et après les répliques de Sid qui montrent les pièces puis les
   glands** — d'où le déclencheur `Habitat::tutorial_over()` ci-dessus.
@@ -90,29 +88,37 @@ Essai sur écran virtuel (hors dépôt) : le panneau s'affiche avec
 « Donne un nom à ton village ! » (fr) et « L'Âge de Glace », la frappe
 remplace le champ par « Sid-Tropolis », `Entrée` referme le panneau.
 
-## Ouvert (⇒ UNKNOWNS)
+## Vérification du 31 décembre — clavier et profil local
 
-1. **Fiches 1 à 6 de `19_051`** : six lignes de type 1 sans sprite, non
-   attribuées (décor ou fonds de champ). Le client ne les peint pas.
-2. **Nom affiché dans le HUD** : `FUN_0049b4d0` relit le nom et retombe sur
-   `MessageHUD_Name`, mais la position du libellé dans la barre n'est pas
-   établie ⇒ le HUD ne montre pas encore le nom saisi.
-3. **`_villagename` non persisté** : le client n'écrit aucune sauvegarde ; le
-   nom vit en mémoire (`VillageName`).
-4. **`MessageVillageNaming` citée par aucun code** : absente de toutes les
-   fonctions du dump **et** de tous les tableaux `21_0xx` du cache. C'est son
-   rôle de titre (toponyme `MessageVillage…Naming`) qui l'a fait retenir ;
-   `TutorialsTutorial_General_Naming` (« It's time to name your new village! »)
-   reste le seul texte d'étape de tutoriel voisin.
-5. **Longueur maximale de la saisie** : `FUN_004cac78` la passe au clavier
-   (`in_w6`), valeur non lue ⇒ aucune limite n'est imposée côté client.
-6. **`MessageVillageName_Success_<partenaire>`** (×9) : rôle (nom promotionnel ?)
-   non déterminé.
-7. **Étape `General_Naming`** : texte présent, jamais cité par le code ; le
-   lien avec le panneau `0x33` reste à confirmer sur un premier lancement réel.
-
-## Prochaine étape
-
-Le HUD : trouver le site de `FUN_0049b4d0` qui écrit le nom (`profil + 0x1f0`)
-puis peindre `VillageName::displayed(MessageHUD_Name)` à cet endroit.
-Ensuite, l'écriture de `_villagename` dans une sauvegarde `IceAgeMap`.
+- Le cas 0x33 de 005e0850 lie la fiche 6 à 004cc870 et la fiche 1 à
+  004cc7f0. Ouverture à 005eb814 et reprise au toucher de la fiche 8 à
+  00556c24 (dump l. 314641–314703 et 307026–307081). Dans les deux cas,
+  le désassemblage ARM64 donne w6 = 15 et w7 = 0 avant 004cac78
+  (adresses ELF 4eb810 et 456c20). Dans classes2.dex, GLUtils/VirtualKeyboard
+  installe InputFilter.LengthFilter (7482f0–748306) et place la sélection
+  à la fin (74808e–748096), donc limite en unités UTF-16.
+- Le JSON de 00530f40 part vers 007544e0. Pour la sauvegarde locale,
+  004cc870 appelle 0048d4fc immédiatement après copie dans +1f0.
+  0048d4fc écrit IceAgePlayerVO via 00834e44 puis 007842b4. Lecture inverse
+  0048cf6c → 00834ff4 → 00785630. La version u16 est 38 (00834d80).
+  Après la version, chaîne +1c0, cinq mots de 4 octets, un octet, trois
+  mots de 4 octets, chaîne +1d8, deux mots de 4 et un de 8, puis chaîne
+  +1f0 (dump l. 565820–565840, 566466–566491). 0073a75c écrit un u16
+  de longueur en octets puis les octets. Vérifié sur le profil local
+  décrit en [27](27-saves-fields.md), positions 37 et 61.
+- Le profil binaire conserve une chaîne vide pour le défaut. 004b7418
+  aligne à 8 par des zéros avant le codec existant. Conserver toute la
+  fin opaque, y compris les anciens zéros dont le nombre exact est inconnu.
+  Pas de création de profil à partir de valeurs supposées.
+- [64](64-ui-panneaux.md) relève MainContinue dans 005626a4.
+  Le titre et la comparaison visuelle du panneau restent à confirmer.
+- Géométrie 005536bc : les fiches 1 et 3–9 référencent l'identifiant 2,
+  fiche 2, drapeau 5. La translation en largeur part de son x, pas de
+  la fiche 0. Même décalage pour les zones tactiles et les textes.
+  Ligne de base du HUD (0078eb3c, 0079207c, 00791230). Les rectangles
+  des images des fiches 1 et 6 servent aux deux rappels de 005e0850.
+- HUD : [68](68-hud-1to1.md) §5 et contrôle du blob 19_000, fiche 10
+  de type 7 en (59,13), 170 × 28. La fiche 7 est une image, ses mots
+  5 et 6 désignent une planche et une image. Utiliser uniquement la
+  fiche 10 pour le nom ou le libellé, sans superposer deux titres.
+  Cette correction est portée par le lot parallèle `codex-barre-hud`.

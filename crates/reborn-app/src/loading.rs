@@ -19,6 +19,8 @@ const FONT_ATLAS: &str = "1_000";
 mod intro;
 #[path = "loading/p6_clock.rs"]
 mod p6_clock;
+#[path = "loading/profile.rs"]
+mod profile;
 #[path = "loading/village.rs"]
 mod village;
 
@@ -37,6 +39,7 @@ pub struct LoadingScreen {
     /// saisie, `FUN_00530f40` l'enregistre dans la sauvegarde, `FUN_0049b4d0`
     /// l'affiche (repli sur `MessageHUD_Name`). research/243.
     village_name: RefCell<VillageName>,
+    profile_path: Option<std::path::PathBuf>,
     /// Panneau `0x33` : saisie du nom du village.
     naming: RefCell<Naming>,
 }
@@ -50,8 +53,7 @@ pub struct LoadingScreen {
 struct Naming {
     open: bool,
     done: bool,
-    /// Texte en cours de saisie (le champ démarre vide : `FUN_004cac78`
-    /// n'inscrit que le nom déjà enregistré).
+    /// Texte du clavier, initialisé au libellé et modifiable jusqu’au vide.
     text: String,
     title: String,
     default_name: String,
@@ -62,8 +64,21 @@ struct Naming {
     /// Cadre du panneau (fiches 1 à 6, type 1) : sprite `row[5]`, image
     /// `row[6]`, posé en `(row[2], row[3])`.
     frame: Vec<(intro::Sprite, usize, [f32; 2])>,
-    /// Décalage horizontal de la racine (fiche 0), règle `x·w/960 − x`.
+    /// Décalage horizontal de la racine (fiche 2), règle `x·w/960 − x`.
     shift_x: i16,
+}
+
+impl Naming {
+    fn shift(&self, width: u32) -> f32 {
+        (i64::from(self.shift_x) * i64::from(width) / 960) as f32 - f32::from(self.shift_x)
+    }
+
+    fn hit(&self, row: usize, point: Vec2) -> bool {
+        self.frame
+            .get(row - 1)
+            .and_then(|(sprite, index, at)| sprite.bounds(*index, Vec2::from(*at)))
+            .is_some_and(|rect| rect.contains(point))
+    }
 }
 
 /// Lignes du panneau `0x33` lues dans `blobs/19_051.bin` : dix fiches de mots
@@ -106,12 +121,12 @@ fn naming_zones(rows: &[Vec<i16>]) -> Option<[(f32, f32, f32, f32); 3]> {
 }
 
 /// Cadre du panneau : fiches 1 à 6 (type 1), `[5]` = sprite, `[6]` = image.
-fn naming_frame(cache: &Path, rows: &[Vec<i16>]) -> Vec<(intro::Sprite, usize, [f32; 2])> {
+fn naming_frame(cache: &Path, rows: &[Vec<i16>]) -> Option<Vec<(intro::Sprite, usize, [f32; 2])>> {
     rows.iter()
         .skip(1)
         .take(6)
-        .filter(|row| row[0] == 1 && row[7] == -1)
-        .filter_map(|row| {
+        .map(|row| {
+            (row[0] == 1 && row[7] == -1).then_some(())?;
             let frame = usize::try_from(row[6]).ok()?;
             let sprite = intro::Sprite::load(cache, row[5], &[frame])?;
             Some((sprite, frame, [f32::from(row[2]), f32::from(row[3])]))
@@ -322,6 +337,19 @@ impl LoadingScreen {
             index,
             if save_on { "on" } else { "off" }
         );
+        let (profile_path, village_name) = if save_on {
+            match profile::path()
+                .and_then(|path| profile::load(&path).map(|name| (Some(path), name)))
+            {
+                Ok(profile) => profile,
+                Err(err) => {
+                    eprintln!("IceAgePlayerVO indisponible, nom en mémoire uniquement ({err}).");
+                    (None, VillageName::default())
+                }
+            }
+        } else {
+            (None, VillageName::default())
+        };
         let dialogue = intro::Dialogue::load(
             cache,
             &lang,
@@ -367,25 +395,23 @@ impl LoadingScreen {
             font_header,
             mapping,
             advances,
-            village_name: RefCell::new(VillageName::default()),
+            village_name: RefCell::new(village_name),
+            profile_path,
             naming: RefCell::new(Naming {
                 open: false,
                 done: false,
                 text: String::new(),
-                title: lang
-                    .get("MessageVillageNaming")
-                    .unwrap_or_default()
-                    .to_owned(),
-                default_name: lang.get("MessageHUD_Name").unwrap_or_default().to_owned(),
-                ok_label: lang.get("MainOKLabel").unwrap_or_default().to_owned(),
+                title: lang.get("MessageVillageNaming")?.to_owned(),
+                default_name: lang.get("MessageHUD_Name")?.to_owned(),
+                ok_label: lang.get("MainContinue")?.to_owned(),
                 zones: rows.as_deref().and_then(naming_zones),
                 frame: rows
                     .as_deref()
-                    .map(|rows| naming_frame(cache, rows))
+                    .and_then(|rows| naming_frame(cache, rows))
                     .unwrap_or_default(),
                 shift_x: rows
                     .as_ref()
-                    .and_then(|rows| rows.first())
+                    .and_then(|rows| rows.get(2))
                     .map_or(0, |root| root[2]),
             }),
         })
@@ -393,22 +419,22 @@ impl LoadingScreen {
 
     /// Une image : saisie du nom du village, puis la scène, puis le panneau.
     pub fn draw(&self) {
-        self.naming_input();
+        self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
         self.draw_scene();
         self.naming_draw();
     }
 
     /// Saisie du nom (`0x33`). Le clavier de la machine remplace le clavier
     /// logiciel Android (`FUN_004cac78` → `ShowKeyboard`).
-    fn naming_input(&self) {
+    fn naming_input(&self, tutorial_over: bool) {
         if self.dialogue_open || self.naming.borrow().done {
             return;
         }
         if !self.naming.borrow().open {
             // `FUN_004cc6d0` : aucun nom enregistré et chaîne du tutoriel
             // vidée (nurserie, récompense, répliques des pièces et des glands).
-            let tutorial_over = self.preview.as_ref().is_some_and(|hud| hud.tutorial_over());
             let ready = self.naming.borrow().zones.is_some()
+                && !self.naming.borrow().frame.is_empty()
                 && self.village_name.borrow().stored().is_none()
                 && tutorial_over;
             if !ready {
@@ -416,27 +442,20 @@ impl LoadingScreen {
             }
             let mut naming = self.naming.borrow_mut();
             naming.open = true;
-            // `FUN_004cac78` amorce le clavier avec le texte courant : le champ
-            // s'ouvre donc sur le nom déjà enregistré, sinon sur le libellé
-            // par défaut, et la saisie le remplace.
-            naming.text = self
-                .village_name
-                .borrow()
-                .stored()
-                .unwrap_or(&naming.default_name)
-                .to_owned();
-            drop(naming);
-            eprintln!("Panneau 0x33 (19_051) : saisie du nom du village (MessageVillageNaming).");
+            // 005eb814 : curseur en fin de texte. Écarter les touches du tutoriel.
+            clear_input_queue();
+            naming.text = naming.default_name.clone();
+            eprintln!("Panneau 0x33 (19_051) : saisie du nom du village.");
+        }
+        let mut naming = self.naming.borrow_mut();
+        if is_key_pressed(KeyCode::Backspace) {
+            naming.text.pop();
         }
         while let Some(c) = get_char_pressed() {
-            if !c.is_control() {
-                self.naming.borrow_mut().text.push(c);
-            }
+            VillageName::append(&mut naming.text, c);
         }
-        if is_key_pressed(KeyCode::Backspace) {
-            self.naming.borrow_mut().text.pop();
-        }
-        if is_key_pressed(KeyCode::Enter) {
+        drop(naming);
+        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
             self.naming_confirm();
         }
     }
@@ -444,21 +463,22 @@ impl LoadingScreen {
     /// `FUN_004cc870` : une saisie égale au libellé par défaut (`MessageHUD_Name`)
     /// ou vide laisse `_villagename` vide ; sinon elle est enregistrée.
     fn naming_confirm(&self) {
-        let default = self.naming.borrow().default_name.clone();
-        let text = self.naming.borrow().text.clone();
-        let stored = self
-            .village_name
-            .borrow_mut()
-            .validate(&text, &default)
-            .map(str::to_owned);
         let mut naming = self.naming.borrow_mut();
+        let mut village = self.village_name.borrow_mut();
+        village.validate(&naming.text, &naming.default_name);
+        if let Some(path) = &self.profile_path {
+            if let Err(err) = profile::store(path, &village) {
+                eprintln!(
+                    "Nom du village en mémoire uniquement ({}): {err}",
+                    path.display()
+                );
+            }
+        }
         naming.open = false;
         naming.done = true;
-        drop(naming);
-        eprintln!("Nom du village validé : _villagename = {stored:?}.");
     }
 
-    /// Peint le panneau `0x33` : titre, champ, bouton de validation.
+    /// Panneau 0x33, fiches 1 à 9.
     fn naming_draw(&self) {
         let naming = self.naming.borrow();
         if !naming.open {
@@ -493,20 +513,20 @@ impl LoadingScreen {
             line_height,
         );
         // Cadre du panneau (fiches 1 à 6) avant ses textes.
-        let shift = i64::from(naming.shift_x) * i64::from(w) / 960;
-        let dx = shift as f32 - f32::from(naming.shift_x);
+        let dx = naming.shift(w);
         for (sprite, frame, at) in &naming.frame {
             sprite.draw(*frame, vec2(at[0] + dx, at[1]) * unit, unit);
         }
-        let centre = |z: (f32, f32, f32, f32)| [z.0 + z.2 / 2.0, z.1 + z.3 / 2.0];
-        let shown = if naming.text.is_empty() {
-            &naming.default_name
-        } else {
-            &naming.text
-        };
+        // Même ligne de base que le HUD à l’échelle 1 (0078eb3c, 0079207c,
+        // 00791230). Les trois repères viennent d’être vérifiés par metrics.
+        let start = usize::from(self.font_header.frames[0].first_fmodule);
+        let marks = &self.font_header.fmodules[start..];
+        let top = i32::from(marks[0].y);
+        let baseline = (-top - ((i32::from(marks[1].y) - top) >> 1)) as f32;
+        let centre = |z: (f32, f32, f32, f32)| [z.0 + dx + z.2 / 2.0, z.1 + z.3 / 2.0 + baseline];
         let items = [
             loading_text(&font, &naming.title, centre(zones[0])),
-            loading_text(&font, shown, centre(zones[1])),
+            loading_text(&font, &naming.text, centre(zones[1])),
             loading_text(&font, &naming.ok_label, centre(zones[2])),
         ];
         self.render(&compose(viewport, &items), [1.; 3]);
@@ -589,13 +609,18 @@ impl LoadingScreen {
         if self.naming.borrow().open {
             let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
             let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
-            let p = point / unit;
-            if let Some(zones) = self.naming.borrow().zones {
-                let z = zones[2];
-                if p.x >= z.0 && p.x <= z.0 + z.2 && p.y >= z.1 && p.y <= z.1 + z.3 {
-                    self.naming_confirm();
-                    return true;
-                }
+            let mut naming = self.naming.borrow_mut();
+            let p = point / unit - vec2(naming.shift(w), 0.);
+            // 005e0850, cas 0x33 : fermeture (1), confirmation (6).
+            if naming.hit(1, p) {
+                naming.open = false;
+                naming.done = true;
+                return true;
+            }
+            if naming.hit(6, p) {
+                drop(naming);
+                self.naming_confirm();
+                return true;
             }
             return false;
         }
@@ -836,5 +861,57 @@ mod tests {
             Some("Sid-Tropolis")
         );
         assert_eq!(village.displayed(default), "Sid-Tropolis");
+    }
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn naming_capture() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        let mut conf = crate::window_conf();
+        conf.window_width = 1280;
+        conf.window_height = 720;
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            screen.profile_path = None;
+            screen.dialogue_open = false;
+            screen.naming_input(false);
+            assert!(!screen.naming.borrow().open);
+            screen.naming_input(true);
+            assert!(screen.naming.borrow().open);
+            assert_eq!(screen.naming.borrow().frame.len(), 6);
+            clear_background(BLACK);
+            screen.naming_draw();
+            get_screen_data().export_png(&path);
+            let name = "Étoile du nord";
+            let zone = screen.naming.borrow().zones.unwrap()[2];
+            {
+                let mut field = screen.naming.borrow_mut();
+                assert_eq!(field.text, field.default_name);
+                while field.text.pop().is_some() {}
+                for c in name.chars() {
+                    VillageName::append(&mut field.text, c);
+                }
+            }
+            let size = [screen_width() as u32, screen_height() as u32];
+            let unit = vec2(
+                screen_width() / (screen_width() * 640. / screen_height()).floor(),
+                screen_height() / 640.,
+            );
+            let screen_shift = screen
+                .naming
+                .borrow()
+                .shift((screen_width() / unit.x).round() as u32);
+            assert!(screen.release_at(
+                size,
+                vec2(zone.0 + zone.2 / 2. + screen_shift, zone.1 + zone.3 / 2.) * unit
+            ));
+            assert!(screen.naming.borrow().done);
+            assert!(!screen.naming.borrow().open);
+            assert_eq!(screen.village_name.borrow().stored(), Some(name));
+            screen.naming_input(true);
+            assert!(!screen.naming.borrow().open);
+        });
     }
 }

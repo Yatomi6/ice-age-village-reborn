@@ -115,6 +115,16 @@ impl Sprite {
         })
     }
 
+    pub(super) fn bounds(&self, index: usize, pos: Vec2) -> Option<Rect> {
+        let b = self.header.frames.get(index)?.bounds?;
+        Some(Rect::new(
+            pos.x + f32::from(b.x),
+            pos.y + f32::from(b.y),
+            f32::from(b.w),
+            f32::from(b.h),
+        ))
+    }
+
     pub(super) fn draw(&self, index: usize, pos: Vec2, scale: Vec2) {
         self.draw_oriented(index, pos, scale, false);
     }
