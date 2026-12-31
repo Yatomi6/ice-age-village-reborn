@@ -18,8 +18,13 @@
 - `cargo test --locked -p reborn-core --lib breeding::tests` : 12 passés.
 - `cargo test --locked -p reborn-app` : 183 passés, 4 ignorés.
 
+## Affichage du « +X % » : source trouvée (reste à coder dans `market.rs`, hors périmètre)
+- `FUN_005f28ec @ 0x5f28ec`, clé `MarketDecoration_Desc_Line2`, argument `ints[7] / 10.0` en
+  `%1.1f` (ligne 317944) ; FR `BONUS + %s %%`, EN `BONUS +%s%%`. Détail dans
+  `research/238-decorations-bonus.md`.
+
 ## Reste / inconnues
-1. Clé `.LANG` du « +X % » de la décoration : inconnue (UNKNOWNS).
+1. Codage de la fiche décorée dans `crates/reborn-app/src/loading/market.rs` (interdit à ce lot).
 2. Clamp `UI+0x11e78` de `FUN_00499c54` : non reproduit (UNKNOWNS).
 3. `vip.deco` du profil d'aperçu fixé à 0 (pas de progression VIP dans ce profil) : à relire
    contre une sauvegarde réelle.

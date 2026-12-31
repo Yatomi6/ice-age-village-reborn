@@ -34,3 +34,21 @@ Sources : `~/tmp/reborn-exports/all.txt` (hors dépôt), `research/98-compagnon-
      du cache sont des blobs binaires) ;
   2. le plafond/clamp de `FUN_00499c54` (`*piVar3` sur `UI+0x11e78`, comparaison
      `iVar14 <= (int)fVar15`) n'est pas reproduit par `compute_deco_bonus_pct`.
+
+## Affichage du « +X % » (fiche de la décoration au marché)
+
+- `FUN_005f28ec @ 0x5f28ec` (`appelée : 0x005e0850`, cas 0x13 = P19) remplit la description
+  d'une décoration. Branche `sVar4 == 2` (type décoration) :
+  - clé `.LANG` `MarketDecoration_Desc_Line2` (ligne 317930 du dump) ;
+  - argument : `FUN_00730200(..., (float)*(int *)(lVar7 + 0x104) / 10.0, lang, "%1.1f")`
+    (ligne 317944) — soit `ints[7]` **divisé par 10**, formaté à une décimale ;
+  - textes : EN `BONUS +%s%%` (`lang/22.pak_000.bin`) ; FR `BONUS + %s %%`
+    (`lang/22.pak_001.bin`).
+- Aucune autre chaîne du dump ne porte un pourcentage de décoration (`%i%%`/`%d%%` : seule
+  occurrence `-%d%%` ligne 333535, hors sujet) : la fiche du marché est le **seul** affichage.
+- Le panneau P19 côté client est `crates/reborn-app/src/loading/market.rs`, hors périmètre de ce
+  lot : l'affichage du pourcentage y reste à faire.
+- **Unités** : `21_001` porte des entiers de 2 à 50 (`deco_sphinx` 50, `deco_firekingsid` 40,
+  `deco_scratinice` 15, `deco_lavapit` 20, `deco_ufoinice` 30, `deco_entrance` 0). La fiche divise
+  par 10 (« 5.0 » pour 50) alors que le bonus appliqué (`FUN_00499c54` → `objet+0x27c`, puis
+  `FUN_00572dbc`) utilise la valeur entière. Écart non résolu → UNKNOWNS.
