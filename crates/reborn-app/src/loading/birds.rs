@@ -23,10 +23,13 @@ pub(super) const SHADOW_TINT: [f32; 3] = [35. / 255., 0., 56. / 255.];
 /// multiplie, elle, par `v` seul.
 pub(super) const SHADOW_DROP: f32 = 300.;
 
-/// Décalage écran de l'ombre : `300.0 × v × zoom UI`. `zoom` porte
-/// `DAT_019ac320 × UI+0x11e50`.
+/// Décalage écran de l'ombre : `300.0 × v × [UI+0x11e50]`. Dans notre moteur,
+/// `zoom` porte `v` (`DAT_019ac320`, l'échelle de projection de `0x769bcc`) et
+/// `SCALE` porte `[UI+0x11e50]`, le facteur que `00713b44` transmet au lecteur
+/// (`zoom x UI+0x11e50`). Le décalage se lit donc `300 × zoom × SCALE` :
+/// 330 px logiques au zoom 2,2 du village, soit 5 hauteurs de sprite.
 pub(super) fn shadow_drop(zoom: f32) -> f32 {
-    SHADOW_DROP * zoom
+    SHADOW_DROP * SCALE * zoom
 }
 
 /// `00713b44` : alpha de l'ombre, tirée de `[this+0x244]` ; `0x157242c` = −200,
@@ -228,15 +231,15 @@ mod tests {
     }
 
     #[test]
-    fn the_shadow_drop_is_three_hundred_times_the_world_zoom() {
-        // Aucune distance inventée : la constante `.rodata` 0x1558658 = 300.0,
-        // multipliée par le zoom monde (`v × UI+0x11e50`).
+    fn the_shadow_drop_is_the_rodata_times_the_sprite_scale() {
+        // Aucune distance inventée : `.rodata` 0x1558658 = 300.0, multiplié par
+        // `v` (`zoom` de projection) et par `[UI+0x11e50]` (notre `SCALE`).
         assert_eq!(SHADOW_DROP, 300.);
+        assert_eq!(SCALE, 0.5);
         for zoom in [0.7_f32, 1., 2.2] {
-            assert_eq!(shadow_drop(zoom), 300. * zoom);
+            assert_eq!(shadow_drop(zoom), 300. * 0.5 * zoom);
         }
-        let sprite = 60. * SCALE; // emprise `+0x2c4` × échelle de scène
-        assert!(shadow_drop(2.2) > sprite);
+        assert_eq!(shadow_drop(2.2), 330.);
     }
 
     #[test]

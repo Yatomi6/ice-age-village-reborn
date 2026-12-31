@@ -1750,7 +1750,7 @@ impl Projection {
             items.push(item);
             if id == birds::SHEET {
                 // 00713b44 : même sprite, même animation, teinte sombre
-                // `(35, 0, 56)` et descendu de `300 × v × zoom UI` ; l'alpha
+                // `(35, 0, 56)` et descendu de `300 × v × [UI+0x11e50]` ; l'alpha
                 // vient de `[+0x244]` (seuils −200 / −400).
                 let mut shadow = Item::new(
                     Content::Animation {
@@ -1763,9 +1763,10 @@ impl Projection {
                         tick_ms: DEFAULT_TICK_MS,
                         plays: 0,
                     },
-                    // 0x613d5c : `s1 = node.y + 300.0 × v × zoom UI`, sans
-                    // toucher à `x` (`mov v0, v8`). Distance source, non
-                    // choisie (propriétaire : « n'invente pas la distance »).
+                    // 0x613d5c : `s1 = node.y + 300.0 × v × [UI+0x11e50]`,
+                    // sans toucher à `x` (`mov v0, v8`) : `v` est l'échelle de
+                    // projection (`zoom`), `[UI+0x11e50]` le facteur de scène
+                    // (`SCALE`). Aucune distance choisie.
                     [pivot[0], pivot[1] + birds::shadow_drop(zoom)],
                 );
                 shadow.scale = [zoom * scale * sheet.factor; 2];
