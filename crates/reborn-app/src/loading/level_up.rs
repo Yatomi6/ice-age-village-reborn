@@ -617,7 +617,12 @@ struct SlotLayout {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-fn slot_layout(unlocks: usize, has_feature: bool, level: u32, state_954: i32) -> Option<SlotLayout> {
+fn slot_layout(
+    unlocks: usize,
+    has_feature: bool,
+    level: u32,
+    state_954: i32,
+) -> Option<SlotLayout> {
     if unlocks > 4 {
         return None;
     }
@@ -1243,10 +1248,7 @@ impl LevelUp {
                 let Some(bounds) = header.frames.get(index).and_then(|f| f.bounds) else {
                     continue;
                 };
-                let size = vec2(
-                    f32::from(bounds.w) * scale.x,
-                    f32::from(bounds.h) * scale.y,
-                );
+                let size = vec2(f32::from(bounds.w) * scale.x, f32::from(bounds.h) * scale.y);
                 let pos = vec2(rect[0] + (cw - size.x) / 2., rect[1] + (ch - size.y) / 2.);
                 draw_sprite_alpha(&self.sprites[slot], index, pos * unit, scale * unit, alpha);
             }
@@ -1254,7 +1256,13 @@ impl LevelUp {
         // Le fond mesuré suit le panneau et précède tout le reste.
         let mut backdrop = false;
         for piece in &self.pieces[..split] {
-            let is_background = matches!(piece, Piece::Image { row: BACKGROUND, .. });
+            let is_background = matches!(
+                piece,
+                Piece::Image {
+                    row: BACKGROUND,
+                    ..
+                }
+            );
             if !backdrop && !is_background {
                 paint_measured_backdrop(width, height, alpha, unit);
                 backdrop = true;
@@ -1767,7 +1775,10 @@ mod tests {
     fn level_up_blue_stars_stay_inside_the_screen() {
         assert_eq!(MEASURED_RISING.len(), 14);
         for star in MEASURED_RISING {
-            assert!(star[0] >= 0. && star[1] >= 0., "origine hors écran : {star:?}");
+            assert!(
+                star[0] >= 0. && star[1] >= 0.,
+                "origine hors écran : {star:?}"
+            );
             assert!(star[2] > 0. && star[3] > 0., "taille nulle : {star:?}");
             assert!(
                 star[0] + star[2] <= 1.001 && star[1] + star[3] <= 1.001,
@@ -2160,10 +2171,22 @@ mod tests_conversion_unite {
             let w = (ecran_w * (640. / ecran_h)) as i32;
             let unit = vec2(ecran_w / w as f32, ecran_h / 640.);
             let b = boite_ecran(BACKGROUND, w, 640, unit);
-            assert!((b[0] / ecran_w - MEASURED_PANEL[0]).abs() < 0.002, "{ecran_w}");
-            assert!((b[1] / ecran_h - MEASURED_PANEL[1]).abs() < 0.002, "{ecran_w}");
-            assert!((b[2] / ecran_w - MEASURED_PANEL[2]).abs() < 0.002, "{ecran_w}");
-            assert!((b[3] / ecran_h - MEASURED_PANEL[3]).abs() < 0.002, "{ecran_w}");
+            assert!(
+                (b[0] / ecran_w - MEASURED_PANEL[0]).abs() < 0.002,
+                "{ecran_w}"
+            );
+            assert!(
+                (b[1] / ecran_h - MEASURED_PANEL[1]).abs() < 0.002,
+                "{ecran_w}"
+            );
+            assert!(
+                (b[2] / ecran_w - MEASURED_PANEL[2]).abs() < 0.002,
+                "{ecran_w}"
+            );
+            assert!(
+                (b[3] / ecran_h - MEASURED_PANEL[3]).abs() < 0.002,
+                "{ecran_w}"
+            );
         }
     }
 
@@ -2178,4 +2201,29 @@ mod tests_conversion_unite {
         assert!((bleu[2] - bleu[0] - 1424.).abs() < 6.);
         assert!((bleu[3] - bleu[1] - 605.).abs() < 6.);
     }
+}
+
+#[test]
+#[ignore = "cache privé et affichage requis"]
+fn level_up_capture() {
+    use macroquad::prelude::*;
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let mut conf = crate::window_conf();
+    conf.window_width = 1863;
+    conf.window_height = 1048;
+    conf.window_resizable = false;
+    macroquad::Window::from_config(conf, async move {
+        let screen = LoadingScreen::load(&cache).unwrap();
+        let lang = LoadedLang::load(&cache.join("lang/22.pak_000.bin")).unwrap();
+        let panel = LevelUp::load(&cache, 0, &lang).unwrap();
+        let (line, space) = super::metrics(&screen.font_header).unwrap();
+        let size = [screen_width() as u32, screen_height() as u32];
+        let w = size[0] * 640 / size[1];
+        let view = Viewport::new([w, 640], size).unwrap();
+        let unit = vec2(screen_width() / w as f32, screen_height() / 640.);
+        clear_background(BLACK);
+        panel.draw(&screen, view, unit, w as i32, 640, 2, space, line, 400);
+        let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        get_screen_data().export_png(&path);
+    });
 }
