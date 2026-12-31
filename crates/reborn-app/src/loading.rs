@@ -4,6 +4,7 @@
 //! atlas et tables depuis le cache local issu de l'APK.
 
 use macroquad::prelude::*;
+use reborn_core::progression::VillageName;
 use reborn_formats::bsprite::BspriteHeader;
 use reborn_formats::lang::parse_lang;
 use reborn_render::{compose, Align, Atlas, Content, Draw, Font, Item, Viewport};
@@ -31,6 +32,65 @@ pub struct LoadingScreen {
     font_header: BspriteHeader,
     mapping: Option<Vec<Option<u32>>>,
     advances: Vec<f32>,
+    /// Nom du village (`_villagename`). `FUN_004cc870` l'écrit depuis la
+    /// saisie, `FUN_00530f40` l'enregistre dans la sauvegarde, `FUN_0049b4d0`
+    /// l'affiche (repli sur `MessageHUD_Name`). research/243.
+    village_name: VillageName,
+    /// Panneau `0x33` : saisie du nom du village.
+    naming: Naming,
+}
+
+/// Panneau `0x33` (`blobs/19_051.bin`, fiche de 10 lignes).
+///
+/// `FUN_004cc6d0` l'ouvre dès qu'aucun nom n'est enregistré (`FUN_00642ca4()`
+/// renvoie une chaîne vide), `FUN_004cac78` passe la main au clavier logiciel
+/// Android (`VirtualKeyboard::ShowKeyboard`), `FUN_004cc870` valide et
+/// `FUN_004cc7f0` ferme. research/243.
+struct Naming {
+    open: bool,
+    done: bool,
+    /// Texte en cours de saisie (le champ démarre vide : `FUN_004cac78`
+    /// n'inscrit que le nom déjà enregistré).
+    text: String,
+    title: String,
+    default_name: String,
+    ok_label: String,
+    /// `(x, y, w, h)` dans l'espace 960 × 640 : fiche 9 = titre, fiche 8 =
+    /// champ du nom, fiche 7 = bouton de validation.
+    zones: Option<[(f32, f32, f32, f32); 3]>,
+}
+
+/// Rectangles des trois zones de texte du panneau `0x33`, lus dans
+/// `blobs/19_051.bin` (mots i16 : `[0]` type, `[2]/[3]` x/y, `[5]/[6]` l/h).
+fn naming_zones(raw: &[u8]) -> Option<[(f32, f32, f32, f32); 3]> {
+    let mut rows: Vec<Vec<i16>> = Vec::new();
+    let mut bytes = raw;
+    while !bytes.is_empty() {
+        let n = usize::try_from(i16::from_le_bytes(bytes.get(8..10)?.try_into().ok()?)).ok()?;
+        let (row, rest) = bytes.split_at_checked(2 * (5 + n))?;
+        let words: Vec<i16> = row
+            .chunks_exact(2)
+            .map(|p| i16::from_le_bytes([p[0], p[1]]))
+            .collect();
+        if !matches!((words[0], n), (1, 25) | (7, 11)) {
+            return None;
+        }
+        rows.push(words);
+        bytes = rest;
+    }
+    if rows.len() != 10 || rows[7..10].iter().any(|r| r[0] != 7) {
+        return None;
+    }
+    let zone = |i: usize| -> Option<(f32, f32, f32, f32)> {
+        let row = rows.get(i)?;
+        Some((
+            f32::from(row[2]),
+            f32::from(row[3]),
+            f32::from(row[5]),
+            f32::from(row[6]),
+        ))
+    };
+    Some([zone(9)?, zone(8)?, zone(7)?])
 }
 
 /// Drapeaux de la branche de première ouverture posés par `FUN_0048c6b4` :
@@ -277,10 +337,122 @@ impl LoadingScreen {
             font_header,
             mapping,
             advances,
+            village_name: VillageName::default(),
+            naming: Naming {
+                open: false,
+                done: false,
+                text: String::new(),
+                title: lang
+                    .get("MessageVillageNaming")
+                    .unwrap_or_default()
+                    .to_owned(),
+                default_name: lang.get("MessageHUD_Name").unwrap_or_default().to_owned(),
+                ok_label: lang.get("MainOKLabel").unwrap_or_default().to_owned(),
+                zones: std::fs::read(cache.join("blobs/19_051.bin"))
+                    .ok()
+                    .as_deref()
+                    .and_then(naming_zones),
+            },
         })
     }
 
-    pub fn draw(&self) {
+    /// Une image : saisie du nom du village, puis la scène, puis le panneau.
+    pub fn draw(&mut self) {
+        self.naming_input();
+        self.draw_scene();
+        self.naming_draw();
+    }
+
+    /// Saisie du nom (`0x33`). Le clavier de la machine remplace le clavier
+    /// logiciel Android (`FUN_004cac78` → `ShowKeyboard`).
+    fn naming_input(&mut self) {
+        if self.dialogue_open || self.naming.done {
+            return;
+        }
+        if !self.naming.open {
+            // `FUN_004cc6d0` : aucun nom enregistré et tutoriel terminé.
+            let tutorial_over = self
+                .preview
+                .as_ref()
+                .is_some_and(|hud| hud.step() == reborn_core::tutorial::Stage::Exhausted);
+            if self.naming.zones.is_none() || self.village_name.stored().is_some() || !tutorial_over
+            {
+                return;
+            }
+            self.naming.open = true;
+            self.naming.text.clear();
+            eprintln!("Panneau 0x33 (19_051) : saisie du nom du village (MessageVillageNaming).");
+        }
+        while let Some(c) = get_char_pressed() {
+            if !c.is_control() {
+                self.naming.text.push(c);
+            }
+        }
+        if is_key_pressed(KeyCode::Backspace) {
+            self.naming.text.pop();
+        }
+        if is_key_pressed(KeyCode::Enter) {
+            self.naming_confirm();
+        }
+    }
+
+    /// `FUN_004cc870` : une saisie égale au libellé par défaut (`MessageHUD_Name`)
+    /// ou vide laisse `_villagename` vide ; sinon elle est enregistrée.
+    fn naming_confirm(&mut self) {
+        let default = self.naming.default_name.clone();
+        let stored = self
+            .village_name
+            .validate(&self.naming.text, &default)
+            .map(str::to_owned);
+        self.naming.open = false;
+        self.naming.done = true;
+        eprintln!("Nom du village validé : _villagename = {stored:?}.");
+    }
+
+    /// Peint le panneau `0x33` : titre, champ, bouton de validation.
+    fn naming_draw(&self) {
+        if !self.naming.open {
+            return;
+        }
+        let Some(zones) = self.naming.zones else {
+            return;
+        };
+        let screen = [
+            screen_width().max(1.0) as u32,
+            screen_height().max(1.0) as u32,
+        ];
+        let w = (screen[0] as f32 * (REFERENCE_HEIGHT / screen[1] as f32)) as u32;
+        let Some(viewport) = Viewport::new([w, 640], screen) else {
+            return;
+        };
+        let Some((line_height, space)) = intro::hud::metrics(&self.font_header) else {
+            return;
+        };
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &self.font_header,
+            },
+            self.mapping.as_deref(),
+            &self.advances,
+            space,
+            line_height,
+        );
+        let centre = |z: (f32, f32, f32, f32)| [z.0 + z.2 / 2.0, z.1 + z.3 / 2.0];
+        let shown = if self.naming.text.is_empty() {
+            &self.naming.default_name
+        } else {
+            &self.naming.text
+        };
+        let items = [
+            loading_text(&font, &self.naming.title, centre(zones[0])),
+            loading_text(&font, shown, centre(zones[1])),
+            loading_text(&font, &self.naming.ok_label, centre(zones[2])),
+        ];
+        self.render(&compose(viewport, &items), [1.; 3]);
+    }
+
+    fn draw_scene(&self) {
         let screen = [
             screen_width().max(1.0) as u32,
             screen_height().max(1.0) as u32,
@@ -345,6 +517,19 @@ impl LoadingScreen {
     /// Relâchement du bouton gauche. P55 valide sur tout l'écran (research 78),
     /// puis le tiroir P0 reçoit la cible sous le doigt (research 79).
     pub fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
+        if self.naming.open {
+            let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+            let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+            let p = point / unit;
+            if let Some(zones) = self.naming.zones {
+                let z = zones[2];
+                if p.x >= z.0 && p.x <= z.0 + z.2 && p.y >= z.1 && p.y <= z.1 + z.3 {
+                    self.naming_confirm();
+                    return true;
+                }
+            }
+            return false;
+        }
         if self.preview.is_some() && self.projection.is_none() {
             return false;
         }
@@ -533,5 +718,52 @@ mod tests {
         assert_eq!(language_index_from("pt_BR"), Some(8));
         assert_eq!(language_index_from("C.UTF-8"), None);
         assert_eq!(language_index_from("xx_YY"), None);
+    }
+
+    /// Ligne de panneau `19_xxx` : 5 mots d'en-tête et `n` mots de corps.
+    fn panel_row(kind: i16, element: i16, x: i16, y: i16, w: i16, h: i16) -> Vec<u8> {
+        let n = if kind == 7 { 11 } else { 25 };
+        let mut words = vec![kind, element, x, y, n, w, h];
+        words.resize(5 + n as usize, 0);
+        words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+
+    #[test]
+    fn naming_zones_read_the_three_text_rows_of_panel_19_051() {
+        // Relevé de `blobs/19_051.bin` : fiches 7 à 10 de type 7.
+        let mut raw = Vec::new();
+        for _ in 0..7 {
+            raw.extend(panel_row(1, 2, 0, 0, 0, 0));
+        }
+        raw.extend(panel_row(7, 15, 406, 234, 160, 62));
+        raw.extend(panel_row(7, 4, 233, 159, 494, 50));
+        raw.extend(panel_row(7, 7, 268, 104, 434, 38));
+        let zones = naming_zones(&raw).unwrap();
+        assert_eq!(zones[0], (268., 104., 434., 38.));
+        assert_eq!(zones[1], (233., 159., 494., 50.));
+        assert_eq!(zones[2], (406., 234., 160., 62.));
+    }
+
+    #[test]
+    fn naming_zones_refuse_a_panel_without_the_three_text_rows() {
+        let mut raw = Vec::new();
+        for _ in 0..10 {
+            raw.extend(panel_row(1, 2, 0, 0, 0, 0));
+        }
+        assert!(naming_zones(&raw).is_none());
+    }
+
+    #[test]
+    fn the_default_name_is_shown_until_the_player_types_one() {
+        let mut village = VillageName::default();
+        let default = "Ice Age Village";
+        assert_eq!(village.displayed(default), default);
+        // FUN_004cc870 : le texte égal au libellé par défaut n'est pas écrit.
+        assert_eq!(village.validate("Ice Age Village", default), None);
+        assert_eq!(
+            village.validate("Sid-Tropolis", default),
+            Some("Sid-Tropolis")
+        );
+        assert_eq!(village.displayed(default), "Sid-Tropolis");
     }
 }

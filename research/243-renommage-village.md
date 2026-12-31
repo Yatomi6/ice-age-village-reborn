@@ -19,36 +19,76 @@ reste non affichable faute de fiche de panneau dans le cache local.
 | **Validation** : `FUN_004cc870 @ 0x4cc870` compare (`memcmp`) la saisie au libellé **`MessageHUD_Name`** ; si égale → saisie remise à vide ; puis `FUN_0046325c(*(profil+0x328)+0x1f0, saisie)` écrit le profil, `FUN_006fada8(0x14)`, `FUN_004caf04`, `FUN_004bcc38(UI,0x33,0)`, drapeau `FUN_00641ec0()+0xbd = 1`, `FUN_00497640(UI,0x25,0,1)`, `sfx_ui_confirm`, `HideKeyboard` | all.txt l. 253418-253620 | haute |
 | `.LANG` : `MessageHUD_Name` (libellé du nom par défaut), `MessageVillageNaming` = « Name your village! », `TutorialsTutorial_General_Naming` = « It's time to name your new village! », `MessageVillageName_Success_<partenaire>` ×9 | `/var/tmp/reborn-p55.qVWSpREh/lang/*.bin` | haute |
 
+## Le panneau 19_051 (relevé du blob, 10 lignes de mots i16)
+
+| Fiche | Type | x, y | l × h | rôle retenu |
+|---|---|---|---|---|
+| 0 | 7 | −6, −134 | 110 × 110 | racine |
+| 1 | 1 | 788, 61 | 200 × 12 | (décor, `sprite = −1`) |
+| 2 | 1 | 491, 191 | 202 × 6 | parent des fiches 7 à 9 |
+| 3 | 1 | 78, 212 | 600 × 23 | décor |
+| 4 | 1 | 885, 212 | 600 × 25 | décor |
+| 5 | 1 | 479, 184 | 202 × 77 | décor |
+| 6 | 1 | 485, 268 | 200 × 4 | décor |
+| **7** | 7 | **406, 234** | **160 × 62** | **bouton de validation** (`FUN_004cc870`) |
+| **8** | 7 | **233, 159** | **494 × 50** | **champ du nom** |
+| **9** | 7 | **268, 104** | **434 × 38** | **titre `MessageVillageNaming`** |
+
+Tous les `sprite` valent −1 : le panneau n'est que du texte. Les trois zones
+de type 7 sont centrées sur x ≈ 480 dans l'espace 960 × 640, ce qui donne
+l'empilement titre / champ / bouton. C'est ce que le client peint ; les six
+fiches de type 1 restent non attribuées.
+
 ## Implémenté
 
-`crates/reborn-core/src/progression.rs` : type `VillageName`
-(`stored`, `validate(typed, default_label)`, `displayed(default_label)`) —
-sémantique exacte de `FUN_004cc870` + `FUN_00530f40` + `FUN_0049b4d0`.
+- `crates/reborn-core/src/progression.rs` : type `VillageName` (`stored`,
+  `validate(typed, default_label)`, `displayed(default_label)`) — sémantique
+  exacte de `FUN_004cc870` + `FUN_00530f40` + `FUN_0049b4d0`.
+- `crates/reborn-app/src/loading.rs` : panneau `0x33`.
+  `naming_zones` lit `blobs/19_051.bin` et rend les trois rectangles ;
+  `naming_input` ouvre le panneau quand **aucun nom n'est enregistré**
+  (`VillageName::stored() == None`) et que le tutoriel est épuisé
+  (`Stage::Exhausted`) ; le clavier de la machine remplace le clavier logiciel
+  Android (`FUN_004cac78` → `VirtualKeyboard::ShowKeyboard`) : saisie par
+  `get_char_pressed`, `Retour arrière` pour effacer, `Entrée` ou clic sur la
+  zone du bouton pour valider ; `naming_draw` peint titre, champ (libellé
+  `MessageHUD_Name` tant que rien n'est tapé) et bouton `MainOKLabel`.
+- `crates/reborn-app/src/loading/hud.rs` : `metrics` passe de privé à
+  `pub(in crate::loading)` pour que le panneau compose sa police.
+
 Tests : `le_nom_du_village_egal_au_libelle_par_defaut_n_est_pas_conserve`,
-`le_nom_du_village_saisi_est_conserve` (vert).
+`le_nom_du_village_saisi_est_conserve` (cœur),
+`naming_zones_read_the_three_text_rows_of_panel_19_051`,
+`naming_zones_refuse_a_panel_without_the_three_text_rows`,
+`the_default_name_is_shown_until_the_player_types_one` (app).
 
-## Ouvert (⇒ UNKNOWNS, aucun écran inventé)
+Essai sur écran virtuel (hors dépôt) : le panneau s'affiche avec
+« Donne un nom à ton village ! » (fr) et « L'Âge de Glace », la frappe
+remplace le champ par « Sid-Tropolis », `Entrée` referme le panneau.
 
-1. **Fiche du panneau `0x33` introuvable** : le cache local ne contient qu'un
-   seul panneau, `panels/19_055.bin` (636 octets, aucune chaîne lisible), et
-   aucun tableau `19_0xx` complet. Positions, sprites et libellés des widgets
-   du panneau 0x33 ne sont donc pas sourçables ⇒ l'écran n'est pas dessiné.
-2. **`MessageVillageNaming` n'est référencée nulle part** : absente de toutes
-   les fonctions du dump **et** de tous les tableaux `21_0xx` du cache. Seule
-   `TutorialsTutorial_General_Naming` atteste l'étape de tutoriel. Le lien
-   entre les deux textes reste à établir.
-3. **Rôle du tutoriel `General_Naming`** dans le déclenchement : le texte
-   existe, mais aucune fonction du dump ne le cite ; l'ouverture vient de la
-   condition « pas encore de nom » (`FUN_00642ca4()` vide) et non d'un id de
-   tutoriel — à confirmer sur un vrai premier lancement.
-4. **Table des tutoriels absente** du cache : les 31 tableaux importés sont
-   tous de la famille `21_`, aucun ne cite `Naming` ni `MessageHUD_Name`.
-5. **`MessageVillageName_Success_<partenaire>`** : rôle (nom promotionnel ?)
+## Ouvert (⇒ UNKNOWNS)
+
+1. **Fiches 1 à 6 de `19_051`** : six lignes de type 1 sans sprite, non
+   attribuées (décor ou fonds de champ). Le client ne les peint pas.
+2. **Nom affiché dans le HUD** : `FUN_0049b4d0` relit le nom et retombe sur
+   `MessageHUD_Name`, mais la position du libellé dans la barre n'est pas
+   établie ⇒ le HUD ne montre pas encore le nom saisi.
+3. **`_villagename` non persisté** : le client n'écrit aucune sauvegarde ; le
+   nom vit en mémoire (`VillageName`).
+4. **`MessageVillageNaming` citée par aucun code** : absente de toutes les
+   fonctions du dump **et** de tous les tableaux `21_0xx` du cache. C'est son
+   rôle de titre (toponyme `MessageVillage…Naming`) qui l'a fait retenir ;
+   `TutorialsTutorial_General_Naming` (« It's time to name your new village! »)
+   reste le seul texte d'étape de tutoriel voisin.
+5. **Longueur maximale de la saisie** : `FUN_004cac78` la passe au clavier
+   (`in_w6`), valeur non lue ⇒ aucune limite n'est imposée côté client.
+6. **`MessageVillageName_Success_<partenaire>`** (×9) : rôle (nom promotionnel ?)
    non déterminé.
+7. **Étape `General_Naming`** : texte présent, jamais cité par le code ; le
+   lien avec le panneau `0x33` reste à confirmer sur un premier lancement réel.
 
 ## Prochaine étape
 
-Extraire les tableaux `19_0xx` du paquet de l'APK (famille des panneaux) pour
-obtenir la fiche du panneau `0x33`, puis implémenter l'affichage (titre +
-boutons + clavier logiciel) et le câblage de l'événement dans
-`crates/reborn-app/src/loading/hud.rs`.
+Le HUD : trouver le site de `FUN_0049b4d0` qui écrit le nom (`profil + 0x1f0`)
+puis peindre `VillageName::displayed(MessageHUD_Name)` à cet endroit.
+Ensuite, l'écriture de `_villagename` dans une sauvegarde `IceAgeMap`.

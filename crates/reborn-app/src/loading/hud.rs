@@ -351,7 +351,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
 }
 
-fn metrics(header: &BspriteHeader) -> Option<(f32, f32)> {
+pub(in crate::loading) fn metrics(header: &BspriteHeader) -> Option<(f32, f32)> {
     let frame = header.frames.first()?;
     if frame.fmodule_count < 3 {
         return None;
