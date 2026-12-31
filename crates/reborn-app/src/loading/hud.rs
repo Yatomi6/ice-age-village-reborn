@@ -241,6 +241,9 @@ pub(in crate::loading) struct Habitat {
     nursery: std::cell::RefCell<reborn_core::breeding::Nursery>,
     /// Débit de l'adoption (`008087d0`), retiré du solde affiché.
     nursery_spent: Cell<i64>,
+    acorns_spent: Cell<i64>,
+    nest_times: Option<[i64; 2]>,
+    instant_cap: Option<i64>,
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
     bar_plate: Option<Sprite>,
     bar_avatar: Option<Sprite>,
@@ -531,7 +534,7 @@ impl Habitat {
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
         // P19 is still incomplete. Only expose the isolated market profile.
-        let (panel, market, habitat_entity) = if placement_preview {
+        let (panel, market, habitat_entity, nest_times) = if placement_preview {
             let models = reborn_formats::tables::parse_elements(
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
@@ -553,9 +556,14 @@ impl Habitat {
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
             }
-            (Some(panel), Some(market), Some(model.name.clone()))
+            (
+                Some(panel),
+                Some(market),
+                Some(model.name.clone()),
+                Some([model.ints[1].into(), model.ints[2].into()]),
+            )
         } else {
-            (None, None, None)
+            (None, None, None, None)
         };
         let nursery_panel = if placement_preview {
             companion::NurseryPanel::load(cache, lang, &panel.as_ref()?.title)
@@ -671,6 +679,9 @@ impl Habitat {
             nursery_panel,
             nursery: std::cell::RefCell::new(nursery),
             nursery_spent: Cell::new(0),
+            acorns_spent: Cell::new(0),
+            nest_times,
+            instant_cap: setting(0x25).map(|v| v as i64),
             family: Cell::new(None),
             confirm_press: Cell::new(None),
             game: std::cell::RefCell::new(game),
@@ -852,6 +863,7 @@ impl Habitat {
                 return;
             }
         }
+        self.tick_nest(elapsed);
         // P30 (`0x1e`) : nurserie ouverte par `004cc148` (research/212).
         if matches!(
             self.guide6.get(),
@@ -942,6 +954,7 @@ impl Habitat {
                 self.family.get().map(|f| {
                     let mut wallet = f.market_balances();
                     wallet[0] = (wallet[0] - self.nursery_spent.get()).max(0);
+                    wallet[1] -= self.acorns_spent.get();
                     bar_wallet(wallet)
                 }),
             ) {
@@ -1489,6 +1502,33 @@ impl Habitat {
     // 004e2fc8 → 00670858 : paie le bébé (008087d0) puis l'adopte dans le
     // premier emplacement libre. Prix : 0049ab18 clé 800 (état +0xec 3) puis
     // 0049ac34, déjà porté par FirstFamily::prices()[1] (prix P6).
+    fn tick_nest(&self, elapsed: u64) {
+        if !matches!(
+            self.guide6.get(),
+            GUIDE6_P30 | GUIDE6_CONFIRM | GUIDE6_READY
+        ) {
+            return;
+        }
+        let mut nursery = self.nursery.borrow_mut();
+        nursery.tick(elapsed);
+        let first = &nursery.slots()[0];
+        if first.state != NEST_READY && nest_remaining(first, elapsed) == 0 {
+            let end = (first.baby_id + first.parent_a) as u64;
+            if confirm_first_egg(&mut nursery, true, end) {
+                nursery.tick(elapsed);
+                self.guide6.set(GUIDE6_READY);
+            }
+        }
+    }
+
+    fn instant_price(&self) -> Option<i64> {
+        let nursery = self.nursery.borrow();
+        Some(instant_cost(
+            nest_remaining(&nursery.slots()[0], nursery.now_ms()),
+            self.instant_cap?,
+        ))
+    }
+
     fn adopt_baby(&self, elapsed: u64) -> bool {
         let Some(family) = self.family.get() else {
             return false;
@@ -1504,11 +1544,14 @@ impl Habitat {
         let Some(species) = self.habitat_entity.clone() else {
             return false;
         };
+        let Some([incubation, departure]) = self.nest_times else {
+            return false;
+        };
         let baby = reborn_core::breeding::Baby {
             species: species.clone(),
-            baby_id: 0,           // U039 : 00825060 non reproduit
-            template_value_a: -1, // U039 : nid +0xec non décodé
-            template_value_b: -1, // U039 : nid +0xf0 non décodé
+            baby_id: elapsed as i64,
+            template_value_a: incubation,
+            template_value_b: departure,
             value_90: (-price) as u32,
             action_code: 0, // 004e2fc8 : *(char*)(entrée +0x6c) = 0 (pièces)
         };
@@ -1698,6 +1741,11 @@ impl Habitat {
                 }
             }
         }
+        let before = self.guide6.get();
+        self.tick_nest(elapsed);
+        if self.guide6.get() != before {
+            return true;
+        }
         // 006fad18 : la fiche 5 appelle 00675510 → 00671f6c(0).
         if matches!(
             self.guide6.get(),
@@ -1705,11 +1753,19 @@ impl Habitat {
         ) {
             if let Some(panel) = &self.nursery_panel {
                 if self.guide6.get() == GUIDE6_CONFIRM {
-                    if confirm_first_egg(
-                        &mut self.nursery.borrow_mut(),
-                        panel.confirmation_hit(p, w),
-                        elapsed,
-                    ) {
+                    let (Some(price), Some(family)) = (self.instant_price(), self.family.get())
+                    else {
+                        return true;
+                    };
+                    if price > 0
+                        && price <= family.market_balances()[1] - self.acorns_spent.get()
+                        && confirm_first_egg(
+                            &mut self.nursery.borrow_mut(),
+                            panel.confirmation_hit(p, w),
+                            elapsed,
+                        )
+                    {
+                        self.acorns_spent.set(self.acorns_spent.get() + price);
                         self.step_started.set(elapsed);
                         self.guide6.set(GUIDE6_READY);
                     }
@@ -1818,9 +1874,26 @@ impl Habitat {
     }
 }
 
-// 00671f6c et 00672b88, uniquement la branche guidée déjà sélectionnée
-// par InstantDialog (0081de64, +a31 et +ab9). Voir research/229.
-const GUIDED_INSTANT_COST: i64 = 0;
+// 00671f6c et 00672b88, branche payante de la prévisualisation market.
+fn instant_cost(ms: i64, cap: i64) -> i64 {
+    if ms <= 0 {
+        return 0;
+    }
+    let seconds = ms as f32 / 1000.;
+    ((seconds.powf(0.57692) * 0.0333) as i64).max(1).min(cap)
+}
+
+fn nest_remaining(slot: &reborn_formats::breeding::NurserySlot, elapsed: u64) -> i64 {
+    let end = slot.baby_id
+        + slot.parent_a
+        + if slot.state == NEST_READY {
+            slot.parent_b
+        } else {
+            0
+        };
+    (end - elapsed as i64).max(0)
+}
+
 const NEST_READY: u32 = 5;
 
 // 005190d8 → 00672b88. Le moteur expose les nids en lecture seule.
@@ -1840,7 +1913,7 @@ fn confirm_first_egg(
     };
     let slots = &mut file.slots;
     slots[0].state = NEST_READY;
-    // L'adoption du profil neuf ne décode pas encore la durée (+ec).
+    // 00672b88 recale le début pour faire partir le délai de départ.
     if slots[0].parent_a >= 0 {
         slots[0].baby_id = elapsed as i64 - slots[0].parent_a;
     }
@@ -1964,6 +2037,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn countdown_and_paid_finish_obey_the_deadline() {
+        let mut slot = reborn_formats::breeding::NurserySlot::empty();
+        slot.baby_id = 2000;
+        slot.parent_a = 30000;
+        slot.parent_b = 70000;
+        assert_eq!(nest_remaining(&slot, 3000), 29000);
+        assert_eq!(instant_cost(29000, 100), 1);
+        assert_eq!(instant_cost(1, 100), 1);
+        assert_eq!(instant_cost(nest_remaining(&slot, 32000), 100), 0);
+        assert_eq!(instant_cost(86400000, 2), 2);
+        slot.state = NEST_READY;
+        assert_eq!(nest_remaining(&slot, 33000), 69000);
+    }
+
+    #[test]
     fn only_a_ready_nest_accepts_place_after_the_native_delay() {
         assert!(!place_ready(GUIDE6_CONFIRM, Some(5), 450));
         assert!(!place_ready(GUIDE6_READY, Some(5), 449));
@@ -2036,6 +2124,7 @@ mod tests {
             next_frame().await;
             assert!(hud.release_at([960, 640], vec2(372., 501.), 26000, Some(family)));
             assert_eq!(hud.guide6.get(), GUIDE6_CONFIRM);
+            assert_eq!(hud.instant_price(), Some(1));
             hud.draw(&screen, [960, 640], 26000, None);
             next_frame().await;
             assert!(hud.release_at([960, 640], vec2(363., 312.), 27000, Some(family)));
@@ -2044,7 +2133,7 @@ mod tests {
             assert_eq!(hud.guide6.get(), GUIDE6_READY);
             assert_eq!(hud.nursery.borrow().slots()[0].state, 5);
             assert!(hud.release_at([960, 640], vec2(612., 312.), 29000, Some(family)));
-            assert_eq!(hud.nursery.borrow().now_ms(), 28000);
+            assert_eq!(hud.acorns_spent.get(), 1);
             assert_eq!(
                 hud.family.get().unwrap().market_balances()[1],
                 family.market_balances()[1]

@@ -168,7 +168,11 @@ impl NurseryPanel {
                     // 0054313c, 004c135c : même étirement que le fond P55.
                     // La hauteur logique vaut déjà 640 (bit 1).
                     let stretch = if r[28] & 1 != 0 { w as f32 / 960. } else { 1. };
-                    sprite.draw(*frame, self.pos(i, w) * unit, unit * scale * vec2(stretch, 1.));
+                    sprite.draw(
+                        *frame,
+                        self.pos(i, w) * unit,
+                        unit * scale * vec2(stretch, 1.),
+                    );
                 }
                 continue;
             }
@@ -182,6 +186,7 @@ impl NurseryPanel {
                 if let (Some(face), Some(family)) = (&hud.bar_balance_font, hud.family.get()) {
                     let mut wallet = family.market_balances();
                     wallet[0] -= hud.nursery_spent.get();
+                    wallet[1] -= hud.acorns_spent.get();
                     if let (Some(f), Some(value)) = (
                         face.font(),
                         coin_price::amount(&hud.quest_lang, wallet[i - 23]),
@@ -226,6 +231,47 @@ impl NurseryPanel {
                         &self.heading.texts[0],
                         center + vec2(0., baseline(&self.heading.header, 1.)),
                         1.,
+                    );
+                }
+                continue;
+            }
+            // 00561fbc, premier nid : les deux durées ont la même origine.
+            if i == 31 {
+                let nursery = hud.nursery.borrow();
+                let ms = nest_remaining(&nursery.slots()[0], nursery.now_ms());
+                let lang = &hud.quest_lang;
+                let key = if ready {
+                    "MessageBreedingMenu_TimeTilSick"
+                } else {
+                    "MessageBreedingMenu_UntilRdy"
+                };
+                let (Some(template), Some(clock)) = (
+                    lang.get(key),
+                    format_timer(
+                        ms,
+                        lang.get("GameTimeShortSecond"),
+                        lang.get("GameTimeShortSeconds"),
+                    ),
+                ) else {
+                    continue;
+                };
+                let timer = template.replace("%s", &clock);
+                let lines = timer.lines().count() as f32;
+                let scale = timer
+                    .lines()
+                    .map(|line| f32::from(r[5]) / font.line_width(line))
+                    .fold(1_f32, f32::min)
+                    .min(f32::from(r[6]) / (hud.line_height * lines));
+                for (line, text) in timer.lines().enumerate() {
+                    let y = (line as f32 - (lines - 1.) / 2.) * hud.line_height * scale;
+                    text_layer(
+                        screen,
+                        view,
+                        &screen.font_atlas,
+                        &font,
+                        text,
+                        center + vec2(0., y + baseline(&screen.font_header, scale)),
+                        scale,
                     );
                 }
                 continue;
@@ -306,7 +352,7 @@ impl NurseryPanel {
                     sprite.header.rects.get(start).copied()
                 })
                 .flatten();
-            if fiche_hit(self.pos(*i, w), bounds, rect, p) {
+            if fiche_hit(self.pos(*i, w), bounds, rect.or(Some(bounds)), p) {
                 return Some(*i as i32);
             }
         }
@@ -347,9 +393,7 @@ impl InstantDialog {
             background,
             buttons,
             acorn,
-            message: lang
-                .get("MessageBreedingMenu_AskInstant")?
-                .replace("%d", &GUIDED_INSTANT_COST.to_string()),
+            message: lang.get("MessageBreedingMenu_AskInstant")?.to_owned(),
             cancel: lang.get("MainWait_Button")?.to_owned(),
             yes: lang.get("MessageCashConfirmYes")?.to_owned(),
         })
@@ -376,7 +420,7 @@ impl InstantDialog {
             })
             .flatten();
         f.bounds
-            .is_some_and(|b| fiche_hit(self.pos(7, w), b, rect, p))
+            .is_some_and(|b| fiche_hit(self.pos(7, w), b, rect.or(Some(b)), p))
     }
 
     fn draw(
@@ -419,8 +463,12 @@ impl InstantDialog {
             );
         }
         // 0078bf88 : la balise de la chaîne localisée renvoie à /24.
-        let lines = self.message.lines().count() as f32;
-        for (i, line) in self.message.lines().enumerate() {
+        let Some(price) = hud.instant_price() else {
+            return self.pos(7, w);
+        };
+        let message = self.message.replace("%d", &price.to_string());
+        let lines = message.lines().count() as f32;
+        for (i, line) in message.lines().enumerate() {
             let (left, right) = line
                 .split_once(r"\[29]")
                 .map_or((line, None), |(l, r)| (l, Some(r)));
