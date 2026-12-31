@@ -777,7 +777,23 @@ impl Habitat {
             }
             // 006f3fdc démarre chaque 006f3dfc une seule fois.
             if let (Some(actor), Some(scene)) = (second.actor(), &screen.projection) {
-                if self.focused_actor.replace(Some(actor)) != Some(actor) {
+                // `00499958` pose l'ancre de caméra à `(y − 160 / échelle)` :
+                // l'acteur tombe alors 160 unités sous le milieu, à y = 480
+                // sur 640, en bas de l'écran — comme sur la capture de
+                // l'original du 31 décembre. Encore faut-il l'échelle : avant
+                // le passage (`00504e98`, zoom jusqu'à 2,2), `last_zoom` est
+                // nul, `focus_anchor` ne pose rien et la vue reste centrée
+                // sur l'acteur. On attend donc que le zoom soit établi
+                // (`sample` rend son `hud` une fois `WAIT + MOVE` écoulés).
+                let zoom_etabli = {
+                    let now = (get_time() * 1000.) as u64;
+                    scene
+                        .passage
+                        .sample(now)
+                        .and_then(|(_, _, hud)| hud)
+                        .is_some()
+                };
+                if zoom_etabli && self.focused_actor.replace(Some(actor)) != Some(actor) {
                     scene.focus_story_actor(actor);
                     // 004e8604 → 006f3dfc(0) : la sortie commune de la file P55
                     // ancre la caméra sur Sid (acteur 0) et `00869bcc` la fait
@@ -821,12 +837,23 @@ impl Habitat {
         if self.quest_greeting.get() {
             if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
                 if !dialogue.closed() {
-                    dialogue.draw_widget(screen, size, elapsed);
-                    // La flèche qui désigne la bulle de quête à cliquer
-                    // (capture du 30 décembre 2026) : planche 28_000,
-                    // animation 0 du widget P55, pointée sur la bulle de Sid.
+                    // Bas du panneau de la réplique : au-dessus de la
+                    // flèche orange qui désigne la bulle de quête (flèche
+                    // 63 unités de haut + 45 de jour, mesures de la capture
+                    // de l'original ; research/223 §9), pour qu'il ne la
+                    // recouvre jamais.
+                    let bas = self
+                        .quest_rect
+                        .get()
+                        .map_or(i32::MAX, |rect| rect[1] as i32 - 63 - 45);
+                    dialogue.draw_quest_reply(screen, size, elapsed, bas);
+                    // La flèche orange qui désigne la bulle de quête : c'est
+                    // la même que celle du tutoriel qui demande de cliquer sur
+                    // l'habitat à pourvoir d'un ami (`POINTERS`, animations
+                    // 50/52 de la planche des boutons P0, `01673110`).
+                    // research/223 §2.
                     if let Some(rect) = self.quest_rect.get() {
-                        dialogue.draw_quest_arrow(screen, size, elapsed, rect);
+                        self.draw_quest_pointer(screen, size, elapsed, rect);
                     }
                 }
             }
@@ -1165,6 +1192,49 @@ impl Habitat {
             self.buttons
                 .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
         }
+    }
+
+    /// Point désigné par la flèche orange de la bulle de quête, en unité 640 :
+    /// le centre du **bord haut** de la bulle, comme le pointeur du tutoriel
+    /// au-dessus de l'habitat. La flèche est donc posée **au-dessus** de la
+    /// bulle, pointe sur son bord haut. research/223 §7.
+    fn quest_pointer_target(anchor: [f32; 4]) -> Vec2 {
+        vec2(anchor[0] + anchor[2] * 0.5, anchor[1])
+    }
+
+    /// La flèche orange de la réplique de Sid : **la même** que la flèche de
+    /// pointage du tutoriel (`POINTERS[0]`, animation 50 de la planche des
+    /// boutons P0, `01673110`), posée par la même mécanique que
+    /// `draw_consigne` : `pose.placement` reçoit le point désigné.
+    fn draw_quest_pointer(
+        &self,
+        screen: &LoadingScreen,
+        size: [u32; 2],
+        now: u64,
+        anchor: [f32; 4],
+    ) {
+        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+        let Some(viewport) = Viewport::new([w, 640], size) else {
+            return;
+        };
+        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        let h = &self.buttons.header;
+        let Some(anim) = h.anims.get(POINTERS[0]).copied() else {
+            return;
+        };
+        let Some(timeline) = Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)
+        else {
+            return;
+        };
+        let pose = timeline.sample(now.saturating_sub(self.step_started.get()), 0);
+        let Some(frame) = pose.frame else {
+            return;
+        };
+        let target = Self::quest_pointer_target(anchor);
+        let (origin, flags) = pose.placement(target.to_array(), [1.; 2], 1., 0);
+        self.buttons
+            .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+        let _ = viewport;
     }
 
     /// Fiches 107, 109, 110 et 113 du HUD P0 : portrait, bulle, bouton, texte
@@ -1788,13 +1858,30 @@ impl Habitat {
             self.step_started.set(elapsed);
             return true;
         }
-        // La réplique de Sid se ferme au premier clic, quel qu'il soit : elle
-        // n'ouvre pas P24 (research/193).
+        // La réplique de Sid se ferme au premier clic, quel qu'il soit. Mais
+        // quand ce clic tombe **sur la bulle de quête**, il ouvre aussi P24
+        // (`0071f160` -> `006c89b0(+0x344, 1, 0)`), research/223 : la réplique
+        // se referme et le clic entre dans la présentation de la quête. Un
+        // clic ailleurs referme la réplique et rien d'autre.
         if self.quest_greeting.get() {
-            if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
-                if !dialogue.closed() {
-                    dialogue.advance();
+            let ouverte = self
+                .quest_dialogue
+                .borrow()
+                .as_ref()
+                .is_some_and(|dialogue| !dialogue.closed());
+            if ouverte {
+                let bulle = self
+                    .quest_offer
+                    .get()
+                    .zip(self.quest_rect.get())
+                    .is_some_and(|(_, rect)| quest::inside(rect, p.x, p.y));
+                // Un clic ailleurs que sur la bulle ne referme pas la
+                // réplique de Sid : elle attend le clic sur la bulle.
+                if !bulle {
                     return true;
+                }
+                if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
+                    dialogue.advance();
                 }
             }
         }
@@ -2814,5 +2901,20 @@ mod tests {
             bar_paint_scale(&rows[7], unit, 1280),
             vec2(1280. / 960., 720. / 640.)
         );
+    }
+}
+
+#[cfg(test)]
+mod fleche_de_quete_tests {
+    use super::*;
+
+    /// La flèche orange est posée **au-dessus** de la bulle de quête : sa
+    /// pointe tombe sur le centre de son bord haut (research/223 §7).
+    #[test]
+    fn la_pointe_de_la_fleche_orange_tombe_sur_le_bord_haut_de_la_bulle() {
+        let bulle = [815.0, 454.0, 119.0, 207.0];
+        let cible = Habitat::quest_pointer_target(bulle);
+        assert!((cible.x - (815.0 + 59.5)).abs() < 0.01);
+        assert!((cible.y - 454.0).abs() < 0.01);
     }
 }
