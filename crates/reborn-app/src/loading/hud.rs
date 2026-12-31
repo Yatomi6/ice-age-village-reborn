@@ -81,13 +81,15 @@ fn draws_p0_layer(stage: Stage, level_up: bool) -> bool {
     matches!(stage, Stage::Animal | Stage::Exhausted) || level_up
 }
 
-/// La barre supérieure n'est **pas** conditionnée à un niveau : le lot
-/// `hud-barre-haut-3` a réfuté `FUN_004b4e48`/`FUN_004b4ba0` comme prédicat du
-/// HUD (ils vident `UI+0x8e0` et annulent des travaux asynchrones, ils ne
-/// retirent aucune fiche de P0). La seule source de visibilité est le mot 10
-/// du blob de 19_000, dont `BAR_ROWS` porte déjà la liste exacte : la barre est
-/// donc peinte dès le niveau 1, comme demandé à l'essai du 30 décembre.
-const BAR_FIRST_LEVEL: u32 = 1;
+/// La barre supérieure ne dépend **pas** du niveau : le lot `hud-barre-haut-3`
+/// a réfuté `FUN_004b4e48`/`FUN_004b4ba0` comme prédicat du HUD (ils vident
+/// `UI+0x8e0` et annulent des travaux asynchrones, ils ne retirent aucune
+/// fiche de P0), et `FUN_0055e500` ne consulte aucun niveau. Ce que la boucle
+/// de peinture consulte, c'est la **pile `UI+0x240`** : `*(int *)(UI+0x240) - 4
+/// == écran` et `UI+0x8f8 >= 0`. Tant que l'étape du tutoriel recouvre P0
+/// (avant l'ouverture de la boutique, puis pendant « cliquer l'habitat »),
+/// P0 n'est pas le sommet : la visibilité suit l'**étape** (`Stage`), pas le
+/// niveau (retour du propriétaire du 30 décembre).
 // Barre supérieure du HUD, groupe 103 de 19_000. `FUN_0055e500` ne peint une
 // fiche type 1 que si son mot 10 est non nul : le blob donne visibles les
 // fiches 5 (93, `24_004` 3 barre pièces + glands), 6 (2, `24_004` 45 bouton
@@ -112,8 +114,16 @@ const BAR_AVATAR_ROW: usize = 94;
 // (`UI+0x4d8 → +0x18 → +0 / +4`, research/98).
 const BAR_AMOUNT_ROWS: [usize; 2] = [59, 60];
 
-fn bar_visible(level: u32) -> bool {
-    level >= BAR_FIRST_LEVEL
+/// Étapes où la barre (et la couche P0) est masquée par l'écran du tutoriel :
+/// `Tools` et `Shop` avant l'ouverture de la boutique (`Stage::Market`), puis
+/// `Animal` (Sid demande d'appuyer sur l'habitat) et `AnimalPanel` (achat de
+/// l'ami du paresseux en cours). Après l'achat (`AnimalUpdate`), en fin de
+/// file (`Exhausted`) et au niveau 2, la barre est peinte.
+fn bar_visible(stage: Stage) -> bool {
+    !matches!(
+        stage,
+        Stage::Tools | Stage::Shop | Stage::Animal | Stage::AnimalPanel
+    )
 }
 
 // 00808580 : la barre montre les cases 0 et 1 du portefeuille (pièces et
@@ -890,9 +900,11 @@ impl Habitat {
         let frame = |i: usize| self.rows[i][6] as usize;
         // 0055e500 peint les fiches par indice croissant : la barre
         // supérieure (0, 1, 3) passe avant le reste de P0. Ses dix fiches
-        // visibles du groupe 103 sont peintes à tout niveau (aucun prédicat de
-        // niveau dans le dump : `FUN_004b4e48` ne touche pas P0).
-        if bar_visible(self.game.borrow().level) {
+        // visibles du groupe 103 (mot 10 du blob 19_000) sont peintes dès que
+        // P0 est au sommet de la pile `UI+0x240` : la visibilité suit l'étape
+        // du tutoriel (`bar_visible`), pas le niveau (`004b4e48` ne touche pas
+        // P0).
+        if bar_visible(self.step) {
             for i in BAR_ROWS {
                 let sprite = if i == BAR_AVATAR_ROW {
                     &self.bar_avatar
@@ -1976,18 +1988,27 @@ mod tests {
     #[test]
     fn the_top_bar_is_reached_after_the_tutorial_queue() {
         assert!(draws_p0_layer(Stage::Exhausted, false));
-        assert!(bar_visible(2));
+        assert!(bar_visible(Stage::Exhausted));
     }
 
-    /// Retour du propriétaire (essai du 30 décembre) : « au niveau 1, l'HUD
-    /// doit être visible aussi ». La condition de niveau venait de
-    /// `FUN_004b4e48`, réfuté par le lot `hud-barre-haut-3` : la barre est
-    /// peinte dès le niveau 1, la visibilité restant portée par le mot 10 du
-    /// blob de 19_000 (`BAR_ROWS`).
+    /// Retour du propriétaire (essai du 30 décembre) : « il ne faut pas l'HUD
+    /// avant l'ouverture de la boutique au début du tuto, et il ne faut pas non
+    /// plus le voir quand Sid demande d'appuyer sur l'habitat avant l'achat de
+    /// l'ami du paresseux ». La visibilité suit l'étape du tutoriel.
     #[test]
-    fn the_top_bar_shows_from_level_one() {
-        assert!(bar_visible(1));
-        assert!(bar_visible(2));
+    fn the_top_bar_follows_the_tutorial_step() {
+        // Avant l'ouverture de la boutique.
+        assert!(!bar_visible(Stage::Tools));
+        assert!(!bar_visible(Stage::Shop));
+        // Pendant la demande d'habitat, avant l'achat du paresseux.
+        assert!(!bar_visible(Stage::Animal));
+        assert!(!bar_visible(Stage::AnimalPanel));
+        // Après l'achat (AnimalUpdate) et en fin de file, au niveau 2.
+        assert!(bar_visible(Stage::AnimalUpdate));
+        assert!(bar_visible(Stage::Exhausted));
+        // Pendant la pose de l'habitat, la boutique est ouverte : barre présente.
+        assert!(bar_visible(Stage::Placement));
+        assert!(bar_visible(Stage::Market));
         // Fiches 5 et 7 de 19_000 (groupe 103), repère 960 : la racine est la
         // fiche 7 (x = 7, plaque gauche).
         let mut rows = vec![vec![0i16; 16]; 100];
