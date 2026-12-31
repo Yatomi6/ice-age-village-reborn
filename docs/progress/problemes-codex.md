@@ -70,7 +70,7 @@ test ignoré avec `REBORN_TEST_CAPTURE`). Les captures restent **hors dépôt**.
 
 ---
 
-## 2. Barre supérieure du HUD (V5) — position, titre, fond, ombre
+## 2. Barre supérieure du HUD (V5) — **RÉSOLU** (lot `codex-barre-hud`, `8c82586` : barre ancrée sur son anneau, fond et zones de texte rétablis, validé par le propriétaire)
 
 **Constat du propriétaire** (31 décembre, après le lot `hud-barre-superieure-4`,
 qui n'a rien réussi) :
