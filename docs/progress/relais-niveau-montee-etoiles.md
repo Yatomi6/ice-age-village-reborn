@@ -34,3 +34,16 @@
   d'étincelles mesurées tombent dans l'intérieur bleu mesuré). **Aucune géométrie
   du panneau, du fond, des cartes, du titre ou du bouton n'a été touchée**, aucun
   dessin d'étoile ajouté faute de source.
+
+## 3e passe : les étoiles bleues sont peintes
+
+- Le pixel `(272, 455)` de la capture — **centre de l'étincelle mesurée** — vaut
+  `(41, 172, 254)` (`research/208`) : les étincelles sont **bleues** et leur teinte
+  est exactement celle que pose `FUN_0073de04`.
+- `level_up.rs` : les fiches 62 à 72 de `19_011` (les onze étincelles) sont
+  désormais teintées `SPARKLE_TINT` (`0x3e23d70a`, `0x3f2d9168`, `0x3f800000`) via
+  `draw_sprite_tinted`, au lieu du blanc. Nouveau test
+  `level_up_sparkles_are_painted_blue`. Géométrie du panneau, fond, cartes, titre
+  et bouton **inchangés**.
+- Toujours ouverts : `f` / `DAT_019ac320`, forme exacte des huit quads, texture
+  `UI+0xb60`, émetteur du fond bleu.

@@ -85,10 +85,13 @@
 //!     l'appelle soit quand deux mesures de position diffèrent de moins de
 //!     `0x23` (35 px) **et** que la méthode virtuelle `+200` vaut `2`, soit
 //!     quand le widget est `*(UI+0x710)` et que le bit 0 de
-//!     `FUN_004954a4(UI, 7)` est posé. C'est donc un **halo de widget**, ni
-//!     le fond du panneau ni ses étoiles : le bleu mesuré `(41, 172, 254)` au
-//!     pixel `(272, 455)` n'est qu'une **coïncidence de teinte**, et le fond
-//!     bleu du panneau reste **sans émetteur identifié** ;
+//!     `FUN_004954a4(UI, 7)` est posé. **Ce sont donc ces étincelles que la
+//!     capture montre** : le pixel `(272, 455)`, au centre de l'étincelle
+//!     mesurée en haut à gauche du panneau (`88..335`), vaut `(41, 172, 254)`
+//!     (`research/208`), soit exactement la teinte du halo. Les fiches 62 à 72
+//!     de `19_011` sont donc peintes avec cette teinte (`SPARKLE_TINT`) ; la
+//!     **forme** exacte des huit quads et la taille `f` restent sans source
+//!     chiffrée, et le fond bleu du panneau garde un émetteur inconnu ;
 //!   - au-dessus, le mot `LEVEL` (orange `(235,178,89)` à contour blanc) tient
 //!     `x 565..1127`, `y 217..335` et le chiffre `x 1248..1349` : le bloc de
 //!     titre est centré (`(28,99 + 71,07) / 2 = 50,03 %`) ;
@@ -379,13 +382,43 @@ fn anim_frames(header: &BspriteHeader, anim: usize) -> Vec<usize> {
         .collect()
 }
 
+/// Teinte des étincelles du panneau `0xb` : les trois flottants que pose
+/// `FUN_0073de04` (`research/228`, `research/208`) — `0x3e23d70a`,
+/// `0x3f2d9168`, `0x3f800000` = `(41, 172, 255)`, exactement la couleur
+/// relevée au pixel `(272, 455)` de la capture du propriétaire, au centre de
+/// l'étincelle mesurée en haut à gauche du panneau.
+const SPARKLE_TINT: [f32; 3] = [
+    f32::from_bits(0x3e23_d70a),
+    f32::from_bits(0x3f2d_9168),
+    f32::from_bits(0x3f80_0000),
+];
+
+/// Fiches 62 à 72 de `19_011` : les onze étincelles à quatre branches
+/// (`research/155`, `162`), dont la capture ne montre que deux.
+fn is_sparkle(row: usize) -> bool {
+    (62..=72).contains(&row)
+}
+
 /// Dessin d'une frame de `Sprite` avec l'alpha d'ouverture (`UI+0x81c`).
 fn draw_sprite_alpha(sprite: &Sprite, index: usize, pos: Vec2, scale: Vec2, alpha: f32) {
+    draw_sprite_tinted(sprite, index, pos, scale, alpha, [1.; 3]);
+}
+
+/// Dessin d'une frame de `Sprite` teintée : les étincelles du panneau `0xb`
+/// sont bleues `(41, 172, 255)`, le reste blanc.
+fn draw_sprite_tinted(
+    sprite: &Sprite,
+    index: usize,
+    pos: Vec2,
+    scale: Vec2,
+    alpha: f32,
+    rgb: [f32; 3],
+) {
     let Some(frame) = sprite.header.frames.get(index) else {
         return;
     };
     let start = frame.first_fmodule as usize;
-    let tint = Color::new(1., 1., 1., alpha);
+    let tint = Color::new(rgb[0], rgb[1], rgb[2], alpha);
     for fm in &sprite.header.fmodules[start..start + frame.fmodule_count as usize] {
         match sprite.header.modules[fmodule_index(fm)] {
             Module::Image { x, y, w, h } => {
@@ -1081,6 +1114,11 @@ impl LevelUp {
                         .and_then(|a| anim_frame(&self.sprites[*slot].header, a, elapsed_ms))
                         .unwrap_or(*frame);
                     let header = &self.sprites[*slot].header;
+                    let tint = if is_sparkle(*row) {
+                        SPARKLE_TINT
+                    } else {
+                        [1.; 3]
+                    };
                     // La mesure prime sur le modèle (`research/208`).
                     if let Some((pos, scale)) = measured_box(*row, width, height)
                         .and_then(|rect| fit_frame(header, drawn_frame, rect))
@@ -1088,12 +1126,13 @@ impl LevelUp {
                         // La mesure est en pixels logiques (`width` × `height`) ;
                         // le dessin attend des pixels écran, comme le chemin
                         // modèle qui fait `pos * unit` et `unit * stretch`.
-                        draw_sprite_alpha(
+                        draw_sprite_tinted(
                             &self.sprites[*slot],
                             drawn_frame,
                             pos * unit,
                             scale * unit,
                             alpha,
+                            tint,
                         );
                         return;
                     }
@@ -1106,7 +1145,14 @@ impl LevelUp {
                         pos.x = xs[0] as f32;
                     }
                     let scale = unit * stretch(&self.rows, *row, width, height);
-                    draw_sprite_alpha(&self.sprites[*slot], drawn_frame, pos * unit, scale, alpha);
+                    draw_sprite_tinted(
+                        &self.sprites[*slot],
+                        drawn_frame,
+                        pos * unit,
+                        scale,
+                        alpha,
+                        tint,
+                    );
                 }
                 // 005e0850 cas 0xb : la frame du chiffre vient du niveau, et
                 // la place reste éteinte quand le niveau n'a pas ce chiffre.
@@ -1660,6 +1706,24 @@ mod tests {
     /// `19_011` fiches 62 à 72 : les onze étincelles portent chacune leur
     /// animation (`word[7]`). Aucune n'est laissée sans animation, et les
     /// autres fiches du panneau n'en reçoivent pas.
+    /// Les étincelles 62 à 72 sont peintes avec la teinte bleue de
+    /// `FUN_0073de04` : `(41, 172, 255)` à un pas de quantification près, comme
+    /// le pixel `(272, 455)` de la capture.
+    #[test]
+    fn level_up_sparkles_are_painted_blue() {
+        for row in 62..=72 {
+            assert!(is_sparkle(row), "fiche {row} doit être une étincelle");
+        }
+        assert!(!is_sparkle(61) && !is_sparkle(73));
+        for (v, measured) in SPARKLE_TINT.iter().zip([41_i16, 172, 254]) {
+            let got = (v * 255.).round() as i16;
+            assert!(
+                (got - measured).abs() <= 1,
+                "teinte {got} au lieu de {measured} sur la capture"
+            );
+        }
+    }
+
     /// Contrôle de cohérence des mesures (`research/208`, capture du
     /// propriétaire) : les deux boîtes d'étincelles relevées doivent tomber
     /// dans l'intérieur bleu mesuré du panneau. Aucune valeur nouvelle.

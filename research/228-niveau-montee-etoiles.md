@@ -65,3 +65,19 @@ Adresse suivante à lire : ligne 227938 (`*(UI+0xb60) = param_2`) puis les écri
 
 Adresse suivante à lire : le **constructeur du panneau `0xb`** (widget créé avec
 `+0x258` bleu et une taille de pavé `+0x128` de `1424 × 605`), pas `FUN_0073de04`.
+
+## Résolution : les étincelles bleues sont la teinte du halo (lot du 30 décembre, 3e passe)
+
+- `research/208` avait déjà sondé le pixel `(272, 455)` — **centre de l'étincelle
+  mesurée en haut à gauche du panneau** — et trouvé **`(41, 172, 254)`**. Les deux
+  boîtes mesurées (`80 × 108`, `58 × 94`) sont donc **bleues**, pas blanches : la
+  table de `208` les disait « blanches » puis se corrigeait elle-même.
+- La teinte du halo (`0x3e23d70a`, `0x3f2d9168`, `0x3f800000`) est **la même
+  valeur** : `(41, 172, 255)`. L'émetteur `FUN_0073de04` et les étincelles visibles
+  ne font qu'un.
+- **Appliqué** : `crates/reborn-app/src/loading/level_up.rs` peint les fiches 62 à
+  72 de `19_011` (les onze étincelles) avec `SPARKLE_TINT`, la teinte exacte des
+  trois flottants du dump, au lieu du blanc. Test déterministe
+  `level_up_sparkles_are_painted_blue` (11 fiches + quantification `(41, 172, 254)`).
+- **Reste ouvert** (inchangé) : la taille `f` (`DAT_019ac320`), la forme exacte des
+  huit quads, le fichier de la texture `UI+0xb60`, et l'émetteur du **fond** bleu.
