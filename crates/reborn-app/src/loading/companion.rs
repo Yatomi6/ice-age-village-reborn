@@ -5,9 +5,8 @@ use reborn_formats::bsprite::{aframe_index, fmodule_index, Module, Rect};
 
 // État `+0xec` de l'objet sélectionné sur le profil neuf (research/86, 98).
 const FRESH_SELECTION_STATE: u16 = 1;
-// Tutoriel 6 : après la pose et l'arrivée du compagnon, 00709b84 a incrémenté
-// +0xec deux fois depuis 1 (research/204 §2), soit 3 (2 si un effet manque).
-pub(super) const GUIDE6_SELECTION_STATE: u16 = 3;
+// Après l’arrivée du compagnon, les deux adultes sont visibles (village::draw_residents).
+pub(super) const GUIDE6_SELECTION_STATE: u16 = 2;
 // 0059f608 : modèle de la fiche 16 et icône pièce de 24_000.
 const YIELD_TEMPLATE_ICON: usize = 182;
 // 0053f910 cas 1 : couleur de palette des fiches 15 et 16 (index 1 sur le
@@ -156,7 +155,7 @@ impl NurseryPanel {
             hud.line_height,
         );
 
-        let ready = hud.guide6.get() == GUIDE6_READY;
+        let ready = hud.nursery.borrow().slots()[0].state == NEST_READY;
         let mut images = self.images.iter().peekable();
         for (i, r) in self.rows.iter().enumerate() {
             if let Some((_, sprite, frame)) = images.next_if(|(index, _, _)| *index == i) {
@@ -165,7 +164,14 @@ impl NurseryPanel {
                 if !matches!(i, 11 | 14..=16 | 19 | 20 | 47..=49) {
                     // 006e1844, profil standard (research/78).
                     let scale = if matches!(r[5], 303 | 202) { 1.33 } else { 1. };
-                    sprite.draw(*frame, self.pos(i, w) * unit, unit * scale);
+                    // 0054313c, 004c135c : même étirement que le fond P55.
+                    // La hauteur logique vaut déjà 640 (bit 1).
+                    let stretch = if r[28] & 1 != 0 { w as f32 / 960. } else { 1. };
+                    sprite.draw(
+                        *frame,
+                        self.pos(i, w) * unit,
+                        unit * scale * vec2(stretch, 1.),
+                    );
                 }
                 continue;
             }
@@ -177,8 +183,7 @@ impl NurseryPanel {
             // 005846dc/00584574 : soldes du joueur, comme P0.
             if let 23 | 24 = i {
                 if let (Some(face), Some(family)) = (&hud.bar_balance_font, hud.family.get()) {
-                    let mut wallet = family.market_balances();
-                    wallet[0] -= hud.nursery_spent.get();
+                    let wallet = hud.wallet(family);
                     if let (Some(f), Some(value)) = (
                         face.font(),
                         coin_price::amount(&hud.quest_lang, wallet[i - 23]),
@@ -224,6 +229,48 @@ impl NurseryPanel {
                         center + vec2(0., baseline(&self.heading.header, 1.)),
                         1.,
                     );
+                }
+                continue;
+            }
+            // 00561fbc, premier nid : les deux durées ont la même origine.
+            if i == 31 {
+                let nursery = hud.nursery.borrow();
+                let ms = nest_remaining(&nursery.slots()[0], nursery.now_ms());
+                let lang = &hud.quest_lang;
+                let key = if ready {
+                    "MessageBreedingMenu_TimeTilSick"
+                } else {
+                    "MessageBreedingMenu_UntilRdy"
+                };
+                let (Some(template), Some(clock)) = (
+                    lang.get(key),
+                    format_timer(
+                        ms,
+                        lang.get("GameTimeShortSecond"),
+                        lang.get("GameTimeShortSeconds"),
+                    ),
+                ) else {
+                    continue;
+                };
+                let Some(face) = hud.labels.font_with_map(screen.mapping.as_deref()) else {
+                    continue;
+                };
+                let Some((height, _)) = metrics(&hud.labels.header) else {
+                    continue;
+                };
+                let timer = template.replace("%s", &clock);
+                let lines = timer.lines().count() as f32;
+                let scale = timer
+                    .lines()
+                    .map(|line| f32::from(r[5]) / face.line_width(line))
+                    .fold(1_f32, f32::min)
+                    .min(f32::from(r[6]) / (height * lines));
+                for (line, text) in timer.lines().enumerate() {
+                    let y = (line as f32 - (lines - 1.) / 2.) * height * scale;
+                    let origin = center + vec2(0., y + baseline(&hud.labels.header, scale));
+                    let mut item = loading_text(&face, text, origin.to_array());
+                    item.scale = [scale; 2];
+                    screen.paint(&compose(view, &[item]), LABEL_TINT, &hud.labels.texture);
                 }
                 continue;
             }
@@ -303,7 +350,7 @@ impl NurseryPanel {
                     sprite.header.rects.get(start).copied()
                 })
                 .flatten();
-            if fiche_hit(self.pos(*i, w), bounds, rect, p) {
+            if fiche_hit(self.pos(*i, w), bounds, rect.or(Some(bounds)), p) {
                 return Some(*i as i32);
             }
         }
@@ -312,7 +359,7 @@ impl NurseryPanel {
 }
 
 // 00671f6c → 006f36cc → 006f4ae8, sorte 1. Seulement le premier
-// Breeding1 guidé (+a31, +ab9, 0081de64), jamais le tarif hors guide.
+// nid de Breeding1, branche payante demandée dans le profil market.
 struct InstantDialog {
     rows: Vec<Vec<i16>>,
     background: Sprite,
@@ -344,9 +391,7 @@ impl InstantDialog {
             background,
             buttons,
             acorn,
-            message: lang
-                .get("MessageBreedingMenu_AskInstant")?
-                .replace("%d", "0"),
+            message: lang.get("MessageBreedingMenu_AskInstant")?.to_owned(),
             cancel: lang.get("MainWait_Button")?.to_owned(),
             yes: lang.get("MessageCashConfirmYes")?.to_owned(),
         })
@@ -373,7 +418,7 @@ impl InstantDialog {
             })
             .flatten();
         f.bounds
-            .is_some_and(|b| fiche_hit(self.pos(7, w), b, rect, p))
+            .is_some_and(|b| fiche_hit(self.pos(7, w), b, rect.or(Some(b)), p))
     }
 
     fn draw(
@@ -416,8 +461,12 @@ impl InstantDialog {
             );
         }
         // 0078bf88 : la balise de la chaîne localisée renvoie à /24.
-        let lines = self.message.lines().count() as f32;
-        for (i, line) in self.message.lines().enumerate() {
+        let Some(price) = hud.instant_price() else {
+            return self.pos(7, w);
+        };
+        let message = self.message.replace("%d", &price.to_string());
+        let lines = message.lines().count() as f32;
+        for (i, line) in message.lines().enumerate() {
             let (left, right) = line
                 .split_once(r"\[29]")
                 .map_or((line, None), |(l, r)| (l, Some(r)));
@@ -1037,11 +1086,648 @@ fn icon_text(
     }
 }
 
+// P54, 006807c0 → 00680cdc. Le relâchement du bouton P30 ne frotte pas l’œuf.
+pub(super) struct Hatch {
+    rows: Vec<Vec<i16>>,
+    sprite: Sprite,
+    banner: Sprite,
+    info: String,
+    goal: u64,
+    coin: Sprite,
+    reward: [i64; 6],
+    period: u64,
+    decay: f32,
+    success: String,
+    drops: std::cell::RefCell<Vec<(i64, f32)>>,
+    rates: [u64; 6],
+    reveal: u64,
+    fade: f32,
+    state: Cell<HatchState>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct HatchState {
+    last: u64,
+    anchor: Option<Vec2>,
+    work: u64,
+    paid: i64,
+    active_ms: u64,
+    after: u64,
+    rubbing_until: u64,
+    stroke_squared: f32,
+    speed: f32,
+    rubbed: bool,
+    animation: usize,
+    since: u64,
+}
+
+// 00682418 : intersection du segment de frottement avec la fiche 8.
+fn crosses_egg(a: Vec2, b: Vec2, min: Vec2, extent: Vec2) -> bool {
+    let (mut lo, mut hi) = (0_f32, 1_f32);
+    for axis in 0..2 {
+        let d = b[axis] - a[axis];
+        let start = min[axis] - a[axis];
+        let end = start + extent[axis];
+        if d == 0. {
+            if start > 0. || end < 0. {
+                return false;
+            }
+        } else {
+            lo = lo.max((start / d).min(end / d));
+            hi = hi.min((start / d).max(end / d));
+        }
+    }
+    lo <= hi
+}
+
+impl Hatch {
+    pub(super) fn load(
+        cache: &Path,
+        lang: &LoadedLang,
+        setting: impl Fn(u32) -> Option<f32>,
+    ) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("blobs/19_054.bin")).ok()?)?;
+        if rows.len() < 13 || rows[0][5] != 801 || rows[8].len() != 16 {
+            return None;
+        }
+        // Le cache P55 ne contient pas /40. Même archive dans l'extraction locale.
+        let sprite = if cache.join("meta/40_001.bin").exists() {
+            Sprite::load(cache, 801, &[])?
+        } else {
+            let root = std::path::PathBuf::from(std::env::var_os("HOME")?).join("iav-extracted");
+            let data = std::fs::read(root.join("40.pak_001.bin")).ok()?;
+            Sprite {
+                header: reborn_formats::parse_bsprite_header(&data)?,
+                texture: load_texture(&root.join("textures/40.pak_001.png"))?,
+                extra_flags: reborn_formats::bsprite::parse_bsprite_extra_flags(&data)?,
+            }
+        };
+        let header = &sprite.header;
+        header.frames.get(usize::try_from(rows[0][6]).ok()?)?;
+        for i in 2..=6 {
+            Timeline::new(
+                *header.anims.get(i)?,
+                &header.aframes,
+                header.frames.len(),
+                DEFAULT_TICK_MS,
+            )?;
+        }
+        for i in [2, 3] {
+            header.frames.get(usize::try_from(rows[i][6]).ok()?)?;
+        }
+        let banner = Sprite::load(
+            cache,
+            rows[4][5],
+            &[rows[4][6] as usize, rows[5][6] as usize],
+        )?;
+        let goal = setting(200)? as u64;
+        if goal < 4 {
+            return None;
+        }
+        Some(Self {
+            sprite,
+            banner,
+            rows,
+            goal,
+            coin: Sprite::load(cache, 0, &[1])?,
+            reward: [
+                0,
+                setting(205)? as i64,
+                setting(206)? as i64,
+                setting(207)? as i64,
+                setting(208)? as i64,
+                setting(306)? as i64,
+            ],
+            period: setting(318)? as u64,
+            decay: setting(319)?,
+            success: lang
+                .get("MessageBreedingMenu_EggHatching_Success")?
+                .to_owned(),
+            drops: Default::default(),
+            rates: [
+                1,
+                setting(201)? as u64,
+                setting(202)? as u64,
+                setting(203)? as u64,
+                setting(204)? as u64,
+                setting(279)? as u64,
+            ],
+            reveal: setting(320)? as u64,
+            fade: setting(295)?,
+            info: lang.get("MessageBreedingMenu_EggHatching_Info")?.to_owned(),
+            state: Cell::default(),
+        })
+    }
+
+    #[cfg(test)]
+    pub(super) fn progress(&self) -> (u64, u64) {
+        (self.state.get().work, self.goal)
+    }
+
+    pub(super) fn coins(&self) -> i64 {
+        self.state.get().paid
+    }
+
+    pub(super) fn start(&self, now: u64) {
+        self.drops.borrow_mut().clear();
+        self.state.set(HatchState {
+            last: now,
+            since: now,
+            animation: 2,
+            ..Default::default()
+        });
+    }
+
+    pub(super) fn advance(&self, now: u64, touch: Option<Vec2>, w: i32) -> bool {
+        let mut state = self.state.get();
+        let dt = now.saturating_sub(state.last);
+        state.last = now;
+        let area = &self.rows[8];
+        let origin = vec2(area[2] as f32 + (w - 960) as f32 / 2., area[3] as f32);
+        let extent = vec2(area[5] as f32, area[6] as f32);
+        if let Some(b) = touch {
+            let a = state.anchor.get_or_insert(b);
+            let d2 = a.distance_squared(b);
+            if d2 > 50. * 50. {
+                if crosses_egg(*a, b, origin, extent) {
+                    let amplitude = d2.min(100. * 100.);
+                    state.stroke_squared = if now < state.rubbing_until {
+                        state.stroke_squared.max(amplitude)
+                    } else {
+                        amplitude
+                    };
+                    state.rubbed = true;
+                    state.rubbing_until = now + 300;
+                }
+                *a = b;
+            }
+        } else {
+            state.anchor = None;
+            state.rubbing_until = 0;
+        }
+        let mut drops = self.drops.borrow_mut();
+        drops.retain_mut(|(_, opacity)| {
+            *opacity -= self.decay * dt as f32;
+            *opacity > 0.
+        });
+        let rubbing = now < state.rubbing_until;
+        if state.work < self.goal {
+            // 00681c94 / 00681cf0, vitesse par paliers de 500.
+            let delta = if rubbing {
+                0.12 * state.stroke_squared * dt as f32 / 1000.
+            } else {
+                -0.9 * dt as f32
+            };
+            state.speed = (state.speed + delta).clamp(0., 3000.);
+            let tier = ((state.speed / 500.) as usize).min(5);
+            state.work += dt * self.rates[tier];
+            let rate = self.reward[tier];
+            // 00681074, une attribution par période et la fraction au relâchement.
+            let gain = if rubbing && rate > 0 {
+                state.active_ms += dt;
+                if state.active_ms >= self.period {
+                    state.active_ms -= self.period;
+                    rate
+                } else {
+                    0
+                }
+            } else if !rubbing {
+                std::mem::take(&mut state.active_ms) as i64 * rate / 1000
+            } else {
+                0
+            };
+            if gain > 0 {
+                state.paid += gain;
+                drops.push((gain, 255.));
+            }
+            if state.work >= self.goal {
+                let fraction = state.active_ms as i64 * rate / 1000;
+                if fraction > 0 {
+                    state.paid += fraction;
+                    drops.push((fraction, 255.));
+                }
+                state.active_ms = 0;
+            }
+        } else {
+            state.after += dt;
+        }
+        let anim = if state.work >= self.goal && state.after >= self.reveal {
+            6
+        } else {
+            2 + (state.work / (self.goal / 4)).min(3) as usize
+        };
+        if state.animation != anim {
+            state.animation = anim;
+            state.since = now;
+        }
+        self.state.set(state);
+        state.animation == 6 && (state.after - self.reveal) as f32 * self.fade >= 255.
+    }
+
+    // /40 entrée 1, frame 3. Conserver les deux bords arrondis, sans
+    // répéter la colonne sombre du bord droit au milieu de la jauge.
+    fn draw_fill(&self, origin: Vec2, unit: Vec2) {
+        let header = &self.sprite.header;
+        let frame = &header.frames[self.rows[3][6] as usize];
+        let start = frame.first_fmodule as usize;
+        let parts = &header.fmodules[start..start + frame.fmodule_count as usize];
+        let Some(bounds) = frame.bounds else {
+            return;
+        };
+        let right = bounds.x as i32 + bounds.w as i32;
+        let Some(left) = parts.iter().min_by_key(|m| m.x) else {
+            return;
+        };
+        let Some(last) = parts.iter().max_by_key(|m| m.x) else {
+            return;
+        };
+        let Some(middle) = parts.iter().find(|m| m.x > left.x && m.x < last.x) else {
+            return;
+        };
+        let Module::Image { w: first_width, .. } = header.modules[fmodule_index(left)] else {
+            return;
+        };
+        let split = left.x as i32 + first_width as i32 - 1;
+        for (fm, from, to) in [
+            (left, left.x as i32, split),
+            (middle, split, last.x as i32),
+            (last, last.x as i32, right),
+        ] {
+            let Module::Image { x, y, w, h } = header.modules[fmodule_index(fm)] else {
+                continue;
+            };
+            let source_width = if fm.x == last.x {
+                w
+            } else {
+                w.saturating_sub(1)
+            };
+            let at = (origin + vec2(from as f32, fm.y as f32)) * unit;
+            let end = (origin + vec2(to as f32, fm.y as f32 + h as f32)) * unit;
+            draw_texture_ex(
+                &self.sprite.texture,
+                at.x.round(),
+                at.y.round(),
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(end.round() - at.round()),
+                    source: Some(macroquad::prelude::Rect::new(
+                        x as f32,
+                        y as f32,
+                        source_width as f32,
+                        h as f32,
+                    )),
+                    ..Default::default()
+                },
+            );
+        }
+    }
+
+    pub(super) fn draw(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        view: Viewport,
+        unit: Vec2,
+        w: i32,
+    ) {
+        let state = self.state.get();
+        let pos = |i: usize| {
+            vec2(
+                self.rows[i][2] as f32 + (w - 960) as f32 / 2.,
+                self.rows[i][3] as f32,
+            )
+        };
+        let header = &self.sprite.header;
+        self.sprite.draw(
+            self.rows[0][6] as usize,
+            pos(0) * unit,
+            unit * vec2(w as f32 / 960., 1.),
+        );
+        if let Some(t) = Timeline::new(
+            header.anims[state.animation],
+            &header.aframes,
+            header.frames.len(),
+            DEFAULT_TICK_MS,
+        ) {
+            let pose = t.sample(((state.last - state.since) as f32 * 0.9) as u64, 0);
+            let (origin, flags) = pose.placement(pos(1).to_array(), [1.; 2], 1., 0);
+            if let Some(frame) = pose.frame {
+                self.sprite
+                    .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+            }
+        }
+        let success = state.work >= self.goal;
+        if !success {
+            // 00682b00 : le remplissage est découpé, sans déformer son image.
+            self.sprite
+                .draw(self.rows[2][6] as usize, pos(2) * unit, unit);
+            let left = (pos(9).x * unit.x) as i32;
+            let width =
+                (self.rows[9][5] as f32 * unit.x * state.work as f32 / self.goal as f32) as i32;
+            if width > 0 {
+                unsafe {
+                    macroquad::window::get_internal_gl().quad_gl.scissor(Some((
+                        left,
+                        0,
+                        width,
+                        (REFERENCE_HEIGHT * unit.y) as i32,
+                    )));
+                }
+                self.draw_fill(pos(3), unit);
+                unsafe {
+                    macroquad::window::get_internal_gl().quad_gl.scissor(None);
+                }
+            }
+        }
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+        for &(gain, alpha) in self.drops.borrow().iter() {
+            let at = pos(12) + vec2(0., alpha / 255. * self.rows[12][6] as f32);
+            self.coin.draw(1, at * unit, unit);
+            if let Some(text) = coin_price::amount(&hud.quest_lang, gain) {
+                let x = self.coin.header.frames[1]
+                    .bounds
+                    .map(|r| r.w as f32)
+                    .unwrap_or_default()
+                    + 3.;
+                let mut item = Item::new(
+                    Content::Text(&font, &text, Align::Left),
+                    (at + vec2(x, 0.)).to_array(),
+                );
+                item.effect.alpha = alpha / 255.;
+                screen.paint(&compose(view, &[item]), ICON_TINT, &screen.font_atlas);
+            }
+        }
+        if !state.rubbed || success {
+            let (banner, index, text) = if success {
+                (5, 11, &self.success)
+            } else {
+                (4, 10, &self.info)
+            };
+            self.banner
+                .draw(self.rows[banner][6] as usize, pos(banner) * unit, unit * HD);
+            let r = &self.rows[index];
+            let center = pos(index) + vec2(r[5] as f32, r[6] as f32) / 2.;
+            for (i, line) in text.lines().enumerate() {
+                let scale = (r[5] as f32 / font.line_width(line)).min(1.);
+                let y = (i as f32 - (text.lines().count().saturating_sub(1)) as f32 / 2.)
+                    * hud.line_height;
+                text_layer(
+                    screen,
+                    view,
+                    &screen.font_atlas,
+                    &font,
+                    line,
+                    center + vec2(0., y + baseline(&screen.font_header, scale)),
+                    scale,
+                );
+            }
+        }
+    }
+}
+
+// 0056259c et 0165a4dc, branche sans publicité du premier bébé.
+pub(super) struct QuestReward {
+    rows: Vec<Vec<i16>>,
+    layers: Vec<(usize, Sprite)>,
+    labels: Vec<(usize, String)>,
+    pub(super) coins: i64,
+    pub(super) nuts: i64,
+    pub(super) xp: u64,
+}
+
+impl QuestReward {
+    pub(super) fn load(cache: &Path, lang: &LoadedLang, def: &QuestDef) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("blobs/19_009.bin")).ok()?)?;
+        if rows.len() < 25 {
+            return None;
+        }
+        let mut layers = Vec::new();
+        for i in [0, 1, 2, 8, 10, 6] {
+            let r = &rows[i];
+            let sprite = Sprite::load(cache, r[5], &[])?;
+            sprite.header.frames.get(usize::try_from(r[6]).ok()?)?;
+            layers.push((i, sprite));
+        }
+        let coins = i64::from(def.reward_coins());
+        let nuts = i64::from(def.reward_currency());
+        let xp = u64::from(def.reward_xp());
+        let labels = vec![
+            (3, lang.get(&def.loc_title)?.to_owned()),
+            (4, lang.get(&def.loc_end)?.to_owned()),
+            (5, lang.get("Quest_Reward")?.to_owned()),
+            (7, lang.get("MainOKLabel")?.to_owned()),
+            (12, amount(lang, coins)?),
+            (14, amount(lang, xp as i64)?),
+        ];
+        Some(Self {
+            rows,
+            layers,
+            labels,
+            coins,
+            nuts,
+            xp,
+        })
+    }
+    fn pos(&self, i: usize, w: i32) -> Vec2 {
+        let r = &self.rows[i];
+        vec2(r[2] as f32 + (w - 960) as f32 / 2., r[3] as f32)
+    }
+    pub(super) fn hit(&self, p: Vec2, w: i32) -> bool {
+        let Some((_, sprite)) = self.layers.last() else {
+            return false;
+        };
+        let f = &sprite.header.frames[self.rows[6][6] as usize];
+        f.bounds
+            .is_some_and(|b| fiche_hit(self.pos(6, w), b, Some(b), p))
+    }
+    pub(super) fn draw(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        view: Viewport,
+        unit: Vec2,
+        w: i32,
+    ) {
+        let offset = (self.rows[10][2] - self.rows[8][2]) as f32 / 2.;
+        let pos = |i: usize| {
+            self.pos(i, w)
+                + if matches!(i, 8 | 10 | 12 | 14) {
+                    vec2(offset, 0.)
+                } else {
+                    Vec2::ZERO
+                }
+        };
+        for (i, sprite) in &self.layers {
+            let r = &self.rows[*i];
+            let scale = if r[5] == 202 { HD } else { 1. };
+            let stretch = if r[28] & 1 != 0 { w as f32 / 960. } else { 1. };
+            sprite.draw(
+                r[6] as usize,
+                pos(*i) * unit,
+                unit * scale * vec2(stretch, 1.),
+            );
+        }
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+        for (i, raw) in &self.labels {
+            let r = &self.rows[*i];
+            let center = pos(*i) + vec2(r[5] as f32, r[6] as f32) / 2.;
+            let Some(text) = wrap(raw, r[5] as f32, &font) else {
+                continue;
+            };
+            let lines = text.lines().count() as f32;
+            let scale = (r[6] as f32 / (hud.line_height * lines)).min(1.);
+            for (n, line) in text.lines().enumerate() {
+                let y = (n as f32 - (lines - 1.) / 2.) * hud.line_height * scale;
+                let origin = center + vec2(0., y + baseline(&screen.font_header, scale));
+                if matches!(*i, 4 | 5 | 12 | 14) {
+                    let mut item = loading_text(&font, line, origin.to_array());
+                    item.scale = [scale; 2];
+                    screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);
+                } else {
+                    text_layer(screen, view, &screen.font_atlas, &font, line, origin, scale);
+                }
+            }
+        }
+    }
+}
+
+// 00709fec, 0056201c, table relative 0165ac88.
+pub(super) struct Reunion {
+    rows: Vec<Vec<i16>>,
+    layers: Vec<(usize, Sprite)>,
+    texts: [String; 3],
+    pub(super) effect_ms: u64,
+}
+impl Reunion {
+    pub(super) fn load(cache: &Path, lang: &LoadedLang, title: &str) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("blobs/19_002.bin")).ok()?)?;
+        if rows.len() != 17 {
+            return None;
+        }
+        let mut layers = Vec::new();
+        for i in [0, 1, 2, 3, 4, 10] {
+            layers.push((i, Sprite::load(cache, rows[i][5], &[])?));
+        }
+        let fx = load_header(cache, "46_000")?;
+        let effect_ms = Timeline::new(
+            *fx.anims.get(2)?,
+            &fx.aframes,
+            fx.frames.len(),
+            DEFAULT_TICK_MS,
+        )?
+        .cycle_ms();
+        Some(Self {
+            rows,
+            layers,
+            effect_ms,
+            texts: [
+                lang.get("MessageFamilyComplete_Title")?.to_owned(),
+                lang.get("MessageFamilyComplete_Desc")?.replace("%s", title),
+                lang.get("MainContinue")?.to_owned(),
+            ],
+        })
+    }
+    fn pos(&self, i: usize, w: i32) -> Vec2 {
+        let r = &self.rows[i];
+        let x = if i == 0 {
+            r[2] as f32 * w as f32 / 960.
+        } else {
+            r[2] as f32 + (w - 960) as f32 / 2.
+        };
+        vec2(x, r[3] as f32)
+    }
+    pub(super) fn hit(&self, p: Vec2, w: i32) -> bool {
+        let Some((_, sprite)) = self.layers.last() else {
+            return false;
+        };
+        let f = &sprite.header.frames[self.rows[10][6] as usize];
+        f.bounds
+            .is_some_and(|b| fiche_hit(self.pos(10, w), b, Some(b), p))
+    }
+    pub(super) fn draw(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        view: Viewport,
+        unit: Vec2,
+        w: i32,
+    ) {
+        for (i, sprite) in &self.layers {
+            let r = &self.rows[*i];
+            let scale = if matches!(r[5], 303 | 202) { HD } else { 1. };
+            let stretch = if r[28] & 1 != 0 { w as f32 / 960. } else { 1. };
+            sprite.draw(
+                r[6] as usize,
+                self.pos(*i, w) * unit,
+                unit * scale * vec2(stretch, 1.),
+            );
+        }
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+        for (i, raw) in [6, 7, 13].into_iter().zip(&self.texts) {
+            let r = &self.rows[i];
+            let center = self.pos(i, w) + vec2(r[5] as f32, r[6] as f32) / 2.;
+            let Some(text) = wrap(raw, r[5] as f32, &font) else {
+                continue;
+            };
+            let lines = text.lines().count() as f32;
+            let scale = (r[6] as f32 / (hud.line_height * lines)).min(1.);
+            for (n, line) in text.lines().enumerate() {
+                let y = (n as f32 - (lines - 1.) / 2.) * hud.line_height * scale;
+                text_layer(
+                    screen,
+                    view,
+                    &screen.font_atlas,
+                    &font,
+                    line,
+                    center + vec2(0., y + baseline(&screen.font_header, scale)),
+                    scale,
+                );
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     // 0049ab18 : clés 798/799/800 par état `+0xec` 1/2/3, remise en pourcentage.
+    #[test]
+    fn rubbing_counts_crossings_even_with_both_ends_outside() {
+        let hit = |a, b| crosses_egg(a, b, Vec2::ZERO, vec2(10., 10.));
+        assert!(hit(vec2(-1., 5.), vec2(11., 5.)));
+        assert!(hit(vec2(4., 12.), vec2(4., -2.)));
+        assert!(!hit(vec2(-1., 11.), vec2(11., 11.)));
+        assert!(!hit(vec2(-5., 1.), vec2(1., -5.)));
+    }
+
     #[test]
     fn price_discount_follows_the_selection_state() {
         assert_eq!(discount_key(1), Some(0x31e));
@@ -1162,7 +1848,7 @@ mod tests {
         assert_eq!(action_label(1, "Buy", "Sloth"), "Buy");
         assert_eq!(action_label(2, "Buy", "Sloth"), "Sloth");
         assert_eq!(action_label(3, "Buy", "Sloth"), "Sloth");
-        assert_eq!(GUIDE6_SELECTION_STATE, 3);
+        assert_eq!(GUIDE6_SELECTION_STATE, 2);
     }
 
     #[test]
