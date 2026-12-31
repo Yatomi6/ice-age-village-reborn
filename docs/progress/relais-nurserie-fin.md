@@ -24,3 +24,11 @@ Cette reprise remplace le blocage de la pose décrit en tête de fiche. [Sources
 La sonde privée ci-dessus accepte Breeding1 avant P6 et teste le parcours jusqu'au retour sans consigne. Dessin du nid prêt en 1280 × 720, clics et dialogues en 960 × 640. 154 tests loading réussis, 3 ignorés, sonde isolée réussie. Comparaison visuelle propriétaire encore nécessaire.
 
 U039 reste ouvert pour l'animation P54, le rendu du bébé dans le monde, le panneau de récompense P9, le relevé de l'option 16 et le prix. Dans market, le passage aux consignes simule la fermeture de P9 avec cette option active. Aucun gain ajouté. Les deux consignes de devises sont postérieures à la pose. Aucune réplique supplémentaire prouvée avant la pose. Aucune sauvegarde disque.
+
+## Reprise après essai du bouton de finition et de l’éclosion
+
+Cette reprise remplace les mentions antérieures de gratuité et de saut de P54. Voir le [relevé 229](../../research/229-nurserie-fin.md). Le profil market utilise la branche payante demandée. Les deux soldes affichés tiennent compte de la finition dans P0 et P30, sans écriture sur disque. Le premier nid affiche son délai d’incubation puis son délai de départ. Le bouton de pose ouvre P54, le premier geste ample sur l’œuf démarre l’éclosion. L’événement 11 et les consignes de Sid attendent la fin de P54.
+
+155 tests loading réussis, 3 ignorés. La sonde graphique privée ci-dessus passe avec le prix de 1, une seconde pression sans nouveau débit, la quête en attente à l’ouverture de P54, le geste simulé, l’éclosion et les consignes. Pour P54 le cache P55 ne contient pas /40. Le lecteur utilise les fichiers locaux 40.pak_001.bin et textures/40.pak_001.png de ~/iav-extracted, sans modifier ce cache.
+
+U039 reste ouvert pour le contrôle visuel, le réglage exact du geste (intersection de la trajectoire, temporisation), la jauge et les effets de récompense P54, les sons, le bébé dans le monde, le traitement après expiration du délai de départ, P9 et la persistance. Les prédicats du profil appareil restent à confirmer pour la gratuité et l’option 16.
