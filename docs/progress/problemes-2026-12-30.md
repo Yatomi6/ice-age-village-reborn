@@ -16,13 +16,13 @@ courante. À transformer en écarts + lots.
 
 ### Montée de niveau et HUD
 
-6. **Écran de montée de niveau** : il ne couvre pas toute la fenêtre, et les
-   **étoiles bleues d'XP animées** sont absentes.
-7. **Visibilité du HUD** : ne pas afficher le HUD **avant l'ouverture de la
+6. ~~**Écran de montée de niveau** : il ne couvre pas toute la fenêtre, et les
+   **étoiles bleues d'XP animées** sont absentes.~~ **clos** (montée de niveau : panneau et étoiles bleues).
+7. ~~**Visibilité du HUD** : ne pas afficher le HUD **avant l'ouverture de la
    boutique** au début du tutoriel, ni **quand Sid demande d'appuyer sur
    l'habitat** avant l'achat de l'ami du paresseux. (Précision de V5, qui
    demandait la barre dès le niveau 1 : la visibilité suit l'**étape du
-   tutoriel**, pas le niveau.)
+   tutoriel**, pas le niveau.)~~ **clos** (visibilité du HUD).
 8. **Barre du haut** : il manque énormément d'éléments et l'agencement reste
    faux (cf. U052, avatar à étirer aux bounds).
 
@@ -48,10 +48,10 @@ courante. À transformer en écarts + lots.
 
 ### Guidage vers l'habitat et achat du bébé
 
-17. **Après GO** : la caméra va bien sur l'habitat des paresseux, mais il manque
-    la **flèche orange** qui pointe l'habitat et indique qu'il faut cliquer.
-18. **Nom du bébé** : au clic sur l'habitat s'affiche `ani_sloth` au lieu du nom
-    localisé (« Bébé paresseux »).
+17. ~~**Après GO** : la caméra va bien sur l'habitat des paresseux, mais il manque
+    la **flèche orange** qui pointe l'habitat et indique qu'il faut cliquer.~~ **clos** (flèche orange sur l'habitat).
+18. ~~**Nom du bébé** : au clic sur l'habitat s'affiche `ani_sloth` au lieu du nom
+    localisé (« Bébé paresseux »).~~ **clos** (nom localisé du bébé).
 19. ~~**Nurserie** : interface, boutons, fond, flèche sur l'œuf, un seul nid,
     « instant finish » 1 gland.~~ **clos** (essai du 31 décembre : la nurserie
     est bonne).
@@ -70,9 +70,9 @@ courante. À transformer en écarts + lots.
 
 ### Village
 
-23. **Attraction présente dès le début** : elle possède aussi son **timer de
+23. ~~**Attraction présente dès le début** : elle possède aussi son **timer de
     récolte** ; il faut l'initialiser et permettre la récolte au bout d'un
-    moment, **avec la pastille**.
+    moment, **avec la pastille**.~~ **clos** (timer de l'attraction).
 24. ~~**Décorations** censées **booster en pourcentage** attractions et animaux :
     aucun pourcentage visible, aucune répercussion sur le **rendement des
     paresseux**.~~ **corrigé** (lot `decorations-bonus` : bonus cumulé appliqué
@@ -81,10 +81,9 @@ courante. À transformer en écarts + lots.
 
 ### Démarrage
 
-25. **Barre de chargement et son texte trop petits** au lancement du jeu :
+25. ~~**Barre de chargement et son texte trop petits** au lancement du jeu :
     l'écran de chargement (barre de progression + bandeau de texte) n'est pas
-    à la taille de l'original.
-
+    à la taille de l'original.~~ **clos** (chargement (taille, police, logo)).
 ### Village
 
 26. **Pastille de récolte des animaux et des attractions trop basse** : la
