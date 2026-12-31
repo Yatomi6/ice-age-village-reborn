@@ -77,3 +77,9 @@ courante. À transformer en écarts + lots.
 24. **Décorations** censées **booster en pourcentage** attractions et animaux :
     aucun pourcentage visible, aucune répercussion sur le **rendement des
     paresseux**.
+
+### Démarrage
+
+25. **Barre de chargement et son texte trop petits** au lancement du jeu :
+    l'écran de chargement (barre de progression + bandeau de texte) n'est pas
+    à la taille de l'original.
