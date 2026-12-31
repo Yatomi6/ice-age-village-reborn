@@ -1385,10 +1385,12 @@ impl Projection {
         // d'habitat : `sample` est donc appelé dans tous les cas.
         let mut pan = match self.pan.get() {
             Some(pan) => pan,
-            None => {
-                let (_, origin) = self.candidate.as_ref()?;
-                Pan::new(Vec2::from(*origin))
-            }
+            // Ancre de départ : la case du candidat s'il y en a un, sinon
+            // l'ancre de boot `004c51dc` (CENTER).
+            None => match self.candidate.as_ref() {
+                Some((_, origin)) => Pan::new(Vec2::from(*origin)),
+                None => Pan::new(Vec2::from(CENTER)),
+            },
         };
         let request = match self.candidate.as_ref() {
             Some((obj, _)) if framing || stage == Stage::Animal => {
@@ -1523,6 +1525,7 @@ impl Projection {
         self.focus_world.set(Some([x, y]));
         self.focus_glide.set(actor == 0);
         let zoom = self.passage.last_zoom.get();
+        eprintln!("Ancre 00499958 : acteur {actor} en ({x}, {y}), échelle {zoom:?}.");
         let Some(center) = Self::focus_anchor([x, y], zoom) else {
             return;
         };
@@ -1632,7 +1635,15 @@ impl Projection {
             // pour la liste triée des objets.
             (None, SHOP_CENTER)
         } else {
-            (None, CENTER)
+            // 00869bcc projette depuis l'ancre caméra `DAT_019acfa4/fb0` —
+            // celle que 008699d4 recopie (`00499958` : `y − 160/échelle`).
+            // La constante 004c51dc n'est que l'ancre de **départ** : la
+            // peindre à chaque image gelait la caméra et l'ancre de la
+            // réplique n'avait aucun effet (Sid restait au milieu).
+            (
+                None,
+                self.pan.get().map_or(CENTER, |pan| pan.center.to_array()),
+            )
         };
         let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let view = Viewport::new([width, 640], size)?;
