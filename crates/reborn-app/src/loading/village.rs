@@ -688,6 +688,45 @@ impl Pan {
     }
 }
 
+/// Bonus de décoration cumulé d'un habitat, `FUN_00499c54 @ 0x499c54` :
+/// somme des auras (`FUN_008696e4`, marge 3 tuiles) des décorations posées
+/// (`type == 2`, `21_001` `ints[7]` = `+0x104`) qui chevauchent l'empreinte,
+/// majorées du VIP `DecoBonus_Increase` (`FUN_0049a1fc`). Profil sans
+/// progression VIP : `vip.deco = 0`, donc aucune majoration d'aura.
+fn preview_deco_bonus(
+    map: &reborn_formats::village::Village,
+    elements: &[reborn_formats::tables::ElementDef],
+    model: &reborn_formats::tables::ElementDef,
+    x: i32,
+    y: i32,
+) -> i32 {
+    let auras: Vec<_> = map
+        .objects
+        .iter()
+        .filter_map(|o| {
+            let d = elements.iter().find(|e| e.name == o.name)?;
+            (d.type_ == 2 && d.ints[7] != 0).then(|| {
+                reborn_formats::shop::DecorationAura::from_decoration(
+                    o.x,
+                    o.y,
+                    i32::from(d.width),
+                    i32::from(d.height),
+                    d.ints[7] as i32,
+                    reborn_formats::shop::DECO_AURA_MARGIN_TILES,
+                )
+            })
+        })
+        .collect();
+    reborn_formats::shop::compute_deco_bonus_pct(
+        x,
+        y,
+        i32::from(model.width),
+        i32::from(model.height),
+        &auras,
+        0,
+    )
+}
+
 pub(super) struct Projection {
     pan: std::cell::Cell<Option<Pan>>,
     residents: Option<Residents>,
@@ -732,6 +771,8 @@ pub(super) struct Projection {
     occupied: std::cell::Cell<bool>,
     pub(super) passage: Passage,
     family: Option<reborn_core::tutorial::FirstFamily>,
+    /// Bonus de décoration cumulé de l'habitat (`objet+0x27c`, `FUN_00499c54`).
+    deco_bonus: i32,
 }
 
 impl Sheet {
@@ -1002,6 +1043,7 @@ impl Projection {
         let mut ordered: Vec<Placement> = objects.into_iter().map(|(_, item)| item).collect();
         let mut residents = None;
         let mut habitat = None;
+        let mut deco_bonus = 0;
         let candidate = if market {
             let shop = reborn_formats::tables::parse_shop_entries(
                 &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
@@ -1021,6 +1063,10 @@ impl Projection {
             // dans la sauvegarde d'origine (`ani_sloth (4, 7)`).
             let cell = GRID.cell([CENTER[0] as i32, CENTER[1] as i32])?;
             let (x, y) = reborn_core::tutorial::first_habitat_anchor(&map, &elements, model, cell)?;
+            deco_bonus = preview_deco_bonus(&map, &elements, model, x, y);
+            if deco_bonus != 0 {
+                eprintln!("Décorations : bonus cumulé de l'habitat {deco_bonus} %.");
+            }
             eprintln!("Contrôle P19 depuis {cell:?} vers ({x},{y}), sans achat.");
             let mut building = prepare(&model.name, x, y)?;
             // 00497fc8 puis 0052fd10 : l'aperçu (00714304) et l'habitat arrivé
@@ -1216,7 +1262,13 @@ impl Projection {
             shop_opened: std::cell::RefCell::new(None),
             passage: Passage::default(),
             family,
+            deco_bonus,
         })
+    }
+
+    /// Bonus de décoration de l'habitat placé (`objet+0x27c`).
+    pub(super) fn deco_bonus_pct(&self) -> i32 {
+        self.deco_bonus
     }
 
     /// 004e7784 cas 2 (ELF 0x3e77c0 → 0x3e7850, research/187) : acteur 0 posé

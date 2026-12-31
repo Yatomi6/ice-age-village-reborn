@@ -277,6 +277,24 @@ mod tests {
         assert_eq!(habitat_yield(50, -10), 45);
     }
 
+    /// Chaîne complète du bonus de décoration : `FUN_00499c54` (auras qui
+    /// chevauchent l'empreinte, `FUN_008696e4` marge 3 tuiles) puis
+    /// `FUN_00572dbc` (`base + base × bonus / 100`). `vip.deco = 0`.
+    #[test]
+    fn deco_aura_raises_habitat_yield() {
+        use reborn_formats::shop::{
+            compute_deco_bonus_pct, DecorationAura, DECO_AURA_MARGIN_TILES,
+        };
+        let auras = [
+            DecorationAura::from_decoration(0, 0, 2, 2, 10, DECO_AURA_MARGIN_TILES),
+            DecorationAura::from_decoration(40, 40, 2, 2, 25, DECO_AURA_MARGIN_TILES),
+        ];
+        let bonus = compute_deco_bonus_pct(4, 4, 2, 2, &auras, 0);
+        assert_eq!(bonus, 10);
+        assert_eq!(habitat_yield(50, 0), 50);
+        assert_eq!(habitat_yield(50, i64::from(bonus)), 55);
+    }
+
     #[test]
     fn production_remaining_is_a_pure_function_of_injected_now() {
         let duration = 30_239;

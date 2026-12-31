@@ -21,12 +21,13 @@ Sources : `~/tmp/reborn-exports/all.txt` (hors dépôt), `research/98-compagnon-
   `crates/reborn-core/src/breeding.rs::habitat_yield`. Côté simulation, `deco_bonus_pct(index)`
   (`crates/reborn-core/src/simulation.rs:630`) construit les auras et applique la formule
   (`simulation.rs:688`) : la chaîne sourcée est donc complète dans `reborn-core`.
-- **Écart constaté (le bug du retour propriétaire)** : le chemin d'affichage P6 de l'aperçu
-  village, `crates/reborn-app/src/loading/companion.rs:590`, appelle
-  `habitat_yield(i64::from(model.ints[4]), 0)` : le bonus est **forcé à 0**. La fiche 16 affiche
-  donc le rendement de base (ex. `+50` pour `ani_sloth`) sans jamais consulter les décorations
-  posées. Le correctif attendu est de brancher les auras du village (`simulation.rs::deco_bonus_pct`
-  ou `shop::compute_deco_bonus_pct`) sur ce calcul, puis de vérifier l'affichage.
+- **Écart constaté puis corrigé** : la fiche 16 appelait `habitat_yield(model.ints[4], 0)` (bonus
+  forcé à 0). Correctif : `village.rs::preview_deco_bonus` calcule le bonus de l'habitat d'aperçu
+  depuis `amz/start.data` et `21_001` (`shop::compute_deco_bonus_pct`, `vip.deco = 0` faute de
+  progression VIP dans le profil), stocké dans `Projection::deco_bonus` ; `companion.rs`
+  (`Panel::yield_text_with`) recalcule la fiche 16 au dessin avec
+  `habitat_yield(base, bonus)`. Mesuré à l'exécution sur `/var/tmp/reborn-p55.qVWSpREh` :
+  `Décorations : bonus cumulé de l'habitat 9 %.` → rendement `50` → `54` (`+54`).
 - **UNKNOWNS à ajouter** (non résolu dans ce lot) :
   1. la clé `.LANG` / le gabarit qui affiche « +X % » du bonus de décoration n'est pas localisé
      (le dump ne contient que `DecoBonus_Increase`, design value, ligne 232395 ; les `.LANG`
