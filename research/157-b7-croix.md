@@ -52,3 +52,27 @@ hors de `STATIC_ROWS`) : `cargo test --locked -p reborn-app market` → 4 passé
 Le client démarre et va jusqu'à P19 (« Contrôle P19 depuis [4, 7] vers (4,7),
 sans achat »). La confirmation visuelle de la croix reste l'essai du
 propriétaire : la boutique n'est atteinte qu'après plusieurs écrans du tutoriel.
+
+## 6. Ce que peint vraiment la frame 12, et ce qui manque
+
+La frame 12 de `28_000` recomposée (hors dépôt) est un **carré rouge 54×54**
+(`FillRect` `0xffff0000`) portant une **croix blanche** (deux `Image` 49×25 et
+31×27). Les coins du carré sont donc visibles : c'est l'aspect « brut »
+signalé par le propriétaire, qui attend un bouton rond parce que cette croix
+doit être **sous** une autre interface.
+
+Deux candidats au masque, tous deux à la même place :
+
+| Fiche de `19_019` | Position | Image | État |
+|---|---|---|---|
+| 5 (id 12) | `x 919`, `y 52` | `28_000` frame 12 (54×54) | dessinée, avant le fond |
+| 82 (id 214) | `x 918`, `y 54` | `28_002` frame 102 (63×65) | **non dessinée** |
+
+La fiche 82 porte un seul module : `FillRect` blanc `0xffffffff` de
+431×150, drapeau de module `0x40`, pour des bounds de 63×65. Les dimensions ne
+correspondent pas aux bounds et le client ne traite pas le drapeau `0x40`
+(`intro.rs`, `Module::FillRect` peint un rectangle plein) : impossible de
+conclure sans le rendu d'origine. Points à trancher avec le propriétaire :
+la croix est-elle masquée par un **anneau blanc** (même place, trou au centre)
+ou par le **coin arrondi du panneau** ? La réponse fixe la fiche et le drapeau
+à implémenter.

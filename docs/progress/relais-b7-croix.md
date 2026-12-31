@@ -22,6 +22,19 @@ fermeture de la boutique n'est pas correcte au niveau UI ». Note de décodage :
   bande, pas une croix).
 - Tests : `cargo test --locked -p reborn-app market` → 4 passés.
 
+## Blocage en cours (B7 non résolu)
+
+- La frame 12 de `28_000` est un **carré rouge 54×54** avec une croix blanche :
+  ses coins restent visibles. Le propriétaire attend un bouton **rond**, la
+  croix devant passer **sous** une autre interface (essai du 31 décembre).
+- Candidat au masque : **fiche 82** de `19_019` (id 214, `x 918`, `y 54`,
+  `28_002` frame 102, bounds 63×65) — non dessinée aujourd'hui — mais son
+  unique module est un `FillRect` blanc 431×150 avec drapeau `0x40`, que le
+  client ne sait pas rendre (rectangle plein) : à trancher avec le
+  propriétaire (anneau blanc ou coin arrondi du panneau).
+- La croix est donc revenue à sa place d'origine dans `STATIC_ROWS`, **avant**
+  le fond du panneau (fiche 83), comme la croix de P6 passe avant son fond.
+
 ## Limites et suite
 
 - Le changement d'étape après `Release::Close` (`Stage::Market` → village) vit
