@@ -245,6 +245,8 @@ pub(in crate::loading) struct Habitat {
     acorns_spent: Cell<i64>,
     level_prize: [i64; 2],
     hatch_coins: Cell<i64>,
+    reunion: Option<companion::Reunion>,
+    arrival: Cell<Option<(reborn_core::tutorial::PlacementClock, u64)>>,
     nest_times: Option<[i64; 2]>,
     instant_cap: Option<i64>,
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
@@ -568,6 +570,9 @@ impl Habitat {
         } else {
             (None, None, None, None)
         };
+        let reunion = panel
+            .as_ref()
+            .and_then(|p| companion::Reunion::load(cache, lang, &p.title));
         let nursery_panel = if placement_preview {
             companion::NurseryPanel::load(cache, lang, &panel.as_ref()?.title)
         } else {
@@ -688,6 +693,8 @@ impl Habitat {
             acorns_spent: Cell::new(0),
             level_prize: level_two_prize(setting)?,
             hatch_coins: Cell::new(0),
+            arrival: Cell::new(None),
+            reunion,
             nest_times,
             instant_cap: setting(0x25).map(|v| v as i64),
             family: Cell::new(None),
@@ -870,6 +877,12 @@ impl Habitat {
                 );
                 return;
             }
+        }
+        if self.guide6.get() == GUIDE6_REUNION {
+            if let Some(panel) = &self.reunion {
+                panel.draw(self, screen, view, unit, w as i32);
+            }
+            return;
         }
         if self.guide6.get() == GUIDE6_HATCH {
             if let Some(hatch) = &self.hatch {
@@ -1186,8 +1199,10 @@ impl Habitat {
     }
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
+        self.advance_arrival(elapsed);
         // Suivre la définition affichée, même si le moteur a déjà changé active.
-        if currency_hint(self.guide6.get()).is_none()
+        if self.guide6.get() != GUIDE6_REUNION
+            && currency_hint(self.guide6.get()).is_none()
             && self.quest_panel.borrow().is_none()
             && self.quest_offer.get().is_none()
         {
@@ -1620,24 +1635,53 @@ impl Habitat {
         {
             return;
         }
-        // 00709fec → 006c6428, événement d'installation distinct de l'achat.
-        let completed = self
-            .quests
-            .borrow_mut()
-            .on_entity_event(11, &first.species, 1, elapsed);
+        // 0067172c réinitialise le nid, 0070bd80 arme les deux compteurs.
+        first.species.clear();
         first.baby_id = -1;
+        first.parent_a = -1;
+        first.parent_b = -1;
+        first.timer_or_value = 0;
+        first.kind = -1;
         first.state = 1;
         *nursery = reborn_core::breeding::Nursery::new(file);
         nursery.tick(elapsed);
-        self.step_started.set(elapsed);
         self.guide6.set(0);
-        if completed.is_some() {
-            // Le profil market prévisualise la branche +2d de 006fa838
-            // après récompense (004e6ff8), sans créditer de gain supposé.
-            self.guide6.set(GUIDE6_COINS);
-            self.quest_offer.set(None);
-            self.quest_rect.set(None);
+        self.arrival.set(Some((
+            reborn_core::tutorial::PlacementClock::armed(),
+            elapsed,
+        )));
+    }
+
+    fn advance_arrival(&self, elapsed: u64) {
+        use reborn_core::tutorial::PlacementClock;
+        let Some((clock, start)) = self.arrival.get() else {
+            return;
+        };
+        let Some(age) = elapsed.checked_sub(start) else {
+            return;
+        };
+        if clock != PlacementClock::Playing {
+            if let Ok(delta) = u32::try_from(age) {
+                self.arrival.set(Some((clock.advance(delta), elapsed)));
+            }
+            return;
         }
+        let (Some(panel), Some(species)) = (&self.reunion, &self.habitat_entity) else {
+            return;
+        };
+        if age < panel.effect_ms {
+            return;
+        }
+        self.arrival.set(None);
+        let mut log = self.quests.borrow_mut();
+        log.on_entity_event(11, species, 1, elapsed);
+        // 00709b84 et 00709fec, 3 → 4 pour ce profil.
+        if companion::GUIDE6_SELECTION_STATE + 1 == 4 {
+            log.on_entity_event(12, species, 1, elapsed);
+            self.guide6.set(GUIDE6_REUNION);
+        }
+        self.quest_offer.set(None);
+        self.quest_rect.set(None);
     }
 
     pub(in crate::loading) fn release_at(
@@ -1656,6 +1700,15 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
+        if self.guide6.get() == GUIDE6_REUNION {
+            if self.reunion.as_ref().is_some_and(|panel| panel.hit(p, w)) {
+                self.guide6.set(0);
+            }
+            return true;
+        }
+        if self.arrival.get().is_some() {
+            return true;
+        }
         if self.guide6.get() == GUIDE6_HATCH {
             return true;
         }
@@ -1971,6 +2024,7 @@ fn place_ready(state: u8, fiche: Option<i32>, since_confirmation: u64) -> bool {
     state == GUIDE6_READY && fiche == Some(5) && since_confirmation > 0x1c1
 }
 
+const GUIDE6_REUNION: u8 = 0x40; // état interne de la prévisualisation P2
 const GUIDE6_HATCH: u8 = 0x36;
 const GUIDE6_TARGET: u8 = 1;
 const GUIDE6_PANEL: u8 = 2;
@@ -2198,7 +2252,12 @@ mod tests {
             assert!(!hatch.advance(31010, Some(vec2(350., 350.)), 960));
             assert!(!hatch.advance(31100, Some(vec2(360., 350.)), 960));
             assert!(!hatch.advance(31200, Some(vec2(550., 350.)), 960));
-            for now in (31300..60000).step_by(100) {
+            for now in (31300..33400).step_by(100) {
+                let x = if now % 200 == 0 { 350. } else { 550. };
+                assert!(!hatch.advance(now, Some(vec2(x, 350.)), 960));
+            }
+            assert!(hatch.coins() > 0);
+            for now in (33400..60000).step_by(100) {
                 hud.draw(&screen, [960, 640], now, None);
                 if hud.guide6.get() != GUIDE6_HATCH {
                     break;
@@ -2206,13 +2265,17 @@ mod tests {
                 next_frame().await;
             }
             assert!(hud.nursery.borrow().slots()[0].is_free());
-            assert!(hud.quests.borrow().is_completed("Breeding1"));
-            for (now, phase) in [(61000, GUIDE6_COINS), (62000, GUIDE6_ACORNS)] {
-                assert_eq!(hud.guide6.get(), phase);
-                hud.draw(&screen, [960, 640], now, None);
-                next_frame().await;
-                assert!(hud.release_at([960, 640], place, now, Some(family)));
+            assert!(!hud.quests.borrow().is_completed("Breeding1"));
+            assert!(hud.hatch_coins.get() > 0);
+            assert!(hud.reunion.is_some());
+            for now in (60000..70000).step_by(100) {
+                hud.advance_arrival(now);
             }
+            assert!(hud.quests.borrow().is_completed("Breeding1"));
+            assert_eq!(hud.guide6.get(), GUIDE6_REUNION);
+            hud.draw(&screen, [960, 640], 70000, None);
+            next_frame().await;
+            assert!(hud.release_at([960, 640], vec2(532., 591.), 71000, Some(family)));
             assert_eq!(hud.guide6.get(), 0);
             assert!(hud.nursery.borrow().now_ms() > 31200);
             assert_eq!(hud.nursery_spent.get(), family.prices()[1]);

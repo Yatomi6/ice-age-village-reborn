@@ -1394,6 +1394,111 @@ impl Hatch {
     }
 }
 
+// 00709fec, 0056201c, table relative 0165ac88.
+pub(super) struct Reunion {
+    rows: Vec<Vec<i16>>,
+    layers: Vec<(usize, Sprite)>,
+    texts: [String; 3],
+    pub(super) effect_ms: u64,
+}
+impl Reunion {
+    pub(super) fn load(cache: &Path, lang: &LoadedLang, title: &str) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("blobs/19_002.bin")).ok()?)?;
+        if rows.len() != 17 {
+            return None;
+        }
+        let mut layers = Vec::new();
+        for i in [0, 1, 2, 3, 4, 10] {
+            layers.push((i, Sprite::load(cache, rows[i][5], &[])?));
+        }
+        let fx = load_header(cache, "46_000")?;
+        let effect_ms = Timeline::new(
+            *fx.anims.get(2)?,
+            &fx.aframes,
+            fx.frames.len(),
+            DEFAULT_TICK_MS,
+        )?
+        .cycle_ms();
+        Some(Self {
+            rows,
+            layers,
+            effect_ms,
+            texts: [
+                lang.get("MessageFamilyComplete_Title")?.to_owned(),
+                lang.get("MessageFamilyComplete_Desc")?.replace("%s", title),
+                lang.get("MainContinue")?.to_owned(),
+            ],
+        })
+    }
+    fn pos(&self, i: usize, w: i32) -> Vec2 {
+        let r = &self.rows[i];
+        let x = if i == 0 {
+            r[2] as f32 * w as f32 / 960.
+        } else {
+            r[2] as f32 + (w - 960) as f32 / 2.
+        };
+        vec2(x, r[3] as f32)
+    }
+    pub(super) fn hit(&self, p: Vec2, w: i32) -> bool {
+        let Some((_, sprite)) = self.layers.last() else {
+            return false;
+        };
+        let f = &sprite.header.frames[self.rows[10][6] as usize];
+        f.bounds
+            .is_some_and(|b| fiche_hit(self.pos(10, w), b, Some(b), p))
+    }
+    pub(super) fn draw(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        view: Viewport,
+        unit: Vec2,
+        w: i32,
+    ) {
+        for (i, sprite) in &self.layers {
+            let r = &self.rows[*i];
+            let scale = if matches!(r[5], 303 | 202) { HD } else { 1. };
+            let stretch = if r[28] & 1 != 0 { w as f32 / 960. } else { 1. };
+            sprite.draw(
+                r[6] as usize,
+                self.pos(*i, w) * unit,
+                unit * scale * vec2(stretch, 1.),
+            );
+        }
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+        for (i, raw) in [6, 7, 13].into_iter().zip(&self.texts) {
+            let r = &self.rows[i];
+            let center = self.pos(i, w) + vec2(r[5] as f32, r[6] as f32) / 2.;
+            let Some(text) = wrap(raw, r[5] as f32, &font) else {
+                continue;
+            };
+            let lines = text.lines().count() as f32;
+            let scale = (r[6] as f32 / (hud.line_height * lines)).min(1.);
+            for (n, line) in text.lines().enumerate() {
+                let y = (n as f32 - (lines - 1.) / 2.) * hud.line_height * scale;
+                text_layer(
+                    screen,
+                    view,
+                    &screen.font_atlas,
+                    &font,
+                    line,
+                    center + vec2(0., y + baseline(&screen.font_header, scale)),
+                    scale,
+                );
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

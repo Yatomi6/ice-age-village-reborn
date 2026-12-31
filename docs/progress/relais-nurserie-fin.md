@@ -32,3 +32,11 @@ Cette reprise remplace les mentions antérieures de gratuité et de saut de P54.
 155 tests loading réussis, 3 ignorés. La sonde graphique privée ci-dessus passe avec le prix de 1, une seconde pression sans nouveau débit, la quête en attente à l’ouverture de P54, le geste simulé, l’éclosion et les consignes. Pour P54 le cache P55 ne contient pas /40. Le lecteur utilise les fichiers locaux 40.pak_001.bin et textures/40.pak_001.png de ~/iav-extracted, sans modifier ce cache.
 
 U039 reste ouvert pour le contrôle visuel, le réglage exact du geste (intersection de la trajectoire, temporisation), la jauge et les effets de récompense P54, les sons, le bébé dans le monde, le traitement après expiration du délai de départ, P9 et la persistance. Les prédicats du profil appareil restent à confirmer pour la gratuité et l’option 16.
+
+## Reprise après contrôle des soldes et de la sortie de P54
+
+[Relevé et adresses](../../research/229-nurserie-fin.md). P11 crédite 60 pièces et 1 gland. La sonde passe explicitement au niveau 2, vérifie 20 → 21 → 20, l'achat du bébé, les pièces gagnées par frottement, le nid vide avant validation de Breeding1, puis la fin des compteurs et l'ouverture et la fermeture de P2. Le test avec cache passe, ainsi que 155 tests loading hors cache (3 ignorés).
+
+La fiche 31 utilise maintenant 1_005 palette 1. P54 peint la jauge et les gains de pièces. La fin libère le nid, crédite le gain et attend les délais de 0070bd80 et la durée de l'effet avant les événements 11 et 12. Les deux consignes de devise ne sont plus lancées à la sortie de P54.
+
+U039 reste ouvert pour la comparaison sur appareil, la représentation du bébé et de son arrivée dans le village (chronométrée seulement), les sons, le contenu de P2 au-delà du décor, du titre, de la description et de Continuer (portrait familial, détail du bonus et partage). P9 et son événement 21 restent à traiter avant de réactiver les consignes sur les devises. Solde de prévisualisation uniquement, pas de sauvegarde.
