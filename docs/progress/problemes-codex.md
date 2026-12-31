@@ -67,3 +67,59 @@ test ignoré avec `REBORN_TEST_CAPTURE`). Les captures restent **hors dépôt**.
 
 **Notes** : `research/216`, `research/223`, `research/236`,
 `docs/progress/relais-quete-replique-placement.md`.
+
+---
+
+## 2. Barre supérieure du HUD (V5) — position, titre, fond, ombre
+
+**Constat du propriétaire** (31 décembre, après le lot `hud-barre-superieure-4`,
+qui n'a rien réussi) :
+
+> « Il y a toujours un **gros problème de position des UI** pour la barre du
+> haut » — et l'ensemble ne ressemble pas à l'original.
+
+Référence (hors dépôt, découpe de la barre au niveau 2, 1455 × 110,
+`unit = 1,6375`) :
+`/home/yatomi/Pictures/Screenshots/screenshot-2026-12-30_22-48-26-waydroid.png`
+
+### Acquis (sourcé, ne pas refaire)
+
+- La barre est le groupe **103 de `19_000`** : fiches **5, 6, 7, 11, 12, 13, 15,
+  67, 93, 94** (racine 7), montants dans les fiches **59/60** (centres
+  **619 / 800 u** confirmés). Échelle **1,0** (`word[28] = 0`), `dx = dy = 0`
+  (`005536bc`, `0055332c`).
+- **`U052` fermé** : le module d'avatar est **étiré aux bounds**
+  (`FUN_0078bdb4` ; `FUN_0078bf88` n'est qu'un dispatcheur) → `bar_bounds_paint`
+  (fiches 93/94, correction mesurée −7/+1 u).
+- Le **titre** « Ice Age Village » (clé `.LANG` `MessageHUD_Name`) et le
+  **chiffre de niveau** ne sont **pas** dans l'art : ce sont des couches texte
+  (fiches 7 et 12). Le chiffre s'affiche ; **le titre non** (glyphes présents en
+  `1_001` → piste : une autre police).
+- **La capture hors écran de notre barre existe** : test ignoré
+  `hud_barre_capture` dans `hud.rs` (`Stage::Exhausted`, `game.level = 2`,
+  `REBORN_TEST_CAPTURE`, `REBORN_TEST_W/H`) :
+  `REBORN_TEST_CACHE=<cache> REBORN_TEST_CAPTURE=/tmp/barre.png cargo test --locked -p reborn-app hud_barre_capture -- --ignored --nocapture`.
+- **À la géométrie de la référence (1455 × 1048) nos positions coïncident**
+  (± 15 px). Mais les `x` de table sont **absolus** (`word[28] = 0`) : sur un
+  canevas plus large (1280 × 720 → 1137 u) la barre s'arrête à **873 u, 77 % de
+  la largeur**. L'original étire-t-il la barre (ancrage droite / échelle) ? Non
+  tranché.
+
+### Ce qui reste à faire
+
+1. **Position horizontale** : branche « drapeau 1 » de `005536bc`
+   (`(largeur·x)/0x3c0 − x`), ancrage à droite, échelle de groupe — ou preuve
+   que l'original garde les x absolus.
+2. **Le titre** : trouver sa police, le faire s'afficher (largeur attendue
+   310 px à `unit = 1,6375`).
+3. **Fond continu** (fiches 0/1/3 : `24_004` 539, `28_001` 35 — masquées dans le
+   blob, allumées par `004c92c4` sous fenêtre horaire `UI+0x12005/0x12006`,
+   `U046`), **anneau blanc** du disque d'avatar, **ombre portée** sous plaque et
+   pilules.
+
+**Fichiers** : `crates/reborn-app/src/loading/hud.rs`
+(`bar_position`, `bar_amount_center`, `bar_paint_scale`, `bar_bounds_paint`,
+`bar_text_rows`, `bar_texts`, `hud_barre_capture`).
+
+**Notes** : `research/208`, `215`, `219`, `244`, `247`, `248`,
+`docs/progress/relais-hud-barre-superieure*.md`.
