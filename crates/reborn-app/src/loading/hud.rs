@@ -2249,6 +2249,12 @@ mod tests {
             next_frame().await;
             let hatch = hud.hatch.as_ref().unwrap();
             assert!(!hatch.advance(31000, None, 960));
+            let (work, goal) = hatch.progress();
+            assert_eq!(work, 1000);
+            assert_eq!(hatch.coins(), 0);
+            assert!(!hatch.advance(30000 + goal, None, 960));
+            assert_eq!(hatch.progress().0, goal);
+            hatch.start(30000);
             assert!(!hatch.advance(31010, Some(vec2(350., 350.)), 960));
             assert!(!hatch.advance(31100, Some(vec2(360., 350.)), 960));
             assert!(!hatch.advance(31200, Some(vec2(550., 350.)), 960));
@@ -2257,6 +2263,7 @@ mod tests {
                 assert!(!hatch.advance(now, Some(vec2(x, 350.)), 960));
             }
             assert!(hatch.coins() > 0);
+            assert!(hatch.progress().0 > 3300);
             for now in (33400..60000).step_by(100) {
                 hud.draw(&screen, [960, 640], now, None);
                 if hud.guide6.get() != GUIDE6_HATCH {

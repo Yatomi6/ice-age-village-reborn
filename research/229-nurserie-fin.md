@@ -25,3 +25,9 @@
 - 0067172c vide le nid et arme 0070bd80. [81](81-marche-placement.md) et 00709fec imposent deux délais puis la fin de /46 entrée 0, animation 2 hors état 2. Alors seulement événement 11 et, si état 4, événement 12 et P2. Le passage direct aux consignes de devises sans événement 21 était erroné.
 
 - 00709b84 incrémente 3 à 4, puis 00709fec attend la fin de l’effet avant 006c6428(11), 006c6428(12) et 00497640(2). 0056201c, table 0165ac88, lignes 6, 7 et 13 de 19_002 vers 00570388, 00570660 et 00570290. Titre, description et MainContinue en 01660041, 0166005d et 016600b7. Bouton actif 10. Les consignes de devise attendent la fermeture de P9.
+
+## Correction après essai du premier bébé
+
+- L’essai propriétaire demande la progression automatique. 00680cdc cas 2 avec +1d9 nul passe au cas 3 sans geste. 00680f38 avance à vitesse 1 au repos. 00682418 accepte un segment traversant la zone 8 même avec les deux extrémités à l’extérieur. 00681a18 utilise les points successifs et la distance au carré plafonnée. Le maintien de 300 ms conserve le geste. Retenir son amplitude maximale dans cet intervalle est une adaptation de sensibilité demandée.
+- Capture privée P54 et /40 entrée 1, frame 3. La dernière colonne du module répété de largeur 28 est sombre. Conserver les extrémités et étirer l’intérieur du module central sans sa colonne de bord. Aucun changement de texture.
+- 00709fec, 00709b84. La [déduction de 204](204-tuto-achat-bebe-2.md) comptait deux fois le premier adulte. Le rendu de village.rs (draw_residents, effet 7) donne bien deux membres après le compagnon. Premier bébé → trois, type 11. Le type 12 et P2 exigent quatre membres. 006c70fc → 006cb6ac → 00497640(9,1,1) à la fin de Breeding1 dans le village. [23](23-quest-rewards.md) documente 006cb96c. Voir 0056259c et 00565b24 pour les fiches du panneau 19_009.

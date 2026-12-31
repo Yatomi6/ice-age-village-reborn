@@ -1104,9 +1104,28 @@ struct HatchState {
     rubbing_until: u64,
     stroke_squared: f32,
     speed: f32,
-    started: bool,
+    rubbed: bool,
     animation: usize,
     since: u64,
+}
+
+// 00682418 : intersection du segment de frottement avec la fiche 8.
+fn crosses_egg(a: Vec2, b: Vec2, min: Vec2, extent: Vec2) -> bool {
+    let (mut lo, mut hi) = (0_f32, 1_f32);
+    for axis in 0..2 {
+        let d = b[axis] - a[axis];
+        let start = min[axis] - a[axis];
+        let end = start + extent[axis];
+        if d == 0. {
+            if start > 0. || end < 0. {
+                return false;
+            }
+        } else {
+            lo = lo.max((start / d).min(end / d));
+            hi = hi.min((start / d).max(end / d));
+        }
+    }
+    lo <= hi
 }
 
 impl Hatch {
@@ -1188,6 +1207,11 @@ impl Hatch {
         })
     }
 
+    #[cfg(test)]
+    pub(super) fn progress(&self) -> (u64, u64) {
+        (self.state.get().work, self.goal)
+    }
+
     pub(super) fn coins(&self) -> i64 {
         self.state.get().paid
     }
@@ -1208,27 +1232,34 @@ impl Hatch {
         state.last = now;
         let area = &self.rows[8];
         let origin = vec2(area[2] as f32 + (w - 960) as f32 / 2., area[3] as f32);
-        let point = touch.filter(|p| {
-            let d = *p - origin;
-            d.x >= 0. && d.y >= 0. && d.x <= area[5] as f32 && d.y <= area[6] as f32
-        });
-        if let (Some(a), Some(b)) = (state.anchor, point) {
-            if a.distance_squared(b) > 50. * 50. {
-                state.stroke_squared = a.distance_squared(b).min(100. * 100.);
-                state.started = true;
-                state.rubbing_until = now + 300;
-                state.anchor = point;
+        let extent = vec2(area[5] as f32, area[6] as f32);
+        if let Some(b) = touch {
+            let a = state.anchor.get_or_insert(b);
+            let d2 = a.distance_squared(b);
+            if d2 > 50. * 50. {
+                if crosses_egg(*a, b, origin, extent) {
+                    let amplitude = d2.min(100. * 100.);
+                    state.stroke_squared = if now < state.rubbing_until {
+                        state.stroke_squared.max(amplitude)
+                    } else {
+                        amplitude
+                    };
+                    state.rubbed = true;
+                    state.rubbing_until = now + 300;
+                }
+                *a = b;
             }
         } else {
-            state.anchor = point;
+            state.anchor = None;
+            state.rubbing_until = 0;
         }
         let mut drops = self.drops.borrow_mut();
         drops.retain_mut(|(_, opacity)| {
             *opacity -= self.decay * dt as f32;
             *opacity > 0.
         });
-        let rubbing = point.is_some() && now < state.rubbing_until;
-        if state.started && state.work < self.goal {
+        let rubbing = now < state.rubbing_until;
+        if state.work < self.goal {
             // 00681c94 / 00681cf0, vitesse par paliers de 500.
             let delta = if rubbing {
                 0.12 * state.stroke_squared * dt as f32 / 1000.
@@ -1265,7 +1296,7 @@ impl Hatch {
                 }
                 state.active_ms = 0;
             }
-        } else if state.work >= self.goal {
+        } else {
             state.after += dt;
         }
         let anim = if state.work >= self.goal && state.after >= self.reveal {
@@ -1279,6 +1310,64 @@ impl Hatch {
         }
         self.state.set(state);
         state.animation == 6 && (state.after - self.reveal) as f32 * self.fade >= 255.
+    }
+
+    // /40 entrée 1, frame 3. Conserver les deux bords arrondis, sans
+    // répéter la colonne sombre du bord droit au milieu de la jauge.
+    fn draw_fill(&self, origin: Vec2, unit: Vec2) {
+        let header = &self.sprite.header;
+        let frame = &header.frames[self.rows[3][6] as usize];
+        let start = frame.first_fmodule as usize;
+        let parts = &header.fmodules[start..start + frame.fmodule_count as usize];
+        let Some(bounds) = frame.bounds else {
+            return;
+        };
+        let right = bounds.x as i32 + bounds.w as i32;
+        let Some(left) = parts.iter().min_by_key(|m| m.x) else {
+            return;
+        };
+        let Some(last) = parts.iter().max_by_key(|m| m.x) else {
+            return;
+        };
+        let Some(middle) = parts.iter().find(|m| m.x > left.x && m.x < last.x) else {
+            return;
+        };
+        let Module::Image { w: first_width, .. } = header.modules[fmodule_index(left)] else {
+            return;
+        };
+        let split = left.x as i32 + first_width as i32 - 1;
+        for (fm, from, to) in [
+            (left, left.x as i32, split),
+            (middle, split, last.x as i32),
+            (last, last.x as i32, right),
+        ] {
+            let Module::Image { x, y, w, h } = header.modules[fmodule_index(fm)] else {
+                continue;
+            };
+            let source_width = if fm.x == last.x {
+                w
+            } else {
+                w.saturating_sub(1)
+            };
+            let at = (origin + vec2(from as f32, fm.y as f32)) * unit;
+            let end = (origin + vec2(to as f32, fm.y as f32 + h as f32)) * unit;
+            draw_texture_ex(
+                &self.sprite.texture,
+                at.x.round(),
+                at.y.round(),
+                WHITE,
+                DrawTextureParams {
+                    dest_size: Some(end.round() - at.round()),
+                    source: Some(macroquad::prelude::Rect::new(
+                        x as f32,
+                        y as f32,
+                        source_width as f32,
+                        h as f32,
+                    )),
+                    ..Default::default()
+                },
+            );
+        }
     }
 
     pub(super) fn draw(
@@ -1332,8 +1421,7 @@ impl Hatch {
                         (REFERENCE_HEIGHT * unit.y) as i32,
                     )));
                 }
-                self.sprite
-                    .draw(self.rows[3][6] as usize, pos(3) * unit, unit);
+                self.draw_fill(pos(3), unit);
                 unsafe {
                     macroquad::window::get_internal_gl().quad_gl.scissor(None);
                 }
@@ -1366,7 +1454,7 @@ impl Hatch {
                 screen.paint(&compose(view, &[item]), ICON_TINT, &screen.font_atlas);
             }
         }
-        if !state.started || success {
+        if !state.rubbed || success {
             let (banner, index, text) = if success {
                 (5, 11, &self.success)
             } else {
@@ -1504,6 +1592,15 @@ mod tests {
     use super::*;
 
     // 0049ab18 : clés 798/799/800 par état `+0xec` 1/2/3, remise en pourcentage.
+    #[test]
+    fn rubbing_counts_crossings_even_with_both_ends_outside() {
+        let hit = |a, b| crosses_egg(a, b, Vec2::ZERO, vec2(10., 10.));
+        assert!(hit(vec2(-1., 5.), vec2(11., 5.)));
+        assert!(hit(vec2(4., 12.), vec2(4., -2.)));
+        assert!(!hit(vec2(-1., 11.), vec2(11., 11.)));
+        assert!(!hit(vec2(-5., 1.), vec2(1., -5.)));
+    }
+
     #[test]
     fn price_discount_follows_the_selection_state() {
         assert_eq!(discount_key(1), Some(0x31e));
