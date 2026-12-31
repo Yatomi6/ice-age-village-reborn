@@ -8,6 +8,7 @@ use reborn_core::progression::VillageName;
 use reborn_formats::bsprite::BspriteHeader;
 use reborn_formats::lang::parse_lang;
 use reborn_render::{compose, Align, Atlas, Content, Draw, Font, Item, Viewport};
+use std::cell::RefCell;
 use std::path::Path;
 
 const REFERENCE_HEIGHT: f32 = 640.0;
@@ -35,9 +36,9 @@ pub struct LoadingScreen {
     /// Nom du village (`_villagename`). `FUN_004cc870` l'écrit depuis la
     /// saisie, `FUN_00530f40` l'enregistre dans la sauvegarde, `FUN_0049b4d0`
     /// l'affiche (repli sur `MessageHUD_Name`). research/243.
-    village_name: VillageName,
+    village_name: RefCell<VillageName>,
     /// Panneau `0x33` : saisie du nom du village.
-    naming: Naming,
+    naming: RefCell<Naming>,
 }
 
 /// Panneau `0x33` (`blobs/19_051.bin`, fiche de 10 lignes).
@@ -337,8 +338,8 @@ impl LoadingScreen {
             font_header,
             mapping,
             advances,
-            village_name: VillageName::default(),
-            naming: Naming {
+            village_name: RefCell::new(VillageName::default()),
+            naming: RefCell::new(Naming {
                 open: false,
                 done: false,
                 text: String::new(),
@@ -352,12 +353,12 @@ impl LoadingScreen {
                     .ok()
                     .as_deref()
                     .and_then(naming_zones),
-            },
+            }),
         })
     }
 
     /// Une image : saisie du nom du village, puis la scène, puis le panneau.
-    pub fn draw(&mut self) {
+    pub fn draw(&self) {
         self.naming_input();
         self.draw_scene();
         self.naming_draw();
@@ -365,31 +366,35 @@ impl LoadingScreen {
 
     /// Saisie du nom (`0x33`). Le clavier de la machine remplace le clavier
     /// logiciel Android (`FUN_004cac78` → `ShowKeyboard`).
-    fn naming_input(&mut self) {
-        if self.dialogue_open || self.naming.done {
+    fn naming_input(&self) {
+        if self.dialogue_open || self.naming.borrow().done {
             return;
         }
-        if !self.naming.open {
+        if !self.naming.borrow().open {
             // `FUN_004cc6d0` : aucun nom enregistré et tutoriel terminé.
             let tutorial_over = self
                 .preview
                 .as_ref()
                 .is_some_and(|hud| hud.step() == reborn_core::tutorial::Stage::Exhausted);
-            if self.naming.zones.is_none() || self.village_name.stored().is_some() || !tutorial_over
-            {
+            let ready = self.naming.borrow().zones.is_some()
+                && self.village_name.borrow().stored().is_none()
+                && tutorial_over;
+            if !ready {
                 return;
             }
-            self.naming.open = true;
-            self.naming.text.clear();
+            let mut naming = self.naming.borrow_mut();
+            naming.open = true;
+            naming.text.clear();
+            drop(naming);
             eprintln!("Panneau 0x33 (19_051) : saisie du nom du village (MessageVillageNaming).");
         }
         while let Some(c) = get_char_pressed() {
             if !c.is_control() {
-                self.naming.text.push(c);
+                self.naming.borrow_mut().text.push(c);
             }
         }
         if is_key_pressed(KeyCode::Backspace) {
-            self.naming.text.pop();
+            self.naming.borrow_mut().text.pop();
         }
         if is_key_pressed(KeyCode::Enter) {
             self.naming_confirm();
@@ -398,23 +403,28 @@ impl LoadingScreen {
 
     /// `FUN_004cc870` : une saisie égale au libellé par défaut (`MessageHUD_Name`)
     /// ou vide laisse `_villagename` vide ; sinon elle est enregistrée.
-    fn naming_confirm(&mut self) {
-        let default = self.naming.default_name.clone();
+    fn naming_confirm(&self) {
+        let default = self.naming.borrow().default_name.clone();
+        let text = self.naming.borrow().text.clone();
         let stored = self
             .village_name
-            .validate(&self.naming.text, &default)
+            .borrow_mut()
+            .validate(&text, &default)
             .map(str::to_owned);
-        self.naming.open = false;
-        self.naming.done = true;
+        let mut naming = self.naming.borrow_mut();
+        naming.open = false;
+        naming.done = true;
+        drop(naming);
         eprintln!("Nom du village validé : _villagename = {stored:?}.");
     }
 
     /// Peint le panneau `0x33` : titre, champ, bouton de validation.
     fn naming_draw(&self) {
-        if !self.naming.open {
+        let naming = self.naming.borrow();
+        if !naming.open {
             return;
         }
-        let Some(zones) = self.naming.zones else {
+        let Some(zones) = naming.zones else {
             return;
         };
         let screen = [
@@ -439,15 +449,15 @@ impl LoadingScreen {
             line_height,
         );
         let centre = |z: (f32, f32, f32, f32)| [z.0 + z.2 / 2.0, z.1 + z.3 / 2.0];
-        let shown = if self.naming.text.is_empty() {
-            &self.naming.default_name
+        let shown = if naming.text.is_empty() {
+            &naming.default_name
         } else {
-            &self.naming.text
+            &naming.text
         };
         let items = [
-            loading_text(&font, &self.naming.title, centre(zones[0])),
+            loading_text(&font, &naming.title, centre(zones[0])),
             loading_text(&font, shown, centre(zones[1])),
-            loading_text(&font, &self.naming.ok_label, centre(zones[2])),
+            loading_text(&font, &naming.ok_label, centre(zones[2])),
         ];
         self.render(&compose(viewport, &items), [1.; 3]);
     }
@@ -517,11 +527,11 @@ impl LoadingScreen {
     /// Relâchement du bouton gauche. P55 valide sur tout l'écran (research 78),
     /// puis le tiroir P0 reçoit la cible sous le doigt (research 79).
     pub fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
-        if self.naming.open {
+        if self.naming.borrow().open {
             let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
             let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
             let p = point / unit;
-            if let Some(zones) = self.naming.zones {
+            if let Some(zones) = self.naming.borrow().zones {
                 let z = zones[2];
                 if p.x >= z.0 && p.x <= z.0 + z.2 && p.y >= z.1 && p.y <= z.1 + z.3 {
                     self.naming_confirm();
