@@ -1442,6 +1442,11 @@ impl Projection {
         let height = self.habitat_height(obj, elapsed)?;
         let mut pan = self.pan.get()?;
         pan.guide_to_habitat(now, obj.world, height);
+        // Le guidage prend la caméra : l'ancre de la réplique de Sid ne doit
+        // plus être re-dérivée à chaque image (sinon elle ramène la vue sur
+        // Sid et le pan vers l'habitat ne se voit jamais).
+        self.focus_world.set(None);
+        self.focus_glide.set(false);
         self.pan.set(Some(pan));
         Some(())
     }
@@ -1537,7 +1542,6 @@ impl Projection {
         self.focus_world.set(Some([x, y]));
         self.focus_glide.set(actor == 0);
         let zoom = self.passage.last_zoom.get();
-        eprintln!("Ancre 00499958 : acteur {actor} en ({x}, {y}), échelle {zoom:?}.");
         let Some(center) = Self::focus_anchor([x, y], zoom) else {
             return;
         };
@@ -2446,6 +2450,27 @@ mod tests {
         let mut still = Pan::new(vec2(0., 100.));
         still.glide(vec2(0., 100.), 7);
         assert_eq!(still.sample(100, None), vec2(0., 100.));
+    }
+
+    /// Le guidage vers l'habitat prend la caméra : l'ancre de la réplique de
+    /// Sid (`focus_world`, re-dérivée à chaque image par `update_camera`) ne
+    /// doit plus la ramener sur Sid, sinon le pan ne se voit jamais.
+    #[test]
+    fn the_habitat_guide_clears_the_story_anchor() {
+        let focus = std::cell::Cell::new(Some([100.0_f32, 200.0_f32]));
+        let glide = std::cell::Cell::new(true);
+        let mut pan = Pan::new(vec2(100., 40.));
+        // Avant le guidage : l'ancre est active et re-dérive la cible.
+        let zoom = 1.0_f32;
+        let anchor = Projection::focus_anchor([100., 200.], Some(zoom)).unwrap();
+        pan.reanchor(anchor, false);
+        assert_eq!(pan.target, anchor);
+        // Le guidage remet la cible sur l'habitat et coupe l'ancre.
+        pan.guide_to_habitat(1000, [16., 40.], 120.);
+        focus.set(None);
+        glide.set(false);
+        assert_eq!(pan.target, vec2(16., -20.));
+        assert!(focus.get().is_none());
     }
 
     #[test]
