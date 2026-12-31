@@ -59,3 +59,17 @@ au [second dialogue](../../research/84-suite-dialogue.md).
 - [Historique](historique-tranche-1.md) et [journal](../../research/77-journal-decouvertes.md)
   à consulter au besoin. Les constats récents du propriétaire priment sur les
   anciennes mentions de contrôle visuel pour déterminer ce qui reste ouvert.
+
+## 31 décembre — état de reprise
+
+- `main` : tout le parcours du tutoriel se déroule du logo à l'achat du bébé
+  (voir `PROGRESS.md`, section du 31 décembre).
+- **Lancement** : `REBORN_P55_LANG=<n> ./dev run <cache>` (+ `REBORN_SAVE_ON=1`
+  pour la sauvegarde). Aucune autre variable.
+- **Captures** : `docs/progress/captures-ecran.md` — écran virtuel
+  (`tools/infra/ecran-virtuel.sh`, Xvnc, invisible) ou rendu hors écran
+  (`REBORN_TEST_CAPTURE`).
+- **Problèmes confiés à Codex** : `docs/progress/problemes-codex.md` (dialogue
+  de Sid, barre du HUD, fond de boutique B4, croix B7, renommage du village).
+- **Restent ouverts** : H3 (déplacement de l'habitat), police des catégories de
+  la boutique (point 21), Manny/Sid du mauvais côté (point 20).
