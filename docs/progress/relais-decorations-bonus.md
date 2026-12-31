@@ -30,3 +30,14 @@
    contre une sauvegarde réelle.
 4. RÉSOLU : l'unité du bonus est `ints[7]` entier (aura `+0x18` de `FUN_008696e4`, appel
    l. 232197) ; la division par 10 de `MarketDecoration_Desc_Line2` est un pur affichage.
+
+## Clôture du lot
+- Le marché d'aperçu ne liste que les animaux (`initial_animals`, `market.rs:67` et
+  `model.type_ != 0` rejeté ligne 140) : aucune carte de décoration n'existe encore, donc la
+  ligne `BONUS + %s %%` n'a pas de support d'affichage. Elle relève de la tranche « boutique »
+  (catégories de décorations), pas de ce lot.
+- Tests : `cargo test --locked -p reborn-core --lib breeding::tests` (12) et
+  `cargo test --locked -p reborn-app` (183 passés, 4 ignorés) ; `./dev check` rc=0.
+- Limite : vérification visuelle de la fiche à l'écran non obtenue (fenêtre Grim instable,
+  dialogue d'intro à passer) ; le bonus est prouvé par le journal d'exécution
+  (`Décorations : bonus cumulé de l'habitat 9 %.`) et par les tests.
