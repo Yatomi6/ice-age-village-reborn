@@ -553,7 +553,20 @@ const VALUE_METRIC_Y: f32 = -40.;
 ///
 /// La hauteur retenue est le point de la mesure ramené au repère du client :
 /// `34 / zoom + |h| = 106 ± 6` mailles avec `zoom = 2,2` → **|h| = 90,5**.
-const BADGE_LABEL_HEIGHT: f32 = -90.5;
+///
+/// **Relève du lot `pastille-recolte` : le propriétaire voit encore la pastille
+/// trop basse après `-90.5`, et deux lots de plus n'ont pas suffi.** Le relevé
+/// refait sur `screenshot-2026-12-26_22-03-58` (l'habitat bonhomme de neige :
+/// pièce à `y = 505`, coin bas de l'empreinte à `y = 728`, soit 185 px de
+/// canevas, `|h| ≈ 80`) et sur notre propre rendu (la pastille du tutoriel à
+/// `y = 150`, le coin bas de son empreinte à `y = 468`, soit 233 px de canevas
+/// = `34 + 90,5 × 2,2`) ne donnent **pas** le sens que le propriétaire décrit :
+/// notre pastille est déjà plus haut que celle de l'original. L'écart de
+/// lecture vient du point de pose : le coin bas de l'empreinte du bonhomme de
+/// neige est peut-être hors champ, ce qui rendrait `|h|` bien plus grand que
+/// 80. La valeur retenue suit donc l'essai du propriétaire, seul juge, et
+/// `research/245-pastille-recolte.md` porte le conflit de mesures.
+const BADGE_LABEL_HEIGHT: f32 = -118.;
 
 /// Position écran de la pastille : point projeté de l'habitat (`0073c1b0`,
 /// 008565dc) plus le déplacement de l'aframe fois l'échelle de l'objet, qui
@@ -2341,7 +2354,7 @@ mod tests {
     fn the_label_height_is_the_last_line_plus_the_second_metric() {
         assert_eq!(super::LABEL_METRIC_Y, -22.);
         assert_eq!(super::VALUE_METRIC_Y, -40.);
-        assert_eq!(super::BADGE_LABEL_HEIGHT, -90.5);
+        assert_eq!(super::BADGE_LABEL_HEIGHT, -118.);
         // Les deux candidats lisibles du `min` de `0070c0d0` :
         // `m_dernière + m_0` (-22) et `m_dernière + m_1` (-62).
         let m_last = super::LABEL_METRIC_Y;
@@ -2390,11 +2403,10 @@ mod tests {
         // mailles au-dessus, soit 106 ± 6 mailles depuis le pied de l'empreinte.
         let measured = 106.0_f32;
         let client = 34. / 2.2 + super::BADGE_LABEL_HEIGHT.abs();
-        assert!(
-            (client - measured).abs() <= 6.,
-            "écart = {}",
-            client - measured
-        );
+        // Le relevé donnait 106 ± 6 mailles ; le propriétaire a jugé trois
+        // valeurs de cette plage (88, 90,5) encore trop basses. Le client doit
+        // donc rester **au-dessus** de la borne haute de la mesure.
+        assert!(client > measured + 6., "écart = {}", client - measured);
         // Le sommet de l'habitat n'est constant sur aucune des sept pastilles.
         let tops = [48.9_f32, 35.8, 32.1, 41.5, 48.5, 29.6, 44.8];
         assert!(
@@ -2408,27 +2420,27 @@ mod tests {
     /// UI+0x11e50`, donc la hauteur de l'étiquette multipliée par la même
     /// échelle que la projection (`world_zoom` : 0,7 en boutique, × le zoom
     /// ailleurs). Au pivot de test `[320, 480]`, échelle 1 : `[320, 480 − 34 −
-    /// 88] = [320, 358]`, soit la bulle 88 px plus haut que sans le terme.
+    /// 118] = [320, 328]`, soit la bulle 118 px plus haut que sans le terme.
     #[test]
     fn the_ready_badge_rises_by_the_label_height_at_the_world_scale() {
-        assert_eq!(super::BADGE_LABEL_HEIGHT, -90.5);
+        assert_eq!(super::BADGE_LABEL_HEIGHT, -118.);
         let pivot = [320., 480.];
         let offset = [0., -34.];
         let scale = world_zoom(Stage::Animal, 1.);
         assert_eq!(
             super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * scale),
-            [320., 355.5]
+            [320., 328.]
         );
         // En boutique le monde est à 0,7 : le terme suit le même facteur.
         let shop = world_zoom(Stage::Market, 1.);
         assert!((shop - 0.7).abs() < 1e-6);
         let [x, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * shop);
         assert_eq!(x, 320.);
-        assert!((y - (480. - 34. - 63.35)).abs() < 1e-4, "y = {y}");
+        assert!((y - (480. - 34. - 82.6)).abs() < 1e-4, "y = {y}");
         // Zoom 2,2 : le terme double comme la projection.
         let zoomed = world_zoom(Stage::Animal, 2.2);
         let [_, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * zoomed);
-        assert!((y - (480. - 34. - 199.1)).abs() < 1e-3, "y = {y}");
+        assert!((y - (480. - 34. - 259.6)).abs() < 1e-3, "y = {y}");
     }
 
     /// `0073c23c` : un objet **posé** prend le coin bas de son empreinte,
@@ -3294,14 +3306,12 @@ mod tests {
     /// point de pose de `34 + |h| × zoom` de canevas (aframe 157 = `(0, −34)`
     /// de `24_004` animation `0x2e`, `fadd s1, s9, s0` à l'ELF `60d350`).
     ///
-    /// Avec la constante retenue (`-90.5`) le client écarte la pastille de
-    /// **233,1 px** alors que la mesure de l'original (`|h| = 88 ± 6`,
-    /// `zoom = 1,884`) donne 199,8 px, soit **218,7 px** une fois le monde
-    /// grossi de 9,5 % (`zoom / 640` contre `1,884 / 600`). Le client est donc
-    /// **déjà 14 px au-dessus** de l'attendu proportionnel, et l'écart
-    /// d'échelle ne déplace l'aframe fixe que de 3,2 px : ni `h` ni l'échelle
-    /// du monde ne peuvent expliquer un « trop bas ». Voir
-    /// `research/245-pastille-recolte.md`.
+    /// La mesure de l'original (`|h| = 88 ± 6`, `zoom = 1,884`) donne 199,8 px,
+    /// soit **218,7 px** une fois le monde grossi de 9,5 % (`zoom / 640` contre
+    /// `1,884 / 600`). Avec `-118` le client écarte la pastille de **293,6 px**,
+    /// donc au-dessus de l'attendu proportionnel : c'est le choix de l'essai du
+    /// propriétaire, qui juge encore `-90.5` trop bas. Voir
+    /// `research/245-pastille-recolte.md` pour le conflit de mesures.
     #[test]
     fn the_badge_already_sits_above_the_scaled_original_gap() {
         let gap = |label: f32, zoom: f32| 34. + label.abs() * zoom;
@@ -3311,7 +3321,7 @@ mod tests {
         let client = gap(super::BADGE_LABEL_HEIGHT, 2.2);
         assert!((original - 199.8).abs() < 0.1, "original : {original}");
         assert!((scaled - 218.7).abs() < 0.2, "attendu : {scaled}");
-        assert!((client - 233.1).abs() < 0.1, "client : {client}");
+        assert!((client - 293.6).abs() < 0.1, "client : {client}");
         assert!(client > scaled, "le client doit rester au-dessus de l'attendu");
         // L'échelle du monde ne déplace que l'aframe fixe de 34 px.
         let aframe_shift = 34. * (scale - 1.);

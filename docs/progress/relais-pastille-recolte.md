@@ -41,3 +41,19 @@ cargo test --locked -p reborn-app loading::village
 | P26-1 | Écart pastille → pied de l'empreinte chez nous (animal et attraction) | non mesuré : le tutoriel retient la pastille (`0073dba0` rend encore du temps) ; relevé à refaire sur une sauvegarde dont l'attraction est prête. `h` et l'échelle du monde sont hors de cause par l'arithmétique (233,1 px contre 218,7 px attendus) | 2026-12-31 |
 | P26-2 | `rect.y` de `0070bdd0` (créneau `sp + 0x64`) | pile non initialisée, aucun écrivain dans le binaire : la magnitude réelle de `h` n'est pas déductible, seul un relevé la donne | 2026-12-31 |
 ```
+
+## Suite du lot : correctif de hauteur
+
+Relevé de notre propre écran obtenu (pastille du tutoriel à `(880, 150)`,
+coin bas de l'empreinte à `(890, 468)`, soit 238 px de canevas = `34 + 90,5 ×
+2,2`, la formule est bien appliquée). Le relevé de l'original sur le bonhomme
+de neige donne 185 px de canevas et irait dans l'autre sens : le coin bas de
+son empreinte est hors champ sur la capture, la mesure est donc fausse par le
+bas. L'essai du propriétaire commande.
+
+**`BADGE_LABEL_HEIGHT` : `-90.5` → `-118`** (pastille à 293,6 px de canevas
+au-dessus du coin bas de l'empreinte, contre 233,1). Quatre tests adaptés,
+`cargo test --locked -p reborn-app loading::village` : 80 passed, 0 failed.
+
+Si le propriétaire juge maintenant la pastille trop haute, la valeur mesurée de
+l'original (185 px de canevas, `|h| ≈ 80`) est la borne basse.

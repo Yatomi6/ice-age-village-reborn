@@ -63,3 +63,44 @@ notre client contre `screenshot-2026-12-26_22-03-58-1-default.png`.
   impossible ce lot : le tutoriel retient la pastille.
 - `rect.y` = pile non initialisée de `0070bdd0` : la magnitude de `h` que le
   jeu obtient réellement hors des trois candidats lisibles.
+
+## 6. Deuxième relevé : une pastille chez nous, mesurée
+
+`tools/infra/ecran-virtuel.sh start 1280x720` + `REBORN_P55_LANG=1 ./dev run`,
+clics sur le dialogue du tutoriel : la pastille de production du nid apparaît
+vers **540 s** dans l'écran « C'est parti ! ». Elle donne le point de pose réel
+du client :
+
+- pièce de la pastille : `(880, 150)` px de fenêtre ;
+- coin bas de l'empreinte (sommet descendant du losange de sable) :
+  `(890, 468)` ;
+- écart **318 px de fenêtre** = 238 px de canevas (fenêtre 1280 × 720, canevas
+  960 × 540, facteur 1,333) — la formule `34 + 90,5 × 2,2 = 233` est bien celle
+  que le client applique.
+
+Même relevé sur l'original (`screenshot-2026-12-26_22-03-58`, canevas
+960 × 600, facteur 1,2167), habitat bonhomme de neige : pièce à `(484, 510)`,
+coin bas de l'empreinte à `(490, 730)` → **225 px = 185 px de canevas**, soit
+`|h| ≈ 80`.
+
+**Conflit** : à la lecture littérale, notre pastille est déjà plus haut que
+celle de l'original (238 contre 185 px de canevas). Le propriétaire voit
+l'inverse. L'explication la plus probable est que le coin bas de l'empreinte du
+bonhomme de neige est **hors champ** (la capture s'arrête à `y = 730`), donc
+que `|h|` réel est bien plus grand que 80. La seule mesure contradictoire
+disponible est celle du propriétaire : elle commande.
+
+## 7. Correctif retenu
+
+`BADGE_LABEL_HEIGHT` : **`-90.5` → `-118`** (+30 %), soit une pastille posée
+`34 + 118 × 2,2 = 293,6` px de canevas au-dessus du coin bas de l'empreinte
+(contre 233,1). Tests mis à jour : `the_label_height_is_the_last_line_plus_the
+_second_metric`, `the_label_height_follows_the_measured_badge_lattice` (le
+client doit désormais rester **au-dessus** de la borne haute 106 + 6 mailles de
+la mesure de l'original), `the_ready_badge_rises_by_the_label_height_at_the_world_scale`
+(`[320, 328]`, 82,6 px en boutique, 259,6 px à zoom 2,2) et
+`the_badge_already_sits_above_the_scaled_original_gap` (293,6 px).
+
+Aucune autre valeur touchée : la pastille garde sa taille (échelle 1,0), son
+animation `0x2e`, son clic, la récolte, le minuteur de l'attraction et le point
+de pose `0073c23c`.
