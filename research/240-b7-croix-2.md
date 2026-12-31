@@ -73,3 +73,38 @@ deux Image) **ne peut pas** donner ce dessin, quel que soit l'ordre.
 3. `fenetre-jeu.sh` maximise la fenêtre et elle passe **derrière** le terminal :
    `xdotool windowraise $(xdotool search --class miniquad-application | head -1)`
    puis `grim -g "3,29 1914x1048"`.
+
+## 6. Décodage des frames (dump du cache, hors dépôt)
+
+`28_000` frame 12 (croix) : `FillRect 0xffff0000` 54×54 à (-27,-27) + `Image`
+atlas (957,720) 49×25 à (-25,-22) + `Image` atlas (95,700) 31×27 à (-14,-12).
+
+`28_002` frame 102 (**fiche 82**, id 214, `x 918`, `y 54`, parent 95, sheet 202,
+frame 102, anim -1, visible) : **un seul module, `Image` d'atlas (79,288) 63×65**
+à (-31,-32). Le drapeau `0x40` du fmodule n'est pas un drapeau de dessin :
+c'est le bit 8 de l'index compact de module (`fmodule_index` → module 260), il
+désigne bien cette image. Le crop 63×65 de l'atlas est un **anneau blanc percé
+d'un trou circulaire transparent** (alpha 0 en (0,0) et au centre (31,32),
+opaque sur l'anneau) : c'est le masque rond du bouton.
+
+Recomposition hors client (magick, hors dépôt) : carré rouge 54×54 + les deux
+images de la croix + l'anneau par-dessus = **bouton rond blanc à disque rouge
+et croix blanche**, conforme à la référence du 30 décembre (disque rouge mesuré
+83×102 px sur 1914×1048 ; anneau 63×65 ≈ 115 px de diamètre).
+
+## 7. Ce qui est implémenté
+
+- fiche 82 ajoutée à `STATIC_ROWS` (donc chargée : sheet 202 = `28_002`) ;
+- `Market::draw` peint, par-dessus tout le panneau : fiche 5 (frame 12, ou 32
+  pendant l'appui) **puis** fiche 82 (anneau blanc) ;
+- `close_hit` prend les bounds de l'anneau (fiche 82, 63×65) : c'est le bouton
+  réellement visible, qui déborde du coin du panneau.
+
+## 8. Écart résiduel (UNKNOWN)
+
+Les coins du carré rouge 54×54 dépassent de l'anneau (rayon 31,5 contre 38,2
+pour un coin) : 4 petits triangles rouges restent visibles hors de l'anneau,
+alors que la référence n'en montre aucun — l'original **découpe** donc le carré
+au trou circulaire de l'anneau. Aucun module de la frame 12 ne porte cette
+découpe (pas de module de masque, aucun `Clip` dans le dump) : mécanisme non
+décodé.
