@@ -67,14 +67,14 @@ fn records(mut bytes: &[u8]) -> Option<Vec<Vec<i16>>> {
     Some(rows)
 }
 
-struct Sprite {
+pub(super) struct Sprite {
     texture: Texture2D,
     header: BspriteHeader,
     extra_flags: u32,
 }
 
 impl Sprite {
-    fn load(cache: &Path, id: i16, frames: &[usize]) -> Option<Self> {
+    pub(super) fn load(cache: &Path, id: i16, frames: &[usize]) -> Option<Self> {
         let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
         let header = load_header(cache, &name)?;
         for &i in frames {
@@ -115,7 +115,7 @@ impl Sprite {
         })
     }
 
-    fn draw(&self, index: usize, pos: Vec2, scale: Vec2) {
+    pub(super) fn draw(&self, index: usize, pos: Vec2, scale: Vec2) {
         self.draw_oriented(index, pos, scale, false);
     }
 

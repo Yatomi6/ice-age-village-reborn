@@ -393,6 +393,18 @@ pub(in crate::loading) struct Habitat {
     rate: Option<RatePrompt>,
     exit_clock: Cell<u32>,
     exit_last: Cell<u64>,
+    /// Panneau `0x33` (nom du village) ouvert : `004aca24` lit le panneau du
+    /// sommet (`UI+0x240`), donc l'XP de sortie de tutoriel attend que la
+    /// saisie du nom soit refermée (research/243).
+    naming_open: Cell<bool>,
+    /// Nom du village saisi (`_villagename`), `FUN_0049b4d0` : nom sinon
+    /// libellé `MessageHUD_Name`. research/243.
+    village_name: RefCell<Option<String>>,
+    /// Fin de la chaîne du tutoriel : après la nurserie, la récompense de
+    /// `Breeding1` et les deux répliques de Sid qui montrent les pièces puis
+    /// les glands (`GUIDE6_COINS` → `GUIDE6_ACORNS` → 0). C'est là que le
+    /// jeu original demande le nom du village (research/243).
+    tutorial_over: Cell<bool>,
     /// 004e7784 cas 2 déjà appliqué à la scène (acteurs 0 et 1).
     second_placed: Cell<bool>,
     focused_actor: Cell<Option<u32>>,
@@ -458,7 +470,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
 }
 
-fn metrics(header: &BspriteHeader) -> Option<(f32, f32)> {
+pub(in crate::loading) fn metrics(header: &BspriteHeader) -> Option<(f32, f32)> {
     let frame = header.frames.first()?;
     if frame.fmodule_count < 3 {
         return None;
@@ -829,6 +841,9 @@ impl Habitat {
             level_up,
             exit_clock: Cell::new(0),
             exit_last: Cell::new(0),
+            naming_open: Cell::new(false),
+            tutorial_over: Cell::new(false),
+            village_name: RefCell::new(None),
             second_placed: Cell::new(false),
             focused_actor: Cell::new(None),
             step: Stage::Tools,
@@ -1161,6 +1176,30 @@ impl Habitat {
                 }
             }
         }
+        // `FUN_0049b4d0` : le nom du village (`_villagename`), ou le libellé
+        // `MessageHUD_Name` quand rien n'est saisi. Emplacement du libellé
+        // dans la barre non sourcé (U040) : posé au début de la barre.
+        if bar_visible(self.step) {
+            if let (Some(face), Some(name)) = (
+                self.bar_balance_font.as_ref(),
+                self.village_name.borrow().clone(),
+            ) {
+                if let Some(font) = face.font() {
+                    let scale = (f32::from(self.rows[BAR_AMOUNT_ROWS[0]][5])
+                        / font.line_width(&name))
+                    .min(1.);
+                    text_layer(
+                        screen,
+                        view,
+                        &face.texture,
+                        &font,
+                        &name,
+                        vec2(24., 22.) + vec2(0., baseline(&face.header, scale)),
+                        scale,
+                    );
+                }
+            }
+        }
         let Some(labels) = self.labels.font() else {
             return;
         };
@@ -1413,6 +1452,22 @@ impl Habitat {
     pub(in crate::loading) fn effect(&self, ms: u64) -> Option<(usize, u64)> {
         self.family.get()?.effect(ms)
     }
+    /// Le panneau `0x33` (nom du village) est ouvert dans la coquille.
+    pub(in crate::loading) fn set_naming_open(&self, open: bool) {
+        self.naming_open.set(open);
+    }
+
+    /// Nom affiché par le HUD (`FUN_0049b4d0`).
+    pub(in crate::loading) fn set_village_name(&self, name: Option<String>) {
+        *self.village_name.borrow_mut() = name;
+    }
+
+    /// Chaîne du tutoriel vidée : nurserie faite, récompense de `Breeding1`
+    /// versée, répliques des pièces et des glands refermées.
+    pub(in crate::loading) fn tutorial_over(&self) -> bool {
+        self.tutorial_over.get()
+    }
+
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
         self.advance_arrival(elapsed);
@@ -1490,7 +1545,9 @@ impl Habitat {
     /// sommet et bit 1 de UI+0xcd1 accordent l'XP de sortie, qui passe le
     /// profil au niveau 2 et ouvre le panneau 0xb (00526f88, 00497640).
     fn drive_exit(&self, elapsed: u64) {
-        if self.step() != Stage::Exhausted {
+        // Le panneau `0x33` occupe le sommet : `004aca24` n'accorde pas l'XP
+        // de sortie tant que le nom du village n'est pas validé.
+        if exit_award_blocked(self.step(), self.naming_open.get()) {
             return;
         }
         let level = self.game.borrow().level;
@@ -1953,12 +2010,14 @@ impl Habitat {
             return true;
         }
         // 00530348 : un relâchement produit un seul événement 0x42.
-        if currency_hint(self.guide6.get()).is_some() {
-            self.guide6.set(if self.guide6.get() == GUIDE6_COINS {
-                GUIDE6_ACORNS
-            } else {
-                0
-            });
+        if let Some((next, over)) = currency_hint_next(self.guide6.get()) {
+            if over {
+                // Après la réplique des glands, la chaîne du tutoriel est
+                // vide : `FUN_006f7e3c` ne trouve plus d'étape qui bloque et
+                // `FUN_004cc6d0` peut ouvrir le panneau du nom.
+                self.tutorial_over.set(true);
+            }
+            self.guide6.set(next);
             self.step_started.set(elapsed);
             return true;
         }
@@ -2317,6 +2376,17 @@ const GUIDE6_READY: u8 = 7;
 const GUIDE6_COINS: u8 = 8;
 const GUIDE6_ACORNS: u8 = 9;
 
+/// Suite de la chaîne du tutoriel après la réplique des pièces
+/// (`GUIDE6_COINS` → `GUIDE6_ACORNS`) puis des glands (`GUIDE6_ACORNS` → 0,
+/// chaîne vidée : `tutorial over`). `00530348` : un relâchement = un événement.
+fn currency_hint_next(state: u8) -> Option<(u8, bool)> {
+    match state {
+        GUIDE6_COINS => Some((GUIDE6_ACORNS, false)),
+        GUIDE6_ACORNS => Some((0, true)),
+        _ => None,
+    }
+}
+
 fn currency_hint(state: u8) -> Option<(usize, usize)> {
     match state {
         GUIDE6_COINS => Some((3, 1)),
@@ -2386,6 +2456,14 @@ impl Labels {
             height,
         ))
     }
+}
+
+/// `004aca24` accorde l'XP de sortie de tutoriel quand la file du tutoriel est
+/// vidée **et** que le panneau du sommet est P0 : le panneau `0x33` (nom du
+/// village) est ce sommet, la récompense attend donc la validation du nom
+/// (research/243).
+fn exit_award_blocked(stage: Stage, naming_open: bool) -> bool {
+    stage != Stage::Exhausted || naming_open
 }
 
 /// `006f3dfc(0)` (004e8604), le retour de la caméra sur Sid : ce geste arme le
@@ -2755,6 +2833,28 @@ mod tests {
         assert!(exit.award_exit_xp(Some(0), cd1_bit1(clock), &mut game));
         assert_eq!((game.level, game.xp), (2, 0));
         assert_eq!(exit, TutorialExit::LevelUpPanel);
+    }
+
+    /// La chaîne du tutoriel se termine sur la réplique des glands : c'est
+    /// seulement là que le panneau du nom du village peut s'ouvrir.
+    #[test]
+    fn the_tutorial_chain_ends_on_the_acorn_hint() {
+        assert_eq!(
+            currency_hint_next(GUIDE6_COINS),
+            Some((GUIDE6_ACORNS, false))
+        );
+        assert_eq!(currency_hint_next(GUIDE6_ACORNS), Some((0, true)));
+        assert_eq!(currency_hint_next(0), None);
+        assert_eq!(currency_hint_next(GUIDE6_READY), None);
+    }
+
+    /// Le panneau `0x33` (nom du village) est le sommet de la pile de
+    /// panneaux : l'XP de sortie de tutoriel et le panneau 0xb l'attendent.
+    #[test]
+    fn the_village_name_panel_holds_the_exit_award() {
+        assert!(exit_award_blocked(Stage::Exhausted, true));
+        assert!(!exit_award_blocked(Stage::Exhausted, false));
+        assert!(exit_award_blocked(Stage::Animal, false));
     }
 
     /// Le panneau 0xb est posé au-dessus de P0 : la couche P0 doit rester

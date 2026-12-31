@@ -148,6 +148,45 @@ pub struct LevelUpPolicy<'a> {
     pub vip_level: u32,
 }
 
+/// Nom du village (`_villagename` dans la sauvegarde JSON).
+///
+/// Source : `FUN_004cc870` (validation de la saisie) écrit
+/// `*(profil + 0x328) + 0x1f0` avec le texte saisi, mais vide ce texte
+/// lorsqu'il est égal au libellé localisé par défaut (`MessageHUD_Name`) ;
+/// `FUN_00530f40` (écriture JSON) enregistre alors ce libellé par défaut.
+/// Un nom vide signifie donc « nom par défaut », pas « pas de nom ».
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct VillageName {
+    name: Option<String>,
+}
+
+impl VillageName {
+    /// Nom réellement enregistré dans `_villagename` ; `None` = nom par défaut.
+    pub fn stored(&self) -> Option<&str> {
+        self.name.as_deref()
+    }
+
+    /// Validation d'une saisie (`FUN_004cc870`) : un texte vide, ou égal au
+    /// libellé par défaut, n'est pas conservé (le champ est remis à vide).
+    /// Renvoie le nom désormais enregistré.
+    pub fn validate(&mut self, typed: &str, default_label: &str) -> Option<&str> {
+        self.name = if typed.is_empty() || typed == default_label {
+            None
+        } else {
+            Some(typed.to_string())
+        };
+        self.name.as_deref()
+    }
+
+    /// Nom affiché (HUD, `MessageHUD_Name` si rien n'est saisi).
+    pub fn displayed<'a>(&'a self, default_label: &'a str) -> &'a str {
+        match self.name.as_deref() {
+            Some(name) => name,
+            None => default_label,
+        }
+    }
+}
+
 impl Progression {
     /// Reject invalid levels and XP that already exceeds the current
     /// threshold. At the max level there is no threshold, so XP is kept as-is.
@@ -841,5 +880,29 @@ mod tests {
                 value: "3".into()
             }
         );
+    }
+
+    #[test]
+    fn le_nom_du_village_egal_au_libelle_par_defaut_n_est_pas_conserve() {
+        // FUN_004cc870 : memcmp avec le libelle localise, puis remise a vide.
+        let mut village = VillageName::default();
+        assert_eq!(village.displayed("Mon village"), "Mon village");
+        assert_eq!(village.stored(), None);
+        assert_eq!(village.validate("Mon village", "Mon village"), None);
+        assert_eq!(village.stored(), None);
+        assert_eq!(village.displayed("Mon village"), "Mon village");
+    }
+
+    #[test]
+    fn le_nom_du_village_saisi_est_conserve() {
+        let mut village = VillageName::default();
+        assert_eq!(
+            village.validate("Sid-Tropolis", "Mon village"),
+            Some("Sid-Tropolis")
+        );
+        assert_eq!(village.displayed("Mon village"), "Sid-Tropolis");
+        // Une saisie vide efface le nom enregistre (retour au libelle par defaut).
+        assert_eq!(village.validate("", "Mon village"), None);
+        assert_eq!(village.displayed("Mon village"), "Mon village");
     }
 }
