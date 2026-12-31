@@ -272,6 +272,43 @@ pub fn dt_words(data: &[u8]) -> Option<[u64; 6]> {
     }))
 }
 
+/// IceAgePlayerVO v38, 00834e44 → 007842b4, inverse 00785630.
+/// See research/243. Parse the variable strings instead of scanning for a tag.
+fn village_field(data: &[u8]) -> Option<(usize, &str)> {
+    if data.len() % 8 != 0 || data.get(..2)? != 38u16.to_le_bytes() {
+        return None;
+    }
+    let mut rest = &data[2..];
+    take_string(&mut rest)?;
+    rest = rest.get(5 * 4 + 1 + 3 * 4..)?;
+    if take_string(&mut rest)? != "Player" {
+        return None;
+    }
+    rest = rest.get(2 * 4 + 8..)?;
+    let offset = data.len() - rest.len();
+    let name = take_string(&mut rest)?;
+    // +352, reserved word, +2a4, +2b0 and count immediately follow.
+    rest.get(..1 + 4 * 4)?;
+    Some((offset, name))
+}
+
+/// Village name in the decrypted local profile. Empty means localized default.
+pub fn village_name(data: &[u8]) -> Option<&str> {
+    Some(village_field(data)?.1)
+}
+
+/// Preserve every other field and pad the resulting stream (004b7418).
+pub fn patch_village_name(data: &[u8], name: &str) -> Option<Vec<u8>> {
+    let (offset, old) = village_field(data)?;
+    let len = u16::try_from(name.len()).ok()?;
+    let mut out = data[..offset].to_vec();
+    out.extend_from_slice(&len.to_le_bytes());
+    out.extend_from_slice(name.as_bytes());
+    out.extend_from_slice(&data[offset + 2 + old.len()..]);
+    out.resize(out.len().next_multiple_of(8), 0);
+    Some(out)
+}
+
 /// Parse a decrypted `IceAgePlayerVO` buffer.
 pub fn parse_player(data: &[u8]) -> Option<PlayerProfile> {
     if data.len() < 0x30 {

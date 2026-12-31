@@ -161,6 +161,22 @@ pub struct VillageName {
 }
 
 impl VillageName {
+    /// 005eb810 et 00556c20, LengthFilter du clavier Android (research/243).
+    pub const MAX_UTF16: usize = 15;
+
+    pub fn append(text: &mut String, c: char) {
+        if !c.is_control() && text.encode_utf16().count() + c.len_utf16() <= Self::MAX_UTF16 {
+            text.push(c);
+        }
+    }
+
+    /// Le profil binaire conserve le texte brut, indépendamment de la langue.
+    pub fn from_profile(name: &str) -> Self {
+        Self {
+            name: (!name.is_empty()).then(|| name.to_owned()),
+        }
+    }
+
     /// Nom réellement enregistré dans `_villagename` ; `None` = nom par défaut.
     pub fn stored(&self) -> Option<&str> {
         self.name.as_deref()
@@ -880,6 +896,20 @@ mod tests {
                 value: "3".into()
             }
         );
+    }
+
+    #[test]
+    fn le_clavier_du_village_limite_les_unites_utf16_sans_couper_un_caractere() {
+        let mut text = "é".repeat(13);
+        for c in ['\n', '🧊', 'z'] {
+            VillageName::append(&mut text, c);
+        }
+        assert_eq!(text, format!("{}🧊", "é".repeat(13)));
+        assert_eq!(text.pop(), Some('🧊'));
+        for c in ['a', '🧊', 'b', 'c'] {
+            VillageName::append(&mut text, c);
+        }
+        assert_eq!(text, format!("{}ab", "é".repeat(13)));
     }
 
     #[test]
