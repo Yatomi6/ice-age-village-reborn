@@ -8,6 +8,26 @@ pub(super) const SHEET: u16 = 602; // 00712dec : /58 entrée 2
 /// `00713b44` transmet `zoom x UI+0x11e50` au lecteur ; ce facteur de scène
 /// s'applique par-dessus, comme pour les autres sprites du village.
 pub(super) const SCALE: f32 = 0.5;
+/// `00713b44` (second rendu) : l'ombre est le **même** sprite, teinté
+/// `(0.1372549, 0, 0.2196078)` = `(35, 0, 56)` sur 255 (`.rodata` `0x15743a8`,
+/// `0`, `0x15743ac`).
+pub(super) const SHADOW_TINT: [f32; 3] = [35. / 255., 0., 56. / 255.];
+/// Décalage vertical de l'ombre : `300.0 × zoom` pixels (`[0x1558658]` = 300.0 ×
+/// le zoom monde, `DAT_019ac320 × zoom` UI).
+pub(super) const SHADOW_DROP: f32 = 300.;
+
+/// `00713b44` : alpha de l'ombre, tirée de `[this+0x244]` ; `0x157242c` = −200,
+/// `0x15743b0` = −400, `0x1558630` = 100. Rend la valeur entière 0..100.
+pub(super) fn shadow_alpha(world: [f32; 2]) -> f32 {
+    let dy = world[1] - bounds().0[1];
+    if dy >= -200. {
+        100.
+    } else if dy <= -400. {
+        0.
+    } else {
+        (dy + 400.) * 0.5
+    }
+}
 
 // 00662980, 00663794
 fn bounds() -> ([f32; 2], [f32; 2]) {
@@ -164,6 +184,17 @@ mod tests {
             }
         }
         assert!(visible);
+    }
+
+    #[test]
+    fn shadow_alpha_follows_the_drift_thresholds() {
+        let low = bounds().0[1];
+        let at = |dy: f32| shadow_alpha([0., low + dy]);
+        assert_eq!(at(0.), 100.);
+        assert_eq!(at(-200.), 100.);
+        assert_eq!(at(-300.), 50.);
+        assert_eq!(at(-400.), 0.);
+        assert_eq!(at(-900.), 0.);
     }
 
     #[test]
