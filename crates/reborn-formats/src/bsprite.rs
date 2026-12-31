@@ -56,8 +56,8 @@ pub enum Module {
     Marker { w: u16, h: u16 },
     /// Triangle primitive (MD_TRIANGLE / MD_FILL_TRIANGLE).
     Triangle { fill: bool, color: u32, p2: (i16, i16), p3: (i16, i16) },
-    /// MD_5_BYTES module (0xF7, rare: only 26_002 in IAV).
-    FiveBytes,
+    /// 0xF7, notamment le ciel de /58 entrée 7 dans iav_data.amz (research/253).
+    Gradient { start: u32, end: u32, direction: u8, w: u16, h: u16 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -238,10 +238,13 @@ pub fn parse_bsprite_header(data: &[u8]) -> Option<BspriteHeader> {
                     p2: (r.i16()?, r.i16()?),
                     p3: (r.i16()?, r.i16()?),
                 },
-                0xF7 => {
-                    r.skip(13)?;
-                    Module::FiveBytes
-                }
+                0xF7 => Module::Gradient {
+                    start: r.u32()?,
+                    end: r.u32()?,
+                    direction: r.u8()?,
+                    w: r.u16()?,
+                    h: r.u16()?,
+                },
                 _ => return None,
             };
             modules.push(m);
@@ -500,6 +503,15 @@ pub fn decode_bsprite(blob: &[u8]) -> Option<BspriteImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn gradient_keeps_both_argb_endpoints_and_geometry() {
+        let data = [0xdf, 5, 1, 0, 0, 0, 1, 0, 0xf7, 1, 2, 3, 4, 5, 6, 7, 8, 3, 9, 0, 0, 1];
+        assert_eq!(parse_bsprite_header(&data).unwrap().modules, [Module::Gradient {
+            start: 0x04030201, end: 0x08070605, direction: 3, w: 9, h: 256,
+        }]);
+        assert!(parse_bsprite_header(&data[..data.len() - 1]).is_none());
+    }
 
     #[test]
     fn etc1_each_plane_has_its_own_length() {

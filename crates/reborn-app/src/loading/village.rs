@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 // fichier.
 #[path = "birds.rs"]
 mod birds;
+#[path = "panorama.rs"]
+pub(super) mod panorama;
 #[path = "walkers.rs"]
 mod walkers;
 
@@ -149,7 +151,7 @@ pub(super) const PAINT_ORDER: [Pass; 2] = [Pass::World, Pass::Shadows];
 
 fn world_zoom(stage: Stage, zoom: f32) -> f32 {
     if stage == Stage::Market {
-        zoom * SHOP_WORLD_SCALE
+        SHOP_WORLD_SCALE
     } else {
         zoom
     }
@@ -758,6 +760,7 @@ pub(super) struct Projection {
     pan: std::cell::Cell<Option<Pan>>,
     residents: Option<Residents>,
     snow: Sheet,
+    panorama: Option<panorama::Panorama>,
     ground_frames: [[usize; 14]; 14],
     plot_layers: Vec<([f32; 2], usize)>,
     sheets: BTreeMap<u16, Sheet>,
@@ -1278,6 +1281,11 @@ impl Projection {
             pan: Default::default(),
             residents,
             snow,
+            panorama: if market {
+                Some(panorama::Panorama::load(cache, &mut sheets)?)
+            } else {
+                None
+            },
             ground_frames,
             plot_layers,
             sheets,
@@ -1806,6 +1814,14 @@ impl Projection {
                 item.scale = [scale; 2];
                 items.push(item);
             }
+            self.panorama.as_ref()?.paint(
+                &self.sheets,
+                &mut items,
+                view,
+                width,
+                corners[0][1],
+                elapsed,
+            );
         } else {
             *self.shop_opened.borrow_mut() = None;
             for (row, line) in self.ground_frames.iter().enumerate() {
@@ -2233,7 +2249,7 @@ mod tests {
             aframe_count: 1,
             first_aframe: 0,
         };
-        let mut modules = vec![reborn_formats::bsprite::Module::FiveBytes; 222];
+        let mut modules = vec![reborn_formats::bsprite::Module::Marker { w: 0, h: 0 }; 222];
         modules[221] = reborn_formats::bsprite::Module::Image {
             x: 1766,
             y: 612,
@@ -2971,7 +2987,7 @@ mod tests {
     #[test]
     fn the_shop_scales_the_world_and_the_close_restores_it() {
         // P19 est ouvert à l'étape Market seule (006faf54, 0049437c).
-        assert_eq!(world_zoom(Stage::Market, 2.2), 1.54);
+        assert_eq!(world_zoom(Stage::Market, 2.2), SHOP_WORLD_SCALE);
         assert_eq!(world_zoom(Stage::Market, 1.), SHOP_WORLD_SCALE);
         // Avant l'ouverture, et après la fermeture (Placement), l'échelle
         // est celle du passage : aucun reste du facteur de P19.

@@ -66,6 +66,15 @@ impl Card {
     }
 }
 
+// 0054313c : bit 0 de +0x38, UI+824. La hauteur de référence reste 640.
+fn static_scale(unit: Vec2, w: i32, flags: i16) -> Vec2 {
+    if flags & 1 != 0 {
+        vec2(unit.x * w as f32 / 960., unit.y)
+    } else {
+        unit
+    }
+}
+
 impl Market {
     pub(super) fn load(
         cache: &Path,
@@ -336,7 +345,26 @@ impl Market {
         }
         let mut layers = BTreeMap::new();
         for (id, indices) in frames {
-            layers.insert(id, Sprite::load(cache, id, &indices)?);
+            // Fiches 2 et 231 : variante complète du décor dans iav_data.amz.
+            let layer = if id == 102 {
+                let (image, extra_flags) =
+                    crate::loading::village::panorama::amz_image(cache, &["26"], 2)?;
+                for &index in &indices {
+                    image.header.frames.get(index)?;
+                }
+                Sprite {
+                    texture: Texture2D::from_rgba8(
+                        image.header.width,
+                        image.header.height,
+                        &image.rgba,
+                    ),
+                    header: image.header,
+                    extra_flags,
+                }
+            } else {
+                Sprite::load(cache, id, &indices)?
+            };
+            layers.insert(id, layer);
         }
         if rows[93].len() != 30 || rows[93][27] != base[1] {
             return None;
@@ -540,7 +568,8 @@ impl Market {
             } else {
                 row[6] as usize
             };
-            self.layers[&row[5]].draw(frame, self.pos(i, w) * unit, unit);
+            let scale = static_scale(unit, w, row[28]);
+            self.layers[&row[5]].draw(frame, self.pos(i, w) * unit, scale);
         }
 
         if let Some(face) = self.balances.font() {
@@ -765,6 +794,14 @@ mod tests {
         assert!(disc_hit(offset, size, vec2(-21., 0.)));
         assert!(!disc_hit(offset, size, vec2(20., 20.)));
         assert!(!disc_hit(offset, size, vec2(23., 0.)));
+    }
+
+    #[test]
+    fn snow_stretches_but_rocks_keep_their_width() {
+        let unit = vec2(2., 2.);
+        assert_eq!(static_scale(unit, 1152, 3), vec2(2.4, 2.));
+        assert_eq!(static_scale(unit, 1152, 0), unit);
+        assert_eq!(static_scale(unit, 960, 3), unit);
     }
 
     #[test]
