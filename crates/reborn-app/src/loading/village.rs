@@ -1345,7 +1345,10 @@ impl Projection {
             }
             let marker = h.fmodules.get(frame.first_fmodule as usize + rank)?;
             let offset = |v: i16| (f32::from(v) * building.factor).floor() * scale;
-            let origin = [pivot[0] + offset(marker.x), pivot[1] + offset(marker.y)];
+            // 0070b34c et 0070ca20 : le repère et le sens suivent +f1.
+            let dx = offset(marker.x);
+            let dx = if obj.mirrored() { -1. - dx } else { dx };
+            let origin = [pivot[0] + dx, pivot[1] + offset(marker.y)];
             let age = if rank == 1 {
                 age + r.second_offset_ms
             } else {
@@ -1371,7 +1374,7 @@ impl Projection {
             );
             item.scale = [scale * sheet.factor; 2];
             // 0078a0a4–0078a0ac normalise le bit 5 avant la lecture par 00709fd4.
-            let mirror = (marker.flags | (marker.flags >> 5)) & 1;
+            let mirror = ((marker.flags | (marker.flags >> 5)) & 1) ^ u8::from(obj.mirrored());
             item.flags = reborn_core::anim::transform_flags(mirror * 2)?;
             items.push(item);
         }
@@ -1674,6 +1677,7 @@ impl Projection {
         now: u64,
         stage: Stage,
         playing: bool,
+        placing: bool,
     ) -> Option<(Option<u64>, Option<Vec2>)> {
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
         // P19 ouvert : 00552ddc a posé DAT_019ac320 = 0,7, que 0052adb0
@@ -1868,6 +1872,27 @@ impl Projection {
                 pivot,
             );
             item.scale = [zoom * scale * sheet.factor; 2]; // 004c78b8, 0071c050
+            if let Some(obj) = self.objects.get(index) {
+                if obj.mirrored() {
+                    item.flags = reborn_core::anim::transform_flags(2)?;
+                }
+                if (placing && obj.residents)
+                    || matches!(self.edit,Edit::Moving{index:i,..} if i==index)
+                {
+                    let marker = &self.sheets[&quest::SHEET_KEY];
+                    let atlas = Atlas {
+                        id: quest::SHEET_KEY.into(),
+                        header: &marker.header,
+                    };
+                    for (frame, cell) in obj.site?.arrows() {
+                        let world = GRID.project(cell).map(|v| v as f32);
+                        items.push(Item::new(
+                            Content::Frame(atlas, frame),
+                            screen(world, center, zoom, anchor),
+                        ));
+                    }
+                }
+            }
             item.effect.alpha = alpha;
             items.push(item);
             if id == birds::SHEET {

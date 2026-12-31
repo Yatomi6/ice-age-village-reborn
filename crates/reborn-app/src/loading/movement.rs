@@ -11,6 +11,8 @@ pub(super) struct Site {
     kind: u16,
     subtype: u16,
     bonus: i32,
+    pub(super) rotated: bool,
+    alternate: Option<usize>,
 }
 
 impl Site {
@@ -35,7 +37,21 @@ impl Site {
             kind: m.type_,
             subtype: m.subtype,
             bonus: m.ints[7] as i32,
+            rotated: false,
+            alternate: (matches!(m.type_, 1 | 2) && m.v134 as i16 >= 0).then_some(m.v134 as usize),
         })
+    }
+
+    // 00714460–007146b4 : dans l'ordre des quatre appels à 0078bccc.
+    pub(super) fn arrows(self) -> [(usize, [f32; 2]); 4] {
+        let r = self.footprint.rect;
+        let (x, y, w, h) = (r.x as f32, r.y as f32, r.width as f32, r.height as f32);
+        [
+            (102, [x + w * 0.5, y]),
+            (104, [x + w, y + h * 0.5]),
+            (103, [x + w * 0.5, y + h]),
+            (101, [x, y + h * 0.5]),
+        ]
     }
 
     fn road(self) -> bool {
@@ -61,6 +77,29 @@ fn origin(rect: Rect) -> [f32; 2] {
 }
 
 impl Placement {
+    // 0073c1ec et 0073d0ec : origine conservée, dimensions échangées.
+    fn turned(mut self, grid: &Grid) -> Option<Self> {
+        let site = self.site.as_mut()?;
+        if site.road() {
+            return None;
+        }
+        let mut r = site.footprint.rect;
+        std::mem::swap(&mut r.width, &mut r.height);
+        if !grid.can_place(r, site.footprint.mask) {
+            return None;
+        }
+        site.rotated = !site.rotated;
+        if let Some(alternate) = site.alternate.as_mut() {
+            std::mem::swap(alternate, &mut self.animation);
+        }
+        self.at(r)
+    }
+
+    pub(super) fn mirrored(&self) -> bool {
+        self.site
+            .is_some_and(|s| s.rotated && s.alternate.is_none())
+    }
+
     fn preview(self, grid: &Grid, [x, y]: [i32; 2], market: bool) -> Option<Self> {
         let f = self.site?.footprint;
         let requested = Rect { x, y, ..f.rect };
@@ -222,6 +261,28 @@ impl Projection {
         Some(())
     }
 
+    fn preview_index(&self) -> Option<usize> {
+        match self.edit {
+            Edit::Moving { index, .. } => Some(index),
+            Edit::Idle if !self.occupied.get() => self.objects.iter().position(|o| o.residents),
+            _ => None,
+        }
+    }
+
+    pub(in crate::loading) fn rotate(&mut self) -> Option<()> {
+        let index = self.preview_index()?;
+        let obj = self.objects[index].turned(&self.walkers.get_mut().grid()?)?;
+        let h = &self.sheets.get(&obj.sheet)?.header;
+        Timeline::new(
+            *h.anims.get(obj.animation)?,
+            &h.aframes,
+            h.frames.len(),
+            DEFAULT_TICK_MS,
+        )?;
+        Self::first_rect(self.sheets.get(&obj.sheet)?, obj.animation)?;
+        self.replace_site(index, obj)
+    }
+
     pub(in crate::loading) fn finish_move(&mut self, confirm: bool) -> Option<()> {
         let Edit::Moving { index, original } = self.edit else {
             return None;
@@ -262,11 +323,7 @@ impl Projection {
     }
 
     fn propose(&mut self, center: Vec2, offset: Vec2, zoom: f32) -> Option<()> {
-        let index = match self.edit {
-            Edit::Moving { index, .. } => index,
-            Edit::Idle if !self.occupied.get() => self.objects.iter().position(|o| o.residents)?,
-            _ => return None,
-        };
+        let index = self.preview_index()?;
         let item = self.objects[index];
         let cell = cell_at(center, offset, zoom)?;
         let grid = self.walkers.get_mut().grid()?;
@@ -322,16 +379,8 @@ impl Projection {
 mod tests {
     use super::*;
 
-    #[test]
-    fn pan_changes_the_proposal_pivot_and_depth_before_arrival() {
-        let r = Rect {
-            x: 4,
-            y: 7,
-            width: 4,
-            height: 4,
-        };
-        let mask = 0x46;
-        let old = Placement {
+    fn fixture(r: Rect, mask: u32) -> Placement {
+        Placement {
             sheet: 0,
             animation: 0,
             scale: 0.5,
@@ -348,10 +397,84 @@ mod tests {
                 kind: 0,
                 subtype: 0,
                 bonus: 0,
+                rotated: false,
+                alternate: None,
             }),
         }
         .at(r)
-        .unwrap();
+        .unwrap()
+    }
+
+    #[test]
+    fn turn_swaps_sides_and_preserves_the_anchor() {
+        let r = Rect {
+            x: 1,
+            y: 1,
+            width: 2,
+            height: 4,
+        };
+        let item = fixture(r, 0x46);
+        let mut grid = Grid::new(6, 6, vec![1; 36]).unwrap();
+        let turned = item.turned(&grid).unwrap();
+        assert!(turned.mirrored());
+        assert_eq!(turned.world, pose_world(1, 1, 2, 4).unwrap());
+        assert_eq!(
+            turned.site.unwrap().arrows(),
+            [
+                (102, [3., 1.]),
+                (104, [5., 2.]),
+                (103, [3., 3.]),
+                (101, [1., 2.])
+            ]
+        );
+        let back = turned.turned(&grid).unwrap();
+        assert!(!back.mirrored());
+        assert_eq!(back.world, item.world);
+        grid.occupy(
+            Rect {
+                x: 4,
+                y: 2,
+                width: 1,
+                height: 1,
+            },
+            0x802,
+        );
+        assert!(item.turned(&grid).is_none());
+    }
+
+    #[test]
+    fn alternate_animation_is_not_mirrored_and_roads_do_not_turn() {
+        let mut item = fixture(
+            Rect {
+                x: 0,
+                y: 0,
+                width: 1,
+                height: 1,
+            },
+            0x46,
+        );
+        let grid = Grid::new(1, 1, vec![1]).unwrap();
+        let site = item.site.as_mut().unwrap();
+        site.kind = 2;
+        site.alternate = Some(3);
+        let turned = item.turned(&grid).unwrap();
+        assert_eq!(turned.animation, 3);
+        assert!(!turned.mirrored());
+        assert_eq!(turned.turned(&grid).unwrap().animation, item.animation);
+        item.site.as_mut().unwrap().subtype = 2;
+        assert!(item.turned(&grid).is_none());
+    }
+
+    #[test]
+    fn pan_changes_the_proposal_pivot_and_depth_before_arrival() {
+        let r = Rect {
+            x: 4,
+            y: 7,
+            width: 4,
+            height: 4,
+        };
+        let mask = 0x46;
+        let old = fixture(r, mask);
         let mut grid = Grid::new(14, 14, vec![1; 196]).unwrap();
         let start = Vec2::from(origin(r));
         let target = Vec2::from(origin(Rect { x: 8, y: 8, ..r }));

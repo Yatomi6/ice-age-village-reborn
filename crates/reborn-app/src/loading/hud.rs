@@ -639,7 +639,7 @@ impl Habitat {
             validate(&panel.buy, &font, header)?;
             validate(&panel.complete, &font, header)?;
             frames.extend(panel.icons());
-            frames.extend([58, 59, 60, 61, 321, 323, 398]);
+            frames.extend([58, 59, 60, 61, 321, 322, 323, 398]);
             let market = market::Market::load(cache, &models, lang, &font, header, initial?)?;
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
@@ -1765,7 +1765,13 @@ impl Habitat {
         };
         let check = if pressed(0) { 321 } else { 59 };
         let cancel = if moving && pressed(2) { 323 } else { cancel };
-        let rotate = if road { 398 } else { 60 };
+        let rotate = if road {
+            398
+        } else if pressed(1) {
+            322
+        } else {
+            60
+        };
         for (frame, origin) in [
             (58, middle),
             (cancel, right),

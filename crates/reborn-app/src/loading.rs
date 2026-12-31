@@ -597,7 +597,9 @@ impl LoadingScreen {
                         hud.press_animal(p, scene.hit_animal(p, w, now) == Some(true));
                     }
                 }
-                if let Some((age, arrow)) = scene.draw(screen, now, hud.step(), playing) {
+                if let Some((age, arrow)) =
+                    scene.draw(screen, now, hud.step(), playing, hud.can_place())
+                {
                     if let Some(ms) = age {
                         if hud.showing_candidate() || scene.moving() {
                             let width =
@@ -698,13 +700,16 @@ impl LoadingScreen {
             }
             let placing = hud.can_place() || scene.moving();
             let free = hud.can_edit();
-            if placing && hud.placement_button().is_some() {
+            if let Some((button, start)) = hud.placement_button().filter(|_| placing) {
+                if p != start {
+                    return true;
+                }
+                if button == 1 {
+                    scene.rotate();
+                    return true;
+                }
                 if scene.moving() {
-                    if let Some((button, start)) = hud.placement_button() {
-                        if p == start && matches!(button, 0 | 2) {
-                            scene.finish_move(button == 0);
-                        }
-                    }
+                    scene.finish_move(button == 0);
                     return true;
                 }
             } else if (placing || free)
