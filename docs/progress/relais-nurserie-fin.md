@@ -40,3 +40,11 @@ U039 reste ouvert pour le contrôle visuel, le réglage exact du geste (intersec
 La fiche 31 utilise maintenant 1_005 palette 1. P54 peint la jauge et les gains de pièces. La fin libère le nid, crédite le gain et attend les délais de 0070bd80 et la durée de l'effet avant les événements 11 et 12. Les deux consignes de devise ne sont plus lancées à la sortie de P54.
 
 U039 reste ouvert pour la comparaison sur appareil, la représentation du bébé et de son arrivée dans le village (chronométrée seulement), les sons, le contenu de P2 au-delà du décor, du titre, de la description et de Continuer (portrait familial, détail du bonus et partage). P9 et son événement 21 restent à traiter avant de réactiver les consignes sur les devises. Solde de prévisualisation uniquement, pas de sauvegarde.
+
+## Reprise après contrôle de la taille de famille
+
+Cette correction remplace la déduction précédente de quatre membres dès le premier bébé. [Sources](../../research/229-nurserie-fin.md). Deux adultes sont présents à la première adoption. P54 progresse spontanément, une traversée de la zone accélère même si les deux extrémités du geste sont extérieures. Capture privée vérifiée sans les traits périodiques de la jauge. Premier bébé → trois membres, événement 11, fin de Breeding1 et récompense P9, puis OK et les consignes sur les devises du profil market. P2 et l’événement 12 sont réservés au quatrième membre.
+
+La sonde privée vérifie le délai sans geste, la progression accélérée, les gains et le passage au panneau de récompense puis les deux relâchements. Le quatrième membre est testé au niveau de la transition seulement. 156 tests loading réussis, 3 ignorés.
+
+U039 reste ouvert pour le rendu de l’arrivée dans le village, les sons, la comparaison de sensibilité, le second bébé jouable et la finition des panneaux. P9 montre les montants de base de la quête sans les icônes de gains, la branche publicitaire ni les multiplicateurs spéciaux. Palette 1 reprise pour les libellés sur fond blanc, correspondance P9 à confirmer. Les gains sont en mémoire.

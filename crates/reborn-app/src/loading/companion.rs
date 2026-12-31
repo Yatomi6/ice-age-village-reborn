@@ -5,9 +5,8 @@ use reborn_formats::bsprite::{aframe_index, fmodule_index, Module, Rect};
 
 // État `+0xec` de l'objet sélectionné sur le profil neuf (research/86, 98).
 const FRESH_SELECTION_STATE: u16 = 1;
-// Tutoriel 6 : après la pose et l'arrivée du compagnon, 00709b84 a incrémenté
-// +0xec deux fois depuis 1 (research/204 §2), soit 3 (2 si un effet manque).
-pub(super) const GUIDE6_SELECTION_STATE: u16 = 3;
+// Après l’arrivée du compagnon, les deux adultes sont visibles (village::draw_residents).
+pub(super) const GUIDE6_SELECTION_STATE: u16 = 2;
 // 0059f608 : modèle de la fiche 16 et icône pièce de 24_000.
 const YIELD_TEMPLATE_ICON: usize = 182;
 // 0053f910 cas 1 : couleur de palette des fiches 15 et 16 (index 1 sur le
@@ -1482,6 +1481,121 @@ impl Hatch {
     }
 }
 
+// 0056259c et 0165a4dc, branche sans publicité du premier bébé.
+pub(super) struct QuestReward {
+    rows: Vec<Vec<i16>>,
+    layers: Vec<(usize, Sprite)>,
+    labels: Vec<(usize, String)>,
+    pub(super) coins: i64,
+    pub(super) nuts: i64,
+    pub(super) xp: u64,
+}
+
+impl QuestReward {
+    pub(super) fn load(cache: &Path, lang: &LoadedLang, def: &QuestDef) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("blobs/19_009.bin")).ok()?)?;
+        if rows.len() < 25 {
+            return None;
+        }
+        let mut layers = Vec::new();
+        for i in [0, 1, 2, 8, 10, 6] {
+            let r = &rows[i];
+            let sprite = Sprite::load(cache, r[5], &[])?;
+            sprite.header.frames.get(usize::try_from(r[6]).ok()?)?;
+            layers.push((i, sprite));
+        }
+        let coins = i64::from(def.reward_coins());
+        let nuts = i64::from(def.reward_currency());
+        let xp = u64::from(def.reward_xp());
+        let labels = vec![
+            (3, lang.get(&def.loc_title)?.to_owned()),
+            (4, lang.get(&def.loc_end)?.to_owned()),
+            (5, lang.get("Quest_Reward")?.to_owned()),
+            (7, lang.get("MainOKLabel")?.to_owned()),
+            (12, amount(lang, coins)?),
+            (14, amount(lang, xp as i64)?),
+        ];
+        Some(Self {
+            rows,
+            layers,
+            labels,
+            coins,
+            nuts,
+            xp,
+        })
+    }
+    fn pos(&self, i: usize, w: i32) -> Vec2 {
+        let r = &self.rows[i];
+        vec2(r[2] as f32 + (w - 960) as f32 / 2., r[3] as f32)
+    }
+    pub(super) fn hit(&self, p: Vec2, w: i32) -> bool {
+        let Some((_, sprite)) = self.layers.last() else {
+            return false;
+        };
+        let f = &sprite.header.frames[self.rows[6][6] as usize];
+        f.bounds
+            .is_some_and(|b| fiche_hit(self.pos(6, w), b, Some(b), p))
+    }
+    pub(super) fn draw(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        view: Viewport,
+        unit: Vec2,
+        w: i32,
+    ) {
+        let offset = (self.rows[10][2] - self.rows[8][2]) as f32 / 2.;
+        let pos = |i: usize| {
+            self.pos(i, w)
+                + if matches!(i, 8 | 10 | 12 | 14) {
+                    vec2(offset, 0.)
+                } else {
+                    Vec2::ZERO
+                }
+        };
+        for (i, sprite) in &self.layers {
+            let r = &self.rows[*i];
+            let scale = if r[5] == 202 { HD } else { 1. };
+            let stretch = if r[28] & 1 != 0 { w as f32 / 960. } else { 1. };
+            sprite.draw(
+                r[6] as usize,
+                pos(*i) * unit,
+                unit * scale * vec2(stretch, 1.),
+            );
+        }
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+        for (i, raw) in &self.labels {
+            let r = &self.rows[*i];
+            let center = pos(*i) + vec2(r[5] as f32, r[6] as f32) / 2.;
+            let Some(text) = wrap(raw, r[5] as f32, &font) else {
+                continue;
+            };
+            let lines = text.lines().count() as f32;
+            let scale = (r[6] as f32 / (hud.line_height * lines)).min(1.);
+            for (n, line) in text.lines().enumerate() {
+                let y = (n as f32 - (lines - 1.) / 2.) * hud.line_height * scale;
+                let origin = center + vec2(0., y + baseline(&screen.font_header, scale));
+                if matches!(*i, 4 | 5 | 12 | 14) {
+                    let mut item = loading_text(&font, line, origin.to_array());
+                    item.scale = [scale; 2];
+                    screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);
+                } else {
+                    text_layer(screen, view, &screen.font_atlas, &font, line, origin, scale);
+                }
+            }
+        }
+    }
+}
+
 // 00709fec, 0056201c, table relative 0165ac88.
 pub(super) struct Reunion {
     rows: Vec<Vec<i16>>,
@@ -1710,7 +1824,7 @@ mod tests {
         assert_eq!(action_label(1, "Buy", "Complete"), "Buy");
         assert_eq!(action_label(2, "Buy", "Complete"), "Complete");
         assert_eq!(action_label(3, "Buy", "Complete"), "Complete");
-        assert_eq!(GUIDE6_SELECTION_STATE, 3);
+        assert_eq!(GUIDE6_SELECTION_STATE, 2);
     }
 
     #[test]
