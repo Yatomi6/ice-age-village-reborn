@@ -1,5 +1,7 @@
 # B4 — contrôle du fond de P19
 
+## Premier passage, avant lecture du panorama AMZ
+
 [Preuve du filtre et chargement du panorama](../../research/249-b4-panorama.md).
 Le terrain et les parcelles restent masqués. Le client applique désormais
 la sélection par nom de 00551f60 aux objets triés, y compris les acteurs.
@@ -32,3 +34,33 @@ lancer depuis la racine et ouvrir la boutique du tutoriel.
 ```bash
 REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
 ```
+
+## Second passage après retour propriétaire — remplace le bilan précédent
+
+[Source AMZ, dégradé et échelle de la neige](../../research/253-b4-amz.md).
+La planche complète était déjà dans le cache. Aucun téléchargement requis.
+Le zoom de la boutique reste 0,7 même si le passage a mémorisé 2,2.
+La croix de main est conservée. Le contrôle utilise la même sonde privée
+à 30 puis 103 secondes de scène pour observer deux positions des nuages.
+La seconde capture est comparée à la référence fournie, sans synchroniser
+les horloges. Les abscisses sont relatives à la zone active de 1863 × 1048.
+
+| Mesure | Original | Client |
+|---|---|---|
+| Ciel x=25, y=0 | 42,163,229 | 42,163,229 |
+| Ciel x=25, y=250 | 103,204,237 | 103,203,237 |
+| Nuage x=1775, y=400 | 253,253,253 | 252,252,252 |
+| Eau x=25, y=535 | 139,207,249 | 138,204,246 |
+| Première neige à x=25,100,1750,1830 | 961,955,954,962 | 960,955,954,962 |
+
+Le voile débute à y=501. Les nuages dérivent et la marge gauche comporte
+encore des fragments de nuages absents de la référence à cet instant.
+La phase des vagues et celle des nuages restent à contrôler en jeu.
+Essai propriétaire en attente. L'intégrateur peut actualiser U045 avec
+ces résultats. La fiche de la boutique, le parseur BSPRITE et la lecture
+AuroraX ont dû évoluer avec village.rs pour exploiter ces ressources.
+
+Contrôles après rapprochement avec main via
+`bash tools/agent.sh env ./dev check` réussis, dont 203 tests reborn-app,
+78 tests reborn-formats et 85 tests Python. La sonde de capture temporaire
+a été retirée. Les captures sont privées et restent hors Git.
