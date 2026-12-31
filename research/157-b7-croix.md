@@ -76,3 +76,13 @@ conclure sans le rendu d'origine. Points à trancher avec le propriétaire :
 la croix est-elle masquée par un **anneau blanc** (même place, trou au centre)
 ou par le **coin arrondi du panneau** ? La réponse fixe la fiche et le drapeau
 à implémenter.
+
+## 7. Confirmation du propriétaire (essai du 31 décembre)
+
+« il y a bien la croix carrée rouge, mais elle est sous l'interface de boutique
+qui fait voir une croix arrondie. » L'ordre est donc celui d'origine : la fiche
+5 est peinte **avant** le fond du panneau (fiche 83), dont la découpe rend la
+croix ronde. Le défaut de B7 venait bien de mon premier correctif, qui la
+peignait par-dessus : la croix est remise dans `STATIC_ROWS`, à sa place, et
+seule la frame appuyée `+0x28 = 32` est ajoutée pendant l'appui (même couple
+12/32 que le bouton de fermeture de P13, research/71).

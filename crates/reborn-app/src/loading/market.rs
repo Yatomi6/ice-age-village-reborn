@@ -526,7 +526,14 @@ impl Market {
                 continue;
             }
             let row = &self.rows[i];
-            self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, unit);
+            // Croix de fermeture : frame appuyée +0x28 = 32 pendant l'appui
+            // (même couple 12/32 que le bouton de fermeture de P13, research/71).
+            let frame = if i == CLOSE_ROW && self.close_press.get().is_some() {
+                CLOSE_PRESSED
+            } else {
+                row[6] as usize
+            };
+            self.layers[&row[5]].draw(frame, self.pos(i, w) * unit, unit);
         }
 
         if let Some(face) = self.balances.font() {
