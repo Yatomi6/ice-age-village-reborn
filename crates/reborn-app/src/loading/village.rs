@@ -1567,6 +1567,8 @@ impl Projection {
         // Le binaire efface l'image en bleu ciel avant de peindre le monde.
         clear_background(SKY);
         let mut items = Vec::with_capacity(self.objects.len());
+        // 00713b44 : second rendu de l'oiseau, l'ombre, dessinée avant le reste.
+        let mut shadows = Vec::new();
         let ground = Atlas {
             id: GROUND,
             header: &self.snow.header,
@@ -1718,6 +1720,27 @@ impl Projection {
             item.scale = [zoom * scale * sheet.factor; 2]; // 004c78b8, 0071c050
             item.effect.alpha = alpha;
             items.push(item);
+            if id == birds::SHEET {
+                // 00713b44 : même sprite, même animation, teinte sombre
+                // `(35, 0, 56)` et descente de `300 × zoom` pixels ; l'alpha
+                // vient de `[+0x244]` (seuils −200 / −400).
+                let mut shadow = Item::new(
+                    Content::Animation {
+                        atlas: Atlas {
+                            id: u32::from(id),
+                            header: &sheet.header,
+                        },
+                        index: animation,
+                        elapsed_ms: age,
+                        tick_ms: DEFAULT_TICK_MS,
+                        plays: 0,
+                    },
+                    [pivot[0], pivot[1] + birds::SHADOW_DROP * zoom],
+                );
+                shadow.scale = [zoom * scale * sheet.factor; 2];
+                shadow.effect.alpha = birds::shadow_alpha(world) / 255.;
+                shadows.push(shadow);
+            }
             // 00551f60 appelle le slot +0x60 (corps, 0071c050) puis le slot
             // +0x80 (bulle, 0073c2bc) du même élément : la bulle reste à la
             // profondeur du marcheur dans la liste triée. 0073c2bc la pose au
@@ -1826,6 +1849,33 @@ impl Projection {
         }
         // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
         items.reverse();
+        for d in compose(view, &shadows) {
+            let [x, y] = d.destination.origin;
+            let [w, h] = d.destination.size;
+            if x + w < 0. || y + h < 0. || x >= size[0] as f32 || y >= size[1] as f32 {
+                continue;
+            }
+            let [sx, sy] = d.source.origin;
+            let [sw, sh] = d.source.size;
+            draw_texture_ex(
+                &self.sheets[&(d.texture as u16)].texture,
+                x,
+                y,
+                Color {
+                    r: birds::SHADOW_TINT[0],
+                    g: birds::SHADOW_TINT[1],
+                    b: birds::SHADOW_TINT[2],
+                    a: d.alpha,
+                },
+                DrawTextureParams {
+                    source: Some(Rect::new(sx, sy, sw, sh)),
+                    dest_size: Some(vec2(w, h)),
+                    flip_x: d.flags & 1 != 0,
+                    flip_y: d.flags & 2 != 0,
+                    ..Default::default()
+                },
+            );
+        }
         for d in compose(view, &items) {
             let [x, y] = d.destination.origin;
             let [w, h] = d.destination.size;
