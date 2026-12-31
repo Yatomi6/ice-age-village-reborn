@@ -546,7 +546,7 @@ impl Habitat {
             (None, None, None)
         };
         let nursery_panel = if placement_preview {
-            companion::NurseryPanel::load(cache, lang)
+            companion::NurseryPanel::load(cache, lang, &panel.as_ref()?.title)
         } else {
             None
         };
@@ -844,6 +844,8 @@ impl Habitat {
         if self.guide6.get() == GUIDE6_P30 {
             if let Some(panel) = &self.nursery_panel {
                 panel.draw(self, screen, view, unit, w as i32);
+                // 016731e0[4] → 006fa868 → 006f87e0, direction 2.
+                self.draw_pointer(51, panel.pointer(), elapsed, unit);
                 return;
             }
         }
@@ -1086,6 +1088,10 @@ impl Habitat {
         let Some(source) = source else {
             return;
         };
+        self.draw_pointer(pointer, source, elapsed, unit);
+    }
+
+    fn draw_pointer(&self, pointer: usize, source: Vec2, elapsed: u64, unit: Vec2) {
         let h = &self.buttons.header;
         if let Some(t) = Timeline::new(
             h.anims[pointer],
@@ -1478,9 +1484,8 @@ impl Habitat {
                 if let Some(quest) = quest {
                     eprintln!("Tutoriel 6 : quête {quest} terminée (événement 10).");
                 }
-                // États 6 à 10 du guidage non décodés (U039) : le panneau
-                // se ferme et la partie reprend après l'adoption.
-                self.guide6.set(0);
+                self.step_started.set(elapsed);
+                self.guide6.set(GUIDE6_P30);
                 true
             }
             Err(error) => {
@@ -1594,10 +1599,11 @@ impl Habitat {
                 if let Some(fiche) = panel.fiche_at(p, w) {
                     match guide6_step(GUIDE6_PANEL, false, Some(fiche)) {
                         Some(Guide6Step::OpenP30) => {
-                            self.guide6.set(GUIDE6_P30);
-                            eprintln!(
-                                "Tutoriel 6 : clic P6 fiche 3 (005e0850), 004e2368 ferme P6 → P30 (004cc148), table 19_030."
-                            );
+                            // 004e2368 : 004cc148 puis 004e2fc8 dans le même
+                            // appel si aucun nid ne correspond (research/220).
+                            if self.nursery_panel.is_some() {
+                                self.adopt_baby(elapsed);
+                            }
                         }
                         _ => eprintln!(
                             "Tutoriel 6 : fiche P6 {fiche} refusée (006f7e3c, 006facac attend 6,3)."
@@ -1607,15 +1613,13 @@ impl Habitat {
                 }
             }
         }
-        // 006fad18 (état 5) : seule la fiche 5 de P30 (19_030) passe ; elle
-        // mène à 004e1838 → 004e2368 → 004e2fc8 (paiement puis adoption
-        // 00670858 dans le premier emplacement libre).
+        // 006fad18 : la fiche 5 appelle 00675510 → 00671f6c(0).
         if self.guide6.get() == GUIDE6_P30 {
             if let Some(panel) = &self.nursery_panel {
                 if let Some(fiche) = panel.fiche_at(p, w) {
                     match guide6_step(GUIDE6_P30, false, Some(fiche)) {
-                        Some(Guide6Step::Adopt) => {
-                            self.adopt_baby(elapsed);
+                        Some(Guide6Step::AskInstant) => {
+                            eprintln!("Tutoriel 6 : fiche 5, confirmation 00671f6c non rendue (U039).");
                         }
                         _ => eprintln!(
                             "Tutoriel 6 : fiche P30 {fiche} refusée (006f7e3c, 006fad18 attend 0x1e,5)."
@@ -1711,12 +1715,12 @@ const GUIDE6_P30: u8 = 3;
 enum Guide6Step {
     OpenPanel,
     OpenP30,
-    Adopt,
+    AskInstant,
     Deny,
 }
 
 // 006fad2c (état 1, cible +0x68), 006fad40 (état 2, P6/3), 006fad18
-// (état 5, P30 fiche 5) puis 004e1838 / 004e2fc8.
+// (état 5, P30 fiche 5 → demande de finition).
 fn guide6_step(state: u8, target_hit: bool, panel_fiche: Option<i32>) -> Option<Guide6Step> {
     match state {
         GUIDE6_TARGET if target_hit => Some(Guide6Step::OpenPanel),
@@ -1725,7 +1729,7 @@ fn guide6_step(state: u8, target_hit: bool, panel_fiche: Option<i32>) -> Option<
             _ => Guide6Step::Deny,
         }),
         GUIDE6_P30 => Some(match panel_fiche {
-            Some(5) => Guide6Step::Adopt,
+            Some(5) => Guide6Step::AskInstant,
             _ => Guide6Step::Deny,
         }),
         _ => None,
@@ -1799,6 +1803,42 @@ fn clicked_panel_phase(bubble_hit: bool, story_actor: Option<u32>) -> Option<que
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "cache privé, affichage graphique et profil market requis"]
+    fn probe_nursery_opens_with_first_egg_and_charges_once() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            let mut family = screen.projection.as_ref().unwrap().family().unwrap();
+            family.stage = Stage::Market;
+            assert!(family.choose(0) && family.confirm(0));
+            for t in [301, 1302, 1303, 10000, 12000] {
+                family.update(t);
+            }
+            assert!(family.select_habitat(12000) && family.confirm(12000));
+            for t in [12301, 13302, 13303, 22000, 24000] {
+                family.update(t);
+            }
+            let mut hud = screen.preview.take().unwrap();
+            hud.family.set(Some(family));
+            hud.guide6.set(GUIDE6_PANEL);
+            let panel = hud.panel.as_ref().unwrap();
+            panel.set_selection_state(companion::GUIDE6_SELECTION_STATE);
+            let button = (0..640).find_map(|y| {
+                (0..960).map(|x| vec2(x as f32, y as f32))
+                    .find(|&p| panel.fiche_at(p, 960) == Some(3))
+            }).unwrap();
+            assert!(hud.release_at([960, 640], button, 25000, Some(family)));
+            assert_eq!(hud.guide6.get(), GUIDE6_P30);
+            assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
+            assert_eq!(hud.nursery.borrow().slots()[0].species, hud.habitat_entity.as_deref().unwrap());
+            hud.draw(&screen, [960, 640], 25000, None);
+            next_frame().await;
+            assert!(hud.release_at([960, 640], vec2(372., 501.), 26000, Some(family)));
+            assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
+        });
+    }
 
     /// Retour au village (`006c7be0` → `006c89b0(…, 0, 0)`), file P55 finie et
     /// caméra ancrée sur Sid : aucun panneau ne s'ouvre sans clic. Seul le clic
@@ -1906,7 +1946,7 @@ mod tests {
         );
         assert_eq!(
             guide6_step(GUIDE6_P30, false, Some(5)),
-            Some(Guide6Step::Adopt)
+            Some(Guide6Step::AskInstant)
         );
         assert_eq!(
             guide6_step(GUIDE6_P30, false, Some(3)),

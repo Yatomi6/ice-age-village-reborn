@@ -48,13 +48,14 @@ pub(super) struct NurseryPanel {
     rows: Vec<Vec<i16>>,
     images: Vec<(usize, Sprite, usize)>,
     heading: Labels,
-    open: String,
-    breed: String,
+    egg: Sprite,
+    baby: String,
+    instant: String,
     unlock: String,
 }
 
 impl NurseryPanel {
-    pub(super) fn load(cache: &Path, lang: &LoadedLang) -> Option<Self> {
+    pub(super) fn load(cache: &Path, lang: &LoadedLang, title: &str) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_030.bin")).ok()?)?;
         if rows.len() != 50 {
             return None;
@@ -91,8 +92,10 @@ impl NurseryPanel {
             rows,
             images,
             heading,
-            open: lang.get("MessageOpenNest")?.to_owned(),
-            breed: lang.get("MessageBreedingMenu_Button_Breed")?.to_owned(),
+            // 0056df28 : archive /36, ressource 3, état 2 (incubation).
+            egg: Sprite::load(cache, 603, &[2])?,
+            baby: lang.get("MessageBreedingMenu_Baby")?.replace("%s", title),
+            instant: lang.get("MessageBreedingMenu_Instant")?.to_owned(),
             unlock: lang.get("MessageBreedingMenu_Button_Unlock")?.to_owned(),
         })
     }
@@ -120,7 +123,13 @@ impl NurseryPanel {
         vec2(x + dx, y)
     }
 
-    // 0055e500 : ordre croissant. Profil du guide avant la première adoption.
+    // 006f87e0 : 005450f0 lit les mots 2 et 3 de la fiche 5.
+    pub(super) fn pointer(&self) -> Vec2 {
+        let r = &self.rows[5];
+        vec2(f32::from(r[2]) + 15., f32::from(r[3]))
+    }
+
+    // 0055e500 : ordre croissant. Premier nid juste après 00670858.
     pub(super) fn draw(
         &self,
         hud: &Habitat,
@@ -139,11 +148,15 @@ impl NurseryPanel {
             hud.space,
             hud.line_height,
         );
-        let nursery = hud.nursery.borrow();
+
         let mut images = self.images.iter().peekable();
         for (i, r) in self.rows.iter().enumerate() {
             if let Some((_, sprite, frame)) = images.next_if(|(index, _, _)| *index == i) {
-                sprite.draw(*frame, self.pos(i, w) * unit, unit);
+                // 0066f1c8 : masque 11 pour le premier nid déverrouillé
+                // et 47..49 hors de la branche des nids libres.
+                if !matches!(i, 11 | 47..=49) {
+                    sprite.draw(*frame, self.pos(i, w) * unit, unit);
+                }
                 continue;
             }
             if r[0] != 7 {
@@ -165,15 +178,26 @@ impl NurseryPanel {
                 }
                 continue;
             }
-            // 0056e07c et 0056dfc0, research/73 §4.2 et §5.
-            // Le guide ne présente que des nids libres ou verrouillés.
+            // 0066f1c8, 0056e07c, 0056dfc0 et 0056df28 (research/220).
+            // Le guide vient de réserver le premier nid. Le zéro écrit par
+            // Nursery::adopt ne distingue pas un œuf d'un nid verrouillé.
             let text = match i {
-                34..=36 if nursery.slots()[i - 34].state == 1 => &self.open,
-                37..=39 => match nursery.slots()[i - 37].state {
-                    0 => &self.unlock,
-                    1 => &self.breed,
-                    _ => continue,
-                },
+                34 => &self.baby,
+                37 => &self.instant,
+                38 | 39 => &self.unlock,
+                40 => {
+                    if let Some(rect) = self.egg.header.frames[2].bounds {
+                        let scale = (f32::from(r[5]) / f32::from(rect.w))
+                            .min(f32::from(r[6]) / f32::from(rect.h))
+                            .min(1.);
+                        let shift = vec2(
+                            axis_shift(rect.x.into(), rect.w.into()),
+                            axis_shift(rect.y.into(), rect.h.into()),
+                        );
+                        self.egg.draw(2, (center + shift * scale) * unit, unit * scale);
+                    }
+                    continue;
+                }
                 _ => continue,
             };
             let scale = (f32::from(r[5]) / font.line_width(text)).min(1.);
