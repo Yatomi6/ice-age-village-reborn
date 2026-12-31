@@ -2211,7 +2211,8 @@ fn level_up_capture() {
             for [x, y, w, h] in MEASURED_RISING {
                 let px = ((x + w / 2.) * size[0] as f32) as u32;
                 let py = ((y + h / 2.) * size[1] as f32) as u32;
-                let pixel = image.get_pixel(px, py);
+                // La lecture GPU part du bas, export_png inverse les lignes.
+                let pixel = image.get_pixel(px, size[1] - 1 - py);
                 assert!(
                     pixel.b > pixel.r && pixel.b > pixel.g,
                     "étoile en {px},{py}"

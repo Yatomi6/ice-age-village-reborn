@@ -44,3 +44,5 @@ Leur phase explique le fort écart à 400 ms. Aucun lien prouvé avec le halo de
 - 14 boîtes seulement, positions fixes et poses synchrones. Nombre total, répartition, phases et vitesse verticale des animations 9–11 inconnus.
 - Fond bleu 1424 × 605, émetteur inconnu. Halo séparé de 8 quads, côté 2 × DAT_019ac320 (8 écrivains), texture UI+0xb60 inconnue.
 - Calage contrôlé sur le niveau 2 anglais uniquement. Pas de comparaison en mouvement ni d’essai propriétaire dans le parcours complet.
+
+Le tampon brut est lu depuis le bas, contrairement au PNG exporté. Au dernier contrôle à 760 ms, le masque vert donne (733,879) 395 × 104, le mot (532,178) 598 × 166 et le chiffre (1206,178) 140 × 165. Le masque du chiffre inclut une partie du décor.
