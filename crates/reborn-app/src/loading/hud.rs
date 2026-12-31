@@ -1515,6 +1515,37 @@ impl Habitat {
         }
     }
 
+    // Prévisualisation market du premier nid. 006807c0 ferme P30.
+    // P54 (animation) et P9 (récompense) ne sont pas rendus dans ce profil.
+    fn place_first_egg(&mut self, elapsed: u64) {
+        let nursery = self.nursery.get_mut();
+        let Some(mut file) = reborn_formats::breeding::BreedingFile::parse(&nursery.to_plaintext())
+        else {
+            return;
+        };
+        let first = &mut file.slots[0];
+        if first.state != NEST_READY
+            || Some(first.species.as_str()) != self.habitat_entity.as_deref()
+        {
+            return;
+        }
+        // 00709fec → 006c6428, événement d'installation distinct de l'achat.
+        let completed = self
+            .quests
+            .get_mut()
+            .on_entity_event(11, &first.species, 1, elapsed);
+        first.baby_id = -1;
+        first.state = 1;
+        *nursery = reborn_core::breeding::Nursery::new(file);
+        nursery.tick(elapsed);
+        self.step_started.set(elapsed);
+        self.guide6.set(0);
+        if completed.is_some() {
+            self.quest_offer.set(None);
+            self.quest_rect.set(None);
+        }
+    }
+
     pub(in crate::loading) fn release_at(
         &mut self,
         size: [u32; 2],
@@ -1651,6 +1682,14 @@ impl Habitat {
                     return true;
                 }
                 if self.guide6.get() == GUIDE6_READY {
+                    // 0066fee8 → 00670e74, premier nid de la famille en état 3.
+                    if place_ready(
+                        self.guide6.get(),
+                        panel.fiche_at(p, w),
+                        elapsed.saturating_sub(self.step_started.get()),
+                    ) {
+                        self.place_first_egg(elapsed);
+                    }
                     return true;
                 }
                 if let Some(fiche) = panel.fiche_at(p, w) {
@@ -1776,6 +1815,11 @@ fn confirm_first_egg(
     true
 }
 
+// UI+a48 est réinitialisé par 00672b88 à la confirmation.
+fn place_ready(state: u8, fiche: Option<i32>, since_confirmation: u64) -> bool {
+    state == GUIDE6_READY && fiche == Some(5) && since_confirmation > 0x1c1
+}
+
 const GUIDE6_TARGET: u8 = 1;
 const GUIDE6_PANEL: u8 = 2;
 const GUIDE6_P30: u8 = 3;
@@ -1874,6 +1918,15 @@ fn clicked_panel_phase(bubble_hit: bool, story_actor: Option<u32>) -> Option<que
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_ready_nest_accepts_place_after_the_native_delay() {
+        assert!(!place_ready(GUIDE6_CONFIRM, Some(5), 450));
+        assert!(!place_ready(GUIDE6_READY, Some(5), 449));
+        assert!(!place_ready(GUIDE6_READY, Some(6), 450));
+        assert!(place_ready(GUIDE6_READY, Some(5), 450));
+        assert!(!place_ready(0, Some(5), 900));
+    }
 
     #[test]
     fn guided_confirmation_changes_only_the_first_egg_once() {
