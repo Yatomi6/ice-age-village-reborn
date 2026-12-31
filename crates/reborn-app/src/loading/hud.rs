@@ -290,6 +290,11 @@ pub(in crate::loading) struct Habitat {
     /// sommet (`UI+0x240`), donc l'XP de sortie de tutoriel attend que la
     /// saisie du nom soit refermée (research/243).
     naming_open: Cell<bool>,
+    /// Fin de la chaîne du tutoriel : après la nurserie, la récompense de
+    /// `Breeding1` et les deux répliques de Sid qui montrent les pièces puis
+    /// les glands (`GUIDE6_COINS` → `GUIDE6_ACORNS` → 0). C'est là que le
+    /// jeu original demande le nom du village (research/243).
+    tutorial_over: Cell<bool>,
     /// 004e7784 cas 2 déjà appliqué à la scène (acteurs 0 et 1).
     second_placed: Cell<bool>,
     focused_actor: Cell<Option<u32>>,
@@ -725,6 +730,7 @@ impl Habitat {
             exit_clock: Cell::new(0),
             exit_last: Cell::new(0),
             naming_open: Cell::new(false),
+            tutorial_over: Cell::new(false),
             second_placed: Cell::new(false),
             focused_actor: Cell::new(None),
             step: Stage::Tools,
@@ -1302,6 +1308,12 @@ impl Habitat {
         self.naming_open.set(open);
     }
 
+    /// Chaîne du tutoriel vidée : nurserie faite, récompense de `Breeding1`
+    /// versée, répliques des pièces et des glands refermées.
+    pub(in crate::loading) fn tutorial_over(&self) -> bool {
+        self.tutorial_over.get()
+    }
+
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
         self.advance_arrival(elapsed);
@@ -1844,12 +1856,14 @@ impl Habitat {
             return true;
         }
         // 00530348 : un relâchement produit un seul événement 0x42.
-        if currency_hint(self.guide6.get()).is_some() {
-            self.guide6.set(if self.guide6.get() == GUIDE6_COINS {
-                GUIDE6_ACORNS
-            } else {
-                0
-            });
+        if let Some((next, over)) = currency_hint_next(self.guide6.get()) {
+            if over {
+                // Après la réplique des glands, la chaîne du tutoriel est
+                // vide : `FUN_006f7e3c` ne trouve plus d'étape qui bloque et
+                // `FUN_004cc6d0` peut ouvrir le panneau du nom.
+                self.tutorial_over.set(true);
+            }
+            self.guide6.set(next);
             self.step_started.set(elapsed);
             return true;
         }
@@ -2207,6 +2221,17 @@ const GUIDE6_CONFIRM: u8 = 6;
 const GUIDE6_READY: u8 = 7;
 const GUIDE6_COINS: u8 = 8;
 const GUIDE6_ACORNS: u8 = 9;
+
+/// Suite de la chaîne du tutoriel après la réplique des pièces
+/// (`GUIDE6_COINS` → `GUIDE6_ACORNS`) puis des glands (`GUIDE6_ACORNS` → 0,
+/// chaîne vidée : `tutorial over`). `00530348` : un relâchement = un événement.
+fn currency_hint_next(state: u8) -> Option<(u8, bool)> {
+    match state {
+        GUIDE6_COINS => Some((GUIDE6_ACORNS, false)),
+        GUIDE6_ACORNS => Some((0, true)),
+        _ => None,
+    }
+}
 
 fn currency_hint(state: u8) -> Option<(usize, usize)> {
     match state {
@@ -2654,6 +2679,19 @@ mod tests {
         assert!(exit.award_exit_xp(Some(0), cd1_bit1(clock), &mut game));
         assert_eq!((game.level, game.xp), (2, 0));
         assert_eq!(exit, TutorialExit::LevelUpPanel);
+    }
+
+    /// La chaîne du tutoriel se termine sur la réplique des glands : c'est
+    /// seulement là que le panneau du nom du village peut s'ouvrir.
+    #[test]
+    fn the_tutorial_chain_ends_on_the_acorn_hint() {
+        assert_eq!(
+            currency_hint_next(GUIDE6_COINS),
+            Some((GUIDE6_ACORNS, false))
+        );
+        assert_eq!(currency_hint_next(GUIDE6_ACORNS), Some((0, true)));
+        assert_eq!(currency_hint_next(0), None);
+        assert_eq!(currency_hint_next(GUIDE6_READY), None);
     }
 
     /// Le panneau `0x33` (nom du village) est le sommet de la pile de

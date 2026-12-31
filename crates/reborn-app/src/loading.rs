@@ -371,11 +371,9 @@ impl LoadingScreen {
             return;
         }
         if !self.naming.borrow().open {
-            // `FUN_004cc6d0` : aucun nom enregistré et tutoriel terminé.
-            let tutorial_over = self
-                .preview
-                .as_ref()
-                .is_some_and(|hud| hud.step() == reborn_core::tutorial::Stage::Exhausted);
+            // `FUN_004cc6d0` : aucun nom enregistré et chaîne du tutoriel
+            // vidée (nurserie, récompense, répliques des pièces et des glands).
+            let tutorial_over = self.preview.as_ref().is_some_and(|hud| hud.tutorial_over());
             let ready = self.naming.borrow().zones.is_some()
                 && self.village_name.borrow().stored().is_none()
                 && tutorial_over;

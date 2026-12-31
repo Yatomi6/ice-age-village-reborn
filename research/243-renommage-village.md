@@ -47,8 +47,10 @@ fiches de type 1 restent non attribuées.
 - `crates/reborn-app/src/loading.rs` : panneau `0x33`.
   `naming_zones` lit `blobs/19_051.bin` et rend les trois rectangles ;
   `naming_input` ouvre le panneau quand **aucun nom n'est enregistré**
-  (`VillageName::stored() == None`) et que le tutoriel est épuisé
-  (`Stage::Exhausted`) ; le clavier de la machine remplace le clavier logiciel
+  (`VillageName::stored() == None`) et que **la chaîne du tutoriel est vidée** :
+  `Habitat::tutorial_over()` n'est vrai qu'après la nurserie, la récompense de
+  `Breeding1` et les deux répliques de Sid des pièces puis des glands
+  (`GUIDE6_COINS` → `GUIDE6_ACORNS` → 0, `currency_hint_next`) ; le clavier de la machine remplace le clavier logiciel
   Android (`FUN_004cac78` → `VirtualKeyboard::ShowKeyboard`) : saisie par
   `get_char_pressed`, `Retour arrière` pour effacer, `Entrée` ou clic sur la
   zone du bouton pour valider ; `naming_draw` peint titre, champ (libellé
@@ -57,11 +59,11 @@ fiches de type 1 restent non attribuées.
   `pub(in crate::loading)` pour que le panneau compose sa police ;
   `exit_award_blocked(stage, naming_open)` retient l'XP de sortie de tutoriel
   (`004aca24` lit le panneau du sommet, `UI+0x240`) tant que le panneau `0x33`
-  n'est pas refermé. **Conséquence vérifiée par le propriétaire** : le
-  renommage doit venir **à la fin du tutoriel**, pas à la montée au niveau 2 ;
-  sans cette garde, le panneau 0xb (`LevelUpPanel`) s'ouvrait par-dessus. Ordre
-  désormais : fin de file → panneau `0x33` → validation → XP de sortie →
-  panneau 0xb.
+  n'est pas refermé (garde de principe : avec le déclencheur corrigé, le
+  panneau arrive après la sortie de tutoriel). **Retour du propriétaire** : le
+  renommage ne vient ni à la file vidée ni à la montée au niveau 2 mais **après
+  la nurserie et après les répliques de Sid qui montrent les pièces puis les
+  glands** — d'où le déclencheur `Habitat::tutorial_over()` ci-dessus.
 
 Tests : `le_nom_du_village_egal_au_libelle_par_defaut_n_est_pas_conserve`,
 `le_nom_du_village_saisi_est_conserve` (cœur),
