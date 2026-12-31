@@ -13,10 +13,13 @@ use std::collections::BTreeMap;
 // fichier.
 #[path = "birds.rs"]
 mod birds;
+#[path = "movement.rs"]
+mod movement;
 #[path = "panorama.rs"]
 pub(super) mod panorama;
 #[path = "walkers.rs"]
 mod walkers;
+use movement::{Edit, Site};
 
 // 0052f40c, 0065bfd0, 0065c000, profil standard.
 const GRID: IsoGrid = IsoGrid {
@@ -94,6 +97,7 @@ struct Sheet {
 
 #[derive(Clone, Copy)]
 struct Placement {
+    site: Option<Site>,
     sheet: u16,
     animation: usize,
     world: [f32; 2],
@@ -633,6 +637,7 @@ fn pose_world(x: i32, y: i32, width: u16, height: u16) -> Option<[f32; 2]> {
 /// L'aperçu du panneau (00714304, vtable 019341a0) n'écrit jamais la grille :
 /// seul 0070bdd0, au début de l'effet d'arrivée, appelle 0070f130 et donc
 /// 0073bdf4 → 0065ced4.
+#[derive(Clone, Copy)]
 struct Footprint {
     rect: reborn_core::village::Rect,
     mask: u32,
@@ -717,45 +722,6 @@ impl Pan {
     }
 }
 
-/// Bonus de décoration cumulé d'un habitat, `FUN_00499c54 @ 0x499c54` :
-/// somme des auras (`FUN_008696e4`, marge 3 tuiles) des décorations posées
-/// (`type == 2`, `21_001` `ints[7]` = `+0x104`) qui chevauchent l'empreinte,
-/// majorées du VIP `DecoBonus_Increase` (`FUN_0049a1fc`). Profil sans
-/// progression VIP : `vip.deco = 0`, donc aucune majoration d'aura.
-fn preview_deco_bonus(
-    map: &reborn_formats::village::Village,
-    elements: &[reborn_formats::tables::ElementDef],
-    model: &reborn_formats::tables::ElementDef,
-    x: i32,
-    y: i32,
-) -> i32 {
-    let auras: Vec<_> = map
-        .objects
-        .iter()
-        .filter_map(|o| {
-            let d = elements.iter().find(|e| e.name == o.name)?;
-            (d.type_ == 2 && d.ints[7] != 0).then(|| {
-                reborn_formats::shop::DecorationAura::from_decoration(
-                    o.x,
-                    o.y,
-                    i32::from(d.width),
-                    i32::from(d.height),
-                    d.ints[7] as i32,
-                    reborn_formats::shop::DECO_AURA_MARGIN_TILES,
-                )
-            })
-        })
-        .collect();
-    reborn_formats::shop::compute_deco_bonus_pct(
-        x,
-        y,
-        i32::from(model.width),
-        i32::from(model.height),
-        &auras,
-        0,
-    )
-}
-
 pub(super) struct Projection {
     pan: std::cell::Cell<Option<Pan>>,
     residents: Option<Residents>,
@@ -765,6 +731,9 @@ pub(super) struct Projection {
     plot_layers: Vec<([f32; 2], usize)>,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
+    model_labels: Vec<String>,
+    edit: Edit,
+    drag: Option<(Vec2, Vec2)>,
     candidate: Option<(Placement, [f32; 2])>,
     /// 00551770 et 0071ee64 : la marche des acteurs, mise à jour au dessin.
     walkers: std::cell::RefCell<walkers::Herd>,
@@ -805,8 +774,6 @@ pub(super) struct Projection {
     occupied: std::cell::Cell<bool>,
     pub(super) passage: Passage,
     family: Option<reborn_core::tutorial::FirstFamily>,
-    /// Bonus de décoration cumulé de l'habitat (`objet+0x27c`, `FUN_00499c54`).
-    deco_bonus: i32,
 }
 
 impl Sheet {
@@ -1003,7 +970,7 @@ impl Projection {
         let mut sheets = BTreeMap::new();
         let mut objects = Vec::new();
         let mut prepare = |name: &str, x: i32, y: i32| {
-            let model = elements.iter().find(|e| e.name == name)?;
+            let (model_index, model) = elements.iter().enumerate().find(|(_, e)| e.name == name)?;
             let id = model.sprite_id;
             let sheet = match sheets.entry(id) {
                 std::collections::btree_map::Entry::Vacant(slot) => {
@@ -1045,6 +1012,7 @@ impl Projection {
             // 0073c23c et 0073d134, orientation +f1 nulle.
             let world = pose_world(x, y, model.width, model.height)?;
             Some(Placement {
+                site: Site::new(model_index, model, x, y),
                 sheet: id,
                 animation,
                 world,
@@ -1079,7 +1047,7 @@ impl Projection {
         let mut ordered: Vec<Placement> = objects.into_iter().map(|(_, item)| item).collect();
         let mut residents = None;
         let mut habitat = None;
-        let mut deco_bonus = 0;
+
         let candidate = if market {
             let shop = reborn_formats::tables::parse_shop_entries(
                 &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
@@ -1099,10 +1067,6 @@ impl Projection {
             // dans la sauvegarde d'origine (`ani_sloth (4, 7)`).
             let cell = GRID.cell([CENTER[0] as i32, CENTER[1] as i32])?;
             let (x, y) = reborn_core::tutorial::first_habitat_anchor(&map, &elements, model, cell)?;
-            deco_bonus = preview_deco_bonus(&map, &elements, model, x, y);
-            if deco_bonus != 0 {
-                eprintln!("Décorations : bonus cumulé de l'habitat {deco_bonus} %.");
-            }
             eprintln!("Contrôle P19 depuis {cell:?} vers ({x},{y}), sans achat.");
             let mut building = prepare(&model.name, x, y)?;
             // 00497fc8 puis 0052fd10 : l'aperçu (00714304) et l'habitat arrivé
@@ -1227,6 +1191,7 @@ impl Projection {
                     residents: false,
                     market_visible: false,
                     production_ms: 0,
+                    site: None,
                 },
             );
         }
@@ -1290,6 +1255,9 @@ impl Projection {
             plot_layers,
             sheets,
             objects: ordered,
+            model_labels: elements.into_iter().map(|m| m.loc_key).collect(),
+            edit: Edit::Idle,
+            drag: None,
             candidate,
             walkers: std::cell::RefCell::new(herd),
             quest_marker: std::cell::Cell::new(None),
@@ -1306,13 +1274,12 @@ impl Projection {
             shop_opened: std::cell::RefCell::new(None),
             passage: Passage::default(),
             family,
-            deco_bonus,
         })
     }
 
     /// Bonus de décoration de l'habitat placé (`objet+0x27c`).
     pub(super) fn deco_bonus_pct(&self) -> i32 {
-        self.deco_bonus
+        self.current_bonus()
     }
 
     /// 004e7784 cas 2 (ELF 0x3e77c0 → 0x3e7850, research/187) : acteur 0 posé
@@ -1461,13 +1428,16 @@ impl Projection {
 
     // 006f0d04 and 0078baac, first rectangle of the first animation frame.
     pub(super) fn placement_top(&self, width: i32, now: u64) -> Option<Vec2> {
-        let (obj, center) = self.candidate.as_ref()?;
+        let obj = self
+            .moving_object()
+            .or_else(|| self.candidate.as_ref().map(|c| &c.0))?;
+        let center = self.pan.get()?.center.to_array();
         let sheet = self.sheets.get(&obj.sheet)?;
         let rect = Self::first_rect(sheet, obj.animation)?;
         let (_, zoom, _) = self.passage.sample(now)?;
         let [x, y] = screen(
             obj.world,
-            *center,
+            center,
             zoom,
             [width as f32 / 2., REFERENCE_HEIGHT / 2.],
         );
@@ -1692,34 +1662,10 @@ impl Projection {
 
     // 0073c548 et 007399fc. Le pivot et l'origine sont les coins opposés.
     pub(super) fn hit_animal(&self, p: Vec2, width: u32, now: u64) -> Option<bool> {
-        let (obj, origin) = self.candidate.as_ref()?;
-        let (_, zoom, _) = self.passage.sample(now)?;
-        let center = self.pan.get()?.center.to_array();
-        let a = GRID.cell(origin.map(|v| v as i32))?;
-        let b = GRID.cell(obj.world.map(|v| v as i32))?;
-        let corners = [a, [b[0], a[1]], b, [a[0], b[1]]].map(|cell| {
-            let world = GRID.project(cell.map(|v| v as f32)).map(|v| v as f32);
-            Vec2::from_array(screen(
-                world,
-                center,
-                zoom,
-                [width as f32 / 2., REFERENCE_HEIGHT / 2.],
-            ))
-        });
-        let mut inside = false;
-        let p = p.trunc();
-        for i in 0..4 {
-            let a = corners[i];
-            let b = corners[(i + 1) % 4];
-            if a.y.min(b.y) < p.y
-                && p.y <= a.y.max(b.y)
-                && p.x <= a.x.max(b.x)
-                && p.x <= a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y)
-            {
-                inside = !inside;
-            }
-        }
-        Some(inside)
+        Some(intro::hud::guide6_target_hit(
+            self.guide_target_polygon(width, now)?,
+            p,
+        ))
     }
 
     pub(super) fn draw(
@@ -2704,6 +2650,7 @@ mod tests {
             residents: false,
             market_visible: false,
             production_ms: 0,
+            site: None,
         };
         let mut keys = vec![100];
         let mut ordered = vec![place(0, 0, [0., 0.], None)];
@@ -2771,6 +2718,7 @@ mod tests {
             residents: false,
             market_visible: false,
             production_ms: 0,
+            site: None,
         }];
         insert_sorted(
             &mut keys,
@@ -2786,6 +2734,7 @@ mod tests {
                 residents: false,
                 market_visible: false,
                 production_ms: 0,
+                site: None,
             },
         );
         insert_sorted(
@@ -2802,6 +2751,7 @@ mod tests {
                 residents: true,
                 market_visible: false,
                 production_ms: 0,
+                site: None,
             },
         );
         assert_eq!(
@@ -2873,6 +2823,7 @@ mod tests {
             residents: false,
             market_visible: false,
             production_ms: 0,
+            site: None,
         }];
         insert_sorted(
             &mut keys,
@@ -2888,6 +2839,7 @@ mod tests {
                 residents: true,
                 market_visible: false,
                 production_ms: 0,
+                site: None,
             },
         );
         assert_eq!(keys, vec![0x0308_4001, 0x030b_4000]);

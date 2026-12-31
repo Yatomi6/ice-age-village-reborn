@@ -46,3 +46,22 @@ restaure l’occupation et la visibilité de l’original et retire la copie,
 donc sans transfert en cas d’annulation. 004dca2c appelle 004c9264.
 Le client de démarrage relit start.data et seul le nom est persisté
 par loading/profile.rs. L’identité de ces objets dans IceAgeMap reste ouverte.
+
+## Textes et contrôles
+
+La table relative 01659640, indice 7, mène à 005627dc (UI+710).
+00565854 indexe 0165a560 par fiche moins sept. La fiche 7 prend la clé
+du modèle +18 (0056587c), localisée par 0057a99c et centrée par 0057aa08
+(police 0x520, alignement 3 comme P6/10). Les fiches 12 et 13
+(0056f2a0 et 0056ec20) emploient 016607cf et 016607e8, les mêmes clés
+que [P6/17 et 18](88-p6.md). 005e0850 cas 7 impose le fond 73 sur
+le profil standard. 005f28ec prépare aussi un texte de bonus pour le
+type 2. Le filtre tactile +2a8 de 0073c548 dépend des états objet +2b4
+et +2a0 (0073d204, 0073d254). Aucun champ unique de permission identifié.
+
+004aa22c–004aa498 définit les trois séries de frames de UI+4e0, dont
+398 pour la rotation neutralisée et 323 pour la croix pressée.
+
+006f0d04 ramène à zéro un y négatif à partir de −1000 inclus et
+strictement supérieur à moins deux fois la hauteur maximale des boutons
+au repos (006f13d4). Le cas concerne surtout les grands arbres.

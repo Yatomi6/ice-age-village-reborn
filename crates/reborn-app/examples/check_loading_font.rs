@@ -60,7 +60,7 @@ fn counts(rgba: &[u8]) -> (usize, usize) {
 async fn main() {
     let cache = std::fs::canonicalize(std::env::args_os().nth(1).expect("chemin du cache requis"))
         .expect("cache introuvable");
-    let screen = load_on_black(&cache);
+    let mut screen = load_on_black(&cache);
     screen.draw();
     let image = get_screen_data();
     let (visible, pink) = counts(&image.bytes);

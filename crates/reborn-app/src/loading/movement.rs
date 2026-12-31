@@ -1,0 +1,375 @@
+//! Déplacement sur la grille du village. Voir research/254.
+use super::*;
+use reborn_core::village::{building_key, Grid, Mask, Rect};
+use reborn_formats::tables::ElementDef;
+
+#[derive(Clone, Copy)]
+pub(super) struct Site {
+    footprint: Footprint,
+    priority: i32,
+    model_index: usize,
+    kind: u16,
+    subtype: u16,
+    bonus: i32,
+}
+
+impl Site {
+    pub(super) fn new(model_index: usize, m: &ElementDef, x: i32, y: i32) -> Option<Self> {
+        let priority = match m.type_ {
+            0 => HABITAT_PRIORITY,
+            1 | 2 => map_priority(m.type_, m.subtype, m.v144, &m.name)?,
+            _ => return None,
+        };
+        Some(Self {
+            footprint: Footprint {
+                rect: Rect {
+                    x,
+                    y,
+                    width: m.height.into(),
+                    height: m.width.into(),
+                },
+                mask: walkers::mask(m)?,
+            },
+            priority,
+            model_index,
+            kind: m.type_,
+            subtype: m.subtype,
+            bonus: m.ints[7] as i32,
+        })
+    }
+
+    fn road(self) -> bool {
+        (self.kind, self.subtype) == (2, 2)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Edit {
+    Idle,
+    Selected(usize),
+    Moving { index: usize, original: Placement },
+}
+
+// 00497444. Le point et la taille sont exprimés dans le même repère que le HUD.
+fn cell_at(center: Vec2, offset: Vec2, zoom: f32) -> Option<[i32; 2]> {
+    GRID.cell((center + offset / zoom).to_array().map(|v| v as i32))
+}
+
+fn origin(rect: Rect) -> [f32; 2] {
+    GRID.project([rect.x as f32, rect.y as f32])
+        .map(|v| v as f32)
+}
+
+impl Placement {
+    fn preview(self, grid: &Grid, [x, y]: [i32; 2], market: bool) -> Option<Self> {
+        let f = self.site?.footprint;
+        let requested = Rect { x, y, ..f.rect };
+        let mask = Mask::Object(f.mask);
+        let r = if market {
+            let (x, y) = grid.market_anchor(requested, mask)?;
+            Rect { x, y, ..requested }
+        } else {
+            grid.placement_anchor(requested, mask)?
+        };
+        if !grid.can_place(r, f.mask) {
+            return None;
+        }
+        self.at(r)
+    }
+
+    fn at(mut self, r: Rect) -> Option<Self> {
+        let site = self.site.as_mut()?;
+        site.footprint.rect = r;
+        self.world = pose_world(
+            r.x,
+            r.y,
+            r.height.try_into().ok()?,
+            r.width.try_into().ok()?,
+        )?;
+        self.key = building_key(
+            site.priority,
+            (r.x as i16, r.y as i16),
+            (r.width as f32 * 0.5, r.height as f32 * 0.5),
+            GRID.half.into(),
+        );
+        Some(self)
+    }
+}
+
+impl Projection {
+    // 00499c54, profil sans majoration VIP. Les positions changent pendant la partie.
+    pub(super) fn current_bonus(&self) -> i32 {
+        use reborn_formats::shop::{
+            compute_deco_bonus_pct, DecorationAura, DECO_AURA_MARGIN_TILES,
+        };
+        let Some(h) = self.habitat.as_ref() else {
+            return 0;
+        };
+        let auras: Vec<_> = self
+            .objects
+            .iter()
+            .filter_map(|obj| {
+                let site = obj.site?;
+                let r = site.footprint.rect;
+                (site.kind == 2 && site.bonus != 0).then(|| {
+                    DecorationAura::from_decoration(
+                        r.x,
+                        r.y,
+                        r.height as i32,
+                        r.width as i32,
+                        site.bonus,
+                        DECO_AURA_MARGIN_TILES,
+                    )
+                })
+            })
+            .collect();
+        let r = h.rect;
+        compute_deco_bonus_pct(r.x, r.y, r.height as i32, r.width as i32, &auras, 0)
+    }
+
+    pub(in crate::loading) fn selected_habitat(&self) -> Option<bool> {
+        match self.edit {
+            Edit::Selected(i) => Some(self.objects[i].residents),
+            _ => None,
+        }
+    }
+
+    pub(in crate::loading) fn selected_label(&self) -> Option<&str> {
+        let Edit::Selected(i) = self.edit else {
+            return None;
+        };
+        Some(self.model_labels.get(self.objects[i].site?.model_index)?)
+    }
+
+    pub(in crate::loading) fn moving_road(&self) -> bool {
+        self.moving_object()
+            .and_then(|o| o.site)
+            .is_some_and(Site::road)
+    }
+
+    pub(super) fn moving_object(&self) -> Option<&Placement> {
+        match self.edit {
+            Edit::Moving { index, .. } => self.objects.get(index),
+            _ => None,
+        }
+    }
+
+    pub(in crate::loading) fn moving(&self) -> bool {
+        self.moving_object().is_some()
+    }
+
+    pub(in crate::loading) fn pick(&mut self, p: Vec2, width: i32, now: u64) -> Option<()> {
+        let center = self.pan.get()?.center.to_array();
+        let zoom = self.passage.sample(now)?.1;
+        let grid = self.walkers.borrow().grid()?;
+        let mut picked = None;
+        for (i, obj) in self.objects.iter().enumerate() {
+            let Some(site) = obj.site else { continue };
+            let r = site.footprint.rect;
+            if grid.blocked(
+                r,
+                Mask::Override(0x400),
+                reborn_core::village::Bounds::Strict,
+            ) {
+                continue;
+            }
+            let (x, y) = (r.x, r.y);
+            let (u, v) = (x + r.width as i32, y + r.height as i32);
+            let polygon = [[x, y], [u, y], [u, v], [x, v]].map(|cell| {
+                screen(
+                    GRID.project(cell.map(|c| c as f32)).map(|c| c as f32),
+                    center,
+                    zoom,
+                    [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+                )
+            });
+            if intro::hud::guide6_target_hit(polygon, p)
+                && picked.is_none_or(|(key, _)| obj.key >= key)
+            {
+                picked = Some((obj.key, i));
+            }
+        }
+        let index = picked?.1;
+        let item = self.objects[index];
+        // Sans rectangle de sprite, 006f0d04 ne peut pas positionner la barre.
+        Self::first_rect(self.sheets.get(&item.sheet)?, item.animation)?;
+        self.edit = Edit::Selected(index);
+        Some(())
+    }
+
+    pub(in crate::loading) fn select_action(&mut self, take: bool) -> Option<()> {
+        let Edit::Selected(index) = self.edit else {
+            return None;
+        };
+        self.edit = Edit::Idle;
+        if take {
+            let original = self.objects[index];
+            let f = original.site?.footprint;
+            self.walkers.get_mut().release(f.rect, f.mask);
+            self.edit = Edit::Moving { index, original };
+            self.pan.set(Some(Pan::new(origin(f.rect).into())));
+        }
+        Some(())
+    }
+
+    fn replace_site(&mut self, index: usize, obj: Placement) -> Option<()> {
+        let f = obj.site?.footprint;
+        if obj.residents {
+            self.habitat = Some(f);
+            self.candidate = Some((obj, origin(f.rect)));
+        }
+        self.objects[index] = obj;
+        Some(())
+    }
+
+    pub(in crate::loading) fn finish_move(&mut self, confirm: bool) -> Option<()> {
+        let Edit::Moving { index, original } = self.edit else {
+            return None;
+        };
+        let obj = if confirm {
+            self.objects[index]
+        } else {
+            original
+        };
+        let site = obj.site?;
+        let f = site.footprint;
+        if confirm && !self.walkers.get_mut().grid()?.can_place(f.rect, f.mask) {
+            return None;
+        }
+        self.replace_site(index, obj)?;
+        self.walkers.get_mut().occupy(f.rect, f.mask);
+        if site.road() {
+            // 006f1e9c → 004dee10, raccords des routes.
+            let roads = self
+                .objects
+                .iter()
+                .filter_map(|o| {
+                    let s = o.site?;
+                    let r = s.footprint.rect;
+                    s.road().then_some((r.x, r.y))
+                })
+                .collect();
+            for item in &mut self.objects {
+                if let Some(s) = item.site.filter(|s| s.road()) {
+                    let r = s.footprint.rect;
+                    item.animation = road_animation(&roads, r.x, r.y);
+                }
+            }
+        }
+        self.edit = Edit::Idle;
+        self.drag = None;
+        Some(())
+    }
+
+    fn propose(&mut self, center: Vec2, offset: Vec2, zoom: f32) -> Option<()> {
+        let index = match self.edit {
+            Edit::Moving { index, .. } => index,
+            Edit::Idle if !self.occupied.get() => self.objects.iter().position(|o| o.residents)?,
+            _ => return None,
+        };
+        let item = self.objects[index];
+        let cell = cell_at(center, offset, zoom)?;
+        let grid = self.walkers.get_mut().grid()?;
+        let initial = offset == Vec2::ZERO && item.residents && !self.occupied.get();
+        let preview = item.preview(&grid, cell, initial)?;
+        let r = preview.site?.footprint.rect;
+        self.replace_site(index, preview)?;
+        self.pan.set(Some(Pan::new(origin(r).into())));
+        Some(())
+    }
+
+    pub(in crate::loading) fn gesture(
+        &mut self,
+        p: Vec2,
+        width: i32,
+        now: u64,
+        pressed: bool,
+        released: bool,
+        placing: bool,
+    ) -> Option<bool> {
+        let center = self.pan.get()?.center;
+        let zoom = self.passage.sample(now)?.1;
+        if pressed {
+            self.drag = Some((p, center));
+        }
+        let (start, base) = self.drag?;
+        if released {
+            self.drag = None;
+        }
+        let delta = start - p;
+        // 004ad540/55c : relâchement court, par axe dans le repère logique.
+        if delta.abs().max_element() <= 0x22 as f32 {
+            if released && placing {
+                self.propose(
+                    center,
+                    p.trunc() - vec2((width >> 1) as f32, REFERENCE_HEIGHT / 2.),
+                    zoom,
+                );
+            }
+            return Some(placing);
+        }
+        let target = base + delta / zoom;
+        if placing {
+            self.propose(target, Vec2::ZERO, zoom);
+        } else {
+            self.pan.set(Some(Pan::new(target)));
+        }
+        Some(true)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pan_changes_the_proposal_pivot_and_depth_before_arrival() {
+        let r = Rect {
+            x: 4,
+            y: 7,
+            width: 4,
+            height: 4,
+        };
+        let mask = 0x46;
+        let old = Placement {
+            sheet: 0,
+            animation: 0,
+            scale: 0.5,
+            world: [0.; 2],
+            key: 0,
+            residents: true,
+            walker: None,
+            market_visible: false,
+            production_ms: 0,
+            site: Some(Site {
+                footprint: Footprint { rect: r, mask },
+                priority: HABITAT_PRIORITY,
+                model_index: 0,
+                kind: 0,
+                subtype: 0,
+                bonus: 0,
+            }),
+        }
+        .at(r)
+        .unwrap();
+        let mut grid = Grid::new(14, 14, vec![1; 196]).unwrap();
+        let start = Vec2::from(origin(r));
+        let target = Vec2::from(origin(Rect { x: 8, y: 8, ..r }));
+        let zoom = 2.;
+        let delta = (target - start) * zoom;
+        let cell = cell_at(start + delta / zoom, Vec2::ZERO, zoom).unwrap();
+        assert_eq!(cell, [8, 8]);
+        assert_eq!(cell_at(start, delta, zoom), Some(cell));
+        let next = old.preview(&grid, cell, true).unwrap();
+        assert_ne!(next.key, old.key);
+        assert_eq!(next.world, pose_world(8, 8, 4, 4).unwrap());
+        let destination = next.site.unwrap().footprint.rect;
+        assert!(grid.can_place(destination, mask));
+        grid.occupy(destination, mask);
+        assert!(grid.can_place(r, mask));
+        assert!(!grid.can_place(destination, mask));
+        let locked = Grid::new(14, 14, vec![0x401; 196]).unwrap();
+        assert!(old.preview(&locked, cell, false).is_none());
+        assert!(old.preview(&locked, cell, true).is_none());
+    }
+}
