@@ -461,14 +461,10 @@ impl Habitat {
             space,
             line_height,
         );
-        let placement_preview = std::env::var("REBORN_HUD_PREVIEW").as_deref() == Ok("market");
+        // Profil neuf : les cinq messages du tutoriel sont chargés (plus de
+        // mode de diagnostic).
         let mut messages = Vec::new();
-        let keys = if placement_preview {
-            &MESSAGES[..]
-        } else {
-            &MESSAGES[..2]
-        };
-        for &key in keys {
+        for &key in MESSAGES.iter() {
             let raw = lang.get(key)?;
             validate(raw, &font, header)?;
             let text = wrap(raw, rows[113][5] as f32, &font)?;
@@ -541,8 +537,8 @@ impl Habitat {
         let bubble = Sprite::load(cache, rows[109][5], &[98, 99])?;
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
-        // P19 is still incomplete. Only expose the isolated market profile.
-        let (panel, market, habitat_entity, nest_times) = if placement_preview {
+        // Profil neuf : panneau d'achat, marché et nurserie toujours chargés.
+        let (panel, market, habitat_entity, nest_times) = {
             let models = reborn_formats::tables::parse_elements(
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
@@ -570,8 +566,6 @@ impl Habitat {
                 Some(model.name.clone()),
                 Some([model.ints[1].into(), model.ints[2].into()]),
             )
-        } else {
-            (None, None, None, None)
         };
         let breeding_reward = quests
             .def("Breeding1")
@@ -579,12 +573,8 @@ impl Habitat {
         let reunion = panel
             .as_ref()
             .and_then(|p| companion::Reunion::load(cache, lang, &p.title));
-        let nursery_panel = if placement_preview {
-            companion::NurseryPanel::load(cache, lang, &panel.as_ref()?.title)
-        } else {
-            None
-        };
-        if placement_preview {
+        let nursery_panel = companion::NurseryPanel::load(cache, lang, &panel.as_ref()?.title);
+        {
             eprintln!(
                 "P30 : {}",
                 if nursery_panel.is_some() {

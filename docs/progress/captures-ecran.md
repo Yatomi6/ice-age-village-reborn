@@ -7,7 +7,7 @@ travaille dans un **écran X virtuel** (`Xvnc`), invisible.
 
 ```bash
 eval "$(bash tools/infra/ecran-virtuel.sh start 1280x720)"   # exporte DISPLAY=:97
-REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh &
+REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh &
 sleep 10
 import -window root /tmp/shot.png          # capture de l'écran virtuel
 xdotool mousemove 640 360 click 1          # clic (coordonnées de l'écran virtuel)

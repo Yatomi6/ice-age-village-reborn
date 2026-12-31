@@ -2,7 +2,7 @@
 
 > **OBLIGATOIRE avant de terminer un lot** : recopier dans ta réponse finale la
 > commande de lancement du jeu et ce que le propriétaire doit voir :
-> `REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+> `REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
 > (depuis la racine du dépôt). Sans elle, le propriétaire ne peut pas juger ton
 > travail. Ajoute aussi le SHA complet de ton dernier commit.
 
@@ -30,7 +30,7 @@ voir à l'écran :
 
 ```bash
 cd /home/yatomi/code/perso/ice-age-village-reborn
-REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
 ```
 
 Un lot sans cette commande n'est pas vérifiable : le propriétaire ne peut pas

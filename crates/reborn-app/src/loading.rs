@@ -224,55 +224,39 @@ impl LoadingScreen {
             Err(_) => language_index()?,
         };
         let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
-        let mode = std::env::var("REBORN_HUD_PREVIEW").ok();
-        let second_story = mode.as_deref() == Some("story2");
+        // Options de lancement : **deux seulement** — la langue
+        // (`REBORN_P55_LANG`, plus haut) et la sauvegarde on/off. Sans
+        // sauvegarde (défaut), chaque lancement est une première ouverture :
+        // rien n'est lu ni écrit.
+        let save_on = std::env::var("REBORN_SAVE_ON")
+            .map(|v| v == "1" || v.eq_ignore_ascii_case("true"))
+            .unwrap_or(false);
+        eprintln!(
+            "Lancement : profil neuf, langue {}, sauvegarde {}.",
+            index,
+            if save_on { "on" } else { "off" }
+        );
         let dialogue = intro::Dialogue::load(
             cache,
             &lang,
             &font_header,
             mapping.as_deref()?,
             &advances,
-            second_story,
+            false,
         )?;
-        if second_story {
-            eprintln!("Diagnostic isolé P55, file 004e7784 (U030).");
-            return Some(Self {
-                projection: None,
-                preview: None,
-                intro: Some(dialogue),
-                dialogue_open: true,
-                background,
-                background_header,
-                font_atlas,
-                font_header,
-                mapping,
-                advances,
-            });
-        }
-        let isolated = mode.as_deref() == Some("1");
         let mut first_open = FirstOpen::from_48c6b4();
         let dialogue_open = first_open.take_dialogue();
-        if isolated {
-            eprintln!("Diagnostic P0 Habitat isolé par REBORN_HUD_PREVIEW=1.");
-        } else {
-            eprintln!(
-                "Lancement : logo puis branche de première ouverture 0048c6b4 (P55), attente 1000 ms, zoom 1000 ms avec callback 004975f8, consigne P0 cas 0 ; trajet automatique du boot vers 0048c6b4 : U028."
-            );
-        }
+        eprintln!(
+            "Lancement : logo puis branche de première ouverture 0048c6b4 (P55), attente 1000 ms, zoom 1000 ms avec callback 004975f8, consigne P0 cas 0 ; trajet automatique du boot vers 0048c6b4 : U028."
+        );
         if !dialogue_open {
             eprintln!("P55 non demandé : drapeaux de première ouverture incomplets (U028).");
         }
         // P55 → 00504e98 : attente 1000, zoom 1000 vers (-56,147,×2,2) avec
-        // callback 004975f8 (P0 cas 0), attente 1500. La scène et le HUD sont
-        // donc chargés pour le parcours normal comme pour le diagnostic.
-        let projection = if isolated {
-            None
-        } else {
-            Some(village::Projection::load(
-                cache,
-                mode.as_deref() == Some("market"),
-            )?)
-        };
+        // callback 004975f8 (P0 cas 0), attente 1500.
+        // La première famille et l'habitat candidat viennent des tables du
+        // profil neuf (`21_002`), plus d'un mode de diagnostic.
+        let projection = Some(village::Projection::load(cache, true)?);
         let preview = Some(intro::hud::Habitat::load(
             cache,
             index,

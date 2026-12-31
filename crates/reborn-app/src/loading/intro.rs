@@ -745,7 +745,7 @@ impl Dialogue {
 /// Second dialogue de l'histoire (004e7784 cas 2) : l'attente de 1000 ms par
 /// 006f3c24, puis les sept répliques de `SECOND_STORY_LINES`. Il n'est ouvert
 /// que lorsqu'un `TutorialExit` passe à `SecondStory`, sans le diagnostic
-/// `REBORN_HUD_PREVIEW=story2` qui reste disponible à part.
+/// La file du second dialogue n'est plus isolée par une option de lancement.
 pub(super) struct SecondScreen {
     exit: reborn_core::tutorial::TutorialExit,
     dialogue: Dialogue,

@@ -3,7 +3,7 @@
 # aucune fenêtre n'apparaît sur l'écran du propriétaire.
 #
 #   eval "$(bash tools/infra/ecran-virtuel.sh start)"   # exporte DISPLAY=:97
-#   REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run <cache> &
+#   REBORN_P55_LANG=1 ./dev run <cache> &
 #   sleep 10
 #   import -window root /tmp/shot.png                   # capture (DISPLAY exporté)
 #   xdotool mousemove 640 360 click 1                   # clic si besoin

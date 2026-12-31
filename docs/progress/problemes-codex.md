@@ -8,7 +8,7 @@ inventée, `UNKNOWNS` quand la source manque.
 ## Capturer l'écran (indispensable pour ces problèmes)
 
 ```bash
-REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh &
+REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh &
 sleep 8
 GEOM=$(bash tools/infra/fenetre-jeu.sh 1280x720)   # -> "x,y 1280x720"
 grim -g "$GEOM" /tmp/shot.png
