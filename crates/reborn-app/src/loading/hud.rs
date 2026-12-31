@@ -262,7 +262,7 @@ pub(in crate::loading) struct Habitat {
     panel: Option<companion::Panel>,
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
-    placement_press: Cell<Option<(usize, Vec2)>>,
+    placement_press: Cell<Option<(usize, bool)>>,
     /// Sortie du tutoriel : profil local niveau 1, XP 0, seuils 21_011.
     game: std::cell::RefCell<reborn_core::Game>,
     /// 006f6aac → 004cc21c → 004aca24 → 00526f88 → 004bcc38(0xb).
@@ -1701,8 +1701,12 @@ impl Habitat {
         self.panel.as_ref()?.edit_action(habitat, p, w)
     }
 
-    pub(in crate::loading) fn placement_button(&self) -> Option<(usize, Vec2)> {
+    pub(in crate::loading) fn placement_button(&self) -> Option<(usize, bool)> {
         self.placement_press.get()
+    }
+
+    pub(in crate::loading) fn take_placement_button(&self) -> Option<(usize, bool)> {
+        self.placement_press.take()
     }
 
     // 006f0d04 et 006f0604.
@@ -1734,6 +1738,10 @@ impl Habitat {
         if (-1000.0..0.0).contains(&left.y) && left.y > -2. * height {
             left.y = 0.;
         }
+        let group = f32::from(a.w) + f32::from(b.w) + f32::from(c.w) + 2. * 10.;
+        if left.x >= -1000. && left.x + group <= width as f32 + 1000. {
+            left.x = left.x.max(0.).min(width as f32 - group);
+        }
         let middle = left + vec2(f32::from(a.w) + 10., 0.);
         let right = middle + vec2(f32::from(b.w) + 10., 0.);
         if left.x < 0. || left.y < 0. || right.x + f32::from(c.w) > width as f32 {
@@ -1742,26 +1750,28 @@ impl Habitat {
         }
         let point = Vec2::from(mouse_position()) / unit;
         let cancel = reborn_core::tutorial::placement_cancel_frame(moving, false);
-        if is_mouse_button_pressed(MouseButton::Left) {
-            let hit = [(left, a), (middle, b), (right, c)]
-                .into_iter()
-                .position(|(origin, r)| {
-                    reborn_core::tutorial::placement_button_hit(
-                        origin.to_array(),
-                        [r.w as f32, r.h as f32],
-                        point.to_array(),
-                    )
-                });
-            self.placement_press.set(hit.map(|i| (i, point)));
-            self.confirm_press
-                .set((!moving && hit == Some(0)).then_some(point));
-        }
-        if self.confirm_press.get() != Some(point) {
-            self.confirm_press.set(None);
-        }
+        let hit = [(left, a), (middle, b), (right, c)]
+            .into_iter()
+            .position(|(origin, r)| {
+                reborn_core::tutorial::placement_button_hit(
+                    origin.to_array(),
+                    [r.w as f32, r.h as f32],
+                    point.to_array(),
+                )
+            });
+        let start = if is_mouse_button_pressed(MouseButton::Left) {
+            hit
+        } else {
+            self.placement_press.get().map(|(i, _)| i)
+        };
+        self.placement_press.set(start.map(|i| (i, hit == Some(i))));
+        let active = start.filter(|&i| hit == Some(i));
+        self.confirm_press
+            .set((!moving && active == Some(0)).then_some(point));
         let pressed = |i| {
-            self.placement_press.get() == Some((i, point))
-                && is_mouse_button_down(MouseButton::Left)
+            active == Some(i)
+                && (is_mouse_button_down(MouseButton::Left)
+                    || is_mouse_button_pressed(MouseButton::Left))
         };
         let check = if pressed(0) { 321 } else { 59 };
         let cancel = if moving && pressed(2) { 323 } else { cancel };

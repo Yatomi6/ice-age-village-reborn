@@ -327,12 +327,8 @@ impl Projection {
         let item = self.objects[index];
         let cell = cell_at(center, offset, zoom)?;
         let grid = self.walkers.get_mut().grid()?;
-        let initial = offset == Vec2::ZERO && item.residents && !self.occupied.get();
-        let preview = item.preview(&grid, cell, initial)?;
-        let r = preview.site?.footprint.rect;
-        self.replace_site(index, preview)?;
-        self.pan.set(Some(Pan::new(origin(r).into())));
-        Some(())
+        let preview = item.preview(&grid, cell, false)?;
+        self.replace_site(index, preview)
     }
 
     pub(in crate::loading) fn gesture(
@@ -347,13 +343,18 @@ impl Projection {
         let center = self.pan.get()?.center;
         let zoom = self.passage.sample(now)?.1;
         if pressed {
-            self.drag = Some((p, center));
+            let base = if placing {
+                origin(self.objects[self.preview_index()?].site?.footprint.rect).into()
+            } else {
+                center
+            };
+            self.drag = Some((p, base));
         }
         let (start, base) = self.drag?;
         if released {
             self.drag = None;
         }
-        let delta = start - p;
+        let delta = p - start;
         // 004ad540/55c : relâchement court, par axe dans le repère logique.
         if delta.abs().max_element() <= 0x22 as f32 {
             if released && placing {
@@ -365,11 +366,10 @@ impl Projection {
             }
             return Some(placing);
         }
-        let target = base + delta / zoom;
         if placing {
-            self.propose(target, Vec2::ZERO, zoom);
+            self.propose(base, delta, zoom);
         } else {
-            self.pan.set(Some(Pan::new(target)));
+            self.pan.set(Some(Pan::new(base - delta / zoom)));
         }
         Some(true)
     }

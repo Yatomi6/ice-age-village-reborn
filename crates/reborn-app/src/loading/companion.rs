@@ -501,6 +501,7 @@ impl InstantDialog {
 }
 
 pub(super) struct Panel {
+    held: std::cell::Cell<Option<usize>>,
     other: Option<Vec<Vec<i16>>>,
     pub(super) captions: [String; 2],
     rows: Vec<Vec<i16>>,
@@ -594,8 +595,10 @@ impl Panel {
             return None;
         }
         let frames = [0, 3, 4, 7].map(|i| rows[i][6] as usize);
+        let mut required = frames.to_vec();
+        required.extend([0, 3, 4, 7].map(|i| rows[i][20] as usize));
         let background = Sprite::load(cache, base[5], &[base[6] as usize])?;
-        let controls = Sprite::load(cache, rows[3][5], &frames)?;
+        let controls = Sprite::load(cache, rows[3][5], &required)?;
         controls.header.frames[frames[1]].bounds?;
         let picture_name = {
             let file = reborn_formats::tables::sprite_archive(model.v12c)?;
@@ -633,8 +636,9 @@ impl Panel {
                     [(0, 0), (2, 4), (4, 6), (5, 7), (6, 8)]
                         .iter()
                         .all(|&(i, j)| {
-                            p7.get(i)
-                                .is_some_and(|r| r.len() == 30 && r[5..8] == rows[j][5..8])
+                            p7.get(i).is_some_and(|r| {
+                                r.len() == 30 && r[5..8] == rows[j][5..8] && r[20] == rows[j][20]
+                            })
                         })
                         && p7.get(1).is_some_and(|r| {
                             r.len() == 30
@@ -667,6 +671,7 @@ impl Panel {
             // via `getLangString`. La planche `21_001` donne `ElementName_Ani_Sloth`
             // pour le modèle `ani_sloth` (lang/22.pak_000.bin, research/225).
             species: species_label(lang, &model.loc_key)?,
+            held: Default::default(),
             selection_state: std::cell::Cell::new(FRESH_SELECTION_STATE),
             picture,
             picture_frame,
@@ -718,6 +723,37 @@ impl Panel {
         Some(fiche_hit(edit_pos(rows, i, w), f.bounds?, rect, p))
     }
 
+    // La croix visible de P6/P7 est centrée sur la fiche (research/117).
+    fn edit_hit(&self, rows: &[Vec<i16>], i: usize, p: Vec2, w: i32) -> bool {
+        if i == 0 {
+            let frame = &self.controls.header.frames[rows[i][6] as usize];
+            if frame
+                .bounds
+                .is_some_and(|b| fiche_hit(edit_pos(rows, i, w), b, Some(b), p))
+            {
+                return true;
+            }
+        }
+        self.button_hit(rows, i, p, w) == Some(true)
+    }
+
+    fn pressed(&self, rows: &[Vec<i16>], buttons: &[usize], unit: Vec2, w: i32) -> Option<usize> {
+        let p = Vec2::from(mouse_position()) / unit;
+        if is_mouse_button_pressed(MouseButton::Left) {
+            self.held.set(
+                buttons
+                    .iter()
+                    .copied()
+                    .find(|&i| self.edit_hit(rows, i, p, w)),
+            );
+        } else if !is_mouse_button_down(MouseButton::Left) {
+            self.held.set(None);
+        }
+        self.held
+            .get()
+            .filter(|&i| buttons.contains(&i) && self.edit_hit(rows, i, p, w))
+    }
+
     pub(super) fn other_available(&self) -> bool {
         self.other.is_some()
     }
@@ -731,7 +767,7 @@ impl Panel {
         };
         [index, 0]
             .into_iter()
-            .find(|&i| self.button_hit(rows, i, p, w) == Some(true))
+            .find(|&i| self.edit_hit(rows, i, p, w))
             .map(|i| i == index)
     }
 
@@ -745,7 +781,8 @@ impl Panel {
     ) {
         let Some(rows) = &self.other else { return };
         let pos = |i| edit_pos(rows, i, w);
-        let frame = |i: usize| rows[i][6] as usize;
+        let pressed = self.pressed(rows, &[0, 2, 5], unit, w);
+        let frame = |i: usize| rows[i][if pressed == Some(i) { 20 } else { 6 }] as usize;
         self.controls.draw(frame(0), pos(0) * unit, unit);
         self.background.draw(frame(1), pos(1) * unit, unit * HD);
         for i in [2, 5] {
@@ -818,7 +855,8 @@ impl Panel {
         view: Viewport,
     ) {
         let pos = |i| self.pos(i, w);
-        let frame = |i: usize| self.rows[i][6] as usize;
+        let pressed = self.pressed(&self.rows, &[0, 3, 4, 7], unit, w);
+        let frame = |i: usize| self.rows[i][if pressed == Some(i) { 20 } else { 6 }] as usize;
         for i in FICHE_ORDER {
             if i == 1 {
                 // Le fond est à l'échelle du groupe /28 (006e1844, indice 2).

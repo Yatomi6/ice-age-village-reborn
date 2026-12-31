@@ -436,7 +436,8 @@ impl LoadingScreen {
                 if (placing || hud.can_edit())
                     && scene.selected_habitat().is_none()
                     && !scene.zoom_input(size)
-                    && is_mouse_button_down(MouseButton::Left)
+                    && (is_mouse_button_down(MouseButton::Left)
+                        || is_mouse_button_pressed(MouseButton::Left))
                 {
                     gesture = Some(placing);
                 }
@@ -712,8 +713,8 @@ impl LoadingScreen {
             }
             let placing = hud.can_place() || scene.moving();
             let free = hud.can_edit();
-            if let Some((button, start)) = hud.placement_button().filter(|_| placing) {
-                if p != start {
+            if let Some((button, inside)) = hud.take_placement_button().filter(|_| placing) {
+                if !inside {
                     return true;
                 }
                 if button == 1 {
