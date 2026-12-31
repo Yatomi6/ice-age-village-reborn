@@ -1,5 +1,5 @@
-# 220 — Nurserie du tutoriel 6
-Sonde Macroquad retirée, profil market FR, achats habitat et compagnon simulés, guide forcé à P30.
-À 960×640, release_at(372,377) atteint 5 (006fad18), adoption 00670858, coût 1000, reste 2000.
-À x=372, y=477/501/530 touchent aussi 5, y=228/300 sont hors zone (rect de 28_001 frame 9).
-19_030 et [73](73-panneau-p30.md) §5 distinguent libellés, compteurs, images et minuteries conditionnelles. P6 00589bd4 → 0059f140 → 005ae524 → 005b990c, trois tests négatifs → 005b999c, clé MessageContextButtonComplete (016609ff).
+# 220 — Nurserie du tutoriel 6, correction du premier essai
+004e2368 ouvre P30 puis teste 006704f8 et 00670738 (résultat inversé à 004e2700) : sans nid correspondant, 004e2fc8 → 00670858 avant tout clic P30.
+0066f1c8 : durée non écoulée → état 2, callback 00675510 → 00671f6c(0) ; [73](73-panneau-p30.md) §4–5 : 36_003 frame 2, nom localisé, action Instant.
+016731e0[4] = 006fa868 → 006f87e0 : flèche direction 2 en (005450f0(P30,5,2)+15, Y5), filtre 006fad18. 00671f6c demande confirmation puis émet 0x13.
+006fa868 ne donne pas de texte à 006f6804. 006fa984 et 006fab60 concernent les devises. Réplique de Sid à identifier, sans texte de substitution.
