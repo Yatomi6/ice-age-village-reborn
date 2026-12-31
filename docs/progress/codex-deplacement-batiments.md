@@ -18,7 +18,7 @@ la langue 1, sans écriture de profil. Captures dans /tmp uniquement.
   croix rouge sur l’habitat et de la coche sur l’habitat, la paroi peinte,
   un sapin et une route. Les occupants suivent l’habitat. Les raccords
   changent après confirmation de la route. Le bouton de rotation de la
-  route est grisé. Rotation et rangement ne font pas partie de cette commande.
+  route est grisé. Le rangement reste hors périmètre.
 - Après les captures, mutualisation du test de clic, validation des fiches
   chargées et correction du bord supérieur de la barre. Ces derniers
   ajustements ont été testés par la suite Rust, sans nouvelle capture.
@@ -27,6 +27,21 @@ Tests en cours de travail avec `cargo test --locked -p reborn-app`,
 205 réussites, 8 ignorés. Les tests de grille, de projection et de
 profondeur fonctionnent sans cache. Vérification finale par `./dev check`
 seul, car la commande agent finish exécute aussi tools/check.sh.
+
+## Flèches, rotation et zoom
+
+[Sources et adaptation Linux](../../research/255-fleches-rotation-zoom.md).
+Nouveau parcours sur Xvnc 1280 × 720, captures privées sous /tmp.
+Les quatre flèches suivent les côtés de l’empreinte pendant la pose.
+Contrôle à la molette aux deux limites du zoom et en village libre.
+Le bouton bleu retourne le premier habitat avec son occupant, puis la
+paroi peinte en village libre. Les deux orientations sont conservées
+après validation dans la session. La rotation reste désactivée sur route.
+
+La molette change la hauteur visible d’une rangée de grille par cran.
+Le pincement a été testé par calcul, sans appareil tactile.
+`cargo test --locked -p reborn-app` donne 209 réussites et 8 tests ignorés.
+DEP-SAVE concerne aussi l’orientation.
 
 ## UNKNOWNS à intégrer
 
