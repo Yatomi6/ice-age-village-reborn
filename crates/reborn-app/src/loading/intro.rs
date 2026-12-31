@@ -7,10 +7,9 @@ use reborn_formats::bsprite::{aframe_index, fmodule_index, Module};
 
 // Profil HD, 006e1c60 et 006e1ebc.
 /// Centre vertical de la réplique de Sid, mesuré sur la capture de
-/// référence du 30 décembre 2026 (Waydroid 1305 × 662) : cadre 50..439,
-/// bleu intérieur 84..411 -> centre 239 dans l'unité 640 du jeu.
-/// research/223.
-const QUEST_REPLY_CENTER_Y: i32 = 239;
+/// l'original du 31 décembre 2026 (1914 × 1048) : bleu de la bulle
+/// 233..512 -> centre 0,355 × 640 = 227. research/223 §8.
+const QUEST_REPLY_CENTER_Y: i32 = 227;
 
 const HD: f32 = 1.33;
 const MARGIN: i32 = 30;
@@ -609,23 +608,29 @@ impl Dialogue {
             self.portrait.extra_flags,
         );
         // 006f4ae8 conserve le widget 1 et ne remplace que X et le miroir.
+        // Réplique de quête (`center_y` fourni) : bulle et portrait sont posés
+        // d'après la capture de l'original du 31 décembre 2026 (1914 × 1048) :
+        // bleu de la bulle 501..1335 × 233..512, anneau du portrait 99..377.
+        // Centre (0,480 · w ; 0,355 · 640), échelle 1,0 de la référence 640
+        // (bulle 511 = 509 mesuré, anneau 173 = 170 mesuré). research/223 §8.
+        let quete = center_y.is_some();
+        let k = if quete { 1.0 } else { HD };
+        let anchor = if quete {
+            vec2(w as f32 * 0.480, pos(bubble_row).y)
+        } else {
+            pos(bubble_row)
+        };
         let mut portrait_pos = vec2(pos(portrait_anchor).x, pos(&self.rows[1]).y);
-        if let Some(bas) = center_y {
-            // Réplique de quête : le portrait se pose **à côté** de la bulle,
-            // à sa gauche et centré sur elle (capture de référence du
-            // 30 décembre : portrait 22..399, panneau 400..1299 ; research/223
-            // §7). `-255` est le `bounds.x` de la frame 58 de la bulle, dans
-            // l'unité du widget (`HD`).
+        if quete {
             let frame = PORTRAIT_FRAMES[current.side];
             let b = self.portrait.header.frames.get(frame).and_then(|f| f.bounds);
             let (bx, by, bw, bh) = b.map_or((0., 0., 0., 0.), |b| {
                 (b.x as f32, b.y as f32, b.w as f32, b.h as f32)
             });
-            let bulle_gauche = pos(bubble_row).x - 255.0 * HD;
-            let centre = bas as f32;
+            let centre = vec2(w as f32 * 0.124, 0.372 * 640.);
             portrait_pos = vec2(
-                bulle_gauche - (bx + bw) * scale,
-                centre - (by + bh * 0.5) * scale,
+                centre.x - (bx + bw * 0.5) * scale,
+                centre.y - (by + bh * 0.5) * scale,
             );
         }
         self.portrait.draw_oriented(
@@ -637,10 +642,9 @@ impl Dialogue {
         self.tail.draw(tail[6] as usize, pos(tail) * unit, unit);
 
         // 00619f8c, un bloc de texte court sans titre.
-        let anchor = pos(bubble_row);
         let line_height = self.height + self.leading;
         let block = current.text.lines().count() as i32 * line_height - self.leading;
-        let h = |i: usize| (self.bubble.header.frames[i].bounds.unwrap().h as f32 * HD) as i32;
+        let h = |i: usize| (self.bubble.header.frames[i].bounds.unwrap().h as f32 * k) as i32;
         let margin = MARGIN;
         let extra = (block + 2 * margin - h(58) - h(60)).max(0);
         let half = (h(58) + extra + h(60)) / 2;
@@ -654,7 +658,7 @@ impl Dialogue {
         let top = center - half;
         let draw = |i, y: i32, sy| {
             self.bubble
-                .draw(i, vec2(anchor.x, y as f32) * unit, unit * HD * vec2(1., sy))
+                .draw(i, vec2(anchor.x, y as f32) * unit, unit * k * vec2(1., sy))
         };
         draw(58, top, 1.);
         if extra > 0 {
@@ -684,7 +688,11 @@ impl Dialogue {
                 }
             }
         }
-        let center_text = pos(text_row) + vec2((text_row[5] / 2) as f32, (text_row[6] / 2) as f32);
+        let center_text = if quete {
+            vec2(anchor.x, anchor.y)
+        } else {
+            pos(text_row) + vec2((text_row[5] / 2) as f32, (text_row[6] / 2) as f32)
+        };
         let font = Font::new(
             Atlas {
                 id: 2,

@@ -55,3 +55,20 @@
    (`anchor.x − 255 × HD`, `bounds.x` de la frame 58), centré verticalement sur elle —
    mesure de la capture de référence : portrait 22..399 × 66..375, panneau 400..1299 ×
    50..439. Les autres dialogues gardent l'ancrage des lignes du widget.
+
+## 8. Agencement de la réplique mesuré sur l'original (capture du 31 décembre, 1914 × 1048)
+Mesures par balayage de pixels (`magick -crop ... txt:-`) sur la capture de l'original :
+- **Bulle** (bleu `#29ACFF`) : x **501..1335**, y **233..512** -> centre **(0,480 · w ; 0,355 · 640
+  = 227)**, largeur **509** en unité 640, hauteur **170**.
+- **Portrait** (anneau blanc) : x **99..377** -> centre **0,124 · w**, diamètre **170-173**
+  (frame 8 de `26_003`, 173 × 176) ; centre vertical ≈ **0,372 · 640 = 238**.
+- **Flèche orange** : x 923..1042, y **610..713** (pointe en bas) ; la bulle de quête est
+  juste derrière (son bord haut ≈ 690) : la flèche se pose **au-dessus**, pointe ~12 unités
+  dans le bord haut -> `quest_pointer_target` = centre du bord haut de la bulle de quête.
+- **Conséquence** : la réplique de quête n'est **pas** peinte à l'ancrage des lignes de
+  `19_055` (bulle (622, 541), portrait (143, 503) = bas-gauche) ni à l'échelle `HD` 1,33 :
+  elle est peinte à l'**échelle 1,0** de la référence 640 (bulle 511 = 509 mesuré, anneau
+  173 = 170 mesuré) et **centrée** comme sur la capture. `intro.rs::draw_widget_at` :
+  `quete` porte `k = 1.0`, `anchor.x = 0,480 · w`, portrait centré en `(0,124 · w ;
+  0,372 · 640)` et bloc de texte centré sur la bulle. Les autres dialogues gardent `HD`,
+  l'ancrage des lignes et leur flèche verte.

@@ -34,6 +34,15 @@
   ouvert, voir research/223 §7.
 - Vérification à l'écran non refaite (pas de capture xvfb dans ce lot).
 
+## Agencement refait sur la capture de l'original (31 décembre, 1914 × 1048)
+- Bulle centrée en `(0,480 · w ; 0,355 · 640)`, **échelle 1,0** (la 1,33 de `HD` rendait la
+  bulle 1,33 × trop large : 680 au lieu de 509 mesuré).
+- Portrait centré en `(0,124 · w ; 0,372 · 640)`, à gauche de la fenêtre (anneau 173).
+- Texte centré sur la bulle.
+- `QUEST_REPLY_CENTER_Y = 227` (0,355 × 640).
+- Les autres dialogues gardent `HD`, l'ancrage des lignes et leur flèche verte.
+- Disque du bas de bulle : toujours ouvert (module 154 de la frame 60 de `28_002`).
+
 ## Reste à faire
 - ~~Flèche orange~~ **résolu** : c'est la flèche de pointage du tutoriel (`POINTERS`,
   animations 50/52 de la planche des boutons P0, `01673110`) — `draw_quest_pointer`
