@@ -123,3 +123,37 @@ Référence (hors dépôt, découpe de la barre au niveau 2, 1455 × 110,
 
 **Notes** : `research/208`, `215`, `219`, `244`, `247`, `248`,
 `docs/progress/relais-hud-barre-superieure*.md`.
+
+---
+
+## 3. Fond derrière la boutique (B4) — le décor périphérique
+
+**Constat du propriétaire** : « le fond derrière la boutique ne ressemble
+toujours pas à l'original » (écart **B4**).
+
+Référence (hors dépôt, 1914 × 1048, viewport actif `x 25..1888`) :
+`/home/yatomi/Pictures/Screenshots/screenshot-2026-12-30_17-29-27-waydroid.png`
+(écran `SHOP`).
+
+### Acquis (sourcé)
+
+- P19 (924 × 555 à (14, 57)), l'**eau animée** `58_006` anim 2 et l'origine
+  d'eau `y = 327` sont justes ; le viewport suit le rapport d'aspect
+  (`width = size[0] × 640 / size[1]`, facteur mesuré 1,6375).
+- Le dernier lot a trouvé que la boutique peint le fond à l'**échelle 0,7** et
+  non au zoom du tutoriel (voir `research/252-b4-fond-boutique-7.md`).
+
+### Ce qui manque (mesuré sur la capture)
+
+- **ciel dégradé** : (42,163,229) en `y = 0` → (103,204,237) en `y = 250`
+  (le client efface avec `SKY` = (41,173,255) uniforme) ;
+- **nuage** vers `x = 1800, y = 400` ;
+- **bordure neige/rochers** dès `y ≈ 990` ;
+- **marges d'eau** ≈168 px à gauche, ≈181 px à droite (de `y ≈ 535` à 950).
+
+Les lots 4 et 5 ont relu sans succès `00494228`, `004cff30`, `004d0208`,
+`00497640`, `0051ad10`, `0052adb0` ; le chemin `Stage::Market`
+(`village.rs`, ~l. 1531-1603) **saute `ground_frames` et `plot_layers`**.
+
+**Fichiers** : `crates/reborn-app/src/loading/village.rs`.
+**Notes** : `research/198`, `205`, `252`, `docs/progress/relais-b4-fond-boutique-*.md`.

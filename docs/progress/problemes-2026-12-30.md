@@ -7,7 +7,7 @@ courante. À transformer en écarts + lots.
 ## Déjà suivis dans `ecarts-tutoriel.md`
 
 1. ~~**V4** — l'ombre au sol des oiseaux manque.~~ **clos** (lot `v2-ombres-3`, validé le 31 décembre).
-2. **B4** — le fond derrière la boutique ne correspond pas.
+2. **B4** — le fond derrière la boutique ne correspond pas. **→ confié à Codex.**
 3. ~~**B7** — la croix de fermeture de la boutique est incorrecte.~~ **retiré des problèmes** (propriétaire, 31 décembre).
 4. **H3** — impossible de déplacer l'habitat pendant le tutoriel.
 5. **V5** — la barre supérieure du HUD : agencement et contenu.
