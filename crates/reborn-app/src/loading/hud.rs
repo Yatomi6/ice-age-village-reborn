@@ -814,8 +814,16 @@ impl Habitat {
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         if self.guide6.get() == GUIDE6_TARGET {
             if let Some(scene) = &screen.projection {
+                let now = (get_time() * 1000.) as u64;
                 self.guide_polygon
-                    .set(scene.guide_target_polygon(w, (get_time() * 1000.) as u64));
+                    .set(scene.guide_target_polygon(w, now));
+                // 006faaf8..006fab30 : flèche du pas 1 pointée sur la cible
+                // +0x68 par `006f6d24(UI+0x3b8, cible, direction 1, 0, 0, 0,
+                // 0)` ; 01673110[1] = 52 (table de libiceage.so).
+                let anchor = scene.guide_target_arrow(w, now);
+                if let Some(source) = guide_arrow_source(self.guide6.get(), anchor) {
+                    self.draw_guide_pointer(unit, elapsed, source);
+                }
             }
         }
         {
@@ -1062,6 +1070,25 @@ impl Habitat {
                 POINTERS[step],
                 source,
             );
+        }
+    }
+
+    /// Flèche de pointage du guidage : `006f6d24` pose l'animation
+    /// `01673110[direction]` de la planche `24_004` sur le point projeté de la
+    /// cible (`00869888`). Même échantillonnage que les flèches de P0.
+    fn draw_guide_pointer(&self, unit: Vec2, elapsed: u64, source: Vec2) {
+        let h = &self.buttons.header;
+        let Some(anim) = h.anims.get(GUIDE_POINTER) else {
+            return;
+        };
+        let Some(t) = Timeline::new(*anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS) else {
+            return;
+        };
+        let pose = t.sample(elapsed.saturating_sub(self.step_started.get()), 0);
+        let (origin, flags) = pose.placement(source.to_array(), [1.; 2], 1., 0);
+        if let Some(frame) = pose.frame {
+            self.buttons
+                .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
         }
     }
 
@@ -1580,6 +1607,8 @@ impl Habitat {
                 // 006faa3c passe l'entrée au compteur 1 : le pan absorbe
                 // l'événement, puis 006fad2c attend le clic sur +0x68.
                 self.guide6.set(if guide { GUIDE6_TARGET } else { 0 });
+                // La flèche de pointage repart de son rang zéro (01673110).
+                self.step_started.set(elapsed);
                 return true;
             }
             Some(QuestAction::AcceptIntro) => {
@@ -1739,6 +1768,21 @@ impl Habitat {
         } else {
             false
         }
+    }
+}
+
+/// 01673110 (libiceage.so) : animations de la flèche de pointage par
+/// direction — `[49, 52, 51, 50]`. Direction 1, celle du pas 1 du tutoriel 6
+/// (`006f6d24(UI+0x3b8, cible +0x68, 1, 0, 0, 0, 0)`), vaut 52.
+const GUIDE_POINTER: usize = 52;
+
+/// La flèche du guidage n'existe qu'au pas 1 (`guide6 == 1`) et seulement
+/// lorsque la cible a une empreinte écran (`00869888`).
+fn guide_arrow_source(guide6: u8, anchor: Option<Vec2>) -> Option<Vec2> {
+    if guide6 == GUIDE6_TARGET {
+        anchor
+    } else {
+        None
     }
 }
 
@@ -1976,6 +2020,23 @@ mod tests {
         assert!(!guide6_target_hit(polygon, vec2(120., 162.)));
         assert!(!guide6_target_hit(polygon, vec2(80., 130.)));
         assert!(!guide6_target_hit(polygon, vec2(160., 130.)));
+    }
+
+    /// Flèche du pas 1 du tutoriel 6 : animation 52 (01673110[1]) de la planche
+    /// `24_004`, présente à `guide6 == 1` et pointée sur l'ancre de l'habitat ;
+    /// absente aux autres pas et quand la cible n'est pas projetée.
+    #[test]
+    fn guide_pointer_points_the_habitat_only_on_step_one() {
+        assert_eq!(GUIDE_POINTER, 52);
+        assert_eq!(GUIDE6_TARGET, 1);
+        let anchor = vec2(320., 200.);
+        assert_eq!(
+            guide_arrow_source(1, Some(anchor)).map(|v| v.to_array()),
+            Some([320., 200.])
+        );
+        assert!(guide_arrow_source(GUIDE6_PANEL, Some(anchor)).is_none());
+        assert!(guide_arrow_source(GUIDE6_P30, Some(anchor)).is_none());
+        assert!(guide_arrow_source(1, None).is_none());
     }
 
     /// Clic dans l'empreinte → P6 ouvert avec l'état +0xec 3 (libellé

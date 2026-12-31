@@ -460,6 +460,8 @@ pub(super) struct Panel {
     pub(super) title: String,
     pub(super) buy: String,
     pub(super) complete: String,
+    /// Libellé localisé de l'espèce (état 2/3), cf. `species_label`.
+    pub(super) species: String,
     selection_state: std::cell::Cell<u16>,
     picture: Sprite,
     picture_frame: usize,
@@ -549,6 +551,12 @@ impl Panel {
             controls,
             buy: lang.get("MessageContextButtonBuy")?.to_owned(),
             complete: lang.get("MessageContextButtonComplete")?.to_owned(),
+            // Le libellé de l'état 2/3 (fiches 8/9) n'est pas le nom brut du
+            // modèle (`ani_sloth`) : `21_001` porte pour chaque élément une clé
+            // localisée `loc_key` (tables.rs, ligne 300) ; le binaire l'affiche
+            // via `getLangString`. La planche `21_001` donne `ElementName_Ani_Sloth`
+            // pour le modèle `ani_sloth` (lang/22.pak_000.bin, research/225).
+            species: species_label(lang, &model.loc_key)?,
             selection_state: std::cell::Cell::new(FRESH_SELECTION_STATE),
             picture,
             picture_frame,
@@ -606,7 +614,7 @@ impl Panel {
         self.selection_state.set(state);
     }
     fn label(&self) -> &str {
-        action_label(self.selection_state.get(), &self.buy, &self.complete)
+        action_label(self.selection_state.get(), &self.buy, &self.species)
     }
     fn picture_bounds(&self) -> (usize, Rect) {
         match self.selection_state.get() {
@@ -829,11 +837,16 @@ fn picture_animation(v12e: u16, state: u16) -> Option<u16> {
 }
 
 // 00573104 (ELF 0x473104) : fiche 12 de P6.
-// Profil neuf : aucun nid correspondant aux tests 00670618, 006704f8,
-// 00670738. 005b999c choisit Complete pour 2/3 (research/220).
-fn action_label<'a>(state: u16, buy: &'a str, complete: &'a str) -> &'a str {
+/// Libellé de l'action d'état 2/3 : la clé localisée de l'élément
+/// (`loc_key` de `21_001`, ex. `ElementName_Ani_Sloth`) et non le nom brut du
+/// modèle (`ani_sloth`). Aucun repli : clé absente → pas de panneau.
+fn species_label(lang: &LoadedLang, loc_key: &str) -> Option<String> {
+    lang.get(loc_key).map(str::to_owned)
+}
+
+fn action_label<'a>(state: u16, buy: &'a str, species: &'a str) -> &'a str {
     match state {
-        2 | 3 => complete,
+        2 | 3 => species,
         _ => buy,
     }
 }
@@ -1134,10 +1147,21 @@ mod tests {
     }
 
     #[test]
+    fn species_label_is_the_localized_element_name() {
+        let mut lang = LoadedLang { entries: vec![] };
+        assert_eq!(species_label(&lang, "ElementName_Ani_Sloth"), None);
+        lang.entries
+            .push(("ElementName_Ani_Sloth".into(), "Sloth".into()));
+        let label = species_label(&lang, "ElementName_Ani_Sloth").unwrap();
+        assert_eq!(label, "Sloth");
+        assert_eq!(action_label(3, "Buy", &label), "Sloth");
+    }
+
+    #[test]
     fn action_label_follows_habitat_state() {
-        assert_eq!(action_label(1, "Buy", "Complete"), "Buy");
-        assert_eq!(action_label(2, "Buy", "Complete"), "Complete");
-        assert_eq!(action_label(3, "Buy", "Complete"), "Complete");
+        assert_eq!(action_label(1, "Buy", "Sloth"), "Buy");
+        assert_eq!(action_label(2, "Buy", "Sloth"), "Sloth");
+        assert_eq!(action_label(3, "Buy", "Sloth"), "Sloth");
         assert_eq!(GUIDE6_SELECTION_STATE, 3);
     }
 

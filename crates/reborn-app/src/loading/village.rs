@@ -1402,6 +1402,22 @@ impl Projection {
         Some(corners)
     }
 
+    // 006faaf8..006fab30 : la flèche du pas 1 du tutoriel 6 est posée par
+    // `006f6d24(UI+0x3b8, cible +0x68, direction 1, 0, 0, 0, 0)`. Son ancre est
+    // le point projeté par `00869888` depuis les champs `+0x240/+0x244` de la
+    // cible, Y diminué de la hauteur × `UI+0x11e50` — exactement la cible du
+    // pan (`Pan::guide_to_habitat`, facteur 0,5).
+    pub(super) fn guide_target_arrow(&self, width: u32, now: u64) -> Option<Vec2> {
+        let (_, zoom, _) = self.passage.sample(now)?;
+        let pan = self.pan.get()?;
+        Some(Vec2::from_array(screen(
+            pan.target.to_array(),
+            pan.center.to_array(),
+            zoom,
+            [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+        )))
+    }
+
     // 006fb440, 0070a4ec, 0078b968.
     fn habitat_height(&self, obj: &Placement, elapsed: u64) -> Option<f32> {
         use reborn_formats::bsprite::{fmodule_index, Module};
