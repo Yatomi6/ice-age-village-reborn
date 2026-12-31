@@ -34,3 +34,24 @@
    même largeur (511) sont `28_002` frames **67** et **68** (`y=-55, 511 × 111`, même
    premier module `FillRect` 488 × 83 que la 60) — à contrôler avant de changer la frame
    peinte. Rien n'a été changé : `UNKNOWNS` (voir la réponse du lot).
+
+## 7. Retours du propriétaire (capture du 31 décembre de notre client)
+1. **Le disque du bas de bulle** : `28_002` frame 60 porte le module **154** (`Image 61 × 61`
+   à `(648, 345)` de la planche) placé en `fmodule x = 195, y = 0`, c'est-à-dire la
+   « place pour une flèche verte » du coin bas-droit. La capture de référence du 30 décembre
+   (`screenshot-2026-12-30_21-10-22-waydroid.png`, panneau 380..1320 × 30..460) montre un
+   panneau arrondi **sans** ce disque : bord blanc continu, nuages aux deux coins hauts.
+   Les frames de même largeur qui contiennent le module 154 sont **60, 67 et 68** ; celles
+   qui portent le coin bas (module 71) **sans** le disque sont **26** (518 × 113), **69** et
+   **70** (543 × 102) — d'autres largeurs, donc d'autres bulles. Aucune frame de bas de
+   bulle 511 × 61 sans disque n'est identifiée → **U (à ajouter), rien n'est changé**.
+2. **La flèche orange est au-dessus de la bulle de quête** : `quest_pointer_target` désigne
+   le centre du **bord haut** de la bulle (`anchor.y`), comme le pointeur du tutoriel
+   au-dessus de l'habitat. `QUEST_POINTER_TIP_RATIO` (0,70, mesure qui mettait la flèche
+   **dans** la bulle) est supprimé ; test renommé
+   `la_pointe_de_la_fleche_orange_tombe_sur_le_bord_haut_de_la_bulle`.
+3. **Le portrait de Sid est à côté de sa fenêtre** : `draw_widget_at` place le portrait
+   (`26_003` frame 8) à gauche de la bulle, bord droit sur le bord gauche de la bulle
+   (`anchor.x − 255 × HD`, `bounds.x` de la frame 58), centré verticalement sur elle —
+   mesure de la capture de référence : portrait 22..399 × 66..375, panneau 400..1299 ×
+   50..439. Les autres dialogues gardent l'ancrage des lignes du widget.

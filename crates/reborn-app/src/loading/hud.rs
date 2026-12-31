@@ -39,10 +39,6 @@ const ACTIONS: [(usize, &str); 5] = [
 ];
 const POINTERS: [usize; 3] = [52, 50, 52];
 
-/// Pointe de la flèche orange sur la bulle de quête : `y de la bulle +
-/// 70 % de sa hauteur` (mesure de la capture du 30 décembre 2026, Waydroid
-/// 1305 × 662 : bulle 454..661, flèche 454..599 ; research/223 §2).
-const QUEST_POINTER_TIP_RATIO: f32 = 0.70;
 const MESSAGES: [&str; 3] = [
     "TutorialsTutorial_1_Habitat_Tools",
     "TutorialsTutorial_1_Habitat_Shop",
@@ -1063,14 +1059,11 @@ impl Habitat {
     }
 
     /// Point désigné par la flèche orange de la bulle de quête, en unité 640 :
-    /// centre horizontal de la bulle, à `QUEST_POINTER_TIP_RATIO` de sa
-    /// hauteur. Mesure de la capture du 30 décembre (Waydroid 1305 × 662) :
-    /// bulle 454..661, flèche 454..599 -> pointe à 70 % (research/223 §2).
+    /// le centre du **bord haut** de la bulle, comme le pointeur du tutoriel
+    /// au-dessus de l'habitat. La flèche est donc posée **au-dessus** de la
+    /// bulle, pointe sur son bord haut. research/223 §7.
     fn quest_pointer_target(anchor: [f32; 4]) -> Vec2 {
-        vec2(
-            anchor[0] + anchor[2] * 0.5,
-            anchor[1] + anchor[3] * QUEST_POINTER_TIP_RATIO,
-        )
+        vec2(anchor[0] + anchor[2] * 0.5, anchor[1])
     }
 
     /// La flèche orange de la réplique de Sid : **la même** que la flèche de
@@ -2301,14 +2294,13 @@ mod tests {
 mod fleche_de_quete_tests {
     use super::*;
 
-    /// La pointe de la flèche orange tombe dans la bulle de quête, à 70 % de
-    /// sa hauteur depuis son bord haut (capture du 30 décembre, research/223).
+    /// La flèche orange est posée **au-dessus** de la bulle de quête : sa
+    /// pointe tombe sur le centre de son bord haut (research/223 §7).
     #[test]
-    fn la_pointe_de_la_fleche_orange_tombe_dans_la_bulle() {
+    fn la_pointe_de_la_fleche_orange_tombe_sur_le_bord_haut_de_la_bulle() {
         let bulle = [815.0, 454.0, 119.0, 207.0];
         let cible = Habitat::quest_pointer_target(bulle);
         assert!((cible.x - (815.0 + 59.5)).abs() < 0.01);
-        assert!((cible.y - (454.0 + 207.0 * 0.70)).abs() < 0.01);
-        assert!(cible.y > bulle[1] && cible.y < bulle[1] + bulle[3]);
+        assert!((cible.y - 454.0).abs() < 0.01);
     }
 }

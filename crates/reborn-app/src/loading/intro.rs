@@ -609,7 +609,25 @@ impl Dialogue {
             self.portrait.extra_flags,
         );
         // 006f4ae8 conserve le widget 1 et ne remplace que X et le miroir.
-        let portrait_pos = vec2(pos(portrait_anchor).x, pos(&self.rows[1]).y);
+        let mut portrait_pos = vec2(pos(portrait_anchor).x, pos(&self.rows[1]).y);
+        if let Some(bas) = center_y {
+            // Réplique de quête : le portrait se pose **à côté** de la bulle,
+            // à sa gauche et centré sur elle (capture de référence du
+            // 30 décembre : portrait 22..399, panneau 400..1299 ; research/223
+            // §7). `-255` est le `bounds.x` de la frame 58 de la bulle, dans
+            // l'unité du widget (`HD`).
+            let frame = PORTRAIT_FRAMES[current.side];
+            let b = self.portrait.header.frames.get(frame).and_then(|f| f.bounds);
+            let (bx, by, bw, bh) = b.map_or((0., 0., 0., 0.), |b| {
+                (b.x as f32, b.y as f32, b.w as f32, b.h as f32)
+            });
+            let bulle_gauche = pos(bubble_row).x - 255.0 * HD;
+            let centre = bas as f32;
+            portrait_pos = vec2(
+                bulle_gauche - (bx + bw) * scale,
+                centre - (by + bh * 0.5) * scale,
+            );
+        }
         self.portrait.draw_oriented(
             PORTRAIT_FRAMES[current.side],
             portrait_pos * unit,

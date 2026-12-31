@@ -24,6 +24,16 @@
   absent de la capture de référence : pas de frame sans disque identifiée → reste ouvert,
   candidates `28_002` frames 67 / 68 (511 × 111).
 
+## Retours du 31 décembre (capture de notre client)
+- **Flèche orange au-dessus** de la bulle de quête : la cible est le centre du bord haut de
+  la bulle (`QUEST_POINTER_TIP_RATIO` supprimé), test mis à jour.
+- **Portrait de Sid à côté** de sa fenêtre : bord droit du portrait sur le bord gauche de la
+  bulle, centré verticalement (mesure : portrait 22..399, panneau 400..1299).
+- **Disque du bas de bulle** : toujours là (module 154 de la frame 60 de `28_002`) ; aucune
+  frame 511 × 61 sans disque identifiée (candidates 26 / 69 / 70 = autres largeurs) →
+  ouvert, voir research/223 §7.
+- Vérification à l'écran non refaite (pas de capture xvfb dans ce lot).
+
 ## Reste à faire
 - ~~Flèche orange~~ **résolu** : c'est la flèche de pointage du tutoriel (`POINTERS`,
   animations 50/52 de la planche des boutons P0, `01673110`) — `draw_quest_pointer`
