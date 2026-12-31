@@ -17,13 +17,20 @@ const PROGRESS_MAX: f32 = 100.0;
 // du layout APK en pixels de l'original. Les valeurs ci-dessous ne sont donc
 // plus des pixels bruts mais des dp/sp multipliés par cette densité.
 const DENSITY_PX_PER_DP: f32 = 180.0 / 160.0;
-// loadingbg.xml : largeur 200 dp → 225,0 px, marge basse 16 dp → 18,0 px.
-const BAR_WIDTH: f32 = 200.0 * DENSITY_PX_PER_DP;
+// Largeur de l'écran de l'original : `wm size` = 1918×1052 sur le Waydroid de
+// l'essai propriétaire (research/58, research/233). C'est le dénominateur qui
+// transforme les pixels de l'appareil en **fractions de largeur d'écran** :
+// ces fractions seules se transportent sur une fenêtre de 960, 955 ou 1280 px.
+const ORIGINAL_SCREEN_WIDTH_PX: f32 = 1918.0;
+// loadingbg.xml : largeur 200 dp → 225,0 px sur l'original, soit 11,73 %.
+const BAR_WIDTH_RATIO: f32 = (200.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
 // progress_bar_blue.xml : coins de 2 dp → 2,25 px. La hauteur d'origine reste
-// wrap_content et n'est toujours pas sourcée (U065) : on garde 2 × le rayon.
-const BAR_RADIUS: f32 = 2.0 * DENSITY_PX_PER_DP;
-const BAR_HEIGHT: f32 = BAR_RADIUS * 2.0;
-const BAR_BOTTOM_MARGIN: f32 = 16.0 * DENSITY_PX_PER_DP;
+// `wrap_content` sur un `<shape>` sans taille intrinsèque : 2 × rayon (4,5 px)
+// reste une hypothèse non sourcée (U065).
+const BAR_RADIUS_RATIO: f32 = (2.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
+const BAR_HEIGHT_RATIO: f32 = (4.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
+// loadingbg.xml : `layout_marginBottom` 16 dp → 18,0 px.
+const BAR_BOTTOM_MARGIN_RATIO: f32 = (16.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
 // Écran studios : la seule source est une **capture propriétaire hors dépôt**
 // de l'original sous Waydroid, pas un asset de l'APK (recherche 179). Le bloc
 // logos y mesure 1361 px de large dans un viewport de jeu de 1863 px, soit
@@ -33,13 +40,40 @@ const STUDIOS_BLOCK_VIEWPORT_WIDTH: f32 = 1863.0;
 const STUDIOS_BLOCK_WIDTH: f32 = 1361.0;
 const STUDIOS_BLOCK_WIDTH_RATIO: f32 = STUDIOS_BLOCK_WIDTH / STUDIOS_BLOCK_VIEWPORT_WIDTH;
 // loadingbg.xml : texte blanc 12 sp → 13,5 px, padding et marge basse de
-// 8 dp → 9,0 px, convertis par la densité de l'appareil.
-// 12 sp × 1,125 = 13,5 px ; `measure_text` et `draw_text` ne prennent pas la
-// même unité, on arrondit au pixel entier voisin pour que la mesure et le
-// dessin restent identiques.
-const TEXT_SIZE: u16 = 14;
-const TEXT_PADDING: f32 = 8.0 * DENSITY_PX_PER_DP;
-const TEXT_MARGIN_BOTTOM: f32 = 8.0 * DENSITY_PX_PER_DP;
+// 8 dp → 9,0 px, convertis par la densité de l'appareil puis rapportés à la
+// largeur de l'écran d'origine.
+// 12 sp × 1,125 = 13,5 px, soit 0,70 % de 1918 px ; `measure_text` prend un
+// `u16` et `draw_text` un `f32`, on arrondit donc la taille à l'entier voisin
+// pour que la mesure et le dessin restent identiques.
+const TEXT_SIZE_RATIO: f32 = (12.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
+const TEXT_PADDING_RATIO: f32 = (8.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
+const TEXT_MARGIN_BOTTOM_RATIO: f32 = (8.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
+
+/// Grandeurs de l'écran de chargement pour une largeur de fenêtre donnée :
+/// chaque valeur est une fraction de `BAR_WIDTH_RATIO` (relevée sur l'original
+/// à 180 ppp) multipliée par la largeur réellement dessinée.
+struct LoadingMetrics {
+    bar_width: f32,
+    bar_radius: f32,
+    bar_height: f32,
+    bar_bottom_margin: f32,
+    text_size: u16,
+    text_padding: f32,
+    text_margin_bottom: f32,
+}
+
+fn loading_metrics(width: f32) -> LoadingMetrics {
+    let width = width.max(1.0);
+    LoadingMetrics {
+        bar_width: width * BAR_WIDTH_RATIO,
+        bar_radius: width * BAR_RADIUS_RATIO,
+        bar_height: width * BAR_HEIGHT_RATIO,
+        bar_bottom_margin: width * BAR_BOTTOM_MARGIN_RATIO,
+        text_size: (width * TEXT_SIZE_RATIO).round().max(1.0) as u16,
+        text_padding: width * TEXT_PADDING_RATIO,
+        text_margin_bottom: width * TEXT_MARGIN_BOTTOM_RATIO,
+    }
+}
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Phase {
     Gameloft,
@@ -182,31 +216,32 @@ impl EcranDemarrage {
             },
         );
 
+        let metrics = loading_metrics(width);
         let bar = progress_bar_geometry(width, height);
-        draw_rounded_rect(bar, WHITE, BAR_RADIUS);
+        draw_rounded_rect(bar, WHITE, metrics.bar_radius);
         let fill_width = bar.w * (progress / PROGRESS_MAX).clamp(0.0, 1.0);
         if fill_width > 0.0 {
             draw_rounded_rect(
                 Rect::new(bar.x, bar.y, fill_width, bar.h),
                 Color::from_rgba(35, 149, 209, 255),
-                BAR_RADIUS,
+                metrics.bar_radius,
             );
             if fill_width > 2.0 && bar.h > 2.0 {
                 draw_rounded_rect(
                     Rect::new(bar.x + 1.0, bar.y + 1.0, fill_width - 2.0, bar.h - 2.0),
                     Color::from_rgba(41, 172, 255, 255),
-                    BAR_RADIUS - 1.0,
+                    metrics.bar_radius - 1.0,
                 );
             }
         }
 
-        let text_width = measure_text(&self.loading_text, None, TEXT_SIZE, 1.0).width;
-        let text_y = bar.y - TEXT_MARGIN_BOTTOM - TEXT_PADDING;
+        let text_width = measure_text(&self.loading_text, None, metrics.text_size, 1.0).width;
+        let text_y = bar.y - metrics.text_margin_bottom - metrics.text_padding;
         draw_text(
             &self.loading_text,
             (width - text_width) * 0.5,
             text_y,
-            f32::from(TEXT_SIZE),
+            f32::from(metrics.text_size),
             WHITE,
         );
     }
@@ -244,11 +279,12 @@ fn studios_block_geometry(screen: Vec2, studios_size: Option<(f32, f32)>) -> Opt
 }
 
 fn progress_bar_geometry(width: f32, height: f32) -> Rect {
+    let metrics = loading_metrics(width);
     Rect::new(
-        (width - BAR_WIDTH) * 0.5,
-        height - BAR_BOTTOM_MARGIN - BAR_HEIGHT,
-        BAR_WIDTH,
-        BAR_HEIGHT,
+        (width - metrics.bar_width) * 0.5,
+        height - metrics.bar_bottom_margin - metrics.bar_height,
+        metrics.bar_width,
+        metrics.bar_height,
     )
 }
 
@@ -308,33 +344,68 @@ mod tests {
         assert_eq!(seen, vec!["Gameloft", "Studios", "Loading", "P55"]);
     }
 
-    /// Hauteur du texte de chargement en pixels : 12 sp × densité, arrondie.
-    fn loading_text_size() -> f32 {
-        f32::from(TEXT_SIZE)
-    }
-
     #[test]
     fn loading_bar_is_centered_and_anchored_to_the_bottom_margin() {
         let bar = progress_bar_geometry(1_280.0, 720.0);
 
-        assert_eq!(bar, Rect::new(527.5, 697.5, 225.0, 4.5));
+        assert!((bar.w - 150.156).abs() < 0.01, "largeur {}", bar.w);
+        assert!((bar.h - 3.003).abs() < 0.01, "hauteur {}", bar.h);
+        assert!((bar.x - (1_280.0 - bar.w) * 0.5).abs() < 0.001);
+        assert!((bar.y - (720.0 - 12.013 - bar.h)).abs() < 0.01, "y {}", bar.y);
     }
 
-    // Densité 180 ppp (research/58) : 200 dp → 225 px, 16 dp → 18 px, 12 sp → 13,5 px.
+    // Fractions relevées sur l'original (écran 1918 px, 180 ppp, research/58 et
+    // research/233) : barre 225 px → 11,731 %, texte 13,5 px → 0,704 %, coins
+    // 2,25 px → 0,117 %, marge basse 18 px → 0,938 %, padding et marge du texte
+    // 9 px → 0,469 %, hauteur 4,5 px → 0,235 % (non sourcée, U065).
     #[test]
-    fn loading_bar_and_text_keep_the_device_density_on_two_screens() {
-        for (width, height) in [(960.0_f32, 600.0_f32), (955.0, 522.0)] {
+    fn loading_bar_and_text_stay_the_same_share_of_the_screen_width() {
+        for (width, height) in [(960.0_f32, 600.0_f32), (955.0, 522.0), (1_280.0, 720.0)] {
+            let metrics = loading_metrics(width);
             let bar = progress_bar_geometry(width, height);
+            let percent = |value: f32| value / width * 100.0;
 
-            assert!((bar.w - 225.0).abs() < 0.001, "largeur {} sur {width}", bar.w);
-            assert!((bar.h - 4.5).abs() < 0.001, "hauteur {} sur {width}", bar.h);
-            assert!((bar.x - (width - bar.w) * 0.5).abs() < 0.001);
-            assert!((bar.y - (height - 18.0 - bar.h)).abs() < 0.001);
             assert!(
-                (loading_text_size() - 14.0).abs() < 0.001,
-                "texte {} sur {width}",
-                loading_text_size()
+                (percent(bar.w) - 11.731).abs() < 0.01,
+                "barre {} % sur {width}",
+                percent(bar.w)
             );
+            assert!(
+                (percent(metrics.bar_height) - 0.235).abs() < 0.01,
+                "hauteur {} % sur {width}",
+                percent(metrics.bar_height)
+            );
+            assert!(
+                (percent(metrics.bar_radius) - 0.117).abs() < 0.01,
+                "coins {} % sur {width}",
+                percent(metrics.bar_radius)
+            );
+            assert!(
+                (percent(metrics.bar_bottom_margin) - 0.938).abs() < 0.01,
+                "marge basse {} % sur {width}",
+                percent(metrics.bar_bottom_margin)
+            );
+            assert!(
+                (percent(metrics.text_padding) - 0.469).abs() < 0.01,
+                "padding texte {} % sur {width}",
+                percent(metrics.text_padding)
+            );
+            assert!(
+                (percent(metrics.text_margin_bottom) - 0.469).abs() < 0.01,
+                "marge texte {} % sur {width}",
+                percent(metrics.text_margin_bottom)
+            );
+            // Le texte est arrondi au pixel entier (measure_text prend un u16) :
+            // 7 px sur 960 et 955, 9 px sur 1280, soit 0,70 % ± 0,03.
+            let text_percent = percent(f32::from(metrics.text_size));
+            assert!(
+                (text_percent - 0.704).abs() < 0.05,
+                "texte {} px = {text_percent} % sur {width}",
+                metrics.text_size
+            );
+            assert_eq!(metrics.text_size, if width > 1_100.0 { 9 } else { 7 });
+            assert!((bar.x - (width - bar.w) * 0.5).abs() < 0.001);
+            assert!((bar.y - (height - metrics.bar_bottom_margin - bar.h)).abs() < 0.001);
         }
     }
 
