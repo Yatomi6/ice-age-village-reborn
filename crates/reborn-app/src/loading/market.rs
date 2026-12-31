@@ -15,8 +15,9 @@ const INITIAL_SCROLL: f32 = 50.;
 // Croix de fermeture de P19 : fiche 5 de 19_019. id 12, x 919, y 52, parent 95,
 // mot +0x0a = 200 soit 28_000 (0066637c), frame 12 (54x54 : FillRect rouge
 // 0xffff0000 et deux images, research/157), frame appuyée +0x28 = 32
-// (research/117 pour la croix de P6). Elle est peinte en dernier, hors de la
-// liste statique, pour passer devant le fond du panneau (fiche 83).
+// (research/117 pour la croix de P6). Elle est peinte a sa place dans
+// STATIC_ROWS, donc AVANT le fond du panneau (fiche 83) : la decoupe du panneau
+// rend le bouton rond de l'original (research/157 S7, essai du proprietaire).
 const CLOSE_ROW: usize = 5;
 const CLOSE_SHEET: i16 = 200;
 const CLOSE_FRAME: usize = 12;
@@ -423,8 +424,8 @@ impl Market {
         let d = p - self.pos(34, w) - vec2(b.x as f32, b.y as f32);
         d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
     }
-    /// 00552bd4 : la zone cliquable est le disque peint par la frame de la
-    /// croix (bounds de la frame 38 de 32_001), pas un rectangle inscrit.
+    /// 00552bd4 : la zone cliquable est le disque inscrit dans les bounds de la
+    /// frame 12 de 28_000 (la croix), pas le rectangle entier.
     fn close_hit(&self, p: Vec2, w: i32) -> bool {
         let Some(b) = self.layers[&CLOSE_SHEET].header.frames[CLOSE_FRAME].bounds else {
             return false;
@@ -703,10 +704,6 @@ impl Market {
                 buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
         }
-        // Croix de fermeture : dernière de la liste, par-dessus le contenu du
-        // panneau et sans découpe (elle déborde de son coin haut-droit).
-        let close = &self.rows[CLOSE_ROW];
-        self.layers[&CLOSE_SHEET].draw(close[6] as usize, self.pos(CLOSE_ROW, w) * unit, unit);
     }
 }
 
@@ -762,5 +759,11 @@ mod tests {
         assert_eq!(CLOSE_FRAME, 12);
         // La croix reste dans la liste statique, avant le fond du panneau.
         assert!(STATIC_ROWS.contains(&CLOSE_ROW));
+        // Peinte à sa place dans la liste statique, donc AVANT le fond du
+        // panneau (fiche 83) : c'est la découpe du panneau qui donne le bouton
+        // rond de l'original (research/157 §7, essai du propriétaire).
+        let croix = STATIC_ROWS.iter().position(|&i| i == CLOSE_ROW).unwrap();
+        let fond = STATIC_ROWS.iter().position(|&i| i == 83).unwrap();
+        assert!(croix < fond, "la croix passe avant le fond 83");
     }
 }
