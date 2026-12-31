@@ -555,8 +555,14 @@ impl Dialogue {
     /// plus haut. Seul ce cas porte `QUEST_REPLY_CENTER_Y` ; la file du
     /// premier dialogue et la file du second gardent l'ancrage de la ligne
     /// du widget (`rows[2]` / `rows[7]`). research/223 §3.
-    pub(super) fn draw_quest_reply(&self, screen: &LoadingScreen, size: [u32; 2], now: u64) {
-        self.draw_widget_at(screen, size, now, Some(QUEST_REPLY_CENTER_Y));
+    pub(super) fn draw_quest_reply(
+        &self,
+        screen: &LoadingScreen,
+        size: [u32; 2],
+        now: u64,
+        max_bottom: i32,
+    ) {
+        self.draw_widget_at(screen, size, now, Some(max_bottom));
     }
 
     fn draw_widget_at(
@@ -564,7 +570,7 @@ impl Dialogue {
         screen: &LoadingScreen,
         size: [u32; 2],
         now: u64,
-        center_y: Option<i32>,
+        max_bottom: Option<i32>,
     ) {
         let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let Some(viewport) = Viewport::new([w, 640], size) else {
@@ -608,13 +614,17 @@ impl Dialogue {
             self.portrait.extra_flags,
         );
         // 006f4ae8 conserve le widget 1 et ne remplace que X et le miroir.
-        // Réplique de quête (`center_y` fourni) : bulle et portrait sont posés
+        // Réplique de quête (`max_bottom` fourni) : bulle et portrait sont posés
         // d'après la capture de l'original du 31 décembre 2026 (1914 × 1048) :
         // bleu de la bulle 501..1335 × 233..512, anneau du portrait 99..377.
         // Centre (0,480 · w ; 0,355 · 640), échelle 1,0 de la référence 640
         // (bulle 511 = 509 mesuré, anneau 173 = 170 mesuré). research/223 §8.
-        let quete = center_y.is_some();
-        let k = if quete { 1.0 } else { HD };
+        let quete = max_bottom.is_some();
+        // Largeur du panneau = 0,436 de la largeur de l'écran, comme la
+        // capture de l'original (bleu 501..1335 sur 1914) : `k` suit donc le
+        // rapport d'aspect au lieu d'une constante, la bulle mesurant 511
+        // unités à k = 1 (509 mesuré sur l'original 1914 × 1048).
+        let k = if quete { 0.436 * w as f32 / 511.0 } else { HD };
         let anchor = if quete {
             vec2(w as f32 * 0.480, pos(bubble_row).y)
         } else {
@@ -652,9 +662,14 @@ impl Dialogue {
         // décembre (Waydroid 1305 × 662) : cadre y 50..439, bleu intérieur
         // 84..411, donc centre 239 dans l'unité 640 du jeu. Le
         // propriétaire trouvait la fenêtre trop basse. research/223.
-        let center = center_y
-            .unwrap_or(anchor.y as i32)
-            .clamp(half + margin, 640 - half - margin);
+        // Bas du panneau : jamais sous `max_bottom` (le haut de la flèche
+        // orange, mesure de l'original : panneau 125..327, flèche 372..435,
+        // soit 45 unités de jour). research/223 §9.
+        let brut = match max_bottom {
+            Some(bas) => (bas - half).min(QUEST_REPLY_CENTER_Y),
+            None => anchor.y as i32,
+        };
+        let center = brut.clamp(half + margin, 640 - half - margin);
         let top = center - half;
         let draw = |i, y: i32, sy| {
             self.bubble
@@ -670,7 +685,7 @@ impl Dialogue {
         // Y du bas de bulle + `016587ac` (46). La réplique de quête ne la
         // porte pas : elle affiche la flèche orange du pointage
         // (`hud.rs::draw_quest_pointer`). research/223 §2.
-        if center_y.is_none() {
+        if !quete {
             if let Some(&anim) = self.arrow.header.anims.first() {
                 let origin = vec2(pos(arrow_row).x, (top + h(58) + extra + 46) as f32);
                 if let Some(timeline) = Timeline::new(

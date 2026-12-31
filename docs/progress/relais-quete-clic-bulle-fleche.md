@@ -43,6 +43,14 @@
 - Les autres dialogues gardent `HD`, l'ancrage des lignes et leur flèche verte.
 - Disque du bas de bulle : toujours ouvert (module 154 de la frame 60 de `28_002`).
 
+## Taille du panneau + flèche (retour du 31 décembre)
+- Largeur du panneau = **0,436 · w** (mesure de l'original) : `k = 0,436 · w / 511`, au lieu
+  de la constante 1,0.
+- **Limite basse** du panneau : `haut de la bulle de quête − 63 − 45` (hauteur de la flèche
+  et jour mesurés) pour qu'il ne recouvre jamais la flèche orange.
+- Cause de la superposition restante : la **bulle de quête de la scène** (`village.rs`, hors
+  lot) est à ≈ 299 unités alors que l'original la met à 421 — à reprendre côté village.
+
 ## Reste à faire
 - ~~Flèche orange~~ **résolu** : c'est la flèche de pointage du tutoriel (`POINTERS`,
   animations 50/52 de la planche des boutons P0, `01673110`) — `draw_quest_pointer`

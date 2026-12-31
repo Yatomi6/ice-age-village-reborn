@@ -785,7 +785,16 @@ impl Habitat {
         if self.quest_greeting.get() {
             if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
                 if !dialogue.closed() {
-                    dialogue.draw_quest_reply(screen, size, elapsed);
+                    // Bas du panneau de la réplique : au-dessus de la
+                    // flèche orange qui désigne la bulle de quête (flèche
+                    // 63 unités de haut + 45 de jour, mesures de la capture
+                    // de l'original ; research/223 §9), pour qu'il ne la
+                    // recouvre jamais.
+                    let bas = self
+                        .quest_rect
+                        .get()
+                        .map_or(i32::MAX, |rect| rect[1] as i32 - 63 - 45);
+                    dialogue.draw_quest_reply(screen, size, elapsed, bas);
                     // La flèche orange qui désigne la bulle de quête : c'est
                     // la même que celle du tutoriel qui demande de cliquer sur
                     // l'habitat à pourvoir d'un ami (`POINTERS`, animations

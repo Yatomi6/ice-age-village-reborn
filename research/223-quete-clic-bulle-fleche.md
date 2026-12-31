@@ -72,3 +72,20 @@ Mesures par balayage de pixels (`magick -crop ... txt:-`) sur la capture de l'or
   `quete` porte `k = 1.0`, `anchor.x = 0,480 · w`, portrait centré en `(0,124 · w ;
   0,372 · 640)` et bloc de texte centré sur la bulle. Les autres dialogues gardent `HD`,
   l'ancrage des lignes et leur flèche verte.
+
+## 9. Taille du panneau et non-superposition de la flèche (retour du propriétaire, 31 décembre)
+- **Taille** : la largeur du panneau suit la **largeur de l'écran** (0,436 · w, mesure de
+  l'original : bleu 501..1335 sur 1914). `k = 0,436 · w / 511` remplace la constante 1,0 :
+  sur un écran 16:9 (w = 1138 unités) le panneau mesure 496 unités (0,436 de la largeur)
+  au lieu de 511 (0,449) auparavant, et il reste proportionné sur tout rapport d'aspect.
+  La hauteur reste pilotée par le bloc de texte (`00619f8c`), donc par le nombre de lignes
+  de la langue — d'où un panneau plus court en français qu'en anglais.
+- **Superposition de la flèche orange** : l'écart ne vient pas du panneau mais de la
+  **scène** — la bulle de quête de notre village (`village.rs`, hors de ce lot) est plus
+  haute (≈ 299 unités) que sur la capture de l'original (bulle 690..824 px = 421..503).
+  Le panneau reçoit donc une **limite basse** : `max_bottom = haut de la bulle − 63
+  (hauteur de la flèche, 103 px mesurés) − 45 (jour mesuré entre panneau et flèche)`, et
+  `intro.rs` borne son centre par `min(max_bottom − demi-hauteur, QUEST_REPLY_CENTER_Y)`.
+  Sur la géométrie de l'original la borne ne mord pas ; dans notre scène elle remonte le
+  panneau au-dessus de la flèche. À reprendre quand la position de la bulle de quête de la
+  scène sera alignée sur l'original.
