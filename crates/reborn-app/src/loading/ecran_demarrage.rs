@@ -48,6 +48,15 @@ const PLATE_WIDTH_RATIO: f32 = 905.0 / VIEWPORT_WIDTH_PX;
 const PLATE_HEIGHT_RATIO: f32 = 53.0 / VIEWPORT_WIDTH_PX;
 const PLATE_BOTTOM_MARGIN_RATIO: f32 = 63.0 / VIEWPORT_WIDTH_PX;
 const PLATE_COLOR: Color = Color::new(49.0 / 255.0, 69.0 / 255.0, 71.0 / 255.0, 0.59);
+// **Logo du jeu en haut à droite**, sur la capture : encre x 1219→1547,
+// y 117→469. L'asset est `res/drawable/game_name_en.png` de l'APK (188 × 204,
+// encre 185 × 201 à +2+2) : l'image dessinée fait 334 px de large (haut et
+// marge droite mesurés sur la capture, 313,6 px à droite et 113,4 px du haut).
+// La variante suit la langue du device (`game_name_<lang>.png`) ; la capture
+// est en anglais, comme `banner.txt`.
+const GAME_NAME_WIDTH_RATIO: f32 = 334.0 / VIEWPORT_WIDTH_PX;
+const GAME_NAME_RIGHT_MARGIN_RATIO: f32 = 313.6 / VIEWPORT_WIDTH_PX;
+const GAME_NAME_TOP_MARGIN_RATIO: f32 = 113.4 / VIEWPORT_WIDTH_PX;
 // Écran studios : la seule source est une **capture propriétaire hors dépôt**
 // de l'original sous Waydroid, pas un asset de l'APK (recherche 179). Le bloc
 // logos y mesure 1361 px de large dans un viewport de jeu de 1863 px, soit
@@ -127,6 +136,22 @@ fn loading_metrics(width: f32) -> LoadingMetrics {
         plate_bottom_margin: width * PLATE_BOTTOM_MARGIN_RATIO,
         text_cap_height: f32::from(text_size) * (TEXT_CAP_HEIGHT_PX / TEXT_REFERENCE_EM_PX),
     }
+}
+
+/// Boîte du logo du jeu : largeur en fraction de l'écran, hauteur suivant le
+/// rapport de l'asset chargé.
+fn game_name_geometry(width: f32, asset: (f32, f32)) -> Option<Rect> {
+    if asset.0 <= 0.0 || asset.1 <= 0.0 {
+        return None;
+    }
+    let w = width * GAME_NAME_WIDTH_RATIO;
+    let h = w * asset.1 / asset.0;
+    Some(Rect::new(
+        width - width * GAME_NAME_RIGHT_MARGIN_RATIO - w,
+        width * GAME_NAME_TOP_MARGIN_RATIO,
+        w,
+        h,
+    ))
 }
 
 /// Plaque sombre derrière le texte, centrée comme sur la capture.
@@ -211,6 +236,9 @@ pub struct EcranDemarrage {
     /// Image de l'écran studios, si `splash/studios.png` est présent dans le
     /// cache local (capture propriétaire hors dépôt, recherche 179).
     studios: Option<Texture2D>,
+    /// Logo « Ice Age Village » du coin haut droit, `splash/game_name_en.png`
+    /// (`res/drawable/game_name_en.png` de l'APK). Absent : rien n'est peint.
+    game_name: Option<Texture2D>,
 }
 
 impl EcranDemarrage {
@@ -226,6 +254,9 @@ impl EcranDemarrage {
             loading_text,
             loading_font,
             studios: studios_image_bytes(cache)
+                .map(|bytes| Texture2D::from_file_with_format(&bytes, None)),
+            game_name: std::fs::read(cache.join("splash/game_name_en.png"))
+                .ok()
                 .map(|bytes| Texture2D::from_file_with_format(&bytes, None)),
         })
     }
@@ -280,6 +311,22 @@ impl EcranDemarrage {
         // fond `loading_bg.png` y est reproduit à 3,9/255 près en moyenne
         // (research/239). `data_downloader_background.9.png` n'est donc pas
         // peint ici ; seule la plaque sombre mesurée l'est.
+        if let Some(logo) = &self.game_name {
+            let asset = (logo.width(), logo.height());
+            if let Some(rect) = game_name_geometry(width, asset) {
+                draw_texture_ex(
+                    logo,
+                    rect.x,
+                    rect.y,
+                    WHITE,
+                    DrawTextureParams {
+                        dest_size: Some(vec2(rect.w, rect.h)),
+                        ..Default::default()
+                    },
+                );
+            }
+        }
+
         let plate = loading_plate_geometry(width, height);
         draw_rectangle(plate.x, plate.y, plate.w, plate.h, PLATE_COLOR);
 
@@ -565,6 +612,34 @@ mod tests {
                 (percent(metrics.text_padding + metrics.text_margin_bottom) - 1.771).abs() < 0.02
             );
         }
+    }
+
+    // Logo du coin haut droit : 334 px de large sur 1863, à 313,6 px du bord
+    // droit et 113,4 px du haut ; l'asset `game_name_en.png` fait 188 × 204.
+    #[test]
+    fn game_name_logo_keeps_its_measured_place_on_two_screens() {
+        for (width, height) in [(960.0_f32, 600.0_f32), (1_280.0, 720.0)] {
+            let rect = game_name_geometry(width, (188.0, 204.0)).expect("boîte du logo");
+            let percent = |value: f32| value / width * 100.0;
+            assert!(
+                (percent(rect.w) - 17.928).abs() < 0.02,
+                "largeur logo {} % sur {width}",
+                percent(rect.w)
+            );
+            assert!(
+                (percent(width - rect.x - rect.w) - 16.833).abs() < 0.02,
+                "marge droite {} % sur {width}",
+                percent(width - rect.x - rect.w)
+            );
+            assert!(
+                (percent(rect.y) - 6.087).abs() < 0.02,
+                "marge haute {} % sur {width}",
+                percent(rect.y)
+            );
+            assert!((rect.h / rect.w - 204.0 / 188.0).abs() < 0.001);
+            assert!(rect.x + rect.w < width && rect.y + rect.h < height);
+        }
+        assert!(game_name_geometry(960.0, (0.0, 204.0)).is_none());
     }
 
     #[test]

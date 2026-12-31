@@ -51,3 +51,14 @@ Copier la police une fois si le cache change :
 ```bash
 cp /var/lib/waydroid/rootfs/system/fonts/Roboto-Regular.ttf <cache>/fonts/
 ```
+
+## Ajout : le logo du jeu en haut à droite
+
+Le comparatif plein écran montrait un manque de plus : le logo **« Ice Age
+Village »** du coin haut droit, présent sur la capture. C'est
+`res/drawable/game_name_en.png` de l'APK (188 × 204), copié en
+`splash/game_name_en.png` du cache et peint à 334 px de large à 113,4 px du haut
+et 313,6 px du bord droit (mesuré par différence avec `loading_bg.png`).
+
+Écart global après correction : **MAE 1,8 %** (contours du fond, ±1 px), RMSE
+0,066 contre 0,077 avant. 10 tests `demarrage` verts.

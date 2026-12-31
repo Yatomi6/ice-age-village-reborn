@@ -66,10 +66,28 @@ n'est **pas** peint : la capture égale le fond à 3,9/255 près. Le tirage plei
 | Texte (ligne) | x 493→1384 (892 px) | x 498→1384 (887 px) | 5 px (0,6 %) |
 | Capitale « P » | y 952→965 (14 px) | y 952→965 (14 px) | 0 |
 | Ligne de base | 966 | 966 | 0 |
+| Logo (encre) | x 1219→1547, y 117→469 | x 1219→1547, y 117→469 | ≤ 2 px |
 
-## 6. Ouvert
+## 6. Le logo « Ice Age Village » du coin haut droit
+
+- La capture porte en haut à droite le logo du jeu, absent de notre rendu.
+  Son encre y mesure x 1219→1547 (329 px) et y 117→469 (353 px) du viewport,
+  détectée par différence avec `loading_bg.png`.
+- L'asset est **`res/drawable/game_name_en.png` de l'APK** (188 × 204, encre
+  185 × 201 à +2+2) — la variante suit la langue du device
+  (`game_name_fr.png`, …) ; la capture est en anglais, comme `banner.txt`.
+  Ni `splash/logo.png` (`data_downloader_spash_logo.png`, logo Gameloft « 25 »)
+  ni `data_downloader_title_logo.png` (Gameloft) ne sont ce logo.
+- Copié dans le cache local en `splash/game_name_en.png` et peint à
+  **334 px de large** (17,928 % de 1863), à **313,6 px du bord droit**
+  (16,833 %) et **113,4 px du haut** (6,087 %) ; la hauteur suit le rapport de
+  l'asset (362 px). Sans le fichier, rien n'est peint.
+
+## 7. Ouvert
 
 - L'avance des glyphes reste celle du rastériseur de macroquad : 5 px de moins
   sur 892. Le corps (20 px à 1863) et la capitale sont justes.
+- L'écart global (MAE 1,8 %) vient des contours du fond : le redimensionnement
+  de `loading_bg.png` (1136×638 → 1863×1048) décale les arêtes d'environ 1 px.
 - Le flou réel de l'ombre (rayon 2) n'est qu'approché par 16 copies.
 - Léger halo du texte : voir U070 et U071.
