@@ -582,8 +582,7 @@ impl Panel {
         let picture = load_named_sprite(cache, &picture_name)?;
         let (picture_frame, picture_rect) =
             picture_frame_and_rect(&picture.header, model, FRESH_SELECTION_STATE)?;
-        let guide_picture =
-            picture_frame_and_rect(&picture.header, model, GUIDE6_SELECTION_STATE)?;
+        let guide_picture = picture_frame_and_rect(&picture.header, model, GUIDE6_SELECTION_STATE)?;
         let timer_icon = timer_icon_frame(lang);
         let mut icon_frames = vec![YIELD_TEMPLATE_ICON];
         if let Some(frame) = timer_icon {
@@ -648,27 +647,29 @@ impl Panel {
     }
     /// Fiche bouton sous le point : 3 (déplacer) ou 0 (croix).
     pub(super) fn fiche_at(&self, p: Vec2, w: i32) -> Option<i32> {
-        BUTTON_FICHES.into_iter().find(|&i| {
-            let frame = self.rows[i][6] as usize;
-            let Some(f) = self.controls.header.frames.get(frame) else {
-                return false;
-            };
-            let Some(bounds) = f.bounds else {
-                return false;
-            };
-            // 0078bbfc : nombre de sous-rectangles de la frame.
-            let rect = (f.rect_count != 0)
-                .then(|| {
-                    let start: usize = self.controls.header.frames[..frame]
-                        .iter()
-                        .map(|f| usize::from(f.rect_count))
-                        .sum();
-                    self.controls.header.rects.get(start).copied()
-                })
-                .flatten();
-            fiche_hit(self.pos(i, w), bounds, rect, p)
-        })
-        .map(|i| i as i32)
+        BUTTON_FICHES
+            .into_iter()
+            .find(|&i| {
+                let frame = self.rows[i][6] as usize;
+                let Some(f) = self.controls.header.frames.get(frame) else {
+                    return false;
+                };
+                let Some(bounds) = f.bounds else {
+                    return false;
+                };
+                // 0078bbfc : nombre de sous-rectangles de la frame.
+                let rect = (f.rect_count != 0)
+                    .then(|| {
+                        let start: usize = self.controls.header.frames[..frame]
+                            .iter()
+                            .map(|f| usize::from(f.rect_count))
+                            .sum();
+                        self.controls.header.rects.get(start).copied()
+                    })
+                    .flatten();
+                fiche_hit(self.pos(i, w), bounds, rect, p)
+            })
+            .map(|i| i as i32)
     }
     pub(super) fn set_selection_state(&self, state: u16) {
         self.selection_state.set(state);

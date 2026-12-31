@@ -584,9 +584,10 @@ impl Panel {
         let Some(def) = log.active_def().filter(|d| d.name == list.quest) else {
             return false;
         };
-        list.objectives.iter().zip(&def.tasks).any(|(obj, key)| {
-            obj.go_to.is_some() && !log.is_task_done(&list.quest, key)
-        })
+        list.objectives
+            .iter()
+            .zip(&def.tasks)
+            .any(|(obj, key)| obj.go_to.is_some() && !log.is_task_done(&list.quest, key))
     }
 
     pub(super) fn go_to_habitat(&self, point: Vec2, width: i32, log: &QuestLog) -> bool {
@@ -1160,8 +1161,11 @@ mod tests {
                 assert!(hud.quests.get_mut().accept(&def.name, 100));
                 let scene = screen.projection.as_mut().unwrap();
                 scene.passage.begin(0);
-                scene.update_camera(3000, reborn_core::tutorial::Stage::Exhausted, false).unwrap();
-                let reopened = Panel::load(&cache, &lang, def, &log, Phase::Tasks, habitat).unwrap();
+                scene
+                    .update_camera(3000, reborn_core::tutorial::Stage::Exhausted, false)
+                    .unwrap();
+                let reopened =
+                    Panel::load(&cache, &lang, def, &log, Phase::Tasks, habitat).unwrap();
                 for (panel, point) in [(panel, button), (reopened, close)] {
                     hud.quest_panel.replace(Some(panel));
                     assert!(hud.release_at(size, point * unit, 101, None));

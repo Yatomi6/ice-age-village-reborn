@@ -633,7 +633,12 @@ impl Dialogue {
         let mut portrait_pos = vec2(pos(portrait_anchor).x, pos(&self.rows[1]).y);
         if quete {
             let frame = PORTRAIT_FRAMES[current.side];
-            let b = self.portrait.header.frames.get(frame).and_then(|f| f.bounds);
+            let b = self
+                .portrait
+                .header
+                .frames
+                .get(frame)
+                .and_then(|f| f.bounds);
             let (bx, by, bw, bh) = b.map_or((0., 0., 0., 0.), |b| {
                 (b.x as f32, b.y as f32, b.w as f32, b.h as f32)
             });
@@ -920,4 +925,3 @@ mod tests {
         assert!(records(&row).is_none());
     }
 }
-

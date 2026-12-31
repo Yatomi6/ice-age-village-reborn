@@ -157,7 +157,9 @@ fn bar_avatar_geometry(cache: &Path, rows: &[Vec<i16>], i: usize) -> Option<(Vec
     let id = i16::from(*rows.get(i)?.get(5)?);
     let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
     let header = load_header(cache, &name)?;
-    let frame = header.frames.get(usize::try_from(*rows.get(i)?.get(6)?).ok()?)?;
+    let frame = header
+        .frames
+        .get(usize::try_from(*rows.get(i)?.get(6)?).ok()?)?;
     let b = frame.bounds?;
     let fm = header.fmodules.get(frame.first_fmodule as usize)?;
     let reborn_formats::bsprite::Module::Image { w, h, .. } = header
@@ -172,7 +174,12 @@ fn bar_avatar_geometry(cache: &Path, rows: &[Vec<i16>], i: usize) -> Option<(Vec
     }
     Some(bar_bounds_paint(
         vec2(0., 0.),
-        [f32::from(b.x), f32::from(b.y), f32::from(b.w), f32::from(b.h)],
+        [
+            f32::from(b.x),
+            f32::from(b.y),
+            f32::from(b.w),
+            f32::from(b.h),
+        ],
         module,
         vec2(f32::from(fm.x), f32::from(fm.y)),
     ))
@@ -217,11 +224,7 @@ fn bar_level_text(level: i64) -> String {
 /// Couples (fiche, texte) peints dans la barre : montants du portefeuille,
 /// titre `.LANG` et chiffre de niveau. `None` quand une source manque, la
 /// fiche n'étant alors pas peinte.
-fn bar_texts(
-    wallet: Option<[i64; 2]>,
-    level: i64,
-    lang: &LoadedLang,
-) -> Vec<(usize, String)> {
+fn bar_texts(wallet: Option<[i64; 2]>, level: i64, lang: &LoadedLang) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (i, value) in BAR_AMOUNT_ROWS.into_iter().zip(wallet.unwrap_or([-1; 2])) {
         if let Some(text) = coin_price::amount(lang, value) {
@@ -628,8 +631,7 @@ impl Habitat {
         let bar_avatar = rows
             .get(BAR_AVATAR_ROW)
             .and_then(|r| Sprite::load(cache, r[5], &[usize::try_from(r[6]).ok()?]));
-        let bar_avatar_paint =
-            BAR_AVATAR_ROWS.map(|i| bar_avatar_geometry(cache, &rows, i));
+        let bar_avatar_paint = BAR_AVATAR_ROWS.map(|i| bar_avatar_geometry(cache, &rows, i));
         let bar_balance_font = load_header(cache, "1_001").and_then(|face| {
             let texture = load_font_texture(&cache.join("textures/1_001.png"), &face)?;
             let (advances, _) = font_metrics(&face);
@@ -2963,8 +2965,7 @@ mod tests {
     fn the_avatar_is_stretched_to_the_frame_bounds() {
         let pos = vec2(466., 32.);
         let fm = vec2(10., 9.);
-        let (p, scale) =
-            bar_bounds_paint(pos, [-33., -33., 66., 66.], vec2(46., 48.), fm);
+        let (p, scale) = bar_bounds_paint(pos, [-33., -33., 66., 66.], vec2(46., 48.), fm);
         assert_eq!(p + scale * fm, vec2(426., 0.));
         assert_eq!(scale * vec2(46., 48.), vec2(66., 66.));
     }
