@@ -85,13 +85,9 @@
 //!     l'appelle soit quand deux mesures de position diffèrent de moins de
 //!     `0x23` (35 px) **et** que la méthode virtuelle `+200` vaut `2`, soit
 //!     quand le widget est `*(UI+0x710)` et que le bit 0 de
-//!     `FUN_004954a4(UI, 7)` est posé. **Ce sont donc ces étincelles que la
-//!     capture montre** : le pixel `(272, 455)`, au centre de l'étincelle
-//!     mesurée en haut à gauche du panneau (`88..335`), vaut `(41, 172, 254)`
-//!     (`research/208`), soit exactement la teinte du halo. Les fiches 62 à 72
-//!     de `19_011` sont donc peintes avec cette teinte (`SPARKLE_TINT`) ; la
-//!     **forme** exacte des huit quads et la taille `f` restent sans source
-//!     chiffrée, et le fond bleu du panneau garde un émetteur inconnu ;
+//!     `FUN_004954a4(UI, 7)` est posé.
+//!     La couleur du pixel ne prouve pas l’origine du halo. Les étincelles
+//!     de 24_001 restent blanches (captures à 400 et 760 ms, recherche 231).
 //!   - au-dessus, le mot `LEVEL` (orange `(235,178,89)` à contour blanc) tient
 //!     `x 565..1127`, `y 217..335` et le chiffre `x 1248..1349` : le bloc de
 //!     titre est centré (`(28,99 + 71,07) / 2 = 50,03 %`) ;
@@ -100,7 +96,7 @@
 //!     `CONTINUE` (`x 757..1152`, `y 879..983`, 396 × 105, centré à 49,89 %) ;
 //!   - **deux** étincelles blanches à quatre branches (`80 × 108` en haut à
 //!     gauche du panneau, `58 × 94` entre les cartes) et non onze : les onze
-//!     fiches 62 à 72 de `19_011` ne sont pas les étincelles visibles.
+//!     fiches 62 à 72 alternent entre animation et repos.
 //!
 //! - **lot `niveau-montee-etoiles` (`research/228`)** : `FUN_0073de04` trace
 //!   **huit** quads (4 diagonales + 4 cardinales), la **taille du quad valant
@@ -1241,7 +1237,9 @@ impl LevelUp {
                     continue;
                 };
                 let size = vec2(f32::from(bounds.w) * scale.x, f32::from(bounds.h) * scale.y);
-                let pos = vec2(rect[0] + (cw - size.x) / 2., rect[1] + (ch - size.y) / 2.);
+                // Les bornes de chaque pose sont relatives au pivot du sprite.
+                let corner = vec2(rect[0] + (cw - size.x) / 2., rect[1] + (ch - size.y) / 2.);
+                let pos = corner - vec2(f32::from(bounds.x), f32::from(bounds.y)) * scale;
                 draw_sprite_alpha(&self.sprites[slot], index, pos * unit, scale * unit, alpha);
             }
         }
@@ -2201,9 +2199,24 @@ fn level_up_capture() {
         let w = size[0] * 640 / size[1];
         let view = Viewport::new([w, 640], size).unwrap();
         let unit = vec2(screen_width() / w as f32, screen_height() / 640.);
+        let time = std::env::var("REBORN_TEST_MS").map_or(400, |ms| ms.parse().unwrap());
         clear_background(BLACK);
-        panel.draw(&screen, view, unit, w as i32, 640, 2, space, line, 400);
+        panel.draw(&screen, view, unit, w as i32, 640, 2, space, line, time);
 
-        get_screen_data().export_png(&path);
+        let image = get_screen_data();
+        image.export_png(&path);
+        // À 760 ms les étoiles sont de face. Contrôler la couche réellement
+        // composée, y compris les étoiles masquées auparavant par le décor.
+        if time == 760 {
+            for [x, y, w, h] in MEASURED_RISING {
+                let px = ((x + w / 2.) * size[0] as f32) as u32;
+                let py = ((y + h / 2.) * size[1] as f32) as u32;
+                let pixel = image.get_pixel(px, py);
+                assert!(
+                    pixel.b > pixel.r && pixel.b > pixel.g,
+                    "étoile en {px},{py}"
+                );
+            }
+        }
     });
 }

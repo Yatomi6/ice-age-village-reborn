@@ -32,3 +32,15 @@ Sur la deuxième capture, le mot mesure 598 × 166 à (532,178), le cadre blanc 
 Les cinq bords gauches des cartes passent à 436,639,843,1046,1249. Les rectangles blancs artificiels sont retirés.
 Le décor extrapolé des repères a pour coins environ (−128,−101) et (1991,1163). Le vert mesuré à x 727 a ensuite été décalé de 6 px.
 La zone active et le libellé utilisent le vert seul. La typographie du bouton reste plus fine.
+
+## Étoiles et limites à reporter dans UNKNOWNS
+
+Rejouer le test avec `REBORN_TEST_MS=760` pour voir les cinq branches et contrôler les 14 centres bleus.
+À 400 ms les étoiles sont de profil, toutes ensemble. Le décor masquait notamment le bord gauche.
+Les bornes de chaque pose de 36_004 sont maintenant recentrées dans la boîte après dessin du décor.
+À 760 ms les étincelles blanches apparaissent près de (285,475) et (630,775), comme sur le cliché.
+Leur phase explique le fort écart à 400 ms. Aucun lien prouvé avec le halo de widget.
+
+- 14 boîtes seulement, positions fixes et poses synchrones. Nombre total, répartition, phases et vitesse verticale des animations 9–11 inconnus.
+- Fond bleu 1424 × 605, émetteur inconnu. Halo séparé de 8 quads, côté 2 × DAT_019ac320 (8 écrivains), texture UI+0xb60 inconnue.
+- Calage contrôlé sur le niveau 2 anglais uniquement. Pas de comparaison en mouvement ni d’essai propriétaire dans le parcours complet.
