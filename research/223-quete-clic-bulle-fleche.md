@@ -14,3 +14,23 @@
 3. **Position de la fenêtre** : la mesure de la capture donnait déjà cadre y 50..439 et bleu intérieur 84..411 sur 662 de haut ; le propriétaire la trouvait « mal positionnée, elle doit être au-dessus ». `intro.rs` : `QUEST_REPLY_CENTER_Y = 239` (centre mesuré, unité 640) n'est appliqué **qu'à la réplique de quête** (`draw_quest_reply` -> `draw_widget_at(..., Some(239))`) ; `draw_widget` (file du premier dialogue, P55 plein écran) et la file du second gardent l'ancrage de la ligne du widget (`rows[2]` / `rows[7]`), car déplacer `center` pour tous avait décalé **tous** les dialogues. Le bornage `clamp(half + margin, 640 - half - margin)` est conservé.
 4. **Non cassé** : P24 hors réplique, panneau 0xb, barre du HUD, pan `guide_to_habitat`, marche après la réplique, achat du bébé (seuls `release_at` (bloc réplique), `draw_widget` (bloc flèche, centre vertical) et le retrait de l'appel de flèche dans `hud.rs::draw` changent). `cargo test --locked -p reborn-app quest` : 15 passés, 0 échec.
 5. **Reste** : un test déterministe « clic sur la bulle pendant la réplique ouvre P24 » à écrire dans un lot suivant, et la vérification à l'écran.
+
+## 6. Retours du propriétaire du 31 décembre (corrections)
+1. **Un clic hors de la bulle ne referme plus la réplique** : `hud.rs::release_at` absorbe le
+   clic (`return true`) sans appeler `dialogue.advance()` tant que le point n'est pas dans
+   `quest_rect` ; seul le clic sur la bulle referme la réplique **et** ouvre P24
+   (`0071f160`). Le relâchement de la réplique ne valide donc plus « sans test de
+   coordonnées » dans ce cas : c'est la demande du propriétaire (le clic doit viser la bulle).
+2. **La flèche verte est rendue aux dialogues normaux** : `intro.rs::draw_widget_at` peint de
+   nouveau `28_000` animation 0 (`UI+0x1758`, `00619f8c`, Y du bas de bulle + 46) quand
+   `center_y` est nul ; la réplique de quête (`draw_quest_reply`) est le seul cas qui ne la
+   porte pas et affiche la flèche orange du pointage.
+3. **Le disque vide de la frame 60 (place de la flèche verte)** : `00619f8c` dessine
+   `/28` index 2 frames 58 (haut 53), 59 (milieu 29 étiré), **60 (bas 61, « avec disque »,
+   research/78)**. La capture de référence du 30 décembre ne montre **aucun** disque :
+   le bas de la bulle y est un simple bord blanc (vérifié sur
+   `screenshot-2026-12-30_21-10-22-waydroid.png`, zone 600..1100 × 280..460). Aucune frame
+   de bas de bulle **sans disque** n'est identifiée à ce jour : les seules candidates de
+   même largeur (511) sont `28_002` frames **67** et **68** (`y=-55, 511 × 111`, même
+   premier module `FillRect` 488 × 83 que la 60) — à contrôler avant de changer la frame
+   peinte. Rien n'a été changé : `UNKNOWNS` (voir la réponse du lot).

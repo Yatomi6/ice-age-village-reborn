@@ -1577,21 +1577,24 @@ impl Habitat {
         // se referme et le clic entre dans la présentation de la quête. Un
         // clic ailleurs referme la réplique et rien d'autre.
         if self.quest_greeting.get() {
-            let mut fermee = false;
-            if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
-                if !dialogue.closed() {
-                    dialogue.advance();
-                    fermee = true;
-                }
-            }
-            if fermee {
+            let ouverte = self
+                .quest_dialogue
+                .borrow()
+                .as_ref()
+                .is_some_and(|dialogue| !dialogue.closed());
+            if ouverte {
                 let bulle = self
                     .quest_offer
                     .get()
                     .zip(self.quest_rect.get())
                     .is_some_and(|(_, rect)| quest::inside(rect, p.x, p.y));
+                // Un clic ailleurs que sur la bulle ne referme pas la
+                // réplique de Sid : elle attend le clic sur la bulle.
                 if !bulle {
                     return true;
+                }
+                if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
+                    dialogue.advance();
                 }
             }
         }

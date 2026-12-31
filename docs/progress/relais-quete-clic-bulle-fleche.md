@@ -15,6 +15,15 @@
   marche après la réplique, achat du bébé.
 - `cargo test --locked -p reborn-app quest` : 15 passés, 0 échec.
 
+## Corrections du 31 décembre (retours du propriétaire)
+- Un clic **hors** de la bulle de quête ne referme plus la réplique de Sid (`release_at`
+  absorbe le clic) ; seul le clic sur la bulle referme et ouvre P24.
+- La **flèche verte** (`28_000` anim 0) est de nouveau peinte sur les **dialogues normaux** ;
+  la réplique de quête est le seul cas sans flèche verte (elle porte l'orange).
+- **Disque vide** de la frame 60 du bas de bulle (`00619f8c`, « avec disque », research/78)
+  absent de la capture de référence : pas de frame sans disque identifiée → reste ouvert,
+  candidates `28_002` frames 67 / 68 (511 × 111).
+
 ## Reste à faire
 - ~~Flèche orange~~ **résolu** : c'est la flèche de pointage du tutoriel (`POINTERS`,
   animations 50/52 de la planche des boutons P0, `01673110`) — `draw_quest_pointer`

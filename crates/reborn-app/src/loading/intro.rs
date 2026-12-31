@@ -643,12 +643,29 @@ impl Dialogue {
             draw(59, top + h(58), extra as f32 / h(59) as f32);
         }
         draw(60, top + h(58) + extra, 1.);
-        // La flèche de P55 (`28_000`, animation 0, UI+0x1758) est verte :
-        // ce n'est pas la flèche orange qui désigne la bulle de quête
-        // (retour du propriétaire du 30 décembre, research/223 ; la
-        // planche de l'orange n'est pas sourcée -> UNKNOWNS). On garde le
-        // sprite chargé (P55 le déclare) mais on ne le peint plus.
-        let _ = (arrow_row, &self.arrow);
+        // Flèche de P55 (`28_000`, animation 0, UI+0x1758), **verte** : c'est
+        // la flèche « suite » des dialogues normaux, posée par `00619f8c` au
+        // Y du bas de bulle + `016587ac` (46). La réplique de quête ne la
+        // porte pas : elle affiche la flèche orange du pointage
+        // (`hud.rs::draw_quest_pointer`). research/223 §2.
+        if center_y.is_none() {
+            if let Some(&anim) = self.arrow.header.anims.first() {
+                let origin = vec2(pos(arrow_row).x, (top + h(58) + extra + 46) as f32);
+                if let Some(timeline) = Timeline::new(
+                    anim,
+                    &self.arrow.header.aframes,
+                    self.arrow.header.frames.len(),
+                    DEFAULT_TICK_MS,
+                ) {
+                    let pose = timeline.sample(now.saturating_sub(self.opened_ms), 0);
+                    let (origin, flags) = pose.placement(origin.to_array(), [1.; 2], 1., 0);
+                    if let Some(frame) = pose.frame {
+                        self.arrow
+                            .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+                    }
+                }
+            }
+        }
         let center_text = pos(text_row) + vec2((text_row[5] / 2) as f32, (text_row[6] / 2) as f32);
         let font = Font::new(
             Atlas {
