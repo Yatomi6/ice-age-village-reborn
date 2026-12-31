@@ -20,3 +20,15 @@ Cartes et éclats relevés visuellement à environ 5 px près, recouvrements com
 | CONTINUE | 733,879 395×104 | 537,827 381×92 | −196,−52 |
 | Éclat haut gauche | 230,400 80×108 | 1154,145 ≈100×155 | +924,−255 |
 | Éclat bas | 596,723 58×94 | 1051,290 ≈90×125 | +455,−433 |
+
+Les bandes sont des coins, sauf les étoiles du fond (origine et taille). Le produit par unit est correct.
+Le décor est calé sur les repères du cliché et du premier rendu (museau, reflet, sommet de la porte).
+Le reflet passe de (239,154) à (980,105), le museau de x ≈ 136 à 830 et le sommet de y ≈ 112 à 20.
+
+## Recalage
+
+Les origines internes sont maintenant soustraites dans fit_frame. Les boîtes des frames incluent contour et ombre.
+Sur la deuxième capture, le mot mesure 598 × 166 à (532,178), le cadre blanc commence vers (211,370).
+Les cinq bords gauches des cartes passent à 436,639,843,1046,1249. Les rectangles blancs artificiels sont retirés.
+Le décor extrapolé des repères a pour coins environ (−128,−101) et (1991,1163). Le vert mesuré à x 727 a ensuite été décalé de 6 px.
+La zone active et le libellé utilisent le vert seul. La typographie du bouton reste plus fine.
