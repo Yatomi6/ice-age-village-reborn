@@ -12,11 +12,12 @@ const PROGRESS_ACCUMULATION_MAX: u64 = 200;
 // loadingbg.xml donne max=100 ; sa relation à UI+0xcd0 n'est pas démontrée.
 const PROGRESS_MAX: f32 = 100.0;
 // Densité de l'appareil de l'essai propriétaire : `adb shell wm density` y a
-// répondu 180 ppp (research/58, § « Accès et diagnostic d'interaction »).
-// 180/160 = 1,125 px par dp/sp : c'est le facteur qui convertit les attributs
-// du layout APK en pixels de l'original. Les valeurs ci-dessous ne sont donc
-// plus des pixels bruts mais des dp/sp multipliés par cette densité.
-const DENSITY_PX_PER_DP: f32 = 180.0 / 160.0;
+// répondu 180 ppp (research/58, § « Accès et diagnostic d'interaction »), soit
+// 1,125 px par dp/sp. Ce facteur ne sert plus à convertir le layout — les
+// attributs AXML ne collent pas à l'écran mesuré (200 dp de barre dans
+// `loadingbg.xml` contre 844 px réels, U067) — mais il reste la référence de
+// lecture des dp/sp.
+const _DENSITY_PX_PER_DP: f32 = 180.0 / 160.0;
 // **Capture propriétaire de l'écran de chargement de l'original** (hors dépôt),
 // prise sous Waydroid le 30 décembre : 1914×1048, soit `wm size` = 1918×1052
 // moins 4 px de bord (research/58). C'est le dénominateur des fractions : ces
@@ -45,9 +46,14 @@ const STUDIOS_BLOCK_WIDTH_RATIO: f32 = STUDIOS_BLOCK_WIDTH / STUDIOS_BLOCK_VIEWP
 // 12 sp × 1,125 = 13,5 px, soit 0,70 % de 1918 px ; `measure_text` prend un
 // `u16` et `draw_text` un `f32`, on arrondit donc la taille à l'entier voisin
 // pour que la mesure et le dessin restent identiques.
-// La bande de glyphes mesure 13 px sur la capture (y 954→966) : 12 sp × 1,125
-// = 13,5 px est confirmé.
-const TEXT_SIZE_RATIO: f32 = (12.0 * DENSITY_PX_PER_DP) / CAPTURE_WIDTH_PX;
+// **Mesuré à l'écran, pas déduit du layout.** La capture montre la phrase
+// entière sur 866 px de large (x 519→1384, 45,25 % de la largeur) et une bande
+// de glyphes de 14 px (y 952→965). Notre rendu réel, capturé sur une fenêtre de
+// 1920×1080 avec la police par défaut de macroquad, donnait 591 px de texte
+// pour 14 px de corps : il faut donc 14 × 866/589 = **20,5 px** de corps à
+// 1914 px de large. La valeur « 12 sp × 1,125 = 13,5 px » du lot -1 était trop
+// petite (research/234).
+const TEXT_SIZE_RATIO: f32 = 20.5 / CAPTURE_WIDTH_PX;
 // `draw_text` place `y` sur la **ligne de base** (le glyphe monte depuis y, cf.
 // macroquad `text.rs` : `dest_y = y - glyph_scaled_h - offset_y`). La ligne de
 // base mesurée est à y 966, la barre commence à 999 : 33 px d'écart, partagés
@@ -366,7 +372,8 @@ mod tests {
     // Fractions mesurées sur la capture de l'écran de chargement de l'original
     // (1914×1048) : barre 844 px → 44,096 %, hauteur 22 px → 1,149 %, coins
     // 3 px → 0,157 %, marge basse 27 px → 1,411 %, écart texte-barre 33 px →
-    // 1,724 % (16,5 px de chaque côté), texte 13,5 px → 0,705 %.
+    // 1,724 % (16,5 px de chaque côté), texte 866 px de large → corps 20,5 px
+    // → 1,071 %.
     #[test]
     fn loading_bar_and_text_stay_the_same_share_of_the_screen_width() {
         for (width, height) in [(960.0_f32, 600.0_f32), (955.0, 522.0), (1_280.0, 720.0)] {
@@ -405,14 +412,14 @@ mod tests {
                 percent(metrics.text_margin_bottom)
             );
             // Le texte est arrondi au pixel entier (measure_text prend un u16) :
-            // 7 px sur 960 et 955, 9 px sur 1280, soit 0,70 % ± 0,03.
+            // 10 px sur 960 et 955, 14 px sur 1280, soit 1,071 % ± 0,04.
             let text_percent = percent(f32::from(metrics.text_size));
             assert!(
-                (text_percent - 0.704).abs() < 0.05,
+                (text_percent - 1.071).abs() < 0.05,
                 "texte {} px = {text_percent} % sur {width}",
                 metrics.text_size
             );
-            assert_eq!(metrics.text_size, if width > 1_100.0 { 9 } else { 7 });
+            assert_eq!(metrics.text_size, if width > 1_100.0 { 14 } else { 10 });
             assert!((bar.x - (width - bar.w) * 0.5).abs() < 0.001);
             assert!((bar.y - (height - metrics.bar_bottom_margin - bar.h)).abs() < 0.001);
         }
