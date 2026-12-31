@@ -903,6 +903,26 @@ fn plot_layers(plots: &[(i32, i32)]) -> Vec<([f32; 2], usize)> {
     layers
 }
 
+// Tags internes au-dessus des identifiants de feuille u16.
+const OUTLINE: u32 = 1 << 17;
+const ARROWS: u32 = 1 << 18;
+const SELECTION_BLUE: [f32; 3] = [f32::from_bits(0x3e23d70a), f32::from_bits(0x3f2d9168), 1.];
+
+// 0073de04, ordre des huit dessins du corps.
+fn outline_offsets(zoom: f32) -> [[f32; 2]; 8] {
+    let d = zoom + zoom;
+    [
+        [d, d],
+        [-d, -d],
+        [d, -d],
+        [-d, d],
+        [-d, 0.],
+        [d, 0.],
+        [0., d],
+        [0., -d],
+    ]
+}
+
 const GROUND: u32 = u16::MAX as u32 + 1; // identifiant interne hors des modèles
 
 // 00662980 et 0066338c, carte standard.
@@ -1682,6 +1702,7 @@ impl Projection {
         stage: Stage,
         playing: bool,
         placing: bool,
+        panel_open: bool,
     ) -> Option<(Option<u64>, Option<Vec2>)> {
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
         // P19 ouvert : 00552ddc a posé DAT_019ac320 = 0,7, que 0052adb0
@@ -1855,6 +1876,7 @@ impl Projection {
             }
         });
         self.marker_rect.set(None);
+        let mut footprint = None;
         for (index, id, world, animation, scale, age, alpha) in ordered {
             let sheet = &self.sheets[&id];
             let mut pivot = screen(world, center, zoom, anchor);
@@ -1880,12 +1902,35 @@ impl Projection {
                 if obj.mirrored() {
                     item.flags = reborn_core::anim::transform_flags(2)?;
                 }
+                if matches!(self.edit, Edit::Selected(i) if i == index)
+                    || (obj.residents && panel_open)
+                {
+                    let mut edge = item;
+                    if let Content::Animation { atlas, .. } = &mut edge.content {
+                        atlas.id |= OUTLINE;
+                    }
+                    for [dx, dy] in outline_offsets(zoom) {
+                        edge.origin = [pivot[0].trunc() + dx, pivot[1].trunc() + dy];
+                        items.push(edge);
+                    }
+                }
                 if (placing && obj.residents)
                     || matches!(self.edit,Edit::Moving{index:i,..} if i==index)
                 {
+                    footprint = Some(obj.site?.corners().map(|cell| {
+                        let world = GRID.project(cell.map(|c| c as f32)).map(|v| v as f32);
+                        let origin = screen(world, center, zoom, anchor);
+                        Vec2::from(
+                            view.project(reborn_render::Rect {
+                                origin,
+                                size: [0.; 2],
+                            })
+                            .origin,
+                        )
+                    }));
                     let marker = &self.sheets[&quest::SHEET_KEY];
                     let atlas = Atlas {
-                        id: quest::SHEET_KEY.into(),
+                        id: u32::from(quest::SHEET_KEY) | ARROWS,
                         header: &marker.header,
                     };
                     for (frame, cell) in obj.site?.arrows() {
@@ -2077,6 +2122,19 @@ impl Projection {
                 Pass::Shadows => (compose(view, &shadows), birds::SHADOW_TINT),
             };
             for d in draws {
+                if d.texture & ARROWS != 0 {
+                    if let Some([a, b, c, e]) = footprint.take() {
+                        // 0071490c → 0065c1ac, pose valide uniquement.
+                        let blue = Color::from_rgba(0x29, 0xad, 0xff, (0.5 * 255.) as u8);
+                        draw_triangle(a, b, c, blue);
+                        draw_triangle(a, c, e, blue);
+                    }
+                }
+                let tint = if d.texture & OUTLINE != 0 {
+                    SELECTION_BLUE
+                } else {
+                    tint
+                };
                 let [x, y] = d.destination.origin;
                 let [w, h] = d.destination.size;
                 if x + w < 0. || y + h < 0. || x >= size[0] as f32 || y >= size[1] as f32 {
@@ -2117,6 +2175,16 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn outline_surrounds_the_body_at_world_zoom() {
+        let offsets = outline_offsets(2.5);
+        for x in [-5., 0., 5.] {
+            for y in [-5., 0., 5.] {
+                assert_eq!(offsets.contains(&[x, y]), x != 0. || y != 0.);
+            }
+        }
+    }
 
     /// 00499958 : l'ancre du dialogue est la position de l'acteur relevée de
     /// `FOCUS_LIFT / zoom` (`640 >> 2` par `DAT_0198695c >> 2`), copiée telle

@@ -607,9 +607,14 @@ impl LoadingScreen {
                         hud.press_animal(p, scene.hit_animal(p, w, now) == Some(true));
                     }
                 }
-                if let Some((age, arrow)) =
-                    scene.draw(screen, now, hud.step(), playing, hud.can_place())
-                {
+                if let Some((age, arrow)) = scene.draw(
+                    screen,
+                    now,
+                    hud.step(),
+                    playing,
+                    hud.can_place(),
+                    hud.habitat_panel_open(),
+                ) {
                     if let Some(ms) = age {
                         if hud.showing_candidate() || scene.moving() {
                             let width =

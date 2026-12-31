@@ -54,6 +54,13 @@ impl Site {
         ]
     }
 
+    pub(super) fn corners(self) -> [[i32; 2]; 4] {
+        let r = self.footprint.rect;
+        let (x, y) = (r.x, r.y);
+        let (u, v) = (x + r.width as i32, y + r.height as i32);
+        [[x, y], [u, y], [u, v], [x, v]]
+    }
+
     fn road(self) -> bool {
         (self.kind, self.subtype) == (2, 2)
     }
@@ -212,9 +219,7 @@ impl Projection {
             ) {
                 continue;
             }
-            let (x, y) = (r.x, r.y);
-            let (u, v) = (x + r.width as i32, y + r.height as i32);
-            let polygon = [[x, y], [u, y], [u, v], [x, v]].map(|cell| {
+            let polygon = site.corners().map(|cell| {
                 screen(
                     GRID.project(cell.map(|c| c as f32)).map(|c| c as f32),
                     center,

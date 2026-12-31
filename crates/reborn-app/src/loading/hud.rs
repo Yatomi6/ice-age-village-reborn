@@ -1680,6 +1680,10 @@ impl Habitat {
                 .is_none_or(|s| !s.shows_lines())
     }
 
+    pub(in crate::loading) fn habitat_panel_open(&self) -> bool {
+        self.step() == Stage::AnimalPanel || self.guide6.get() == GUIDE6_PANEL
+    }
+
     pub(in crate::loading) fn can_place(&self) -> bool {
         self.family
             .get()
