@@ -710,14 +710,19 @@ impl Herd {
     /// sont celles d'avant l'image, comme si `0071ee64` n'avait pas tourné
     /// pour lui. research/209.
     pub(super) fn update_holding(&mut self, now: u64, held: Option<u32>) {
-        let before = held.and_then(|actor| {
-            let index = self.list.iter().position(|w| w.actor == actor)?;
-            Some((index, self.list[index].world, self.list[index].direction))
-        });
-        self.update(now);
-        if let Some((index, world, direction)) = before {
-            self.list[index].world = world;
-            self.list[index].direction = direction;
+        // L'image entière de l'acteur désigné est celle d'avant : 0071ee64 ne
+        // tourne pas pour lui. Sans cela `state_machine` rechoisit une
+        // direction au-delà de `IDLE_MS` (`0xfa1`) et `0071b45c` repose un
+        // index de **marche** : l'acteur reste immobile (position rendue) mais
+        // garde son animation de marche — retour du 30 décembre 2026.
+        let held_index = held.and_then(|actor| self.list.iter().position(|w| w.actor == actor));
+        let dt = self.last.map_or(0, |last| now.saturating_sub(last));
+        self.last = Some(now);
+        for index in 0..self.list.len() {
+            if Some(index) == held_index {
+                continue;
+            }
+            self.tick(index, now, dt);
         }
     }
 }
@@ -1427,6 +1432,23 @@ mod tests {
     /// research/209 : pendant la réplique de Sid, `update_holding` rend la
     /// position et la direction de l'acteur désigné inchangées, image après
     /// image.
+    #[test]
+    fn a_held_walker_keeps_its_stop_frame_beyond_idle_ms() {
+        let mut herd = herd(0x001, [4, 4], 2);
+        herd.update(0);
+        herd.set_direction(0, 3);
+        herd.story_stop(0, 0);
+        let stop = animation(0, 3, herd.list[0].variant).unwrap() as usize;
+        assert_eq!(herd.list[0].animation, stop);
+        // 6 images depassent largement `IDLE_MS` (4001 ms) : la machine d'etat
+        // ne doit pas rechoisir de direction pour l'acteur gele.
+        for step in 0..6u64 {
+            herd.update_holding(1000 + step * 1000, Some(0));
+            assert_eq!(herd.list[0].animation, stop);
+            assert_eq!(herd.list[0].direction, 0);
+        }
+    }
+
     #[test]
     fn a_held_walker_keeps_its_position_and_direction() {
         let mut herd = herd(0x001, [4, 4], 2);
