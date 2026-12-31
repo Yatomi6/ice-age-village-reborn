@@ -115,6 +115,56 @@ const BAR_AVATAR_ROW: usize = 94;
 // les deux montants du portefeuille : `00808580(0)` et `00808580(1)`
 // (`UI+0x4d8 → +0x18 → +0 / +4`, research/98).
 const BAR_AMOUNT_ROWS: [usize; 2] = [59, 60];
+// Fiches 93 et 94 (fond et image d'avatar) : leur module est étiré aux bounds
+// de la frame, voir `bar_bounds_paint`.
+const BAR_AVATAR_ROWS: [usize; 2] = [93, 94];
+// Correction mesurée du disque d'avatar par rapport à `bar_position + bounds` :
+// la référence (research/219, research/244) mesure le disque à x 426…490,
+// y 0…63 u quand les bounds placés à la table tombent à 433…499, −1…65.
+const BAR_AVATAR_DX: f32 = -7.0;
+const BAR_AVATAR_DY: f32 = 1.0;
+
+/// U052 : `FUN_0078bdb4` aligne le module sur les **bounds** de la frame
+/// (`bounds − scale·module`, signe `param_11` bits 0/1) ; la référence montre
+/// le disque d'avatar à **65 u** (106 px, ± 1 u) = les bounds 66 × 66 de
+/// `24_004` 464, ni le module 46 × 48 ni `42_003` 0 (échelle 1,0 confirmée).
+/// Le module est donc **étiré aux bounds** : `scale = bounds / module`, le
+/// rect des bounds commence à `pos + (bounds.x + dx, bounds.y + dy)`. Rend
+/// `(pos du module à passer au peintre, échelle)`.
+fn bar_bounds_paint(pos: Vec2, bounds: [f32; 4], module: Vec2, fm: Vec2) -> (Vec2, Vec2) {
+    let scale = vec2(bounds[2] / module.x, bounds[3] / module.y);
+    (
+        pos + vec2(bounds[0] + BAR_AVATAR_DX, bounds[1] + BAR_AVATAR_DY) - scale * fm,
+        scale,
+    )
+}
+
+/// Géométrie de peinture d'une fiche d'avatar, lue dans l'en-tête de sa
+/// planche (bounds de la frame, module et translation du fmodule).
+fn bar_avatar_geometry(cache: &Path, rows: &[Vec<i16>], i: usize) -> Option<(Vec2, Vec2)> {
+    let id = i16::from(*rows.get(i)?.get(5)?);
+    let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
+    let header = load_header(cache, &name)?;
+    let frame = header.frames.get(usize::try_from(*rows.get(i)?.get(6)?).ok()?)?;
+    let b = frame.bounds?;
+    let fm = header.fmodules.get(frame.first_fmodule as usize)?;
+    let reborn_formats::bsprite::Module::Image { w, h, .. } = header
+        .modules
+        .get(reborn_formats::bsprite::fmodule_index(fm))?
+    else {
+        return None;
+    };
+    let module = vec2(f32::from(*w), f32::from(*h));
+    if module.x == 0. || module.y == 0. {
+        return None;
+    }
+    Some(bar_bounds_paint(
+        vec2(0., 0.),
+        [f32::from(b.x), f32::from(b.y), f32::from(b.w), f32::from(b.h)],
+        module,
+        vec2(f32::from(fm.x), f32::from(fm.y)),
+    ))
+}
 
 /// Étapes où la barre (et la couche P0) est masquée par l'écran du tutoriel :
 /// `Tools` et `Shop` avant l'ouverture de la boutique (`Stage::Market`), puis
@@ -255,6 +305,7 @@ pub(in crate::loading) struct Habitat {
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
     bar_plate: Option<Sprite>,
     bar_avatar: Option<Sprite>,
+    bar_avatar_paint: [Option<(Vec2, Vec2)>; 2],
     /// Police des deux montants de la barre : slot `0x51b` = `1_001`
     /// (research/98), palette 0, alignement 3, opacité 255. Optionnelle : son
     /// absence laisse les cadres sans texte plutôt que de priver le HUD.
@@ -524,6 +575,8 @@ impl Habitat {
         let bar_avatar = rows
             .get(BAR_AVATAR_ROW)
             .and_then(|r| Sprite::load(cache, r[5], &[usize::try_from(r[6]).ok()?]));
+        let bar_avatar_paint =
+            BAR_AVATAR_ROWS.map(|i| bar_avatar_geometry(cache, &rows, i));
         let bar_balance_font = load_header(cache, "1_001").and_then(|face| {
             let texture = load_font_texture(&cache.join("textures/1_001.png"), &face)?;
             let (advances, _) = font_metrics(&face);
@@ -675,6 +728,7 @@ impl Habitat {
             bubble,
             bar_plate,
             bar_avatar,
+            bar_avatar_paint,
             bar_balance_font,
             labels,
             messages,
@@ -1004,10 +1058,16 @@ impl Habitat {
                 };
                 if let Some(sprite) = sprite {
                     let s = bar_paint_scale(&self.rows[i], unit, w as i32);
+                    let pos = bar_position(&self.rows, i, w as i32);
+                    let (offset, fit) = BAR_AVATAR_ROWS
+                        .iter()
+                        .position(|&r| r == i)
+                        .and_then(|k| self.bar_avatar_paint[k])
+                        .map_or((vec2(0., 0.), vec2(1., 1.)), |(o, f)| (o, f));
                     sprite.draw(
                         self.rows[i][6] as usize,
-                        bar_position(&self.rows, i, w as i32) * unit,
-                        vec2(unit.x * s.x, unit.y * s.y),
+                        (pos + offset) * unit,
+                        vec2(unit.x * s.x * fit.x, unit.y * s.y * fit.y),
                     );
                 }
             }
@@ -2833,6 +2893,21 @@ mod tests {
         rows[60] = row([7, 16, 745, 18, 11, 110, 20, 1]);
         assert_eq!(bar_amount_center(&rows, 59, 1280), vec2(619., 28.));
         assert_eq!(bar_amount_center(&rows, 60, 1280), vec2(800., 28.));
+    }
+
+    /// U052 : `FUN_0078bdb4` aligne le module sur les bounds de la frame ;
+    /// la référence mesure le disque d'avatar à 65 u (106 px, ± 1 u) = les
+    /// bounds 66 × 66 de `24_004` 464, pas le module 46 × 48. Le module est
+    /// donc étiré aux bounds et le rect posé à x 426…492, y 0…66 u (mesure
+    /// 426…490 / 0…63,5 ± 1 u, research/244).
+    #[test]
+    fn the_avatar_is_stretched_to_the_frame_bounds() {
+        let pos = vec2(466., 32.);
+        let fm = vec2(10., 9.);
+        let (p, scale) =
+            bar_bounds_paint(pos, [-33., -33., 66., 66.], vec2(46., 48.), fm);
+        assert_eq!(p + scale * fm, vec2(426., 0.));
+        assert_eq!(scale * vec2(46., 48.), vec2(66., 66.));
     }
 
     /// 0054313c : taille peinte des fiches de la barre. Sans drapeau dans
