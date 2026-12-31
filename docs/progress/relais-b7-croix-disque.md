@@ -28,3 +28,17 @@ La croix blanche a une largeur comparable à celle de SHOP. L'anneau mesure
 environ 98 px contre 130 px dans SHOP. Son facteur d'échelle reste à établir.
 Aucun changement de position, d'échelle ni de traitement du clic.
 Essai propriétaire en attente.
+
+## Correction après essai du propriétaire — jonction avec le cadre
+
+Le croissant de fond provenait de l'échelle de la fiche 82. Vérification
+du dump à 006e1844, branche 006e1e80 et appel 00795324, et de la
+[table des feuilles](../../research/117-p6-croix.md). En profil standard,
+28_002 reçoit le facteur HD 1,33. La croix 28_000 et le cadre 36_002
+restent à 1. Le rayon du masque est exprimé dans les unités de l'anneau.
+Le test de clic convertit le point dans le même repère.
+
+Les deux captures de contrôle ci-dessus montrent désormais un anneau
+d'environ 130 px qui rejoint le haut et le côté droit du cadre, comme dans
+SHOP. Le test graphique vérifie les deux raccords sur fond noir et la cible
+de clic. La bordure intérieure est légèrement plus sombre à droite.

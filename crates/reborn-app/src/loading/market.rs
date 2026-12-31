@@ -24,7 +24,9 @@ const CLOSE_PRESSED: usize = 32;
 // 28_002, frame 102 = un seul module Image d'atlas 63x65 a (79, 288) : un
 // anneau blanc percé au centre (research/240 §6–8).
 const CLOSE_RING: usize = 82;
-// Rayon intérieur en unités P19, mesure fournie pour B7.
+// 006e1844 → 00795324 (research/117 §2) : seule la feuille /28 indice 2
+// reçoit le facteur HD. Le rayon du trou est mesuré dans cette feuille.
+const CLOSE_RING_SCALE: f32 = HD;
 const CLOSE_RADIUS: f32 = 18.;
 
 pub(super) enum Release {
@@ -148,6 +150,9 @@ impl Market {
                 || r[7] != -1
                 || (!matches!(i, 32 | 34) && r[10] == 0)
             {
+                return None;
+            }
+            if i == CLOSE_RING && (r[5], r[6]) != (202, 102) {
                 return None;
             }
             let frame = usize::try_from(r[6]).ok()?;
@@ -435,7 +440,7 @@ impl Market {
         disc_hit(
             vec2(b.x as f32, b.y as f32),
             vec2(b.w as f32, b.h as f32),
-            p - self.pos(CLOSE_RING, w),
+            (p - self.pos(CLOSE_RING, w)) / CLOSE_RING_SCALE,
         )
     }
     pub(super) fn validate_cards(&self, labels: &Labels, mapping: &[Option<u32>]) -> Option<()> {
@@ -724,7 +729,7 @@ impl Market {
                 Color::from_rgba(r, g, b, a),
             );
         }
-        let radius = unit * CLOSE_RADIUS;
+        let radius = unit * CLOSE_RING_SCALE * CLOSE_RADIUS;
         for y in (center.y - radius.y).floor() as i32..(center.y + radius.y).ceil() as i32 {
             if let Some(span) = disc_span(center, radius, y) {
                 set_clip(Some(span));
@@ -733,7 +738,11 @@ impl Market {
         }
         set_clip(None);
         let ring = &self.rows[CLOSE_RING];
-        self.layers[&ring[5]].draw(ring[6] as usize, self.pos(CLOSE_RING, w) * unit, unit);
+        self.layers[&ring[5]].draw(
+            ring[6] as usize,
+            self.pos(CLOSE_RING, w) * unit,
+            unit * CLOSE_RING_SCALE,
+        );
     }
 }
 
@@ -800,7 +809,22 @@ fn market_capture() {
         clear_background(BLACK);
         let size = [screen_width() as u32, screen_height() as u32];
         hud.draw(&screen, size, 1000, None);
-        get_screen_data().export_png(&path);
+        let image = get_screen_data();
+        image.export_png(&path);
+        // SHOP, capture 1914 × 1048 du 30 décembre. Traverser la jonction
+        // au milieu de chaque montant blanc : le fond noir ne doit pas percer.
+        assert_eq!(size, [1914, 1048]);
+        for x in 1590..=1620 {
+            assert_ne!(image.get_pixel(x, 110), BLACK, "jonction horizontale x={x}");
+        }
+        for y in 130..=160 {
+            assert_ne!(image.get_pixel(1685, y), BLACK, "jonction verticale y={y}");
+        }
+        let market = hud.market.as_ref().unwrap();
+        let w = (size[0] as f32 * REFERENCE_HEIGHT / size[1] as f32) as i32;
+        let origin = market.pos(CLOSE_RING, w);
+        assert!(market.close_hit(origin + vec2(36., 0.), w));
+        assert!(!market.close_hit(origin + vec2(44., 0.), w));
     });
 }
 
