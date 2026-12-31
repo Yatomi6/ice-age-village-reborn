@@ -3289,4 +3289,32 @@ mod tests {
             assert_eq!(hit, visible, "{ms} ms : {rect:?}");
         }
     }
+
+    /// Relevé du lot `pastille-recolte` : `0070d28c` écarte la pastille de son
+    /// point de pose de `34 + |h| × zoom` de canevas (aframe 157 = `(0, −34)`
+    /// de `24_004` animation `0x2e`, `fadd s1, s9, s0` à l'ELF `60d350`).
+    ///
+    /// Avec la constante retenue (`-90.5`) le client écarte la pastille de
+    /// **233,1 px** alors que la mesure de l'original (`|h| = 88 ± 6`,
+    /// `zoom = 1,884`) donne 199,8 px, soit **218,7 px** une fois le monde
+    /// grossi de 9,5 % (`zoom / 640` contre `1,884 / 600`). Le client est donc
+    /// **déjà 14 px au-dessus** de l'attendu proportionnel, et l'écart
+    /// d'échelle ne déplace l'aframe fixe que de 3,2 px : ni `h` ni l'échelle
+    /// du monde ne peuvent expliquer un « trop bas ». Voir
+    /// `research/245-pastille-recolte.md`.
+    #[test]
+    fn the_badge_already_sits_above_the_scaled_original_gap() {
+        let gap = |label: f32, zoom: f32| 34. + label.abs() * zoom;
+        let original = gap(88., 1.884);
+        let scale = (2.2 / 640.) / (1.884 / 600.);
+        let scaled = original * scale;
+        let client = gap(super::BADGE_LABEL_HEIGHT, 2.2);
+        assert!((original - 199.8).abs() < 0.1, "original : {original}");
+        assert!((scaled - 218.7).abs() < 0.2, "attendu : {scaled}");
+        assert!((client - 233.1).abs() < 0.1, "client : {client}");
+        assert!(client > scaled, "le client doit rester au-dessus de l'attendu");
+        // L'échelle du monde ne déplace que l'aframe fixe de 34 px.
+        let aframe_shift = 34. * (scale - 1.);
+        assert!(aframe_shift < 4., "aframe : {aframe_shift}");
+    }
 }
