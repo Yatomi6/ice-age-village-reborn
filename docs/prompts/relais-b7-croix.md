@@ -1,14 +1,15 @@
 # Consigne · lot `b7-croix` — la croix de fermeture de la boutique
 
-Worktree `agent/b7-croix`, remis sur `main` = `fd32280`. Tranche 1 ouverte.
+Worktree `agent/b7-croix`, remis sur `main` = `7dee3c4`. Tranche 1 ouverte.
 **Un seul écart : B7** (`docs/progress/ecarts-tutoriel.md`).
 
 Travaille en français. Lis `AGENTS.md` puis, et seulement :
 `docs/progress/ecarts-tutoriel.md` (ligne B7), `research/92-boutique.md`
 (section de fermeture) et `docs/evidence/B4-fond-boutique.md`.
 
-**Aucune vérification visuelle** : pas de capture. Toutes les valeurs viennent
-de l'APK. Le propriétaire juge l'écran.
+Toutes les valeurs viennent de l'APK. Tu peux **capturer ton propre écran** pour
+vérifier (`DISPLAY=:0`, pas de `xvfb-run` : `./dev run … &` puis
+`DISPLAY=:0 magick import -window root /tmp/shop.png`, hors dépôt).
 
 ## Le retour du propriétaire (essai du 30 décembre)
 
@@ -32,6 +33,13 @@ coin). Il est dessiné **au-dessus** de tout le reste.
 5. **Ce que peint le client aujourd'hui** : `market.rs` ne contient sans doute
    aucune croix (ni dessin, ni hit). Vérifie le comportement actuel par le code
    et corrige.
+
+## Budget
+
+- **20 appels d'outils maximum**, sorties bornées (`| head -40`, `--lines 40`,
+  `grep -m 5`), jamais le corps d'une fonction décompilée.
+- Écris 5 lignes dans `research/157-b7-croix.md` et **commite après chaque étape**.
+- À la moitié de ta fenêtre : arrête, écris, commite, rends le relais.
 
 ## Budget de contexte — règles absolues
 
