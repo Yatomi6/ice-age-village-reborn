@@ -544,7 +544,7 @@ impl Habitat {
             validate(&panel.price.number, &font, header)?;
             validate(&panel.title, &font, header)?;
             validate(&panel.buy, &font, header)?;
-            validate(&panel.species, &font, header)?;
+            validate(&panel.complete, &font, header)?;
             frames.extend(panel.icons());
             frames.extend([58, 59, 60, 61, 321]);
             let market = market::Market::load(cache, &models, lang, &font, header, initial?)?;
@@ -556,7 +556,7 @@ impl Habitat {
             (None, None, None)
         };
         let nursery_panel = if placement_preview {
-            companion::NurseryPanel::load(cache)
+            companion::NurseryPanel::load(cache, lang, &panel.as_ref()?.title)
         } else {
             None
         };
@@ -564,7 +564,7 @@ impl Habitat {
             eprintln!(
                 "P30 : {}",
                 if nursery_panel.is_some() {
-                    "19_030 chargé (28 fiches images, 22 fiches texte non peintes, U039)"
+                    "19_030 chargé (titre et actions des nids, textes partiels U039)"
                 } else {
                     "19_030 ou sprites absents (U039)"
                 }
@@ -851,9 +851,19 @@ impl Habitat {
             }
         }
         // P30 (`0x1e`) : nurserie ouverte par `004cc148` (research/212).
-        if self.guide6.get() == GUIDE6_P30 {
+        if matches!(
+            self.guide6.get(),
+            GUIDE6_P30 | GUIDE6_CONFIRM | GUIDE6_READY
+        ) {
             if let Some(panel) = &self.nursery_panel {
-                panel.draw(unit, w as i32);
+                panel.draw(self, screen, view, unit, w as i32);
+                // 016731e0[4] → 006fa868 → 006f87e0, direction 2.
+                let point = if self.guide6.get() == GUIDE6_CONFIRM {
+                    panel.draw_confirmation(self, screen, view, unit, w as i32)
+                } else {
+                    panel.pointer(w as i32)
+                };
+                self.draw_pointer(51, point, elapsed, unit);
                 return;
             }
         }
@@ -1098,6 +1108,10 @@ impl Habitat {
         let Some(source) = source else {
             return;
         };
+        self.draw_pointer(pointer, source, elapsed, unit);
+    }
+
+    fn draw_pointer(&self, pointer: usize, source: Vec2, elapsed: u64, unit: Vec2) {
         let h = &self.buttons.header;
         if let Some(t) = Timeline::new(
             h.anims[pointer],
@@ -1490,9 +1504,8 @@ impl Habitat {
                 if let Some(quest) = quest {
                     eprintln!("Tutoriel 6 : quête {quest} terminée (événement 10).");
                 }
-                // États 6 à 10 du guidage non décodés (U039) : le panneau
-                // se ferme et la partie reprend après l'adoption.
-                self.guide6.set(0);
+                self.step_started.set(elapsed);
+                self.guide6.set(GUIDE6_P30);
                 true
             }
             Err(error) => {
@@ -1606,10 +1619,11 @@ impl Habitat {
                 if let Some(fiche) = panel.fiche_at(p, w) {
                     match guide6_step(GUIDE6_PANEL, false, Some(fiche)) {
                         Some(Guide6Step::OpenP30) => {
-                            self.guide6.set(GUIDE6_P30);
-                            eprintln!(
-                                "Tutoriel 6 : clic P6 fiche 3 (005e0850), 004e2368 ferme P6 → P30 (004cc148), table 19_030."
-                            );
+                            // 004e2368 : 004cc148 puis 004e2fc8 dans le même
+                            // appel si aucun nid ne correspond (research/220).
+                            if self.nursery_panel.is_some() {
+                                self.adopt_baby(elapsed);
+                            }
                         }
                         _ => eprintln!(
                             "Tutoriel 6 : fiche P6 {fiche} refusée (006f7e3c, 006facac attend 6,3)."
@@ -1619,15 +1633,28 @@ impl Habitat {
                 }
             }
         }
-        // 006fad18 (état 5) : seule la fiche 5 de P30 (19_030) passe ; elle
-        // mène à 004e1838 → 004e2368 → 004e2fc8 (paiement puis adoption
-        // 00670858 dans le premier emplacement libre).
-        if self.guide6.get() == GUIDE6_P30 {
+        // 006fad18 : la fiche 5 appelle 00675510 → 00671f6c(0).
+        if matches!(
+            self.guide6.get(),
+            GUIDE6_P30 | GUIDE6_CONFIRM | GUIDE6_READY
+        ) {
             if let Some(panel) = &self.nursery_panel {
+                if self.guide6.get() == GUIDE6_CONFIRM {
+                    if panel.confirmation_hit(p, w) {
+                        // 005190d8 → 00672b88 : état 5, aucun débit de glands en guide.
+                        self.step_started.set(elapsed);
+                        self.guide6.set(GUIDE6_READY);
+                    }
+                    return true;
+                }
+                if self.guide6.get() == GUIDE6_READY {
+                    return true;
+                }
                 if let Some(fiche) = panel.fiche_at(p, w) {
                     match guide6_step(GUIDE6_P30, false, Some(fiche)) {
-                        Some(Guide6Step::Adopt) => {
-                            self.adopt_baby(elapsed);
+                        Some(Guide6Step::AskInstant) => {
+                            self.guide6.set(GUIDE6_CONFIRM);
+                            self.step_started.set(elapsed);
                         }
                         _ => eprintln!(
                             "Tutoriel 6 : fiche P30 {fiche} refusée (006f7e3c, 006fad18 attend 0x1e,5)."
@@ -1718,17 +1745,19 @@ impl Habitat {
 const GUIDE6_TARGET: u8 = 1;
 const GUIDE6_PANEL: u8 = 2;
 const GUIDE6_P30: u8 = 3;
+const GUIDE6_CONFIRM: u8 = 6;
+const GUIDE6_READY: u8 = 7;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Guide6Step {
     OpenPanel,
     OpenP30,
-    Adopt,
+    AskInstant,
     Deny,
 }
 
 // 006fad2c (état 1, cible +0x68), 006fad40 (état 2, P6/3), 006fad18
-// (état 5, P30 fiche 5) puis 004e1838 / 004e2fc8.
+// (état 5, P30 fiche 5 → demande de finition).
 fn guide6_step(state: u8, target_hit: bool, panel_fiche: Option<i32>) -> Option<Guide6Step> {
     match state {
         GUIDE6_TARGET if target_hit => Some(Guide6Step::OpenPanel),
@@ -1737,7 +1766,7 @@ fn guide6_step(state: u8, target_hit: bool, panel_fiche: Option<i32>) -> Option<
             _ => Guide6Step::Deny,
         }),
         GUIDE6_P30 => Some(match panel_fiche {
-            Some(5) => Guide6Step::Adopt,
+            Some(5) => Guide6Step::AskInstant,
             _ => Guide6Step::Deny,
         }),
         _ => None,
@@ -1811,6 +1840,57 @@ fn clicked_panel_phase(bubble_hit: bool, story_actor: Option<u32>) -> Option<que
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    #[ignore = "cache privé, affichage graphique et profil market requis"]
+    fn probe_nursery_opens_with_first_egg_and_charges_once() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            let mut family = screen.projection.as_ref().unwrap().family().unwrap();
+            family.stage = Stage::Market;
+            assert!(family.choose(0) && family.confirm(0));
+            for t in [301, 1302, 1303, 10000, 12000] {
+                family.update(t);
+            }
+            assert!(family.select_habitat(12000) && family.confirm(12000));
+            for t in [12301, 13302, 13303, 22000, 24000] {
+                family.update(t);
+            }
+            let mut hud = screen.preview.take().unwrap();
+            hud.family.set(Some(family));
+            hud.guide6.set(GUIDE6_PANEL);
+            let panel = hud.panel.as_ref().unwrap();
+            panel.set_selection_state(companion::GUIDE6_SELECTION_STATE);
+            let button = (0..640)
+                .find_map(|y| {
+                    (0..960)
+                        .map(|x| vec2(x as f32, y as f32))
+                        .find(|&p| panel.fiche_at(p, 960) == Some(3))
+                })
+                .unwrap();
+            assert!(hud.release_at([960, 640], button, 25000, Some(family)));
+            assert_eq!(hud.guide6.get(), GUIDE6_P30);
+            assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
+            assert_eq!(
+                hud.nursery.borrow().slots()[0].species,
+                hud.habitat_entity.as_deref().unwrap()
+            );
+            hud.draw(&screen, [960, 640], 25000, None);
+            next_frame().await;
+            assert!(hud.release_at([960, 640], vec2(372., 501.), 26000, Some(family)));
+            assert_eq!(hud.guide6.get(), GUIDE6_CONFIRM);
+            hud.draw(&screen, [960, 640], 26000, None);
+            next_frame().await;
+            assert!(hud.release_at([960, 640], vec2(363., 312.), 27000, Some(family)));
+            assert_eq!(hud.guide6.get(), GUIDE6_CONFIRM);
+            assert!(hud.release_at([960, 640], vec2(612., 312.), 28000, Some(family)));
+            assert_eq!(hud.guide6.get(), GUIDE6_READY);
+            hud.draw(&screen, [960, 640], 28000, None);
+            next_frame().await;
+            assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
+        });
+    }
 
     /// Retour au village (`006c7be0` → `006c89b0(…, 0, 0)`), file P55 finie et
     /// caméra ancrée sur Sid : aucun panneau ne s'ouvre sans clic. Seul le clic
@@ -1899,7 +1979,7 @@ mod tests {
     }
 
     /// Clic dans l'empreinte → P6 ouvert avec l'état +0xec 3 (libellé
-    /// ani_sloth, test companion) ; clic P6 fiche 3 → P30 demandé ; une
+    /// Complete, test companion) ; clic P6 fiche 3 → P30 demandé ; une
     /// autre fiche est refusée.
     #[test]
     fn tutorial6_target_click_opens_p6_then_button_three_requests_p30() {
@@ -1918,7 +1998,7 @@ mod tests {
         );
         assert_eq!(
             guide6_step(GUIDE6_P30, false, Some(5)),
-            Some(Guide6Step::Adopt)
+            Some(Guide6Step::AskInstant)
         );
         assert_eq!(
             guide6_step(GUIDE6_P30, false, Some(3)),
@@ -2166,14 +2246,8 @@ mod tests {
         };
         rows[59] = row([7, 15, 558, 18, 11, 122, 20, 1]);
         rows[60] = row([7, 16, 745, 18, 11, 110, 20, 1]);
-        assert_eq!(
-            bar_amount_center(&rows, 59, 1280),
-            vec2(619., 28.)
-        );
-        assert_eq!(
-            bar_amount_center(&rows, 60, 1280),
-            vec2(800., 28.)
-        );
+        assert_eq!(bar_amount_center(&rows, 59, 1280), vec2(619., 28.));
+        assert_eq!(bar_amount_center(&rows, 60, 1280), vec2(800., 28.));
     }
 
     /// 0054313c : taille peinte des fiches de la barre. Sans drapeau dans
