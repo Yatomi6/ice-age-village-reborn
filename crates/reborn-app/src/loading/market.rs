@@ -12,10 +12,21 @@ const STATIC_ROWS: &[usize] = &[
 // 00494594–004945ac, UI+848 au premier affichage.
 const INITIAL_SCROLL: f32 = 50.;
 
+// Croix de fermeture de P19 : fiche 5 de 19_019. id 12, x 919, y 52, parent 95,
+// mot +0x0a = 200 soit 28_000 (0066637c), frame 12 (54x54 : FillRect rouge
+// 0xffff0000 et deux images, research/157), frame appuyée +0x28 = 32
+// (research/117 pour la croix de P6). Elle est peinte en dernier, hors de la
+// liste statique, pour passer devant le fond du panneau (fiche 83).
+const CLOSE_ROW: usize = 5;
+const CLOSE_SHEET: i16 = 200;
+const CLOSE_FRAME: usize = 12;
+const CLOSE_PRESSED: usize = 32;
+
 pub(super) enum Release {
     Ignored,
     Turn,
     Purchase,
+    Close,
 }
 
 pub(super) struct Market {
@@ -29,6 +40,7 @@ pub(super) struct Market {
     unlocked: Labels,
     marker: bool,
     info_press: Cell<Option<usize>>,
+    close_press: Cell<Option<Vec2>>,
 }
 
 struct Card {
@@ -212,6 +224,21 @@ impl Market {
             return None;
         }
         frames.entry(button[5]).or_default().extend([78, 79]);
+        let close = rows.get(CLOSE_ROW)?;
+        if close.len() != 30
+            || close[0] != 1
+            || close[5] != CLOSE_SHEET
+            || close[6] != CLOSE_FRAME as i16
+            || close[7] != -1
+            || close[20] != CLOSE_PRESSED as i16
+            || close[27] != base[1]
+        {
+            return None;
+        }
+        frames
+            .entry(CLOSE_SHEET)
+            .or_default()
+            .extend([CLOSE_FRAME, CLOSE_PRESSED]);
         let mut cards = Vec::new();
         let mut textures = BTreeMap::new();
         // 005f1edc, première page sous le filtre de défilement du tutoriel.
@@ -229,7 +256,7 @@ impl Market {
             }
             let title = lang.get(&model.loc_key)?.to_owned();
             validate(&title, font, font_header)?;
-            let title=wrap(&title, f32::from(rows[96][5]),font)?;
+            let title = wrap(&title, f32::from(rows[96][5]), font)?;
             let value = if row == 32 {
                 initial.prices()[0]
             } else {
@@ -330,6 +357,7 @@ impl Market {
             unlocked,
             marker,
             info_press: Cell::new(None),
+            close_press: Cell::new(None),
             layers,
             press: Cell::new(None),
         })
@@ -395,6 +423,19 @@ impl Market {
         let d = p - self.pos(34, w) - vec2(b.x as f32, b.y as f32);
         d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
     }
+    /// 00552bd4 : la zone cliquable est le disque peint par la frame de la
+    /// croix (bounds de la frame 38 de 32_001), pas un rectangle inscrit.
+    fn close_hit(&self, p: Vec2, w: i32) -> bool {
+        let Some(b) = self.layers[&CLOSE_SHEET].header.frames[CLOSE_FRAME].bounds else {
+            return false;
+        };
+        let origin = self.pos(CLOSE_ROW, w);
+        disc_hit(
+            vec2(b.x as f32, b.y as f32),
+            vec2(b.w as f32, b.h as f32),
+            p - origin,
+        )
+    }
     pub(super) fn validate_cards(&self, labels: &Labels, mapping: &[Option<u32>]) -> Option<()> {
         for c in &self.cards {
             c.info.validate(labels, mapping)?;
@@ -428,6 +469,9 @@ impl Market {
             }
             return Release::Ignored;
         }
+        if self.close_press.take() == Some(p) && self.close_hit(p, w) {
+            return Release::Close;
+        }
         if self.press.take() == Some(p) && self.hit(p, w) {
             Release::Purchase
         } else {
@@ -449,8 +493,10 @@ impl Market {
             let button = self.cards.iter().position(|c| self.info_hit(c, p, w));
             self.info_press.set(button);
             let busy = self.cards.iter().any(|c| c.info.busy());
+            let close = self.close_hit(p, w);
+            self.close_press.set(close.then_some(p));
             self.press
-                .set((button.is_none() && !busy && self.hit(p, w)).then_some(p));
+                .set((button.is_none() && !busy && !close && self.hit(p, w)).then_some(p));
         } else if self.press.get() != Some(p) {
             self.press.set(None);
         }
@@ -480,7 +526,14 @@ impl Market {
                 continue;
             }
             let row = &self.rows[i];
-            self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, unit);
+            // Croix de fermeture : frame appuyée +0x28 = 32 pendant l'appui
+            // (même couple 12/32 que le bouton de fermeture de P13, research/71).
+            let frame = if i == CLOSE_ROW && self.close_press.get().is_some() {
+                CLOSE_PRESSED
+            } else {
+                row[6] as usize
+            };
+            self.layers[&row[5]].draw(frame, self.pos(i, w) * unit, unit);
         }
 
         if let Some(face) = self.balances.font() {
@@ -547,15 +600,24 @@ impl Market {
             }
             // 00601aa8–00601bb0, 00790dc8 (research/104).
             let top = anchor + self.pos(96, w) - reference;
-            let markers=&screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize..];
-            let y=f32::from(markers[0].y);
-            let height=f32::from(markers[1].y)-y;
-            let leading=f32::from(markers[2].y)-f32::from(markers[1].y);
-            for (line,text) in card.title.lines().enumerate(){
-                let pen=top+vec2(f32::from(self.rows[96][5]>>1)-((font.line_width(text) as i32)>>1) as f32,
-                    -y+line as f32*(height+(leading*0.5).trunc()));
-                let title=Item::new(Content::Text(&font,text,Align::Left),pen.to_array());
-                screen.paint(&compose(view,&[title]),[34./255.,150./255.,201./255.],&screen.font_atlas);
+            let markers =
+                &screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize..];
+            let y = f32::from(markers[0].y);
+            let height = f32::from(markers[1].y) - y;
+            let leading = f32::from(markers[2].y) - f32::from(markers[1].y);
+            for (line, text) in card.title.lines().enumerate() {
+                let pen = top
+                    + vec2(
+                        f32::from(self.rows[96][5] >> 1)
+                            - ((font.line_width(text) as i32) >> 1) as f32,
+                        -y + line as f32 * (height + (leading * 0.5).trunc()),
+                    );
+                let title = Item::new(Content::Text(&font, text, Align::Left), pen.to_array());
+                screen.paint(
+                    &compose(view, &[title]),
+                    [34. / 255., 150. / 255., 201. / 255.],
+                    &screen.font_atlas,
+                );
             }
             // 00603e90, la référence X inclut le décalage de 005fb8fc.
             card.price.draw(
@@ -641,7 +703,20 @@ impl Market {
                 buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
         }
+        // Croix de fermeture : dernière de la liste, par-dessus le contenu du
+        // panneau et sans découpe (elle déborde de son coin haut-droit).
+        let close = &self.rows[CLOSE_ROW];
+        self.layers[&CLOSE_SHEET].draw(close[6] as usize, self.pos(CLOSE_ROW, w) * unit, unit);
     }
+}
+
+/// 00552bd4 : test d'un point dans le disque inscrit dans les bounds d'une
+/// frame. `offset` est le coin haut-gauche des bounds, `size` leur étendue.
+fn disc_hit(offset: Vec2, size: Vec2, p: Vec2) -> bool {
+    let center = offset + size * 0.5;
+    let radius = size.x.min(size.y) * 0.5;
+    let d = p - center;
+    d.dot(d) <= radius * radius
 }
 
 // 00543434, recentrage du rectangle sélectionné.
@@ -659,5 +734,33 @@ fn axis_shift(origin: i32, extent: i32) -> f32 {
 fn set_clip(rect: Option<(i32, i32, i32, i32)>) {
     unsafe {
         macroquad::window::get_internal_gl().quad_gl.scissor(rect);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Bounds imaginaires carrés : le coin du rectangle reste hors du disque.
+    #[test]
+    fn la_zone_de_la_croix_suit_le_disque() {
+        let offset = vec2(-22., -22.);
+        let size = vec2(44., 44.);
+        assert!(disc_hit(offset, size, vec2(0., 0.)));
+        assert!(disc_hit(offset, size, vec2(15., 15.)));
+        assert!(disc_hit(offset, size, vec2(-21., 0.)));
+        assert!(!disc_hit(offset, size, vec2(20., 20.)));
+        assert!(!disc_hit(offset, size, vec2(23., 0.)));
+    }
+
+    #[test]
+    fn la_croix_reste_hors_du_panneau_et_au_dessus() {
+        // Fiche 5 : x 919, y 52, parent 95 ; la racine 134..=137 ne
+        // s'applique pas, et le panneau s'arrête avant la croix.
+        assert_eq!(CLOSE_ROW, 5);
+        assert_eq!(CLOSE_SHEET, 200);
+        assert_eq!(CLOSE_FRAME, 12);
+        // La croix reste dans la liste statique, avant le fond du panneau.
+        assert!(STATIC_ROWS.contains(&CLOSE_ROW));
     }
 }
