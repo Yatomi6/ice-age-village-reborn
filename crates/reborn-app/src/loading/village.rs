@@ -130,6 +130,17 @@ const HABITAT_PRIORITY: i32 = 3;
 const SHOP_WORLD_SCALE: f32 = 0.7;
 
 /// Échelle du monde à l'étape `stage`. Au repos, `zoom` seul (01658680).
+/// Passes de peinture du village. L'ombre des oiseaux est la **seconde** :
+/// peinte avant le monde elle passe derrière le sol et disparaît
+/// (research/230).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(super) enum Pass {
+    World,
+    Shadows,
+}
+
+pub(super) const PAINT_ORDER: [Pass; 2] = [Pass::World, Pass::Shadows];
+
 fn world_zoom(stage: Stage, zoom: f32) -> f32 {
     if stage == Stage::Market {
         zoom * SHOP_WORLD_SCALE
@@ -1583,7 +1594,8 @@ impl Projection {
         // Le binaire efface l'image en bleu ciel avant de peindre le monde.
         clear_background(SKY);
         let mut items = Vec::with_capacity(self.objects.len());
-        // 00713b44 : second rendu de l'oiseau, l'ombre, dessinée avant le reste.
+        // 00713b44 : second rendu de l'oiseau, l'ombre, peinte après le monde
+        // (voir PAINT_ORDER).
         let mut shadows = Vec::new();
         let ground = Atlas {
             id: GROUND,
@@ -1738,7 +1750,7 @@ impl Projection {
             items.push(item);
             if id == birds::SHEET {
                 // 00713b44 : même sprite, même animation, teinte sombre
-                // `(35, 0, 56)` et descente de `300 × zoom` pixels ; l'alpha
+                // `(35, 0, 56)` et descendu de `300 × v × [UI+0x11e50]` ; l'alpha
                 // vient de `[+0x244]` (seuils −200 / −400).
                 let mut shadow = Item::new(
                     Content::Animation {
@@ -1751,7 +1763,11 @@ impl Projection {
                         tick_ms: DEFAULT_TICK_MS,
                         plays: 0,
                     },
-                    [pivot[0], pivot[1] + birds::SHADOW_DROP * zoom],
+                    // 0x613d5c : `s1 = node.y + 300.0 × v × [UI+0x11e50]`,
+                    // sans toucher à `x` (`mov v0, v8`) : `v` est l'échelle de
+                    // projection (`zoom`), `[UI+0x11e50]` le facteur de scène
+                    // (`SCALE`). Aucune distance choisie.
+                    [pivot[0], pivot[1] + birds::shadow_drop(zoom)],
                 );
                 shadow.scale = [zoom * scale * sheet.factor; 2];
                 shadow.effect.alpha = birds::shadow_alpha(world) / 255.;
@@ -1865,61 +1881,41 @@ impl Projection {
         }
         // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
         items.reverse();
-        for d in compose(view, &shadows) {
-            let [x, y] = d.destination.origin;
-            let [w, h] = d.destination.size;
-            if x + w < 0. || y + h < 0. || x >= size[0] as f32 || y >= size[1] as f32 {
-                continue;
+        // 00713b44 rend l'oiseau (0x613d00) puis son ombre (0x613df0) : même
+        // clé de tri, l'ombre juste après. La passe ombre vient donc **après**
+        // le monde (terrain, parcelles, eau), sinon le sol la recouvre.
+        for pass in PAINT_ORDER {
+            let (draws, tint) = match pass {
+                Pass::World => (compose(view, &items), [1.; 3]),
+                // Teinte (35, 0, 56) en **multiplicatif** sur le sprite.
+                Pass::Shadows => (compose(view, &shadows), birds::SHADOW_TINT),
+            };
+            for d in draws {
+                let [x, y] = d.destination.origin;
+                let [w, h] = d.destination.size;
+                if x + w < 0. || y + h < 0. || x >= size[0] as f32 || y >= size[1] as f32 {
+                    continue;
+                }
+                let [sx, sy] = d.source.origin;
+                let [sw, sh] = d.source.size;
+                draw_texture_ex(
+                    if d.texture == GROUND {
+                        &self.snow.texture
+                    } else {
+                        &self.sheets[&(d.texture as u16)].texture
+                    },
+                    x,
+                    y,
+                    Color::new(tint[0], tint[1], tint[2], d.alpha),
+                    DrawTextureParams {
+                        source: Some(Rect::new(sx, sy, sw, sh)),
+                        dest_size: Some(vec2(w, h)),
+                        flip_x: d.flags & 1 != 0,
+                        flip_y: d.flags & 2 != 0,
+                        ..Default::default()
+                    },
+                );
             }
-            let [sx, sy] = d.source.origin;
-            let [sw, sh] = d.source.size;
-            draw_texture_ex(
-                &self.sheets[&(d.texture as u16)].texture,
-                x,
-                y,
-                Color {
-                    r: birds::SHADOW_TINT[0],
-                    g: birds::SHADOW_TINT[1],
-                    b: birds::SHADOW_TINT[2],
-                    a: d.alpha,
-                },
-                DrawTextureParams {
-                    source: Some(Rect::new(sx, sy, sw, sh)),
-                    dest_size: Some(vec2(w, h)),
-                    flip_x: d.flags & 1 != 0,
-                    flip_y: d.flags & 2 != 0,
-                    ..Default::default()
-                },
-            );
-        }
-        for d in compose(view, &items) {
-            let [x, y] = d.destination.origin;
-            let [w, h] = d.destination.size;
-            if x + w < 0. || y + h < 0. || x >= size[0] as f32 || y >= size[1] as f32 {
-                continue;
-            }
-            let [sx, sy] = d.source.origin;
-            let [sw, sh] = d.source.size;
-            draw_texture_ex(
-                if d.texture == GROUND {
-                    &self.snow.texture
-                } else {
-                    &self.sheets[&(d.texture as u16)].texture
-                },
-                x,
-                y,
-                Color {
-                    a: d.alpha,
-                    ..WHITE
-                },
-                DrawTextureParams {
-                    source: Some(Rect::new(sx, sy, sw, sh)),
-                    dest_size: Some(vec2(w, h)),
-                    flip_x: d.flags & 1 != 0,
-                    flip_y: d.flags & 2 != 0,
-                    ..Default::default()
-                },
-            );
         }
         let arrow = if stage == Stage::Animal {
             let pivot = screen(extra?.world, center, zoom, anchor);

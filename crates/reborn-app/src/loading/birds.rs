@@ -12,9 +12,25 @@ pub(super) const SCALE: f32 = 0.5;
 /// `(0.1372549, 0, 0.2196078)` = `(35, 0, 56)` sur 255 (`.rodata` `0x15743a8`,
 /// `0`, `0x15743ac`).
 pub(super) const SHADOW_TINT: [f32; 3] = [35. / 255., 0., 56. / 255.];
-/// Décalage vertical de l'ombre : `300.0 × zoom` pixels (`[0x1558658]` = 300.0 ×
-/// le zoom monde, `DAT_019ac320 × zoom` UI).
+/// Décalage vertical de l'ombre : `[0x1558658]` = `300.0f` (`.rodata`),
+/// appliqué à l'échelle du nœud, c'est-à-dire `300.0 × v × [UI+0x11e50]` —
+/// `v` = `[*(0x1882358)+0x38]` = `DAT_019ac320`, le zoom monde que porte déjà
+/// `zoom` (`world_zoom`).
+///
+/// Disassembly (ELF arm64) : `0x613d34` `s0 = [x21+0x38]` ; `0x613d38`
+/// `s1 = [0x1558658]` ; `0x613d40` `s10 = s0 × s1` ; `0x613d58` `s0 = s10 ×
+/// [UI+0x11e50]` ; `0x613d5c` `s1 = node.y + s0`. La projection `0x769bcc`
+/// multiplie, elle, par `v` seul.
 pub(super) const SHADOW_DROP: f32 = 300.;
+
+/// Décalage écran de l'ombre : `300.0 × v × [UI+0x11e50]`. Dans notre moteur,
+/// `zoom` porte `v` (`DAT_019ac320`, l'échelle de projection de `0x769bcc`) et
+/// `SCALE` porte `[UI+0x11e50]`, le facteur que `00713b44` transmet au lecteur
+/// (`zoom x UI+0x11e50`). Le décalage se lit donc `300 × zoom × SCALE` :
+/// 330 px logiques au zoom 2,2 du village, soit 5 hauteurs de sprite.
+pub(super) fn shadow_drop(zoom: f32) -> f32 {
+    SHADOW_DROP * SCALE * zoom
+}
 
 /// `00713b44` : alpha de l'ombre, tirée de `[this+0x244]` ; `0x157242c` = −200,
 /// `0x15743b0` = −400, `0x1558630` = 100. Rend la valeur entière 0..100.
@@ -195,6 +211,41 @@ mod tests {
         assert_eq!(at(-300.), 50.);
         assert_eq!(at(-400.), 0.);
         assert_eq!(at(-900.), 0.);
+    }
+
+    #[test]
+    fn shadow_alpha_never_zeroes_during_a_flight() {
+        // `Bird::advance` arrête le vol à dy = −170, au-dessus du seuil −200 :
+        // l'alpha de l'ombre reste 100/255 tant que l'oiseau vole.
+        let low = bounds().0[1];
+        for step in 0..=170 {
+            assert_eq!(shadow_alpha([0., low - step as f32]), 100.);
+        }
+    }
+
+    #[test]
+    fn shadow_tint_is_the_rodata_triplet() {
+        assert!((SHADOW_TINT[0] - 0.137_254_91).abs() < 1e-7);
+        assert_eq!(SHADOW_TINT[1], 0.);
+        assert!((SHADOW_TINT[2] - 0.219_607_84).abs() < 1e-7);
+    }
+
+    #[test]
+    fn the_shadow_drop_is_the_rodata_times_the_sprite_scale() {
+        // Aucune distance inventée : `.rodata` 0x1558658 = 300.0, multiplié par
+        // `v` (`zoom` de projection) et par `[UI+0x11e50]` (notre `SCALE`).
+        assert_eq!(SHADOW_DROP, 300.);
+        assert_eq!(SCALE, 0.5);
+        for zoom in [0.7_f32, 1., 2.2] {
+            assert_eq!(shadow_drop(zoom), 300. * 0.5 * zoom);
+        }
+        assert_eq!(shadow_drop(2.2), 330.);
+    }
+
+    #[test]
+    fn the_shadow_pass_is_painted_after_the_world() {
+        use super::super::{Pass, PAINT_ORDER};
+        assert_eq!(PAINT_ORDER, [Pass::World, Pass::Shadows]);
     }
 
     #[test]
