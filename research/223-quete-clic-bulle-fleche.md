@@ -89,3 +89,27 @@ Mesures par balayage de pixels (`magick -crop ... txt:-`) sur la capture de l'or
   Sur la géométrie de l'original la borne ne mord pas ; dans notre scène elle remonte le
   panneau au-dessus de la flèche. À reprendre quand la position de la bulle de quête de la
   scène sera alignée sur l'original.
+
+## 10. Diagnostic du propriétaire : la caméra ne lève pas Sid (fichier hors lot)
+Le propriétaire a raison : « dans l'original, avec le zoom, on voit Sid en bas de la
+fenêtre, pas en son centre ». Source : **`00499958`**, l'ancre de caméra reçoit
+`(x, y − (DAT_0198695c >> 2) / échelle)` avec `DAT_0198695c >> 2 = 160` —
+`quest::FOCUS_LIFT = 640 >> 2` (quest.rs). La projection étant
+`écran = (monde − centre) × zoom + 320`, un centre 160/zoom au-dessus de l'acteur le pose
+**toujours 160 unités sous le milieu**, soit `y = 480` sur 640 (0,75 de la hauteur) — le bas
+de l'écran, comme sur la capture de l'original (bulle de quête 690..824 px de 1048 =
+421..503 unités).
+
+Dans notre client, cette ancre n'est **jamais posée** en production :
+`village.rs::focus_story_actor` lit `self.passage.last_zoom` et
+`focus_anchor` rend `None` quand il est nul ; or `Passage::begin` — qui arme `last_zoom` à
+1,0 (`003c9e58`) — n'est appelé **que dans les tests** (`village.rs:2307`, `2883`, `2885`,
+`quest.rs:1162`) : `self.start` reste `None`, `sample` rend `None`, `focus_story_actor`
+sort par le `return` de garde. La vue reste donc centrée sur le point de l'acteur → l'acteur
+au milieu (≈ 320) au lieu de 480, la bulle de quête à ≈ 299 au lieu de 421, et le panneau de
+dialogue qui la recouvre.
+
+**Correctif attendu (lot `village.rs`, interdit ici)** : armer `Passage::begin` à l'entrée du
+niveau 2, et re-projeter l'ancre à chaque image avec l'échelle courante (le lift est
+`160 / zoom`, il glisse quand le zoom passe de 1 à 2,2). La limite basse ajoutée au panneau
+(§9) tombera alors d'elle-même et l'agencement de l'original sera retrouvé.

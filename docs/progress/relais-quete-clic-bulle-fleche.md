@@ -51,6 +51,15 @@
 - Cause de la superposition restante : la **bulle de quête de la scène** (`village.rs`, hors
   lot) est à ≈ 299 unités alors que l'original la met à 421 — à reprendre côté village.
 
+## Diagnostic caméra (retour du propriétaire, 31 décembre)
+- Source : `00499958` — l'ancre de caméra lève de `DAT_0198695c >> 2 = 160`
+  (`quest::FOCUS_LIFT`), ce qui pose l'acteur à `y = 480` sur 640 (bas de l'écran).
+- Chez nous cette ancre n'est jamais posée : `village.rs::focus_story_actor` sort quand
+  `passage.last_zoom` est nul, et `Passage::begin` n'est appelé **que dans les tests**.
+  La vue reste centrée sur l'acteur (≈ 320) : bulle de quête à ≈ 299 au lieu de 421.
+- **Correctif hors lot** (à faire dans `village.rs`) : armer `Passage::begin` à l'entrée du
+  niveau 2 et recalculer l'ancre à chaque image avec l'échelle courante.
+
 ## Reste à faire
 - ~~Flèche orange~~ **résolu** : c'est la flèche de pointage du tutoriel (`POINTERS`,
   animations 50/52 de la planche des boutons P0, `01673110`) — `draw_quest_pointer`
