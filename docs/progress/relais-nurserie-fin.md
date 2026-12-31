@@ -1,0 +1,18 @@
+# Nurserie du guide 6 après confirmation
+
+[Relevé 229](../../research/229-nurserie-fin.md). P3/7 valide le premier nid en mémoire une seule fois. P30 lit désormais son état 5 pour la frame 3 et Button_Place. P3/6 reste filtré. La pose suivante et l’écriture sur disque restent hors de cette validation.
+
+## U039 à compléter
+
+- 00672b88 débite la devise 1 par 008085cc. Le minimum de 1 gland précède le plafond et deux annulations. La prévisualisation conserve la branche gratuite de P3 avec MainWait_Button. Relever 0081de64 (+17, +c, +15, UI+4c0 puis +35d), UI+a31 et +ab9 à la demande et au rappel. Décoder également la durée +ec du modèle et le plafond 004929b8(0x25). Tant que la durée manque, le départ du nid reste inchangé.
+- Sid. Deux clés FR TutorialsTutorial_Quest_Breeding1_Expand_Button et TutorialsTutorial_Quest_Breeding1_Breed_Menu_Button, aucune référence littérale trouvée dans le dump. Le saut à 006fa854 utilise 11 entrées à 016731e0. La cinquième mène à 006fa868 puis 006f87e0 (flèche). Suivre 006fa5e8 puis les deux appels à 006c6428 en 006fa640 et 006fa6ac pour vérifier si la quête fournit un dialogue indirect. Aucun déclencheur P55 prouvé.
+
+## Vérification
+
+153 tests réussis, 3 ignorés dans loading. Sonde graphique privée réussie avec achat à 1000 pièces, solde 2000, refus, confirmation, second clic sans nouvelle validation ni variation des glands. Comparaison visuelle et essai propriétaire restent ouverts.
+
+```bash
+bash tools/agent.sh env cargo test --locked -p reborn-app loading::
+bash tools/agent.sh env env REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 cargo test --locked -p reborn-app probe_nursery -- --ignored --nocapture
+bash tools/agent.sh env env REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+```
