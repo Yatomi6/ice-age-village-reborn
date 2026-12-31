@@ -3,3 +3,9 @@
 00672b88 plafonne par 004929b8(0x25), annule à échéance ou si 0081de64 et UI+a31 et UI+ab9. 004e5130 (Breeding1) pose +ab9, 006f8930 cas 6 pose +a31 en sortie commune.
 0081de64 dépend de +17, +c, +15 et (UI+4c0)+35d. Sans relevé de ces octets, le minimum de 1 ne prouve pas le débit en guide.
 005190d8 → 00672b88 contrôle 008087d0(1,−prix), débite 008085cc(1,−prix,1), écrit 5 en +c0 et maintenant − durée au départ du nid, puis 0066f1c8(1).
+
+## Sortie et consignes
+
+- 19_030 ligne 0, mots 5/6 = 303/0 et mot 28 = 3. Même fond et mêmes bits que P55. 0054313c et 004c135c étirent le repère sur les deux axes ([151](151-levelup-couverture.md)). Hauteur logique fixe de 640.
+- 0066f1c8 recale le départ en état 5 et installe 0066fee8 au premier nid prêt. 00670e74 demande plus de 449 ms depuis UI+a48, une famille présente, état différent de 1 et 4, sans P31. 006807c0 ferme P30 puis ouvre P54. Événement 11 de pose dans 00709fec ([178](178-tuto-avancement-2.md)).
+- 01673260 donne 21 puis 66 et 66. 004e6ff8 émet 21 après fermeture de P9. 006fa838 saute de 8 à 10 si +2d est nul (00801540 cherche 16). 006fa984 et 006fab60 passent TutorialsUP23_Currency_Popup1 puis Popup2 à 006f6804 (consigne P0), flèche direction 0, fiches 1 et 3, Y + 20. 00530348 émet 66 au relâchement.

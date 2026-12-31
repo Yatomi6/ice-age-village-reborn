@@ -165,7 +165,10 @@ impl NurseryPanel {
                 if !matches!(i, 11 | 14..=16 | 19 | 20 | 47..=49) {
                     // 006e1844, profil standard (research/78).
                     let scale = if matches!(r[5], 303 | 202) { 1.33 } else { 1. };
-                    sprite.draw(*frame, self.pos(i, w) * unit, unit * scale);
+                    // 0054313c, 004c135c : même étirement que le fond P55.
+                    // La hauteur logique vaut déjà 640 (bit 1).
+                    let stretch = if r[28] & 1 != 0 { w as f32 / 960. } else { 1. };
+                    sprite.draw(*frame, self.pos(i, w) * unit, unit * scale * vec2(stretch, 1.));
                 }
                 continue;
             }
