@@ -123,6 +123,12 @@ const MEASURED_PANEL: [f32; 4] = [0.110_04, 0.347_33, 0.890_50, 0.969_47];
 /// valeur que l'étoile à quatre branches ; la frame du fond reste inconnue.
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_BLUE_FILL: [f32; 4] = [0.118_09, 0.379_77, 0.881_91, 0.956_11];
+/// Boîte **peinte** du panneau `0xb` : **plein écran**. Essai du propriétaire
+/// du 30 décembre 2026 : « l'écran de montée de niveau ne couvre pas toute la
+/// fenêtre ». L'original couvre donc la fenêtre entière, panneau et intérieur
+/// bleu compris ; `MEASURED_PANEL` et `MEASURED_BLUE_FILL` restent consignés
+/// comme relevé de la capture (`research/208`) mais ne pilotent plus le dessin.
+const PANEL_FULL: [f32; 4] = [0., 0., 1., 1.];
 /// Bloc du titre : mot `LEVEL` puis chiffre, même bande verticale `y 217..335`.
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_TITLE: [f32; 4] = [0.289_86, 0.207_06, 0.710_68, 0.319_66];
@@ -164,7 +170,7 @@ fn measured_px(band: [f32; 4], width: i32, height: i32) -> [f32; 4] {
 /// mesure **remplace** le modèle déduit du code (`anchor`, `stretch`).
 fn measured_box(row: usize, width: i32, height: i32) -> Option<[f32; 4]> {
     let band = match row {
-        BACKGROUND => MEASURED_PANEL,
+        BACKGROUND => PANEL_FULL,
         TITLE => MEASURED_TITLE_WORD,
         5 | 6 | 7 => MEASURED_TITLE_DIGIT,
         PLATE => [
@@ -194,7 +200,7 @@ fn fit_frame(header: &BspriteHeader, frame: usize, rect: [f32; 4]) -> Option<(Ve
 /// de `FUN_0073de04` (`0x3e23d70a`, `0x3f2d9168`, `0x3f800000`) — puis les
 /// cartes blanches relevées.
 fn paint_measured_backdrop(width: i32, height: i32, alpha: f32, unit: Vec2) {
-    let bleu = measured_px(MEASURED_BLUE_FILL, width, height);
+    let bleu = measured_px(PANEL_FULL, width, height);
     draw_rectangle(
         bleu[0] * unit.x,
         bleu[1] * unit.y,
@@ -1948,11 +1954,15 @@ mod tests_mesure_capture {
     #[test]
     fn level_up_peint_le_fond_mesure() {
         let (w, h) = (1863., 1048.);
+        // Panneau peint : plein écran, la fenêtre entière (essai du propriétaire).
         let panneau = measured_box(BACKGROUND, 1863, 1048).expect("panneau mesuré");
-        assert!((panneau[0] - 0.110_04 * w).abs() < 0.01);
-        assert!((panneau[1] - 0.347_33 * h).abs() < 0.01, "ancrage bas");
-        assert!((panneau[2] - 0.890_50 * w).abs() < 0.01);
-        assert!((panneau[3] - 0.969_47 * h).abs() < 0.01);
+        assert!(panneau[0].abs() < 0.01, "bord gauche au bord de la fenêtre");
+        assert!(panneau[1].abs() < 0.01, "bord haut au bord de la fenêtre");
+        assert!((panneau[2] - w).abs() < 0.01, "bord droit au bord de la fenêtre");
+        assert!((panneau[3] - h).abs() < 0.01, "bord bas au bord de la fenêtre");
+        // Relevé de la capture, conservé comme mesure de référence.
+        assert!((MEASURED_PANEL[0] - 0.110_04).abs() < 0.001);
+        assert!((MEASURED_PANEL[3] - 0.969_47).abs() < 0.001);
         // Intérieur bleu : 1424 × 605 aux pixels, dans le panneau.
         let bleu = measured_px(MEASURED_BLUE_FILL, 1863, 1048);
         assert!((bleu[2] - bleu[0] - 1424.).abs() < 6.);
@@ -2010,10 +2020,11 @@ mod tests_conversion_unite {
             let w = (ecran_w * (640. / ecran_h)) as i32;
             let unit = vec2(ecran_w / w as f32, ecran_h / 640.);
             let b = boite_ecran(BACKGROUND, w, 640, unit);
-            assert!((b[0] / ecran_w - MEASURED_PANEL[0]).abs() < 0.002, "{ecran_w}");
-            assert!((b[1] / ecran_h - MEASURED_PANEL[1]).abs() < 0.002, "{ecran_w}");
-            assert!((b[2] / ecran_w - MEASURED_PANEL[2]).abs() < 0.002, "{ecran_w}");
-            assert!((b[3] / ecran_h - MEASURED_PANEL[3]).abs() < 0.002, "{ecran_w}");
+            // Plein écran : 0 et 1 quel que soit le rapport de la fenêtre.
+            assert!(b[0].abs() < 0.02, "{ecran_w}");
+            assert!(b[1].abs() < 0.02, "{ecran_w}");
+            assert!((b[2] / ecran_w - 1.).abs() < 0.002, "{ecran_w}");
+            assert!((b[3] / ecran_h - 1.).abs() < 0.002, "{ecran_w}");
         }
     }
 
@@ -2021,9 +2032,10 @@ mod tests_conversion_unite {
     fn level_up_interieur_bleu_mesure_1424_605_sur_la_capture() {
         // La capture de référence est en pixels écran : `unit = 1`.
         let u = vec2(1., 1.);
-        let b = boite_ecran(BACKGROUND, 1863, 1048, u);
+        let b = measured_px(MEASURED_PANEL, 1863, 1048);
         assert!((b[2] - b[0] - 1454.).abs() < 8.);
         assert!((b[3] - b[1] - 652.).abs() < 8.);
+        let _ = u;
         let bleu = measured_px(MEASURED_BLUE_FILL, 1863, 1048);
         assert!((bleu[2] - bleu[0] - 1424.).abs() < 6.);
         assert!((bleu[3] - bleu[1] - 605.).abs() < 6.);
