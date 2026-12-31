@@ -6,10 +6,11 @@ fermeture de la boutique n'est pas correcte au niveau UI ». Note de décodage :
 
 ## Acquis
 
-- La croix est la **fiche 185** de `19_019` : id 201, `x 715`, `y 24`, racine 0,
-  planche `401` = `32_001`, frame **38**, animation `-1`, `+0x14 = 1`, mot 20 = 0
+- La croix est la **fiche 184** de `19_019` : id 179, `x 758`, `y 28`, racine 0,
+  planche `4` = `24_004`, frame **157**, animation `-1`, `+0x14 = 1`, mot 20 = 0
   (aucune frame appuyée). Racine 0 : le disque déborde du coin haut-droit du
-  panneau, sans découpe.
+  panneau, sans découpe. Les fiches 185 et 223 (mot 401 = `32_001`) sont des
+  coquilles vides : toute la famille `32_0xx` n'a aucune frame dans le cache.
 - `crates/reborn-app/src/loading/market.rs` : validation stricte de la fiche au
   chargement, frame 38 chargée dans la couche 401, dessin **après tout le
   contenu** de `draw`, test de hit en **disque inscrit** dans les bounds
@@ -23,9 +24,13 @@ fermeture de la boutique n'est pas correcte au niveau UI ». Note de décodage :
   dans `hud.rs`, **interdit à ce lot** : la branche `_ => return false` y
   absorbe encore `Close`. C'est la retouche à faire par l'intégrateur pour que
   la croix ferme réellement la boutique.
-- Vérification à l'écran non obtenue : la fenêtre du jeu était masquée par le
-  terminal (`grim` ne capture que le visible) et `xvfb-run` n'est pas installé
-  sur cette machine. L'essai du propriétaire reste la preuve visuelle.
+- **Piège corrigé** : la première version visait la fiche 185 (planche 401 =
+  `32_001`, vide) ; `Sprite::load` échouait, `Market::load` rendait `None` et
+  le client retombait sur la coquille de diagnostic — P19 ne s'ouvrait plus.
+  La fiche 184 charge de nouveau P19.
+- Vérification à l'écran : la boutique s'ouvre après avoir passé le dialogue
+  d'introduction (clic sur la flèche de la bulle). Le rendu de la croix reste à
+  juger par le propriétaire.
 
 ## Entrées `UNKNOWNS` à ajouter (fichier interdit à ce lot)
 

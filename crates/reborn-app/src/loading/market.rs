@@ -12,14 +12,16 @@ const STATIC_ROWS: &[usize] = &[
 // 00494594–004945ac, UI+848 au premier affichage.
 const INITIAL_SCROLL: f32 = 50.;
 
-// Croix de fermeture de P19 : fiche 185 de 19_019. id 201, x 715, y 24,
-// parent 0, mot +0x0a = 401 soit 32_001 (0066637c), frame 38, animation -1,
+// Croix de fermeture de P19 : fiche 184 de 19_019. id 179, x 758, y 28,
+// parent 0, mot +0x0a = 4 soit 24_004 (0066637c), frame 157, animation -1,
 // +0x14 = 1 (visible) et +0x28 = 0 (aucune frame appuyée), comme la croix de
 // P6 (research/117). La racine 0 la place hors du cadre du panneau : le disque
-// déborde donc du bord haut-droit, sans découpe.
-const CLOSE_ROW: usize = 185;
-const CLOSE_SHEET: i16 = 401;
-const CLOSE_FRAME: usize = 38;
+// déborde donc du bord haut-droit, sans découpe. Les fiches 185 et 223
+// (id 201 et 184, mot 401 = 32_001) sont vides dans le cache : 32_0xx n'a
+// aucune frame, elles ne peignent rien.
+const CLOSE_ROW: usize = 184;
+const CLOSE_SHEET: i16 = 4;
+const CLOSE_FRAME: usize = 157;
 
 pub(super) enum Release {
     Ignored,
@@ -744,11 +746,11 @@ mod tests {
 
     #[test]
     fn la_croix_reste_hors_du_panneau_et_au_dessus() {
-        // Fiche 185 : x 715, y 24, racine 0 (x 469) ; la racine 134..=137 ne
+        // Fiche 184 : x 758, y 28, racine 0 (x 469) ; la racine 134..=137 ne
         // s'applique pas, et le panneau s'arrête avant la croix.
-        assert_eq!(CLOSE_ROW, 185);
-        assert_eq!(CLOSE_SHEET, 401);
-        assert_eq!(CLOSE_FRAME, 38);
+        assert_eq!(CLOSE_ROW, 184);
+        assert_eq!(CLOSE_SHEET, 4);
+        assert_eq!(CLOSE_FRAME, 157);
         // Hors de la liste statique : `draw` la peint après tout le reste.
         assert!(!STATIC_ROWS.contains(&CLOSE_ROW));
     }
