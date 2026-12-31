@@ -876,6 +876,7 @@ impl Habitat {
                 let touch = is_mouse_button_down(MouseButton::Left)
                     .then(|| Vec2::from(mouse_position()) / unit);
                 if hatch.advance(elapsed, touch, w as i32) {
+                    self.hatch_coins.set(hatch.coins());
                     self.place_first_egg(elapsed);
                 } else {
                     hatch.draw(self, screen, view, unit, w as i32);
