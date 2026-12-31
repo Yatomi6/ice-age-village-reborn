@@ -2,11 +2,6 @@
 use super::GRID;
 
 pub(super) const SHEET: u16 = 602; // 00712dec : /58 entrée 2
-/// `00712dec` cas 1 : même archive `/58` entrée 2, mais animation **4** fixe
-/// (la silhouette grise que l'original laisse voir au sol), alpha `0xff`.
-/// Le gestionnaire `0067672c` la tire une fois sur trois : `1.0 <= random*3.0`
-/// donne le type 0 (animations 0..2), sinon le type 1.
-pub(super) const SHADOW_ANIMATION: usize = 4;
 /// Échelle de scène des sprites du village (`004c78b8`), la même que pour les
 /// objets de `map.objects` : le critter 0 a une emprise de `(120, 60)`
 /// (`+0x2c0`/`+0x2c4`), la frame de `58_002` est deux fois plus grande.
@@ -116,14 +111,8 @@ impl Sky {
         self.birds.retain_mut(|b| b.advance(ms));
         self.remaining = self.remaining.saturating_sub(ms);
         if self.remaining == 0 {
-            // 0067672c : le tirage des lanternes précède la lecture de l'option
-            // et décide du type de la créature (0 ou 1).
-            let roll = self.random.draw();
-            let mut bird = self.random.bird(false);
-            if 3. * roll < 1. {
-                bird.animation = SHADOW_ANIMATION;
-            }
-            self.birds.push(bird);
+            self.random.draw(); // test des lanternes, avant lecture de l'option
+            self.birds.push(self.random.bird(false));
             self.remaining = self.random.delay();
         }
     }
@@ -175,28 +164,6 @@ mod tests {
             }
         }
         assert!(visible);
-    }
-
-    #[test]
-    fn one_renewal_in_three_is_the_shadow_creature() {
-        // 0067672c : tirage < 1/3 → type 1, animation 4 fixe (`00712dec` cas 1).
-        let mut sky = Sky::new(7);
-        sky.birds.clear();
-        let mut shadows = 0;
-        let mut birds = 0;
-        for elapsed in (0..200_000).step_by(50) {
-            sky.update(elapsed);
-            for bird in &sky.birds {
-                if bird.animation == SHADOW_ANIMATION {
-                    shadows += 1;
-                } else {
-                    assert!(bird.animation < 3);
-                    birds += 1;
-                }
-            }
-        }
-        assert!(shadows > 0, "aucune créature d'ombre tirée");
-        assert!(birds > 0);
     }
 
     #[test]

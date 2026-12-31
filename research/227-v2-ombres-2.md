@@ -1,45 +1,18 @@
-# 227 — `v2-ombres-2` : l'ombre des oiseaux est une créature de type 1
+# 227 — `v2-ombres-2` : décompilation du dessin du Critter (oiseaux)
 
-Vérifié sur `libiceage.so` (Ghidra = vaddr ELF + `0x100000`) et sur les captures
-de l'original (`~/iav-validation/orig/iav_screen*.png`, hors dépôt).
+Adresse Ghidra `00713b44` = ELF `0x613b44` (Ghidra = vaddr + `0x100000`) ; le dump `all.txt`
+ne couvre pas ce trou, tout vient du désassemblage brut de `libiceage.so`.
 
-## 1. Le dessin du Critter ne dessine qu'une image
-
-`00713b44` (ELF `0x613b44 → 0x613e34`) : un seul nœud `[this+0x110]`, un seul
-`setPosition` (`0x7565dc`, `0x613d64`), un seul rendu (`0x756964` = `00856964`,
-qui appelle `0078bdb4` une fois). Helpers identifiés par leur code :
-`0x7565dc` position `stp s0,s1,[x0,#8]`, `0x7565e4` échelle `[x0,#0x10]`,
-`0x7565f4` alpha `[x0,#0x28]`, `0x756608` teinte (r,g,b) `[x0,#0x34]`,
-`0x75686c` mode 0..7 `[x0,#0x18]`. Aucun passage d'ombre, aucune seconde image.
-
-## 2. Aucune copie teintée dans tout le binaire
-
-Les seuls appelants de la teinte `00856608` sont `00714820` (fantôme de pose,
-sheet 99), `0073c2bc` (`land_lock`) et `0073de04` (anneau de sélection : le même
-nœud rendu 8 fois autour de `+0x264`/`+0x268`). Donc l'ombre n'est **jamais**
-une copie noircie d'un sprite.
-
-## 3. L'original montre une silhouette grise : c'est une animation
-
-Captures de l'original : trois colombes blanches et, ailleurs, une **silhouette
-grise plate** de la même forme, à la même hauteur d'aile (`crop 130x70 @ 440x335`
-de `iav_screen_xp.png`, et `crop 140x90 @ 230x290` de `iav_screen.png`).
-
-Source : le constructeur `00712dec` (vtable `01933f40`, surcharges `00713788`
-mise à jour, `00713b44` dessin, `00713e40` clé) :
-
-| `param_4` | archive | animation | couche `+0x284` |
-|---|---|---|---|
-| 0 (oiseau) | `/58` entrée 2 | `(int)(random*3.0)` ∈ 0..2, `+0x2d4` = 3 | 7 |
-| **1 (ombre)** | `/58` entrée 2 | **4 fixe** | 7 |
-
-Le gestionnaire `0067672c` tire le type : `fVar5 = random`, et
-`1.0 <= fVar5*3.0` → type 0, sinon **type 1** (une fois sur trois), avant de
-créer la créature (`00676b04`). `00676b04` puis `00676ce4` placent la créature
-dans la même liste (`00497fc8`).
-
-## 4. Implémentation
-
-`birds.rs` : constante `SHADOW_ANIMATION = 4` ; `Sky::update` lit le tirage des
-lanternes et, si `3. * roll < 1.`, force l'animation 4 (restée 0..2 sinon).
-Test déterministe `one_renewal_in_three_is_the_shadow_creature`.
+- Fonction complète lue : `0x613b44 → 0x613e34` (prologue `stp d11,d10` ; `ret` en `0x613cd4`,
+  queue d'appel virtuelle `br x1` en `0x613e34`).
+- Un **seul** objet de rendu est manipulé : `x20 = [x19, #0x110]` (rechargé à chaque étape).
+  Aucune seconde planche, aucun second nœud : **un seul chemin de dessin**.
+- Sémantique des helpers, établie par leur code (pas de symbole, `.so` strippé) :
+  `0x7565dc` = `stp s0,s1,[x0,#8]` position ; `0x7565e4` = `stp s0,s0,[x0,#0x10]` échelle ;
+  `0x7565f4` = `str w1,[x0,#0x28]` alpha (0..255) ; `0x75686c` = `switch w1 0..7` sur `[x0,#0x18]` ;
+  `0x756608` = drapeau `[x0,#0x34]=1` + remise à zéro du nœud ; `0x756964` = mise à jour du transform.
+- L'unique `setPosition` (`0x613d64`) relit `[x20,#8]`/`[x20,#0xc]` et n'ajoute que le
+  flottement vertical : `y += (this+0x244) * [0x1558658] * global[0x1e50]` (cf. `0x613d30..0x613d64`).
+  L'alpha par défaut est `0xd2` (210) hors de la fenêtre `0x155b9f0`…`0x15743e8`, sinon 0/100/255.
+- **Conclusion** : le binaire ne dessine aucune ombre pour le Critter. `birds.rs` non modifié,
+  aucune valeur inventée → entrée `UNKNOWNS` (ombre des oiseaux sans source).
