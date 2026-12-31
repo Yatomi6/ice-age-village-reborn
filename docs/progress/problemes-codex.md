@@ -157,3 +157,40 @@ Les lots 4 et 5 ont relu sans succès `00494228`, `004cff30`, `004d0208`,
 
 **Fichiers** : `crates/reborn-app/src/loading/village.rs`.
 **Notes** : `research/198`, `205`, `252`, `docs/progress/relais-b4-fond-boutique-*.md`.
+
+---
+
+## 4. Croix de fermeture de la boutique (B7)
+
+**Constat du propriétaire** : « la croix de fermeture de la boutique n'est pas
+correcte **au niveau UI** » — l'original montre, en **haut à droite, à cheval sur
+le coin du panneau P19**, un **bouton rond blanc** portant une **croix rouge
+épaisse**, dessiné **au-dessus de tout le reste**. Les lots successifs n'ont pas
+abouti (le dernier, `c1d7261`, découpait la croix au rayon du trou de l'anneau :
+18 unités via la sonde alpha de `28_002`).
+
+Référence (hors dépôt) :
+`/home/yatomi/Pictures/Screenshots/screenshot-2026-12-30_17-29-27-waydroid.png`
+(écran `SHOP`, 1914 × 1048).
+
+### Acquis (sourcé)
+
+- la croix est la **fiche 5** de `19_019` : id 12, `x 919`, `y 52`, parent 95,
+  planche **`28_000`**, frame **12** (54 × 54 : carré rouge `0xffff0000` + deux
+  images), animation −1, frame appuyée **32** ;
+- **fiche 82** (`28_002` frame 102) = **anneau blanc** posé par-dessus la croix
+  → bouton rond ; rayon du trou de l'anneau : **18 u** (sonde alpha) ;
+- la fiche 5 sort de `STATIC_ROWS` et se peint en dernier ; zone cliquable en
+  disque (`disc_hit`, `Release::Close`) ;
+- pistes écartées avec mesure : fiche 185 (planche `32_001` absente du cache →
+  `Market::load` rendait `None`), fiche 184 (frame 157 de `24_004`, une bande).
+
+### Ce qui reste à faire
+
+- la croix doit être **découpée au disque** (rayon 18 u) et non peinte en carré
+  rouge ; vérifier par une capture de notre boutique
+  (`eval "$(bash tools/infra/ecran-virtuel.sh start 1280x720)"` puis
+  `import -window root`) comparée au coin haut droit de la référence.
+
+**Fichiers** : `crates/reborn-app/src/loading/market.rs`.
+**Notes** : `research/157`, `240`, `251`, `docs/progress/relais-b7-croix*.md`.
