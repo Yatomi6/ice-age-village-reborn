@@ -293,6 +293,7 @@ pub(in crate::loading) struct Habitat {
     nursery_spent: Cell<i64>,
     acorns_spent: Cell<i64>,
     level_prize: [i64; 2],
+    collected: Cell<i64>,
     hatch_coins: Cell<i64>,
     reunion: Option<companion::Reunion>,
     members: Cell<u16>,
@@ -773,6 +774,7 @@ impl Habitat {
             nursery_spent: Cell::new(0),
             acorns_spent: Cell::new(0),
             level_prize: level_two_prize(setting)?,
+            collected: Cell::new(0),
             hatch_coins: Cell::new(0),
             arrival: Cell::new(None),
             reunion,
@@ -1863,8 +1865,36 @@ impl Habitat {
             wallet[1] += reward.nuts;
         }
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
+        wallet[0] =
+            (wallet[0] + self.collected.get()).min(reborn_core::simulation::WALLET_MAX as i64);
         wallet[1] -= self.acorns_spent.get();
         wallet
+    }
+
+    pub(in crate::loading) fn harvest(
+        &self,
+        model: &reborn_formats::tables::ElementDef,
+        bonus: i32,
+        habitat: bool,
+        elapsed: u64,
+    ) -> Option<()> {
+        use reborn_core::simulation::{Stage as FamilyStage, Vip};
+        let stage = match (habitat, self.members.get()) {
+            (false, _) | (true, 1) => FamilyStage::Base,
+            (true, 2) => FamilyStage::Two,
+            (true, 3) => FamilyStage::Three,
+            _ => return None,
+        };
+        let (coins, xp) = Vip::default().harvest_reward(model, bonus, stage);
+        let balance = self.wallet(self.family.get()?)[0];
+        let room = reborn_core::simulation::WALLET_MAX as i64 - balance;
+        self.collected
+            .set(self.collected.get() + room.min(i64::try_from(coins).ok()?));
+        self.game.borrow_mut().add_xp(xp);
+        self.quests
+            .borrow_mut()
+            .harvest(&model.name, coins, elapsed);
+        Some(())
     }
 
     fn adopt_baby(&self, elapsed: u64) -> bool {

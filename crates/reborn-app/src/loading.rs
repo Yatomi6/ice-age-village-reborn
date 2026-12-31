@@ -738,7 +738,7 @@ impl LoadingScreen {
             let before = hud.step();
             let advanced = hud.release_at(size, point, hud_elapsed, scene.family());
             if !advanced && free && !placing {
-                let picked = scene.pick(p, w, now).is_some();
+                let picked = scene.pick(p, w, now, hud, hud_elapsed).is_some();
                 if scene.selected_habitat() == Some(false) && !hud.has_other_panel() {
                     scene.select_action(false);
                     return false;

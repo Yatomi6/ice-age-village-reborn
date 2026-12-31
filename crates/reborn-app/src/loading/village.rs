@@ -421,9 +421,6 @@ struct Residents {
     arrival_ms: u64,
     arrival: std::cell::Cell<Option<(usize, u64)>>,
     second_offset_ms: u64,
-    /// Durée de production du modèle (`ints[0]` de `21_001`, la même que la
-    /// fiche 15 de P6 lit par `0073b5fc` → `+0xe8`).
-    production_ms: i64,
 }
 
 /// `0070fd9c` : l'animation `0x2e` de `24_004` porte la pastille de production
@@ -733,7 +730,7 @@ pub(super) struct Projection {
     plot_layers: Vec<([f32; 2], usize)>,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
-    model_labels: Vec<String>,
+    models: Vec<reborn_formats::tables::ElementDef>,
     edit: Edit,
     drag: Option<(Vec2, Vec2)>,
     pinch: zoom::Pinch,
@@ -763,7 +760,7 @@ pub(super) struct Projection {
     /// Instant de naissance de l'objet d'un placement du fichier de départ
     /// (`[objet+8]`, écrit par `0073d19c` et lu par `0073dba0`) : posé au
     /// chargement du village, et reposé à la récolte.
-    attraction_start_ms: std::cell::Cell<Option<u64>>,
+    production_starts: Vec<Option<u64>>,
     /// 0071e3bc : image de l'animation `0x30` de `24_004`.
     marker_frame: usize,
     sky: std::cell::RefCell<birds::Sky>,
@@ -1146,7 +1143,6 @@ impl Projection {
                 arrival_ms: duration(idle + 1)?,
                 arrival: Default::default(),
                 second_offset_ms,
-                production_ms: i64::from(model.ints[0]),
             });
             // 0073b304 : masque de collision de l'habitat, 0x46 pour un type 0.
             habitat = Some(Footprint {
@@ -1277,8 +1273,15 @@ impl Projection {
             ground_frames,
             plot_layers,
             sheets,
+            production_starts: {
+                let load = p6_clock::now_ms();
+                ordered
+                    .iter()
+                    .map(|o| (!o.residents && o.production_ms > 0).then_some(load))
+                    .collect()
+            },
             objects: ordered,
-            model_labels: elements.into_iter().map(|m| m.loc_key).collect(),
+            models: elements,
             edit: Edit::Idle,
             drag: None,
             pinch: Default::default(),
@@ -1290,7 +1293,7 @@ impl Projection {
             focus_world: std::cell::Cell::new(None),
             focus_glide: std::cell::Cell::new(false),
             marker_rect: std::cell::Cell::new(None),
-            attraction_start_ms: std::cell::Cell::new(Some(p6_clock::now_ms())),
+
             marker_frame,
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
             habitat,
@@ -1642,13 +1645,6 @@ impl Projection {
 
     /// Rectangle écran de la bulle du dernier dessin, pour le test de clic
     /// `0073cb08` ; `None` quand aucune bulle n'a été dessinée.
-    /// Récolte de l'attraction : `0073d19c(obj, 00825060())` repose l'origine
-    /// du minuteur (`+8`) à l'horloge courante, donc la production repart pour
-    /// un tour complet (`0073dba0` rend de nouveau la durée du modèle).
-    pub(super) fn harvest_attraction(&self, now_ms: u64) {
-        self.attraction_start_ms.set(Some(now_ms));
-    }
-
     pub(super) fn quest_marker_rect(&self) -> Option<[f32; 4]> {
         self.marker_rect.get()
     }
@@ -1876,6 +1872,7 @@ impl Projection {
             }
         });
         self.marker_rect.set(None);
+        let production_now = p6_clock::now_ms();
         let mut footprint = None;
         for (index, id, world, animation, scale, age, alpha) in ordered {
             let sheet = &self.sheets[&id];
@@ -2034,80 +2031,19 @@ impl Projection {
             // 0070c830 et 0070b34c : les occupants et l'effet de l'habitat
             // suivent sa propre entrée dans la liste triée, donc un marcheur
             // placé devant lui passe par-dessus.
-            let mut habitat_pivot = None;
             if let Some(obj) = self.objects.get(index).filter(|obj| obj.residents) {
-                let pivot = screen(obj.world, center, zoom, anchor);
-                habitat_pivot = Some(pivot);
                 self.draw_residents(&mut items, obj, pivot, zoom * 0.5, now, playing)?;
             }
-            // 0070d28c (slot `+0x80`) : la pastille de production prête suit le
-            // corps de l'habitat dans la liste triée. 0070fd9c ne lève `+0x2a6`
-            // que pour l'état 2 de 0070f1f4, c'est-à-dire quand 0073dba0 ne rend
-            // plus de temps ; pendant la production le drapeau reste abaissé.
-            // 008565e4 pose l'échelle 1,0, sans le zoom du corps. Le point est
-            // celui du corps (`0073c1b0`), décalé par l'aframe (`00856964`).
-            if let (Some(pivot), Some(production)) = (
-                habitat_pivot,
-                self.residents.as_ref().map(|r| r.production_ms),
-            ) {
-                let remaining = reborn_core::breeding::production_remaining_ms(
-                    production,
-                    p6_clock::placement_start().unwrap_or(0) as i64,
-                    p6_clock::now_ms() as i64,
-                );
-                let sheet = &self.sheets[&quest::SHEET_KEY];
-                if let Some((frame, offset)) = badge_pose(&sheet.header, remaining) {
-                    let mut item = Item::new(
-                        Content::Frame(
-                            Atlas {
-                                id: u32::from(quest::SHEET_KEY),
-                                header: &sheet.header,
-                            },
-                            frame,
-                        ),
-                        // `[objet+0x350]` (hauteur de l'étiquette de nom,
-                        // `0070bdd0`), déjà multipliée par `DAT_019ac320 ×
-                        // zoom` : `zoom` porte ici ce produit (`world_zoom`).
-                        badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom),
-                    );
-                    item.scale = [quest::SCALE; 2];
-                    items.push(item);
-                }
-            }
-            // Attraction du profil neuf (`fun_stonedrawingwall` et les autres
-            // `fun_*` de `start.data`) : objet fixe, sans occupants. Le binaire
-            // lui donne le même minuteur qu'à l'habitat : `0073dba0` compare
-            // `+0xe8` du modèle divisé par `DAT_019ac2d8+0x920` au temps
-            // écoulé depuis `+8`, `0070f1f4` rend 2 dès que le restant est
-            // retombé à zéro, et `0070fd9c` lève alors la pastille `24_004`
-            // animation `0x2e`, posée par `0070d28c` au point `0073c1b0`
-            // décalé par l'aframe (`00856964`) et par
-            // `DAT_019ac320 × zoom × [objet+0x350]`.
-            if let Some(obj) = self.objects.get(index) {
-                if obj.production_ms > 0 && !obj.residents {
-                    let start = self.attraction_start_ms.get().unwrap_or(0) as i64;
-                    let remaining = reborn_core::breeding::production_remaining_ms(
-                        obj.production_ms,
-                        start,
-                        p6_clock::now_ms() as i64,
-                    );
-                    if let Some(sheet) = self.sheets.get(&quest::SHEET_KEY) {
-                        if let Some((frame, offset)) = badge_pose(&sheet.header, remaining) {
-                            let mut item = Item::new(
-                                Content::Frame(
-                                    Atlas {
-                                        id: u32::from(quest::SHEET_KEY),
-                                        header: &sheet.header,
-                                    },
-                                    frame,
-                                ),
-                                badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom),
-                            );
-                            item.scale = [quest::SCALE; 2];
-                            items.push(item);
-                        }
-                    }
-                }
+            // 0070d28c : même origine et même échéance au dessin et au clic.
+            let remaining = self.production_remaining(index, production_now);
+            if let Some((frame, point)) = self.production_badge(remaining, pivot, zoom) {
+                let atlas = Atlas {
+                    id: quest::SHEET_KEY.into(),
+                    header: &self.sheets[&quest::SHEET_KEY].header,
+                };
+                let mut item = Item::new(Content::Frame(atlas, frame), point);
+                item.scale = [quest::SCALE; 2];
+                items.push(item);
             }
         }
         // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
@@ -2232,11 +2168,6 @@ mod tests {
         assert_eq!(super::resumed_actor(Some(1), Some(0)), Some(0));
     }
 
-    /// 0070f1f4 puis 0070fd9c : la pastille de production prête n'existe que
-    /// lorsque le temps restant de 0073dba0 est retombé à zéro. Elle prend
-    /// alors l'animation `0x2e` de `24_004` (unique aframe, image 185 : bulle et
-    /// pièce, bornes −29, −30, 60 × 61).
-    #[test]
     /// Minuteur de l'attraction : origine posée au chargement, échéance après
     /// la durée du modèle (`21_001` `ints[0]`), puis relance à la récolte.
     #[test]
@@ -2264,6 +2195,11 @@ mod tests {
         );
     }
 
+    /// 0070f1f4 puis 0070fd9c : la pastille de production prête n'existe que
+    /// lorsque le temps restant de 0073dba0 est retombé à zéro. Elle prend
+    /// alors l'animation `0x2e` de `24_004` (unique aframe, image 185 : bulle et
+    /// pièce, bornes −29, −30, 60 × 61).
+    #[test]
     fn the_ready_badge_only_exists_when_production_is_over() {
         let header = badge_header();
         // Production en cours : rien, même une milliseconde avant la fin.

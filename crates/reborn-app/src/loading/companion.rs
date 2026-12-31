@@ -932,7 +932,10 @@ impl Panel {
                     (r[5] >> 1) as f32,
                     (r[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
                 );
-            let start = p6_clock::placement_start().unwrap_or(0) as i64;
+            let Some(start) = screen.projection.as_ref().and_then(|s| s.habitat_start()) else {
+                return;
+            };
+            let start = start as i64;
             let remaining = reborn_core::breeding::production_remaining_ms(
                 self.timer_duration_ms,
                 start,

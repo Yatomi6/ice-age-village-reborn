@@ -142,14 +142,22 @@ impl Placement {
     }
 }
 
+// État 2 de 0070f1f4. Un décor sans durée ne produit jamais.
+fn remaining(duration: i64, start: Option<u64>, now: u64) -> Option<i64> {
+    let start = start?;
+    (duration > 0)
+        .then(|| reborn_core::breeding::production_remaining_ms(duration, start as i64, now as i64))
+}
+
 impl Projection {
     // 00499c54, profil sans majoration VIP. Les positions changent pendant la partie.
     pub(super) fn current_bonus(&self) -> i32 {
+        self.habitat.as_ref().map_or(0, |h| self.bonus_for(h.rect))
+    }
+
+    fn bonus_for(&self, r: Rect) -> i32 {
         use reborn_formats::shop::{
             compute_deco_bonus_pct, DecorationAura, DECO_AURA_MARGIN_TILES,
-        };
-        let Some(h) = self.habitat.as_ref() else {
-            return 0;
         };
         let auras: Vec<_> = self
             .objects
@@ -169,7 +177,6 @@ impl Projection {
                 })
             })
             .collect();
-        let r = h.rect;
         compute_deco_bonus_pct(r.x, r.y, r.height as i32, r.width as i32, &auras, 0)
     }
 
@@ -184,7 +191,7 @@ impl Projection {
         let Edit::Selected(i) = self.edit else {
             return None;
         };
-        Some(self.model_labels.get(self.objects[i].site?.model_index)?)
+        Some(&self.models.get(self.objects[i].site?.model_index)?.loc_key)
     }
 
     pub(in crate::loading) fn moving_road(&self) -> bool {
@@ -204,7 +211,41 @@ impl Projection {
         self.moving_object().is_some()
     }
 
-    pub(in crate::loading) fn pick(&mut self, p: Vec2, width: i32, now: u64) -> Option<()> {
+    pub(in crate::loading) fn habitat_start(&self) -> Option<u64> {
+        let i = self.objects.iter().position(|o| o.residents)?;
+        self.production_starts[i].or_else(p6_clock::placement_start)
+    }
+
+    pub(super) fn production_remaining(&self, i: usize, now: u64) -> Option<i64> {
+        let obj = self.objects.get(i)?;
+        let start = if obj.residents {
+            self.production_starts[i].or_else(p6_clock::placement_start)
+        } else {
+            self.production_starts[i]
+        };
+        remaining(obj.production_ms, start, now)
+    }
+
+    pub(super) fn production_badge(
+        &self,
+        remaining: Option<i64>,
+        pivot: [f32; 2],
+        zoom: f32,
+    ) -> Option<(usize, [f32; 2])> {
+        let (frame, offset) = badge_pose(&self.sheets.get(&quest::SHEET_KEY)?.header, remaining?)?;
+        Some((frame, badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom)))
+    }
+
+    pub(in crate::loading) fn pick(
+        &mut self,
+        p: Vec2,
+        width: i32,
+        now: u64,
+        hud: &intro::hud::Habitat,
+        elapsed: u64,
+    ) -> Option<()> {
+        let stamp = p6_clock::now_ms();
+        let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
         let center = self.pan.get()?.center.to_array();
         let zoom = self.passage.sample(now)?.1;
         let grid = self.walkers.borrow().grid()?;
@@ -224,17 +265,52 @@ impl Projection {
                     GRID.project(cell.map(|c| c as f32)).map(|c| c as f32),
                     center,
                     zoom,
-                    [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+                    anchor,
                 )
             });
-            if intro::hud::guide6_target_hit(polygon, p)
-                && picked.is_none_or(|(key, _)| obj.key >= key)
+            let pivot = screen(obj.world, center, zoom, anchor);
+            let remaining = self.production_remaining(i, stamp);
+            let ready = remaining == Some(0);
+            let badge = self.production_badge(remaining, pivot, zoom);
+            let on_badge = badge.is_some_and(|(frame, point)| {
+                self.sheets[&quest::SHEET_KEY]
+                    .header
+                    .frames
+                    .get(frame)
+                    .and_then(|f| f.bounds)
+                    .is_some_and(|b| quest::inside(marker_rect(point, b), p.x, p.y))
+            });
+            let body = ready
+                && self.sheets.get(&obj.sheet).is_some_and(|sheet| {
+                    Self::first_rect(sheet, obj.animation).is_some_and(|b| {
+                        quest::inside(
+                            element_rect(pivot, *b, zoom * obj.scale * sheet.factor),
+                            p.x,
+                            p.y,
+                        )
+                    })
+                });
+            let key = (on_badge, obj.key);
+            if (on_badge || body || intro::hud::guide6_target_hit(polygon, p))
+                && picked.is_none_or(|(old, _, _)| key >= old)
             {
-                picked = Some((obj.key, i));
+                picked = Some((key, i, ready));
             }
         }
-        let index = picked?.1;
+        let (_, index, ready) = picked?;
         let item = self.objects[index];
+        if ready {
+            let site = item.site?;
+            let model = self.models.get(site.model_index)?;
+            let bonus = if reborn_formats::shop::receives_deco_bonus(site.kind, site.subtype) {
+                self.bonus_for(site.footprint.rect)
+            } else {
+                0
+            };
+            hud.harvest(model, bonus, item.residents, elapsed)?;
+            self.production_starts[index] = Some(stamp);
+            return Some(());
+        }
         // Sans rectangle de sprite, 006f0d04 ne peut pas positionner la barre.
         Self::first_rect(self.sheets.get(&item.sheet)?, item.animation)?;
         self.edit = Edit::Selected(index);
@@ -383,6 +459,21 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn harvest_restarts_only_the_clicked_producer() {
+        let duration = 300_002; // 21_001, paroi peinte
+        let now = duration as u64;
+        let mut starts = [Some(0), Some(0)];
+        assert_eq!(remaining(duration, starts[0], now - 1), Some(1));
+        assert_eq!(remaining(duration, starts[0], now), Some(0));
+        starts[0] = Some(now);
+        assert_eq!(remaining(duration, starts[0], now), Some(duration));
+        assert_eq!(remaining(duration, starts[1], now), Some(0));
+        assert_eq!(remaining(duration, starts[0], now * 2), Some(0));
+        assert_eq!(remaining(0, starts[1], now), None);
+        assert_eq!(remaining(duration, None, now), None);
+    }
 
     fn fixture(r: Rect, mask: u32) -> Placement {
         Placement {
