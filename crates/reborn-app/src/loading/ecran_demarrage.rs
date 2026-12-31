@@ -17,20 +17,20 @@ const PROGRESS_MAX: f32 = 100.0;
 // du layout APK en pixels de l'original. Les valeurs ci-dessous ne sont donc
 // plus des pixels bruts mais des dp/sp multipliés par cette densité.
 const DENSITY_PX_PER_DP: f32 = 180.0 / 160.0;
-// Largeur de l'écran de l'original : `wm size` = 1918×1052 sur le Waydroid de
-// l'essai propriétaire (research/58, research/233). C'est le dénominateur qui
-// transforme les pixels de l'appareil en **fractions de largeur d'écran** :
-// ces fractions seules se transportent sur une fenêtre de 960, 955 ou 1280 px.
-const ORIGINAL_SCREEN_WIDTH_PX: f32 = 1918.0;
-// loadingbg.xml : largeur 200 dp → 225,0 px sur l'original, soit 11,73 %.
-const BAR_WIDTH_RATIO: f32 = (200.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
-// progress_bar_blue.xml : coins de 2 dp → 2,25 px. La hauteur d'origine reste
-// `wrap_content` sur un `<shape>` sans taille intrinsèque : 2 × rayon (4,5 px)
-// reste une hypothèse non sourcée (U065).
-const BAR_RADIUS_RATIO: f32 = (2.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
-const BAR_HEIGHT_RATIO: f32 = (4.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
-// loadingbg.xml : `layout_marginBottom` 16 dp → 18,0 px.
-const BAR_BOTTOM_MARGIN_RATIO: f32 = (16.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
+// **Capture propriétaire de l'écran de chargement de l'original** (hors dépôt),
+// prise sous Waydroid le 30 décembre : 1914×1048, soit `wm size` = 1918×1052
+// moins 4 px de bord (research/58). C'est le dénominateur des fractions : ces
+// rapports seuls se transportent sur une fenêtre de 960, 955 ou 1280 px.
+// La capture fait foi contre `loadingbg.xml` (200 dp de barre), qui ne colle pas
+// à ce que l'original affiche réellement : voir research/234 et U067.
+const CAPTURE_WIDTH_PX: f32 = 1914.0;
+// Barre mesurée blanche, x 534→1377, y 999→1020 : 844 × 22 px, coins de ~3 px
+// (première et dernière ligne décalées de 1 px, ±1 px de précision).
+const BAR_WIDTH_RATIO: f32 = 844.0 / CAPTURE_WIDTH_PX;
+const BAR_HEIGHT_RATIO: f32 = 22.0 / CAPTURE_WIDTH_PX;
+const BAR_RADIUS_RATIO: f32 = 3.0 / CAPTURE_WIDTH_PX;
+// Marge sous la barre : elle finit à y 1020, l'image fait 1048 → 27 px.
+const BAR_BOTTOM_MARGIN_RATIO: f32 = 27.0 / CAPTURE_WIDTH_PX;
 // Écran studios : la seule source est une **capture propriétaire hors dépôt**
 // de l'original sous Waydroid, pas un asset de l'APK (recherche 179). Le bloc
 // logos y mesure 1361 px de large dans un viewport de jeu de 1863 px, soit
@@ -45,9 +45,15 @@ const STUDIOS_BLOCK_WIDTH_RATIO: f32 = STUDIOS_BLOCK_WIDTH / STUDIOS_BLOCK_VIEWP
 // 12 sp × 1,125 = 13,5 px, soit 0,70 % de 1918 px ; `measure_text` prend un
 // `u16` et `draw_text` un `f32`, on arrondit donc la taille à l'entier voisin
 // pour que la mesure et le dessin restent identiques.
-const TEXT_SIZE_RATIO: f32 = (12.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
-const TEXT_PADDING_RATIO: f32 = (8.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
-const TEXT_MARGIN_BOTTOM_RATIO: f32 = (8.0 * DENSITY_PX_PER_DP) / ORIGINAL_SCREEN_WIDTH_PX;
+// La bande de glyphes mesure 13 px sur la capture (y 954→966) : 12 sp × 1,125
+// = 13,5 px est confirmé.
+const TEXT_SIZE_RATIO: f32 = (12.0 * DENSITY_PX_PER_DP) / CAPTURE_WIDTH_PX;
+// `draw_text` place `y` sur la **ligne de base** (le glyphe monte depuis y, cf.
+// macroquad `text.rs` : `dest_y = y - glyph_scaled_h - offset_y`). La ligne de
+// base mesurée est à y 966, la barre commence à 999 : 33 px d'écart, partagés
+// comme dans `loadingbg.xml` (`padding` 8 dp + `layout_marginBottom` 8 dp).
+const TEXT_PADDING_RATIO: f32 = 16.5 / CAPTURE_WIDTH_PX;
+const TEXT_MARGIN_BOTTOM_RATIO: f32 = 16.5 / CAPTURE_WIDTH_PX;
 
 /// Grandeurs de l'écran de chargement pour une largeur de fenêtre donnée :
 /// chaque valeur est une fraction de `BAR_WIDTH_RATIO` (relevée sur l'original
@@ -348,16 +354,19 @@ mod tests {
     fn loading_bar_is_centered_and_anchored_to_the_bottom_margin() {
         let bar = progress_bar_geometry(1_280.0, 720.0);
 
-        assert!((bar.w - 150.156).abs() < 0.01, "largeur {}", bar.w);
-        assert!((bar.h - 3.003).abs() < 0.01, "hauteur {}", bar.h);
+        assert!((bar.w - 564.431).abs() < 0.01, "largeur {}", bar.w);
+        assert!((bar.h - 14.713).abs() < 0.01, "hauteur {}", bar.h);
         assert!((bar.x - (1_280.0 - bar.w) * 0.5).abs() < 0.001);
-        assert!((bar.y - (720.0 - 12.013 - bar.h)).abs() < 0.01, "y {}", bar.y);
+        assert!((bar.y - (720.0 - 18.056 - bar.h)).abs() < 0.01, "y {}", bar.y);
+        // Ligne de base du texte à 33,0 px au-dessus de la barre.
+        let metrics = loading_metrics(1_280.0);
+        assert!((metrics.text_margin_bottom + metrics.text_padding - 22.07).abs() < 0.01);
     }
 
-    // Fractions relevées sur l'original (écran 1918 px, 180 ppp, research/58 et
-    // research/233) : barre 225 px → 11,731 %, texte 13,5 px → 0,704 %, coins
-    // 2,25 px → 0,117 %, marge basse 18 px → 0,938 %, padding et marge du texte
-    // 9 px → 0,469 %, hauteur 4,5 px → 0,235 % (non sourcée, U065).
+    // Fractions mesurées sur la capture de l'écran de chargement de l'original
+    // (1914×1048) : barre 844 px → 44,096 %, hauteur 22 px → 1,149 %, coins
+    // 3 px → 0,157 %, marge basse 27 px → 1,411 %, écart texte-barre 33 px →
+    // 1,724 % (16,5 px de chaque côté), texte 13,5 px → 0,705 %.
     #[test]
     fn loading_bar_and_text_stay_the_same_share_of_the_screen_width() {
         for (width, height) in [(960.0_f32, 600.0_f32), (955.0, 522.0), (1_280.0, 720.0)] {
@@ -366,32 +375,32 @@ mod tests {
             let percent = |value: f32| value / width * 100.0;
 
             assert!(
-                (percent(bar.w) - 11.731).abs() < 0.01,
+                (percent(bar.w) - 44.096).abs() < 0.02,
                 "barre {} % sur {width}",
                 percent(bar.w)
             );
             assert!(
-                (percent(metrics.bar_height) - 0.235).abs() < 0.01,
+                (percent(metrics.bar_height) - 1.149).abs() < 0.02,
                 "hauteur {} % sur {width}",
                 percent(metrics.bar_height)
             );
             assert!(
-                (percent(metrics.bar_radius) - 0.117).abs() < 0.01,
+                (percent(metrics.bar_radius) - 0.157).abs() < 0.01,
                 "coins {} % sur {width}",
                 percent(metrics.bar_radius)
             );
             assert!(
-                (percent(metrics.bar_bottom_margin) - 0.938).abs() < 0.01,
+                (percent(metrics.bar_bottom_margin) - 1.411).abs() < 0.02,
                 "marge basse {} % sur {width}",
                 percent(metrics.bar_bottom_margin)
             );
             assert!(
-                (percent(metrics.text_padding) - 0.469).abs() < 0.01,
+                (percent(metrics.text_padding) - 0.862).abs() < 0.02,
                 "padding texte {} % sur {width}",
                 percent(metrics.text_padding)
             );
             assert!(
-                (percent(metrics.text_margin_bottom) - 0.469).abs() < 0.01,
+                (percent(metrics.text_margin_bottom) - 0.862).abs() < 0.02,
                 "marge texte {} % sur {width}",
                 percent(metrics.text_margin_bottom)
             );
