@@ -266,3 +266,34 @@ Rendu des effets et étape Animal à compléter. Le parcours normal reste au cas
   U033.
 - H1 : le rejeu de la pose rend toujours `(8, 3)` ; l'écart reste ouvert
   (U034–U036, [97](research/97-pose-habitat.md)).
+
+## 31 décembre 2026 — 26 lots intégrés, le tutoriel se déroule du logo à l'œuf
+
+- **Démarrage** : écran de chargement recalé sur la capture (barre, texte, police,
+  logo *Ice Age Village*) ; **lancement « première fois »** — plus de
+  `REBORN_HUD_PREVIEW`, deux options seulement (`REBORN_P55_LANG`,
+  `REBORN_SAVE_ON`), la première famille et l'habitat candidat venant des tables
+  du profil neuf.
+- **HUD** : visibilité par étape du tutoriel ; barre supérieure peinte avec les
+  dix fiches du groupe 103 et les deux montants, avatar étiré aux bounds
+  (U052), chiffre de niveau dans l'étoile, **capture hors écran de la barre**
+  (`hud_barre_capture`). Écart de largeur (U059) et titre absent (U060) confiés à
+  Codex.
+- **Montée de niveau (0xb) validée** : géométrie mesurée, fond bleu, cinq cartes,
+  étoiles bleues animées.
+- **Village** : ombres des oiseaux (V4), timer de récolte de l'attraction et sa
+  pastille, pastille de récolte portée à −118, bonus des décorations appliqué au
+  rendement.
+- **Tutoriel / achat** : flèche orange sur l'habitat, nom localisé du bébé,
+  nurserie (clic, adoption, P30, finition à 1 gland), éclosion.
+- **Dialogue de Sid** : réplique `QuestGiver` pendant le glissement de caméra,
+  Sid immobile, clic sur la bulle qui ouvre P24.
+- **Réparation** : la caméra ne bougeait plus vers l'habitat (l'ancre de la
+  réplique réécrivait la cible à chaque image) — corrigé.
+- **Outillage** : écran virtuel invisible (`tools/infra/ecran-virtuel.sh`, Xvnc)
+  et capture hors écran (`REBORN_TEST_CAPTURE`) ; `docs/progress/captures-ecran.md`.
+- **Confiés à Codex** : `docs/progress/problemes-codex.md` — dialogue de Sid,
+  barre du HUD, fond de la boutique (B4), croix de fermeture (B7), renommage du
+  village.
+- Restent ouverts : H3 (déplacement de l'habitat), police des catégories de la
+  boutique, Manny et Sid du mauvais côté (point 20).
