@@ -780,20 +780,14 @@ impl Habitat {
                 // `00499958` pose l'ancre de caméra à `(y − 160 / échelle)` :
                 // l'acteur tombe alors 160 unités sous le milieu, à y = 480
                 // sur 640, en bas de l'écran — comme sur la capture de
-                // l'original du 31 décembre. Encore faut-il l'échelle : avant
-                // le passage (`00504e98`, zoom jusqu'à 2,2), `last_zoom` est
-                // nul, `focus_anchor` ne pose rien et la vue reste centrée
-                // sur l'acteur. On attend donc que le zoom soit établi
-                // (`sample` rend son `hud` une fois `WAIT + MOVE` écoulés).
-                let zoom_etabli = {
-                    let now = (get_time() * 1000.) as u64;
-                    scene
-                        .passage
-                        .sample(now)
-                        .and_then(|(_, _, hud)| hud)
-                        .is_some()
-                };
-                if zoom_etabli && self.focused_actor.replace(Some(actor)) != Some(actor) {
+                // l'original du 31 décembre. `006f611c` l'appelle **sans
+                // attendre le zoom** (`00504e98`) : l'ancre est donc posée
+                // tout de suite avec le point monde de l'acteur, et
+                // `update_camera` (`village.rs`) la re-dérive à chaque image
+                // avec l'échelle courante du passage (1 → 2,2). Attendre le
+                // `hud` de `sample` (`WAIT + MOVE`) ne tenait la caméra
+                // centrée sur Sid pendant toute la réplique.
+                if self.focused_actor.replace(Some(actor)) != Some(actor) {
                     scene.focus_story_actor(actor);
                     // 004e8604 → 006f3dfc(0) : la sortie commune de la file P55
                     // ancre la caméra sur Sid (acteur 0) et `00869bcc` la fait
@@ -879,8 +873,7 @@ impl Habitat {
         if self.guide6.get() == GUIDE6_TARGET {
             if let Some(scene) = &screen.projection {
                 let now = (get_time() * 1000.) as u64;
-                self.guide_polygon
-                    .set(scene.guide_target_polygon(w, now));
+                self.guide_polygon.set(scene.guide_target_polygon(w, now));
                 // 006faaf8..006fab30 : flèche du pas 1 pointée sur la cible
                 // +0x68 par `006f6d24(UI+0x3b8, cible, direction 1, 0, 0, 0,
                 // 0)` ; 01673110[1] = 52 (table de libiceage.so).
@@ -2131,7 +2124,6 @@ fn guide_arrow_source(guide6: u8, anchor: Option<Vec2>) -> Option<Vec2> {
         None
     }
 }
-
 
 // 00671f6c et 00672b88, branche payante de la prévisualisation market.
 fn level_two_prize(get: impl Fn(u32) -> Option<f32>) -> Option<[i64; 2]> {
