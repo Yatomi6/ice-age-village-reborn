@@ -85,13 +85,9 @@
 //!     l'appelle soit quand deux mesures de position diffèrent de moins de
 //!     `0x23` (35 px) **et** que la méthode virtuelle `+200` vaut `2`, soit
 //!     quand le widget est `*(UI+0x710)` et que le bit 0 de
-//!     `FUN_004954a4(UI, 7)` est posé. **Ce sont donc ces étincelles que la
-//!     capture montre** : le pixel `(272, 455)`, au centre de l'étincelle
-//!     mesurée en haut à gauche du panneau (`88..335`), vaut `(41, 172, 254)`
-//!     (`research/208`), soit exactement la teinte du halo. Les fiches 62 à 72
-//!     de `19_011` sont donc peintes avec cette teinte (`SPARKLE_TINT`) ; la
-//!     **forme** exacte des huit quads et la taille `f` restent sans source
-//!     chiffrée, et le fond bleu du panneau garde un émetteur inconnu ;
+//!     `FUN_004954a4(UI, 7)` est posé.
+//!     La couleur du pixel ne prouve pas l’origine du halo. Les étincelles
+//!     de 24_001 restent blanches (captures à 400 et 760 ms, recherche 231).
 //!   - au-dessus, le mot `LEVEL` (orange `(235,178,89)` à contour blanc) tient
 //!     `x 565..1127`, `y 217..335` et le chiffre `x 1248..1349` : le bloc de
 //!     titre est centré (`(28,99 + 71,07) / 2 = 50,03 %`) ;
@@ -100,7 +96,7 @@
 //!     `CONTINUE` (`x 757..1152`, `y 879..983`, 396 × 105, centré à 49,89 %) ;
 //!   - **deux** étincelles blanches à quatre branches (`80 × 108` en haut à
 //!     gauche du panneau, `58 × 94` entre les cartes) et non onze : les onze
-//!     fiches 62 à 72 de `19_011` ne sont pas les étincelles visibles.
+//!     fiches 62 à 72 alternent entre animation et repos.
 //!
 //! - **lot `niveau-montee-etoiles` (`research/228`)** : `FUN_0073de04` trace
 //!   **huit** quads (4 diagonales + 4 cardinales), la **taille du quad valant
@@ -147,9 +143,11 @@ const MEASURED_BLUE_FILL: [f32; 4] = [0.118_09, 0.379_77, 0.881_91, 0.956_11];
 /// Bloc du titre : mot `LEVEL` puis chiffre, même bande verticale `y 217..335`.
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_TITLE: [f32; 4] = [0.289_86, 0.207_06, 0.710_68, 0.319_66];
-/// Bouton vert `CONTINUE` : `396 × 105` à `x 757..1152`, `y 879..983`.
-#[cfg_attr(not(test), allow(dead_code))]
-const MEASURED_CONTINUE: [f32; 4] = [0.392_91, 0.838_74, 0.604_94, 0.937_98];
+/// Zone verte visible et frame complète avec ombre (mesures 231).
+const MEASURED_CONTINUE: [f32; 4] = [733. / 1863., 879. / 1048., 1128. / 1863., 983. / 1048.];
+const BUTTON_FRAME: [f32; 4] = [731. / 1863., 879. / 1048., 1140. / 1863., 997. / 1048.];
+/// Décor 30_001 extrapolé depuis les repères du cliché (231).
+const SCENERY: [f32; 4] = [-128. / 1863., -101. / 1048., 1991. / 1863., 1163. / 1048.];
 /// Cinq cartes blanches de `178 × 166`, première à `x 466..636`, `y 643..809`,
 /// pas horizontal de 202 px (0,108 43) : `[x0, y0, x1, y1, pas]`.
 #[cfg_attr(not(test), allow(dead_code))]
@@ -157,35 +155,96 @@ const MEASURED_CARDS: [f32; 5] = [0.236_72, 0.613_55, 0.327_96, 0.771_95, 0.108_
 /// Étincelles blanches à quatre branches visibles : **deux**, pas onze.
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_SPARKLES: usize = 2;
-/// Mot `LEVEL` : `x 565..1127`, `y 217..335` mesurés (`research/208`).
-const MEASURED_TITLE_WORD: [f32; 4] = [0.303_27, 0.207_06, 0.605_05, 0.319_66];
-/// Chiffre du niveau (le `2` mesuré) : `x 1248..1349`, même bande verticale.
-const MEASURED_TITLE_DIGIT: [f32; 4] = [0.669_89, 0.207_06, 0.724_10, 0.319_66];
-/// Cartes blanches comptées sur la capture.
-const MEASURED_CARD_COUNT: usize = 5;
-/// **Étoiles bleues du fond** de l'écran de montée de niveau : sprite `36_004`,
-/// anims **9, 10 et 11** (19 frames chacune, `83 × 77` → `65 × 66` → `47 × 46`,
-/// `research/167` §2.6). Boîtes **mesurées** sur la capture du propriétaire
-/// (`screenshot-2026-12-30_22-47-44-waydroid.png`, 1914 × 1048, zone utile
-/// `x 25..1888`) : `[x, y, w, h]` en fractions de la zone utile. L'émetteur de
-/// l'original (répartition, vitesse de montée) n'est pas identifié : les
-/// positions sont celles de la capture, pas un modèle.
-const MEASURED_RISING: [[f32; 4]; 14] = [
-    [0.0295, 0.0000, 0.0644, 0.1145],
-    [0.0000, 0.0926, 0.0161, 0.0401],
-    [0.8932, 0.0592, 0.0376, 0.1069],
-    [0.1205, 0.1169, 0.0564, 0.1479],
-    [0.8164, 0.1499, 0.0666, 0.1431],
-    [0.0000, 0.2051, 0.0199, 0.1050],
-    [0.1181, 0.2600, 0.0204, 0.0830],
-    [0.9040, 0.4967, 0.0333, 0.0677],
-    [0.9525, 0.4853, 0.0392, 0.1059],
-    [0.9286, 0.6112, 0.0590, 0.1212],
-    [0.9487, 0.7792, 0.0338, 0.0677],
-    [0.0322, 0.7906, 0.0333, 0.0697],
-    [0.0534, 0.8578, 0.0338, 0.0706],
-    [0.9350, 0.8655, 0.0204, 0.0668],
-];
+/// Frames avec contour blanc recalées sur les glyphes du cliché (231).
+const MEASURED_TITLE_WORD: [f32; 4] = [529. / 1863., 175. / 1048., 1116. / 1863., 347. / 1048.];
+/// Chiffre du niveau (le 2 mesuré).
+const MEASURED_TITLE_DIGIT: [f32; 4] = [1206. / 1863., 175. / 1048., 1343. / 1863., 347. / 1048.];
+
+// 006ab62c lit les rectangles des fiches 2 et 3. 006ac30c rend x ET y
+// dans s0 et s1 (recherche 231). Aucun placement tiré d'une image fixe.
+struct Rising {
+    pos: Vec2,
+    velocity: Vec2,
+    drift: f32,
+    anim: usize,
+    clock: u64,
+}
+
+struct Emitter {
+    seed: u32,
+    last: u64,
+    remaining: i64,
+    particles: Vec<Rising>,
+}
+
+impl Emitter {
+    fn new(seed: u32) -> Self {
+        Self {
+            seed,
+            last: 0,
+            remaining: 500,
+            particles: Vec::new(),
+        } // 005f082c
+    }
+
+    // 007297f4 et 0072ac14, comme les marcheurs.
+    fn draw_random(&mut self, n: u32) -> u32 {
+        self.seed = self.seed.wrapping_mul(1664525).wrapping_add(1013904223);
+        (self.seed % 0x7fff_ffff) % n
+    }
+
+    fn emit(&mut self, row: &[i16], origin: Vec2, sign: f32) {
+        // 006abe00, dans l'ordre des trois boucles du binaire.
+        for (count, first, variants) in [(20, 19, 2), (20, 9, 3), (25, 12, 7)] {
+            for _ in 0..count {
+                let x = origin.x + self.draw_random(row[5] as u32) as f32;
+                let y = origin.y + self.draw_random(row[6] as u32) as f32;
+                let anim = first + self.draw_random(variants) as usize;
+                let vx = sign * (5 + self.draw_random(5)) as f32;
+                let vy = -((100 + self.draw_random(120)) as f32);
+                self.particles.push(Rising {
+                    pos: vec2(x, y),
+                    velocity: vec2(vx, vy),
+                    drift: sign,
+                    anim,
+                    clock: 0,
+                });
+            }
+        }
+    }
+
+    fn update(&mut self, rows: &[Vec<i16>], width: i32, height: i32, elapsed: u64) {
+        if elapsed < self.last {
+            *self = Self::new(self.seed);
+        }
+        let dt = elapsed - self.last;
+        if dt == 0 {
+            return;
+        }
+        self.last = elapsed;
+        // 006abda8 teste le signe avant de décrémenter.
+        if self.remaining < 0 {
+            // 005536bc et 00553938 ajustent les coordonnées avant 004db290.
+            self.emit(&rows[2], anchor(rows, 2, width, height), 1.);
+            self.emit(&rows[3], anchor(rows, 3, width, height), -1.);
+            self.remaining = 4000;
+        } else {
+            self.remaining -= dt as i64;
+        }
+        // 006abbd0, la dérive est mise à jour avant la position.
+        let seconds = dt as f32 / 1000.;
+        self.particles.retain_mut(|p| {
+            if p.pos.y < -50. {
+                return false;
+            }
+            p.clock += (dt as f32 * (p.velocity.y / 160.).abs()) as u64;
+            p.drift += p.drift.signum() * 5. * seconds;
+            p.pos.x += seconds * (p.velocity.x + p.drift);
+            p.pos.y += seconds * p.velocity.y;
+            true
+        });
+    }
+}
 
 /// Étoiles bleues à quatre branches relevées sur la capture : les deux boîtes
 /// des étincelles (`80 × 108` et `58 × 94`).
@@ -209,16 +268,12 @@ fn measured_px(band: [f32; 4], width: i32, height: i32) -> [f32; 4] {
 /// mesure **remplace** le modèle déduit du code (`anchor`, `stretch`).
 fn measured_box(row: usize, width: i32, height: i32) -> Option<[f32; 4]> {
     let band = match row {
-        BACKGROUND => MEASURED_PANEL,
+        PLATE => MEASURED_PANEL,
         TITLE => MEASURED_TITLE_WORD,
         5 | 6 | 7 => MEASURED_TITLE_DIGIT,
-        PLATE => [
-            MEASURED_CARDS[0],
-            MEASURED_CARDS[1],
-            MEASURED_CARDS[2],
-            MEASURED_CARDS[3],
-        ],
-        BUTTON | ZONE => MEASURED_CONTINUE,
+        BACKGROUND => SCENERY,
+        BUTTON => BUTTON_FRAME,
+        ZONE => MEASURED_CONTINUE,
         _ => return None,
     };
     Some(measured_px(band, width, height))
@@ -229,15 +284,12 @@ fn fit_frame(header: &BspriteHeader, frame: usize, rect: [f32; 4]) -> Option<(Ve
     let bounds = header.frames.get(frame)?.bounds?;
     let w = f32::from(bounds.w).max(1.);
     let h = f32::from(bounds.h).max(1.);
-    Some((
-        vec2(rect[0], rect[1]),
-        vec2((rect[2] - rect[0]) / w, (rect[3] - rect[1]) / h),
-    ))
+    let scale = vec2((rect[2] - rect[0]) / w, (rect[3] - rect[1]) / h);
+    let offset = vec2(f32::from(bounds.x), f32::from(bounds.y));
+    Some((vec2(rect[0], rect[1]) - offset * scale, scale))
 }
 
-/// Fond mesuré du panneau `0xb` : intérieur bleu `(41,172,255)` — la couleur
-/// de `FUN_0073de04` (`0x3e23d70a`, `0x3f2d9168`, `0x3f800000`) — puis les
-/// cartes blanches relevées.
+/// Bleu mesuré (208). Les cadres des cartes viennent de Rewards.
 fn paint_measured_backdrop(width: i32, height: i32, alpha: f32, unit: Vec2) {
     let bleu = measured_px(MEASURED_BLUE_FILL, width, height);
     draw_rectangle(
@@ -247,27 +299,6 @@ fn paint_measured_backdrop(width: i32, height: i32, alpha: f32, unit: Vec2) {
         (bleu[3] - bleu[1]) * unit.y,
         Color::new(41. / 255., 172. / 255., 1., alpha),
     );
-    let carte = measured_px(
-        [
-            MEASURED_CARDS[0],
-            MEASURED_CARDS[1],
-            MEASURED_CARDS[2],
-            MEASURED_CARDS[3],
-        ],
-        width,
-        height,
-    );
-    let pas = MEASURED_CARDS[4] * width as f32;
-    for i in 0..MEASURED_CARD_COUNT {
-        let x = carte[0] + pas * i as f32;
-        draw_rectangle(
-            x * unit.x,
-            carte[1] * unit.y,
-            (carte[2] - carte[0]) * unit.x,
-            (carte[3] - carte[1]) * unit.y,
-            Color::new(1., 1., 1., alpha),
-        );
-    }
 }
 
 // 005e0850 cas 0xb : fiches éteintes à l'ouverture — 8 par `word[10] = 0`,
@@ -354,6 +385,10 @@ fn stretch(rows: &[Vec<i16>], i: usize, width: i32, height: i32) -> Vec2 {
 
 /// 00553e64 : avance dans `header.anims[anim]` en boucle (40 ms / unité).
 fn anim_frame(header: &BspriteHeader, anim: usize, elapsed_ms: u64) -> Option<usize> {
+    frame_at_tick(header, anim, elapsed_ms, ANIM_TICK_MS)
+}
+
+fn frame_at_tick(header: &BspriteHeader, anim: usize, elapsed_ms: u64, tick: u64) -> Option<usize> {
     let a = header.anims.get(anim)?;
     let count = usize::from(a.aframe_count);
     let start = usize::from(a.first_aframe);
@@ -361,16 +396,13 @@ fn anim_frame(header: &BspriteHeader, anim: usize, elapsed_ms: u64) -> Option<us
     if aframes.is_empty() {
         return None;
     }
-    let total: u64 = aframes
-        .iter()
-        .map(|af| u64::from(af.time) * ANIM_TICK_MS)
-        .sum();
+    let total: u64 = aframes.iter().map(|af| u64::from(af.time) * tick).sum();
     if total == 0 {
         return Some(reborn_formats::bsprite::aframe_index(&aframes[0]));
     }
     let mut cursor = elapsed_ms % total;
     for af in aframes {
-        let dur = u64::from(af.time) * ANIM_TICK_MS;
+        let dur = u64::from(af.time) * tick;
         if cursor < dur {
             return Some(reborn_formats::bsprite::aframe_index(af));
         }
@@ -617,7 +649,12 @@ struct SlotLayout {
 }
 
 #[cfg_attr(not(test), allow(dead_code))]
-fn slot_layout(unlocks: usize, has_feature: bool, level: u32, state_954: i32) -> Option<SlotLayout> {
+fn slot_layout(
+    unlocks: usize,
+    has_feature: bool,
+    level: u32,
+    state_954: i32,
+) -> Option<SlotLayout> {
     if unlocks > 4 {
         return None;
     }
@@ -915,6 +952,7 @@ impl Rewards {
 }
 
 pub(in crate::loading) struct LevelUp {
+    emitter: std::cell::RefCell<Emitter>,
     rewards: Option<Rewards>,
     number: Option<String>,
     rows: Vec<Vec<i16>>,
@@ -930,7 +968,11 @@ pub(in crate::loading) struct LevelUp {
 impl LevelUp {
     pub(in crate::loading) fn load(cache: &Path, language: u8, lang: &LoadedLang) -> Option<Self> {
         let mut rows = records(&std::fs::read(cache.join("blobs/19_011.bin")).ok()?)?;
-        if rows.len() != ZONES {
+        if rows.len() != ZONES
+            || rows[2..=3]
+                .iter()
+                .any(|r| r.len() < 7 || r[5] <= 0 || r[6] <= 0)
+        {
             return None;
         }
         // Garde de forme, comme `check_panel` pour 19_000 : fond, planche,
@@ -1009,11 +1051,11 @@ impl LevelUp {
                         }
                     }
                     // Les étoiles bleues du fond partagent la planche des
-                    // chiffres (`36_004`) : anims 9, 10 et 11.
+                    // chiffres (`36_004`) : trois groupes de 006abe00.
                     let id = rows[*row][5];
                     let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
                     if let Some(header) = load_header(cache, &name) {
-                        for anim in [9usize, 10, 11] {
+                        for anim in 9..=20 {
                             for idx in anim_frames(&header, anim) {
                                 if !frames[*slot].contains(&idx) {
                                     frames[*slot].push(idx);
@@ -1042,6 +1084,13 @@ impl LevelUp {
             }
         }
         Some(Self {
+            // 00729820, flux local comme dans walkers.rs.
+            emitter: std::cell::RefCell::new(Emitter::new(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)
+                    .ok()?
+                    .as_millis() as u32,
+            )),
             rewards: Rewards::load(cache, lang, &rows).or_else(|| {
                 eprintln!("Panneau 0xb : récompenses de niveau 2 indisponibles (U038).");
                 None
@@ -1198,71 +1247,50 @@ impl LevelUp {
                             .and_then(|text| text.as_deref()),
                     };
                     if let Some(content) = content {
-                        label(content, center);
+                        if matches!(text, Text::Continue) {
+                            let [x, y, r, b] = measured_px(MEASURED_CONTINUE, width, height);
+                            label(content, vec2((x + r) / 2., (y + b) / 2.));
+                        } else {
+                            label(content, center);
+                        }
                     }
                 }
             }
         };
-        // Étoiles bleues du fond (`36_004` anims 9, 10, 11) : dessinées avant
-        // le panneau, aux boîtes mesurées sur la capture. La frame suit le
-        // temps (`anim_frame`), l'échelle est fixée par la boîte mesurée et la
-        // première frame de l'animation, le centre reste celui de la boîte.
-        if let Some(slot) = self.pieces.iter().find_map(|p| match p {
+        let scenery = |piece: &Piece| {
+            matches!(
+                piece,
+                Piece::Image {
+                    row: BACKGROUND,
+                    ..
+                }
+            )
+        };
+        for piece in &self.pieces[..split] {
+            if scenery(piece) {
+                paint(piece, &mut positions);
+            }
+        }
+        // 005b74d8 → 006ac1d8. Le lecteur 00856494 démarre à échelle
+        // unité avec 33 ms par unité de durée (+0x30, 008568e8).
+        if let Some(slot) = self.pieces.iter().find_map(|piece| match piece {
             Piece::Digit { slot, .. } => Some(*slot),
             _ => None,
         }) {
-            let header = &self.sprites[slot].header;
-            for star in MEASURED_RISING {
-                let rect = [
-                    star[0] * width as f32,
-                    star[1] * height as f32,
-                    star[2] * width as f32,
-                    star[3] * height as f32,
-                ];
-                let (cw, ch) = (rect[2], rect[3]);
-                let anim = if ch > 62. {
-                    9
-                } else if ch > 50. {
-                    10
-                } else {
-                    11
-                };
-                let Some(first) = anim_frames(header, anim).first().copied() else {
-                    continue;
-                };
-                let Some(base) = header.frames.get(first).and_then(|f| f.bounds) else {
-                    continue;
-                };
-                let scale = vec2(
-                    cw / f32::from(base.w).max(1.),
-                    ch / f32::from(base.h).max(1.),
-                );
-                let Some(index) = anim_frame(header, anim, elapsed_ms) else {
-                    continue;
-                };
-                let Some(bounds) = header.frames.get(index).and_then(|f| f.bounds) else {
-                    continue;
-                };
-                let size = vec2(
-                    f32::from(bounds.w) * scale.x,
-                    f32::from(bounds.h) * scale.y,
-                );
-                let pos = vec2(rect[0] + (cw - size.x) / 2., rect[1] + (ch - size.y) / 2.);
-                draw_sprite_alpha(&self.sprites[slot], index, pos * unit, scale * unit, alpha);
+            let sprite = &self.sprites[slot];
+            let mut emitter = self.emitter.borrow_mut();
+            emitter.update(&self.rows, width, height, elapsed_ms);
+            for p in &emitter.particles {
+                if let Some(frame) = frame_at_tick(&sprite.header, p.anim, p.clock, 33) {
+                    draw_sprite_alpha(sprite, frame, p.pos * unit, unit, alpha);
+                }
             }
         }
-        // Le fond mesuré suit le panneau et précède tout le reste.
-        let mut backdrop = false;
+        paint_measured_backdrop(width, height, alpha, unit);
         for piece in &self.pieces[..split] {
-            let is_background = matches!(piece, Piece::Image { row: BACKGROUND, .. });
-            if !backdrop && !is_background {
-                paint_measured_backdrop(width, height, alpha, unit);
-                backdrop = true;
+            if !scenery(piece) {
+                paint(piece, &mut positions);
             }
-            paint(piece, &mut positions);
-        }
-        if !backdrop {
-            paint_measured_backdrop(width, height, alpha, unit);
         }
         // 005871cc → 0059cb34, deux passes à 1,6 (0165878c).
         if let Some(template) = &self.number {
@@ -1758,22 +1786,61 @@ mod tests {
         assert!((ultra.y - 640. / 640. / 2.).abs() < 1e-6);
     }
 
-    /// `19_011` fiches 62 à 72 : les onze étincelles portent chacune leur
-    /// animation (`word[7]`). Aucune n'est laissée sans animation, et les
-    /// autres fiches du panneau n'en reçoivent pas.
-    /// Les quatorze étoiles bleues relevées sur la capture tombent dans la
-    /// zone utile de l'écran, sans déborder.
     #[test]
-    fn level_up_blue_stars_stay_inside_the_screen() {
-        assert_eq!(MEASURED_RISING.len(), 14);
-        for star in MEASURED_RISING {
-            assert!(star[0] >= 0. && star[1] >= 0., "origine hors écran : {star:?}");
-            assert!(star[2] > 0. && star[3] > 0., "taille nulle : {star:?}");
-            assert!(
-                star[0] + star[2] <= 1.001 && star[1] + star[3] <= 1.001,
-                "étoile hors de la zone utile : {star:?}"
-            );
+    fn level_up_rising_waves_follow_the_timer_and_zones() {
+        let mut rows = table();
+        for (i, x) in [(2, 0), (3, 900)] {
+            rows[i] = vec![
+                7,
+                0,
+                x,
+                650,
+                0,
+                10,
+                20,
+                0,
+                0,
+                0,
+                if i == 3 { 10 } else { 8 },
+                -1,
+                0,
+                0,
+                0,
+                0,
+            ];
         }
+        let mut e = Emitter::new(1);
+        e.update(&rows, 1137, 640, 500);
+        e.update(&rows, 1137, 640, 501);
+        assert!(e.particles.is_empty());
+        e.update(&rows, 1137, 640, 502);
+        assert_eq!(e.particles.len(), 130);
+        for (i, p) in e.particles.iter().enumerate() {
+            assert!((649. ..670.).contains(&p.pos.y));
+            assert_eq!(p.velocity.x > 0., i < 65);
+            assert_eq!(p.pos.x < 10., i < 65);
+            if i >= 65 {
+                assert!((1076. ..1087.).contains(&p.pos.x));
+            }
+            assert!((-219. ..=-100.).contains(&p.velocity.y));
+            assert!(match i % 65 {
+                0..=19 => (19..=20).contains(&p.anim),
+                20..=39 => (9..=11).contains(&p.anim),
+                _ => (12..=18).contains(&p.anim),
+            });
+        }
+        let y = e.particles[0].pos.y;
+        e.update(&rows, 1137, 640, 1502);
+        let p = &e.particles[0];
+        assert_eq!(p.pos.y, y + p.velocity.y);
+        assert!(p.clock > 0);
+        e.update(&rows, 1137, 640, 4503);
+        let survivors = e.particles.iter().filter(|p| p.pos.y >= -50.).count();
+        assert!(survivors < 130);
+        e.update(&rows, 1137, 640, 4504);
+        assert_eq!(e.particles.len(), survivors + 130);
+        e.update(&rows, 1137, 640, 1);
+        assert!(e.particles.is_empty());
     }
 
     /// Contrôle de cohérence des mesures (`research/208`, capture du
@@ -2098,7 +2165,7 @@ mod tests_mesure_capture {
     #[test]
     fn level_up_peint_le_fond_mesure() {
         let (w, h) = (1863., 1048.);
-        let panneau = measured_box(BACKGROUND, 1863, 1048).expect("panneau mesuré");
+        let panneau = measured_box(PLATE, 1863, 1048).expect("panneau mesuré");
         assert!((panneau[0] - 0.110_04 * w).abs() < 0.01);
         assert!((panneau[1] - 0.347_33 * h).abs() < 0.01, "ancrage bas");
         assert!((panneau[2] - 0.890_50 * w).abs() < 0.01);
@@ -2159,11 +2226,23 @@ mod tests_conversion_unite {
         for (ecran_w, ecran_h) in [(1280., 720.), (1920., 1080.), (2560., 1440.)] {
             let w = (ecran_w * (640. / ecran_h)) as i32;
             let unit = vec2(ecran_w / w as f32, ecran_h / 640.);
-            let b = boite_ecran(BACKGROUND, w, 640, unit);
-            assert!((b[0] / ecran_w - MEASURED_PANEL[0]).abs() < 0.002, "{ecran_w}");
-            assert!((b[1] / ecran_h - MEASURED_PANEL[1]).abs() < 0.002, "{ecran_w}");
-            assert!((b[2] / ecran_w - MEASURED_PANEL[2]).abs() < 0.002, "{ecran_w}");
-            assert!((b[3] / ecran_h - MEASURED_PANEL[3]).abs() < 0.002, "{ecran_w}");
+            let b = boite_ecran(PLATE, w, 640, unit);
+            assert!(
+                (b[0] / ecran_w - MEASURED_PANEL[0]).abs() < 0.002,
+                "{ecran_w}"
+            );
+            assert!(
+                (b[1] / ecran_h - MEASURED_PANEL[1]).abs() < 0.002,
+                "{ecran_w}"
+            );
+            assert!(
+                (b[2] / ecran_w - MEASURED_PANEL[2]).abs() < 0.002,
+                "{ecran_w}"
+            );
+            assert!(
+                (b[3] / ecran_h - MEASURED_PANEL[3]).abs() < 0.002,
+                "{ecran_w}"
+            );
         }
     }
 
@@ -2171,11 +2250,45 @@ mod tests_conversion_unite {
     fn level_up_interieur_bleu_mesure_1424_605_sur_la_capture() {
         // La capture de référence est en pixels écran : `unit = 1`.
         let u = vec2(1., 1.);
-        let b = boite_ecran(BACKGROUND, 1863, 1048, u);
+        let b = boite_ecran(PLATE, 1863, 1048, u);
         assert!((b[2] - b[0] - 1454.).abs() < 8.);
         assert!((b[3] - b[1] - 652.).abs() < 8.);
         let bleu = measured_px(MEASURED_BLUE_FILL, 1863, 1048);
         assert!((bleu[2] - bleu[0] - 1424.).abs() < 6.);
         assert!((bleu[3] - bleu[1] - 605.).abs() < 6.);
     }
+}
+
+#[test]
+#[ignore = "cache privé et affichage requis"]
+fn level_up_capture() {
+    use macroquad::prelude::*;
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    let mut conf = crate::window_conf();
+    conf.window_width = 1863;
+    conf.window_height = 1048;
+    conf.window_resizable = false;
+    macroquad::Window::from_config(conf, async move {
+        let screen = LoadingScreen::load(&cache).unwrap();
+        let lang = LoadedLang::load(&cache.join("lang/22.pak_000.bin")).unwrap();
+        let panel = LevelUp::load(&cache, 0, &lang).unwrap();
+        let (line, space) = super::metrics(&screen.font_header).unwrap();
+        let size = [screen_width() as u32, screen_height() as u32];
+        let w = size[0] * 640 / size[1];
+        let view = Viewport::new([w, 640], size).unwrap();
+        let unit = vec2(screen_width() / w as f32, screen_height() / 640.);
+        let time = std::env::var("REBORN_TEST_MS").map_or(400, |ms| ms.parse().unwrap());
+        // Pas synthétiques de test uniquement, horloge du panneau en production.
+        for t in (1..time).step_by(16) {
+            panel
+                .emitter
+                .borrow_mut()
+                .update(&panel.rows, w as i32, 640, t);
+        }
+        clear_background(BLACK);
+        panel.draw(&screen, view, unit, w as i32, 640, 2, space, line, time);
+
+        get_screen_data().export_png(&path);
+    });
 }
