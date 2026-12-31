@@ -841,11 +841,19 @@ impl Habitat {
             }
         }
         // P30 (`0x1e`) : nurserie ouverte par `004cc148` (research/212).
-        if self.guide6.get() == GUIDE6_P30 {
+        if matches!(
+            self.guide6.get(),
+            GUIDE6_P30 | GUIDE6_CONFIRM | GUIDE6_READY
+        ) {
             if let Some(panel) = &self.nursery_panel {
                 panel.draw(self, screen, view, unit, w as i32);
                 // 016731e0[4] → 006fa868 → 006f87e0, direction 2.
-                self.draw_pointer(51, panel.pointer(), elapsed, unit);
+                let point = if self.guide6.get() == GUIDE6_CONFIRM {
+                    panel.draw_confirmation(self, screen, view, unit, w as i32)
+                } else {
+                    panel.pointer(w as i32)
+                };
+                self.draw_pointer(51, point, elapsed, unit);
                 return;
             }
         }
@@ -1614,12 +1622,27 @@ impl Habitat {
             }
         }
         // 006fad18 : la fiche 5 appelle 00675510 → 00671f6c(0).
-        if self.guide6.get() == GUIDE6_P30 {
+        if matches!(
+            self.guide6.get(),
+            GUIDE6_P30 | GUIDE6_CONFIRM | GUIDE6_READY
+        ) {
             if let Some(panel) = &self.nursery_panel {
+                if self.guide6.get() == GUIDE6_CONFIRM {
+                    if panel.confirmation_hit(p, w) {
+                        // 005190d8 → 00672b88 : état 5, aucun débit de glands en guide.
+                        self.step_started.set(elapsed);
+                        self.guide6.set(GUIDE6_READY);
+                    }
+                    return true;
+                }
+                if self.guide6.get() == GUIDE6_READY {
+                    return true;
+                }
                 if let Some(fiche) = panel.fiche_at(p, w) {
                     match guide6_step(GUIDE6_P30, false, Some(fiche)) {
                         Some(Guide6Step::AskInstant) => {
-                            eprintln!("Tutoriel 6 : fiche 5, confirmation 00671f6c non rendue (U039).");
+                            self.guide6.set(GUIDE6_CONFIRM);
+                            self.step_started.set(elapsed);
                         }
                         _ => eprintln!(
                             "Tutoriel 6 : fiche P30 {fiche} refusée (006f7e3c, 006fad18 attend 0x1e,5)."
@@ -1710,6 +1733,8 @@ impl Habitat {
 const GUIDE6_TARGET: u8 = 1;
 const GUIDE6_PANEL: u8 = 2;
 const GUIDE6_P30: u8 = 3;
+const GUIDE6_CONFIRM: u8 = 6;
+const GUIDE6_READY: u8 = 7;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Guide6Step {
@@ -1825,17 +1850,32 @@ mod tests {
             hud.guide6.set(GUIDE6_PANEL);
             let panel = hud.panel.as_ref().unwrap();
             panel.set_selection_state(companion::GUIDE6_SELECTION_STATE);
-            let button = (0..640).find_map(|y| {
-                (0..960).map(|x| vec2(x as f32, y as f32))
-                    .find(|&p| panel.fiche_at(p, 960) == Some(3))
-            }).unwrap();
+            let button = (0..640)
+                .find_map(|y| {
+                    (0..960)
+                        .map(|x| vec2(x as f32, y as f32))
+                        .find(|&p| panel.fiche_at(p, 960) == Some(3))
+                })
+                .unwrap();
             assert!(hud.release_at([960, 640], button, 25000, Some(family)));
             assert_eq!(hud.guide6.get(), GUIDE6_P30);
             assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
-            assert_eq!(hud.nursery.borrow().slots()[0].species, hud.habitat_entity.as_deref().unwrap());
+            assert_eq!(
+                hud.nursery.borrow().slots()[0].species,
+                hud.habitat_entity.as_deref().unwrap()
+            );
             hud.draw(&screen, [960, 640], 25000, None);
             next_frame().await;
             assert!(hud.release_at([960, 640], vec2(372., 501.), 26000, Some(family)));
+            assert_eq!(hud.guide6.get(), GUIDE6_CONFIRM);
+            hud.draw(&screen, [960, 640], 26000, None);
+            next_frame().await;
+            assert!(hud.release_at([960, 640], vec2(363., 312.), 27000, Some(family)));
+            assert_eq!(hud.guide6.get(), GUIDE6_CONFIRM);
+            assert!(hud.release_at([960, 640], vec2(612., 312.), 28000, Some(family)));
+            assert_eq!(hud.guide6.get(), GUIDE6_READY);
+            hud.draw(&screen, [960, 640], 28000, None);
+            next_frame().await;
             assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
         });
     }
@@ -2185,14 +2225,8 @@ mod tests {
         };
         rows[59] = row([7, 15, 558, 18, 11, 122, 20, 1]);
         rows[60] = row([7, 16, 745, 18, 11, 110, 20, 1]);
-        assert_eq!(
-            bar_amount_center(&rows, 59, 1280),
-            vec2(619., 28.)
-        );
-        assert_eq!(
-            bar_amount_center(&rows, 60, 1280),
-            vec2(800., 28.)
-        );
+        assert_eq!(bar_amount_center(&rows, 59, 1280), vec2(619., 28.));
+        assert_eq!(bar_amount_center(&rows, 60, 1280), vec2(800., 28.));
     }
 
     /// 0054313c : taille peinte des fiches de la barre. Sans drapeau dans
