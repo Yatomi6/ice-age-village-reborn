@@ -6,22 +6,21 @@ use std::{cell::Cell, collections::BTreeMap};
 
 // 0055e500, 19_019 au repos. Les lecteurs dynamiques restent séparés.
 const STATIC_ROWS: &[usize] = &[
-    2, 4, 5, 32, 34, 83, 134, 135, 136, 137, 161, 162, 163, 170, 171, 172, 231,
+    2, 4, 32, 34, 83, 134, 135, 136, 137, 161, 162, 163, 170, 171, 172, 231,
 ];
 
 // 00494594–004945ac, UI+848 au premier affichage.
 const INITIAL_SCROLL: f32 = 50.;
 
-// Croix de fermeture de P19 : fiche 184 de 19_019. id 179, x 758, y 28,
-// parent 0, mot +0x0a = 4 soit 24_004 (0066637c), frame 157, animation -1,
-// +0x14 = 1 (visible) et +0x28 = 0 (aucune frame appuyée), comme la croix de
-// P6 (research/117). La racine 0 la place hors du cadre du panneau : le disque
-// déborde donc du bord haut-droit, sans découpe. Les fiches 185 et 223
-// (id 201 et 184, mot 401 = 32_001) sont vides dans le cache : 32_0xx n'a
-// aucune frame, elles ne peignent rien.
-const CLOSE_ROW: usize = 184;
-const CLOSE_SHEET: i16 = 4;
-const CLOSE_FRAME: usize = 157;
+// Croix de fermeture de P19 : fiche 5 de 19_019. id 12, x 919, y 52, parent 95,
+// mot +0x0a = 200 soit 28_000 (0066637c), frame 12 (54x54 : FillRect rouge
+// 0xffff0000 et deux images, research/157), frame appuyée +0x28 = 32
+// (research/117 pour la croix de P6). Elle est peinte en dernier, hors de la
+// liste statique, pour passer devant le fond du panneau (fiche 83).
+const CLOSE_ROW: usize = 5;
+const CLOSE_SHEET: i16 = 200;
+const CLOSE_FRAME: usize = 12;
+const CLOSE_PRESSED: usize = 32;
 
 pub(super) enum Release {
     Ignored,
@@ -231,12 +230,15 @@ impl Market {
             || close[5] != CLOSE_SHEET
             || close[6] != CLOSE_FRAME as i16
             || close[7] != -1
-            || close[20] != 0
-            || close[27] != 0
+            || close[20] != CLOSE_PRESSED as i16
+            || close[27] != base[1]
         {
             return None;
         }
-        frames.entry(CLOSE_SHEET).or_default().push(CLOSE_FRAME);
+        frames
+            .entry(CLOSE_SHEET)
+            .or_default()
+            .extend([CLOSE_FRAME, CLOSE_PRESSED]);
         let mut cards = Vec::new();
         let mut textures = BTreeMap::new();
         // 005f1edc, première page sous le filtre de défilement du tutoriel.
@@ -746,11 +748,11 @@ mod tests {
 
     #[test]
     fn la_croix_reste_hors_du_panneau_et_au_dessus() {
-        // Fiche 184 : x 758, y 28, racine 0 (x 469) ; la racine 134..=137 ne
+        // Fiche 5 : x 919, y 52, parent 95 ; la racine 134..=137 ne
         // s'applique pas, et le panneau s'arrête avant la croix.
-        assert_eq!(CLOSE_ROW, 184);
-        assert_eq!(CLOSE_SHEET, 4);
-        assert_eq!(CLOSE_FRAME, 157);
+        assert_eq!(CLOSE_ROW, 5);
+        assert_eq!(CLOSE_SHEET, 200);
+        assert_eq!(CLOSE_FRAME, 12);
         // Hors de la liste statique : `draw` la peint après tout le reste.
         assert!(!STATIC_ROWS.contains(&CLOSE_ROW));
     }

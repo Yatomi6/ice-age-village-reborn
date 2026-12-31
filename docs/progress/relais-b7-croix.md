@@ -6,31 +6,31 @@ fermeture de la boutique n'est pas correcte au niveau UI ». Note de décodage :
 
 ## Acquis
 
-- La croix est la **fiche 184** de `19_019` : id 179, `x 758`, `y 28`, racine 0,
-  planche `4` = `24_004`, frame **157**, animation `-1`, `+0x14 = 1`, mot 20 = 0
-  (aucune frame appuyée). Racine 0 : le disque déborde du coin haut-droit du
-  panneau, sans découpe. Les fiches 185 et 223 (mot 401 = `32_001`) sont des
-  coquilles vides : toute la famille `32_0xx` n'a aucune frame dans le cache.
-- `crates/reborn-app/src/loading/market.rs` : validation stricte de la fiche au
-  chargement, frame 38 chargée dans la couche 401, dessin **après tout le
-  contenu** de `draw`, test de hit en **disque inscrit** dans les bounds
-  (`disc_hit`), nouveau `Release::Close` sur le relâchement dans le disque.
-- Deux tests déterministes sans cache ; `cargo test --locked -p reborn-app
-  market` : 4 tests passés. `./dev check` lancé une fois à la fin.
+- La croix est la **fiche 5** de `19_019` : id 12 (le même id que la croix de
+  P6, research/117), `x 919`, `y 52`, parent 95, planche `200` = `28_000`,
+  frame **12** (54×54 : FillRect rouge `0xffff0000` + deux images), animation
+  `-1`, frame appuyée mot 20 = **32**.
+- Le défaut était l'**ordre de dessin** : la fiche 5 était dans `STATIC_ROWS`
+  en deuxième position, donc peinte avant le fond du panneau (fiche 83) qui la
+  recouvrait. Elle sort de la liste statique et `draw` la peint en dernier, avec
+  la frame 32 pendant l'appui.
+- Zone cliquable : disque inscrit dans les bounds de la frame 12 (`disc_hit`),
+  `Release::Close` au relâchement.
+- Deux pistes écartées avec mesure : fiche 185 (planche 401 = `32_001`, vide
+  dans le cache → `Market::load` rendait `None`, le client tombait sur la
+  coquille de diagnostic) et fiche 184 (frame 157 de `24_004` = 136×57, une
+  bande, pas une croix).
+- Tests : `cargo test --locked -p reborn-app market` → 4 passés.
 
 ## Limites et suite
 
 - Le changement d'étape après `Release::Close` (`Stage::Market` → village) vit
-  dans `hud.rs`, **interdit à ce lot** : la branche `_ => return false` y
-  absorbe encore `Close`. C'est la retouche à faire par l'intégrateur pour que
-  la croix ferme réellement la boutique.
-- **Piège corrigé** : la première version visait la fiche 185 (planche 401 =
-  `32_001`, vide) ; `Sprite::load` échouait, `Market::load` rendait `None` et
-  le client retombait sur la coquille de diagnostic — P19 ne s'ouvrait plus.
-  La fiche 184 charge de nouveau P19.
-- Vérification à l'écran : la boutique s'ouvre après avoir passé le dialogue
-  d'introduction (clic sur la flèche de la bulle). Le rendu de la croix reste à
-  juger par le propriétaire.
+  dans `hud.rs`, **interdit à ce lot** : `_ => return false` y absorbe encore
+  `Close`. La croix s'affiche et répond au clic, mais ne ferme pas encore la
+  boutique : 3 lignes dans `hud.rs` pour l'intégrateur.
+- Vérification à l'écran non concluante de mon côté : P19 n'est atteint
+  qu'après plusieurs écrans du tutoriel (intro, niveau, récompenses), et mes
+  captures s'arrêtaient avant. L'essai du propriétaire reste la preuve visuelle.
 
 ## Entrées `UNKNOWNS` à ajouter (fichier interdit à ce lot)
 
