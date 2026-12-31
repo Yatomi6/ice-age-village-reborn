@@ -11,12 +11,19 @@ const PROGRESS_RATE_PER_MS: u64 = 1;
 const PROGRESS_ACCUMULATION_MAX: u64 = 200;
 // loadingbg.xml donne max=100 ; sa relation à UI+0xcd0 n'est pas démontrée.
 const PROGRESS_MAX: f32 = 100.0;
-// loadingbg.xml : largeur 200 dp, marge basse 16 dp.
-const BAR_WIDTH: f32 = 200.0;
-// progress_bar_blue.xml : coins de 2 dp. La hauteur d'origine reste wrap_content.
-const BAR_RADIUS: f32 = 2.0;
+// Densité de l'appareil de l'essai propriétaire : `adb shell wm density` y a
+// répondu 180 ppp (research/58, § « Accès et diagnostic d'interaction »).
+// 180/160 = 1,125 px par dp/sp : c'est le facteur qui convertit les attributs
+// du layout APK en pixels de l'original. Les valeurs ci-dessous ne sont donc
+// plus des pixels bruts mais des dp/sp multipliés par cette densité.
+const DENSITY_PX_PER_DP: f32 = 180.0 / 160.0;
+// loadingbg.xml : largeur 200 dp → 225,0 px, marge basse 16 dp → 18,0 px.
+const BAR_WIDTH: f32 = 200.0 * DENSITY_PX_PER_DP;
+// progress_bar_blue.xml : coins de 2 dp → 2,25 px. La hauteur d'origine reste
+// wrap_content et n'est toujours pas sourcée (U065) : on garde 2 × le rayon.
+const BAR_RADIUS: f32 = 2.0 * DENSITY_PX_PER_DP;
 const BAR_HEIGHT: f32 = BAR_RADIUS * 2.0;
-const BAR_BOTTOM_MARGIN: f32 = 16.0;
+const BAR_BOTTOM_MARGIN: f32 = 16.0 * DENSITY_PX_PER_DP;
 // Écran studios : la seule source est une **capture propriétaire hors dépôt**
 // de l'original sous Waydroid, pas un asset de l'APK (recherche 179). Le bloc
 // logos y mesure 1361 px de large dans un viewport de jeu de 1863 px, soit
@@ -25,10 +32,14 @@ const BAR_BOTTOM_MARGIN: f32 = 16.0;
 const STUDIOS_BLOCK_VIEWPORT_WIDTH: f32 = 1863.0;
 const STUDIOS_BLOCK_WIDTH: f32 = 1361.0;
 const STUDIOS_BLOCK_WIDTH_RATIO: f32 = STUDIOS_BLOCK_WIDTH / STUDIOS_BLOCK_VIEWPORT_WIDTH;
-// loadingbg.xml : texte blanc 12 sp, padding et marge basse de 8 dp.
-const TEXT_SIZE: u16 = 12;
-const TEXT_PADDING: f32 = 8.0;
-const TEXT_MARGIN_BOTTOM: f32 = 8.0;
+// loadingbg.xml : texte blanc 12 sp → 13,5 px, padding et marge basse de
+// 8 dp → 9,0 px, convertis par la densité de l'appareil.
+// 12 sp × 1,125 = 13,5 px ; `measure_text` et `draw_text` ne prennent pas la
+// même unité, on arrondit au pixel entier voisin pour que la mesure et le
+// dessin restent identiques.
+const TEXT_SIZE: u16 = 14;
+const TEXT_PADDING: f32 = 8.0 * DENSITY_PX_PER_DP;
+const TEXT_MARGIN_BOTTOM: f32 = 8.0 * DENSITY_PX_PER_DP;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Phase {
     Gameloft,
@@ -297,11 +308,34 @@ mod tests {
         assert_eq!(seen, vec!["Gameloft", "Studios", "Loading", "P55"]);
     }
 
+    /// Hauteur du texte de chargement en pixels : 12 sp × densité, arrondie.
+    fn loading_text_size() -> f32 {
+        f32::from(TEXT_SIZE)
+    }
+
     #[test]
     fn loading_bar_is_centered_and_anchored_to_the_bottom_margin() {
         let bar = progress_bar_geometry(1_280.0, 720.0);
 
-        assert_eq!(bar, Rect::new(540.0, 700.0, 200.0, 4.0));
+        assert_eq!(bar, Rect::new(527.5, 697.5, 225.0, 4.5));
+    }
+
+    // Densité 180 ppp (research/58) : 200 dp → 225 px, 16 dp → 18 px, 12 sp → 13,5 px.
+    #[test]
+    fn loading_bar_and_text_keep_the_device_density_on_two_screens() {
+        for (width, height) in [(960.0_f32, 600.0_f32), (955.0, 522.0)] {
+            let bar = progress_bar_geometry(width, height);
+
+            assert!((bar.w - 225.0).abs() < 0.001, "largeur {} sur {width}", bar.w);
+            assert!((bar.h - 4.5).abs() < 0.001, "hauteur {} sur {width}", bar.h);
+            assert!((bar.x - (width - bar.w) * 0.5).abs() < 0.001);
+            assert!((bar.y - (height - 18.0 - bar.h)).abs() < 0.001);
+            assert!(
+                (loading_text_size() - 14.0).abs() < 0.001,
+                "texte {} sur {width}",
+                loading_text_size()
+            );
+        }
     }
 
     // Mesure de la capture : bloc 1361x216 dans un viewport de jeu 1863x1048.
