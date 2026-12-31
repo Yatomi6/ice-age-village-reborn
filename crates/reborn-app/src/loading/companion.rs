@@ -184,9 +184,7 @@ impl NurseryPanel {
             // 005846dc/00584574 : soldes du joueur, comme P0.
             if let 23 | 24 = i {
                 if let (Some(face), Some(family)) = (&hud.bar_balance_font, hud.family.get()) {
-                    let mut wallet = family.market_balances();
-                    wallet[0] -= hud.nursery_spent.get();
-                    wallet[1] -= hud.acorns_spent.get();
+                    let wallet = hud.wallet(family);
                     if let (Some(f), Some(value)) = (
                         face.font(),
                         coin_price::amount(&hud.quest_lang, wallet[i - 23]),
@@ -255,24 +253,25 @@ impl NurseryPanel {
                 ) else {
                     continue;
                 };
+                let Some(face) = hud.labels.font_with_map(screen.mapping.as_deref()) else {
+                    continue;
+                };
+                let Some((height, _)) = metrics(&hud.labels.header) else {
+                    continue;
+                };
                 let timer = template.replace("%s", &clock);
                 let lines = timer.lines().count() as f32;
                 let scale = timer
                     .lines()
-                    .map(|line| f32::from(r[5]) / font.line_width(line))
+                    .map(|line| f32::from(r[5]) / face.line_width(line))
                     .fold(1_f32, f32::min)
-                    .min(f32::from(r[6]) / (hud.line_height * lines));
+                    .min(f32::from(r[6]) / (height * lines));
                 for (line, text) in timer.lines().enumerate() {
-                    let y = (line as f32 - (lines - 1.) / 2.) * hud.line_height * scale;
-                    text_layer(
-                        screen,
-                        view,
-                        &screen.font_atlas,
-                        &font,
-                        text,
-                        center + vec2(0., y + baseline(&screen.font_header, scale)),
-                        scale,
-                    );
+                    let y = (line as f32 - (lines - 1.) / 2.) * height * scale;
+                    let origin = center + vec2(0., y + baseline(&hud.labels.header, scale));
+                    let mut item = loading_text(&face, text, origin.to_array());
+                    item.scale = [scale; 2];
+                    screen.paint(&compose(view, &[item]), LABEL_TINT, &hud.labels.texture);
                 }
                 continue;
             }

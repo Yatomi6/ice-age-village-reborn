@@ -243,6 +243,8 @@ pub(in crate::loading) struct Habitat {
     /// Débit de l'adoption (`008087d0`), retiré du solde affiché.
     nursery_spent: Cell<i64>,
     acorns_spent: Cell<i64>,
+    level_prize: [i64; 2],
+    hatch_coins: Cell<i64>,
     nest_times: Option<[i64; 2]>,
     instant_cap: Option<i64>,
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
@@ -684,6 +686,8 @@ impl Habitat {
             nursery: std::cell::RefCell::new(nursery),
             nursery_spent: Cell::new(0),
             acorns_spent: Cell::new(0),
+            level_prize: level_two_prize(setting)?,
+            hatch_coins: Cell::new(0),
             nest_times,
             instant_cap: setting(0x25).map(|v| v as i64),
             family: Cell::new(None),
@@ -967,12 +971,7 @@ impl Habitat {
             // opacité 255, research/98).
             if let (Some(face), Some(wallet)) = (
                 self.bar_balance_font.as_ref(),
-                self.family.get().map(|f| {
-                    let mut wallet = f.market_balances();
-                    wallet[0] = (wallet[0] - self.nursery_spent.get()).max(0);
-                    wallet[1] -= self.acorns_spent.get();
-                    bar_wallet(wallet)
-                }),
+                self.family.get().map(|f| bar_wallet(self.wallet(f))),
             ) {
                 if let Some(font) = face.font() {
                     for (i, value) in BAR_AMOUNT_ROWS.into_iter().zip(wallet) {
@@ -1545,12 +1544,24 @@ impl Habitat {
         ))
     }
 
+    // Le niveau est déjà incrémenté à l'ouverture de P11. Aucun crédit par image.
+    fn wallet(&self, family: FirstFamily) -> [i64; 3] {
+        let mut wallet = family.market_balances();
+        if self.game.borrow().level >= 2 {
+            wallet[0] += self.level_prize[0];
+            wallet[1] += self.level_prize[1];
+        }
+        wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
+        wallet[1] -= self.acorns_spent.get();
+        wallet
+    }
+
     fn adopt_baby(&self, elapsed: u64) -> bool {
         let Some(family) = self.family.get() else {
             return false;
         };
         let price = family.prices()[1];
-        let coins = family.coins() - self.nursery_spent.get();
+        let coins = self.wallet(family)[0];
         if coins < price {
             eprintln!(
                 "Tutoriel 6 : achat bébé refusé, solde {coins} < prix {price} (008087d0 ; dialogue de 004e2fc8 absent, U039)."
@@ -1776,7 +1787,7 @@ impl Habitat {
                         return true;
                     };
                     if price > 0
-                        && price <= family.market_balances()[1] - self.acorns_spent.get()
+                        && price <= self.wallet(family)[1]
                         && confirm_first_egg(
                             &mut self.nursery.borrow_mut(),
                             panel.confirmation_hit(p, w),
@@ -1898,6 +1909,15 @@ impl Habitat {
 }
 
 // 00671f6c et 00672b88, branche payante de la prévisualisation market.
+fn level_two_prize(get: impl Fn(u32) -> Option<f32>) -> Option<[i64; 2]> {
+    // 00526f88, même branche que level_up::amounts pour le profil neuf.
+    if get(844)? as i32 <= 2 || get(1010)? <= 2. || get(1008)? <= 2. {
+        return None;
+    }
+    let coins = (2. / get(845)?).powf(1. / (1. - get(846)?));
+    Some([((coins / 10.).round() * 10.) as i64, get(1007)? as i64])
+}
+
 fn instant_cost(ms: i64, cap: i64) -> i64 {
     if ms <= 0 {
         return 0;
@@ -2126,6 +2146,10 @@ mod tests {
             }
             let mut hud = screen.preview.take().unwrap();
             hud.family.set(Some(family));
+            assert_eq!(hud.wallet(family)[1], 20);
+            hud.game.get_mut().level = 2;
+            assert_eq!(hud.wallet(family)[1], 21);
+            assert_eq!(hud.wallet(family)[0], family.coins() + 60);
             assert!(hud.quests.get_mut().accept("Breeding1", 24000));
             hud.guide6.set(GUIDE6_PANEL);
             let panel = hud.panel.as_ref().unwrap();
@@ -2158,10 +2182,7 @@ mod tests {
             assert_eq!(hud.nursery.borrow().slots()[0].state, 5);
             assert!(hud.release_at([960, 640], vec2(612., 312.), 29000, Some(family)));
             assert_eq!(hud.acorns_spent.get(), 1);
-            assert_eq!(
-                hud.family.get().unwrap().market_balances()[1] - hud.acorns_spent.get(),
-                family.market_balances()[1] - 1
-            );
+            assert_eq!(hud.wallet(family)[1], 20);
             hud.draw(&screen, [1280, 720], 29000, None);
             next_frame().await;
             assert_eq!(hud.nursery_spent.get(), family.prices()[1]);

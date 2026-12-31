@@ -17,3 +17,9 @@
 - 006807c0 ouvre P54, archive /40 index 1. 0067fe68 lit 19_054, ligne 1 pour l’œuf et 8 pour la zone du geste. 00682ff4 utilise MessageBreedingMenu_EggHatching_Info et la ligne 10. 00682998 peint la ligne 0 en premier.
 - 00681a18 teste le déplacement au carré contre 50² et la zone. 00681c94, 00681cf0 et 00681d3c changent de régime (500, 0,12, 900), multiplicateurs 1 puis 21_000[201..204,279]. 00680f38 cumule le temps pondéré, 00681db8 divise par le quart de 21_000[200]. 00681ed0 sélectionne les animations 2 à 5. 00681904 attend la clé 320, passe à 6 puis monte l'opacité selon la clé 295. Seul 00680cdc état 6 appelle 0067172c et ferme P54.
 - 00681a18 (+108) borne la distance au carré à 100² (+1b0), seuil 50 (+1a4), maintien 300 ms (+1a8). 00681c94 multiplie cette distance au carré par 0,12 et le delta en secondes. 00681ed0 applique +13c (0,9) au temps d’animation.
+
+## Soldes, jauge et retour de P54
+
+- 00526f88 lignes 113–133 appelle 008085cc pour 1 puis 0. Le [barème P11](138-levelup-recompenses.md) déjà affiché doit entrer dans les soldes au passage au niveau 2. 00561fbc lit la police 0x51f (1_005), palette du nid +cc, 1 pour le profil standard (0066f1c8, 0053f910). Le rendu blanc de 1_000 ignorait les deux sélections.
+- 00682b00 peint 19_054/2 puis limite /3 à la largeur de /9 multipliée par +104 (00680f38). À réussite, /5 et EggHatching_Success en /11. 00681d3c, 00681074, 00683418 utilisent les clés 205 à 208, 306, 318, 319, la zone 12 et /24 entrée 0 frame 1. 00680cdc état 6 crédite +168 en pièces.
+- 0067172c vide le nid et arme 0070bd80. [81](81-marche-placement.md) et 00709fec imposent deux délais puis la fin de /46 entrée 0, animation 2 hors état 2. Alors seulement événement 11 et, si état 4, événement 12 et P2. Le passage direct aux consignes de devises sans événement 21 était erroné.
