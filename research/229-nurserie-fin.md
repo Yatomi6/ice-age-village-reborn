@@ -10,3 +10,9 @@
 - 0066f1c8 recale le départ en état 5 et installe 0066fee8 au premier nid prêt. 00670e74 demande plus de 449 ms depuis UI+a48, une famille présente, état différent de 1 et 4, sans P31. 006807c0 ferme P30 puis ouvre P54. Événement 11 de pose dans 00709fec ([178](178-tuto-avancement-2.md)).
 - 01673260 donne 21 puis 66 et 66. 004e6ff8 émet 21 après fermeture de P9. 006fa838 saute de 8 à 10 si +2d est nul (00801540 cherche 16). 006fa984 et 006fab60 passent TutorialsUP23_Currency_Popup1 puis Popup2 à 006f6804 (consigne P0), flèche direction 0, fiches 1 et 3, Y + 20. 00530348 émet 66 au relâchement.
 - 01673110[0] = animation 49. Dans la prévisualisation market, l’essai demandé des deux répliques sélectionne la branche +2d active. Il ne prouve pas la valeur de cette option sur l’appareil.
+
+## Durées, paiement et éclosion jouable
+
+- [29](29-familles-elevage.md), 00670858 et 0066f1c8 confirment 21_001 ints[1,2] comme durées en ms. 00561fbc lit la fiche 31, UntilRdy puis TimeTilSick. 00671f6c et 00672b88 utilisent les secondes restantes et 21_000[37]. Pour le profil payant demandé, le premier nid donne 1 avant échéance, 0 à échéance.
+- 006807c0 ouvre P54, archive /40 index 1. 0067fe68 lit 19_054, ligne 1 pour l’œuf et 8 pour la zone du geste. 00682ff4 utilise MessageBreedingMenu_EggHatching_Info et la ligne 10. 00682998 peint la ligne 0 en premier.
+- 00681a18 teste le déplacement au carré contre 50² et la zone. 00681c94, 00681cf0 et 00681d3c changent de régime (500, 0,12, 900), multiplicateurs 1 puis 21_000[201..204,279]. 00680f38 cumule le temps pondéré, 00681db8 divise par le quart de 21_000[200]. 00681ed0 sélectionne les animations 2 à 5. 00681904 attend la clé 320, passe à 6 puis monte l'opacité selon la clé 295. Seul 00680cdc état 6 appelle 0067172c et ferme P54.
