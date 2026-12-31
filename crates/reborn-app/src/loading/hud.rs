@@ -789,7 +789,7 @@ impl Habitat {
         if self.quest_greeting.get() {
             if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
                 if !dialogue.closed() {
-                    dialogue.draw_widget(screen, size, elapsed);
+                    dialogue.draw_quest_reply(screen, size, elapsed);
                     // La flèche orange qui désigne la bulle de quête : c'est
                     // la même que celle du tutoriel qui demande de cliquer sur
                     // l'habitat à pourvoir d'un ami (`POINTERS`, animations

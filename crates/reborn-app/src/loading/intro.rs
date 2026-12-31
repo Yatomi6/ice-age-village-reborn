@@ -549,6 +549,24 @@ impl Dialogue {
     /// P55. C'est ce que montre la capture du propriétaire du 30 décembre :
     /// la réplique de Sid se pose sur le village.
     pub(super) fn draw_widget(&self, screen: &LoadingScreen, size: [u32; 2], now: u64) {
+        self.draw_widget_at(screen, size, now, None);
+    }
+
+    /// Réplique de Sid qui désigne la bulle de quête : le même widget, ancré
+    /// plus haut. Seul ce cas porte `QUEST_REPLY_CENTER_Y` ; la file du
+    /// premier dialogue et la file du second gardent l'ancrage de la ligne
+    /// du widget (`rows[2]` / `rows[7]`). research/223 §3.
+    pub(super) fn draw_quest_reply(&self, screen: &LoadingScreen, size: [u32; 2], now: u64) {
+        self.draw_widget_at(screen, size, now, Some(QUEST_REPLY_CENTER_Y));
+    }
+
+    fn draw_widget_at(
+        &self,
+        screen: &LoadingScreen,
+        size: [u32; 2],
+        now: u64,
+        center_y: Option<i32>,
+    ) {
         let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let Some(viewport) = Viewport::new([w, 640], size) else {
             return;
@@ -612,7 +630,9 @@ impl Dialogue {
         // décembre (Waydroid 1305 × 662) : cadre y 50..439, bleu intérieur
         // 84..411, donc centre 239 dans l'unité 640 du jeu. Le
         // propriétaire trouvait la fenêtre trop basse. research/223.
-        let center = QUEST_REPLY_CENTER_Y.clamp(half + margin, 640 - half - margin);
+        let center = center_y
+            .unwrap_or(anchor.y as i32)
+            .clamp(half + margin, 640 - half - margin);
         let top = center - half;
         let draw = |i, y: i32, sy| {
             self.bubble
