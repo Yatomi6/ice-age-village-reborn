@@ -286,6 +286,10 @@ pub(in crate::loading) struct Habitat {
     rate: Option<RatePrompt>,
     exit_clock: Cell<u32>,
     exit_last: Cell<u64>,
+    /// Panneau `0x33` (nom du village) ouvert : `004aca24` lit le panneau du
+    /// sommet (`UI+0x240`), donc l'XP de sortie de tutoriel attend que la
+    /// saisie du nom soit refermée (research/243).
+    naming_open: Cell<bool>,
     /// 004e7784 cas 2 déjà appliqué à la scène (acteurs 0 et 1).
     second_placed: Cell<bool>,
     focused_actor: Cell<Option<u32>>,
@@ -720,6 +724,7 @@ impl Habitat {
             level_up,
             exit_clock: Cell::new(0),
             exit_last: Cell::new(0),
+            naming_open: Cell::new(false),
             second_placed: Cell::new(false),
             focused_actor: Cell::new(None),
             step: Stage::Tools,
@@ -1292,6 +1297,11 @@ impl Habitat {
     pub(in crate::loading) fn effect(&self, ms: u64) -> Option<(usize, u64)> {
         self.family.get()?.effect(ms)
     }
+    /// Le panneau `0x33` (nom du village) est ouvert dans la coquille.
+    pub(in crate::loading) fn set_naming_open(&self, open: bool) {
+        self.naming_open.set(open);
+    }
+
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
         self.advance_arrival(elapsed);
@@ -1369,7 +1379,9 @@ impl Habitat {
     /// sommet et bit 1 de UI+0xcd1 accordent l'XP de sortie, qui passe le
     /// profil au niveau 2 et ouvre le panneau 0xb (00526f88, 00497640).
     fn drive_exit(&self, elapsed: u64) {
-        if self.step() != Stage::Exhausted {
+        // Le panneau `0x33` occupe le sommet : `004aca24` n'accorde pas l'XP
+        // de sortie tant que le nom du village n'est pas validé.
+        if exit_award_blocked(self.step(), self.naming_open.get()) {
             return;
         }
         let level = self.game.borrow().level;
@@ -2267,6 +2279,14 @@ impl Labels {
     }
 }
 
+/// `004aca24` accorde l'XP de sortie de tutoriel quand la file du tutoriel est
+/// vidée **et** que le panneau du sommet est P0 : le panneau `0x33` (nom du
+/// village) est ce sommet, la récompense attend donc la validation du nom
+/// (research/243).
+fn exit_award_blocked(stage: Stage, naming_open: bool) -> bool {
+    stage != Stage::Exhausted || naming_open
+}
+
 /// `006f3dfc(0)` (004e8604), le retour de la caméra sur Sid : ce geste arme le
 /// glissement `00869bcc` qui suit le dialogue Manny ↔ Sid (research/206).
 fn arms_the_sid_glide(actor: u32) -> bool {
@@ -2634,6 +2654,15 @@ mod tests {
         assert!(exit.award_exit_xp(Some(0), cd1_bit1(clock), &mut game));
         assert_eq!((game.level, game.xp), (2, 0));
         assert_eq!(exit, TutorialExit::LevelUpPanel);
+    }
+
+    /// Le panneau `0x33` (nom du village) est le sommet de la pile de
+    /// panneaux : l'XP de sortie de tutoriel et le panneau 0xb l'attendent.
+    #[test]
+    fn the_village_name_panel_holds_the_exit_award() {
+        assert!(exit_award_blocked(Stage::Exhausted, true));
+        assert!(!exit_award_blocked(Stage::Exhausted, false));
+        assert!(exit_award_blocked(Stage::Animal, false));
     }
 
     /// Le panneau 0xb est posé au-dessus de P0 : la couche P0 doit rester

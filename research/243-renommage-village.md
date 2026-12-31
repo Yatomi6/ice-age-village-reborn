@@ -54,7 +54,14 @@ fiches de type 1 restent non attribuées.
   zone du bouton pour valider ; `naming_draw` peint titre, champ (libellé
   `MessageHUD_Name` tant que rien n'est tapé) et bouton `MainOKLabel`.
 - `crates/reborn-app/src/loading/hud.rs` : `metrics` passe de privé à
-  `pub(in crate::loading)` pour que le panneau compose sa police.
+  `pub(in crate::loading)` pour que le panneau compose sa police ;
+  `exit_award_blocked(stage, naming_open)` retient l'XP de sortie de tutoriel
+  (`004aca24` lit le panneau du sommet, `UI+0x240`) tant que le panneau `0x33`
+  n'est pas refermé. **Conséquence vérifiée par le propriétaire** : le
+  renommage doit venir **à la fin du tutoriel**, pas à la montée au niveau 2 ;
+  sans cette garde, le panneau 0xb (`LevelUpPanel`) s'ouvrait par-dessus. Ordre
+  désormais : fin de file → panneau `0x33` → validation → XP de sortie →
+  panneau 0xb.
 
 Tests : `le_nom_du_village_egal_au_libelle_par_defaut_n_est_pas_conserve`,
 `le_nom_du_village_saisi_est_conserve` (cœur),

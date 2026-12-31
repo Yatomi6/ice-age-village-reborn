@@ -472,6 +472,9 @@ impl LoadingScreen {
             if let Some(scene) = &self.projection {
                 let mut playing = false;
                 if let Some((_, _, Some(ms))) = scene.passage.sample(now) {
+                    // Le panneau 0x33 est au sommet : l'XP de sortie de
+                    // tutoriel (004aca24) attend la validation du nom.
+                    hud.set_naming_open(self.naming.borrow().open);
                     hud.update(ms);
                     scene.update_camera(now, hud.step(), hud.framing_purchase());
                     if let Some((effect, age)) = hud.effect(ms) {
