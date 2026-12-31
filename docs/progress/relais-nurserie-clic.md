@@ -1,19 +1,21 @@
-# Relais du clic dans la nurserie
+# Nurserie du guide 6
 
-[Sources et mesure](../../research/220-nurserie-clic.md). Sonde temporaire Macroquad avec le cache français, après simulation des deux achats et entrée forcée dans le guide P30. Clic logique injecté dans release_at, sans parcours souris complet. Centre de la fiche 5 et centre du bouton reconnus, zone conservée selon 0055e1c8.
+Le [relevé corrigé](../../research/220-nurserie-clic.md) remplace l’interprétation du premier test. Le clic P6/3 réserve et paie le premier nid avant le dessin de P30. La fiche 5 demande ensuite la finition instantanée. Le zéro de Nursery::adopt est ambigu, le dessin représente uniquement le premier instant d’incubation du guide. 0066f1c8 masque la fiche 11 du nid déverrouillé et les fiches 47 à 49 hors branche libre.
+
+## Vérification
+
+Le test graphique privé part de P6 après simulation des deux achats. Il injecte un clic P6/3, vérifie le premier nid et le débit, dessine P30, puis clique au centre du bouton en (372,501) sans nouveau débit. Journal obtenu avant le clic P30 :
 
 ```text
-release_at P30 5
 Tutoriel 6 : adoption validée (00670858) : ani_sloth emplacement 0, prix 1000, solde 2000.
 ```
 
-P6 utilise la clé Complete hors nid correspondant. P30 affiche le titre, le nid libre et les trois actions. Voir [73](../../research/73-panneau-p30.md) §5 pour les conditions, notamment le nom du bébé réservé au nid renseigné. Les clés 798 à 800 ajustent le coût de l’adoption, sans établir de prix par nid.
-
-- U039 à compléter par l’intégrateur. Confirmer la correspondance des états +0xc0 et +0x2c pour les actions du profil neuf, la palette et les ancres. Restent les compteurs, messages conditionnels, prix éventuels, nids occupés et dialogues de refus 004e2fc8. Le refus ne bloque pas cet essai.
-- U040 partiellement résolu pour P6 sans nid. Autres états et croix en guide à vérifier.
-
-Tests avec cargo test --locked -p reborn-app loading:: (151 réussis, deux ignorés), puis ./dev check (succès avec avertissements). Comparaison visuelle et essai propriétaire encore attendus.
-
 ```bash
+bash tools/agent.sh env env REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 cargo test --locked -p reborn-app probe_nursery -- --ignored --nocapture
 bash tools/agent.sh env env REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
 ```
+
+## À reprendre
+
+- U039 — Identifier la clé et le déclencheur de la consigne de Sid. 006f87e0 ne commande que la flèche. Aucune réplique ajoutée. Décoder P3 pour 00671f6c, le coût et la suite du guide. La fiche 5 journalise la demande et laisse P30 ouvert. Restent minuterie, compteurs, dialogues de refus, contrôle des positions et comparaison visuelle.
+- U040 — P6 sans nid utilise MessageContextButtonComplete (00589bd4 → 0059f140 → 005ae524 → 005b990c → 005b999c, 016609ff). Autres états et croix à vérifier.
