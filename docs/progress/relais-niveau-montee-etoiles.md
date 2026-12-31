@@ -47,3 +47,15 @@
   et bouton **inchangés**.
 - Toujours ouverts : `f` / `DAT_019ac320`, forme exacte des huit quads, texture
   `UI+0xb60`, émetteur du fond bleu.
+
+## 4e passe : les étoiles bleues du fond sont dessinées
+
+- La capture du 30 décembre (`~/Pictures/Screenshots/screenshot-2026-12-30_22-47-44-waydroid.png`)
+  montre le fond **couvert d'étoiles bleues à cinq branches** autour du panneau.
+- `36_004` anims **9, 10, 11** (19 frames, `83 × 77` → `47 × 46`) : ce sont elles.
+  **14 étoiles** mesurées sur la capture → `MEASURED_RISING`.
+- `level_up.rs` : le fond dessine les 14 étoiles avant le panneau (frame animée,
+  échelle et centre pris dans la boîte mesurée). Test
+  `level_up_blue_stars_stay_inside_the_screen`.
+- **Annulé** : la teinte bleue des étincelles 62..72 (le propriétaire a dit non).
+- Ouvert : nombre total et **vitesse de montée** de l'original, répartition.

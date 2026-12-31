@@ -81,3 +81,30 @@ Adresse suivante à lire : le **constructeur du panneau `0xb`** (widget créé a
   `level_up_sparkles_are_painted_blue` (11 fiches + quantification `(41, 172, 254)`).
 - **Reste ouvert** (inchangé) : la taille `f` (`DAT_019ac320`), la forme exacte des
   huit quads, le fichier de la texture `UI+0xb60`, et l'émetteur du **fond** bleu.
+
+## Les étoiles bleues, c'est le fond de l'écran (capture du propriétaire, 30 décembre)
+
+**Source** : `/home/yatomi/Pictures/Screenshots/screenshot-2026-12-30_22-47-44-waydroid.png`
+(1914 × 1048, zone utile `x 25..1888` = 1863 × 1048). Lecture directe de l'image :
+l'écran de montée de niveau est **couvert d'étoiles bleues à cinq branches** de
+tailles variées, **autour** du panneau (bords gauche, droit, haut, bas) — le fond
+n'est pas uni.
+
+- Sprite des étoiles : **`36_004`** (atlas 1024 × 1024, 169 frames, 140 aframes,
+  21 anims, `index.json` du cache). Anims **9, 10, 11** : `83 × 77`, `65 × 66`,
+  `47 × 46`, **19 frames chacune** (`research/167` §2.6) — trois tailles d'étoile
+  qui rétrécissent.
+- Mesure sur la capture (masque bleu `b > 150`, `b − r > 50`, panneau et titre
+  exclus, composantes connexes 4-connexes, aire ≥ 250 px) : **14 étoiles isolées**
+  relevées, boîtes `[x, y, w, h]` en fractions de la zone utile → constante
+  `MEASURED_RISING` de `level_up.rs`. Les amas des coins (étoiles qui se touchent)
+  ne se séparent pas : d'où 14 et non la totalité.
+- **Implémenté** : le fond de l'écran dessine ces 14 étoiles **avant** le panneau,
+  avec `36_004` (même planche que les chiffres, chargée avec les frames des anims
+  9/10/11), la frame suivant le temps (`anim_frame`), l'échelle fixée par la boîte
+  mesurée et la première frame de l'animation, le centre fixe. La teinte bleue des
+  étincelles (lot précédent) est **annulée** : le propriétaire a dit non.
+- **Ouvert** : l'émetteur de l'original (nombre total, répartition, **vitesse de
+  montée**) n'est toujours pas identifié dans le dump ; les positions du client
+  viennent de la capture, pas d'un modèle. `research/167` §3 : piste non instruite
+  `+0x118` (`46_000`).

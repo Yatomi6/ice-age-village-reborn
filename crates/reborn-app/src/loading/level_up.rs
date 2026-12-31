@@ -163,6 +163,30 @@ const MEASURED_TITLE_WORD: [f32; 4] = [0.303_27, 0.207_06, 0.605_05, 0.319_66];
 const MEASURED_TITLE_DIGIT: [f32; 4] = [0.669_89, 0.207_06, 0.724_10, 0.319_66];
 /// Cartes blanches comptées sur la capture.
 const MEASURED_CARD_COUNT: usize = 5;
+/// **Étoiles bleues du fond** de l'écran de montée de niveau : sprite `36_004`,
+/// anims **9, 10 et 11** (19 frames chacune, `83 × 77` → `65 × 66` → `47 × 46`,
+/// `research/167` §2.6). Boîtes **mesurées** sur la capture du propriétaire
+/// (`screenshot-2026-12-30_22-47-44-waydroid.png`, 1914 × 1048, zone utile
+/// `x 25..1888`) : `[x, y, w, h]` en fractions de la zone utile. L'émetteur de
+/// l'original (répartition, vitesse de montée) n'est pas identifié : les
+/// positions sont celles de la capture, pas un modèle.
+const MEASURED_RISING: [[f32; 4]; 14] = [
+    [0.0295, 0.0000, 0.0644, 0.1145],
+    [0.0000, 0.0926, 0.0161, 0.0401],
+    [0.8932, 0.0592, 0.0376, 0.1069],
+    [0.1205, 0.1169, 0.0564, 0.1479],
+    [0.8164, 0.1499, 0.0666, 0.1431],
+    [0.0000, 0.2051, 0.0199, 0.1050],
+    [0.1181, 0.2600, 0.0204, 0.0830],
+    [0.9040, 0.4967, 0.0333, 0.0677],
+    [0.9525, 0.4853, 0.0392, 0.1059],
+    [0.9286, 0.6112, 0.0590, 0.1212],
+    [0.9487, 0.7792, 0.0338, 0.0677],
+    [0.0322, 0.7906, 0.0333, 0.0697],
+    [0.0534, 0.8578, 0.0338, 0.0706],
+    [0.9350, 0.8655, 0.0204, 0.0668],
+];
+
 /// Étoiles bleues à quatre branches relevées sur la capture : les deux boîtes
 /// des étincelles (`80 × 108` et `58 × 94`).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -380,23 +404,6 @@ fn anim_frames(header: &BspriteHeader, anim: usize) -> Vec<usize> {
                 .is_some_and(|b| b.w != 0 && b.h != 0)
         })
         .collect()
-}
-
-/// Teinte des étincelles du panneau `0xb` : les trois flottants que pose
-/// `FUN_0073de04` (`research/228`, `research/208`) — `0x3e23d70a`,
-/// `0x3f2d9168`, `0x3f800000` = `(41, 172, 255)`, exactement la couleur
-/// relevée au pixel `(272, 455)` de la capture du propriétaire, au centre de
-/// l'étincelle mesurée en haut à gauche du panneau.
-const SPARKLE_TINT: [f32; 3] = [
-    f32::from_bits(0x3e23_d70a),
-    f32::from_bits(0x3f2d_9168),
-    f32::from_bits(0x3f80_0000),
-];
-
-/// Fiches 62 à 72 de `19_011` : les onze étincelles à quatre branches
-/// (`research/155`, `162`), dont la capture ne montre que deux.
-fn is_sparkle(row: usize) -> bool {
-    (62..=72).contains(&row)
 }
 
 /// Dessin d'une frame de `Sprite` avec l'alpha d'ouverture (`UI+0x81c`).
@@ -1001,6 +1008,19 @@ impl LevelUp {
                             frames[*slot].push(digit);
                         }
                     }
+                    // Les étoiles bleues du fond partagent la planche des
+                    // chiffres (`36_004`) : anims 9, 10 et 11.
+                    let id = rows[*row][5];
+                    let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
+                    if let Some(header) = load_header(cache, &name) {
+                        for anim in [9usize, 10, 11] {
+                            for idx in anim_frames(&header, anim) {
+                                if !frames[*slot].contains(&idx) {
+                                    frames[*slot].push(idx);
+                                }
+                            }
+                        }
+                    }
                 }
                 Piece::Label { .. } => {}
             }
@@ -1114,11 +1134,6 @@ impl LevelUp {
                         .and_then(|a| anim_frame(&self.sprites[*slot].header, a, elapsed_ms))
                         .unwrap_or(*frame);
                     let header = &self.sprites[*slot].header;
-                    let tint = if is_sparkle(*row) {
-                        SPARKLE_TINT
-                    } else {
-                        [1.; 3]
-                    };
                     // La mesure prime sur le modèle (`research/208`).
                     if let Some((pos, scale)) = measured_box(*row, width, height)
                         .and_then(|rect| fit_frame(header, drawn_frame, rect))
@@ -1126,13 +1141,12 @@ impl LevelUp {
                         // La mesure est en pixels logiques (`width` × `height`) ;
                         // le dessin attend des pixels écran, comme le chemin
                         // modèle qui fait `pos * unit` et `unit * stretch`.
-                        draw_sprite_tinted(
+                        draw_sprite_alpha(
                             &self.sprites[*slot],
                             drawn_frame,
                             pos * unit,
                             scale * unit,
                             alpha,
-                            tint,
                         );
                         return;
                     }
@@ -1145,14 +1159,7 @@ impl LevelUp {
                         pos.x = xs[0] as f32;
                     }
                     let scale = unit * stretch(&self.rows, *row, width, height);
-                    draw_sprite_tinted(
-                        &self.sprites[*slot],
-                        drawn_frame,
-                        pos * unit,
-                        scale,
-                        alpha,
-                        tint,
-                    );
+                    draw_sprite_alpha(&self.sprites[*slot], drawn_frame, pos * unit, scale, alpha);
                 }
                 // 005e0850 cas 0xb : la frame du chiffre vient du niveau, et
                 // la place reste éteinte quand le niveau n'a pas ce chiffre.
@@ -1196,6 +1203,54 @@ impl LevelUp {
                 }
             }
         };
+        // Étoiles bleues du fond (`36_004` anims 9, 10, 11) : dessinées avant
+        // le panneau, aux boîtes mesurées sur la capture. La frame suit le
+        // temps (`anim_frame`), l'échelle est fixée par la boîte mesurée et la
+        // première frame de l'animation, le centre reste celui de la boîte.
+        if let Some(slot) = self.pieces.iter().find_map(|p| match p {
+            Piece::Digit { slot, .. } => Some(*slot),
+            _ => None,
+        }) {
+            let header = &self.sprites[slot].header;
+            for star in MEASURED_RISING {
+                let rect = [
+                    star[0] * width as f32,
+                    star[1] * height as f32,
+                    star[2] * width as f32,
+                    star[3] * height as f32,
+                ];
+                let (cw, ch) = (rect[2], rect[3]);
+                let anim = if ch > 62. {
+                    9
+                } else if ch > 50. {
+                    10
+                } else {
+                    11
+                };
+                let Some(first) = anim_frames(header, anim).first().copied() else {
+                    continue;
+                };
+                let Some(base) = header.frames.get(first).and_then(|f| f.bounds) else {
+                    continue;
+                };
+                let scale = vec2(
+                    cw / f32::from(base.w).max(1.),
+                    ch / f32::from(base.h).max(1.),
+                );
+                let Some(index) = anim_frame(header, anim, elapsed_ms) else {
+                    continue;
+                };
+                let Some(bounds) = header.frames.get(index).and_then(|f| f.bounds) else {
+                    continue;
+                };
+                let size = vec2(
+                    f32::from(bounds.w) * scale.x,
+                    f32::from(bounds.h) * scale.y,
+                );
+                let pos = vec2(rect[0] + (cw - size.x) / 2., rect[1] + (ch - size.y) / 2.);
+                draw_sprite_alpha(&self.sprites[slot], index, pos * unit, scale * unit, alpha);
+            }
+        }
         // Le fond mesuré suit le panneau et précède tout le reste.
         let mut backdrop = false;
         for piece in &self.pieces[..split] {
@@ -1706,20 +1761,17 @@ mod tests {
     /// `19_011` fiches 62 à 72 : les onze étincelles portent chacune leur
     /// animation (`word[7]`). Aucune n'est laissée sans animation, et les
     /// autres fiches du panneau n'en reçoivent pas.
-    /// Les étincelles 62 à 72 sont peintes avec la teinte bleue de
-    /// `FUN_0073de04` : `(41, 172, 255)` à un pas de quantification près, comme
-    /// le pixel `(272, 455)` de la capture.
+    /// Les quatorze étoiles bleues relevées sur la capture tombent dans la
+    /// zone utile de l'écran, sans déborder.
     #[test]
-    fn level_up_sparkles_are_painted_blue() {
-        for row in 62..=72 {
-            assert!(is_sparkle(row), "fiche {row} doit être une étincelle");
-        }
-        assert!(!is_sparkle(61) && !is_sparkle(73));
-        for (v, measured) in SPARKLE_TINT.iter().zip([41_i16, 172, 254]) {
-            let got = (v * 255.).round() as i16;
+    fn level_up_blue_stars_stay_inside_the_screen() {
+        assert_eq!(MEASURED_RISING.len(), 14);
+        for star in MEASURED_RISING {
+            assert!(star[0] >= 0. && star[1] >= 0., "origine hors écran : {star:?}");
+            assert!(star[2] > 0. && star[3] > 0., "taille nulle : {star:?}");
             assert!(
-                (got - measured).abs() <= 1,
-                "teinte {got} au lieu de {measured} sur la capture"
+                star[0] + star[2] <= 1.001 && star[1] + star[3] <= 1.001,
+                "étoile hors de la zone utile : {star:?}"
             );
         }
     }
