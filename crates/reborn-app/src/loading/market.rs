@@ -6,7 +6,7 @@ use std::{cell::Cell, collections::BTreeMap};
 
 // 0055e500, 19_019 au repos. Les lecteurs dynamiques restent séparés.
 const STATIC_ROWS: &[usize] = &[
-    2, 4, 5, 32, 34, 83, 134, 135, 136, 137, 161, 162, 163, 170, 171, 172, 231,
+    2, 4, 5, 32, 34, 82, 83, 134, 135, 136, 137, 161, 162, 163, 170, 171, 172, 231,
 ];
 
 // 00494594–004945ac, UI+848 au premier affichage.
@@ -15,12 +15,18 @@ const INITIAL_SCROLL: f32 = 50.;
 // Croix de fermeture de P19 : fiche 5 de 19_019. id 12, x 919, y 52, parent 95,
 // mot +0x0a = 200 soit 28_000 (0066637c), frame 12 (54x54 : FillRect rouge
 // 0xffff0000 et deux images, research/157), frame appuyée +0x28 = 32
-// (research/117 pour la croix de P6). Elle est peinte en dernier, hors de la
-// liste statique, pour passer devant le fond du panneau (fiche 83).
+// (research/117 pour la croix de P6). Elle est peinte a sa place dans
+// STATIC_ROWS, donc AVANT le fond du panneau (fiche 83) : la decoupe du panneau
+// rend le bouton rond de l'original (research/157 S7, essai du proprietaire).
 const CLOSE_ROW: usize = 5;
 const CLOSE_SHEET: i16 = 200;
 const CLOSE_FRAME: usize = 12;
 const CLOSE_PRESSED: usize = 32;
+// Masque rond du bouton : fiche 82 de 19_019 (id 214, x 918, y 54), planche
+// 28_002, frame 102 = un seul module Image d'atlas 63x65 a (79, 288) : un
+// anneau blanc perce au centre (research/240). Peint PAR-DESSUS la croix :
+// il masque les coins du carre rouge et donne le bouton rond de l'original.
+const CLOSE_RING: usize = 82;
 
 pub(super) enum Release {
     Ignored,
@@ -423,17 +429,18 @@ impl Market {
         let d = p - self.pos(34, w) - vec2(b.x as f32, b.y as f32);
         d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
     }
-    /// 00552bd4 : la zone cliquable est le disque peint par la frame de la
-    /// croix (bounds de la frame 38 de 32_001), pas un rectangle inscrit.
+    /// 00552bd4 : la zone cliquable est le disque inscrit dans les bounds de la
+    /// frame 12 de 28_000 (la croix), pas le rectangle entier.
     fn close_hit(&self, p: Vec2, w: i32) -> bool {
-        let Some(b) = self.layers[&CLOSE_SHEET].header.frames[CLOSE_FRAME].bounds else {
+        // Bounds de l'anneau blanc (fiche 82, 63x65) : c'est le bouton visible.
+        let ring = &self.rows[CLOSE_RING];
+        let Some(b) = self.layers[&ring[5]].header.frames[ring[6] as usize].bounds else {
             return false;
         };
-        let origin = self.pos(CLOSE_ROW, w);
         disc_hit(
             vec2(b.x as f32, b.y as f32),
             vec2(b.w as f32, b.h as f32),
-            p - origin,
+            p - self.pos(CLOSE_RING, w),
         )
     }
     pub(super) fn validate_cards(&self, labels: &Labels, mapping: &[Option<u32>]) -> Option<()> {
@@ -703,10 +710,17 @@ impl Market {
                 buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
         }
-        // Croix de fermeture : dernière de la liste, par-dessus le contenu du
-        // panneau et sans découpe (elle déborde de son coin haut-droit).
-        let close = &self.rows[CLOSE_ROW];
-        self.layers[&CLOSE_SHEET].draw(close[6] as usize, self.pos(CLOSE_ROW, w) * unit, unit);
+        // Bouton de fermeture, par-dessus le panneau : la croix (fiche 5, carre
+        // rouge + croix blanche) puis l'anneau blanc perce (fiche 82) qui
+        // masque les coins du carre et rend le bouton rond (research/240).
+        let frame = if self.close_press.get().is_some() {
+            CLOSE_PRESSED
+        } else {
+            CLOSE_FRAME
+        };
+        self.layers[&CLOSE_SHEET].draw(frame, self.pos(CLOSE_ROW, w) * unit, unit);
+        let ring = &self.rows[CLOSE_RING];
+        self.layers[&ring[5]].draw(ring[6] as usize, self.pos(CLOSE_RING, w) * unit, unit);
     }
 }
 
@@ -760,7 +774,11 @@ mod tests {
         assert_eq!(CLOSE_ROW, 5);
         assert_eq!(CLOSE_SHEET, 200);
         assert_eq!(CLOSE_FRAME, 12);
-        // La croix reste dans la liste statique, avant le fond du panneau.
+        // La croix et son masque sont chargés avec la liste statique.
         assert!(STATIC_ROWS.contains(&CLOSE_ROW));
+        assert!(STATIC_ROWS.contains(&CLOSE_RING));
+        // Fiche 82 : anneau blanc 63x65 percé au centre, peint après la croix.
+        assert_eq!(CLOSE_RING, 82);
+        assert!(CLOSE_RING > CLOSE_ROW, "l'anneau passe apres la croix");
     }
 }
