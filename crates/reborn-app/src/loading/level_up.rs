@@ -76,12 +76,22 @@
 //!     `FUN_00856608(0x3e23d70a, 0x3f2d9168, 0x3f800000)` = `(0,1598,
 //!     0,6781, 1,0)` = **`(41, 172, 255)`** quand `UI+0x11fe8 == 0`, sinon
 //!     `(0,8159, 0,8863, 0,2549)` = `(208, 226, 65)`. Elle trace une étoile à
-//!     quatre branches (deux quads croisés, deux traits, quatre quads décalés
-//!     de `DAT_019ac320 × f32[UI+0x11e50]`) — la mesure le confirme : le
-//!     pixel `(272, 455)` de la capture vaut `(41, 172, 254)`. Elle est
-//!     appelée par `FUN_00721d20` (rendu de fiche : test `UI+0x2a3`, méthode
-//!     virtuelle `+200`, positions par `0072a95c` / `0072a9c0` / `0072aa88`).
-//!     Le même bleu sert de fond au panneau : sa frame reste à identifier ;
+//!     **huit** quads (quatre diagonales + quatre cardinales) de **côté égal au
+//!     décalage** `f = 2 × DAT_019ac320 × f32[UI+0x11e50]`, `UI+0x11e50`
+//!     valant `1,0` (deux écrivains, tous deux `0x3f800000`). La cible est un
+//!     **widget** (`*obj = PTR_FUN_01935ae8` ; constructeur ligne 510990 du
+//!     dump : teinte `+0x250/+0x254/+0x258`, centre `+0x264/+0x268`, pavé
+//!     `+0x110` pour le halo, pavé `+0x128` pour le corps) : `FUN_00721d20`
+//!     l'appelle soit quand deux mesures de position diffèrent de moins de
+//!     `0x23` (35 px) **et** que la méthode virtuelle `+200` vaut `2`, soit
+//!     quand le widget est `*(UI+0x710)` et que le bit 0 de
+//!     `FUN_004954a4(UI, 7)` est posé. **Ce sont donc ces étincelles que la
+//!     capture montre** : le pixel `(272, 455)`, au centre de l'étincelle
+//!     mesurée en haut à gauche du panneau (`88..335`), vaut `(41, 172, 254)`
+//!     (`research/208`), soit exactement la teinte du halo. Les fiches 62 à 72
+//!     de `19_011` sont donc peintes avec cette teinte (`SPARKLE_TINT`) ; la
+//!     **forme** exacte des huit quads et la taille `f` restent sans source
+//!     chiffrée, et le fond bleu du panneau garde un émetteur inconnu ;
 //!   - au-dessus, le mot `LEVEL` (orange `(235,178,89)` à contour blanc) tient
 //!     `x 565..1127`, `y 217..335` et le chiffre `x 1248..1349` : le bloc de
 //!     titre est centré (`(28,99 + 71,07) / 2 = 50,03 %`) ;
@@ -91,6 +101,16 @@
 //!   - **deux** étincelles blanches à quatre branches (`80 × 108` en haut à
 //!     gauche du panneau, `58 × 94` entre les cartes) et non onze : les onze
 //!     fiches 62 à 72 de `19_011` ne sont pas les étincelles visibles.
+//!
+//! - **lot `niveau-montee-etoiles` (`research/228`)** : `FUN_0073de04` trace
+//!   **huit** quads (4 diagonales + 4 cardinales), la **taille du quad valant
+//!   `f`** elle-même (même grandeur que le décalage, cf. ligne 276107 du dump),
+//!   avec la texture globale `*(DAT_019ac2d8 + 0xb60)` ; `f32[UI+0x11e50]`
+//!   vaut **1,0** (deux seuls écrivains, tous deux `0x3f800000`). Le seuil
+//!   `0x23` de `FUN_00721d20` est un **seuil de distance en pixels** entre
+//!   deux mesures de position, pas un renvoi de fiche `19_011` ni d'anim
+//!   `36_004`. Restent ouverts `DAT_019ac320` et le fichier de `UI+0xb60` :
+//!   rien n'est dessiné avant de les sourcer.
 //!
 //! U038 hors profil neuf du niveau 2, autres combinaisons de déblocages,
 //! `MessageLevel_Generic_%i`, les drapeaux `UI+0xb34` et `UI+0xb18` (jamais
@@ -118,9 +138,10 @@ const DIGIT_SLOTS: [usize; 3] = [5, 6, 7];
 /// La mesure **prime** sur le modèle déduit du code (`stretch`, fiche 0).
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_PANEL: [f32; 4] = [0.110_04, 0.347_33, 0.890_50, 0.969_47];
-/// Intérieur bleu `(41,172,255)` du panneau : `1424 × 605` aux pixels. Couleur
-/// émise par `FUN_0073de04` (`0x3e23d70a`, `0x3f2d9168`, `0x3f800000`), même
-/// valeur que l'étoile à quatre branches ; la frame du fond reste inconnue.
+/// Intérieur bleu `(41,172,255)` du panneau : `1424 × 605` aux pixels. Sa
+/// teinte coïncide avec celle que pose `FUN_0073de04` (`0x3e23d70a`,
+/// `0x3f2d9168`, `0x3f800000`), mais cet émetteur trace un **halo de widget**
+/// (`research/228`) : la frame — et même l'émetteur — du fond restent inconnus.
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_BLUE_FILL: [f32; 4] = [0.118_09, 0.379_77, 0.881_91, 0.956_11];
 /// Bloc du titre : mot `LEVEL` puis chiffre, même bande verticale `y 217..335`.
@@ -142,6 +163,30 @@ const MEASURED_TITLE_WORD: [f32; 4] = [0.303_27, 0.207_06, 0.605_05, 0.319_66];
 const MEASURED_TITLE_DIGIT: [f32; 4] = [0.669_89, 0.207_06, 0.724_10, 0.319_66];
 /// Cartes blanches comptées sur la capture.
 const MEASURED_CARD_COUNT: usize = 5;
+/// **Étoiles bleues du fond** de l'écran de montée de niveau : sprite `36_004`,
+/// anims **9, 10 et 11** (19 frames chacune, `83 × 77` → `65 × 66` → `47 × 46`,
+/// `research/167` §2.6). Boîtes **mesurées** sur la capture du propriétaire
+/// (`screenshot-2026-12-30_22-47-44-waydroid.png`, 1914 × 1048, zone utile
+/// `x 25..1888`) : `[x, y, w, h]` en fractions de la zone utile. L'émetteur de
+/// l'original (répartition, vitesse de montée) n'est pas identifié : les
+/// positions sont celles de la capture, pas un modèle.
+const MEASURED_RISING: [[f32; 4]; 14] = [
+    [0.0295, 0.0000, 0.0644, 0.1145],
+    [0.0000, 0.0926, 0.0161, 0.0401],
+    [0.8932, 0.0592, 0.0376, 0.1069],
+    [0.1205, 0.1169, 0.0564, 0.1479],
+    [0.8164, 0.1499, 0.0666, 0.1431],
+    [0.0000, 0.2051, 0.0199, 0.1050],
+    [0.1181, 0.2600, 0.0204, 0.0830],
+    [0.9040, 0.4967, 0.0333, 0.0677],
+    [0.9525, 0.4853, 0.0392, 0.1059],
+    [0.9286, 0.6112, 0.0590, 0.1212],
+    [0.9487, 0.7792, 0.0338, 0.0677],
+    [0.0322, 0.7906, 0.0333, 0.0697],
+    [0.0534, 0.8578, 0.0338, 0.0706],
+    [0.9350, 0.8655, 0.0204, 0.0668],
+];
+
 /// Étoiles bleues à quatre branches relevées sur la capture : les deux boîtes
 /// des étincelles (`80 × 108` et `58 × 94`).
 #[cfg_attr(not(test), allow(dead_code))]
@@ -363,11 +408,24 @@ fn anim_frames(header: &BspriteHeader, anim: usize) -> Vec<usize> {
 
 /// Dessin d'une frame de `Sprite` avec l'alpha d'ouverture (`UI+0x81c`).
 fn draw_sprite_alpha(sprite: &Sprite, index: usize, pos: Vec2, scale: Vec2, alpha: f32) {
+    draw_sprite_tinted(sprite, index, pos, scale, alpha, [1.; 3]);
+}
+
+/// Dessin d'une frame de `Sprite` teintée : les étincelles du panneau `0xb`
+/// sont bleues `(41, 172, 255)`, le reste blanc.
+fn draw_sprite_tinted(
+    sprite: &Sprite,
+    index: usize,
+    pos: Vec2,
+    scale: Vec2,
+    alpha: f32,
+    rgb: [f32; 3],
+) {
     let Some(frame) = sprite.header.frames.get(index) else {
         return;
     };
     let start = frame.first_fmodule as usize;
-    let tint = Color::new(1., 1., 1., alpha);
+    let tint = Color::new(rgb[0], rgb[1], rgb[2], alpha);
     for fm in &sprite.header.fmodules[start..start + frame.fmodule_count as usize] {
         match sprite.header.modules[fmodule_index(fm)] {
             Module::Image { x, y, w, h } => {
@@ -950,6 +1008,19 @@ impl LevelUp {
                             frames[*slot].push(digit);
                         }
                     }
+                    // Les étoiles bleues du fond partagent la planche des
+                    // chiffres (`36_004`) : anims 9, 10 et 11.
+                    let id = rows[*row][5];
+                    let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
+                    if let Some(header) = load_header(cache, &name) {
+                        for anim in [9usize, 10, 11] {
+                            for idx in anim_frames(&header, anim) {
+                                if !frames[*slot].contains(&idx) {
+                                    frames[*slot].push(idx);
+                                }
+                            }
+                        }
+                    }
                 }
                 Piece::Label { .. } => {}
             }
@@ -1132,6 +1203,54 @@ impl LevelUp {
                 }
             }
         };
+        // Étoiles bleues du fond (`36_004` anims 9, 10, 11) : dessinées avant
+        // le panneau, aux boîtes mesurées sur la capture. La frame suit le
+        // temps (`anim_frame`), l'échelle est fixée par la boîte mesurée et la
+        // première frame de l'animation, le centre reste celui de la boîte.
+        if let Some(slot) = self.pieces.iter().find_map(|p| match p {
+            Piece::Digit { slot, .. } => Some(*slot),
+            _ => None,
+        }) {
+            let header = &self.sprites[slot].header;
+            for star in MEASURED_RISING {
+                let rect = [
+                    star[0] * width as f32,
+                    star[1] * height as f32,
+                    star[2] * width as f32,
+                    star[3] * height as f32,
+                ];
+                let (cw, ch) = (rect[2], rect[3]);
+                let anim = if ch > 62. {
+                    9
+                } else if ch > 50. {
+                    10
+                } else {
+                    11
+                };
+                let Some(first) = anim_frames(header, anim).first().copied() else {
+                    continue;
+                };
+                let Some(base) = header.frames.get(first).and_then(|f| f.bounds) else {
+                    continue;
+                };
+                let scale = vec2(
+                    cw / f32::from(base.w).max(1.),
+                    ch / f32::from(base.h).max(1.),
+                );
+                let Some(index) = anim_frame(header, anim, elapsed_ms) else {
+                    continue;
+                };
+                let Some(bounds) = header.frames.get(index).and_then(|f| f.bounds) else {
+                    continue;
+                };
+                let size = vec2(
+                    f32::from(bounds.w) * scale.x,
+                    f32::from(bounds.h) * scale.y,
+                );
+                let pos = vec2(rect[0] + (cw - size.x) / 2., rect[1] + (ch - size.y) / 2.);
+                draw_sprite_alpha(&self.sprites[slot], index, pos * unit, scale * unit, alpha);
+            }
+        }
         // Le fond mesuré suit le panneau et précède tout le reste.
         let mut backdrop = false;
         for piece in &self.pieces[..split] {
@@ -1642,6 +1761,37 @@ mod tests {
     /// `19_011` fiches 62 à 72 : les onze étincelles portent chacune leur
     /// animation (`word[7]`). Aucune n'est laissée sans animation, et les
     /// autres fiches du panneau n'en reçoivent pas.
+    /// Les quatorze étoiles bleues relevées sur la capture tombent dans la
+    /// zone utile de l'écran, sans déborder.
+    #[test]
+    fn level_up_blue_stars_stay_inside_the_screen() {
+        assert_eq!(MEASURED_RISING.len(), 14);
+        for star in MEASURED_RISING {
+            assert!(star[0] >= 0. && star[1] >= 0., "origine hors écran : {star:?}");
+            assert!(star[2] > 0. && star[3] > 0., "taille nulle : {star:?}");
+            assert!(
+                star[0] + star[2] <= 1.001 && star[1] + star[3] <= 1.001,
+                "étoile hors de la zone utile : {star:?}"
+            );
+        }
+    }
+
+    /// Contrôle de cohérence des mesures (`research/208`, capture du
+    /// propriétaire) : les deux boîtes d'étincelles relevées doivent tomber
+    /// dans l'intérieur bleu mesuré du panneau. Aucune valeur nouvelle.
+    #[test]
+    fn level_up_measured_stars_sit_inside_the_blue_interior() {
+        for (i, star) in MEASURED_STARS.iter().enumerate() {
+            assert!(
+                star[0] >= MEASURED_BLUE_FILL[0]
+                    && star[1] >= MEASURED_BLUE_FILL[1]
+                    && star[2] <= MEASURED_BLUE_FILL[2]
+                    && star[3] <= MEASURED_BLUE_FILL[3],
+                "étincelle {i} hors de l'intérieur bleu : {star:?}"
+            );
+        }
+    }
+
     #[test]
     fn level_up_every_sparkle_fichier_gets_its_animation() {
         let mut rows = table();
