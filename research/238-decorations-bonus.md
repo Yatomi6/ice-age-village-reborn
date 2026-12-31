@@ -1,0 +1,35 @@
+# 238 · Bonus en pourcentage des décorations (lot `decorations-bonus`)
+
+Sources : `~/tmp/reborn-exports/all.txt` (hors dépôt), `research/98-compagnon-p6.md` P2,
+`research/33`, `research/24 §3.4`.
+
+- **La mécanique existe dans le binaire.** `FUN_00499c54 @ 0x499c54` (ligne 232148 du dump)
+  recalcule le bonus cumulé de chaque objet placé (`objet+0x27c`) : il part du bonus courant
+  (`local_c4 = (float)*(int *)(param_3 + 0x27c)`), parcourt la liste des objets posés
+  (`UI+0x250..+0x260`), teste le chevauchement (`FUN_008696fc`) avec le rectangle d'aura de la
+  décoration (`FUN_008696e4`, marge 3 tuiles, `+0x13a/+0x13c`), ajoute la contribution via
+  `FUN_0049a1fc` (`*p = *p + (*p * DecoBonus_Increase) / 100.0`, design value lue par
+  `FUN_007fe054`, chaîne `DecoBonus_Increase` à la ligne 232395), puis arrondit avec
+  `boost::math::iround` (demi hors de zéro) et écrit `*(int *)(param_3 + 0x27c) = (int)fVar16`.
+- **Qui reçoit le bonus** : `type == 0` (animal), `type == 1` (attraction), `type == 3` avec
+  `subtype ∈ {0, 7, 9}` ; le pourcentage d'une décoration est `21_001` `ints[7]` (`+0x104`).
+  Réimplémenté : `crates/reborn-formats/src/shop.rs::{receives_deco_bonus, DecorationAura,
+  compute_deco_bonus_pct}` (confiance haute, `correspondance.json` : 0x499c54 et 0x49a1fc
+  « réimplémenté »).
+- **Effet sur le rendement** : `FUN_00572dbc` (P6 fiche 16, `research/98-compagnon-p6.md` P2) :
+  `rendement = base + (base * bonus_pct) / 100`, `base = ints[4]` du modèle ; réimplémenté dans
+  `crates/reborn-core/src/breeding.rs::habitat_yield`. Côté simulation, `deco_bonus_pct(index)`
+  (`crates/reborn-core/src/simulation.rs:630`) construit les auras et applique la formule
+  (`simulation.rs:688`) : la chaîne sourcée est donc complète dans `reborn-core`.
+- **Écart constaté (le bug du retour propriétaire)** : le chemin d'affichage P6 de l'aperçu
+  village, `crates/reborn-app/src/loading/companion.rs:590`, appelle
+  `habitat_yield(i64::from(model.ints[4]), 0)` : le bonus est **forcé à 0**. La fiche 16 affiche
+  donc le rendement de base (ex. `+50` pour `ani_sloth`) sans jamais consulter les décorations
+  posées. Le correctif attendu est de brancher les auras du village (`simulation.rs::deco_bonus_pct`
+  ou `shop::compute_deco_bonus_pct`) sur ce calcul, puis de vérifier l'affichage.
+- **UNKNOWNS à ajouter** (non résolu dans ce lot) :
+  1. la clé `.LANG` / le gabarit qui affiche « +X % » du bonus de décoration n'est pas localisé
+     (le dump ne contient que `DecoBonus_Increase`, design value, ligne 232395 ; les `.LANG`
+     du cache sont des blobs binaires) ;
+  2. le plafond/clamp de `FUN_00499c54` (`*piVar3` sur `UI+0x11e78`, comparaison
+     `iVar14 <= (int)fVar15`) n'est pas reproduit par `compute_deco_bonus_pct`.
