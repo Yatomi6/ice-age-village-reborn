@@ -416,7 +416,15 @@ impl LoadingScreen {
             }
             let mut naming = self.naming.borrow_mut();
             naming.open = true;
-            naming.text.clear();
+            // `FUN_004cac78` amorce le clavier avec le texte courant : le champ
+            // s'ouvre donc sur le nom déjà enregistré, sinon sur le libellé
+            // par défaut, et la saisie le remplace.
+            naming.text = self
+                .village_name
+                .borrow()
+                .stored()
+                .unwrap_or(&naming.default_name)
+                .to_owned();
             drop(naming);
             eprintln!("Panneau 0x33 (19_051) : saisie du nom du village (MessageVillageNaming).");
         }
@@ -517,6 +525,12 @@ impl LoadingScreen {
                     // Le panneau 0x33 est au sommet : l'XP de sortie de
                     // tutoriel (004aca24) attend la validation du nom.
                     hud.set_naming_open(self.naming.borrow().open);
+                    hud.set_village_name(Some(
+                        self.village_name
+                            .borrow()
+                            .displayed(&self.naming.borrow().default_name)
+                            .to_owned(),
+                    ));
                     hud.update(ms);
                     scene.update_camera(now, hud.step(), hud.framing_purchase());
                     if let Some((effect, age)) = hud.effect(ms) {

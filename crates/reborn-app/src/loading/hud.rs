@@ -290,6 +290,9 @@ pub(in crate::loading) struct Habitat {
     /// sommet (`UI+0x240`), donc l'XP de sortie de tutoriel attend que la
     /// saisie du nom soit refermée (research/243).
     naming_open: Cell<bool>,
+    /// Nom du village saisi (`_villagename`), `FUN_0049b4d0` : nom sinon
+    /// libellé `MessageHUD_Name`. research/243.
+    village_name: RefCell<Option<String>>,
     /// Fin de la chaîne du tutoriel : après la nurserie, la récompense de
     /// `Breeding1` et les deux répliques de Sid qui montrent les pièces puis
     /// les glands (`GUIDE6_COINS` → `GUIDE6_ACORNS` → 0). C'est là que le
@@ -731,6 +734,7 @@ impl Habitat {
             exit_last: Cell::new(0),
             naming_open: Cell::new(false),
             tutorial_over: Cell::new(false),
+            village_name: RefCell::new(None),
             second_placed: Cell::new(false),
             focused_actor: Cell::new(None),
             step: Stage::Tools,
@@ -1051,6 +1055,30 @@ impl Habitat {
                 }
             }
         }
+        // `FUN_0049b4d0` : le nom du village (`_villagename`), ou le libellé
+        // `MessageHUD_Name` quand rien n'est saisi. Emplacement du libellé
+        // dans la barre non sourcé (U040) : posé au début de la barre.
+        if bar_visible(self.step) {
+            if let (Some(face), Some(name)) = (
+                self.bar_balance_font.as_ref(),
+                self.village_name.borrow().clone(),
+            ) {
+                if let Some(font) = face.font() {
+                    let scale = (f32::from(self.rows[BAR_AMOUNT_ROWS[0]][5])
+                        / font.line_width(&name))
+                    .min(1.);
+                    text_layer(
+                        screen,
+                        view,
+                        &face.texture,
+                        &font,
+                        &name,
+                        vec2(24., 22.) + vec2(0., baseline(&face.header, scale)),
+                        scale,
+                    );
+                }
+            }
+        }
         let Some(labels) = self.labels.font() else {
             return;
         };
@@ -1306,6 +1334,11 @@ impl Habitat {
     /// Le panneau `0x33` (nom du village) est ouvert dans la coquille.
     pub(in crate::loading) fn set_naming_open(&self, open: bool) {
         self.naming_open.set(open);
+    }
+
+    /// Nom affiché par le HUD (`FUN_0049b4d0`).
+    pub(in crate::loading) fn set_village_name(&self, name: Option<String>) {
+        *self.village_name.borrow_mut() = name;
     }
 
     /// Chaîne du tutoriel vidée : nurserie faite, récompense de `Breeding1`
