@@ -52,11 +52,9 @@ courante. À transformer en écarts + lots.
     la **flèche orange** qui pointe l'habitat et indique qu'il faut cliquer.
 18. **Nom du bébé** : au clic sur l'habitat s'affiche `ani_sloth` au lieu du nom
     localisé (« Bébé paresseux »).
-19. **Nurserie** : son interface est très mauvaise ; vérifier si les **boutons
-    fonctionnent** ; l'**image de fond** ne prend pas toute la fenêtre ; il faut
-    une **flèche orange** pointant sur l'**œuf** (premier nid à gauche) ; **un
-    seul nid** débloqué avec l'œuf dedans ; le texte **« instant finish »** qui,
-    au clic, demande si l'on veut finir l'éclosion avec **1 gland**.
+19. ~~**Nurserie** : interface, boutons, fond, flèche sur l'œuf, un seul nid,
+    « instant finish » 1 gland.~~ **clos** (essai du 31 décembre : la nurserie
+    est bonne).
 
 ### Dialogue Manny ↔ Sid (après le niveau 2)
 
