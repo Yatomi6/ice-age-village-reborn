@@ -67,14 +67,14 @@ fn records(mut bytes: &[u8]) -> Option<Vec<Vec<i16>>> {
     Some(rows)
 }
 
-struct Sprite {
+pub(super) struct Sprite {
     texture: Texture2D,
     header: BspriteHeader,
     extra_flags: u32,
 }
 
 impl Sprite {
-    fn load(cache: &Path, id: i16, frames: &[usize]) -> Option<Self> {
+    pub(super) fn load(cache: &Path, id: i16, frames: &[usize]) -> Option<Self> {
         let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
         let header = load_header(cache, &name)?;
         for &i in frames {
@@ -115,7 +115,7 @@ impl Sprite {
         })
     }
 
-    fn draw(&self, index: usize, pos: Vec2, scale: Vec2) {
+    pub(super) fn draw(&self, index: usize, pos: Vec2, scale: Vec2) {
         self.draw_oriented(index, pos, scale, false);
     }
 
@@ -633,7 +633,12 @@ impl Dialogue {
         let mut portrait_pos = vec2(pos(portrait_anchor).x, pos(&self.rows[1]).y);
         if quete {
             let frame = PORTRAIT_FRAMES[current.side];
-            let b = self.portrait.header.frames.get(frame).and_then(|f| f.bounds);
+            let b = self
+                .portrait
+                .header
+                .frames
+                .get(frame)
+                .and_then(|f| f.bounds);
             let (bx, by, bw, bh) = b.map_or((0., 0., 0., 0.), |b| {
                 (b.x as f32, b.y as f32, b.w as f32, b.h as f32)
             });
@@ -920,4 +925,3 @@ mod tests {
         assert!(records(&row).is_none());
     }
 }
-

@@ -59,11 +59,16 @@ struct Naming {
     /// `(x, y, w, h)` dans l'espace 960 × 640 : fiche 9 = titre, fiche 8 =
     /// champ du nom, fiche 7 = bouton de validation.
     zones: Option<[(f32, f32, f32, f32); 3]>,
+    /// Cadre du panneau (fiches 1 à 6, type 1) : sprite `row[5]`, image
+    /// `row[6]`, posé en `(row[2], row[3])`.
+    frame: Vec<(intro::Sprite, usize, [f32; 2])>,
+    /// Décalage horizontal de la racine (fiche 0), règle `x·w/960 − x`.
+    shift_x: i16,
 }
 
-/// Rectangles des trois zones de texte du panneau `0x33`, lus dans
-/// `blobs/19_051.bin` (mots i16 : `[0]` type, `[2]/[3]` x/y, `[5]/[6]` l/h).
-fn naming_zones(raw: &[u8]) -> Option<[(f32, f32, f32, f32); 3]> {
+/// Lignes du panneau `0x33` lues dans `blobs/19_051.bin` : dix fiches de mots
+/// i16, `[0]` type, `[2]/[3]` x/y, `[5]` sprite (ou largeur), `[6]` image.
+fn naming_rows(raw: &[u8]) -> Option<Vec<Vec<i16>>> {
     let mut rows: Vec<Vec<i16>> = Vec::new();
     let mut bytes = raw;
     while !bytes.is_empty() {
@@ -82,6 +87,12 @@ fn naming_zones(raw: &[u8]) -> Option<[(f32, f32, f32, f32); 3]> {
     if rows.len() != 10 || rows[7..10].iter().any(|r| r[0] != 7) {
         return None;
     }
+    Some(rows)
+}
+
+/// Rectangles des trois zones de texte (fiches 9, 8, 7). Pour une fiche de
+/// type 7, `[5]` et `[6]` sont bien la largeur et la hauteur.
+fn naming_zones(rows: &[Vec<i16>]) -> Option<[(f32, f32, f32, f32); 3]> {
     let zone = |i: usize| -> Option<(f32, f32, f32, f32)> {
         let row = rows.get(i)?;
         Some((
@@ -92,6 +103,20 @@ fn naming_zones(raw: &[u8]) -> Option<[(f32, f32, f32, f32); 3]> {
         ))
     };
     Some([zone(9)?, zone(8)?, zone(7)?])
+}
+
+/// Cadre du panneau : fiches 1 à 6 (type 1), `[5]` = sprite, `[6]` = image.
+fn naming_frame(cache: &Path, rows: &[Vec<i16>]) -> Vec<(intro::Sprite, usize, [f32; 2])> {
+    rows.iter()
+        .skip(1)
+        .take(6)
+        .filter(|row| row[0] == 1 && row[7] == -1)
+        .filter_map(|row| {
+            let frame = usize::try_from(row[6]).ok()?;
+            let sprite = intro::Sprite::load(cache, row[5], &[frame])?;
+            Some((sprite, frame, [f32::from(row[2]), f32::from(row[3])]))
+        })
+        .collect()
 }
 
 /// Drapeaux de la branche de première ouverture posés par `FUN_0048c6b4` :
@@ -327,6 +352,10 @@ impl LoadingScreen {
             &advances,
             projection.as_ref().and_then(village::Projection::family),
         )?);
+        let rows = std::fs::read(cache.join("blobs/19_051.bin"))
+            .ok()
+            .as_deref()
+            .and_then(naming_rows);
         Some(Self {
             projection,
             preview,
@@ -349,10 +378,15 @@ impl LoadingScreen {
                     .to_owned(),
                 default_name: lang.get("MessageHUD_Name").unwrap_or_default().to_owned(),
                 ok_label: lang.get("MainOKLabel").unwrap_or_default().to_owned(),
-                zones: std::fs::read(cache.join("blobs/19_051.bin"))
-                    .ok()
+                zones: rows.as_deref().and_then(naming_zones),
+                frame: rows
                     .as_deref()
-                    .and_then(naming_zones),
+                    .map(|rows| naming_frame(cache, rows))
+                    .unwrap_or_default(),
+                shift_x: rows
+                    .as_ref()
+                    .and_then(|rows| rows.first())
+                    .map_or(0, |root| root[2]),
             }),
         })
     }
@@ -433,6 +467,10 @@ impl LoadingScreen {
         let Some(viewport) = Viewport::new([w, 640], screen) else {
             return;
         };
+        let unit = vec2(
+            screen[0] as f32 / w as f32,
+            screen[1] as f32 / REFERENCE_HEIGHT,
+        );
         let Some((line_height, space)) = intro::hud::metrics(&self.font_header) else {
             return;
         };
@@ -446,6 +484,12 @@ impl LoadingScreen {
             space,
             line_height,
         );
+        // Cadre du panneau (fiches 1 à 6) avant ses textes.
+        let shift = i64::from(naming.shift_x) * i64::from(w) / 960;
+        let dx = shift as f32 - f32::from(naming.shift_x);
+        for (sprite, frame, at) in &naming.frame {
+            sprite.draw(*frame, vec2(at[0] + dx, at[1]) * unit, unit);
+        }
         let centre = |z: (f32, f32, f32, f32)| [z.0 + z.2 / 2.0, z.1 + z.3 / 2.0];
         let shown = if naming.text.is_empty() {
             &naming.default_name
@@ -749,7 +793,9 @@ mod tests {
         raw.extend(panel_row(7, 15, 406, 234, 160, 62));
         raw.extend(panel_row(7, 4, 233, 159, 494, 50));
         raw.extend(panel_row(7, 7, 268, 104, 434, 38));
-        let zones = naming_zones(&raw).unwrap();
+        let rows = naming_rows(&raw).unwrap();
+        assert_eq!(rows.len(), 10);
+        let zones = naming_zones(&rows).unwrap();
         assert_eq!(zones[0], (268., 104., 434., 38.));
         assert_eq!(zones[1], (233., 159., 494., 50.));
         assert_eq!(zones[2], (406., 234., 160., 62.));
@@ -761,7 +807,7 @@ mod tests {
         for _ in 0..10 {
             raw.extend(panel_row(1, 2, 0, 0, 0, 0));
         }
-        assert!(naming_zones(&raw).is_none());
+        assert!(naming_rows(&raw).is_none());
     }
 
     #[test]
