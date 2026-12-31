@@ -637,7 +637,9 @@ impl Panel {
                         .iter()
                         .all(|&(i, j)| {
                             p7.get(i).is_some_and(|r| {
-                                r.len() == 30 && r[5..8] == rows[j][5..8] && r[20] == rows[j][20]
+                                r.len() == 30
+                                    && r[5..8] == rows[j][5..8]
+                                    && (r[5] != 200 || r[20] == rows[j][20])
                             })
                         })
                         && p7.get(1).is_some_and(|r| {
