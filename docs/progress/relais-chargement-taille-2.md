@@ -2,41 +2,47 @@
 
 ## Ce qui a été fait
 
-- La géométrie du chargement n'est plus une taille absolue en pixels de
-  l'appareil mais une **fraction de la largeur de l'écran** :
-  `ORIGINAL_SCREEN_WIDTH_PX = 1918` (`wm size`, research/58) sert de
-  dénominateur aux pixels d'origine (dp/sp × 1,125 pour 180 ppp).
-- `crates/reborn-app/src/loading/ecran_demarrage.rs` : nouvelles constantes
-  `BAR_WIDTH_RATIO` (11,731 %), `BAR_RADIUS_RATIO` (0,117 %),
-  `BAR_HEIGHT_RATIO` (0,235 %), `BAR_BOTTOM_MARGIN_RATIO` (0,938 %),
-  `TEXT_SIZE_RATIO` (0,704 %), `TEXT_PADDING_RATIO` et
-  `TEXT_MARGIN_BOTTOM_RATIO` (0,469 %), consommées par `loading_metrics(width)`
-  ; `progress_bar_geometry` et `draw_loading` en dépendent désormais.
-  Chaque constante garde sa provenance en commentaire.
+- Première étape : la géométrie du chargement est passée d'une taille absolue en
+  pixels de l'appareil à une **fraction de la largeur d'écran** (`loading_metrics`).
+- Deuxième étape : le propriétaire a fourni **une capture de l'écran de
+  chargement de l'original** (1914×1048). Elle a été mesurée au pixel et ce sont
+  ses rapports qui sont codés (research/234) :
+
+| Grandeur | Mesure sur la capture | Fraction |
+|---|---|---|
+| Barre (x 534→1377, y 999→1020) | 844 × 22 px | 44,096 % / 1,149 % |
+| Coins | ~3 px | 0,157 % |
+| Marge sous la barre | 27 px (image 1048 px) | 1,411 % |
+| Écart ligne de base → barre | 33 px | 1,724 % (0,862 % + 0,862 %) |
+| Texte (bande de glyphes y 954→966) | 13 px, 12 sp × 1,125 | 0,705 % |
+
+- `crates/reborn-app/src/loading/ecran_demarrage.rs` : constantes
+  `CAPTURE_WIDTH_PX`, `BAR_WIDTH_RATIO`, `BAR_HEIGHT_RATIO`,
+  `BAR_RADIUS_RATIO`, `BAR_BOTTOM_MARGIN_RATIO`, `TEXT_SIZE_RATIO`,
+  `TEXT_PADDING_RATIO`, `TEXT_MARGIN_BOTTOM_RATIO`, chacune avec sa provenance ;
+  `loading_metrics(width)` les applique, `progress_bar_geometry` et
+  `draw_loading` (barre, reflet, texte) en dépendent.
 - Tests : `loading_bar_and_text_stay_the_same_share_of_the_screen_width`
-  (pourcentages vérifiés sur 960×600, 955×522, 1280×720) et
-  `loading_bar_is_centered_and_anchored_to_the_bottom_margin` réécrit
-  (150,156 / 3,003 / marge 12,013 sur 1280×720). Rien d'autre n'a changé :
-  phases Gameloft → studios → chargement → P55, durées minimales, image
-  studios et progression de la barre sont intacts.
+  (pourcentages sur 960×600, 955×522, 1280×720) et
+  `loading_bar_is_centered_and_anchored_to_the_bottom_margin` (564,431 / 14,713 /
+  marge 18,056 sur 1280×720). Phases Gameloft → studios → chargement → P55,
+  durées minimales, image studios et progression de la barre : intacts.
 
 ## Commandes
 
 ```bash
 cargo test --locked -p reborn-app demarrage   # 8 passed
-./dev check
+./dev check                                   # voir la réponse du lot
 ```
 
 ## Limites
 
-- **Aucune capture** de l'écran de chargement de l'original n'a été fournie :
-  les fractions viennent du calcul 225/1918 et 13,5/1918, pas d'une mesure
-  d'image. Si le propriétaire en fournit une, mesurer la barre et le texte et
-  corriger les rapports (± n px) — c'est la seule façon de valider l'écart.
-- La **hauteur** de la barre reste non sourcée (`wrap_content` sur un
-  `<shape>`, U065) ; elle suit maintenant la même fraction, ce qui ne la prouve
-  pas.
-- Le texte est arrondi au pixel entier (7 px sur 960 et 955, 9 px sur 1280)
-  parce que `measure_text` prend un `u16` : l'écart au 0,704 % exact est de
-  l'ordre de 0,03 point.
-- Non vérifié à l'écran : le rendu réel n'a pas été lancé dans ce lot.
+- Les rapports sont mesurés sur **une seule** capture, à 1914 px de large ; le
+  rayon des coins (3 px) est précis à ±1 px.
+- La capture contredit `loadingbg.xml` (200 dp de barre) : c'est elle qui fait
+  foi, la lecture de research/156 est à revoir (U067).
+- Notre fenêtre (960×600, 955×522, 1280×720, ratio 1,60) n'a pas le ratio de
+  l'original (1914×1048 = 1,83) : les fractions de largeur sont appliquées aussi
+  à la verticale, donc la barre est proportionnellement plus épaisse chez nous.
+- Aucun rendu à l'écran n'a été relancé dans ce lot : seuls les tests
+  déterministes ont été exécutés.
