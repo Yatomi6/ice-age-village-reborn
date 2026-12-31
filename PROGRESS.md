@@ -297,3 +297,21 @@ Rendu des effets et étape Animal à compléter. Le parcours normal reste au cas
   village.
 - Restent ouverts : H3 (déplacement de l'habitat), police des catégories de la
   boutique, Manny et Sid du mauvais côté (point 20).
+
+### Fin de la tranche 1 (31 décembre)
+
+La tranche 1 (démarrage → village → tutoriel) est **close** : le parcours se
+déroule du logo jusqu'à la fin du tutoriel (boutique, pose, achat du paresseux,
+niveau 2, montée de niveau, dialogues, quêtes P24/P8, nurserie, éclosion,
+renommage du village), lancement « première fois » sans option cachée.
+
+Quatre points restent ouverts et sont suivis ailleurs :
+
+1. **dialogue de Sid** — `docs/progress/problemes-codex.md` §1 (Codex) ;
+2. **H3** — déplacer l'habitat pendant le tutoriel ;
+3. **police des libellés de catégories** de la boutique ;
+4. **Manny et Sid du mauvais côté / pas assez gros** (dialogue du niveau 2).
+
+La suite (tranches 2 à 11 : village à l'image, interactions, quêtes, boutique,
+inventaire, nurserie, succès, VIP, langues, boucle de jeu) reste à ouvrir ; le
+tutoriel en a déjà couvert une partie (voir le tableau de bord).
