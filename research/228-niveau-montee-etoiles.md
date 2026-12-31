@@ -1,0 +1,42 @@
+# 228 — Étoiles bleues d'XP du panneau 0xb : géométrie établie (lot `niveau-montee-etoiles`)
+
+## Lu dans le dump (`~/tmp/reborn-exports/all.txt`), hors dépôt
+
+- `FUN_0073de04` (63 lignes, lue en entier) : **huit** quads, pas quatre. Offsets
+  appliqués au centre `(int[obj+0x264], int[obj+0x268])` avec `f = 2 × DAT_019ac320 ×
+  f32[UI+0x11e50]` : `(+f,+f)`, `(-f,-f)`, `(+f,-f)`, `(-f,+f)`, `(-f,0)`, `(+f,0)`,
+  `(0,+f)`, `(0,-f)` — donc un sparkle à 8 branches (4 diagonales + 4 cardinales).
+- Chaque quad : `FUN_008565dc(x, y, obj)` puis `FUN_00856964(obj)` →
+  `FUN_0078bdb4(...)`. La **texture vient d'un global** `*(DAT_019ac2d8 + 0xb60)`
+  (écrit une seule fois, ligne 227938 du dump) et non de `obj+0x110` : ce n'est pas
+  une fiche `19_011`, c'est un quad texturé générique.
+- **Taille du quad = `f`** lui-même : même motif que `FUN_0073de04` chez d'autres
+  émetteurs (ligne 276107 : `fVar9 = DAT_019ac320 * f32[UI+0x11e50]` puis
+  `FUN_008565e4(fVar9, obj)`, `FUN_008565e4` posant `+0x10` et `+0x14`). Taille et
+  rayon sont donc la **même** grandeur.
+- **`f32[UI+0x11e50]` = 1,0** : deux seuls écrivains dans tout le dump (lignes
+  240570 et 283307), tous deux `= 0x3f800000`. Champ jamais modifié ensuite.
+- Trois flottants passés à `FUN_00856608` : `(0,1598 / 0,6781 / 1,0)` si `UI+0x11fe8 ==
+  0`, sinon `(0,8159 / 0,8863 / 0,2549)` = teinte (le corps décompilé de
+  `FUN_00856608` ne lit que le 4e argument, l'objet).
+- `FUN_00721d20` (50 lignes, lue en entier) : appelle `FUN_0073de04` dans **deux** cas
+  — (a) `UI+0x2a3 != 0`, `methode_virtuelle(+200) == 2` et les deux écarts de
+  positions `0072a95c/0072a9c0` (absolues vs `0072a9c0/0072aa88`) **< 0x23** (35 px),
+  ou (b) `obj == *(UI+0x710)` et bit 0 de `FUN_004954a4(UI, 7)` non nul. `0x23` est
+  donc un **seuil de distance à l'écran**, pas un index de fiche : il ne désigne ni
+  une fiche `19_011` ni une anim `36_004`.
+
+## Ouvert
+
+1. **`DAT_019ac320`** : global d'échelle d'affichage ; 8 écrivains (lignes 231894,
+   255259, 283149, 283153, 301527, 301533, 301564, 317018) — sa valeur à l'ouverture
+   de `0xb` n'est pas encore tranchée. Avec `UI+0x11e50 = 1,0`, `f = 2 × DAT_019ac320`.
+   Les boîtes mesurées (80 × 108 et 58 × 94) donnent un ordre de grandeur `f ≈ 27` et
+   `f ≈ 19` px, incompatibles avec un `DAT_019ac320` de l'ordre de 1.
+2. **Texture `DAT_019ac2d8+0xb60`** : son fichier source (nom de planche) est à lire à
+   la ligne 227938.
+3. **Appelant de `FUN_00721d20`** : aucune référence directe dans le dump (méthode
+   virtuelle, slot `+200` appelé depuis le rendu).
+
+Adresse suivante à lire : ligne 227938 (`*(UI+0xb60) = param_2`) puis les écrivains de
+`DAT_019ac320` (283149 : `(iVar6 / iVar5) * DAT_019ac340`).

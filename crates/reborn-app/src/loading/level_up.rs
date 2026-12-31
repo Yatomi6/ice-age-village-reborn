@@ -92,6 +92,16 @@
 //!     gauche du panneau, `58 × 94` entre les cartes) et non onze : les onze
 //!     fiches 62 à 72 de `19_011` ne sont pas les étincelles visibles.
 //!
+//! - **lot `niveau-montee-etoiles` (`research/228`)** : `FUN_0073de04` trace
+//!   **huit** quads (4 diagonales + 4 cardinales), la **taille du quad valant
+//!   `f`** elle-même (même grandeur que le décalage, cf. ligne 276107 du dump),
+//!   avec la texture globale `*(DAT_019ac2d8 + 0xb60)` ; `f32[UI+0x11e50]`
+//!   vaut **1,0** (deux seuls écrivains, tous deux `0x3f800000`). Le seuil
+//!   `0x23` de `FUN_00721d20` est un **seuil de distance en pixels** entre
+//!   deux mesures de position, pas un renvoi de fiche `19_011` ni d'anim
+//!   `36_004`. Restent ouverts `DAT_019ac320` et le fichier de `UI+0xb60` :
+//!   rien n'est dessiné avant de les sourcer.
+//!
 //! U038 hors profil neuf du niveau 2, autres combinaisons de déblocages,
 //! `MessageLevel_Generic_%i`, les drapeaux `UI+0xb34` et `UI+0xb18` (jamais
 //! posés dans le dump), `UI+0x17f2`, `UI+0x11ff7`, `UI+0x11fff` et le
