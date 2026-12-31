@@ -156,7 +156,7 @@ impl NurseryPanel {
             hud.line_height,
         );
 
-        let ready = hud.guide6.get() == GUIDE6_READY;
+        let ready = hud.nursery.borrow().slots()[0].state == NEST_READY;
         let mut images = self.images.iter().peekable();
         for (i, r) in self.rows.iter().enumerate() {
             if let Some((_, sprite, frame)) = images.next_if(|(index, _, _)| *index == i) {
@@ -346,7 +346,7 @@ impl InstantDialog {
             acorn,
             message: lang
                 .get("MessageBreedingMenu_AskInstant")?
-                .replace("%d", "0"),
+                .replace("%d", &GUIDED_INSTANT_COST.to_string()),
             cancel: lang.get("MainWait_Button")?.to_owned(),
             yes: lang.get("MessageCashConfirmYes")?.to_owned(),
         })

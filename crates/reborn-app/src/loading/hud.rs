@@ -1640,8 +1640,11 @@ impl Habitat {
         ) {
             if let Some(panel) = &self.nursery_panel {
                 if self.guide6.get() == GUIDE6_CONFIRM {
-                    if panel.confirmation_hit(p, w) {
-                        // 005190d8 → 00672b88 : état 5, aucun débit de glands en guide.
+                    if confirm_first_egg(
+                        &mut self.nursery.borrow_mut(),
+                        panel.confirmation_hit(p, w),
+                        elapsed,
+                    ) {
                         self.step_started.set(elapsed);
                         self.guide6.set(GUIDE6_READY);
                     }
@@ -1740,6 +1743,37 @@ impl Habitat {
             false
         }
     }
+}
+
+// 00671f6c et 00672b88, uniquement la branche guidée déjà sélectionnée
+// par InstantDialog (0081de64, +a31 et +ab9). Voir research/229.
+const GUIDED_INSTANT_COST: i64 = 0;
+const NEST_READY: u32 = 5;
+
+// 005190d8 → 00672b88. Le moteur expose les nids en lecture seule.
+// On conserve aussi les octets de remplissage du profil.
+fn confirm_first_egg(
+    nursery: &mut reborn_core::breeding::Nursery,
+    yes: bool,
+    elapsed: u64,
+) -> bool {
+    let first = &nursery.slots()[0];
+    if !yes || first.species.is_empty() || first.state == NEST_READY {
+        return false;
+    }
+    let Some(mut file) = reborn_formats::breeding::BreedingFile::parse(&nursery.to_plaintext())
+    else {
+        return false;
+    };
+    let slots = &mut file.slots;
+    slots[0].state = NEST_READY;
+    // L'adoption du profil neuf ne décode pas encore la durée (+ec).
+    if slots[0].parent_a >= 0 {
+        slots[0].baby_id = elapsed as i64 - slots[0].parent_a;
+    }
+    *nursery = reborn_core::breeding::Nursery::new(file);
+    nursery.tick(elapsed);
+    true
 }
 
 const GUIDE6_TARGET: u8 = 1;
@@ -1842,6 +1876,30 @@ mod tests {
     use super::*;
 
     #[test]
+    fn guided_confirmation_changes_only_the_first_egg_once() {
+        use reborn_formats::breeding::{BreedingFile, NurserySlot};
+        let mut file = BreedingFile {
+            slots: std::array::from_fn(|_| NurserySlot::empty()),
+            padding: vec![0, 0, 0],
+        };
+        let mut empty = reborn_core::breeding::Nursery::new(file.clone());
+        assert!(!confirm_first_egg(&mut empty, true, 1000));
+        file.slots[0].species = "test".into();
+        file.slots[0].parent_a = 5000;
+        file.slots[0].timer_or_value = (-37_i32) as u32;
+        let mut nursery = reborn_core::breeding::Nursery::new(file.clone());
+        assert!(!confirm_first_egg(&mut nursery, false, 1000));
+        assert_eq!(nursery.slots(), &file.slots);
+        assert!(confirm_first_egg(&mut nursery, true, 2000));
+        file.slots[0].state = 5;
+        file.slots[0].baby_id = -3000;
+        assert!(!confirm_first_egg(&mut nursery, true, 3000));
+        assert_eq!(nursery.slots(), &file.slots);
+        assert_eq!(nursery.now_ms(), 2000);
+        assert_eq!(nursery.to_plaintext(), file.encode());
+    }
+
+    #[test]
     #[ignore = "cache privé, affichage graphique et profil market requis"]
     fn probe_nursery_opens_with_first_egg_and_charges_once() {
         let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
@@ -1886,7 +1944,14 @@ mod tests {
             assert_eq!(hud.guide6.get(), GUIDE6_CONFIRM);
             assert!(hud.release_at([960, 640], vec2(612., 312.), 28000, Some(family)));
             assert_eq!(hud.guide6.get(), GUIDE6_READY);
-            hud.draw(&screen, [960, 640], 28000, None);
+            assert_eq!(hud.nursery.borrow().slots()[0].state, 5);
+            assert!(hud.release_at([960, 640], vec2(612., 312.), 29000, Some(family)));
+            assert_eq!(hud.nursery.borrow().now_ms(), 28000);
+            assert_eq!(
+                hud.family.get().unwrap().market_balances()[1],
+                family.market_balances()[1]
+            );
+            hud.draw(&screen, [960, 640], 29000, None);
             next_frame().await;
             assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
         });
