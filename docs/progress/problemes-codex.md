@@ -197,7 +197,7 @@ Référence (hors dépôt) :
 
 ---
 
-## 5. Renommage du village — panneau 0x33 inachevé
+## 5. Renommage du village — panneau 0x33 (lot `codex-renommage` intégré le 31 décembre : saisie complète, limite 15 unités, Entrée/fiche 6 pour valider, fiche 1 pour annuler, persistance dans `IceAgePlayerVO` v38 quand `REBORN_SAVE_ON=1`). **Retours du propriétaire à venir.**
 
 **Constat du propriétaire** : « il manque l'événement de **renommage du
 village** » (après la nurserie et les répliques pièces/glands). Le lot
