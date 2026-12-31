@@ -228,7 +228,12 @@ impl Panel {
             background,
             controls,
             buy: lang.get("MessageContextButtonBuy")?.to_owned(),
-            species: model.name.clone(),
+            // Le libellé de l'état 2/3 (fiches 8/9) n'est pas le nom brut du
+            // modèle (`ani_sloth`) : `21_001` porte pour chaque élément une clé
+            // localisée `loc_key` (tables.rs, ligne 300) ; le binaire l'affiche
+            // via `getLangString`. La planche `21_001` donne `ElementName_Ani_Sloth`
+            // pour le modèle `ani_sloth` (lang/22.pak_000.bin, research/225).
+            species: species_label(lang, &model.loc_key)?,
             selection_state: std::cell::Cell::new(FRESH_SELECTION_STATE),
             picture,
             picture_frame,
@@ -511,6 +516,13 @@ fn picture_animation(v12e: u16, state: u16) -> Option<u16> {
 // 00573104 (ELF 0x473104) : fiche 12 de P6.
 // 1 → MessageContextButtonBuy (0059f0b4) ; 2/3 → nom brut du modèle
 // (00589bd4, copié depuis 0073b5fc) ; 4 → MessageContextButtonChangeHabitat.
+/// Libellé de l'action d'état 2/3 : la clé localisée de l'élément
+/// (`loc_key` de `21_001`, ex. `ElementName_Ani_Sloth`) et non le nom brut du
+/// modèle (`ani_sloth`). Aucun repli : clé absente → pas de panneau.
+fn species_label(lang: &LoadedLang, loc_key: &str) -> Option<String> {
+    lang.get(loc_key).map(str::to_owned)
+}
+
 fn action_label<'a>(state: u16, buy: &'a str, species: &'a str) -> &'a str {
     match state {
         2 | 3 => species,
@@ -814,10 +826,21 @@ mod tests {
     }
 
     #[test]
+    fn species_label_is_the_localized_element_name() {
+        let mut lang = LoadedLang { entries: vec![] };
+        assert_eq!(species_label(&lang, "ElementName_Ani_Sloth"), None);
+        lang.entries
+            .push(("ElementName_Ani_Sloth".into(), "Sloth".into()));
+        let label = species_label(&lang, "ElementName_Ani_Sloth").unwrap();
+        assert_eq!(label, "Sloth");
+        assert_eq!(action_label(3, "Buy", &label), "Sloth");
+    }
+
+    #[test]
     fn action_label_follows_habitat_state() {
-        assert_eq!(action_label(1, "Buy", "ani_sloth"), "Buy");
-        assert_eq!(action_label(2, "Buy", "ani_sloth"), "ani_sloth");
-        assert_eq!(action_label(3, "Buy", "ani_sloth"), "ani_sloth");
+        assert_eq!(action_label(1, "Buy", "Sloth"), "Buy");
+        assert_eq!(action_label(2, "Buy", "Sloth"), "Sloth");
+        assert_eq!(action_label(3, "Buy", "Sloth"), "Sloth");
         assert_eq!(GUIDE6_SELECTION_STATE, 3);
     }
 
