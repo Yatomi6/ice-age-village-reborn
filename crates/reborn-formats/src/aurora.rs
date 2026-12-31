@@ -67,7 +67,38 @@ pub fn extract_archive(data: &[u8]) -> Option<Vec<ArchiveEntry>> {
         // First byte is flags; the rest is an LZMA stream.
         let payload = &data[start + 1..end];
         let out = lzma_decompress_alone(payload).unwrap_or_else(|| payload.to_vec());
-        entries.push(ArchiveEntry { index: i, data: out });
+        entries.push(ArchiveEntry {
+            index: i,
+            data: out,
+        });
     }
     Some(entries)
+}
+
+/// Decode one compressed entry without inflating the other sprites on the sheet.
+pub fn compressed_entry(data: &[u8], index: usize) -> Option<Vec<u8>> {
+    let (count, _, offsets) = parse_header(data)?;
+    if index >= count {
+        return None;
+    }
+    let entry = data.get(offsets[index] as usize..offsets[index + 1] as usize)?;
+    lzma_decompress_alone(entry.strip_prefix(&[0x7f])?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn individual_entry_checks_index_and_stream() {
+        let mut archive = vec![1, 0, 1, 0, 0, 0, 14, 0, 0, 0, 0, 0, 0, 0, 0x7f];
+        lzma_rs::lzma_compress(&mut &b"test"[..], &mut archive).unwrap();
+        let end = archive.len() as u32;
+        archive[10..14].copy_from_slice(&end.to_le_bytes());
+        assert_eq!(compressed_entry(&archive, 0).unwrap(), b"test");
+        assert!(compressed_entry(&archive, 1).is_none());
+        assert!(compressed_entry(&archive[..15], 0).is_none());
+        archive[14] = 0;
+        assert!(compressed_entry(&archive, 0).is_none());
+    }
 }

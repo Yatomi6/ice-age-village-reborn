@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 // fichier.
 #[path = "birds.rs"]
 mod birds;
+#[path = "panorama.rs"]
+pub(super) mod panorama;
 #[path = "walkers.rs"]
 mod walkers;
 
@@ -108,6 +110,7 @@ struct Placement {
     /// occupants et l'effet sont dessinés juste après lui, dans la liste triée,
     /// comme le slot +0x60 du binaire.
     residents: bool,
+    market_visible: bool,
     /// Durée de production du modèle (`21_001` `ints[0]`, lue par `0073b5fc`
     /// → `+0xe8` dans `0073dba0`) : tout objet qui en porte une a son minuteur,
     /// l'attraction comme l'habitat. Nulle pour un décor sans production
@@ -130,7 +133,7 @@ const HABITAT_PRIORITY: i32 = 3;
 /// 0052b70c pour les tuiles (`0,7 × UI+0x11e50`) et à 0078bf54 pour le décor,
 /// et 0073beac–0073c094 l'appliquent à la projection des objets. Pendant que
 /// `UI+0x1204f` est levé, 0052ba68 (décor de type 99) n'est plus appelé et
-/// 00551f60 saute les éléments nommés panorama, ld_fish*, ld_ice*,
+/// 00551f60 ne garde que les éléments nommés panorama, ld_fish*, ld_ice*,
 /// dino_tree*, rocks* et river* (start.data n'en porte aucun).
 const SHOP_WORLD_SCALE: f32 = 0.7;
 
@@ -148,7 +151,7 @@ pub(super) const PAINT_ORDER: [Pass; 2] = [Pass::World, Pass::Shadows];
 
 fn world_zoom(stage: Stage, zoom: f32) -> f32 {
     if stage == Stage::Market {
-        zoom * SHOP_WORLD_SCALE
+        SHOP_WORLD_SCALE
     } else {
         zoom
     }
@@ -373,7 +376,15 @@ fn habitat_stage(stage: Stage) -> bool {
     )
 }
 
-/// Un objet de la liste triée est toujours dessiné ; l'habitat du panneau
+/// 00552014–00552158 (research/249) : égalité → dessin, sinon maillon suivant.
+fn market_object(name: &str) -> bool {
+    name == "panorama"
+        || ["ld_fish", "ld_ice", "dino_tree", "rocks", "river"]
+            .iter()
+            .any(|prefix| name.starts_with(prefix))
+}
+
+/// Après filtrage des noms par 00551f60, l'habitat du panneau
 /// (champ `residents`, 00714304 / 00709928) y entre pour le tri seulement :
 /// il n'est dessiné que pendant les étapes de [`habitat_stage`].
 fn drawn(stage: Stage, residents: bool) -> bool {
@@ -749,6 +760,7 @@ pub(super) struct Projection {
     pan: std::cell::Cell<Option<Pan>>,
     residents: Option<Residents>,
     snow: Sheet,
+    panorama: Option<panorama::Panorama>,
     ground_frames: [[usize; 14]; 14],
     plot_layers: Vec<([f32; 2], usize)>,
     sheets: BTreeMap<u16, Sheet>,
@@ -1040,6 +1052,7 @@ impl Projection {
                 walker: None,
                 key: 0,
                 residents: false,
+                market_visible: market_object(name),
                 production_ms: i64::from(model.ints[0]),
             })
         };
@@ -1212,6 +1225,7 @@ impl Projection {
                     walker: Some(rang),
                     key: walker.key,
                     residents: false,
+                    market_visible: false,
                     production_ms: 0,
                 },
             );
@@ -1267,6 +1281,11 @@ impl Projection {
             pan: Default::default(),
             residents,
             snow,
+            panorama: if market {
+                Some(panorama::Panorama::load(cache, &mut sheets)?)
+            } else {
+                None
+            },
             ground_frames,
             plot_layers,
             sheets,
@@ -1795,6 +1814,14 @@ impl Projection {
                 item.scale = [scale; 2];
                 items.push(item);
             }
+            self.panorama.as_ref()?.paint(
+                &self.sheets,
+                &mut items,
+                view,
+                width,
+                corners[0][1],
+                elapsed,
+            );
         } else {
             *self.shop_opened.borrow_mut() = None;
             for (row, line) in self.ground_frames.iter().enumerate() {
@@ -1851,12 +1878,16 @@ impl Projection {
                 // L'habitat garde son rang dans la liste (il fait passer un
                 // marcheur devant ou derrière lui), mais ne se dessine pas hors
                 // des étapes de pose : sinon il apparaît dès le tutoriel.
-                if !drawn(stage, obj.residents) {
+                if (stage == Stage::Market && !obj.market_visible) || !drawn(stage, obj.residents) {
                     return None;
                 }
                 let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
                 Some((index, obj.sheet, world, animation, obj.scale, elapsed, 1.))
             } else {
+                // 0073b5fc : nom vide des acteurs, exclu par 00551f60.
+                if stage == Stage::Market {
+                    return None;
+                }
                 let bird = &sky.birds[index - self.objects.len()];
                 Some((
                     index,
@@ -2218,7 +2249,7 @@ mod tests {
             aframe_count: 1,
             first_aframe: 0,
         };
-        let mut modules = vec![reborn_formats::bsprite::Module::FiveBytes; 222];
+        let mut modules = vec![reborn_formats::bsprite::Module::Marker { w: 0, h: 0 }; 222];
         modules[221] = reborn_formats::bsprite::Module::Image {
             x: 1766,
             y: 612,
@@ -2671,6 +2702,7 @@ mod tests {
             walker,
             key: 0,
             residents: false,
+            market_visible: false,
             production_ms: 0,
         };
         let mut keys = vec![100];
@@ -2737,6 +2769,7 @@ mod tests {
             walker: Some(0),
             key: behind,
             residents: false,
+            market_visible: false,
             production_ms: 0,
         }];
         insert_sorted(
@@ -2751,6 +2784,7 @@ mod tests {
                 walker: Some(1),
                 key: front,
                 residents: false,
+                market_visible: false,
                 production_ms: 0,
             },
         );
@@ -2766,6 +2800,7 @@ mod tests {
                 walker: None,
                 key: habitat,
                 residents: true,
+                market_visible: false,
                 production_ms: 0,
             },
         );
@@ -2779,11 +2814,28 @@ mod tests {
         assert_eq!(residents, vec![false, true, false]);
     }
 
+    #[test]
+    fn market_only_paints_the_names_accepted_by_00551f60() {
+        for name in [
+            "panorama",
+            "ld_fish_a",
+            "ld_ice",
+            "dino_tree2",
+            "rocks",
+            "river_0",
+        ] {
+            assert!(market_object(name), "{name}");
+        }
+        for name in ["", "panorama2", "ld_water", "env_road", "ani_sloth", "rock"] {
+            assert!(!market_object(name), "{name}");
+        }
+    }
+
     /// Régression du lot v1-superposition : l'habitat est entré dans la liste
     /// triée (0073dd6c) et se dessinait donc à toutes les étapes, dès le début
     /// du tutoriel. Son entrée n'est dessinée que pendant les étapes de pose
-    /// (00714304 par 00497fc8 dans 004d5a1c) ; les objets ordinaires le sont
-    /// toujours, et l'entrée reste dans la liste pour le tri.
+    /// (00714304 par 00497fc8 dans 004d5a1c) ; les autres objets suivent
+    /// le filtre de nom, et l'entrée reste dans la liste pour le tri.
     #[test]
     fn the_habitat_preview_is_not_drawn_before_placement() {
         // Début du tutoriel, avant la pose : rien de l'habitat.
@@ -2794,7 +2846,7 @@ mod tests {
             Stage::OutsideCases,
         ] {
             assert!(!drawn(stage, true), "l'aperçu est dessiné à {stage:?}");
-            // Un marcheur ou un bâtiment de start.data reste dessiné.
+            // Le filtre d’habitat est indépendant du filtre de nom.
             assert!(drawn(stage, false), "objet ordinaire effacé à {stage:?}");
         }
         // À partir de la pose, l'aperçu et ses occupants sont dessinés.
@@ -2819,6 +2871,7 @@ mod tests {
             walker: Some(0),
             key: 0x0308_4001,
             residents: false,
+            market_visible: false,
             production_ms: 0,
         }];
         insert_sorted(
@@ -2833,6 +2886,7 @@ mod tests {
                 walker: None,
                 key: 0x030b_4000,
                 residents: true,
+                market_visible: false,
                 production_ms: 0,
             },
         );
@@ -2933,7 +2987,7 @@ mod tests {
     #[test]
     fn the_shop_scales_the_world_and_the_close_restores_it() {
         // P19 est ouvert à l'étape Market seule (006faf54, 0049437c).
-        assert_eq!(world_zoom(Stage::Market, 2.2), 1.54);
+        assert_eq!(world_zoom(Stage::Market, 2.2), SHOP_WORLD_SCALE);
         assert_eq!(world_zoom(Stage::Market, 1.), SHOP_WORLD_SCALE);
         // Avant l'ouverture, et après la fermeture (Placement), l'échelle
         // est celle du passage : aucun reste du facteur de P19.
@@ -3322,7 +3376,10 @@ mod tests {
         assert!((original - 199.8).abs() < 0.1, "original : {original}");
         assert!((scaled - 218.7).abs() < 0.2, "attendu : {scaled}");
         assert!((client - 293.6).abs() < 0.1, "client : {client}");
-        assert!(client > scaled, "le client doit rester au-dessus de l'attendu");
+        assert!(
+            client > scaled,
+            "le client doit rester au-dessus de l'attendu"
+        );
         // L'échelle du monde ne déplace que l'aframe fixe de 34 px.
         let aframe_shift = 34. * (scale - 1.);
         assert!(aframe_shift < 4., "aframe : {aframe_shift}");
