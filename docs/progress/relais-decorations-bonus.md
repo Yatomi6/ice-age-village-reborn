@@ -28,3 +28,5 @@
 2. Clamp `UI+0x11e78` de `FUN_00499c54` : non reproduit (UNKNOWNS).
 3. `vip.deco` du profil d'aperçu fixé à 0 (pas de progression VIP dans ce profil) : à relire
    contre une sauvegarde réelle.
+4. RÉSOLU : l'unité du bonus est `ints[7]` entier (aura `+0x18` de `FUN_008696e4`, appel
+   l. 232197) ; la division par 10 de `MarketDecoration_Desc_Line2` est un pur affichage.

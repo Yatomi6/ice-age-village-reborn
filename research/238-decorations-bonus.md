@@ -52,3 +52,20 @@ Sources : `~/tmp/reborn-exports/all.txt` (hors dépôt), `research/98-compagnon-
   `deco_scratinice` 15, `deco_lavapit` 20, `deco_ufoinice` 30, `deco_entrance` 0). La fiche divise
   par 10 (« 5.0 » pour 50) alors que le bonus appliqué (`FUN_00499c54` → `objet+0x27c`, puis
   `FUN_00572dbc`) utilise la valeur entière. Écart non résolu → UNKNOWNS.
+
+## Unité du bonus : valeur entière appliquée (écart d'affichage confirmé)
+
+- Construction des auras dans `FUN_00499c54` (dump l. 232195-232199) :
+  `if (type == 2 && *(int *)(lVar8 + 0x104) != 0)` puis
+  `FUN_008696e4(&local_c0, x - 3, y - 3, largeur + 6, hauteur + 6, *(int *)(lVar8 + 0x104), lVar11)`.
+  `FUN_008696e4 @ 0x8696e4` (20 octets) écrit ses six champs dans un enregistrement de `0x20`
+  octets : `+0x0` objet, `+0x8/+0xc` position, `+0x10/+0x14` taille, `+0x18` **bonus**.
+- La somme relit ce `+0x18` : `local_c8 = (float)*(int *)(*plVar2 + lVar10 + 0x18)` (l. 232231)
+  puis `FUN_0049a1fc` majore du VIP `DecoBonus_Increase`. Le bonus appliqué est donc `ints[7]`
+  **entier** (2..50), sans division.
+- Conséquence : la fiche du marché (`MarketDecoration_Desc_Line2`, `ints[7] / 10.0` en `%1.1f`)
+  affiche une valeur 10× plus petite que le bonus réellement appliqué (`deco_sphinx` : fiche
+  « 5.0 % », bonus 50 %). C'est un comportement du binaire d'origine, pas une erreur du client.
+- Filtres d'aura : l'objet est ignoré s'il est l'objet sélectionné (`UI+0x468`) ou si
+  `FUN_0073dae4` est vrai — cette fonction ne teste que des types 3 (sous-types 3, 5, …), donc
+  sans effet sur les décorations (`type == 2`) : `compute_deco_bonus_pct` reste équivalent.
