@@ -1,8 +1,6 @@
 //! Couche P0 Habitat, voir research/79 et 80.
 //! Tiroir standard hors événement, branche de 004954b4.
-//! La barre supérieure et la colonne d'actions du HUD complet dépendent de
-//! `FUN_005e0850` et `FUN_005540c4` (état de sauvegarde non décodé, U005/U029) :
-//! les ajouter ici serait un écran inventé.
+//! Barre supérieure de P0 sans VIP, voir research/249.
 use super::*;
 #[path = "companion.rs"]
 mod companion;
@@ -92,21 +90,11 @@ fn draws_p0_layer(stage: Stage, level_up: bool) -> bool {
 /// (avant l'ouverture de la boutique, puis pendant « cliquer l'habitat »),
 /// P0 n'est pas le sommet : la visibilité suit l'**étape** (`Stage`), pas le
 /// niveau (retour du propriétaire du 30 décembre).
-// Barre supérieure du HUD, groupe 103 de 19_000. `FUN_0055e500` ne peint une
-// fiche type 1 que si son mot 10 est non nul : le blob donne visibles les
-// fiches 5 (93, `24_004` 3 barre pièces + glands), 6 (2, `24_004` 45 bouton
-// + des pièces), 7 (113, `24_004` 269 plaque gauche), 11 (3, `24_004` 45
-// bouton + des glands), 12 (92, `24_004` 1 étoile de niveau), 13 (227,
-// `24_004` 57), 15 (229, `24_004` 356 petite étoile), 67 (210, `24_004` 159
-// plaque VIP), 93 (230, `24_004` 464 fond d'avatar) et 94 (226, `42_003` 0
-// image d'avatar). Les fiches 0, 1 et 3 (fond `24_004` 539 et deux plaques
-// rouges `28_001` 35) sont, elles, masquées dans le blob : `FUN_004c92c4` ne
-// les allume que sous la fenêtre horaire `UI+0x12005`/`UI+0x12006`, au
-// niveau 1 (U046). Fiches 2 et 4 (zones 149×20) restent sans effet : aucun
-// appui de HUD n'ouvre la boutique dans ce module.
-// Aucune fiche de la barre ne sert de racine : la table ne nomme pas de
-// racine, seule l'ancre par fiche compte (`005536bc`, voir `bar_position`).
-const BAR_ROWS: [usize; 10] = [5, 6, 7, 11, 12, 13, 15, 67, 93, 94];
+// P0 sans VIP (004e6914, research/249). La fiche 68 raccorde les deux
+// plaques avec leur ombre. 005e0850 masque 13/15 et 004c92c4 active
+// l'anneau 95 au-dessus de 93/94, racine du groupe 103.
+const BAR_ROOT: usize = 95;
+const BAR_ROWS: [usize; 9] = [5, 6, 7, 11, 12, 68, 93, 94, BAR_ROOT];
 const BAR_AVATAR_ROW: usize = 94;
 // Fiches 59 et 60 de 19_000 (éléments 15 et 16, type 7, 122×20 en
 // `(558, 18)` et 110×20 en `(745, 18)`), dont le centre tombe sur celui des
@@ -115,46 +103,22 @@ const BAR_AVATAR_ROW: usize = 94;
 // les deux montants du portefeuille : `00808580(0)` et `00808580(1)`
 // (`UI+0x4d8 → +0x18 → +0 / +4`, research/98).
 const BAR_AMOUNT_ROWS: [usize; 2] = [59, 60];
-// Texte du titre et chiffre de niveau : **couches texte manquantes**.
-// La capture hors écran du lot -3 (`hud_barre_capture`) montre la plaque
-// `24_004` 269 **sans** titre et l'étoile `24_004` 1 **sans** chiffre, alors
-// que la référence `screenshot-2026-12-30_22-48-26-waydroid.png` les porte :
-// ils ne sont donc pas cuits dans l'art. Le titre est la clé `.LANG`
-// `MessageHUD_Name` = « Ice Age Village » (`22.pak_000.bin`), peint dans la
-// fiche 7 (plaque gauche, 113 × 269) ; le chiffre est le niveau du jeu
-// (`UIsaves`), peint dans la fiche 12 (étoile de niveau, 92 × 1).
-const BAR_TITLE_ROW: usize = 7;
-const BAR_LEVEL_ROW: usize = 12;
-/// Clé `.LANG` du titre de la barre (`22.pak_000.bin`).
+// Zones de texte type 7 activées par 004c92c4. Les fiches 7 et 12
+// portent uniquement les images de la plaque et de l'étoile (research/249).
+const BAR_TITLE_ROW: usize = 10;
+const BAR_LEVEL_ROW: usize = 16;
 const BAR_TITLE_KEY: &str = "MessageHUD_Name";
-// Fiches 93 et 94 (fond et image d'avatar) : leur module est étiré aux bounds
-// de la frame, voir `bar_bounds_paint`.
-const BAR_AVATAR_ROWS: [usize; 2] = [93, 94];
-// Correction mesurée du disque d'avatar par rapport à `bar_position + bounds` :
-// la référence (research/219, research/244) mesure le disque à x 426…490,
-// y 0…63 u quand les bounds placés à la table tombent à 433…499, −1…65.
-const BAR_AVATAR_DX: f32 = -7.0;
-const BAR_AVATAR_DY: f32 = 1.0;
-
-/// U052 : `FUN_0078bdb4` aligne le module sur les **bounds** de la frame
-/// (`bounds − scale·module`, signe `param_11` bits 0/1) ; la référence montre
-/// le disque d'avatar à **65 u** (106 px, ± 1 u) = les bounds 66 × 66 de
-/// `24_004` 464, ni le module 46 × 48 ni `42_003` 0 (échelle 1,0 confirmée).
-/// Le module est donc **étiré aux bounds** : `scale = bounds / module`, le
-/// rect des bounds commence à `pos + (bounds.x + dx, bounds.y + dy)`. Rend
-/// `(pos du module à passer au peintre, échelle)`.
+/// Aligne le module image sur ses bounds (0078bdb4). Le fond 464 est
+/// déjà un rectangle aux bonnes dimensions. L'anneau est indépendant.
 fn bar_bounds_paint(pos: Vec2, bounds: [f32; 4], module: Vec2, fm: Vec2) -> (Vec2, Vec2) {
     let scale = vec2(bounds[2] / module.x, bounds[3] / module.y);
-    (
-        pos + vec2(bounds[0] + BAR_AVATAR_DX, bounds[1] + BAR_AVATAR_DY) - scale * fm,
-        scale,
-    )
+    (pos + vec2(bounds[0], bounds[1]) - scale * fm, scale)
 }
 
 /// Géométrie de peinture d'une fiche d'avatar, lue dans l'en-tête de sa
 /// planche (bounds de la frame, module et translation du fmodule).
 fn bar_avatar_geometry(cache: &Path, rows: &[Vec<i16>], i: usize) -> Option<(Vec2, Vec2)> {
-    let id = i16::from(*rows.get(i)?.get(5)?);
+    let id = *rows.get(i)?.get(5)?;
     let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
     let header = load_header(cache, &name)?;
     let frame = header
@@ -203,18 +167,6 @@ fn bar_wallet(balances: [i64; 3]) -> [i64; 2] {
     [balances[0], balances[1]]
 }
 
-/// Les quatre fiches qui portent du texte dans la barre, dans l'ordre de
-/// peinture (`0055e500` peint par indice croissant) : les deux montants, le
-/// titre, le chiffre de niveau.
-fn bar_text_rows() -> [usize; 4] {
-    [
-        BAR_AMOUNT_ROWS[0],
-        BAR_AMOUNT_ROWS[1],
-        BAR_TITLE_ROW,
-        BAR_LEVEL_ROW,
-    ]
-}
-
 /// Le chiffre de niveau de l'étoile : l'entier décimal du niveau, sans
 /// séparateur (niveau 2 → « 2 »).
 fn bar_level_text(level: i64) -> String {
@@ -224,38 +176,36 @@ fn bar_level_text(level: i64) -> String {
 /// Couples (fiche, texte) peints dans la barre : montants du portefeuille,
 /// titre `.LANG` et chiffre de niveau. `None` quand une source manque, la
 /// fiche n'étant alors pas peinte.
-fn bar_texts(wallet: Option<[i64; 2]>, level: i64, lang: &LoadedLang) -> Vec<(usize, String)> {
+fn bar_texts(
+    wallet: Option<[i64; 2]>,
+    level: i64,
+    lang: &LoadedLang,
+    name: Option<&str>,
+) -> Vec<(usize, String)> {
     let mut out = Vec::new();
     for (i, value) in BAR_AMOUNT_ROWS.into_iter().zip(wallet.unwrap_or([-1; 2])) {
         if let Some(text) = coin_price::amount(lang, value) {
             out.push((i, text));
         }
     }
-    if let Some(title) = lang.get(BAR_TITLE_KEY) {
-        if !title.is_empty() {
-            out.push((BAR_TITLE_ROW, title.to_string()));
-        }
+    if let Some(title) = name
+        .filter(|s| !s.is_empty())
+        .or_else(|| lang.get(BAR_TITLE_KEY))
+    {
+        out.push((BAR_TITLE_ROW, title.to_owned()));
     }
     out.push((BAR_LEVEL_ROW, bar_level_text(level)));
     out
 }
 
 // 0055e820 peint les fiches type 7 au centre `x + w/2, y + h/2`, dans la
-// même translation de groupe que les champs 1 et 3 (racine 0).
-fn bar_amount_center(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
+// même translation de groupe que les champs 1 et 3 (racine 95).
+fn bar_text_center(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let row = &rows[i];
     bar_position(rows, i, width) + vec2(f32::from(row[5] >> 1), f32::from(row[6] >> 1))
 }
 
-// 005536bc : le drapeau d'ancre est `word[28]` pour le type 1 et `word[12]`
-// pour le type 7 (`psVar8 + 0x1c` / `psVar8 + 0xc`, test `& 1`). À 0 le
-// décalage horizontal vient de `DAT_019860d0` : `(int)(scale·x) − x`, scale
-// fixé une fois par `0052fad0` / `0x4a6240` à 0.5 si le plus petit côté de
-// l'écran < 0x141, 2.0 si le plus grand > 0x7ff, 1.0 sinon. Les dix fiches de
-// `BAR_ROWS` et les fiches 59/60 ont le drapeau à 0 : en résolution standard
-// (321…2047 px) leur x est donc exactement le x de table, sans lissage
-// proportionnel. La formule `racine 7 : x·w/960 − x` du lot précédent n'avait
-// aucune source dans `005536bc`.
+// Diviseur de résolution de 0052fad0.
 fn bar_scale(width: i32) -> f32 {
     if width < 0x141 {
         0.5
@@ -268,18 +218,10 @@ fn bar_scale(width: i32) -> f32 {
 
 fn bar_position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let row = &rows[i];
-    let flag = if row.first() == Some(&1) {
-        row.get(28).copied().unwrap_or(0)
-    } else {
-        row.get(12).copied().unwrap_or(0)
-    };
-    let x = i32::from(row[2]);
-    let dx = if flag & 1 != 0 {
-        // Branche ancrée de 005536bc : (DAT_01986960 · x)/0x3c0 − x.
-        (width * x) / 960 - x
-    } else {
-        (bar_scale(width) * x as f32) as i32 - x
-    };
+    // 0055332c → 00553678 → 005536bc. L'anneau (identifiant 103)
+    // ancre tout le groupe, y compris les textes et les cibles du guide.
+    let x = i32::from(rows[BAR_ROOT][2]);
+    let dx = width * x / 960 - x;
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
 }
 
@@ -291,7 +233,7 @@ fn bar_position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
 // (écritures all.txt 248789-248790), soit exactement `unit.x` et `unit.y`
 // du client ; `DAT_019860d0` est le facteur de résolution de `0052fad0`
 // (`bar_scale`). Sans drapeau : `fVar10 = fVar11 = 1.0`, la frame est peinte
-// à sa taille native. Les dix fiches de `BAR_ROWS` et 59/60 ont `word[28]`
+// à sa taille native. Les fiches de `BAR_ROWS` et 59/60 ont `word[28]`
 // à 0 : échelle 1,0 pour toute la barre. Le ≈ 0,85 de la référence est le
 // corps clair de la frame (195 × 31 dans une frame 232 × 57 avec marges et
 // ombre), pas une mise à l'échelle (research/215, U051 fermé).
@@ -361,7 +303,7 @@ pub(in crate::loading) struct Habitat {
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
     bar_plate: Option<Sprite>,
     bar_avatar: Option<Sprite>,
-    bar_avatar_paint: [Option<(Vec2, Vec2)>; 2],
+    bar_avatar_paint: Option<(Vec2, Vec2)>,
     /// Police des deux montants de la barre : slot `0x51b` = `1_001`
     /// (research/98), palette 0, alignement 3, opacité 255. Optionnelle : son
     /// absence laisse les cadres sans texte plutôt que de priver le HUD.
@@ -424,6 +366,27 @@ struct Labels {
 }
 
 fn check_panel(rows: &[Vec<i16>]) -> Option<()> {
+    let root = rows.get(BAR_ROOT)?;
+    if root.first() != Some(&1) || root.len() != 30 || root[26] != 1 {
+        return None;
+    }
+    for i in BAR_ROWS.into_iter().chain([1, 3]) {
+        let r = rows.get(i)?;
+        if r.first() != Some(&1) || r.len() != 30 || (i != BAR_ROOT && r[27] != root[1]) {
+            return None;
+        }
+    }
+    for i in [
+        BAR_TITLE_ROW,
+        BAR_LEVEL_ROW,
+        BAR_AMOUNT_ROWS[0],
+        BAR_AMOUNT_ROWS[1],
+    ] {
+        let r = rows.get(i)?;
+        if r.first() != Some(&7) || r.len() != 16 || r[11] != root[1] || r[5] <= 0 {
+            return None;
+        }
+    }
     for i in [52, 79, 107, 109, 110] {
         let row = rows.get(i)?;
         if row.first() != Some(&1) || row.len() != 30 || row[7] != -1 || row[28] != 0 {
@@ -643,7 +606,7 @@ impl Habitat {
         let bar_avatar = rows
             .get(BAR_AVATAR_ROW)
             .and_then(|r| Sprite::load(cache, r[5], &[usize::try_from(r[6]).ok()?]));
-        let bar_avatar_paint = BAR_AVATAR_ROWS.map(|i| bar_avatar_geometry(cache, &rows, i));
+        let bar_avatar_paint = bar_avatar_geometry(cache, &rows, BAR_AVATAR_ROW);
         let bar_balance_font = load_header(cache, "1_001").and_then(|face| {
             let texture = load_font_texture(&cache.join("textures/1_001.png"), &face)?;
             let (advances, _) = font_metrics(&face);
@@ -1113,12 +1076,7 @@ impl Habitat {
         let center =
             |i: usize| pos(i) + vec2((self.rows[i][5] >> 1) as f32, (self.rows[i][6] >> 1) as f32);
         let frame = |i: usize| self.rows[i][6] as usize;
-        // 0055e500 peint les fiches par indice croissant : la barre
-        // supérieure (0, 1, 3) passe avant le reste de P0. Ses dix fiches
-        // visibles du groupe 103 (mot 10 du blob 19_000) sont peintes dès que
-        // P0 est au sommet de la pile `UI+0x240` : la visibilité suit l'étape
-        // du tutoriel (`bar_visible`), pas le niveau (`004b4e48` ne touche pas
-        // P0).
+        // 0055e500 peint les images par indice croissant.
         if bar_visible(self.step) {
             for i in BAR_ROWS {
                 let sprite = if i == BAR_AVATAR_ROW {
@@ -1129,15 +1087,18 @@ impl Habitat {
                 if let Some(sprite) = sprite {
                     let s = bar_paint_scale(&self.rows[i], unit, w as i32);
                     let pos = bar_position(&self.rows, i, w as i32);
-                    let (offset, fit) = BAR_AVATAR_ROWS
-                        .iter()
-                        .position(|&r| r == i)
-                        .and_then(|k| self.bar_avatar_paint[k])
-                        .map_or((vec2(0., 0.), vec2(1., 1.)), |(o, f)| (o, f));
+                    let (offset, fit) = if i == BAR_AVATAR_ROW {
+                        let Some(paint) = self.bar_avatar_paint else {
+                            continue;
+                        };
+                        paint
+                    } else {
+                        (Vec2::ZERO, Vec2::ONE)
+                    };
                     sprite.draw(
                         self.rows[i][6] as usize,
                         (pos + offset) * unit,
-                        vec2(unit.x * s.x * fit.x, unit.y * s.y * fit.y),
+                        unit * s * fit,
                     );
                 }
             }
@@ -1150,17 +1111,12 @@ impl Habitat {
                 if let Some(font) = face.font() {
                     let wallet = self.family.get().map(|f| bar_wallet(self.wallet(f)));
                     let level = self.game.borrow().level as i64;
-                    for (i, text) in bar_texts(wallet, level, &self.quest_lang) {
-                        // Les deux montants sont ajustés à leur champ (mot 5) ;
-                        // le titre et le chiffre sont peints à l'échelle 1 :
-                        // mesuré sur la référence, le titre fait 310 px de large
-                        // pour `unit = 1,6375` (research/247), soit 189 u ≈ les
-                        // 178 u de `line_width` en police 1_001 — il dépasse
-                        // donc la plaque (fiche 7, 113 u) sans être réduit.
-                        let scale = if BAR_AMOUNT_ROWS.contains(&i) {
-                            (f32::from(self.rows[i][5]) / font.line_width(&text)).min(1.)
-                        } else {
+                    let name = self.village_name.borrow();
+                    for (i, text) in bar_texts(wallet, level, &self.quest_lang, name.as_deref()) {
+                        let scale = if i == BAR_LEVEL_ROW {
                             1.
+                        } else {
+                            (f32::from(self.rows[i][5]) / font.line_width(&text)).min(1.)
                         };
                         text_layer(
                             screen,
@@ -1168,35 +1124,11 @@ impl Habitat {
                             &face.texture,
                             &font,
                             &text,
-                            bar_amount_center(&self.rows, i, w as i32)
+                            bar_text_center(&self.rows, i, w as i32)
                                 + vec2(0., baseline(&face.header, scale)),
                             scale,
                         );
                     }
-                }
-            }
-        }
-        // `FUN_0049b4d0` : le nom du village (`_villagename`), ou le libellé
-        // `MessageHUD_Name` quand rien n'est saisi. Emplacement du libellé
-        // dans la barre non sourcé (U040) : posé au début de la barre.
-        if bar_visible(self.step) {
-            if let (Some(face), Some(name)) = (
-                self.bar_balance_font.as_ref(),
-                self.village_name.borrow().clone(),
-            ) {
-                if let Some(font) = face.font() {
-                    let scale = (f32::from(self.rows[BAR_AMOUNT_ROWS[0]][5])
-                        / font.line_width(&name))
-                    .min(1.);
-                    text_layer(
-                        screen,
-                        view,
-                        &face.texture,
-                        &font,
-                        &name,
-                        vec2(24., 22.) + vec2(0., baseline(&face.header, scale)),
-                        scale,
-                    );
                 }
             }
         }
@@ -2895,20 +2827,20 @@ mod tests {
         // Pendant la pose de l'habitat, la boutique est ouverte : barre présente.
         assert!(bar_visible(Stage::Placement));
         assert!(bar_visible(Stage::Market));
-        // Fiches 5 et 7 de 19_000 (groupe 103), repère 960 : la racine est la
-        // fiche 7 (x = 7, plaque gauche).
-        let mut rows = vec![vec![0i16; 16]; 100];
-        rows[5] = vec![1, 93, 683, 0, 25, 4, 3, -1];
-        rows[7] = vec![1, 113, 7, 0, 25, 4, 269, -1];
-        assert_eq!(bar_position(&rows, 5, 960), vec2(683., 0.));
-        assert_eq!(bar_position(&rows, 7, 960), vec2(7., 0.));
-        // À 1280 la racine 7 glisse de 7·1280/960 − 7 = 2.
-        assert_eq!(bar_position(&rows, 5, 1280), vec2(683., 0.));
-        // 005536bc, drapeau d'ancre 0 : les dix fiches gardent leur x de table
-        // à 1280 comme à 960 (DAT_019860d0 = 1.0).
-        for i in BAR_ROWS {
-            assert_eq!(bar_position(&rows, i, 1280).x, f32::from(rows[i][2]));
-            assert_eq!(bar_position(&rows, i, 960).x, f32::from(rows[i][2]));
+    }
+
+    #[test]
+    fn bar_moves_with_the_ring_without_stretching() {
+        let mut rows = vec![vec![0i16; 30]; 96];
+        rows[95][2] = 467;
+        rows[5][2] = 683;
+        rows[7][2] = 7;
+        rows[59] = vec![7, 15, 558, 18, 11, 122, 20, 1];
+        for (width, dx) in [(960, 0.), (1137, 86.), (1168, 101.)] {
+            for i in BAR_ROWS {
+                assert_eq!(bar_position(&rows, i, width).x, f32::from(rows[i][2]) + dx);
+            }
+            assert_eq!(bar_text_center(&rows, 59, width), vec2(619. + dx, 28.));
         }
     }
 
@@ -3016,15 +2948,13 @@ mod tests {
         // Fiches 59 et 60 de 19_000 : boîtes 122×20 en (558, 18) et 110×20
         // en (745, 18), dans les deux champs blancs de la fiche 5
         // (24_004 3, x 464..892) ; centres (619, 28) et (800, 28).
-        let mut rows = vec![vec![0i16; 16]; 61];
+        let mut rows = vec![vec![0i16; 16]; 96];
         rows[5] = vec![1, 93, 683, 0, 25, 4, 3, -1];
         rows[7] = vec![1, 113, 7, 0, 25, 4, 269, -1];
         rows[59] = vec![7, 15, 558, 18, 11, 122, 20, 1];
         rows[60] = vec![7, 16, 745, 18, 11, 110, 20, 1];
-        assert_eq!(bar_amount_center(&rows, 59, 960), vec2(619., 28.));
-        assert_eq!(bar_amount_center(&rows, 60, 960), vec2(800., 28.));
-        // Les montants restent sur les champs quand la barre glisse.
-        assert_eq!(bar_amount_center(&rows, 59, 1280), vec2(619., 28.));
+        assert_eq!(bar_text_center(&rows, 59, 960), vec2(619., 28.));
+        assert_eq!(bar_text_center(&rows, 60, 960), vec2(800., 28.));
     }
 
     /// 0080834c : le portefeuille du profil neuf vaut 5000 et 20 ; 00808580
@@ -3035,38 +2965,12 @@ mod tests {
         assert_eq!(bar_wallet([17, 20, 0]), [17, 20]);
     }
 
-    /// Re-contrôle de la référence propriétaire par masque de couleur
-    /// (research/219) : les deux montants du portefeuille sont centrés à
-    /// 619 et 800 unités de table — mesuré 623 et 794 u (texte clair des
-    /// montants 59/60, ± 4 u), les centres bleus des barres-monnaie à 612 /
-    /// 794 u. La mesure confirme donc `bar_amount_center` (619 / 800) et
-    /// infirme le relevé « 608 / 792 » de research/211, qui visait le fond
-    /// bleu et non le texte.
-    #[test]
-    fn the_top_bar_amount_centers_match_the_reference() {
-        let mut rows = vec![vec![0i16; 30]; 100];
-        let row = |a: [i16; 8]| {
-            let mut v = vec![0i16; 30];
-            v[..8].copy_from_slice(&a);
-            v
-        };
-        rows[59] = row([7, 15, 558, 18, 11, 122, 20, 1]);
-        rows[60] = row([7, 16, 745, 18, 11, 110, 20, 1]);
-        assert_eq!(bar_amount_center(&rows, 59, 1280), vec2(619., 28.));
-        assert_eq!(bar_amount_center(&rows, 60, 1280), vec2(800., 28.));
-    }
-
-    /// U052 : `FUN_0078bdb4` aligne le module sur les bounds de la frame ;
-    /// la référence mesure le disque d'avatar à 65 u (106 px, ± 1 u) = les
-    /// bounds 66 × 66 de `24_004` 464, pas le module 46 × 48. Le module est
-    /// donc étiré aux bounds et le rect posé à x 426…492, y 0…66 u (mesure
-    /// 426…490 / 0…63,5 ± 1 u, research/244).
     #[test]
     fn the_avatar_is_stretched_to_the_frame_bounds() {
         let pos = vec2(466., 32.);
         let fm = vec2(10., 9.);
         let (p, scale) = bar_bounds_paint(pos, [-33., -33., 66., 66.], vec2(46., 48.), fm);
-        assert_eq!(p + scale * fm, vec2(426., 0.));
+        assert_eq!(p + scale * fm, vec2(433., -1.));
         assert_eq!(scale * vec2(46., 48.), vec2(66., 66.));
     }
 
@@ -3119,34 +3023,34 @@ mod tests {
             vec2(1280. / 960., 720. / 640.)
         );
     }
+
+    #[test]
+    fn bar_paints_only_one_name() {
+        let lang = LoadedLang {
+            entries: vec![(BAR_TITLE_KEY.into(), "A".into())],
+        };
+        for (name, expected) in [(None, "A"), (Some(""), "A"), (Some("B"), "B")] {
+            let labels = bar_texts(None, 2, &lang, name);
+            assert_eq!(labels, [(10, expected.into()), (16, "2".into())]);
+        }
+    }
+
+    #[test]
+    fn bar_text_uses_type_seven_fields() {
+        let mut rows = vec![vec![0; 30]; 96];
+        rows[10] = vec![7, 94, 59, 13, 11, 170, 28, 1];
+        rows[16] = vec![7, 78, 17, 17, 11, 30, 23, 1];
+        assert_eq!(bar_text_center(&rows, BAR_TITLE_ROW, 960), vec2(144., 27.));
+        assert_eq!(bar_text_center(&rows, BAR_LEVEL_ROW, 960), vec2(32., 28.));
+        assert_eq!(bar_level_text(12), "12");
+    }
 }
 
 #[cfg(test)]
 mod fleche_de_quete_tests {
     use super::*;
 
-    /// La flèche orange est posée **au-dessus** de la bulle de quête : sa
-    /// pointe tombe sur le centre de son bord haut (research/223 §7).
-    /// La référence montre le titre « Ice Age Village » dans la plaque et le
-    /// chiffre de niveau dans l'étoile ; l'art `24_004` 269 / 1 ne les porte
-    /// pas (capture hors écran du lot -3). Ce sont donc deux couches texte,
-    /// peintes dans les fiches 7 et 12, après les deux montants.
-    #[test]
-    fn la_barre_porte_le_titre_et_le_chiffre_de_niveau_dans_la_plaque_et_l_etoile() {
-        assert_eq!(bar_text_rows(), [59, 60, 7, 12]);
-        assert_eq!(BAR_TITLE_KEY, "MessageHUD_Name");
-        assert_eq!(bar_level_text(2), "2");
-        assert_eq!(bar_level_text(12), "12");
-        // Géométrie : le titre est centré dans la plaque gauche (fiche 7),
-        // le chiffre dans l'étoile (fiche 12).
-        let mut rows = vec![vec![0i16; 16]; 100];
-        rows[7] = vec![1, 113, 7, 0, 25, 4, 269, -1];
-        rows[12] = vec![1, 92, 100, 0, 25, 4, 1, -1];
-        // `bar_amount_center` centre sur `x + mot5/2, y + mot6/2`.
-        assert_eq!(bar_amount_center(&rows, 7, 960), vec2(7. + 2., 0. + 134.));
-        assert_eq!(bar_amount_center(&rows, 12, 960), vec2(100. + 2., 0.));
-    }
-
+    /// La flèche orange est posée au-dessus de la bulle (research/223 §7).
     #[test]
     fn la_pointe_de_la_fleche_orange_tombe_sur_le_bord_haut_de_la_bulle() {
         let bulle = [815.0, 454.0, 119.0, 207.0];
