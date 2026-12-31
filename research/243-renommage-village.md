@@ -34,7 +34,22 @@ reste non affichable faute de fiche de panneau dans le cache local.
 | **8** | 7 | **233, 159** | **494 × 50** | **champ du nom** |
 | **9** | 7 | **268, 104** | **434 × 38** | **titre `MessageVillageNaming`** |
 
-Tous les `sprite` valent −1 : le panneau n'est que du texte. Les trois zones
+**Correction du 31 décembre** : pour les fiches de **type 1**, `[5]` est l'id de
+sprite (`name = 24 + 2·(id/100)` puis `id % 100`, cf. `intro.rs::Sprite::load`)
+et `[6]` l'image — ce ne sont donc pas largeur/hauteur. Les six fiches de
+type 1 sont le **cadre** du panneau et sont désormais peintes :
+
+| Fiche | Sprite | Image | x, y |
+|---|---|---|---|
+| 1 | 200 → `28_000` | 12 | 788, 61 |
+| 2 | 202 → `28_002` | 6 | 491, 191 |
+| 3 | 600 → `36_000` | 23 | 78, 212 |
+| 4 | 600 → `36_000` | 25 | 885, 212 |
+| 5 | 202 → `28_002` | 77 | 479, 184 |
+| 6 | 200 → `28_000` | 4 | 485, 268 |
+
+Pour les fiches de **type 7** (les zones de texte), `[5]`/`[6]` sont bien
+largeur/hauteur. Les trois zones
 de type 7 sont centrées sur x ≈ 480 dans l'espace 960 × 640, ce qui donne
 l'empilement titre / champ / bouton. C'est ce que le client peint ; les six
 fiches de type 1 restent non attribuées.
