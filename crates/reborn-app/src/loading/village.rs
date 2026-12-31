@@ -650,6 +650,22 @@ impl Pan {
         self.sample(now, Some((vec2(x, y - height * 0.5), 0.)));
     }
 
+    /// 00499958 relit l'échelle `DAT_019ac320` à chaque image : la cible
+    /// `(x, y − 160/échelle)` glisse avec elle de 1 à 2,2 pendant `MOVE` ms
+    /// (`00504e98`). On ne relance donc pas le glissement, on ne fait que
+    /// déplacer sa cible ; un saut (`008699d4`) recopie l'ancre.
+    fn reanchor(&mut self, target: Vec2, snap: bool) {
+        if snap {
+            self.from = target;
+            self.center = target;
+            self.start = 0;
+            self.landing = false;
+        } else if !self.landing {
+            self.center = target;
+        }
+        self.target = target;
+    }
+
     fn sample(&mut self, now: u64, request: Option<(Vec2, f32)>) -> Vec2 {
         let age = now.saturating_sub(self.start);
         if age < MOVE {
@@ -693,6 +709,14 @@ pub(super) struct Projection {
     /// Acteur tenu immobile pendant la réplique de Sid : `0071ee64` ne tourne
     /// pas pour lui tant qu'elle est ouverte (research/209).
     held: std::cell::Cell<Option<u32>>,
+    /// Point monde de l'acteur que `00499958` a ancré : l'ancre vaut
+    /// `(x, y − 160 / échelle)` et doit **suivre l'échelle** quand le passage
+    /// la fait glisser de 1 à 2,2 (`00504e98`), d'où la re-dérivation à
+    /// chaque image dans `update_camera`.
+    focus_world: std::cell::Cell<Option<[f32; 2]>>,
+    /// `0071ed54` → `00869bcc` : le retour sur Sid (acteur 0) glisse, les
+    /// autres ancrages sautent (`008699d4`).
+    focus_glide: std::cell::Cell<bool>,
     /// 0073cb08 : rectangle écran de la bulle dessinée au dernier `draw`.
     marker_rect: std::cell::Cell<Option<[f32; 4]>>,
     /// 0071e3bc : image de l'animation `0x30` de `24_004`.
@@ -1182,6 +1206,8 @@ impl Projection {
             quest_marker: std::cell::Cell::new(None),
             offer_posed: std::cell::Cell::new(None),
             held: std::cell::Cell::new(None),
+            focus_world: std::cell::Cell::new(None),
+            focus_glide: std::cell::Cell::new(false),
             marker_rect: std::cell::Cell::new(None),
             marker_frame,
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
@@ -1359,10 +1385,12 @@ impl Projection {
         // d'habitat : `sample` est donc appelé dans tous les cas.
         let mut pan = match self.pan.get() {
             Some(pan) => pan,
-            None => {
-                let (_, origin) = self.candidate.as_ref()?;
-                Pan::new(Vec2::from(*origin))
-            }
+            // Ancre de départ : la case du candidat s'il y en a un, sinon
+            // l'ancre de boot `004c51dc` (CENTER).
+            None => match self.candidate.as_ref() {
+                Some((_, origin)) => Pan::new(Vec2::from(*origin)),
+                None => Pan::new(Vec2::from(CENTER)),
+            },
         };
         let request = match self.candidate.as_ref() {
             Some((obj, _)) if framing || stage == Stage::Animal => {
@@ -1377,6 +1405,20 @@ impl Projection {
             _ => None,
         };
         pan.sample(now, request);
+        // 00499958 : l'ancre de la réplique est `(x, y − 160 / DAT_019ac320)`.
+        // L'échelle du passage glisse (`00504e98`), donc l'ancre est
+        // re-dérivée ici à chaque image : l'acteur reste à 160 unités sous le
+        // milieu, soit y = 480 sur 640.
+        let zoom = self
+            .passage
+            .sample(now)
+            .map(|(_, zoom, _)| zoom)
+            .or_else(|| self.passage.last_zoom.get());
+        if let (Some(world), Some(zoom)) = (self.focus_world.get(), zoom) {
+            if let Some(target) = Self::focus_anchor(world, Some(zoom)) {
+                pan.reanchor(target, !self.focus_glide.get());
+            }
+        }
         self.pan.set(Some(pan));
         Some(())
     }
@@ -1476,7 +1518,14 @@ impl Projection {
         };
         let [x, y] = walker.world;
         herd.stop(actor, now);
+        // Le point monde est mémorisé : `update_camera` re-dérive l'ancre
+        // avec l'échelle courante du passage à chaque image, même si
+        // l'échelle n'est pas encore connue ici (`last_zoom` nul avant
+        // `003c9e58`).
+        self.focus_world.set(Some([x, y]));
+        self.focus_glide.set(actor == 0);
         let zoom = self.passage.last_zoom.get();
+        eprintln!("Ancre 00499958 : acteur {actor} en ({x}, {y}), échelle {zoom:?}.");
         let Some(center) = Self::focus_anchor([x, y], zoom) else {
             return;
         };
@@ -1586,7 +1635,15 @@ impl Projection {
             // pour la liste triée des objets.
             (None, SHOP_CENTER)
         } else {
-            (None, CENTER)
+            // 00869bcc projette depuis l'ancre caméra `DAT_019acfa4/fb0` —
+            // celle que 008699d4 recopie (`00499958` : `y − 160/échelle`).
+            // La constante 004c51dc n'est que l'ancre de **départ** : la
+            // peindre à chaque image gelait la caméra et l'ancre de la
+            // réplique n'avait aucun effet (Sid restait au milieu).
+            (
+                None,
+                self.pan.get().map_or(CENTER, |pan| pan.center.to_array()),
+            )
         };
         let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
         let view = Viewport::new([width, 640], size)?;
@@ -2371,6 +2428,47 @@ mod tests {
         assert_eq!(passage.sample(1000), Some((1000, 1., None)));
         let (_, zoom, _) = passage.sample(1130).unwrap();
         assert!((zoom - 585. / 506.).abs() < 0.001, "{zoom}");
+    }
+
+    /// 00499958 : l'ancre de la réplique vaut `(x, y − DAT_0198695c >> 2 /
+    /// échelle)`, soit 160 unités sous le milieu -> l'acteur tombe à y = 480
+    /// sur 640 (0,75 de la hauteur), en bas de l'écran, comme sur la capture
+    /// de l'original. L'échelle glisse de 1 à 2,2 pendant le passage
+    /// (`00504e98`) : `Pan::reanchor` re-dérive la cible à chaque image et
+    /// l'acteur reste à 480 à toutes les échelles.
+    #[test]
+    fn l_ancre_de_la_replique_pose_l_acteur_a_480_sur_640() {
+        let actor = [12., 40.];
+        let mut passage = Passage::default();
+        passage.begin(0);
+        for now in [0, 500, 1300, 1500, 1999, 2000, 4000] {
+            let (_, zoom, _) = passage.sample(now).unwrap();
+            let anchor = Projection::focus_anchor(actor, Some(zoom)).unwrap();
+            let mut pan = Pan::new(anchor);
+            pan.reanchor(anchor, true);
+            let [_, y] = screen(actor, pan.center.to_array(), zoom, [320., 320.]);
+            assert!((y - 480.).abs() < 0.01, "zoom {zoom} -> y {y}");
+        }
+    }
+
+    /// Le saut (`008699d4`) recopie l'ancre sans glisser ; le retour sur Sid
+    /// (`00869bcc`) glisse vers la cible et la tient quand l'échelle change.
+    #[test]
+    fn l_ancre_suit_l_echelle_sans_relancer_le_glissement() {
+        let mut pan = Pan::new(vec2(0., 0.));
+        pan.glide(vec2(0., 10.), 0);
+        // La cible glisse avec l'échelle : le glissement en cours la suit
+        // (`target` change, `start` et `from` restent).
+        pan.reanchor(vec2(0., 20.), false);
+        assert_eq!(pan.sample(500, None), vec2(0., 10.));
+        pan.reanchor(vec2(0., 30.), false);
+        assert_eq!(pan.sample(1000, None), vec2(0., 30.));
+        assert_eq!(pan.target, vec2(0., 30.));
+        assert!(!pan.landing);
+        let mut jump = Pan::new(vec2(5., 5.));
+        jump.reanchor(vec2(1., 2.), true);
+        assert_eq!(jump.center, vec2(1., 2.));
+        assert_eq!(jump.target, vec2(1., 2.));
     }
 
     #[test]
