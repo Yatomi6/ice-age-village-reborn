@@ -78,6 +78,16 @@ fn cell_at(center: Vec2, offset: Vec2, zoom: f32) -> Option<[i32; 2]> {
     GRID.cell((center + offset / zoom).to_array().map(|v| v as i32))
 }
 
+// Le panoramique change le centre, la pose change le point monde de l’objet.
+fn drag_target(base: Vec2, start: Vec2, p: Vec2, zoom: f32, placing: bool) -> Vec2 {
+    let shift = (p - start) / zoom;
+    if placing {
+        base + shift
+    } else {
+        base - shift
+    }
+}
+
 fn origin(rect: Rect) -> [f32; 2] {
     GRID.project([rect.x as f32, rect.y as f32])
         .map(|v| v as f32)
@@ -447,10 +457,11 @@ impl Projection {
             }
             return Some(placing);
         }
+        let target = drag_target(base, start, p, zoom, placing);
         if placing {
-            self.propose(base, delta, zoom);
+            self.propose(target, Vec2::ZERO, zoom);
         } else {
-            self.pan.set(Some(Pan::new(base - delta / zoom)));
+            self.pan.set(Some(Pan::new(target)));
         }
         Some(true)
     }
@@ -562,7 +573,7 @@ mod tests {
     }
 
     #[test]
-    fn pan_changes_the_proposal_pivot_and_depth_before_arrival() {
+    fn drag_changes_the_proposal_pivot_and_depth_before_arrival() {
         let r = Rect {
             x: 4,
             y: 7,
@@ -576,7 +587,14 @@ mod tests {
         let target = Vec2::from(origin(Rect { x: 8, y: 8, ..r }));
         let zoom = 2.;
         let delta = (target - start) * zoom;
-        let cell = cell_at(start + delta / zoom, Vec2::ZERO, zoom).unwrap();
+        let press = vec2(640., 470.);
+        let moved = drag_target(start, press, press + delta, zoom, true);
+        assert_eq!(moved, target);
+        assert_eq!(
+            drag_target(start, press, press + delta, zoom, false),
+            start - delta / zoom
+        );
+        let cell = cell_at(moved, Vec2::ZERO, zoom).unwrap();
         assert_eq!(cell, [8, 8]);
         assert_eq!(cell_at(start, delta, zoom), Some(cell));
         let next = old.preview(&grid, cell, true).unwrap();

@@ -250,6 +250,17 @@ fn bar_paint_scale(row: &[i16], unit: Vec2, width: i32) -> Vec2 {
     )
 }
 
+// Capturer le bouton dès l’appui, même si la levée arrive dans la même image.
+// Sortir du bouton ne transforme jamais cet appui en glissement du terrain.
+fn placement_input(
+    previous: Option<(usize, bool)>,
+    pressed: bool,
+    hit: Option<usize>,
+) -> Option<(usize, bool)> {
+    let start = if pressed { hit? } else { previous?.0 };
+    Some((start, hit == Some(start)))
+}
+
 pub(in crate::loading) struct Habitat {
     rows: Vec<Vec<i16>>,
     buttons: Sprite,
@@ -1765,13 +1776,13 @@ impl Habitat {
                     point.to_array(),
                 )
             });
-        let start = if is_mouse_button_pressed(MouseButton::Left) {
-            hit
-        } else {
-            self.placement_press.get().map(|(i, _)| i)
-        };
-        self.placement_press.set(start.map(|i| (i, hit == Some(i))));
-        let active = start.filter(|&i| hit == Some(i));
+        let input = placement_input(
+            self.placement_press.get(),
+            is_mouse_button_pressed(MouseButton::Left),
+            hit,
+        );
+        self.placement_press.set(input);
+        let active = input.and_then(|(i, inside)| inside.then_some(i));
         self.confirm_press
             .set((!moving && active == Some(0)).then_some(point));
         let pressed = |i| {
@@ -2538,6 +2549,21 @@ fn clicked_panel_phase(bubble_hit: bool, story_actor: Option<u32>) -> Option<que
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn short_click_stays_on_the_original_placement_control() {
+        for i in 0..3 {
+            let press = super::placement_input(None, true, Some(i));
+            assert_eq!(press, Some((i, true)));
+            assert_eq!(super::placement_input(press, false, Some(i)), press);
+            assert_eq!(super::placement_input(press, false, None), Some((i, false)));
+            assert_eq!(
+                super::placement_input(press, false, Some((i + 1) % 3)),
+                Some((i, false))
+            );
+            assert_eq!(super::placement_input(None, false, Some(i)), None);
+        }
+    }
+
     use super::*;
 
     #[test]
