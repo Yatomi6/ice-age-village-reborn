@@ -38,10 +38,12 @@ const ACTIONS: [(usize, &str); 5] = [
     (98, "MessageHUD_Tools_Menu"),
 ];
 const POINTERS: [usize; 3] = [52, 50, 52];
-const MESSAGES: [&str; 3] = [
+const MESSAGES: [&str; 5] = [
     "TutorialsTutorial_1_Habitat_Tools",
     "TutorialsTutorial_1_Habitat_Shop",
     "TutorialsTutorial_2_Animal_Habitat", // 006fb6c8, 01673377
+    "TutorialsUP23_Currency_Popup1",      // 006fa984
+    "TutorialsUP23_Currency_Popup2",      // 006fab60
 ];
 // 6642c0/663d7c : [a−2,a+w+2] × [b−2,b+h+2], élargi de 10 en X pour 79 et 87
 // quand *1982e88 est nul. Boîtes logiques dérivées des fiches (research 68 §4).
@@ -587,7 +589,7 @@ impl Habitat {
         for pointer in POINTERS
             .into_iter()
             .chain([DRAWER])
-            .chain(market.as_ref().map(|_| 51))
+            .chain(market.as_ref().into_iter().flat_map(|_| [51, 49]))
         {
             let anim = *hud.anims.get(pointer)?;
             Timeline::new(anim, &hud.aframes, hud.frames.len(), DEFAULT_TICK_MS)?;
@@ -1033,6 +1035,22 @@ impl Habitat {
             }
             return;
         }
+        // 006fa984 / 006fab60 : consignes P0, direction 0 (01673110).
+        if let Some((index, row)) = currency_hint(self.guide6.get()) {
+            let (message, frame) = &self.messages[index];
+            self.draw_consigne(
+                screen,
+                view,
+                unit,
+                w as i32,
+                elapsed,
+                message,
+                *frame,
+                49,
+                Some(bar_position(&self.rows, row, w as i32) + vec2(0., 20.)),
+            );
+            return;
+        }
         // Cas 2 (006faf54) : 006f6830(manager, 0) masque la bulle ; le
         // panneau 0x13 ouvert par FUN_00494228 n'est pas encore décodé (U030).
         let step = match self.step() {
@@ -1140,7 +1158,10 @@ impl Habitat {
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
         // Suivre la définition affichée, même si le moteur a déjà changé active.
-        if self.quest_panel.borrow().is_none() && self.quest_offer.get().is_none() {
+        if currency_hint(self.guide6.get()).is_none()
+            && self.quest_panel.borrow().is_none()
+            && self.quest_offer.get().is_none()
+        {
             if let Some(index) = self.quest_def.get() {
                 let mut log = self.quests.borrow_mut();
                 let level = self.game.borrow().level;
@@ -1541,6 +1562,9 @@ impl Habitat {
         self.step_started.set(elapsed);
         self.guide6.set(0);
         if completed.is_some() {
+            // Le profil market prévisualise la branche +2d de 006fa838
+            // après récompense (004e6ff8), sans créditer de gain supposé.
+            self.guide6.set(GUIDE6_COINS);
             self.quest_offer.set(None);
             self.quest_rect.set(None);
         }
@@ -1562,6 +1586,16 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
+        // 00530348 : un relâchement produit un seul événement 0x42.
+        if currency_hint(self.guide6.get()).is_some() {
+            self.guide6.set(if self.guide6.get() == GUIDE6_COINS {
+                GUIDE6_ACORNS
+            } else {
+                0
+            });
+            self.step_started.set(elapsed);
+            return true;
+        }
         // La réplique de Sid se ferme au premier clic, quel qu'il soit : elle
         // n'ouvre pas P24 (research/193).
         if self.quest_greeting.get() {
@@ -1825,6 +1859,16 @@ const GUIDE6_PANEL: u8 = 2;
 const GUIDE6_P30: u8 = 3;
 const GUIDE6_CONFIRM: u8 = 6;
 const GUIDE6_READY: u8 = 7;
+const GUIDE6_COINS: u8 = 8;
+const GUIDE6_ACORNS: u8 = 9;
+
+fn currency_hint(state: u8) -> Option<(usize, usize)> {
+    match state {
+        GUIDE6_COINS => Some((3, 1)),
+        GUIDE6_ACORNS => Some((4, 3)),
+        _ => None,
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Guide6Step {
@@ -1970,6 +2014,7 @@ mod tests {
             }
             let mut hud = screen.preview.take().unwrap();
             hud.family.set(Some(family));
+            assert!(hud.quests.get_mut().accept("Breeding1", 24000));
             hud.guide6.set(GUIDE6_PANEL);
             let panel = hud.panel.as_ref().unwrap();
             panel.set_selection_state(companion::GUIDE6_SELECTION_STATE);
@@ -2004,8 +2049,21 @@ mod tests {
                 hud.family.get().unwrap().market_balances()[1],
                 family.market_balances()[1]
             );
-            hud.draw(&screen, [960, 640], 29000, None);
+            hud.draw(&screen, [1280, 720], 29000, None);
             next_frame().await;
+            assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
+            let place = vec2(372., 501.);
+            assert!(hud.release_at([960, 640], place, 30000, Some(family)));
+            assert!(hud.nursery.borrow().slots()[0].is_free());
+            assert!(hud.quests.borrow().is_completed("Breeding1"));
+            for (now, phase) in [(31000, GUIDE6_COINS), (32000, GUIDE6_ACORNS)] {
+                assert_eq!(hud.guide6.get(), phase);
+                hud.draw(&screen, [960, 640], now, None);
+                next_frame().await;
+                assert!(hud.release_at([960, 640], place, now, Some(family)));
+            }
+            assert_eq!(hud.guide6.get(), 0);
+            assert_eq!(hud.nursery.borrow().now_ms(), 30000);
             assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
         });
     }
