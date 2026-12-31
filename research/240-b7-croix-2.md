@@ -42,3 +42,34 @@ précède la fiche 83 dans `STATIC_ROWS` (donc qu'elle est peinte sous le fond).
   fiche 83 (fond du panneau) ; le candidat fiche 82 (`28_002`, frame 102,
   `FillRect` blanc 431×150, drapeau `0x40`) n'est toujours pas tranché →
   UNKNOWNS.
+
+## 5. Deuxième retour du propriétaire : « ce n'est toujours pas bon »
+
+Mesure de la référence (capture de l'original du 30 décembre, 1914×1048,
+recadrée 400×260+1520+0) : le bouton de fermeture est un **disque blanc** avec,
+dedans, un **disque rouge** portant une **croix blanche**. Aucun carré : la
+frame 12 de `28_000` telle que le client la compose (FillRect rouge 54×54 +
+deux Image) **ne peut pas** donner ce dessin, quel que soit l'ordre.
+
+- `28_000.png` contient pourtant un **disque rouge à croix blanche** (bas du
+  paquet) et un carré rouge à croix blanche (bas gauche) : les deux variantes
+  existent dans l'atlas.
+- `28_002.png` contient des **anneaux/disques blancs** et des pièces d'UI.
+- La **fiche 82** (`19_019`, id 214, `x 918`, `y 54`, `28_002` frame 102,
+  bounds 63×65) n'est **jamais dessinée** par le client : c'est le seul
+  candidat au disque blanc, mais son unique module (`FillRect` blanc 431×150,
+  drapeau `0x40`) ne s'interprète pas comme un disque sans décodage.
+- Conclusion : le défaut n'est plus l'ordre de dessin mais **la composition du
+  bouton** (disque blanc + disque rouge + croix). Interdit d'inventer : à
+  trancher par décodage des frames 12 de `28_000` et 102 de `28_002` (modules
+  et rects d'atlas), puis par comparaison pixel à pixel.
+
+### Recette de capture (à réutiliser)
+
+1. `bash tools/agent.sh env env REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh &`
+2. La prévisualisation ouvre d'abord le **dialogue du tutoriel** : il faut
+   cliquer (flèche en bas à droite) jusqu'à « C'est parti ! » puis jusqu'à P19.
+   `xdotool mousemove 1195 600 click 1` en boucle.
+3. `fenetre-jeu.sh` maximise la fenêtre et elle passe **derrière** le terminal :
+   `xdotool windowraise $(xdotool search --class miniquad-application | head -1)`
+   puis `grim -g "3,29 1914x1048"`.
