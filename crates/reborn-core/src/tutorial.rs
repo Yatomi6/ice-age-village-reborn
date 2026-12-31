@@ -259,8 +259,7 @@ pub fn first_habitat_anchor_filtered(
     let (x, y) = grid.market_anchor(rect, Mask::Object(bits))?;
     rect.x = x;
     rect.y = y;
-    let strict = if bits & 4 != 0 { bits | 0x10 } else { bits };
-    (!grid.blocked(rect, Mask::Object(strict), crate::village::Bounds::Strict)).then_some((x, y))
+    grid.can_place(rect, bits).then_some((x, y))
 }
 
 /// 0070bd80 puis 00709fec, pour +ec ≤ 4 (research/81).

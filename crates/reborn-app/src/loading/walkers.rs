@@ -440,13 +440,25 @@ impl Herd {
         (true, next != cell)
     }
 
+    pub(super) fn grid(&self) -> Option<Grid> {
+        Grid::new(self.width, self.height, self.cells.clone())
+    }
+
+    /// 0073cff8 → 0065cf68, avant le déplacement de la copie.
+    pub(super) fn release(&mut self, rect: Rect, mask: u32) {
+        if let Some(mut grid) = self.grid() {
+            grid.release(rect, mask);
+            self.cells = grid.cells().to_vec();
+        }
+    }
+
     /// 0073bdf4 puis 0065ced4 : empreinte d'un élément posé, cases hors
     /// grille ignorées et aucun compteur par occupant (`0065ce10` fait un OU
     /// avec le masque puis retire le bit vide 0x01 si le résultat dépasse 1).
     /// Appelé par 0070f130 depuis 0070bdd0, au début de l'effet d'arrivée de
     /// l'habitat : l'aperçu seul (00714304) ne touche pas la grille.
     pub(super) fn occupy(&mut self, rect: Rect, mask: u32) {
-        if let Some(mut grid) = Grid::new(self.width, self.height, self.cells.clone()) {
+        if let Some(mut grid) = self.grid() {
             grid.occupy(rect, mask);
             self.cells = grid.cells().to_vec();
         }
@@ -999,6 +1011,55 @@ mod tests {
 
     fn grid(fill: u32) -> Vec<u32> {
         vec![fill; (W * H) as usize]
+    }
+
+    #[test]
+    fn move_releases_then_restores_or_commits_the_whole_footprint() {
+        use reborn_core::village::{Mask, Rect};
+        let mut herd = super::Herd::empty();
+        herd.width = 14;
+        herd.height = 14;
+        herd.cells = vec![1; 14 * 14];
+        let old = Rect {
+            x: 8,
+            y: 3,
+            width: 4,
+            height: 4,
+        };
+        let mask = 0x46;
+        herd.occupy(old, mask);
+        let before = herd.cells.clone();
+        herd.release(old, mask);
+        let grid = herd.grid().unwrap();
+        assert!(grid.can_place(old, mask));
+        herd.occupy(old, mask);
+        assert_eq!(herd.cells, before);
+
+        herd.release(old, mask);
+        let next = grid
+            .placement_anchor(Rect { x: 3, y: 7, ..old }, Mask::Object(mask))
+            .unwrap();
+        assert_eq!((next.x, next.y), (3, 7));
+        herd.occupy(next, mask);
+        let grid = herd.grid().unwrap();
+        assert!(grid.can_place(old, mask));
+        assert!(!grid.can_place(next, mask));
+        assert!(!grid.can_place(Rect { x: 6, y: 10, ..old }, mask));
+        assert!(!grid.can_place(Rect { x: -1, ..old }, mask));
+        assert!(!grid.can_place(Rect { y: 11, ..old }, mask));
+        for obstacle in [0x400, 0x802, 2, 0x10] {
+            let mut blocked = grid.clone();
+            blocked.occupy(
+                Rect {
+                    x: 11,
+                    y: 6,
+                    width: 1,
+                    height: 1,
+                },
+                obstacle,
+            );
+            assert!(!blocked.can_place(old, mask));
+        }
     }
 
     #[test]
