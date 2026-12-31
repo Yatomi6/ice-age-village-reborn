@@ -14,6 +14,18 @@ Travaille en français. Lis `AGENTS.md`,
 >    **flèches vertes en bas à droite** des panneaux de dialogue ;
 > 3. il manque **l'événement de renommage du village**. »
 
+## Capturer ton écran (obligatoire pour vérifier)
+
+```bash
+REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh &
+sleep 8
+GEOM=$(bash tools/infra/fenetre-jeu.sh 1280x720)   # -> "x,y 1280x720"
+grim -g "$GEOM" /tmp/shot.png
+```
+
+Voir `docs/progress/captures-ecran.md` (et le repli hors écran par test ignoré
+`REBORN_TEST_CAPTURE`). Captures **hors dépôt**.
+
 ## Ce qu'il faut faire
 
 ### 1. L'éclosion dans l'habitat
