@@ -6,7 +6,7 @@ use std::{cell::Cell, collections::BTreeMap};
 
 // 0055e500, 19_019 au repos. Les lecteurs dynamiques restent séparés.
 const STATIC_ROWS: &[usize] = &[
-    2, 4, 32, 34, 83, 134, 135, 136, 137, 161, 162, 163, 170, 171, 172, 231,
+    2, 4, 5, 32, 34, 83, 134, 135, 136, 137, 161, 162, 163, 170, 171, 172, 231,
 ];
 
 // 00494594–004945ac, UI+848 au premier affichage.
@@ -753,7 +753,7 @@ mod tests {
         assert_eq!(CLOSE_ROW, 5);
         assert_eq!(CLOSE_SHEET, 200);
         assert_eq!(CLOSE_FRAME, 12);
-        // Hors de la liste statique : `draw` la peint après tout le reste.
-        assert!(!STATIC_ROWS.contains(&CLOSE_ROW));
+        // La croix reste dans la liste statique, avant le fond du panneau.
+        assert!(STATIC_ROWS.contains(&CLOSE_ROW));
     }
 }
