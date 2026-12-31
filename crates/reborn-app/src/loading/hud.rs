@@ -3070,9 +3070,10 @@ fn hud_barre_capture() {
     use macroquad::prelude::*;
     let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
     let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    let read = |k: &str, d: i32| std::env::var(k).map_or(d, |v| v.parse().expect("entier attendu"));
     let mut conf = crate::window_conf();
-    conf.window_width = 1280;
-    conf.window_height = 720;
+    conf.window_width = read("REBORN_TEST_W", 1280);
+    conf.window_height = read("REBORN_TEST_H", 720);
     conf.window_resizable = false;
     macroquad::Window::from_config(conf, async move {
         let mut screen = LoadingScreen::load(&cache).unwrap();
