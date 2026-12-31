@@ -6,7 +6,7 @@ courante. À transformer en écarts + lots.
 
 ## Déjà suivis dans `ecarts-tutoriel.md`
 
-1. **V4** — l'ombre au sol des oiseaux manque.
+1. ~~**V4** — l'ombre au sol des oiseaux manque.~~ **clos** (lot `v2-ombres-3`, validé le 31 décembre).
 2. **B4** — le fond derrière la boutique ne correspond pas.
 3. **B7** — la croix de fermeture de la boutique est incorrecte.
 4. **H3** — impossible de déplacer l'habitat pendant le tutoriel.
