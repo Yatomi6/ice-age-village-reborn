@@ -16,3 +16,11 @@ bash tools/agent.sh env cargo test --locked -p reborn-app loading::
 bash tools/agent.sh env env REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 cargo test --locked -p reborn-app probe_nursery -- --ignored --nocapture
 bash tools/agent.sh env env REBORN_HUD_PREVIEW=market REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
 ```
+
+## Reprise après essai du fond et de la sortie
+
+Cette reprise remplace le blocage de la pose décrit en tête de fiche. [Sources](../../research/229-nurserie-fin.md). P30 applique le bit horizontal de la ligne 0. Le clic sur la fiche 5 au moins 450 ms après validation libère le premier nid en mémoire, émet 11 et ferme P30. Le profil market prévisualise ensuite, quand Breeding1 est terminée, les deux consignes P0 de Sid sur les pièces et les glands. Un relâchement par consigne. Le marqueur suivant peut ensuite être calculé.
+
+La sonde privée ci-dessus accepte Breeding1 avant P6 et teste le parcours jusqu'au retour sans consigne. Dessin du nid prêt en 1280 × 720, clics et dialogues en 960 × 640. 154 tests loading réussis, 3 ignorés, sonde isolée réussie. Comparaison visuelle propriétaire encore nécessaire.
+
+U039 reste ouvert pour l'animation P54, le rendu du bébé dans le monde, le panneau de récompense P9, le relevé de l'option 16 et le prix. Dans market, le passage aux consignes simule la fermeture de P9 avec cette option active. Aucun gain ajouté. Les deux consignes de devises sont postérieures à la pose. Aucune réplique supplémentaire prouvée avant la pose. Aucune sauvegarde disque.
