@@ -2,29 +2,52 @@
 
 ## Ce qui a été fait
 
-- Nouvelle référence propriétaire (31 décembre, 1914×1048) re-mesurée au pixel :
-  barre **844 × 22 px** (confirmée, inchangée), **capitale 14 px**, **hauteur
-  d'x 10 px**, **ligne de texte 860 px**, ligne de base à **33 px** de la barre
-  (research/239).
-- **Police identifiée** : **Roboto** (système Android), d'après x/capitale 0,714
-  et les formes ; le cache ne contient que `fonts/glyph-map.json` (glyphes
-  bitmap 1_000/1_001), aucun TTF. Le corps reste **20,5 px à 1914** : il est
-  confirmé par la capitale (19,7 px déduits de Roboto) et par la largeur.
-- `LoadingMetrics` gagne `text_cap_height` et `text_line_width` (constantes
-  sourcées, aucune valeur inventée), et un test compare barre, capitale, ligne
-  et écart de ligne de base sur **deux** écrans (960×600, 1280×720).
+- **La cause du « toujours pas bon »** : trois défauts, tous corrigés.
+  1. les fractions étaient rapportées à **1914** (largeur de l'image) au lieu du
+     **viewport de jeu 1863 px** (bandes noires x 0→24 et 1889→1913) : tout
+     était 2,7 % trop petit et le fond mal aligné ;
+  2. le texte était dessiné avec la police par défaut de macroquad
+     (**ProggyClean**, monospace) au lieu de **Roboto**, la police système
+     Android de la `TextView` de `loadingbg.xml` ;
+  3. il manquait la **plaque sombre** derrière le texte (alpha 0,59, teinte
+     49/69/71) et l'**ombre cyan** du `TextView` (`shadowColor` #FF00CCFF,
+     dx/dy 1, `shadowRadius` 2), et le 9-patch
+     `data_downloader_background.9.png` était étiré plein écran alors que la
+     capture montre le fond seul.
+- Mesures : `research/239-chargement-taille-3.md` (tableau comparatif).
+- **La police est chargée depuis le cache** : `<cache>/fonts/Roboto-Regular.ttf`,
+  copiée de `/var/lib/waydroid/rootfs/system/fonts/Roboto-Regular.ttf` (le
+  système de l'appareil de l'essai ; aucun TTF dans l'APK). Absente, le texte
+  n'est pas dessiné (U070).
 
-## Commandes
+## Vérification
+
+```bash
+# capture hors écran de notre écran de chargement (aucun Xvfb requis : DISPLAY=:0)
+REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh REBORN_TEST_CAPTURE=/tmp/nous.png \
+  REBORN_TEST_W=1863 REBORN_TEST_H=1048 REBORN_TEST_PROGRESS=0 \
+  cargo test --locked -p reborn-app demarrage_capture -- --ignored --nocapture
+```
+
+Résultat : barre 844 × 22 px à x 509→1352 / y 999→1020 (identique à la
+capture), plaque à 1 px, capitale 14 px identique, ligne de texte 887 px contre
+892 px (0,6 %), ligne de base 966 identique.
 
 ```bash
 cargo test --locked -p reborn-app demarrage   # 9 passed
-./dev check
+./dev check                                   # OK, 85 tests Python
 ```
 
 ## Limites
 
-- Pas de nouvelle capture de notre écran ce lot (budget d'appels) : la
-  comparaison visuelle réelle reste à refaire.
-- Le panneau sombre translucide derrière le texte n'est pas reproduit.
-- L'écart d'avance de ~5 % entre la police de macroquad et Roboto reste ouvert
-  (U068) : impossible de charger Roboto sans TTF dans l'APK.
+- L'avance de macroquad reste 0,6 % plus étroite que celle d'Android.
+- Le flou de l'ombre (rayon 2) est approché par 16 copies à alpha 0,02.
+- `~/iav-cache` n'a pas reçu la police (seul `/var/tmp/reborn-p55.qVWSpREh`).
+
+## Pour le propriétaire
+
+Copier la police une fois si le cache change :
+
+```bash
+cp /var/lib/waydroid/rootfs/system/fonts/Roboto-Regular.ttf <cache>/fonts/
+```

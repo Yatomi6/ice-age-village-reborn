@@ -1,40 +1,75 @@
-# 239 — Chargement : capitale, ligne de texte et police (capture du 31 décembre)
+# 239 — Chargement : viewport 1863, police Roboto, plaque et ombre
 
-- **Référence : capture propriétaire hors dépôt**
-  `/home/yatomi/Pictures/Screenshots/screenshot-2026-12-31_19-23-47-waydroid.png`,
-  1914×1048 (viewport actif x 25→1888 = 1863 px), écran de chargement de
-  l'original avec le village derrière. Relevé au pixel (décompression `txt:-` de
-  la zone y 920→1010, luminance > 200 pour les glyphes, == 255 pour la barre).
-- **Barre re-mesurée, inchangée** : x 534→1377, y 999→1020 = **844 × 22 px**,
-  coins ~3 px, marge basse 28 px (bas de l'image à 1048) — identique à la
-  mesure de research/234 ; les fractions `loading_metrics` sont confirmées.
-  Le dénominateur reste **1914** (largeur de la capture), qui est celui validé
-  à l'écran par le lot -2 ; passer à 1863 (viewport actif) élargirait la barre
-  de 24 px par rapport au rendu capturé, donc non retenu.
-- **Texte, nouveaux relevés** (colonnes du « P » de *Play healthy!* ) :
-  capitale « P » x 519→532, y **952→965 = 14 px** ; hauteur d'x « a »
-  x 536→543, y 956→965 = **10 px** ; jambage du « y » jusqu'à y 969 ; ligne de
-  base y 966. La phrase entière couvre x **519→1378 = 860 px**. Écart ligne de
-  base → haut de la barre (y 999) : **33 px**, comme codé
-  (`TEXT_PADDING_RATIO` + `TEXT_MARGIN_BOTTOM_RATIO` = 16,5 px × 2).
-- **Police** : rapport x/capitale 10/14 = 0,714, « g » simple étage, « y » à
-  queue droite, « t » à coupe oblique → **Roboto**, la police `sans-serif` du
-  système Android (`android:text` 12 sp de `loadingbg.xml`, densité 180 ppp).
-  Le cache local ne contient **que** `fonts/glyph-map.json` (glyphes bitmap
-  `1_000`/`1_001` des autres écrans) : aucun TTF dans l'APK. L'écran de
-  chargement n'utilise donc pas les bitmap du jeu, mais la police système ; le
-  client, lui, dessine avec la police embarquée de macroquad.
-- **Corps du texte** : Roboto a une capitale de 1456/2048 = 0,7109 em ; 14 px de
-  capitale ⇒ **19,7 px de corps**, ce qui recoupe les 20,5 px tirés de la
-  largeur (research/234). `TEXT_SIZE_RATIO` reste **20,5/1914** : à 1280 px de
-  large il donne 14 px, soit une ligne de 591 px ; l'écart de 5 % avec Roboto
-  vient de l'**avance** de notre police de rendu, pas du corps.
-- **Tests** : `loading_bar_cap_height_and_text_line_keep_the_reference_share_on_two_screens`
-  vérifie, sur 960×600 et 1280×720, la part de largeur de la barre (44,096 %),
-  de la capitale (0,731 % ± 0,06), de la ligne (44,93 % ± 2, la tolérance
-  venant de l'arrondi du corps à l'entier) et l'écart ligne de base/barre
-  (1,724 %) ; plus le rapport x/capitale 0,714.
-- **Ouvert** : (a) la police exacte ne peut pas être chargée (aucun TTF dans
-  l'APK ni dans le cache) — l'avance reste celle de macroquad ; (b) le panneau
-  sombre translucide derrière le texte (~ y 931→984) n'est toujours pas
-  reproduit ; (c) aucune capture à l'écran refaite ce lot (budget).
+Référence propriétaire hors dépôt :
+`/home/yatomi/Pictures/Screenshots/screenshot-2026-12-31_19-23-47-waydroid.png`,
+1914×1048. Mesures au pixel sur la capture et sur **notre** rendu hors écran
+(`demarrage_capture`, window 1863×1048).
+
+## 1. Le dénominateur est 1863, pas 1914
+
+- La capture porte **deux bandes noires** : x 0→24 et 1889→1913 (vérifié sur la
+  ligne y 700 : `(0,0,0)` sur tout le bord). La zone de jeu réelle est
+  **x 25→1888 = 1863 px**, la même que le bloc studios (research/179).
+- Preuve : la plaque et la barre y sont centrées au pixel — centres 931 et
+  931,5 pour un viewport centré à 931,5. Rapporter les fractions à 1914
+  rétrécissait **tout** de 2,7 %.
+- Une fenêtre 1280×720 a exactement le rapport de l'original (1,7777) : les
+  fractions en largeur suffisent, et `loading_bg.png` étiré au viewport colle à
+  la capture à **3,9/255 d'erreur moyenne** (zone 400×200 en haut de page).
+
+## 2. Le fond : `loading_bg.png` seul, aucun voile plein écran
+
+`data_downloader_background.9.png` (1024×577, opaque, centre bleu 71,141,192)
+n'est **pas** peint : la capture égale le fond à 3,9/255 près. Le tirage plein
+écran de ce 9-patch est supprimé.
+
+## 3. La police : Roboto (police système Android)
+
+- `loadingbg.xml` (AXML décodé) : la racine est un `LinearLayout`, l'enfant un
+  **`TextView`** (`textSize` 12 sp, `textColor` -1 = blanc, `gravity` 81,
+  `padding` 8 dp, `layout_marginBottom` 8 dp) puis un `ProgressBar`. Un
+  `TextView` Android se dessine avec `sans-serif` = **Roboto**.
+- L'APK ne contient **aucun TTF** ; le cache ne porte que
+  `fonts/glyph-map.json` (glyphes bitmap 1_000/1_001, autres écrans). Le lot -2
+  dessinait donc avec la police par défaut de macroquad =
+  **`ProggyClean.ttf`** (monospace 8×8, `macroquad-0.4.16/src/ProggyClean.ttf`) :
+  texte trop large, trop maigre, lettres monospacées.
+- Source de la police : le **système Android de l'appareil de l'essai**,
+  `/var/lib/waydroid/rootfs/system/fonts/Roboto-Regular.ttf` (2 372 548 o),
+  copiée dans le cache local en `fonts/Roboto-Regular.ttf` et chargée par
+  `load_ttf_font_from_bytes`. Absente : le texte n'est pas dessiné (pas de
+  police de repli inventée, U070).
+- Mesures après correction : texte **x 498→1384 (887 px)** contre 493→1384
+  (892 px) sur la capture — 5 px d'écart (0,6 %) ; **capitale 14 px** de part et
+  d'autre ; ligne de base à 966. Les formes sont les mêmes.
+
+## 4. Plaque et ombre
+
+- **Plaque** sombre derrière le texte : x 479→1383, y 932→984 du viewport =
+  **905 × 53 px**, centrée, à 63 px du bas. Teinte et alpha obtenus par
+  régression linéaire de la capture sur `loading_bg.png` agrandi : la sortie
+  vaut 0,41 × fond + (28,7 | 40,8 | 41,7) → **alpha 0,59**, teinte
+  **(49, 69, 71)**.
+- **Ombre** du texte, lue dans `loadingbg.xml` : `shadowColor` = -16724737 =
+  **#FF00CCFF** (cyan), `shadowDx` = 1,0, `shadowDy` = 1,0, `shadowRadius` =
+  2,0. macroquad n'a pas de flou : rayon approché par 16 copies du texte sur un
+  cercle de 2 px à alpha 0,02 (cumul ≈ 0,25 au centre ; la capture donne ~0,15
+  sur un pixel d'ombre).
+
+## 5. Tableau comparatif final (fenêtre 1863×1048 = viewport de l'original)
+
+| Élément | Référence | Chez nous | Écart |
+|---|---|---|---|
+| Barre (x) | 509→1352 (844 px) | 509→1352 (844 px) | 0 |
+| Barre (y) | 999→1020 (22 px) | 999→1020 (22 px) | 0 |
+| Plaque | x 479→1382, y 932→984 | x 479→1383, y 932→984 | ≤ 1 px |
+| Texte (ligne) | x 493→1384 (892 px) | x 498→1384 (887 px) | 5 px (0,6 %) |
+| Capitale « P » | y 952→965 (14 px) | y 952→965 (14 px) | 0 |
+| Ligne de base | 966 | 966 | 0 |
+
+## 6. Ouvert
+
+- L'avance des glyphes reste celle du rastériseur de macroquad : 5 px de moins
+  sur 892. Le corps (20 px à 1863) et la capitale sont justes.
+- Le flou réel de l'ombre (rayon 2) n'est qu'approché par 16 copies.
+- Léger halo du texte : voir U070 et U071.
