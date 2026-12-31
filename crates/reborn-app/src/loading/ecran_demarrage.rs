@@ -60,6 +60,24 @@ const TEXT_SIZE_RATIO: f32 = 20.5 / CAPTURE_WIDTH_PX;
 // comme dans `loadingbg.xml` (`padding` 8 dp + `layout_marginBottom` 8 dp).
 const TEXT_PADDING_RATIO: f32 = 16.5 / CAPTURE_WIDTH_PX;
 const TEXT_MARGIN_BOTTOM_RATIO: f32 = 16.5 / CAPTURE_WIDTH_PX;
+// **Capitale et hauteur d'x relevées sur la même capture** (research/239) :
+// capitale « P » y 952→965 = **14 px** (colonne x 519), hauteur d'x « a »
+// y 956→965 = **10 px**, jambage du « y » jusqu'à y 969, ligne de base y 966.
+// Le rapport x/capitale (0,714) et le « g » simple étage désignent **Roboto**,
+// la police système Android (`sans-serif`) : l'APK ne fournit que les glyphes
+// bitmap `fonts/glyph-map.json` (1_000/1_001), employés par d'autres écrans.
+// Roboto : capitale = 1456/2048 = 0,7109 em, donc 14 px de capitale ⇒ 19,7 px
+// de corps, ce qui recoupe les 20,5 px tirés de la largeur de la ligne.
+const TEXT_CAP_HEIGHT_PX: f32 = 14.0;
+const TEXT_X_HEIGHT_PX: f32 = 10.0;
+const TEXT_REFERENCE_EM_PX: f32 = 19.7;
+// La phrase entière couvre x 519→1378 = **860 px** sur les 1914 px de la capture.
+const TEXT_LINE_WIDTH_PX: f32 = 860.0;
+// Avance de la ligne par px de corps **de notre police de rendu** (macroquad),
+// mesurée sur notre propre capture : 591 px de large pour 14 px de corps sur
+// une fenêtre de 1920×1080 (research/234). Elle diffère de Roboto d'environ
+// 5 % : c'est l'écart de police qui reste ouvert (research/239, U068).
+const TEXT_LINE_PER_EM: f32 = 591.0 / 14.0;
 
 /// Grandeurs de l'écran de chargement pour une largeur de fenêtre donnée :
 /// chaque valeur est une fraction de `BAR_WIDTH_RATIO` (relevée sur l'original
@@ -72,18 +90,25 @@ struct LoadingMetrics {
     text_size: u16,
     text_padding: f32,
     text_margin_bottom: f32,
+    /// Hauteur de capitale déduite du corps, pour les tests de proportion.
+    text_cap_height: f32,
+    /// Largeur estimée de la ligne, pour les tests de proportion.
+    text_line_width: f32,
 }
 
 fn loading_metrics(width: f32) -> LoadingMetrics {
     let width = width.max(1.0);
+    let text_size = (width * TEXT_SIZE_RATIO).round().max(1.0) as u16;
     LoadingMetrics {
         bar_width: width * BAR_WIDTH_RATIO,
         bar_radius: width * BAR_RADIUS_RATIO,
         bar_height: width * BAR_HEIGHT_RATIO,
         bar_bottom_margin: width * BAR_BOTTOM_MARGIN_RATIO,
-        text_size: (width * TEXT_SIZE_RATIO).round().max(1.0) as u16,
+        text_size,
         text_padding: width * TEXT_PADDING_RATIO,
         text_margin_bottom: width * TEXT_MARGIN_BOTTOM_RATIO,
+        text_cap_height: f32::from(text_size) * (TEXT_CAP_HEIGHT_PX / TEXT_REFERENCE_EM_PX),
+        text_line_width: f32::from(text_size) * TEXT_LINE_PER_EM,
     }
 }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -427,6 +452,45 @@ mod tests {
 
     // Mesure de la capture : bloc 1361x216 dans un viewport de jeu 1863x1048.
     const MEASURED_STUDIOS_SIZE: (f32, f32) = (1361.0, 216.0);
+
+    // Mesures de la capture de référence du 31 décembre (research/239) :
+    // barre 844 × 22 px, capitale 14 px, ligne de texte 860 px, ligne de base
+    // à 33 px de la barre, sur 1914 px de large. Deux tailles d'écran.
+    #[test]
+    fn loading_bar_cap_height_and_text_line_keep_the_reference_share_on_two_screens() {
+        for (width, height) in [(960.0_f32, 600.0_f32), (1_280.0, 720.0)] {
+            let metrics = loading_metrics(width);
+            let bar = progress_bar_geometry(width, height);
+            let percent = |value: f32| value / width * 100.0;
+            let reference = |px: f32| px / CAPTURE_WIDTH_PX * 100.0;
+
+            assert!(
+                (percent(bar.w) - 44.096).abs() < 0.02,
+                "barre {} % sur {width}",
+                percent(bar.w)
+            );
+            // La hauteur d'x de la référence tient dans le rapport mesuré.
+            assert!((TEXT_X_HEIGHT_PX / TEXT_CAP_HEIGHT_PX - 0.714).abs() < 0.01);
+            // Capitale : 14 / 1914 = 0,731 % de la largeur. Le corps est arrondi
+            // à l'entier le plus proche, d'où 0,06 % de tolérance.
+            assert!(
+                (percent(metrics.text_cap_height) - reference(TEXT_CAP_HEIGHT_PX)).abs() < 0.06,
+                "capitale {} % sur {width}",
+                percent(metrics.text_cap_height)
+            );
+            // Ligne de texte : 860 / 1914 = 44,93 %. L'arrondi du corps à
+            // l'entier (±0,5 px sur 10 ou 14 px) pèse jusqu'à 3 % : tolérance 2.
+            assert!(
+                (percent(metrics.text_line_width) - reference(TEXT_LINE_WIDTH_PX)).abs() < 2.0,
+                "ligne {} % sur {width}",
+                percent(metrics.text_line_width)
+            );
+            // Ligne de base à 33 px de la barre : 1,724 % de la largeur.
+            assert!(
+                (percent(metrics.text_padding + metrics.text_margin_bottom) - 1.724).abs() < 0.02
+            );
+        }
+    }
 
     #[test]
     fn studios_block_uses_the_measured_width_ratio_on_a_960x600_screen() {
