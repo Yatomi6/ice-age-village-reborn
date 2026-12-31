@@ -26,3 +26,23 @@
    approché par la constante `BADGE_LABEL_HEIGHT = -90.5` : la valeur exacte
    dépend des métriques de la police de la définition et n'a pas été recalculée
    ici. Rien changé sur ce point dans ce lot.
+
+## Correction du 31 décembre (retour propriétaire : aucune pastille sur le mur peint)
+
+Le premier commit n'avait **pas** inclus `village.rs` : seule la documentation
+était partie. Le code est réécrit et recommité ici.
+
+- Attraction du profil neuf identifiée : **`fun_stonedrawingwall`** (type 1,
+  `21_001` `ints[0] = 300002` ms ≈ **5 min 0,002 s**, sprite 200, 3 × 3), le
+  « mur peint » du village de départ. Les `deco_*` ont `ints[0] = 0` (aucun
+  minuteur), les autres `fun_*` des durées de 180 000 ms à 172 800 000 ms.
+- Le délai à attendre avant la pastille est donc **5 minutes**, pas quelques
+  secondes : `0073dba0` rend `durée du modèle / [DAT_019ac2d8+0x920]` moins le
+  temps écoulé depuis `[objet+8]`.
+- `24_004` (`quest::SHEET_KEY`) est chargée sans condition au chargement
+  (`village.rs:1160`) ; `Projection::load` n'est appelé qu'une fois par
+  session (`loading.rs:271`), donc l'origine du minuteur ne se remet pas à zéro
+  à chaque image.
+- Vérifié : `cargo test --locked -p reborn-app loading::village::` → 76 passés.
+  Non vérifié : le rendu à l'écran (pas de `xvfb-run` sur cette machine, et
+  `Projection::load` exige un contexte graphique macroquad).
