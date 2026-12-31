@@ -115,6 +115,18 @@ const BAR_AVATAR_ROW: usize = 94;
 // les deux montants du portefeuille : `00808580(0)` et `00808580(1)`
 // (`UI+0x4d8 → +0x18 → +0 / +4`, research/98).
 const BAR_AMOUNT_ROWS: [usize; 2] = [59, 60];
+// Texte du titre et chiffre de niveau : **couches texte manquantes**.
+// La capture hors écran du lot -3 (`hud_barre_capture`) montre la plaque
+// `24_004` 269 **sans** titre et l'étoile `24_004` 1 **sans** chiffre, alors
+// que la référence `screenshot-2026-12-30_22-48-26-waydroid.png` les porte :
+// ils ne sont donc pas cuits dans l'art. Le titre est la clé `.LANG`
+// `MessageHUD_Name` = « Ice Age Village » (`22.pak_000.bin`), peint dans la
+// fiche 7 (plaque gauche, 113 × 269) ; le chiffre est le niveau du jeu
+// (`UIsaves`), peint dans la fiche 12 (étoile de niveau, 92 × 1).
+const BAR_TITLE_ROW: usize = 7;
+const BAR_LEVEL_ROW: usize = 12;
+/// Clé `.LANG` du titre de la barre (`22.pak_000.bin`).
+const BAR_TITLE_KEY: &str = "MessageHUD_Name";
 // Fiches 93 et 94 (fond et image d'avatar) : leur module est étiré aux bounds
 // de la frame, voir `bar_bounds_paint`.
 const BAR_AVATAR_ROWS: [usize; 2] = [93, 94];
@@ -145,7 +157,9 @@ fn bar_avatar_geometry(cache: &Path, rows: &[Vec<i16>], i: usize) -> Option<(Vec
     let id = i16::from(*rows.get(i)?.get(5)?);
     let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
     let header = load_header(cache, &name)?;
-    let frame = header.frames.get(usize::try_from(*rows.get(i)?.get(6)?).ok()?)?;
+    let frame = header
+        .frames
+        .get(usize::try_from(*rows.get(i)?.get(6)?).ok()?)?;
     let b = frame.bounds?;
     let fm = header.fmodules.get(frame.first_fmodule as usize)?;
     let reborn_formats::bsprite::Module::Image { w, h, .. } = header
@@ -160,7 +174,12 @@ fn bar_avatar_geometry(cache: &Path, rows: &[Vec<i16>], i: usize) -> Option<(Vec
     }
     Some(bar_bounds_paint(
         vec2(0., 0.),
-        [f32::from(b.x), f32::from(b.y), f32::from(b.w), f32::from(b.h)],
+        [
+            f32::from(b.x),
+            f32::from(b.y),
+            f32::from(b.w),
+            f32::from(b.h),
+        ],
         module,
         vec2(f32::from(fm.x), f32::from(fm.y)),
     ))
@@ -182,6 +201,43 @@ fn bar_visible(stage: Stage) -> bool {
 // seconde monnaie), pas la case 2 (research/98).
 fn bar_wallet(balances: [i64; 3]) -> [i64; 2] {
     [balances[0], balances[1]]
+}
+
+/// Les quatre fiches qui portent du texte dans la barre, dans l'ordre de
+/// peinture (`0055e500` peint par indice croissant) : les deux montants, le
+/// titre, le chiffre de niveau.
+fn bar_text_rows() -> [usize; 4] {
+    [
+        BAR_AMOUNT_ROWS[0],
+        BAR_AMOUNT_ROWS[1],
+        BAR_TITLE_ROW,
+        BAR_LEVEL_ROW,
+    ]
+}
+
+/// Le chiffre de niveau de l'étoile : l'entier décimal du niveau, sans
+/// séparateur (niveau 2 → « 2 »).
+fn bar_level_text(level: i64) -> String {
+    level.to_string()
+}
+
+/// Couples (fiche, texte) peints dans la barre : montants du portefeuille,
+/// titre `.LANG` et chiffre de niveau. `None` quand une source manque, la
+/// fiche n'étant alors pas peinte.
+fn bar_texts(wallet: Option<[i64; 2]>, level: i64, lang: &LoadedLang) -> Vec<(usize, String)> {
+    let mut out = Vec::new();
+    for (i, value) in BAR_AMOUNT_ROWS.into_iter().zip(wallet.unwrap_or([-1; 2])) {
+        if let Some(text) = coin_price::amount(lang, value) {
+            out.push((i, text));
+        }
+    }
+    if let Some(title) = lang.get(BAR_TITLE_KEY) {
+        if !title.is_empty() {
+            out.push((BAR_TITLE_ROW, title.to_string()));
+        }
+    }
+    out.push((BAR_LEVEL_ROW, bar_level_text(level)));
+    out
 }
 
 // 0055e820 peint les fiches type 7 au centre `x + w/2, y + h/2`, dans la
@@ -575,8 +631,7 @@ impl Habitat {
         let bar_avatar = rows
             .get(BAR_AVATAR_ROW)
             .and_then(|r| Sprite::load(cache, r[5], &[usize::try_from(r[6]).ok()?]));
-        let bar_avatar_paint =
-            BAR_AVATAR_ROWS.map(|i| bar_avatar_geometry(cache, &rows, i));
+        let bar_avatar_paint = BAR_AVATAR_ROWS.map(|i| bar_avatar_geometry(cache, &rows, i));
         let bar_balance_font = load_header(cache, "1_001").and_then(|face| {
             let texture = load_font_texture(&cache.join("textures/1_001.png"), &face)?;
             let (advances, _) = font_metrics(&face);
@@ -1076,26 +1131,32 @@ impl Habitat {
             // formatés comme les soldes de P19 puis centrés dans les fiches
             // 59 et 60 (police 0x51b = 1_001, palette 0, alignement 3,
             // opacité 255, research/98).
-            if let (Some(face), Some(wallet)) = (
-                self.bar_balance_font.as_ref(),
-                self.family.get().map(|f| bar_wallet(self.wallet(f))),
-            ) {
+            if let Some(face) = self.bar_balance_font.as_ref() {
                 if let Some(font) = face.font() {
-                    for (i, value) in BAR_AMOUNT_ROWS.into_iter().zip(wallet) {
-                        if let Some(text) = coin_price::amount(&self.quest_lang, value) {
-                            let scale =
-                                (f32::from(self.rows[i][5]) / font.line_width(&text)).min(1.);
-                            text_layer(
-                                screen,
-                                view,
-                                &face.texture,
-                                &font,
-                                &text,
-                                bar_amount_center(&self.rows, i, w as i32)
-                                    + vec2(0., baseline(&face.header, scale)),
-                                scale,
-                            );
-                        }
+                    let wallet = self.family.get().map(|f| bar_wallet(self.wallet(f)));
+                    let level = self.game.borrow().level as i64;
+                    for (i, text) in bar_texts(wallet, level, &self.quest_lang) {
+                        // Les deux montants sont ajustés à leur champ (mot 5) ;
+                        // le titre et le chiffre sont peints à l'échelle 1 :
+                        // mesuré sur la référence, le titre fait 310 px de large
+                        // pour `unit = 1,6375` (research/247), soit 189 u ≈ les
+                        // 178 u de `line_width` en police 1_001 — il dépasse
+                        // donc la plaque (fiche 7, 113 u) sans être réduit.
+                        let scale = if BAR_AMOUNT_ROWS.contains(&i) {
+                            (f32::from(self.rows[i][5]) / font.line_width(&text)).min(1.)
+                        } else {
+                            1.
+                        };
+                        text_layer(
+                            screen,
+                            view,
+                            &face.texture,
+                            &font,
+                            &text,
+                            bar_amount_center(&self.rows, i, w as i32)
+                                + vec2(0., baseline(&face.header, scale)),
+                            scale,
+                        );
                     }
                 }
             }
@@ -2904,8 +2965,7 @@ mod tests {
     fn the_avatar_is_stretched_to_the_frame_bounds() {
         let pos = vec2(466., 32.);
         let fm = vec2(10., 9.);
-        let (p, scale) =
-            bar_bounds_paint(pos, [-33., -33., 66., 66.], vec2(46., 48.), fm);
+        let (p, scale) = bar_bounds_paint(pos, [-33., -33., 66., 66.], vec2(46., 48.), fm);
         assert_eq!(p + scale * fm, vec2(426., 0.));
         assert_eq!(scale * vec2(46., 48.), vec2(66., 66.));
     }
@@ -2967,6 +3027,26 @@ mod fleche_de_quete_tests {
 
     /// La flèche orange est posée **au-dessus** de la bulle de quête : sa
     /// pointe tombe sur le centre de son bord haut (research/223 §7).
+    /// La référence montre le titre « Ice Age Village » dans la plaque et le
+    /// chiffre de niveau dans l'étoile ; l'art `24_004` 269 / 1 ne les porte
+    /// pas (capture hors écran du lot -3). Ce sont donc deux couches texte,
+    /// peintes dans les fiches 7 et 12, après les deux montants.
+    #[test]
+    fn la_barre_porte_le_titre_et_le_chiffre_de_niveau_dans_la_plaque_et_l_etoile() {
+        assert_eq!(bar_text_rows(), [59, 60, 7, 12]);
+        assert_eq!(BAR_TITLE_KEY, "MessageHUD_Name");
+        assert_eq!(bar_level_text(2), "2");
+        assert_eq!(bar_level_text(12), "12");
+        // Géométrie : le titre est centré dans la plaque gauche (fiche 7),
+        // le chiffre dans l'étoile (fiche 12).
+        let mut rows = vec![vec![0i16; 16]; 100];
+        rows[7] = vec![1, 113, 7, 0, 25, 4, 269, -1];
+        rows[12] = vec![1, 92, 100, 0, 25, 4, 1, -1];
+        // `bar_amount_center` centre sur `x + mot5/2, y + mot6/2`.
+        assert_eq!(bar_amount_center(&rows, 7, 960), vec2(7. + 2., 0. + 134.));
+        assert_eq!(bar_amount_center(&rows, 12, 960), vec2(100. + 2., 0.));
+    }
+
     #[test]
     fn la_pointe_de_la_fleche_orange_tombe_sur_le_bord_haut_de_la_bulle() {
         let bulle = [815.0, 454.0, 119.0, 207.0];
@@ -2974,4 +3054,39 @@ mod fleche_de_quete_tests {
         assert!((cible.x - (815.0 + 59.5)).abs() < 0.01);
         assert!((cible.y - 454.0).abs() < 0.01);
     }
+}
+
+/// Capture hors écran de **notre** barre supérieure, au seul moment où elle
+/// existe (`bar_visible`, research/247) : le lot -2 avait pris ses captures
+/// pendant « clique l'habitat » (`Stage::Animal`), où la barre est masquée.
+///
+/// ```bash
+/// REBORN_TEST_CACHE=~/iav-cache REBORN_TEST_CAPTURE=/tmp/barre.png \
+///   cargo test --locked -p reborn-app hud_barre_capture -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn hud_barre_capture() {
+    use macroquad::prelude::*;
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    let read = |k: &str, d: i32| std::env::var(k).map_or(d, |v| v.parse().expect("entier attendu"));
+    let mut conf = crate::window_conf();
+    conf.window_width = read("REBORN_TEST_W", 1280);
+    conf.window_height = read("REBORN_TEST_H", 720);
+    conf.window_resizable = false;
+    macroquad::Window::from_config(conf, async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        let mut family = screen.projection.as_ref().unwrap().family().unwrap();
+        family.stage = Stage::Exhausted;
+        hud.family.set(Some(family));
+        hud.game.get_mut().level = 2;
+        hud.step = Stage::Exhausted;
+        assert!(bar_visible(hud.step));
+        clear_background(BLACK);
+        let size = [screen_width() as u32, screen_height() as u32];
+        hud.draw(&screen, size, 1000, None);
+        get_screen_data().export_png(&path);
+    });
 }
