@@ -16,8 +16,10 @@
 - `cargo test --locked -p reborn-app quest` : 15 passés, 0 échec.
 
 ## Reste à faire
-- **Flèche orange** : planche/annotation non identifiées → UNKNOWNS (rien d'affiché pour
-  l'instant, ni vert ni une couleur inventée).
+- ~~Flèche orange~~ **résolu** : c'est la flèche de pointage du tutoriel (`POINTERS`,
+  animations 50/52 de la planche des boutons P0, `01673110`) — `draw_quest_pointer`
+  la pose sur la bulle, point désigné à 70 % de sa hauteur (`QUEST_POINTER_TIP_RATIO`),
+  test `fleche_de_quete_tests::la_pointe_de_la_fleche_orange_tombe_dans_la_bulle`.
 - Test déterministe « clic sur la bulle pendant la réplique ouvre P24 » à ajouter.
 - Vérification à l'écran non faite dans ce lot (capture xvfb-run) : comparer la hauteur
   de la réplique à `~/Pictures/Screenshots/screenshot-2026-12-30_21-10-22-waydroid.png`.

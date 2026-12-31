@@ -38,6 +38,11 @@ const ACTIONS: [(usize, &str); 5] = [
     (98, "MessageHUD_Tools_Menu"),
 ];
 const POINTERS: [usize; 3] = [52, 50, 52];
+
+/// Pointe de la flèche orange sur la bulle de quête : `y de la bulle +
+/// 70 % de sa hauteur` (mesure de la capture du 30 décembre 2026, Waydroid
+/// 1305 × 662 : bulle 454..661, flèche 454..599 ; research/223 §2).
+const QUEST_POINTER_TIP_RATIO: f32 = 0.70;
 const MESSAGES: [&str; 3] = [
     "TutorialsTutorial_1_Habitat_Tools",
     "TutorialsTutorial_1_Habitat_Shop",
@@ -785,6 +790,14 @@ impl Habitat {
             if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
                 if !dialogue.closed() {
                     dialogue.draw_widget(screen, size, elapsed);
+                    // La flèche orange qui désigne la bulle de quête : c'est
+                    // la même que celle du tutoriel qui demande de cliquer sur
+                    // l'habitat à pourvoir d'un ami (`POINTERS`, animations
+                    // 50/52 de la planche des boutons P0, `01673110`).
+                    // research/223 §2.
+                    if let Some(rect) = self.quest_rect.get() {
+                        self.draw_quest_pointer(screen, size, elapsed, rect);
+                    }
                 }
             }
         }
@@ -1047,6 +1060,52 @@ impl Habitat {
                 source,
             );
         }
+    }
+
+    /// Point désigné par la flèche orange de la bulle de quête, en unité 640 :
+    /// centre horizontal de la bulle, à `QUEST_POINTER_TIP_RATIO` de sa
+    /// hauteur. Mesure de la capture du 30 décembre (Waydroid 1305 × 662) :
+    /// bulle 454..661, flèche 454..599 -> pointe à 70 % (research/223 §2).
+    fn quest_pointer_target(anchor: [f32; 4]) -> Vec2 {
+        vec2(
+            anchor[0] + anchor[2] * 0.5,
+            anchor[1] + anchor[3] * QUEST_POINTER_TIP_RATIO,
+        )
+    }
+
+    /// La flèche orange de la réplique de Sid : **la même** que la flèche de
+    /// pointage du tutoriel (`POINTERS[0]`, animation 50 de la planche des
+    /// boutons P0, `01673110`), posée par la même mécanique que
+    /// `draw_consigne` : `pose.placement` reçoit le point désigné.
+    fn draw_quest_pointer(
+        &self,
+        screen: &LoadingScreen,
+        size: [u32; 2],
+        now: u64,
+        anchor: [f32; 4],
+    ) {
+        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+        let Some(viewport) = Viewport::new([w, 640], size) else {
+            return;
+        };
+        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        let h = &self.buttons.header;
+        let Some(anim) = h.anims.get(POINTERS[0]).copied() else {
+            return;
+        };
+        let Some(timeline) = Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)
+        else {
+            return;
+        };
+        let pose = timeline.sample(now.saturating_sub(self.step_started.get()), 0);
+        let Some(frame) = pose.frame else {
+            return;
+        };
+        let target = Self::quest_pointer_target(anchor);
+        let (origin, flags) = pose.placement(target.to_array(), [1.; 2], 1., 0);
+        self.buttons
+            .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+        let _ = viewport;
     }
 
     /// Fiches 107, 109, 110 et 113 du HUD P0 : portrait, bulle, bouton, texte
@@ -2232,5 +2291,21 @@ mod tests {
             bar_paint_scale(&rows[7], unit, 1280),
             vec2(1280. / 960., 720. / 640.)
         );
+    }
+}
+
+#[cfg(test)]
+mod fleche_de_quete_tests {
+    use super::*;
+
+    /// La pointe de la flèche orange tombe dans la bulle de quête, à 70 % de
+    /// sa hauteur depuis son bord haut (capture du 30 décembre, research/223).
+    #[test]
+    fn la_pointe_de_la_fleche_orange_tombe_dans_la_bulle() {
+        let bulle = [815.0, 454.0, 119.0, 207.0];
+        let cible = Habitat::quest_pointer_target(bulle);
+        assert!((cible.x - (815.0 + 59.5)).abs() < 0.01);
+        assert!((cible.y - (454.0 + 207.0 * 0.70)).abs() < 0.01);
+        assert!(cible.y > bulle[1] && cible.y < bulle[1] + bulle[3]);
     }
 }

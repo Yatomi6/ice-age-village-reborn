@@ -14,14 +14,6 @@ const QUEST_REPLY_CENTER_Y: i32 = 239;
 
 const HD: f32 = 1.33;
 const MARGIN: i32 = 30;
-/// Mesure de la capture de l'original du 30 décembre 2026 (1305 × 662,
-/// `screenshot-2026-12-30_21-10-22-waydroid.png`) : la pointe de la flèche
-/// `28_000` tombe **dans** la bulle de quête, sur l'icône du nid, à 53 % de la
-/// hauteur de la bulle depuis son bord haut — et non sur ce bord (mesure, ± 8
-/// px ; bulle 815..934 × 454..661, flèche 818..935 × 454..599, pointe à
-/// y = 560 sur une bulle de 170 px). Aucune adresse ne pose encore cette
-/// flèche : c'est une mesure, pas une source (UNKNOWNS U045).
-const QUEST_ARROW_TIP_RATIO: f32 = 0.53;
 const LOW_PROFILE_EDGE: u32 = 0x141;
 
 fn companion_ratio(bytes: &[u8]) -> Option<u32> {
