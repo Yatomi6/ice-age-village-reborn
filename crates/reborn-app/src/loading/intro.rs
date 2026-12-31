@@ -6,6 +6,12 @@ use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
 use reborn_formats::bsprite::{aframe_index, fmodule_index, Module};
 
 // Profil HD, 006e1c60 et 006e1ebc.
+/// Centre vertical de la réplique de Sid, mesuré sur la capture de
+/// référence du 30 décembre 2026 (Waydroid 1305 × 662) : cadre 50..439,
+/// bleu intérieur 84..411 -> centre 239 dans l'unité 640 du jeu.
+/// research/223.
+const QUEST_REPLY_CENTER_Y: i32 = 239;
+
 const HD: f32 = 1.33;
 const MARGIN: i32 = 30;
 /// Mesure de la capture de l'original du 30 décembre 2026 (1305 × 662,
@@ -610,7 +616,11 @@ impl Dialogue {
         let margin = MARGIN;
         let extra = (block + 2 * margin - h(58) - h(60)).max(0);
         let half = (h(58) + extra + h(60)) / 2;
-        let center = (anchor.y as i32).clamp(half + margin, 640 - half - margin);
+        // Position verticale mesurée sur la capture de référence du 30
+        // décembre (Waydroid 1305 × 662) : cadre y 50..439, bleu intérieur
+        // 84..411, donc centre 239 dans l'unité 640 du jeu. Le
+        // propriétaire trouvait la fenêtre trop basse. research/223.
+        let center = QUEST_REPLY_CENTER_Y.clamp(half + margin, 640 - half - margin);
         let top = center - half;
         let draw = |i, y: i32, sy| {
             self.bubble
@@ -621,25 +631,12 @@ impl Dialogue {
             draw(59, top + h(58), extra as f32 / h(59) as f32);
         }
         draw(60, top + h(58) + extra, 1.);
-        // UI+0x1758 : animation 0 jouée en boucle par 005f1250 /
-        // 0085664c(-1) et avancée de delta par 0049d4c8 via 008569e8.
-        let Some(&anim) = self.arrow.header.anims.first() else {
-            return;
-        };
-        let origin = vec2(pos(arrow_row).x, (top + h(58) + extra + 46) as f32);
-        if let Some(timeline) = Timeline::new(
-            anim,
-            &self.arrow.header.aframes,
-            self.arrow.header.frames.len(),
-            DEFAULT_TICK_MS,
-        ) {
-            let pose = timeline.sample(now.saturating_sub(self.opened_ms), 0);
-            let (origin, flags) = pose.placement(origin.to_array(), [1.; 2], 1., 0);
-            if let Some(frame) = pose.frame {
-                self.arrow
-                    .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
-            }
-        }
+        // La flèche de P55 (`28_000`, animation 0, UI+0x1758) est verte :
+        // ce n'est pas la flèche orange qui désigne la bulle de quête
+        // (retour du propriétaire du 30 décembre, research/223 ; la
+        // planche de l'orange n'est pas sourcée -> UNKNOWNS). On garde le
+        // sprite chargé (P55 le déclare) mais on ne le peint plus.
+        let _ = (arrow_row, &self.arrow);
         let center_text = pos(text_row) + vec2((text_row[5] / 2) as f32, (text_row[6] / 2) as f32);
         let font = Font::new(
             Atlas {
@@ -654,64 +651,6 @@ impl Dialogue {
         let y = center_text.y + (center - block / 2 + self.height) as f32 - anchor.y;
         let item = loading_text(&font, &current.text, [center_text.x, y]);
         screen.render(&compose(viewport, &[item]), [1.; 3]);
-    }
-
-    /// Coin haut-gauche écran de la flèche de quête : centrée sur la bulle,
-    /// pointe à `QUEST_ARROW_TIP_RATIO` de sa hauteur (mesure, ± 8 px).
-    pub(super) fn quest_arrow_origin(anchor: [f32; 4], height: f32) -> Vec2 {
-        vec2(
-            anchor[0] + anchor[2] * 0.5,
-            anchor[1] + anchor[3] * QUEST_ARROW_TIP_RATIO - height,
-        )
-    }
-
-    /// La flèche qui dit de cliquer sur la bulle de quête (capture
-    /// propriétaire du 30 décembre 2026) : planche `28_000`, animation 0 du
-    /// widget P55, la même que `draw_widget`, mais posée **au-dessus de la
-    /// bulle** que porte Sid. `anchor` est le rectangle écran de la bulle dans
-    /// l'unité de `draw_widget` (hauteur 640) ; la pointe tombe au centre du
-    /// bord haut de la bulle. research/209.
-    pub(super) fn draw_quest_arrow(
-        &self,
-        screen: &LoadingScreen,
-        size: [u32; 2],
-        now: u64,
-        anchor: [f32; 4],
-    ) {
-        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
-        let Some(viewport) = Viewport::new([w, 640], size) else {
-            return;
-        };
-        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
-        // UI+0x1758 : animation 0 jouée en boucle par 005f1250, avancée de
-        // delta par 0049d4c8 via 008569e8.
-        let Some(&anim) = self.arrow.header.anims.first() else {
-            return;
-        };
-        let Some(timeline) = Timeline::new(
-            anim,
-            &self.arrow.header.aframes,
-            self.arrow.header.frames.len(),
-            DEFAULT_TICK_MS,
-        ) else {
-            return;
-        };
-        let pose = timeline.sample(now.saturating_sub(self.opened_ms), 0);
-        let Some(frame) = pose.frame else {
-            return;
-        };
-        let height = self
-            .arrow
-            .header
-            .frames
-            .get(frame)
-            .and_then(|f| f.bounds)
-            .map_or(0., |b| b.h as f32 * HD);
-        let origin = Self::quest_arrow_origin(anchor, height);
-        let (origin, flags) = pose.placement(origin.to_array(), [1.; 2], 1., 0);
-        self.arrow
-            .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
-        let _ = viewport;
     }
 
     // FUN_0072a8ac(0) + FUN_0049c398 : le relâchement du doigt valide la
@@ -912,28 +851,3 @@ mod tests {
     }
 }
 
-#[cfg(test)]
-mod fleche_de_quete_tests {
-    use super::*;
-
-    /// Capture du 30 décembre 2026 : bulle de quête 815..934 × 454..661, flèche
-    /// 818..935 × 454..599. La pointe entre dans la bulle et tombe sur l'icône
-    /// du nid, à 53 % de sa hauteur — pas sur son bord haut (research/216).
-    #[test]
-    fn la_pointe_de_la_fleche_tombe_sur_le_nid() {
-        let anchor = [815., 454., 119., 170.];
-        let height = 102.;
-        let origin = Dialogue::quest_arrow_origin(anchor, height);
-        assert!(
-            (origin.x - 874.5).abs() <= 1.,
-            "flèche centrée sur la bulle"
-        );
-        let tip = origin.y + height;
-        let ratio = (tip - anchor[1]) / anchor[3];
-        assert!((ratio - 0.53).abs() < 0.01, "pointe à 53 % de la hauteur");
-        assert!(
-            tip > anchor[1] + anchor[3] * 0.5,
-            "la pointe est dans la bulle"
-        );
-    }
-}

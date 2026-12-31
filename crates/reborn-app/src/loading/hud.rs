@@ -785,12 +785,6 @@ impl Habitat {
             if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
                 if !dialogue.closed() {
                     dialogue.draw_widget(screen, size, elapsed);
-                    // La flèche qui désigne la bulle de quête à cliquer
-                    // (capture du 30 décembre 2026) : planche 28_000,
-                    // animation 0 du widget P55, pointée sur la bulle de Sid.
-                    if let Some(rect) = self.quest_rect.get() {
-                        dialogue.draw_quest_arrow(screen, size, elapsed, rect);
-                    }
                 }
             }
         }
@@ -1518,12 +1512,26 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
-        // La réplique de Sid se ferme au premier clic, quel qu'il soit : elle
-        // n'ouvre pas P24 (research/193).
+        // La réplique de Sid se ferme au premier clic, quel qu'il soit. Mais
+        // quand ce clic tombe **sur la bulle de quête**, il ouvre aussi P24
+        // (`0071f160` -> `006c89b0(+0x344, 1, 0)`), research/223 : la réplique
+        // se referme et le clic entre dans la présentation de la quête. Un
+        // clic ailleurs referme la réplique et rien d'autre.
         if self.quest_greeting.get() {
+            let mut fermee = false;
             if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
                 if !dialogue.closed() {
                     dialogue.advance();
+                    fermee = true;
+                }
+            }
+            if fermee {
+                let bulle = self
+                    .quest_offer
+                    .get()
+                    .zip(self.quest_rect.get())
+                    .is_some_and(|(_, rect)| quest::inside(rect, p.x, p.y));
+                if !bulle {
                     return true;
                 }
             }
