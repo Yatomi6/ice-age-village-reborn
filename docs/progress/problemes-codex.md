@@ -194,3 +194,32 @@ Référence (hors dépôt) :
 
 **Fichiers** : `crates/reborn-app/src/loading/market.rs`.
 **Notes** : `research/157`, `240`, `251`, `docs/progress/relais-b7-croix*.md`.
+
+---
+
+## 5. Renommage du village — panneau 0x33 inachevé
+
+**Constat du propriétaire** : « il manque l'événement de **renommage du
+village** » (après la nurserie et les répliques pièces/glands). Le lot
+`renommage-village` a été **intégré partiellement** (arrêté avant la fin) :
+
+### Acquis (intégré dans `main`)
+
+- le panneau du nom est **0x33** (`19_051`) : cadre et fiches 1–6 peints
+  (`28_000`, `28_002`, `36_000`) ;
+- **le nom du village est demandé** après la nurserie et les répliques
+  pièces/glands, **avant** l'XP de sortie et le panneau 0xb ;
+- le nom est **pré-rempli** à la saisie et **affiché dans la barre du HUD**
+  (`MessageHUD_Name` / titre) ;
+- `research/243-renommage-village.md` (118 lignes) documente le cadre et les
+  fiches.
+
+### Ce qui reste
+
+- la **saisie** complète (validation, effacement, longueur max), l'écriture
+  définitive dans le profil et la relecture quand `REBORN_SAVE_ON=1` ;
+- vérifier par capture que le panneau 0x33 ressemble à l'original.
+
+**Fichiers** : `crates/reborn-app/src/loading/hud.rs`, `loading.rs`,
+`crates/reborn-core/src/progression.rs`.
+**Notes** : `research/243-renommage-village.md`.

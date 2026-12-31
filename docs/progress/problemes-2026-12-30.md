@@ -89,3 +89,9 @@ courante. À transformer en écarts + lots.
 26. **Pastille de récolte des animaux et des attractions trop basse** : la
     pastille (production prête) ne se pose pas à la bonne hauteur au-dessus de
     l'animal ou de l'attraction.
+
+### Codex
+
+- **Renommage du village** — panneau 0x33, lot partiellement intégré (cadre,
+  saisie pré-remplie, titre dans la barre). Suite **confiée à Codex** (voir
+  `problemes-codex.md` §5).
