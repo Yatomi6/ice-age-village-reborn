@@ -34,3 +34,35 @@
   (`GUIDE_POINTER = 52`, `guide_arrow_source`), affichée seulement à
   `guide6 == 1` ; l'animation repart de zéro à l'entrée du pas
   (`step_started`). Test `guide_pointer_points_the_habitat_only_on_step_one`.
+
+## Enquête « bébé paresseux » (2e passe, sans changement de code)
+
+`.LANG` FR `lang/22.pak_001.bin` parsé en entier (13 550 couples
+`[len][clé][len][valeur]`, clés FR/EN identiques) :
+
+- aucune clé de **nom** de bébé : rien sur `Baby`/`bébé` + espèce ; les seuls
+  libellés « bébé » sont `MessageContextButtonComplete` = « Bébé : » (EN
+  « Baby: »), `MessageContextButtonBabyReady` = « Bébé prêt »,
+  `MessageBreedingMenu_Baby` = « %s » (gabarit de P30, research 73 §5),
+  `MessageOpenNest` = « Nid vide » ;
+- « bébé paresseux » n'apparaît que dans la narration :
+  `Quest_Task_Breeding1_Task1` « Achète un bébé paresseux », `Task2`
+  « Installe un bébé paresseux », `Quest_Intro_Breeding1`,
+  `Quest_Intro_CompleteFamily1` ;
+- `ElementName_Ani_Sloth` = « Paresseux » reste le seul nom d'espèce.
+
+Binaire `libiceage.so` (ELF = Ghidra − 0x100000) :
+
+- fiche 12 de P6, états 2/3 : `00589bd4` recopie le nom d'espèce rendu par
+  `0073b5fc` puis le passe à `0072ea74` (localisation) à `489cb0`, avant
+  `0043f500` (dessin). Le libellé est donc une clé localisée, pas une chaîne
+  libre ;
+- `MessageContextButtonComplete` n'est référencé que par `005b99a4`,
+  `005bfd7c` et `005c38b4` (branche commune `005c2630`), pas par `00589bd4` ;
+- aucune clé `ElementName_Baby_*`, aucun gabarit `%s` + « Baby » dans le
+  `.so` ; les tables `21_0xx` du cache ne contiennent aucune chaîne.
+
+Conclusion : aucune source ne donne « bébé <espèce> ». Deux affichages sont
+sourcés — « Paresseux » (nom d'espèce localisé, ce qui est en place) et
+« Bébé : … » (`MessageContextButtonComplete`) ; une capture de l'original
+tranchérait.
