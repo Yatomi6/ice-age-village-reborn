@@ -64,8 +64,9 @@ courante. À transformer en écarts + lots.
 
 21. **Police des libellés de catégories** (Nouveautés, Animaux, Décorations…)
     : ce n'est pas la bonne.
-22. **43 animaux débloquables** dans l'APK Waydroid du propriétaire contre
-    **41** chez nous : voir ce que cet écart signifie.
+22. ~~**43 animaux débloquables** dans l'APK Waydroid du propriétaire contre
+    **41** chez nous.~~ **clos** (essai du 31 décembre : ce n'est plus un
+    problème).
 
 ### Village
 
