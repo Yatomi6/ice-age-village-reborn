@@ -1750,9 +1750,8 @@ impl Projection {
             items.push(item);
             if id == birds::SHEET {
                 // 00713b44 : même sprite, même animation, teinte sombre
-                // `(35, 0, 56)` et descendu d'une hauteur d'emprise du critter
-                // (`+0x2c4`) : l'ombre se pose sous l'oiseau ; l'alpha vient de
-                // `[+0x244]` (seuils −200 / −400).
+                // `(35, 0, 56)` et descendu de `300 × v × zoom UI` ; l'alpha
+                // vient de `[+0x244]` (seuils −200 / −400).
                 let mut shadow = Item::new(
                     Content::Animation {
                         atlas: Atlas {
@@ -1764,11 +1763,10 @@ impl Projection {
                         tick_ms: DEFAULT_TICK_MS,
                         plays: 0,
                     },
-                    [
-                        pivot[0],
-                        // Bas du sprite de l'oiseau : l'ombre est sous lui.
-                        pivot[1] + birds::SHADOW_DROP * birds::SCALE * zoom,
-                    ],
+                    // 0x613d5c : `s1 = node.y + 300.0 × v × zoom UI`, sans
+                    // toucher à `x` (`mov v0, v8`). Distance source, non
+                    // choisie (propriétaire : « n'invente pas la distance »).
+                    [pivot[0], pivot[1] + birds::shadow_drop(zoom)],
                 );
                 shadow.scale = [zoom * scale * sheet.factor; 2];
                 shadow.effect.alpha = birds::shadow_alpha(world) / 255.;

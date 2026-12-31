@@ -12,15 +12,22 @@ pub(super) const SCALE: f32 = 0.5;
 /// `(0.1372549, 0, 0.2196078)` = `(35, 0, 56)` sur 255 (`.rodata` `0x15743a8`,
 /// `0`, `0x15743ac`).
 pub(super) const SHADOW_TINT: [f32; 3] = [35. / 255., 0., 56. / 255.];
-/// Décalage vertical de l'ombre, en unités **monde** : la hauteur de l'emprise
-/// du critter (`+0x2c4`, `60`), donc le bas du sprite de l'oiseau.
+/// Décalage vertical de l'ombre : `[0x1558658]` = `300.0f` (`.rodata`),
+/// appliqué à l'échelle du nœud, c'est-à-dire `300.0 × v × [UI+0x11e50]` —
+/// `v` = `[*(0x1882358)+0x38]` = `DAT_019ac320`, le zoom monde que porte déjà
+/// `zoom` (`world_zoom`).
 ///
-/// `00713b44` ajoute bien `300.0` (`[0x1558658]`) `× v × [UI+0x11e50]` au y du
-/// nœud (projection `0x769bcc` : `(monde − centre) × v + centre`, échelle `v`
-/// seule) ; appliqué tel quel cela place l'ombre à dix hauteurs de sprite
-/// (~660 px logiques à `zoom = 2.2`), ce que le propriétaire a rejeté le
-/// 31 décembre : l'ombre doit être **sous** l'oiseau. Voir UNKNOWNS.
-pub(super) const SHADOW_DROP: f32 = 60.;
+/// Disassembly (ELF arm64) : `0x613d34` `s0 = [x21+0x38]` ; `0x613d38`
+/// `s1 = [0x1558658]` ; `0x613d40` `s10 = s0 × s1` ; `0x613d58` `s0 = s10 ×
+/// [UI+0x11e50]` ; `0x613d5c` `s1 = node.y + s0`. La projection `0x769bcc`
+/// multiplie, elle, par `v` seul.
+pub(super) const SHADOW_DROP: f32 = 300.;
+
+/// Décalage écran de l'ombre : `300.0 × v × zoom UI`. `zoom` porte
+/// `DAT_019ac320 × UI+0x11e50`.
+pub(super) fn shadow_drop(zoom: f32) -> f32 {
+    SHADOW_DROP * zoom
+}
 
 /// `00713b44` : alpha de l'ombre, tirée de `[this+0x244]` ; `0x157242c` = −200,
 /// `0x15743b0` = −400, `0x1558630` = 100. Rend la valeur entière 0..100.
@@ -221,12 +228,15 @@ mod tests {
     }
 
     #[test]
-    fn the_shadow_sits_one_critter_height_under_the_bird() {
-        // Emprise du critter `+0x2c0/+0x2c4` = (120, 60) : le décalage écran
-        // vaut 60 × SCALE (0,5) = 30 unités monde, soit la hauteur du sprite.
-        assert_eq!(SHADOW_DROP, 60.);
-        assert_eq!(SHADOW_DROP * SCALE, 30.);
-        assert_eq!(SCALE * 120., SHADOW_DROP);
+    fn the_shadow_drop_is_three_hundred_times_the_world_zoom() {
+        // Aucune distance inventée : la constante `.rodata` 0x1558658 = 300.0,
+        // multipliée par le zoom monde (`v × UI+0x11e50`).
+        assert_eq!(SHADOW_DROP, 300.);
+        for zoom in [0.7_f32, 1., 2.2] {
+            assert_eq!(shadow_drop(zoom), 300. * zoom);
+        }
+        let sprite = 60. * SCALE; // emprise `+0x2c4` × échelle de scène
+        assert!(shadow_drop(2.2) > sprite);
     }
 
     #[test]
