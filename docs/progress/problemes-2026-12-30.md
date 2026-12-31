@@ -74,9 +74,11 @@ courante. À transformer en écarts + lots.
 23. **Attraction présente dès le début** : elle possède aussi son **timer de
     récolte** ; il faut l'initialiser et permettre la récolte au bout d'un
     moment, **avec la pastille**.
-24. **Décorations** censées **booster en pourcentage** attractions et animaux :
+24. ~~**Décorations** censées **booster en pourcentage** attractions et animaux :
     aucun pourcentage visible, aucune répercussion sur le **rendement des
-    paresseux**.
+    paresseux**.~~ **corrigé** (lot `decorations-bonus` : bonus cumulé appliqué
+    au rendement, `+54` pour 50 avec 9 %). L'affichage d'un « +X % » à l'écran
+    n'est **pas** un problème attendu.
 
 ### Démarrage
 
