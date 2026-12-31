@@ -361,7 +361,7 @@ impl NurseryPanel {
 }
 
 // 00671f6c → 006f36cc → 006f4ae8, sorte 1. Seulement le premier
-// Breeding1 guidé (+a31, +ab9, 0081de64), jamais le tarif hors guide.
+// nid de Breeding1, branche payante demandée dans le profil market.
 struct InstantDialog {
     rows: Vec<Vec<i16>>,
     background: Sprite,
@@ -1263,5 +1263,209 @@ mod tests {
         assert_eq!(at(start + 15_239).1.as_deref(), Some("15 s"));
         assert_eq!(at(start + duration).0, 0);
         lang.entries.clear();
+    }
+}
+// P54, 006807c0 → 00680cdc. Le relâchement du bouton P30 ne frotte pas l’œuf.
+pub(super) struct Hatch {
+    rows: Vec<Vec<i16>>,
+    sprite: Sprite,
+    banner: Sprite,
+    info: String,
+    goal: u64,
+    rates: [u64; 6],
+    reveal: u64,
+    fade: f32,
+    state: Cell<HatchState>,
+}
+
+#[derive(Default, Clone, Copy)]
+struct HatchState {
+    last: u64,
+    anchor: Option<Vec2>,
+    work: u64,
+    after: u64,
+    rubbing_until: u64,
+    stroke_squared: f32,
+    speed: f32,
+    started: bool,
+    animation: usize,
+    since: u64,
+}
+
+impl Hatch {
+    pub(super) fn load(
+        cache: &Path,
+        lang: &LoadedLang,
+        setting: impl Fn(u32) -> Option<f32>,
+    ) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("blobs/19_054.bin")).ok()?)?;
+        if rows.len() < 11 || rows[0][5] != 801 || rows[8].len() != 16 {
+            return None;
+        }
+        // Le cache P55 ne contient pas /40. Même archive dans l'extraction locale.
+        let sprite = if cache.join("meta/40_001.bin").exists() {
+            Sprite::load(cache, 801, &[])?
+        } else {
+            let root = std::path::PathBuf::from(std::env::var_os("HOME")?).join("iav-extracted");
+            let data = std::fs::read(root.join("40.pak_001.bin")).ok()?;
+            Sprite {
+                header: reborn_formats::parse_bsprite_header(&data)?,
+                texture: load_texture(&root.join("textures/40.pak_001.png"))?,
+                extra_flags: reborn_formats::bsprite::parse_bsprite_extra_flags(&data)?,
+            }
+        };
+        let header = &sprite.header;
+        header.frames.get(usize::try_from(rows[0][6]).ok()?)?;
+        for i in 2..=6 {
+            Timeline::new(
+                *header.anims.get(i)?,
+                &header.aframes,
+                header.frames.len(),
+                DEFAULT_TICK_MS,
+            )?;
+        }
+        let banner = Sprite::load(cache, rows[4][5], &[rows[4][6] as usize])?;
+        let goal = setting(200)? as u64;
+        if goal < 4 {
+            return None;
+        }
+        Some(Self {
+            sprite,
+            banner,
+            rows,
+            goal,
+            rates: [
+                1,
+                setting(201)? as u64,
+                setting(202)? as u64,
+                setting(203)? as u64,
+                setting(204)? as u64,
+                setting(279)? as u64,
+            ],
+            reveal: setting(320)? as u64,
+            fade: setting(295)?,
+            info: lang.get("MessageBreedingMenu_EggHatching_Info")?.to_owned(),
+            state: Cell::default(),
+        })
+    }
+
+    pub(super) fn start(&self, now: u64) {
+        self.state.set(HatchState {
+            last: now,
+            since: now,
+            animation: 2,
+            ..Default::default()
+        });
+    }
+
+    pub(super) fn advance(&self, now: u64, touch: Option<Vec2>, w: i32) -> bool {
+        let mut state = self.state.get();
+        let dt = now.saturating_sub(state.last);
+        state.last = now;
+        let area = &self.rows[8];
+        let origin = vec2(area[2] as f32 + (w - 960) as f32 / 2., area[3] as f32);
+        let point = touch.filter(|p| {
+            let d = *p - origin;
+            d.x >= 0. && d.y >= 0. && d.x <= area[5] as f32 && d.y <= area[6] as f32
+        });
+        if let (Some(a), Some(b)) = (state.anchor, point) {
+            if a.distance_squared(b) > 50. * 50. {
+                state.stroke_squared = a.distance_squared(b).min(100. * 100.);
+                state.started = true;
+                state.rubbing_until = now + 300;
+                state.anchor = point;
+            }
+        } else {
+            state.anchor = point;
+        }
+        if state.started && state.work < self.goal {
+            // 00681c94 / 00681cf0, vitesse par paliers de 500.
+            let delta = if point.is_some() && now < state.rubbing_until {
+                0.12 * state.stroke_squared * dt as f32 / 1000.
+            } else {
+                -0.9 * dt as f32
+            };
+            state.speed = (state.speed + delta).clamp(0., 3000.);
+            state.work += dt * self.rates[((state.speed / 500.) as usize).min(5)];
+        } else if state.work >= self.goal {
+            state.after += dt;
+        }
+        let anim = if state.work >= self.goal && state.after >= self.reveal {
+            6
+        } else {
+            2 + (state.work / (self.goal / 4)).min(3) as usize
+        };
+        if state.animation != anim {
+            state.animation = anim;
+            state.since = now;
+        }
+        self.state.set(state);
+        state.animation == 6 && (state.after - self.reveal) as f32 * self.fade >= 255.
+    }
+
+    pub(super) fn draw(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        view: Viewport,
+        unit: Vec2,
+        w: i32,
+    ) {
+        let state = self.state.get();
+        let pos = |i: usize| {
+            vec2(
+                self.rows[i][2] as f32 + (w - 960) as f32 / 2.,
+                self.rows[i][3] as f32,
+            )
+        };
+        let header = &self.sprite.header;
+        self.sprite.draw(
+            self.rows[0][6] as usize,
+            pos(0) * unit,
+            unit * vec2(w as f32 / 960., 1.),
+        );
+        if let Some(t) = Timeline::new(
+            header.anims[state.animation],
+            &header.aframes,
+            header.frames.len(),
+            DEFAULT_TICK_MS,
+        ) {
+            let pose = t.sample(((state.last - state.since) as f32 * 0.9) as u64, 0);
+            let (origin, flags) = pose.placement(pos(1).to_array(), [1.; 2], 1., 0);
+            if let Some(frame) = pose.frame {
+                self.sprite
+                    .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+            }
+        }
+        if !state.started {
+            self.banner
+                .draw(self.rows[4][6] as usize, pos(4) * unit, unit * HD);
+            let font = Font::new(
+                Atlas {
+                    id: 2,
+                    header: &screen.font_header,
+                },
+                screen.mapping.as_deref(),
+                &screen.advances,
+                hud.space,
+                hud.line_height,
+            );
+            let r = &self.rows[10];
+            let center = pos(10) + vec2(r[5] as f32, r[6] as f32) / 2.;
+            for (i, line) in self.info.lines().enumerate() {
+                let scale = (r[5] as f32 / font.line_width(line)).min(1.);
+                let y = (i as f32 - (self.info.lines().count().saturating_sub(1)) as f32 / 2.)
+                    * hud.line_height;
+                text_layer(
+                    screen,
+                    view,
+                    &screen.font_atlas,
+                    &font,
+                    line,
+                    center + vec2(0., y + baseline(&screen.font_header, scale)),
+                    scale,
+                );
+            }
+        }
     }
 }
