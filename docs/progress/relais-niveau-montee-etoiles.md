@@ -1,28 +1,36 @@
-# Relais — lot `niveau-montee-etoiles` (30 décembre 2026)
+# Relais — lot `niveau-montee-etoiles` (2e passe, 30 décembre 2026)
 
-## Établi (aucune valeur inventée, aucun plein écran)
+## Correction du lot précédent
 
-- `FUN_00721d20` et `FUN_0073de04` lues **en entier** (50 et 63 lignes).
-- L'étoile bleue d'XP n'est **pas une animation** : c'est un **sparkle de 8 quads**
-  texturés (4 diagonales + 4 cardinales) autour de
-  `(int[obj+0x264], int[obj+0x268])`, décalage et **taille de quad identiques**
-  `f = 2 × DAT_019ac320 × f32[UI+0x11e50]`.
-- `f32[UI+0x11e50] = 1,0` (deux écrivains, tous deux `0x3f800000`).
-- Le seuil `0x23` de `FUN_00721d20` est un **seuil de distance en pixels** entre deux
-  mesures de position, **pas** un renvoi de fiche `19_011` ni d'anim `36_004` : la
-  piste « fiche porteuse » tombe.
-- La texture du quad vient du **global `*(DAT_019ac2d8+0xb60)`**, pas de `obj+0x110`.
+- L'émetteur du bleu « trouvé » (`FUN_0073de04`) est en réalité le **halo d'un
+  widget** : la cible de `FUN_00721d20` est un widget (`*obj = PTR_FUN_01935ae8`,
+  constructeur ligne 510990), avec **deux** pavés de quads (`+0x110` halo, `+0x128`
+  corps) et une teinte RGB en `+0x250/+0x254/+0x258`.
+- `FUN_0073de04` trace **huit** quads (4 diagonales + 4 cardinales) de côté égal au
+  décalage `f = 2 × DAT_019ac320 × f32[UI+0x11e50]`, `UI+0x11e50 = 1,0`.
+- `FUN_00721d20` : `0x23` = écart de **position en pixels** (< 35 px) et méthode
+  virtuelle `+200 == 2`, ou bien widget `== *(UI+0x710)` avec bit 0 de
+  `FUN_004954a4(UI, 7)`. **Ce n'est donc pas** le fond du panneau `0xb` : le bleu
+  mesuré n'est qu'une coïncidence de teinte.
+- Fausse piste écartée explicitement : `+0x248/+0x24c` (ligne 575435, balise `\1`)
+  et `FUN_0078e550(0x3e24dd2f, …)` (ligne 292831) sont des couleurs de **texte
+  riche**, pas le bleu du panneau.
 
-## Ce qui reste ouvert (UNKNOWNS chiffré)
+## Ce qui reste ouvert (UNKNOWNS à ajouter)
 
-1. Valeur de `DAT_019ac320` à l'ouverture de `0xb` (8 écrivains, ligne 283149 :
-   `(iVar6/iVar5) * DAT_019ac340`). `f = 2 × DAT_019ac320` ; les boîtes mesurées
-   (80 × 108, 58 × 94) imposent `f ≈ 27` et `f ≈ 19` px.
-2. Fichier source de la texture `UI+0xb60` (ligne 227938 du dump).
-3. Appelant de `FUN_00721d20` (méthode virtuelle, slot `+200`).
+1. **Émetteur du fond bleu du panneau `0xb`** : inconnu (ce n'est pas
+   `FUN_0073de04`). À chercher dans le constructeur du panneau : widget crée avec
+   teinte `+0x258` bleue et pavé `+0x128` de `1424 × 605`.
+2. **Valeur de `DAT_019ac320`** à l'ouverture de `0xb` (8 écrivains ; 283149 :
+   `(iVar6/iVar5) × DAT_019ac340`).
+3. **Fichier de la texture `UI+0xb60`** (ligne 227938 : `*(UI+0xb60) = param_2`) —
+   le quad du halo tire sa texture de ce global.
 
-**Aucun code de dessin ajouté** : tant que `f` et la texture ne sont pas sourcés, on
-n'écrit rien (règle d'or). La géométrie du panneau, le fond bleu, les cartes, le titre
-et le bouton n'ont **pas** été touchés.
+## Code
 
-Détail : `research/228-niveau-montee-etoiles.md`.
+- `crates/reborn-app/src/loading/level_up.rs` : commentaires corrigés (halo de
+  widget, pas fond du panneau) + test déterministe
+  `level_up_measured_stars_sit_inside_the_blue_interior` (les deux boîtes
+  d'étincelles mesurées tombent dans l'intérieur bleu mesuré). **Aucune géométrie
+  du panneau, du fond, des cartes, du titre ou du bouton n'a été touchée**, aucun
+  dessin d'étoile ajouté faute de source.

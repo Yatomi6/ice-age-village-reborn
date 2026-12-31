@@ -40,3 +40,28 @@
 
 Adresse suivante à lire : ligne 227938 (`*(UI+0xb60) = param_2`) puis les écrivains de
 `DAT_019ac320` (283149 : `(iVar6 / iVar5) * DAT_019ac340`).
+
+## Suite du lot : la cible est un widget, ce n'est pas le fond du panneau
+
+- Le premier argument de `FUN_0073de04` est un **widget** : son constructeur
+  (ligne 510990 du dump) écrit `*param_1 = &PTR_FUN_01935ae8`, remplit
+  `+0x250/+0x254/+0x258` à `1,0` (teinte RGB par défaut), `+0x264/+0x268` à `0`
+  (centre) et crée **deux pavés de quads** : `+0x110` (celui que `FUN_0073de04`
+  déplace et trace) et `+0x128` (le corps du widget, `FUN_0073c2bc`, ligne 511611 :
+  `FUN_00856608(*(+0x250), *(+0x254), *(+0x258), *(+0x128))`).
+- **`FUN_00721d20` est donc le halo d'un widget** : il appelle `FUN_0073de04` soit
+  quand deux mesures de position (`0072a95c`/`0072a9c0` vs `0072a9c0`/`0072aa88`)
+  diffèrent de moins de `0x23` (35 px) et que la méthode virtuelle `+200` vaut `2`,
+  soit quand le widget est exactement `*(UI+0x710)` et que le bit 0 de
+  `FUN_004954a4(UI, 7)` est posé.
+- **Conséquence négative, donc utile** : le fond bleu du panneau `0xb` n'est **pas**
+  émis par `FUN_0073de04`. La teinte `(41,172,255)` du pixel `(272, 455)` est une
+  coïncidence : les trois flottants `(0,1598 ; 0,6781 ; 1,0)` sont la teinte du
+  halo par défaut du thème (`UI+0x11fe8 == 0`). Le fond bleu et les étoiles bleues
+  du panneau restent **sans émetteur identifié**.
+- Ne pas confondre avec les écrivains de `+0x248/+0x24c` d'une **étiquette de texte
+  riche** (ligne 575435, balise `\1`) ni avec `FUN_0078e550(0x3e24dd2f, 0x3f2d9168,
+  0x3f800000, …)` (ligne 292831) : ce sont des couleurs de texte, `+0x248`, pas `+0x250`.
+
+Adresse suivante à lire : le **constructeur du panneau `0xb`** (widget créé avec
+`+0x258` bleu et une taille de pavé `+0x128` de `1424 × 605`), pas `FUN_0073de04`.

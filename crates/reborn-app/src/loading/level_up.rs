@@ -76,12 +76,19 @@
 //!     `FUN_00856608(0x3e23d70a, 0x3f2d9168, 0x3f800000)` = `(0,1598,
 //!     0,6781, 1,0)` = **`(41, 172, 255)`** quand `UI+0x11fe8 == 0`, sinon
 //!     `(0,8159, 0,8863, 0,2549)` = `(208, 226, 65)`. Elle trace une étoile à
-//!     quatre branches (deux quads croisés, deux traits, quatre quads décalés
-//!     de `DAT_019ac320 × f32[UI+0x11e50]`) — la mesure le confirme : le
-//!     pixel `(272, 455)` de la capture vaut `(41, 172, 254)`. Elle est
-//!     appelée par `FUN_00721d20` (rendu de fiche : test `UI+0x2a3`, méthode
-//!     virtuelle `+200`, positions par `0072a95c` / `0072a9c0` / `0072aa88`).
-//!     Le même bleu sert de fond au panneau : sa frame reste à identifier ;
+//!     **huit** quads (quatre diagonales + quatre cardinales) de **côté égal au
+//!     décalage** `f = 2 × DAT_019ac320 × f32[UI+0x11e50]`, `UI+0x11e50`
+//!     valant `1,0` (deux écrivains, tous deux `0x3f800000`). La cible est un
+//!     **widget** (`*obj = PTR_FUN_01935ae8` ; constructeur ligne 510990 du
+//!     dump : teinte `+0x250/+0x254/+0x258`, centre `+0x264/+0x268`, pavé
+//!     `+0x110` pour le halo, pavé `+0x128` pour le corps) : `FUN_00721d20`
+//!     l'appelle soit quand deux mesures de position diffèrent de moins de
+//!     `0x23` (35 px) **et** que la méthode virtuelle `+200` vaut `2`, soit
+//!     quand le widget est `*(UI+0x710)` et que le bit 0 de
+//!     `FUN_004954a4(UI, 7)` est posé. C'est donc un **halo de widget**, ni
+//!     le fond du panneau ni ses étoiles : le bleu mesuré `(41, 172, 254)` au
+//!     pixel `(272, 455)` n'est qu'une **coïncidence de teinte**, et le fond
+//!     bleu du panneau reste **sans émetteur identifié** ;
 //!   - au-dessus, le mot `LEVEL` (orange `(235,178,89)` à contour blanc) tient
 //!     `x 565..1127`, `y 217..335` et le chiffre `x 1248..1349` : le bloc de
 //!     titre est centré (`(28,99 + 71,07) / 2 = 50,03 %`) ;
@@ -128,9 +135,10 @@ const DIGIT_SLOTS: [usize; 3] = [5, 6, 7];
 /// La mesure **prime** sur le modèle déduit du code (`stretch`, fiche 0).
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_PANEL: [f32; 4] = [0.110_04, 0.347_33, 0.890_50, 0.969_47];
-/// Intérieur bleu `(41,172,255)` du panneau : `1424 × 605` aux pixels. Couleur
-/// émise par `FUN_0073de04` (`0x3e23d70a`, `0x3f2d9168`, `0x3f800000`), même
-/// valeur que l'étoile à quatre branches ; la frame du fond reste inconnue.
+/// Intérieur bleu `(41,172,255)` du panneau : `1424 × 605` aux pixels. Sa
+/// teinte coïncide avec celle que pose `FUN_0073de04` (`0x3e23d70a`,
+/// `0x3f2d9168`, `0x3f800000`), mais cet émetteur trace un **halo de widget**
+/// (`research/228`) : la frame — et même l'émetteur — du fond restent inconnus.
 #[cfg_attr(not(test), allow(dead_code))]
 const MEASURED_BLUE_FILL: [f32; 4] = [0.118_09, 0.379_77, 0.881_91, 0.956_11];
 /// Bloc du titre : mot `LEVEL` puis chiffre, même bande verticale `y 217..335`.
@@ -1652,6 +1660,22 @@ mod tests {
     /// `19_011` fiches 62 à 72 : les onze étincelles portent chacune leur
     /// animation (`word[7]`). Aucune n'est laissée sans animation, et les
     /// autres fiches du panneau n'en reçoivent pas.
+    /// Contrôle de cohérence des mesures (`research/208`, capture du
+    /// propriétaire) : les deux boîtes d'étincelles relevées doivent tomber
+    /// dans l'intérieur bleu mesuré du panneau. Aucune valeur nouvelle.
+    #[test]
+    fn level_up_measured_stars_sit_inside_the_blue_interior() {
+        for (i, star) in MEASURED_STARS.iter().enumerate() {
+            assert!(
+                star[0] >= MEASURED_BLUE_FILL[0]
+                    && star[1] >= MEASURED_BLUE_FILL[1]
+                    && star[2] <= MEASURED_BLUE_FILL[2]
+                    && star[3] <= MEASURED_BLUE_FILL[3],
+                "étincelle {i} hors de l'intérieur bleu : {star:?}"
+            );
+        }
+    }
+
     #[test]
     fn level_up_every_sparkle_fichier_gets_its_animation() {
         let mut rows = table();
