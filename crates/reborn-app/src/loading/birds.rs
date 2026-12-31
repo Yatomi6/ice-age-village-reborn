@@ -198,6 +198,29 @@ mod tests {
     }
 
     #[test]
+    fn shadow_alpha_never_zeroes_during_a_flight() {
+        // `Bird::advance` arrête le vol à dy = −170, au-dessus du seuil −200 :
+        // l'alpha de l'ombre reste 100/255 tant que l'oiseau vole.
+        let low = bounds().0[1];
+        for step in 0..=170 {
+            assert_eq!(shadow_alpha([0., low - step as f32]), 100.);
+        }
+    }
+
+    #[test]
+    fn shadow_tint_is_the_rodata_triplet() {
+        assert!((SHADOW_TINT[0] - 0.137_254_91).abs() < 1e-7);
+        assert_eq!(SHADOW_TINT[1], 0.);
+        assert!((SHADOW_TINT[2] - 0.219_607_84).abs() < 1e-7);
+    }
+
+    #[test]
+    fn the_shadow_pass_is_painted_after_the_world() {
+        use super::super::{Pass, PAINT_ORDER};
+        assert_eq!(PAINT_ORDER, [Pass::World, Pass::Shadows]);
+    }
+
+    #[test]
     fn birds_move_sort_and_leave() {
         let mut bird = Bird {
             world: [-129.5, 0.5],
