@@ -54,3 +54,23 @@ exit.close_panel ne s'exécute pas et le saut vidait levels.opened sans
 passer par la mise à jour des quêtes. Recalculer aussi à cette fermeture.
 0055dd84–0055de8c lit les décalages de modules avec 0078b8a0 et 0078b8e8,
 sans ajouter le décalage d'AFrame à la position tactile.
+
+La frame 358 des boutons de 24_004 n'a aucun module. Son rectangle 0
+est la cible de clic (0055e1c8, 006642c0), pas ses bornes visuelles nulles.
+L'animation 14 pour six quêtes aboutit également à une image vide.
+Le circuit standard de trois porteurs utilise les animations 17 à 19.
+
+0059a65c–0059a6c0 relit 006c7e48(-1), divise la différence des
+pointeurs par huit et peint le nombre décimal en 0x51b (1_001), palette
+0, alignement 3. Il s'agit des entrées du tiroir, pas du nombre de tâches.
+006e1844 (006e1e44, profil HD) applique 0x3faa3d71 à /28 entrée 2.
+La planche 202 porte les fonds de P24, P8, son indice et la ligne de tâche.
+Sa demi-taille de ligne doit intégrer ce facteur (0078b830, 0078b868).
+La planche 600 (/36 entrée 0) ne passe pas le filtre de cette branche.
+
+Le test du tiroir après le saut a reproduit une image unie avant la
+première bulle. Le rejeu avançait son horloge locale avant de transmettre
+le début d'effet 7 (0070b34c) à la scène. draw_residents refusait alors
+la soustraction d'une date future. Dans le seul saut de diagnostic,
+l'origine de scène est l'instant fourni au saut, le temps simulé reste
+interne à la progression.

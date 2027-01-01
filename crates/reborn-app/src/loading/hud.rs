@@ -436,6 +436,7 @@ pub(in crate::loading) struct Habitat {
     habitat_entity: Option<String>,
     quest_entries: std::cell::RefCell<Vec<quest::Entry>>,
     goals_open: Cell<Option<u64>>,
+    goal_icons: Vec<Option<quest::Picture>>,
     /// 006c89b0 : le rang est conservé dans UI+11f2c pour 004e5064.
     quest_def: Cell<Option<usize>>,
     quest_panel: std::cell::RefCell<Option<quest::Panel>>,
@@ -547,7 +548,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let dx = match i {
         // 005536bc : drapeau d'ancre nul pour les fiches 39 à 51 (tiroir
         // GOALS de 19_000 : bouton animé, six icônes et leurs libellés).
-        39..=51 | 52 | 58 => 0,
+        39..=52 | 55 | 56 | 58 => 0,
         78 | 79 | 82..=87 | 90 | 91 | 98..=102 => width - 960,
         _ => x * width / 960 - x,
     };
@@ -880,6 +881,7 @@ impl Habitat {
         for pointer in POINTERS
             .into_iter()
             .chain([DRAWER])
+            .chain((0..quest::STANDARD_ACTORS).map(|rank| 0x13 - rank))
             .chain(market.as_ref().into_iter().flat_map(|_| [51, 49]))
         {
             let anim = *hud.anims.get(pointer)?;
@@ -892,7 +894,7 @@ impl Habitat {
                 frames.push(aframe_index(af));
             }
         }
-        for i in [52, 79, 110] {
+        for i in [52, 55, 79, 110] {
             frames.push(usize::try_from(rows[i][6]).ok()?);
         }
         frames.push(PADLOCK_FRAME);
@@ -1014,6 +1016,7 @@ impl Habitat {
             habitat_entity,
             quest_entries: Default::default(),
             goals_open: Cell::new(None),
+            goal_icons: Vec::new(),
             quest_panel: std::cell::RefCell::new(None),
             quest_def: Cell::new(None),
             guide_habitat: Cell::new(false),
@@ -1126,7 +1129,7 @@ impl Habitat {
         }
         // Réplique de Sid qui dit de cliquer sur la bulle de quête (capture
         // propriétaire du 30 décembre, research/193 et 206) : widget P55 d'une
-        // seule ligne, posé sur le village, le clic la referme sans ouvrir P24.
+        // seule ligne, posé sur le village. Le clic sur la bulle ouvre P24.
         // Elle est due **pendant** le glissement de la caméra vers Sid
         // (`00869bcc`), pas au retour au village : elle est donc posée ici,
         // avant les couches du tutoriel (panneau 0xb, marché, barre) qui
@@ -1296,7 +1299,7 @@ impl Habitat {
                 {
                     eprintln!("U038 : mise à jour des compteurs P8 impossible.");
                 }
-                panel.draw(screen, view, unit, w as i32);
+                panel.draw(screen, view, unit, w as i32, elapsed);
                 return;
             }
         }
@@ -1529,6 +1532,21 @@ impl Habitat {
                 }
             }
         }
+        if let Some(pose) = self.goals_pose(elapsed) {
+            let (origin, flags) = pose.placement(pos(39).to_array(), [1.; 2], 1., 0);
+            if let Some(f) = pose.frame {
+                self.buttons
+                    .draw_flags(f, Vec2::from_array(origin) * unit, unit, flags);
+            }
+            for (rank, icon) in self.goal_icons.iter().enumerate() {
+                if let Some(at) = self.goal_center(rank, w as i32, elapsed) {
+                    let row = 40 + rank * 2;
+                    if let Some(icon) = icon {
+                        icon.draw_icon(at, &self.rows[row + 1], unit);
+                    }
+                }
+            }
+        }
         for ((button, label), text) in [(52, 58), (79, 82)].into_iter().zip(&self.labels.texts) {
             if button != 79 || !self.drawer_open {
                 self.buttons.draw(frame(button), pos(button) * unit, unit);
@@ -1543,6 +1561,20 @@ impl Habitat {
                 center(label) + vec2(0., baseline(&self.labels.header, scale)),
                 scale,
             );
+        }
+        if let (Some(text), Some(face)) = (self.quest_badge(), self.bar_balance_font.as_ref()) {
+            self.buttons.draw(frame(55), pos(55) * unit, unit);
+            if let Some(font) = face.font() {
+                text_layer(
+                    screen,
+                    view,
+                    &face.texture,
+                    &font,
+                    &text,
+                    center(56) + vec2(0., baseline(&face.header, 1.)),
+                    1.,
+                );
+            }
         }
         if self.level_up_open() {
             draw_level();
@@ -1904,6 +1936,43 @@ impl Habitat {
             None => eprintln!("Second dialogue refusé hors niveau 2 : U038."),
         }
         Some(true)
+    }
+
+    // 004cfbf8 puis 0055dd84 : les modules de la dernière image de
+    // la fiche 39 donnent les pivots des fiches 40, 42, ... de P0.
+    fn goals_pose(&self, now: u64) -> Option<reborn_core::anim::Pose> {
+        let age = now.saturating_sub(self.goals_open.get()?);
+        let last = self.quest_entries.borrow().len().checked_sub(1)?;
+        let h = &self.buttons.header;
+        Some(
+            Timeline::new(
+                *h.anims.get(0x13 - last)?,
+                &h.aframes,
+                h.frames.len(),
+                DEFAULT_TICK_MS,
+            )?
+            .sample(age, 1),
+        )
+    }
+
+    fn goal_center(&self, rank: usize, width: i32, now: u64) -> Option<Vec2> {
+        let pose = self.goals_pose(now)?;
+        if !pose.finished {
+            return None;
+        }
+        let h = &self.buttons.header;
+        let f = h.frames.get(pose.frame?)?;
+        if rank >= usize::from(f.fmodule_count) {
+            return None;
+        }
+        let m = h.fmodules.get(usize::from(f.first_fmodule) + rank)?;
+        Some(position(&self.rows, 39, width) + vec2(f32::from(m.x), f32::from(m.y)))
+    }
+
+    // 0059a65c : nombre de rangs de 006c7e48(-1), en décimal.
+    fn quest_badge(&self) -> Option<String> {
+        let count = self.quest_entries.borrow().len();
+        (count > 0).then(|| count.to_string())
     }
 
     fn open_quests(&self) {
@@ -2343,7 +2412,8 @@ impl Habitat {
         // grille, comme au bouton de pose (`begin_arrival`).
         // Effet 7 (`0070b34c`) : la famille entière — deux adultes plus les
         // petits — et non l'effet 2 du seul compagnon de la pose initiale.
-        scene.begin_arrival(7, t);
+        // Le temps t du rejeu est futur pour draw_residents (recherche 277).
+        scene.begin_arrival(7, start);
         // 004dcfd0 → 0073d19c : la pose validée note l'origine du temps de
         // l'habitat, que la fiche 15 de P6 lit par `habitat_start` (relevé
         // fait dans `release_at`, que le rejeu ne traverse pas).
@@ -3205,7 +3275,54 @@ impl Habitat {
                     .bounds(self.rows[i][6] as usize, position(&self.rows, i, w))
                     .is_some_and(|b| menu::hit(b, p))
             };
+            if hit(52) && !self.quest_entries.borrow().is_empty() {
+                if self.goals_open.take().is_none() {
+                    self.drawer_open = false;
+                    self.goal_icons = self
+                        .quest_entries
+                        .borrow()
+                        .iter()
+                        .map(|e| quest::sprite_icon(&self.quest_cache, e.marker.icon))
+                        .collect();
+                    self.goals_open.set(Some(elapsed));
+                }
+                return true;
+            }
+            if self.goals_open.get().is_some() {
+                let selected =
+                    self.quest_entries
+                        .borrow()
+                        .iter()
+                        .enumerate()
+                        .find_map(|(rank, e)| {
+                            let at = self.goal_center(rank, w, elapsed)?;
+                            let h = &self.buttons.header;
+                            let f = self.rows[40 + rank * 2][6] as usize;
+                            if h.frames.get(f)?.rect_count == 0 {
+                                return None;
+                            }
+                            let start = h
+                                .frames
+                                .get(..f)?
+                                .iter()
+                                .map(|f| usize::from(f.rect_count))
+                                .sum::<usize>();
+                            let r = h.rects.get(start)?;
+                            let bounds = Rect::new(
+                                at.x + f32::from(r.x),
+                                at.y + f32::from(r.y),
+                                f32::from(r.w),
+                                f32::from(r.h),
+                            );
+                            menu::hit(bounds, p).then_some(*e)
+                        });
+                if let Some(e) = selected {
+                    self.select_quest(e);
+                    return true;
+                }
+            }
             if hit(79) {
+                self.goals_open.set(None);
                 self.drawer_open = !self.drawer_open;
                 self.step_started.set(elapsed);
                 return true;
@@ -4740,6 +4857,22 @@ fn debug_skip_tutorial_reaches_the_post_tutorial_village() {
                 .collect::<Vec<_>>(),
             [("CompleteFamily1", 0), ("Placement1", 1)]
         );
+        scene.set_quests(entries.iter().map(|e| (e.marker, true)));
+        scene.update_camera(now + 10000, hud.step(), false).unwrap();
+        scene
+            .draw(
+                [1280, 720],
+                now + 10000,
+                hud.step(),
+                false,
+                false,
+                false,
+                None,
+            )
+            .unwrap();
+        for entry in entries.iter() {
+            assert!(scene.quest_marker_rect(entry.marker).is_some());
+        }
         assert!(hud.hatch_coins.get() > 0);
         let wallet = hud.wallet(family);
         assert!(wallet[0] > 0, "solde de pièces après le tutoriel");

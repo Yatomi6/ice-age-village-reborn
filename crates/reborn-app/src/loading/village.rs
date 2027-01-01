@@ -1316,7 +1316,7 @@ impl Projection {
         // village, pas du premier dessin (même horloge que `Projection::draw`).
         herd.stamp((get_time() * 1000.) as u64);
         for (rang, walker) in herd.list.iter().enumerate() {
-            actifs += 1;
+            actifs += usize::from(walker.visible());
             let sheet = match sheets.entry(walker.slot) {
                 std::collections::btree_map::Entry::Vacant(slot) => slot.insert(
                     Sheet::with_factor(cache, walker.slot, walkers::SHEET_FACTOR)?,
