@@ -1,6 +1,6 @@
 # Quêtes et porteurs après le tutoriel — 1er janvier 2027
 
-[Sources et diagnostic](../../research/277-quetes-pnj.md) pour H et les
+[Sources et diagnostic](../../research/279-quetes-pnj.md) pour H et les
 points 12, 14 et 16. Branche agent, sans modification des registres
 partagés. Comparaison avec l'original et essai propriétaire en attente.
 
