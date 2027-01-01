@@ -332,6 +332,23 @@ impl Habitat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// `006e21f8` : échelles des planches du décor Dino (`/58` et `/60`).
+    #[test]
+    fn les_planches_du_decor_dino_suivent_006e21f8() {
+        use super::super::village::sheet_factor;
+        assert_eq!(sheet_factor(606), Some(2.));
+        assert_eq!(sheet_factor(700), Some(2.));
+        assert_eq!(sheet_factor(710), Some(2.));
+        assert_eq!(sheet_factor(707), Some(1.33));
+        assert_eq!(sheet_factor(711), Some(1.33));
+        assert_eq!(sheet_factor(701), Some(1.));
+        assert_eq!(sheet_factor(708), Some(1.));
+        assert_eq!(sheet_factor(607), Some(1.));
+        // Hors table : refusé, comme avant.
+        assert_eq!(sheet_factor(702), Some(1.));
+        assert_eq!(sheet_factor(999), None);
+    }
+
     #[test]
     fn multiplier_requires_a_positive_integer() {
         let parse = |args: &[&str]| {

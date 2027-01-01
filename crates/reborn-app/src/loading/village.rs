@@ -843,15 +843,7 @@ pub(super) struct Projection {
 
 impl Sheet {
     fn load(cache: &Path, id: u16) -> Option<Self> {
-        // 006e21f8, profil 01986044 = 1. Les autres groupes restent à vérifier.
-        let factor = match id {
-            0 | 2 | 100 => 1., // 006e2388, /48 entrée 0
-            // 006e2388, 006e23dc, 006e24a0 : entrées 1 à 14 de /48, soit les
-            // planches de famille `48_001` à `48_014` (`v12c` des animaux).
-            8 | 101..=114 | 200..=216 | 600 | 1000..=1006 => 1.33,
-            606 => 2.,
-            _ => return None,
-        };
+        let factor = sheet_factor(id)?;
         Self::with_factor(cache, id, factor)
     }
 
@@ -875,6 +867,28 @@ impl Sheet {
             factor,
         })
     }
+}
+
+/// Échelle d'une planche (`006e21f8`, profil `01986044 = 1`). Table pure : le
+/// chargement de la planche reste dans `Sheet::load`.
+pub(super) fn sheet_factor(id: u16) -> Option<f32> {
+    Some(match id {
+        0 | 2 | 100 => 1., // 006e2388, /48 entrée 0
+        // 006e2388, 006e23dc, 006e24a0 : entrées 1 à 14 de /48, soit les
+        // planches de famille `48_001` à `48_014` (`v12c` des animaux).
+        8 | 101..=114 | 200..=216 | 600 | 1000..=1006 => 1.33,
+        606 => 2.,
+        // 006e21f8 : /60 (sprites 700 à 713) ne traite que les indices
+        // {0, 7, 10, 11, 12, 13} — 2.0 pour {0, 10, 12, 13}, 1.33 pour
+        // {7, 11} — et laisse les autres à l'échelle native, comme /58
+        // entrée 2 (research/281). Le décor Dino de `amz/start_dino.data`
+        // emploie 607 et 700..704, 706..708.
+        607 => 1.,
+        700 | 710 | 712 | 713 => 2.,
+        707 | 711 => 1.33,
+        701..=706 | 708 | 709 => 1.,
+        _ => return None,
+    })
 }
 
 // 00668864 / 00709fec / 0085664c: market row and one-shot effect timings.
