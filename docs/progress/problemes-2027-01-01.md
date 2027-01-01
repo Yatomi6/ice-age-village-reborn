@@ -117,7 +117,7 @@ le paresseux).
 (`ElementName_Ani_*`), les fiches `19_0xx` du panneau de l'habitat, et le
 câblage actuel du client qui ne traite que la première espèce.
 
-### M. Interface « famille réunie » : bonus de pièces
+### M. Interface « famille réunie » : bonus de pièces — **lot `famille-reunie` intégré (41f2981), essai propriétaire à venir**
 
 L'**interface de la famille réunie** (`companion::Reunion`, `19_002`) n'affiche
 **pas les chiffres du bonus de pièces** — la ligne de bonus de la famille

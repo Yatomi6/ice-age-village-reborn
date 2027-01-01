@@ -30,7 +30,7 @@ voir à l'écran :
 
 ```bash
 cd /home/yatomi/code/perso/ice-age-village-reborn
-REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+REBORN_P55_LANG=1 REBORN_DEBUG_MENU=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
 ```
 
 Un lot sans cette commande n'est pas vérifiable : le propriétaire ne peut pas
