@@ -1,4 +1,5 @@
 //! Offline APK or extracted directory → local cache. See docs/import.md.
+mod animaux2015;
 use reborn_formats::aurora;
 use std::collections::{hash_map::DefaultHasher, BTreeSet};
 use std::hash::{Hash, Hasher};
@@ -810,8 +811,16 @@ fn run() -> Result<()> {
         .first()
         .is_some_and(|p| p == Path::new("--help") || p == Path::new("-h"))
     {
-        println!("reborn-import <jeu.apk> [cache]\nreborn-import [dossier_extrait] [cache] [iav_data.amz]\nreborn-import --splash <jeu.apk> [cache]\nCache par défaut : ~/iav-cache. Reprise automatique.");
+        println!("reborn-import <jeu.apk> [cache]\nreborn-import [dossier_extrait] [cache] [iav_data.amz]\nreborn-import --splash <jeu.apk> [cache]\nreborn-import --animaux-2015 <pack.amz> [cache]\nCache par défaut : ~/iav-cache. Reprise automatique.");
         return Ok(());
+    }
+    if args
+        .first()
+        .is_some_and(|p| p == Path::new("--animaux-2015"))
+    {
+        let pack = args.get(1).ok_or("pack de version requis pour --animaux-2015")?;
+        let target = args.get(2).cloned().unwrap_or(home("iav-cache")?);
+        return merge_animaux2015(pack, &target);
     }
     if args.first().is_some_and(|p| p == Path::new("--splash")) {
         let apk = args.get(1).ok_or("APK requis pour --splash")?;
@@ -868,6 +877,46 @@ fn run() -> Result<()> {
         }
     }
     convert(files, &cache, false)
+}
+
+/// Fusionne les 36 animaux d'événement du pack 2015 dans les tables du cache.
+///
+/// Le pack et le cache restent hors dépôt ; seules les tables `21_001` et
+/// `21_002` du cache sont réécrites (voir `animaux2015`).
+fn merge_animaux2015(pack: &Path, target: &Path) -> Result<()> {
+    if !pack.is_file() {
+        return Err(format!("pack absent : {}", pack.display()).into());
+    }
+    let cache = directory(target).map_err(|e| format!("cache {} : {e}", target.display()))?;
+    let lock = fs::File::open(&cache)?;
+    lock.try_lock()
+        .map_err(|e| format!("verrou du cache {} : {e}", cache.display()))?;
+    let tables = reborn_formats::pack::tables(&fs::read(pack)?)
+        .ok_or("archive 21 absente ou illisible dans le pack")?;
+    let table = |n: u16| {
+        tables
+            .iter()
+            .find(|(index, _)| *index == n)
+            .map(|(_, data)| data.clone())
+            .ok_or_else(|| {
+                Box::<dyn std::error::Error>::from(format!("table 21_{n:03} absente du pack"))
+            })
+    };
+    let dir = subdir(&cache, "tables")?;
+    let cache_001 = fs::read(dir.join("21_001.bin"))?;
+    let cache_002 = fs::read(dir.join("21_002.bin"))?;
+    let (merged_001, merged_002, report) =
+        animaux2015::merge(&cache_001, &cache_002, &table(1)?, &table(2)?)?;
+    publish(&dir.join("21_001.bin"), &merged_001)?;
+    publish(&dir.join("21_002.bin"), &merged_002)?;
+    println!(
+        "animaux d'événement 2015 : {} ajouté(s) [{}], {} offre(s), {} éléments au total",
+        report.animals.len(),
+        report.animals.join(" "),
+        report.offers.len(),
+        report.elements
+    );
+    Ok(())
 }
 
 fn main() {
