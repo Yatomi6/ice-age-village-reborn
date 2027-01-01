@@ -10,6 +10,48 @@ pub(super) enum Dialog {
     /// `004e2fc8` : aucun nid libre (`+0xc0`), `MessageBreedingMenu_Full`.
     Full,
     AlreadyBreeding,
+    Purchase(Refusal),
+}
+
+// 004d5e80 et 004e2bd0/004e2fc8, profil hors ligne (recherche 270).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Refusal {
+    Coins(i64),
+    Acorns(i64),
+    Hearts(i64),
+    Offline,
+    SocialLocked,
+}
+
+impl Refusal {
+    fn for_purchase(slot: usize, price: i64, balance: i64, market: bool) -> Option<Self> {
+        if price <= balance {
+            return None;
+        }
+        let missing = price - balance;
+        match (slot, market) {
+            (0, true) => Some(Self::Coins(missing)),
+            (1, true) => Some(Self::Acorns(missing)),
+            (0 | 1, false) => Some(Self::Offline),
+            (2, _) => Some(Self::Hearts(missing)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn message(self, lang: &LoadedLang) -> Option<String> {
+        let (key, missing) = match self {
+            Self::Coins(n) => ("MessageIAP_Popup_ConnectionFailedCoin", n),
+            Self::Acorns(n) => ("MessageIAP_Popup_ConnectionFailedCash", n),
+            Self::Hearts(n) => ("MessageSocialCurrency_NeedMore", n),
+            Self::Offline => return lang.get("MainNoInternetConnection").map(str::to_owned),
+            Self::SocialLocked => {
+                return lang
+                    .get("Android_Tutorial_Social_LockedInformation")
+                    .map(str::to_owned)
+            }
+        };
+        Some(lang.get(key)?.replace("%s", &missing.to_string()))
+    }
 }
 
 pub(super) struct Selection {
@@ -54,6 +96,47 @@ fn family_offers<'a>(
 }
 
 impl Habitat {
+    pub(super) fn purchase_dialog(&self) -> Option<Refusal> {
+        match self.nest_dialog {
+            Some(Dialog::Purchase(reason)) => Some(reason),
+            _ => None,
+        }
+    }
+
+    pub(super) fn dismiss_purchase(&mut self, p: Vec2, w: i32) -> bool {
+        let Some(reason) = self.purchase_dialog() else {
+            return false;
+        };
+        if matches!(reason, Refusal::Hearts(_)) {
+            let Some(panel) = &self.nursery_panel else {
+                return true;
+            };
+            if panel.confirmation_hit(p, w) {
+                // 004cda5c puis 004e590c, profil sans la quête sociale validée.
+                self.page = None;
+                self.nest_dialog = Some(Dialog::Purchase(Refusal::SocialLocked));
+                return true;
+            }
+            if !panel.cancel_hit(p, w) {
+                return true;
+            }
+        }
+        self.nest_dialog = None;
+        true
+    }
+
+    pub(super) fn check_market_balance(&mut self, order: &market::Order) -> bool {
+        let Some(family) = self.family.get() else {
+            return false;
+        };
+        let balance = self.wallet(family)[order.slot];
+        if let Some(reason) = Refusal::for_purchase(order.slot, order.cost, balance, true) {
+            self.nest_dialog = Some(Dialog::Purchase(reason));
+            return false;
+        }
+        true
+    }
+
     pub(super) fn family_count(&self, name: &str) -> u16 {
         if self.habitat_entity.as_deref() == Some(name) {
             self.members.get()
@@ -116,17 +199,22 @@ impl Habitat {
         {
             return false;
         }
-        if *count == 1 {
-            let Some(slot) = reborn_core::shop::displayed_balance_index(*currency) else {
-                return false;
-            };
-            if !self
-                .family
-                .get()
-                .is_some_and(|f| self.wallet(f)[slot] >= *price)
+        let (Some(slot), Some(family)) = (
+            reborn_core::shop::displayed_balance_index(*currency),
+            self.family.get(),
+        ) else {
+            return false;
+        };
+        // Un nid existant est consulté ou ouvert sans racheter le bébé.
+        if self.village_egg(&model.name).is_none() {
+            if let Some(reason) =
+                Refusal::for_purchase(slot, *price, self.wallet(family)[slot], false)
             {
+                self.nest_dialog = Some(Dialog::Purchase(reason));
                 return false;
             }
+        }
+        if *count == 1 {
             self.purchases[slot] += price;
             self.other_members
                 .borrow_mut()
@@ -243,7 +331,7 @@ impl Habitat {
         elapsed: u64,
     ) {
         use market::FamilyOffer;
-        if !self.affordable(&order) {
+        if !self.check_market_balance(&order) {
             return;
         }
         let name = &order.name;
@@ -636,6 +724,24 @@ mod market_tests {
     use market::FamilyOffer::*;
     use reborn_core::breeding::Nursery;
     use reborn_formats::breeding::{BreedingFile, NurserySlot};
+
+    #[test]
+    fn le_refus_distingue_la_source_et_ne_demande_que_le_manque() {
+        for (slot, refusal) in [Refusal::Coins(7), Refusal::Acorns(7), Refusal::Hearts(7)]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(Refusal::for_purchase(slot, 12, 5, true), Some(refusal));
+            assert_eq!(
+                Refusal::for_purchase(slot, 12, 5, false),
+                Some(if slot == 2 { refusal } else { Refusal::Offline })
+            );
+            for market in [false, true] {
+                assert_eq!(Refusal::for_purchase(slot, 12, 12, market), None);
+                assert_eq!(Refusal::for_purchase(slot, 12, 13, market), None);
+            }
+        }
+    }
 
     #[test]
     fn seule_une_espece_absente_passe_en_pose() {

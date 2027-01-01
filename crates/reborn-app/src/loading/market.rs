@@ -1068,7 +1068,7 @@ impl Market {
     ) {
         // P19 shell and target card: table 19_019 (research/81, /83).
         let p = Vec2::from(mouse_position()) / unit;
-        if is_mouse_button_pressed(MouseButton::Left) {
+        if hud.purchase_dialog().is_none() && is_mouse_button_pressed(MouseButton::Left) {
             let button = self
                 .visible_cards()
                 .iter()
@@ -2032,4 +2032,147 @@ mod tests {
                 .unwrap();
         assert!(!visible.iter().any(|(m, _)| m.b60 != 0 || m.flags_a[3] != 0));
     }
+}
+
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn market_funds_and_social_family() {
+    use free_nursery::Refusal;
+    use macroquad::prelude::*;
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        let mut scene = screen.projection.take().unwrap();
+        scene.passage.begin(0);
+        scene.update_camera(0, Stage::Tools, false);
+        assert!(hud.debug_play_tutorial(&mut scene, 0));
+        let family = hud.family.get().unwrap();
+        let now = hud.step_started.get() + 10000;
+        scene.update_camera(now, Stage::Exhausted, false).unwrap();
+        let size = [screen_width() as u32, screen_height() as u32];
+        let width = (screen_width() * REFERENCE_HEIGHT / screen_height()) as i32;
+        let unit = vec2(
+            screen_width() / width as f32,
+            screen_height() / REFERENCE_HEIGHT,
+        );
+        let snap = |hud: &Habitat, label: &str| {
+            clear_background(BLACK);
+            hud.draw(&screen, size, now + 1000, None);
+            get_screen_data().export_png(&format!("{root}/{label}.png"));
+        };
+        let click = |hud: &mut Habitat, p| {
+            hud.menu_drag(p, width, true);
+            assert!(hud.release_at(size, p * unit, now, None));
+        };
+        let before = hud.wallet(family);
+        let eggs = hud.nursery.borrow().to_plaintext();
+        for (slot, label) in ["manque-pieces", "manque-glands", "manque-coeurs"]
+            .into_iter()
+            .enumerate()
+        {
+            hud.open_catalog(if slot == 2 { 10 } else { 0 }, now)
+                .unwrap();
+            let market = hud.market.as_mut().unwrap();
+            let (index, card) = market
+                .cards
+                .iter()
+                .enumerate()
+                .find(|(_, c)| c.animal_order.as_ref().is_some_and(|o| o.slot == slot))
+                .unwrap();
+            let order = card.animal_order.clone().unwrap();
+            let target = market.pos(card.row + 2, width) + vec2(0., card.dy);
+            if !market.in_row(143, target, width) {
+                let start = market.pos(143, width) + vec2(1., 1.);
+                market.drag(start, width, true);
+                for i in 1..=market.cards.len() {
+                    market.drag(start - vec2(0., 100. * i as f32), width, false);
+                }
+            }
+            let at = target + vec2(0., market.scroll);
+            assert_eq!(market.price_at(at, width), Some(index));
+            hud.purchases[slot] += before[slot];
+            click(&mut hud, at);
+            let reason = [Refusal::Coins, Refusal::Acorns, Refusal::Hearts][slot](order.cost);
+            assert_eq!(hud.purchase_dialog(), Some(reason));
+            assert!(hud.order.is_none() && hud.pending_pair.is_none());
+            assert_eq!(hud.wallet(family)[slot], 0);
+            assert_eq!(hud.nursery.borrow().to_plaintext(), eggs);
+            snap(&hud, label);
+            hud.purchases[slot] -= before[slot];
+            if slot != 2 {
+                click(&mut hud, at);
+                assert!(hud.purchase_dialog().is_none());
+                assert!(hud.order.is_none());
+                continue;
+            }
+            let cancel = hud.nursery_panel.as_ref().unwrap().dialog_button(6, width);
+            click(&mut hud, cancel);
+            assert!(hud.purchase_dialog().is_none());
+            assert_eq!(hud.wallet(family), before);
+            click(&mut hud, at);
+            let confirm = hud.nursery_panel.as_ref().unwrap().dialog_button(7, width);
+            click(&mut hud, confirm);
+            assert_eq!(hud.purchase_dialog(), Some(Refusal::SocialLocked));
+            assert!(hud.page.is_none());
+            click(&mut hud, at);
+            hud.open_catalog(10, now).unwrap();
+            let market = hud.market.as_mut().unwrap();
+            let start = market.pos(143, width) + vec2(1., 1.);
+            market.drag(start, width, true);
+            for i in 1..=market.cards.len() {
+                market.drag(start - vec2(0., 100. * i as f32), width, false);
+            }
+            assert_eq!(market.price_at(at, width), Some(index));
+            crate::debug_menu::force(|s| s.hearts = order.cost);
+            click(&mut hud, at);
+            assert_eq!(hud.order.as_ref().unwrap().name, order.name);
+            hud.begin_purchase(&mut scene, now);
+            assert!(scene.moving());
+            hud.finish_placement(&mut scene, true, now);
+            assert!(!scene.moving());
+            assert_eq!(hud.wallet(family), before);
+            for t in (now..now + 5000).step_by(50) {
+                scene.sync_births(&hud, t);
+            }
+            let model = scene.select_species_for_test(&order.name);
+            for count in [1, 2] {
+                hud.select_family(&model).unwrap();
+                assert_eq!(hud.family_count(&order.name), count);
+                assert!(!hud.buy_selected(now + 5000));
+                let Some(Refusal::Hearts(cost)) = hud.purchase_dialog() else {
+                    panic!("refus P6")
+                };
+                assert_eq!(hud.wallet(family), before);
+                snap(&hud, &format!("p6-manque-{count}"));
+                click(&mut hud, cancel);
+                crate::debug_menu::force(|s| s.hearts += cost);
+                assert!(hud.buy_selected(now + 5000));
+                if count == 1 {
+                    scene.join_selected_pair(now + 5000);
+                    let mut seen = false;
+                    for t in (now + 5000..now + 10000).step_by(50) {
+                        scene.sync_births(&hud, t);
+                        seen |= scene.playing_adult(&order.name) == Some(7);
+                    }
+                    assert!(seen);
+                }
+                assert_eq!(hud.wallet(family), before);
+            }
+            assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
+            assert_eq!(
+                hud.nursery
+                    .borrow()
+                    .slots()
+                    .iter()
+                    .filter(|s| s.species == order.name)
+                    .count(),
+                1
+            );
+            assert_eq!(scene.animal_names().filter(|n| *n == order.name).count(), 1);
+            snap(&hud, "nid-ami");
+        }
+        crate::debug_menu::reset();
+    });
 }

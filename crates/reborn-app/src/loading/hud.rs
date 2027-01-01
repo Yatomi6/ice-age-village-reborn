@@ -1107,6 +1107,28 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if self.purchase_dialog().is_some() {
+            if matches!(self.page, Some(DrawerPage::Market)) {
+                if let Some(market) = &self.market {
+                    market.draw(
+                        screen,
+                        self,
+                        unit,
+                        w as i32,
+                        elapsed.saturating_sub(self.step_started.get()),
+                        view,
+                    );
+                }
+            } else if let Some(selection) = &self.selected_family {
+                selection
+                    .panel
+                    .draw(self, screen, unit, w as i32, elapsed, view);
+            }
+            if let Some(panel) = &self.nursery_panel {
+                panel.draw_confirmation(self, screen, view, unit, w as i32);
+            }
+            return;
+        }
         // Panneau 0xb (P=11, 19_011), au-dessus de P0 : bras 563060 et 565c88.
         let draw_level = || {
             if let Some(panel) = &self.level_up {
@@ -1933,9 +1955,14 @@ impl Habitat {
     }
 
     pub(in crate::loading) fn menu_open(&self) -> bool {
-        self.page.is_some() || self.menu.as_ref().is_some_and(menu::Menu::open)
+        self.purchase_dialog().is_some()
+            || self.page.is_some()
+            || self.menu.as_ref().is_some_and(menu::Menu::open)
     }
     pub(in crate::loading) fn menu_drag(&mut self, p: Vec2, w: i32, pressed: bool) {
+        if self.purchase_dialog().is_some() {
+            return;
+        }
         if matches!(self.page, Some(DrawerPage::Market)) {
             if let Some(market) = &mut self.market {
                 market.drag(p, w, pressed)
@@ -2511,9 +2538,7 @@ impl Habitat {
         now: u64,
     ) {
         if let Some(order) = self.pending_pair.take() {
-            if self.affordable(&order)
-                && scene.join_market_pair(&order.name, now)
-            {
+            if self.affordable(&order) && scene.join_market_pair(&order.name, now) {
                 self.purchases[order.slot] += order.cost;
                 if self.habitat_entity.as_deref() == Some(&order.name) {
                     self.members.set(2);
@@ -2848,7 +2873,7 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
-        if self.release_level(p, w, elapsed) {
+        if self.dismiss_purchase(p, w) || self.release_level(p, w, elapsed) {
             return true;
         }
         if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
@@ -2864,7 +2889,7 @@ impl Habitat {
                         if matches!(result, market::Release::Close) || market.close_hit(p, w) {
                             self.page = None
                         } else if let market::Release::Place(order) = result {
-                            if self.affordable(&order) {
+                            if self.check_market_balance(&order) {
                                 self.order = Some(order)
                             }
                         } else if let market::Release::Animal(order, currency, times) = result {

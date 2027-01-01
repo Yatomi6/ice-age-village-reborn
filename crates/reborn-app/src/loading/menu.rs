@@ -1003,6 +1003,9 @@ fn menu_capture() {
                             hud.menu_drag(at, width, true);
                             click(&mut hud, at);
                             assert!(hud.order.is_none() && hud.menu_open());
+                            assert!(hud.purchase_dialog().is_some());
+                            click(&mut hud, at);
+                            assert!(hud.purchase_dialog().is_none());
                             hud.purchases[0] -= wallet[0];
                             for confirm in [false, true] {
                                 let at = hud.market.as_ref().unwrap().test_price(width, false);
@@ -1044,6 +1047,7 @@ fn menu_capture() {
                             hud.menu_drag(at, width, true);
                             click(&mut hud, at);
                             assert!(hud.order.is_none() && hud.menu_open());
+                            assert!(hud.purchase_dialog().is_none());
                         }
                         assert_eq!(hud.wallet(family), wallet);
                     }

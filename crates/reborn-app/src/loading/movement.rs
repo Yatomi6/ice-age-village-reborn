@@ -1199,6 +1199,17 @@ mod tests {
 
 #[cfg(test)]
 impl Projection {
+    pub(in crate::loading) fn select_species_for_test(&mut self, name: &str) -> ElementDef {
+        let index = *self
+            .families
+            .iter()
+            .find(|(_, r)| r.species == name)
+            .unwrap()
+            .0;
+        self.edit = Edit::Selected(index);
+        self.selected_element().unwrap().clone()
+    }
+
     pub(in crate::loading) fn select_initial_for_test(&mut self, now: u64) {
         self.passage.begin(0);
         self.update_camera(now, Stage::Exhausted, false).unwrap();

@@ -472,6 +472,11 @@ impl NurseryPanel {
         }
     }
 
+    #[cfg(test)]
+    pub(super) fn dialog_button(&self, index: usize, w: i32) -> Vec2 {
+        self.confirm.pos(index, w)
+    }
+
     pub(super) fn cancel_hit(&self, p: Vec2, w: i32) -> bool {
         self.confirm.button_hit(6, p, w)
     }
@@ -544,9 +549,14 @@ impl InstantDialog {
         let buttons = Sprite::load(
             cache,
             rows[7][5],
-            &[rows[6][6] as usize, rows[7][6] as usize],
+            &[
+                rows[6][6] as usize,
+                rows[7][6] as usize,
+                rows[6][20] as usize,
+                rows[7][20] as usize,
+            ],
         )?;
-        let acorn = Sprite::load(cache, 0, &[29])?;
+        let acorn = Sprite::load(cache, 0, &[22, 29, 50])?;
         Some(Self {
             notice: (|| {
                 Some((
@@ -613,20 +623,30 @@ impl InstantDialog {
         let center = |i: usize| {
             self.pos(i, w) + vec2((self.rows[i][5] >> 1) as f32, (self.rows[i][6] >> 1) as f32)
         };
-        use free_nursery::Dialog;
-        let notice = matches!(
+        use free_nursery::{Dialog, Refusal};
+        let notice = !matches!(
             hud.nest_dialog,
-            Some(Dialog::Missing(_) | Dialog::NoFamily | Dialog::Full | Dialog::AlreadyBreeding)
+            None | Some(
+                Dialog::Instant | Dialog::Unlock(..) | Dialog::Purchase(Refusal::Hearts(_))
+            )
         );
         let zone = if notice { 21 } else { 4 };
         if !notice {
             self.background
                 .draw(self.rows[3][6] as usize, self.pos(3, w) * unit, unit * 1.33);
             for i in [6, 7] {
-                self.buttons
-                    .draw(self.rows[i][6] as usize, self.pos(i, w) * unit, unit);
+                let held = is_mouse_button_down(MouseButton::Left)
+                    && self.button_hit(i, Vec2::from(mouse_position()) / unit, w);
+                self.buttons.draw(
+                    self.rows[i][if held { 20 } else { 6 }] as usize,
+                    self.pos(i, w) * unit,
+                    unit,
+                );
             }
-            let cancel = if matches!(hud.nest_dialog, Some(Dialog::Unlock(..))) {
+            let cancel = if matches!(
+                hud.nest_dialog,
+                Some(Dialog::Unlock(..) | Dialog::Purchase(Refusal::Hearts(_)))
+            ) {
                 let Some(label) = hud.quest_lang.get("MessageCashConfirmCancel") else {
                     return self.pos(6, w);
                 };
@@ -648,6 +668,7 @@ impl InstantDialog {
             }
         }
         let message = match hud.nest_dialog {
+            Some(Dialog::Purchase(reason)) => reason.message(&hud.quest_lang),
             Some(Dialog::Missing(n)) => hud
                 .quest_lang
                 .get("MessageIAP_Popup_ConnectionFailedCash")
@@ -686,7 +707,38 @@ impl InstantDialog {
         } else {
             center(zone)
         };
-        let lines = message.lines().count() as f32;
+        let icon = match hud.purchase_dialog() {
+            Some(Refusal::Coins(_)) => 22,
+            Some(Refusal::Hearts(_)) => 50,
+            _ => 29,
+        };
+        let marker = format!(r"\[{icon}]");
+        let advance = self.acorn.header.frames[icon]
+            .bounds
+            .map_or(0., |b| f32::from(b.w));
+        let measure = |line: &str| {
+            line.split(&marker)
+                .enumerate()
+                .map(|(i, part)| font.line_width(part) + if i == 0 { 0. } else { advance })
+                .sum::<f32>()
+        };
+        let width_limit = f32::from(self.rows[zone][5]);
+        let mut lines = Vec::new();
+        for paragraph in message.lines() {
+            let mut line = String::new();
+            for word in paragraph.split(' ') {
+                if !line.is_empty() {
+                    if measure(&line) + font.line_width(" ") + measure(word) > width_limit {
+                        lines.push(std::mem::take(&mut line));
+                    } else {
+                        line.push(' ');
+                    }
+                }
+                line.push_str(word);
+            }
+            lines.push(line);
+        }
+        let line_count = lines.len() as f32;
         if notice {
             // 00576174 → 00619f8c, bloc court sans titre (research/258).
             let Some((speaker, tail, arrow)) = &self.notice else {
@@ -706,7 +758,7 @@ impl InstantDialog {
             let (Some(top), Some(mid), Some(bottom)) = (height(58), height(59), height(60)) else {
                 return origin;
             };
-            let extra = ((lines * hud.line_height) as i32 + 2 * MARGIN - top - bottom).max(0);
+            let extra = ((line_count * hud.line_height) as i32 + 2 * MARGIN - top - bottom).max(0);
             let mut point = anchor - vec2(0., ((top + extra + bottom) / 2) as f32);
             self.background.draw(58, point * unit, unit * HD);
             point.y += top as f32;
@@ -740,28 +792,23 @@ impl InstantDialog {
                 }
             }
         }
-        for (i, line) in message.lines().enumerate() {
-            let (left, right) = line
-                .split_once(r"\[29]")
-                .map_or((line, None), |(l, r)| (l, Some(r)));
-            let icon = self.acorn.header.frames[29].bounds;
-            let advance = if right.is_some() {
-                icon.map_or(0., |b| f32::from(b.w))
-            } else {
-                0.
-            };
-            let width = font.line_width(left) + advance + right.map_or(0., |r| font.line_width(r));
-            let scale = (f32::from(self.rows[zone][5]) / width).min(1.);
+        let height_scale = if notice {
+            1.
+        } else {
+            (f32::from(self.rows[zone][6]) / (line_count * hud.line_height)).min(1.)
+        };
+        for (i, line) in lines.iter().enumerate() {
+            let width = measure(line);
+            let scale = (width_limit / width).min(height_scale);
             let mut at = origin
                 + vec2(
                     -width * scale / 2.,
-                    (i as f32 - (lines - 1.) / 2.) * hud.line_height
+                    (i as f32 - (line_count - 1.) / 2.) * hud.line_height * height_scale
                         + baseline(&screen.font_header, scale),
                 );
-            for (part, text) in [Some(left), right].into_iter().enumerate() {
-                let Some(text) = text else { continue };
-                if part == 1 {
-                    self.acorn.draw(29, at * unit, unit * scale);
+            for (part, text) in line.split(&marker).enumerate() {
+                if part != 0 {
+                    self.acorn.draw(icon, at * unit, unit * scale);
                     at.x += advance * scale;
                 }
                 let mut item = Item::new(Content::Text(&font, text, Align::Left), at.to_array());
@@ -1232,7 +1279,11 @@ impl Panel {
         view: Viewport,
     ) {
         let pos = |i| self.pos(i, w);
-        let pressed = self.pressed(&self.rows, &[0, 3, 4, 7], unit, w);
+        let pressed = if hud.purchase_dialog().is_some() {
+            None
+        } else {
+            self.pressed(&self.rows, &[0, 3, 4, 7], unit, w)
+        };
         let frame = |i: usize| {
             if i == 3 && self.selection_state.get() == 4 {
                 if pressed == Some(i) {
