@@ -275,7 +275,7 @@ impl QuestLog {
     ) -> Result<(usize, Option<String>), crate::breeding::AdoptionError> {
         let species = baby.species.clone();
         let slot = nursery.adopt(baby)?;
-        Ok((slot, self.on_entity_event(10, &species, 1, now_ms)))
+        Ok((slot, self.on_village_entity_event(10, &species, 1, now_ms)))
     }
 
     /// An element was acquired/placed: completes kind-2 tasks of the active quest.
@@ -299,6 +299,32 @@ impl QuestLog {
         } else {
             None
         }
+    }
+
+    /// Dispatch an entity event to every started, unfinished quest.
+    pub fn on_village_entity_event(
+        &mut self,
+        kind: u16,
+        entity: &str,
+        delta: u32,
+        now_ms: u64,
+    ) -> Option<String> {
+        self.dispatch_started(|log, _| log.on_entity_event(kind, entity, delta, now_ms))
+    }
+
+    /// Dispatch a confirmed placement to every started, unfinished quest.
+    pub fn on_village_placed(&mut self, entity: &str, now_ms: u64) -> Option<String> {
+        self.dispatch_started(|log, _| log.on_placed(entity, now_ms))
+    }
+
+    /// Dispatch an increment event to every started, unfinished quest.
+    pub fn on_village_increment_event(
+        &mut self,
+        kind: u16,
+        delta: u32,
+        now_ms: u64,
+    ) -> Option<String> {
+        self.dispatch_started(|log, _| log.on_increment_event(kind, delta, now_ms))
     }
 
     /// Production collected from `entity` (animal): completes kind-9 tasks.
@@ -337,6 +363,22 @@ impl QuestLog {
         self.statuses.iter()
             .filter(|s| status_started(s) && !status_completed(s))
             .map(|s| s.name.clone()).collect()
+    }
+
+    fn dispatch_started(
+        &mut self,
+        mut dispatch: impl FnMut(&mut Self, &str) -> Option<String>,
+    ) -> Option<String> {
+        let selection = self.active.take();
+        let mut completed = None;
+        for name in self.started_names() {
+            self.active = Some(name.clone());
+            if let Some(quest) = dispatch(self, &name) {
+                completed.get_or_insert(quest);
+            }
+        }
+        self.active = selection.filter(|name| self.is_started(name) && !self.is_completed(name));
+        completed
     }
 
     /// 00710a04, 006c6428. Une récolte est transmise à chaque quête
@@ -804,6 +846,80 @@ pub(crate) mod tests {
         assert!(log.is_completed("Test1"));
         assert_eq!(log.on_entity_event(1, "deco_a", 1, 300), None);
         assert_eq!(log.status("Test1").unwrap().timestamp_ms, 200);
+    }
+
+    #[test]
+    fn village_entity_dispatch_updates_every_started_quest() {
+        let mut log = one_task(1, 2, "deco_a", 2);
+        let mut second = log.defs[0].clone();
+        second.name = "Test2".into();
+        second.tasks = vec!["Test2_Task1".into()];
+        let mut second_task = log.tasks["Test1_Task1"].clone();
+        second_task.name = "Test2_Task1".into();
+        log.by_name.insert(second.name.clone(), 1);
+        log.defs.push(second.clone());
+        log.tasks.insert(second_task.name.clone(), second_task);
+        assert!(log.accept("Test1", 1));
+        assert!(log.accept("Test2", 2));
+        log.active = Some("Test1".into());
+
+        assert_eq!(log.on_village_entity_event(1, "deco_a", 1, 3), None);
+        assert_eq!(log.progress["Test1_Task1"], 1);
+        assert_eq!(log.progress["Test2_Task1"], 1);
+        assert_eq!(log.active.as_deref(), Some("Test1"));
+
+        assert_eq!(
+            log.on_village_entity_event(1, "deco_a", 1, 4).as_deref(),
+            Some("Test1")
+        );
+        assert!(log.is_completed("Test1"));
+        assert!(log.is_completed("Test2"));
+        assert!(log.active.is_none());
+    }
+
+    #[test]
+    fn village_placement_dispatch_updates_every_started_quest() {
+        let mut log = one_task(2, 1, "ani_sloth", 1);
+        let mut second = log.defs[0].clone();
+        second.name = "Test2".into();
+        second.tasks = vec!["Test2_Task1".into()];
+        let mut second_task = log.tasks["Test1_Task1"].clone();
+        second_task.name = "Test2_Task1".into();
+        log.by_name.insert(second.name.clone(), 1);
+        log.defs.push(second.clone());
+        log.tasks.insert(second_task.name.clone(), second_task);
+        assert!(log.accept("Test1", 1));
+        assert!(log.accept("Test2", 2));
+        log.active = Some("Test1".into());
+
+        assert_eq!(
+            log.on_village_placed("ani_sloth", 3).as_deref(),
+            Some("Test1")
+        );
+        assert!(log.is_completed("Test1"));
+        assert!(log.is_completed("Test2"));
+        assert!(log.active.is_none());
+    }
+
+    #[test]
+    fn village_increment_dispatch_updates_every_started_quest() {
+        let mut log = one_task(38, 0, "", 2);
+        let mut second = log.defs[0].clone();
+        second.name = "Test2".into();
+        second.tasks = vec!["Test2_Task1".into()];
+        let mut second_task = log.tasks["Test1_Task1"].clone();
+        second_task.name = "Test2_Task1".into();
+        log.by_name.insert(second.name.clone(), 1);
+        log.defs.push(second.clone());
+        log.tasks.insert(second_task.name.clone(), second_task);
+        assert!(log.accept("Test1", 1));
+        assert!(log.accept("Test2", 2));
+        log.active = Some("Test1".into());
+
+        assert_eq!(log.on_village_increment_event(38, 1, 3), None);
+        assert_eq!(log.progress["Test1_Task1"], 1);
+        assert_eq!(log.progress["Test2_Task1"], 1);
+        assert_eq!(log.active.as_deref(), Some("Test1"));
     }
 
     #[test]
