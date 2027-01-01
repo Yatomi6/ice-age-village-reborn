@@ -2184,7 +2184,8 @@ mod tests {
                 .ok()
                 .and_then(|v| v.parse().ok())
                 .unwrap_or(2);
-            screen.projection = Some(village::Projection::load_map(&cache, true, &[], map).unwrap());
+            screen.projection =
+                Some(village::Projection::load_map(&cache, false, &[], map).unwrap());
             screen.projection.as_mut().unwrap().passage.begin(0);
             match std::env::var("REBORN_TEST_OBJ").ok().and_then(|name| {
                 screen

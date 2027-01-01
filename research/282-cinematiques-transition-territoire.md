@@ -201,3 +201,25 @@ de `006e21f8` laisse l'indice 0 à `0x3faa3d71` = 1.33.
 
 `carte 6` (`start_dino.data`) charge alors ses **869 objets** et se peint :
 palmiers, rochers et crystal-`deco_up7crystal_*`.
+
+## 13. Les quatre cartes chargent
+
+`start_update3.data` (carte 4, niveau 50) se lit maintenant : la liste
+d'objets annonce 1072 lignes pour 1071 objets, la dernière étant un `0` seul
+(comme `start_dino.data`, 869 objets + un `0`). Le parseur ferme la liste sur
+cette ligne (`parse_village`, test `ignore_la_ligne_zero_terminale`).
+
+Les animaux (type 0) de la carte ne sont plus des refus : `walkers::load` les
+prend déjà (`ani_sloth` (1, 8) dans la carte 3), le décor les saute pour ne pas
+les peindre deux fois. `spe_pp_snowman` (type 3, sous-type 9) est classé comme
+la famille attractions (U108).
+
+| carte | fichier | objets | marcheurs |
+|---|---|---:|---:|
+| 1 | `start.data` | 759 | 2 |
+| 2 | `start_update.data` | 454 | 2 |
+| 3 | `start_update2.data` | 491 (492 − animal) | 2 |
+| 4 | `start_update3.data` | 1070 (1071 − animal) | 2 |
+| 6 | `start_dino.data` | 869 | 2 |
+
+Aucun objet « non peint » sur les cinq cartes.

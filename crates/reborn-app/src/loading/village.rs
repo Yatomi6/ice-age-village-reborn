@@ -1051,7 +1051,9 @@ fn map_priority(kind: u16, subtype: u16, v144: u8, name: &str) -> Option<i32> {
         // `amz/start_update.data`) : la priorité de sa classe n'est pas lue
         // dans le dump ; elle est prise sur la famille type 3 (3), ce qui
         // laisse le bateau dans le même plan que les attractions (U108).
-        (3, 3 | 5) => Some(3),
+        // `spe_pp_snowman` (`start_update3.data`, carte 4) est un type 3
+        // sous-type 9 : même famille que les attractions (U108).
+        (3, 3 | 5 | 9) => Some(3),
         _ => None,
     }
 }
@@ -1226,7 +1228,14 @@ impl Projection {
         index: u8,
     ) -> Option<Self> {
         let file = Self::map_file(index)?;
-        let mut map = parse_village(&std::fs::read_to_string(cache.join(file)).ok()?).ok()?;
+        let text = std::fs::read_to_string(cache.join(file)).ok()?;
+        let mut map = match parse_village(&text) {
+            Ok(map) => map,
+            Err(e) => {
+                eprintln!("carte {index} : {file} illisible ({e})");
+                return None;
+            }
+        };
         // 004bbe14, 004bbf48 et 004c9a54. Grille et dessin partagent la même origine.
         let [dx, dy, ..] = map.bounds;
         for (x, y) in &mut map.plots {
@@ -1278,9 +1287,11 @@ impl Projection {
                     return None;
                 }
             };
-            if market && model.type_ == 0 {
-                eprintln!("U030 : sélection de la cible ambiguë dans start.data.");
-                return None;
+            // Type 0 : animal. `walkers::load` les prend déjà dans la carte
+            // (007297f4) ; les placer aussi en décor les peindrait deux fois.
+            // `start_update2.data` (carte 3) en contient un, `ani_sloth` (1, 8).
+            if model.type_ == 0 {
+                continue;
             }
             let Some(priority) = map_priority(model.type_, model.subtype, model.v144, &model.name)
             else {
