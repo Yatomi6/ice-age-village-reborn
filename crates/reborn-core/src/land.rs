@@ -68,6 +68,13 @@ pub fn buyable(owned: &[(i32, i32)], parcel: (i32, i32)) -> bool {
 /// `count` est le compteur `profil + 0x2b4` avant l'achat : nombre de
 /// parcelles possédées moins un (1 au départ). `None` hors du domaine.
 pub fn price_key(count: i64) -> Option<u32> {
+    price_key_for(count, true)
+}
+
+/// Même clé, avec la monnaie : `0051713c(param_1, param_2, 1)` utilise
+/// `~param_2 & 1` en bit 0 — `param_2 = 1` (glands, `00517a30`) donne les clés
+/// paires, `param_2 = 0` (pièces, `00517870`) les clés impaires.
+pub fn price_key_for(count: i64, acorns: bool) -> Option<u32> {
     if count < 1 {
         return None;
     }
@@ -80,6 +87,7 @@ pub fn price_key(count: i64) -> Option<u32> {
     } else {
         0x35c + (count - 0x31) * 2
     };
+    let key = key | i64::from(!acorns);
     u32::try_from(key).ok()
 }
 
@@ -97,7 +105,12 @@ pub fn debit(acorns: &mut i64, price: i64) -> bool {
 /// en entier comme le cast C de `0051713c`. `None` si la clé manque ou si la
 /// valeur n'est pas un prix positif ou nul.
 pub fn price(settings: &[IndexedFloat], count: i64) -> Option<i64> {
-    let key = price_key(count)?;
+    price_for(settings, count, true)
+}
+
+/// Prix dans la monnaie demandée (`true` = glands, `false` = pièces).
+pub fn price_for(settings: &[IndexedFloat], count: i64, acorns: bool) -> Option<i64> {
+    let key = price_key_for(count, acorns)?;
     let value = settings
         .iter()
         .find(|record| record.index == key)?
@@ -190,6 +203,20 @@ mod tests {
         assert_eq!(price(&table, 49), Some(170));
         // Clé absente : pas de repli inventé.
         assert_eq!(price(&settings(&[]), 2), None);
+    }
+
+    #[test]
+    fn coin_prices_use_the_odd_keys() {
+        // 0051713c(profil, 0, 1) : même formule, bit 0 à 1.
+        assert_eq!(price_key_for(1, false), Some(1));
+        assert_eq!(price_key_for(2, false), Some(3));
+        assert_eq!(price_key_for(17, false), Some(0x1b5));
+        assert_eq!(price_key_for(49, false), Some(0x35d));
+        let table = settings(&[(1, 0.), (3, 10000.), (5, 50000.)]);
+        assert_eq!(price_for(&table, 1, false), Some(0));
+        assert_eq!(price_for(&table, 2, false), Some(10000));
+        assert_eq!(price_for(&table, 3, false), Some(50000));
+        assert_eq!(price_for(&table, 4, false), None);
     }
 
     #[test]
