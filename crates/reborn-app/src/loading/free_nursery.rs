@@ -629,3 +629,76 @@ fn village_egg_lifecycle() {
         assert_eq!(screen.preview.as_ref().unwrap().guide6.get(), GUIDE6_HATCH);
     });
 }
+
+#[cfg(test)]
+mod market_tests {
+    use super::*;
+    use market::FamilyOffer::*;
+    use reborn_core::breeding::Nursery;
+    use reborn_formats::breeding::{BreedingFile, NurserySlot};
+
+    #[test]
+    fn seule_une_espece_absente_passe_en_pose() {
+        let nursery = Nursery::new(BreedingFile {
+            slots: std::array::from_fn(|_| NurserySlot::empty()),
+            padding: vec![],
+        });
+        let offers = family_offers(
+            [("a", 1), ("b", 2), ("c", 3), ("d", 4), ("e", 2), ("f", 3)].into_iter(),
+            ["e"].into_iter(),
+            &nursery,
+            Some("f"),
+        );
+        assert_eq!(offers.get("absente"), None);
+        assert_eq!(offers["a"], Companion);
+        assert_eq!(offers["b"], Baby(2));
+        assert_eq!(offers["c"], Baby(3));
+        for name in ["d", "e", "f"] {
+            assert_eq!(offers[name], Hidden);
+        }
+    }
+
+    #[test]
+    fn chaque_etat_du_nid_retire_uniquement_son_espece() {
+        for state in [2, NEST_READY, NEST_EXPIRED] {
+            let mut slots = std::array::from_fn(|_| NurserySlot::empty());
+            slots[1].state = state;
+            slots[1].flag = 0;
+            slots[1].species = "b".into();
+            let nursery = Nursery::new(BreedingFile {
+                slots,
+                padding: vec![],
+            });
+            let offers = family_offers(
+                [("a", 2), ("b", 3)].into_iter(),
+                std::iter::empty(),
+                &nursery,
+                None,
+            );
+            assert_eq!(offers["a"], Baby(2));
+            assert_eq!(offers["b"], Hidden);
+            assert_eq!(nursery.slots()[1].state, state);
+        }
+    }
+
+    #[test]
+    fn le_prix_du_membre_suit_son_rang_sans_modifier_l_offre() {
+        // Données synthétiques, remises distinctes pour détecter un décalage.
+        let offer = reborn_formats::tables::ShopEntry {
+            name: "test".into(),
+            price: 100,
+            price2: 0,
+            flags: 1,
+            tag: 0,
+            category: 0,
+            field_44: 0,
+            id: 0,
+            field_5c: 0,
+            field_48: 0,
+            field_4c: 0,
+        };
+        let prices = [1, 2, 3].map(|n| member_cost(&offer, n, &[25., 50., 75.]));
+        assert_eq!(prices, [75, 50, 25]);
+        assert_eq!((offer.price, offer.flags), (100, 1));
+    }
+}

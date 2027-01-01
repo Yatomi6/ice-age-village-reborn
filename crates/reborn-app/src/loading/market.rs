@@ -1554,6 +1554,41 @@ fn market_tabs_capture() {
             .draw(size, 100000, Stage::Exhausted, false, false, false)
             .unwrap();
         get_screen_data().export_png(&format!("{root}/village-animal.png"));
+        // Rachat sur le même onglet et au même niveau après la pose.
+        let name = &order.name;
+        assert_eq!(hud.other_members.borrow().get(name), Some(&1));
+        assert_eq!(scene.animal_names().filter(|n| *n == name).count(), 1);
+        assert!(scene.preview_order(&cache, name).is_none());
+        hud.open_catalog(0, 2000).unwrap();
+        let market = hud.market.as_ref().unwrap();
+        assert_eq!(market.family_offer(name), Some(FamilyOffer::Companion));
+        let card = &market.cards[market.price_at(cible.1, width).unwrap()];
+        let mate = card.animal_order.clone().unwrap();
+        assert_eq!(mate.name, *name);
+        assert_eq!(mate.slot, order.slot);
+        assert_eq!(
+            card.price.number,
+            coin_price::amount(&hud.quest_lang, mate.cost).unwrap()
+        );
+        snapshot(&hud, "compagnon-boutique");
+        hud.menu_drag(cible.1, width, true);
+        assert!(hud.release_at(size, cible.1 * unit, 2000, None));
+        assert!(hud.order.is_none());
+        hud.begin_purchase(&mut scene);
+        assert!(!scene.moving());
+        assert_eq!(scene.animal_names().filter(|n| *n == name).count(), 1);
+        assert_eq!(hud.family_count(name), 2);
+        assert_eq!(hud.members.get(), membres);
+        assert_eq!(hud.wallet(family)[mate.slot], after[mate.slot] - mate.cost);
+        let after = hud.wallet(family);
+        scene
+            .draw(size, 110000, Stage::Exhausted, false, false, false)
+            .unwrap();
+        get_screen_data().export_png(&format!("{root}/compagnon-village.png"));
+        hud.open_catalog(0, 3000).unwrap();
+        let market = hud.market.as_ref().unwrap();
+        assert_eq!(market.family_offer(name), Some(FamilyOffer::Baby(2)));
+        assert!(market.cards[market.price_at(cible.1, width).unwrap()].baby);
         // Spécial : un bâtiment (type 3, sous-type 0/1) suit la même pose.
         hud.open_catalog(7, 1000).unwrap();
         let special = {
@@ -1616,6 +1651,98 @@ fn market_tabs_capture() {
             assert!(hud.order.is_none(), "fonds insuffisants");
             assert_eq!(hud.wallet(family), final_wallet, "fonds insuffisants");
         }
+    });
+}
+
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn market_repurchase_with_three_members() {
+    use macroquad::prelude::*;
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        let mut scene = screen.projection.take().unwrap();
+        scene.passage.begin(0);
+        scene.update_camera(0, Stage::Tools, false);
+        assert!(hud.debug_play_tutorial(&mut scene, 0));
+        let family = hud.family.get().unwrap();
+        let name = family.species();
+        let now = hud.step_started.get() + 10000;
+        hud.sync_animals(&scene);
+        assert_eq!(hud.family_count(name), 3);
+        assert_eq!(scene.animal_names().filter(|n| *n == name).count(), 1);
+        let size = [screen_width() as u32, screen_height() as u32];
+        let width = (screen_width() * REFERENCE_HEIGHT / screen_height()) as i32;
+        let unit = vec2(
+            screen_width() / width as f32,
+            screen_height() / REFERENCE_HEIGHT,
+        );
+        let capture = |hud: &Habitat, scene: &crate::loading::village::Projection, label: &str| {
+            clear_background(BLACK);
+            scene.sync_births(hud, now);
+            scene.update_camera(now, Stage::Exhausted, false).unwrap();
+            scene
+                .draw(size, now, Stage::Exhausted, false, false, false)
+                .unwrap();
+            hud.draw(&screen, size, now + 1000, None);
+            get_screen_data().export_png(&format!("{root}/{label}.png"));
+        };
+        capture(&hud, &scene, "village-avant");
+        hud.open_catalog(0, now).unwrap();
+        capture(&hud, &scene, "boutique-avant");
+        let market = hud.market.as_ref().unwrap();
+        let card = &market.cards[0];
+        let order = card.animal_order.clone().unwrap();
+        let (currency, times) = (card.currency, card.nest_times);
+        assert!(card.baby);
+        assert_eq!(order.name, name);
+        assert_eq!(order.cost, hud.next_baby_price().unwrap());
+        assert_eq!(
+            card.price.number,
+            coin_price::amount(&hud.quest_lang, order.cost).unwrap()
+        );
+        let p = market.pos(card.row + 2, width) + vec2(0., card.dy + market.scroll);
+        let before = hud.wallet(family);
+        hud.menu_drag(p, width, true);
+        assert!(hud.release_at(size, p * unit, now, None));
+        hud.begin_purchase(&mut scene);
+        assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
+        assert!(!scene.moving() && hud.order.is_none());
+        let after = hud.wallet(family);
+        assert_eq!(after[order.slot], before[order.slot] - order.cost);
+        assert_eq!(hud.family_count(name), 3);
+        assert_eq!(hud.visible_babies(name), 1);
+        assert_eq!(scene.animal_names().filter(|n| *n == name).count(), 1);
+        assert_eq!(
+            hud.nursery
+                .borrow()
+                .slots()
+                .iter()
+                .filter(|s| s.species == name)
+                .count(),
+            1
+        );
+        capture(&hud, &scene, "nurserie-apres");
+        hud.page = None;
+        capture(&hud, &scene, "village-apres");
+        // Une ancienne carte ne peut ni redébiter ni remplacer le nid.
+        let eggs = hud.nursery.borrow().to_plaintext();
+        hud.buy_animal(order, currency, times, now);
+        assert_eq!(hud.nursery.borrow().to_plaintext(), eggs);
+        assert_eq!(hud.wallet(family), after);
+        assert!(hud.order.is_none());
+        hud.nest_dialog = None;
+        hud.open_catalog(0, now).unwrap();
+        assert!(hud
+            .market
+            .as_ref()
+            .unwrap()
+            .cards
+            .iter()
+            .all(|c| c.animal_order.as_ref().is_none_or(|o| o.name != name)));
+        capture(&hud, &scene, "boutique-apres");
     });
 }
 
