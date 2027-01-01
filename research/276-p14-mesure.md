@@ -30,3 +30,64 @@ carte est à 527 dans les deux images. Aucun étirement de 63 unités.
   largeurs observées en anglais. Le disque de 28_000 f70 remplace le carré
   f12 au dessin. Son rouge dans v5 est 3 px trop haut, soit +2 unités
   logiques après arrondi (mesure ±1 px).
+- [269](269-extensions-territoire.md) donne les trames 29 et 22. La 182
+  utilisée auparavant dépasse de 11 px en haut. L’avance comprend x + w
+  du module, comme dans [90](90-prix.md). Omettre x=6 pour le gland
+  décalait le montant de 6 px vers la gauche. Demi-largeur entière et
+  ombre du montant vérifiées sur les deux prix du même rang de 21_000.
+
+## Mesures comparables
+
+Original Waydroid anglais et scénario Xvnc à 1920 × 1080 en langue 0,
+mêmes montants (compteur 3). Avant = branche de départ, distincte de v5.
+Coordonnées extrêmes incluses (gauche, haut, droite, bas), en pixels.
+La dernière colonne donne le maximum des écarts absolus sur ces quatre bords.
+Pour les cartes, le blanc est isolé entre y=480 et 680, puis le montant
+entre 876 et 940. Le rectangle extérieur va du premier fond clair au bas
+de la barre, hors ombre.
+
+| Élément | Original | Avant | Après | Écart avant → après |
+|---|---|---|---|---|
+| Carte glands | 755,524,1101,945 | 755,525,1101,945 | 755,524,1101,945 | 1 → 0 |
+| Carte pièces | 1246,524,1592,945 | 1246,525,1593,945 | 1247,524,1593,945 | 1 → 1 |
+| Blanc supérieur glands | 755,524,1100,626 | 757,527,1100,628 | 757,526,1100,627 | 3 → 2 |
+| Blanc supérieur pièces | 1247,524,1591,626 | 1248,527,1591,628 | 1248,526,1591,627 | 3 → 2 |
+| Barre glands | 755,867,1101,945 | idem | idem | 0 → 0 |
+| Barre pièces | 1246,867,1592,945 | 1246,867,1593,945 | idem avant | 1 → 1 |
+| Libellé glands | 876,548,993,578 | 875,548,992,578 | idem avant | 1 → 1 |
+| Libellé pièces | 1375,548,1472,578 | 1376,548,1472,578 | idem avant | 1 → 1 |
+| Montant glands | 936,895,977,921 | 930,895,972,921 | 936,895,978,921 | 6 → 1 |
+| Montant pièces | 1391,895,1517,925 | 1387,895,1513,926 | 1392,895,1518,926 | 4 → 1 |
+| Icône pièce | 1336,890,1376,930 | 1337,879,1385,929 | 1336,890,1376,930 | 11 → 0 |
+| Illustration gauche | 791,682,1082,860 | idem | idem | 0 → 0 |
+| Illustration droite | 1282,682,1573,860 | 1283,682,1573,860 | idem avant | 1 → 1 |
+| Titre | 1005,269,1346,307 | 1047,274,1305,307 | 1005,269,1346,307 | 42 → 0 |
+| Description | 833,390,1524,424 | 843,390,1515,424 | 833,390,1525,424 | 10 → 1 |
+| Croix rouge | 1668,113,1756,200 | 1668,110,1759,200 | 1670,114,1756,201 | 3 → 2 |
+| Panneau bleu | 622,206,1735,1001 | 622,206,1736,1001 | idem avant | 1 → 1 |
+| Cadre clair | 604,171,1753,1019 | 605,171,1754,1018 | idem avant | 1 → 1 |
+| Mascotte, orange | 110,327,599,1060 | 111,327,598,1061 | idem avant | 1 → 1 |
+
+Masques RVB dans les zones correspondantes, pour reproduire les repères.
+Fond clair R>160 G>180 B>185, barre G>110 G−R>30 G−B>50,
+libellé R<150 B>150, icône R−G>15 G−B>10, illustration R<135 ou B<130,
+croix R>150 G et B<90, panneau B>205 R<80 G>120, mascotte R>155
+R>1,35G G>60 B<85. Cadre blanc sur les côtés (gauche à y=390) et
+en haut, base grise R et G>195 B>190 à x=880–1099. Ces seuils sont
+des outils de mesure. Ils n’entrent pas dans le rendu.
+
+Le premier pixel clair à x=920 est à y=524 (R=G=B=241) contre 525
+avant correction. Le bord est donc tronqué au pixel inférieur
+(311 × 1,6875 = 524,8125). La hauteur native et les positions des barres
+restent intactes. Les limites mesurées concordent à ±2 px, sans impliquer
+une identité de chaque pixel du dégradé.
+
+Variante offerte, v5 puis client final anglais, même fenêtre sans description.
+Blanc et prix (1006,527)–(1350,921) puis (1006,526)–(1350,921).
+Fond à x=1005–1351, haut 525 → 524, barre y=867–945, libellé
+(1125,548)–(1242,578), illustration (1041,682)–(1333,860).
+Pour contrôler la forme, superposition locale après translation de 250 px
+entre les bords gauches. L’original ne montre que la variante à deux cartes.
+La position absolue de l’offre repose sur 00516210. La routine qui choisit
+le disque et son décalage reste à identifier. Aucun changement de P3,
+du contour de sélection ni des autres utilisateurs de la police.
