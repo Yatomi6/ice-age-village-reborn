@@ -40,3 +40,34 @@ une montée de niveau 6 (menu `F1`, champ **Niveau**), le cadenas de l'entrée
 - Les trois déclencheurs restants (panneau du mode `0x0a`, mini-jeu du
   bateau, bascule de monde) ne sont pas décodables en l'état : rien n'est
   affiché à leur place.
+
+## Suite demandée le 1er janvier : les cinématiques manquantes
+
+Le propriétaire signale que seul le cadenas Amis fonctionne et cite deux
+cinématiques : **le bateau pirate qui arrive à côté du village** et
+**l'agrandissement de la taille du territoire**.
+
+Les deux passent par `00505f54` (branches de `004e7784`), absentes du client :
+
+| Branche | Niveau | Drapeau | Série | Clés |
+|---|---:|---|---|---|
+| `00505f54` cas 2 → `00507fac` | > 10 | `0x13` | 100 | `Dialog_BGTransition_Dialog_01..07` |
+| `00505f54` cas 3 → `005094cc` | > 42 | `0x14` | 101 | `Dialog_LandExpansionIntroDialogueSid`, `…Manny1..3`, `…Sid1..3` |
+| `00505f54` cas 4 → `0050a68c` | ≥ 50 | `0x15` | 102 | `Dialog_Expansion2_01..05` |
+
+**Le bateau pirate n'a pas de cinématique propre** : les 20 clés
+`Dialog_Pirate_*` restent sans aucune référence. La scène qui accompagne son
+arrivée est la transition de décor du niveau 11 (`Dialog_BGTransition_*`),
+après laquelle le décor `start_update.data` — qui contient
+`spe_pirate -19 15` — devrait être chargé. Ce dernier point reste bloqué
+(U105 : les fonctions qui marquent la clé 19 `FirstUpdateMap` sont hors dump).
+
+Vérifié en jeu (écran virtuel, captures hors dépôt) : niveau 13 → montée au
+14 par `+1` du menu `F1` → sept répliques `Dialog_BGTransition_Dialog_01..07`
+(« Ellie ! Peaches ! Ca va ? » …). Les niveaux 43 et 50 ne sont couverts que
+par les tests unitaires.
+
+Limites ajoutées : U104 (portrait/côté absents des appels `006f36cc` de
+`00507fac`), U105 (bascule de carte), U106 (confirmation de
+`Dialog_Expansion2_*`), U107 (libellés 12 et 545 du panneau `19_016`).
+Note : [282](../../research/282-cinematiques-transition-territoire.md).

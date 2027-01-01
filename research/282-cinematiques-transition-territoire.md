@@ -1,0 +1,109 @@
+# 282 — Cinématiques de transition : décor (niveau 11), territoire (43), extension 2 (50)
+
+Suite du lot « grands contenus ». Le propriétaire signale deux cinématiques
+manquantes : **le bateau pirate qui arrive à côté du village** et **l'agrandis­
+sement de la taille du territoire**. Les deux passent par le même aiguillage
+`00505f54`, appelé depuis la chaîne de `004e7784` (research/278 §2).
+
+Sources : dump `~/tmp/reborn-exports/all.txt`
+(`python3 tools/cases.py --addr … --show`), cache privé
+`/var/tmp/reborn-p55.qVWSpREh`, APK possédé (hors dépôt).
+
+## 1. `00505f54(ui, cas)` — la porte commune
+
+Gardes communes : `FUN_00642ca4()` rend une chaîne vide, `UI+0xf56 == 0`,
+`UI+0xa24 == 0`, `UI+0x11fe8 == 0` (donc **hors Dino World**).
+
+| cas | condition de niveau | drapeau | autre garde | appelle |
+|---:|---|---|---|---|
+| 2 | niveau **> 10** | `0x13` libre | `DAT_01986044 >= 0` | `00507fac` |
+| 3 | niveau **> 42** (`0x2a`) | `0x14` libre | `DAT_01986044 >= 1` | `005094cc` |
+| 4 | niveau **≥ 50** (`0x32`) | `0x15` libre | `DAT_019ac291 == 0` et (`FUN_00746500() & 1 == 0` ou `DAT_01986044 == 2`) | `0050a68c` |
+
+Chaque cas pose `UI+0xa24 = 1` avant d'appeler la série : une seule passe.
+
+## 2. Le « bateau pirate » = `Dialog_BGTransition_*`
+
+Il n'existe **aucune** cinématique de navire : les 20 clés
+`Dialog_Pirate_Gutt/Squint/Shira_*` n'ont aucune référence (research/280).
+La cinématique qui accompagne l'arrivée du bateau est la **transition de
+décor** du niveau 11 :
+
+- `Dialog_BGTransition_Popup` (interjection) puis
+  `Dialog_BGTransition_Dialog_01` … `_07` (sept répliques : Ellie, Peaches,
+  Manny, Sid, « … on dérive ? », « On dérive ? Cool ! »).
+- Mise en scène dans `00507fac` : `006f3e5c` panoramique vers la case
+  `(-4, 7)` au zoom `0x400ccccd` (2,2), `006f3cec` cadre l'acteur 4, attentes
+  `006f3c24` de `0x5dc` (1500 ms) puis 1000 ms, second panoramique vers
+  `(-16, 21)` (hors grille : la mer).
+- Le décor change ensuite : `amz/start_update.data` (chargé par `004bba68`
+  dès que la clé 19 `FirstUpdateMap` est marquée) contient
+  `spe_pirate -19 15 0 0 0 0`, absent de `start.data`. Les fonctions qui
+  marquent cette clé (`0050b4b4`–`0050b4fc`) sont **hors dump** (trou
+  `0x50a68c`→`0x50b708`) : le client ne bascule pas encore de carte (U105).
+
+## 3. L'agrandissement du territoire = `Dialog_LandExpansion*`
+
+`005094cc` (niveau > 42). Clés, dans l'ordre exact des appels `00457c9c` :
+
+| # | clé | (portrait, côté) |
+|---:|---|---|
+| 1 | `Dialog_LandExpansionIntroDialogueSid` | (0, 1) |
+| 2 | `Dialog_LandExpansionDialogueManny1` | (1, 1) |
+| 3 | `Dialog_LandExpansionDialogueSid1` | (0, 0) |
+| 4 | `Dialog_LandExpansionDialogueManny2` | (1, 1) |
+| 5 | `Dialog_LandExpansionDialogueSid2` | (0, 0) |
+| 6 | `Dialog_LandExpansionDialogueManny3` | (1, 1) |
+| 7 | `Dialog_LandExpansionDialogueSid3` | (0, 0) |
+
+Les sept appels `006f36cc` sont du type « 30 arguments » : l'indice de portrait
+est l'argument 13, le côté l'argument 15, le fond `0x12e` (302).
+
+## 4. `Dialog_Expansion2_01..05`
+
+`0050a68c` (niveau ≥ 50) : `Dialog_Expansion2_01` … `_05`, fond `0x12e`,
+côtés/portraits relevés `(4, 1)`, `(1, 1)`, `(2, 0)`, `(0, 1)`, `(4, 0)`.
+Les deux derniers appels `006f36cc` de la fonction portent
+`MessageCashConfirmCancel` / `MessageCashConfirmYes` : la série se termine par
+une confirmation, non réimplémentée (U106).
+
+## 5. Portraits de la transition de décor : argument absent
+
+Les huit appels `006f36cc` de `00507fac` n'ont que **neuf arguments** : ni
+type, ni portrait, ni côté, ni fond. Le client pose donc `(0, 0)` pour les
+sept répliques (leur valeur par défaut) — le portrait affiché est toujours
+l'indice 0 (frame 8 de `26_003`, Sid), alors que la série fait parler Ellie,
+Peaches, Manny et Sid. C'est une **limite**, notée U104 : sans les arguments,
+l'affectation par réplique ne peut pas être déduite de cette version du dump.
+
+## 6. Implémentation
+
+`crates/reborn-app/src/loading/village_levels.rs` :
+
+- `CHAIN_STORY` reçoit les trois branches, dans l'ordre de la source :
+  `15@9 (0x10)`, `100@11 (0x13)`, `101@43 (0x14)`, `102@50 (0x15)`, puis
+  `18@14`, `19@20`, `16@32`, `17@34` ;
+- `intro::story_key` nomme les séries 100 (`Dialog_BGTransition_Dialog_%02`),
+  101 (table `LAND_EXPANSION_KEYS`) et 102 (`Dialog_Expansion2_%02`).
+
+Tests : `la_chaine_n_ouvre_qu_une_fois_par_drapeau` (huit lignes, drapeaux
+distincts), `un_niveau_sans_histoire_n_ouvre_rien` (retire 11 et ajoute 45, 49)
+et `les_series_de_transition_nomment_leurs_repliques`.
+
+Vérifié en jeu (écran virtuel, captures hors dépôt) : niveau 13 → montée au
+14 par le bouton `+1` du menu `F1` → `Dialog_BGTransition_Dialog_01` « Ellie !
+Peaches ! Ca va ? » puis les sept répliques, portrait à gauche.
+
+## 7. Limites
+
+- U104 : portrait et côté des sept répliques de `00507fac` (arguments absents
+  des appels `006f36cc`).
+- U105 : bascule de carte `start.data` → `start_update.data` (clé 19
+  `FirstUpdateMap`, fonctions `0050b4b4`..`0050b4fc` hors dump) : le bateau
+  pirate n'apparaît donc pas encore dans l'eau du client.
+- U106 : confirmation de fin de `Dialog_Expansion2_*`
+  (`MessageCashConfirmYes/Cancel`).
+- `Dialog_BGTransition_Popup` n'est pas joué : le client ne peint pas la file
+  d'interjections seule.
+- Les niveaux 43 et 50 n'ont pas été parcourus en jeu (seul le test unitaire
+  couvre la chaîne).
