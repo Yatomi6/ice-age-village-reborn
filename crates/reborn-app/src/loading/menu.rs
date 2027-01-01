@@ -940,6 +940,7 @@ fn menu_capture() {
         };
         button(&mut hud, 79);
         button(&mut hud, 100);
+        hud.game.borrow_mut().level = 2;
         assert!(hud.drawer_open && !hud.menu_open() && hud.social_locked);
         for (i, p) in [(90, 19), (86, 30), (84, 13)] {
             if !hud.drawer_open {
@@ -955,7 +956,18 @@ fn menu_capture() {
                 quest::origin(&rows, i, width).unwrap()
             };
             match p {
-                19 => click(&mut hud, pos(19, 5)),
+                19 => {
+                    let start = pos(19, 143) + vec2(300., 480.);
+                    hud.menu_drag(start, width, true);
+                    for i in 1..=4 {
+                        hud.menu_drag(start - vec2(0., 100. * i as f32), width, false)
+                    }
+                    click(&mut hud, start - vec2(0., 400.));
+                    snapshot(&hud, 1901);
+                    hud.market.as_ref().unwrap().check_scrolled_info(width);
+                    snapshot(&hud, 1902);
+                    click(&mut hud, pos(19, 5))
+                }
                 30 => click(&mut hud, pos(30, 3)),
                 13 => {
                     click(&mut hud, pos(13, 52));

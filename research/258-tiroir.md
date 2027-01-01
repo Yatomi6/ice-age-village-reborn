@@ -49,3 +49,15 @@ même ancrage droit que leurs légendes sur 19_000 (parent 80).
 Les récompenses (00574a2c, 005752a4, 005756c8) utilisent aussi la
 palette 1, slot 0x51c. Le titre sur la bande orange est blanc après
 son ombre (00543998).
+
+## Grille libre de la boutique
+
+005540c4, cas 19, fiches 143 et 144, calcule le déplacement vertical
+du pointeur borné à ±100, le cumule dans +848 et redistribue les
+cartes via 005f1edc par trois à chaque pas Y32 − Y9. Au repos,
+borne haute 50 et basse 0 sur la dernière fenêtre. Voir [104](104-boutique.md)
+pour les ancres et le filtre, [124](124-boutique-compteur.md) pour le
+niveau. Ici seuls les animaux disponibles sont chargés, sans offres
+verrouillées ni ressort en fin de liste. Les fiches 2 et 231 de P19
+utilisent la variante AMZ de 26_002, également référencée en 1 et 58
+de P13 et 1 et 57 de P21.

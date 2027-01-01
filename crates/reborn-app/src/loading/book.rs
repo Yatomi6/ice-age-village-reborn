@@ -128,7 +128,7 @@ impl Book {
         frames.entry(0).or_default().push(0);
         let mut sheets = BTreeMap::new();
         for (id, indices) in frames {
-            let Some(sprite) = Sprite::load(cache, id, &indices) else {
+            let Some(sprite) = market::load_sheet(cache, id, &indices) else {
                 eprintln!("P13/P21 : planche {id}, frames {indices:?} indisponibles");
                 return None;
             };

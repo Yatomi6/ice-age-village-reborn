@@ -56,6 +56,9 @@ fn duration(lang: &LoadedLang, ms: u32) -> Option<String> {
 }
 
 impl Info {
+    pub(super) fn reset(&self) {
+        self.state.set(Face::default())
+    }
     pub(super) fn load(
         cache: &Path,
         model: &reborn_formats::tables::ElementDef,

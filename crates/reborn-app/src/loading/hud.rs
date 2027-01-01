@@ -663,7 +663,7 @@ impl Habitat {
             validate(&panel.complete, &font, header)?;
             frames.extend(panel.icons());
             frames.extend([58, 59, 60, 61, 321, 322, 323, 398]);
-            let market = market::Market::load(cache, &models, lang, &font, header, initial?)?;
+            let market = market::Market::load(cache, &models, lang, &font, header, initial?, None)?;
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
             }
@@ -1750,7 +1750,11 @@ impl Habitat {
         self.page.is_some() || self.menu.as_ref().is_some_and(menu::Menu::open)
     }
     pub(in crate::loading) fn menu_drag(&mut self, p: Vec2, w: i32, pressed: bool) {
-        if let Some(DrawerPage::Book(book)) = &mut self.page {
+        if matches!(self.page, Some(DrawerPage::Market)) {
+            if let Some(market) = &mut self.market {
+                market.drag(p, w, pressed)
+            }
+        } else if let Some(DrawerPage::Book(book)) = &mut self.page {
             book.drag(p, w, pressed);
         } else if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
             menu.drag(p, w, pressed)
@@ -2170,7 +2174,23 @@ impl Habitat {
             if self.drawer_open {
                 if let Some(i) = [87, 85, 83, 99, 91].into_iter().find(|&i| hit(i)) {
                     match i {
-                        87 if self.market.is_some() => self.page = Some(DrawerPage::Market),
+                        87 => {
+                            let (Some(market), Some(family), Ok(level)) = (
+                                &mut self.market,
+                                self.family.get(),
+                                u16::try_from(self.game.borrow().level),
+                            ) else {
+                                return true;
+                            };
+                            if market
+                                .open(&self.quest_cache, &self.quest_lang, family, level)
+                                .is_none()
+                            {
+                                eprintln!("P19 : catalogue libre indisponible");
+                                return true;
+                            }
+                            self.page = Some(DrawerPage::Market)
+                        }
                         85 if self.nursery_panel.is_some() => self.page = Some(DrawerPage::Nursery),
                         83 => {
                             if let Some(book) = book::Book::load(&self.quest_cache) {
