@@ -144,14 +144,17 @@ deux paresseux (`/tmp/habitat-repose.png`) et l'inventaire est vide.
 
 ## Alignement du panneau P13
 
-Mesures comparées à la capture de référence du propriétaire (`1280 x 720`
-logique 1137,8 x 640) : bords du cadre et des cases identiques au dixième
-près — cadre à 100,8 / 127,4, cases à 230,6 / 253,1 / 426,8 / 449,3, carte à
-54..228. Le cadre suit l'ancre `x·W/960 − x` de `005536bc` (x = 482 de la
-fiche 0), les 12 slots gardent leurs coordonnées de table (aucun parent
-résolu). À un autre rapport que 16:9, `W` change et le cadre se décale par
-rapport à la grille : reproduit à 1280 x 800, où le panneau glisse de 32
-unités. Point ouvert en U073.
+La première capture du propriétaire (carte à 54..228) n'était pas la cible.
+La bonne référence, en anglais sur 1920 x 1080, donne le bouton « Place » de
+la première carte centré en 230,8 unités logiques, soit `145 + 88`, la
+première case vide à 341, et la sixième colonne coupée à 1015 : **la grille
+suit le décalage du panneau** (`x·W/960 − x` de `005536bc`, x = 482 de la
+fiche 0, soit 88 à 1280 x 720 et 1920 x 1080) **et se découpe au cadre**
+(fiche 3 de `19_013`, 106..1016). Vérifié après correction : bords 319,1 /
+342,2 / 515,6 / 538,7 / 711,1 / 734,2 / 907,6 / 930,7 contre 318,2 / 340,7 /
+515,0 / 536,9 / 710,5 / 733,0 / 906,7 / 928,6, bouton 143,1..320,0 contre
+142,8..318,8. La découpe de l'onglet Collections reprend elle aussi le
+décalage du panneau.
 
 ## Lancer depuis le worktree
 
