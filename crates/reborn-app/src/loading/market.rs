@@ -839,18 +839,18 @@ impl Market {
                     .then_some(i)
             })
     }
-    /// La cible inclut le bord blanc, au-delà du disque rouge.
+    /// La cible inclut le bord blanc, au-delà du disque rouge. C'est la zone
+    /// tactile d'une fiche bouton (`0055e1c8`) : le rectangle 0 quand la frame
+    /// en porte (`0078baac`), sinon ses bornes (`0078b830`), à l'échelle de
+    /// dessin de la fiche.
     pub(super) fn close_hit(&self, p: Vec2, w: i32) -> bool {
-        // Bounds de l'anneau blanc (fiche 82, 63x65) : c'est le bouton visible.
         let ring = &self.rows[CLOSE_RING];
-        let Some(b) = self.layers[&ring[5]].header.frames[ring[6] as usize].bounds else {
+        let header = &self.layers[&ring[5]].header;
+        let Some(r) = fiche_rect(header, ring[6] as usize) else {
             return false;
         };
-        disc_hit(
-            vec2(b.x as f32, b.y as f32),
-            vec2(b.w as f32, b.h as f32),
-            (p - self.pos(CLOSE_RING, w)) / CLOSE_RING_SCALE,
-        )
+        let local = (p - self.pos(CLOSE_RING, w)) / CLOSE_RING_SCALE;
+        Rect::new(r.x as f32, r.y as f32, r.w as f32, r.h as f32).contains(local)
     }
     pub(super) fn validate_cards(&self, labels: &Labels, mapping: &[Option<u32>]) -> Option<()> {
         for c in &self.cards {
@@ -1301,11 +1301,22 @@ fn disc_span(center: Vec2, radius: Vec2, y: i32) -> Option<(i32, i32, i32, i32)>
     (left <= right).then_some((left, y, right - left + 1, 1))
 }
 
-fn disc_hit(offset: Vec2, size: Vec2, p: Vec2) -> bool {
-    let center = offset + size * 0.5;
-    let radius = size.x.min(size.y) * 0.5;
-    let d = p - center;
-    d.dot(d) <= radius * radius
+/// 0055e1c8 : zone tactile d'une fiche bouton. Quand la frame porte des
+/// sous-rectangles (`0078bbfc` > 0), le rectangle 0 (`0078baac`) est la zone ;
+/// sinon ce sont les bornes de la frame (`0078b830` / `0078b784`).
+fn fiche_rect(
+    header: &reborn_formats::bsprite::BspriteHeader,
+    frame: usize,
+) -> Option<reborn_formats::bsprite::Rect> {
+    let f = header.frames.get(frame)?;
+    if f.rect_count == 0 {
+        return f.bounds;
+    }
+    let start: usize = header.frames[..frame]
+        .iter()
+        .map(|f| usize::from(f.rect_count))
+        .sum();
+    header.rects.get(start).copied()
 }
 
 // 00543434, recentrage du rectangle sélectionné.
@@ -1529,16 +1540,75 @@ fn market_tabs_capture() {
 mod tests {
     use super::*;
 
-    // Bounds imaginaires carrés : le coin du rectangle reste hors du disque.
+    fn entete(
+        frames: Vec<reborn_formats::bsprite::Frame>,
+        rects: Vec<reborn_formats::bsprite::Rect>,
+    ) -> reborn_formats::bsprite::BspriteHeader {
+        reborn_formats::bsprite::BspriteHeader {
+            flags: 0,
+            modules: Vec::new(),
+            fmodules: Vec::new(),
+            rects,
+            frames,
+            aframes: Vec::new(),
+            anims: Vec::new(),
+            width: 0,
+            height: 0,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        }
+    }
+
+    fn cadre(
+        rect_count: u8,
+        bounds: Option<reborn_formats::bsprite::Rect>,
+    ) -> reborn_formats::bsprite::Frame {
+        reborn_formats::bsprite::Frame {
+            fmodule_count: 1,
+            first_fmodule: 0,
+            rect_count,
+            bounds,
+            collision: None,
+        }
+    }
+
+    // 0055e1c8 : la zone tactile d'une fiche bouton est le rectangle 0 quand la
+    // frame en porte, sinon ses bornes — plus de test en disque.
     #[test]
-    fn la_zone_de_la_croix_suit_le_disque() {
-        let offset = vec2(-22., -22.);
-        let size = vec2(44., 44.);
-        assert!(disc_hit(offset, size, vec2(0., 0.)));
-        assert!(disc_hit(offset, size, vec2(15., 15.)));
-        assert!(disc_hit(offset, size, vec2(-21., 0.)));
-        assert!(!disc_hit(offset, size, vec2(20., 20.)));
-        assert!(!disc_hit(offset, size, vec2(23., 0.)));
+    fn la_zone_de_la_croix_est_le_rectangle_de_la_fiche() {
+        let r = reborn_formats::bsprite::Rect {
+            x: -20,
+            y: -20,
+            w: 40,
+            h: 40,
+        };
+        // Frame sans sous-rectangle : les bornes servent de zone.
+        let h = entete(vec![cadre(0, Some(r))], Vec::new());
+        assert_eq!(fiche_rect(&h, 0), Some(r));
+        // Frame avec un sous-rectangle : c'est le rectangle 0.
+        let inner = reborn_formats::bsprite::Rect {
+            x: -18,
+            y: -18,
+            w: 36,
+            h: 36,
+        };
+        let h = entete(vec![cadre(1, Some(r))], vec![inner]);
+        assert_eq!(fiche_rect(&h, 0), Some(inner));
+        // Le décalage des rectangles suit celui des frames précédentes.
+        let h = entete(vec![cadre(1, None), cadre(1, None)], vec![r, inner]);
+        assert_eq!(fiche_rect(&h, 1), Some(inner));
+        // Le coin du rectangle est cliquable, comme la feuille le montre.
+        let hit = Rect::new(
+            inner.x as f32,
+            inner.y as f32,
+            inner.w as f32,
+            inner.h as f32,
+        );
+        assert!(hit.contains(vec2(-18., -18.)));
+        assert!(hit.contains(vec2(17.5, 17.5)));
+        assert!(!hit.contains(vec2(18.5, 0.)));
     }
 
     #[test]
