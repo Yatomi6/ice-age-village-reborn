@@ -3490,8 +3490,22 @@ mod tests {
                 let mut nursery = hud.nursery.borrow_mut();
                 let mut file =
                     reborn_formats::breeding::BreedingFile::parse(&nursery.to_plaintext()).unwrap();
+                // Trois autres espèces. Si le nid prêt est celui de la
+                // sélection, 004e250c lance P54 avant de vérifier la place.
+                let species = reborn_formats::tables::parse_elements(
+                    &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
+                )
+                .unwrap();
+                let mut others = species
+                    .iter()
+                    .filter(|m| m.type_ == 0 && m.name != family.species());
                 for slot in &mut file.slots {
-                    slot.state = 5;
+                    let model = others.next().unwrap();
+                    slot.species.clone_from(&model.name);
+                    slot.parent_a = model.ints[1].into();
+                    slot.parent_b = model.ints[2].into();
+                    slot.baby_id = 91000 - slot.parent_a;
+                    slot.state = NEST_READY;
                     slot.flag = 0;
                 }
                 *nursery = reborn_core::breeding::Nursery::new(file);
