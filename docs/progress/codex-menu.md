@@ -62,3 +62,30 @@ entre onglets, l’éclosion, la réunion et la fermeture.
 œuf guidé. Captures privées dans /tmp/cmenu, dont tiroir-3001.png
 pour le manque de glands et tiroir-3004.png pour la réunion. Comparaison
 directe aux captures de l’original et essai propriétaire encore attendus.
+
+## Catalogue et pose dans le village libre
+
+[Sources et filtrage du catalogue](../../research/259-boutique-libre.md).
+Depuis le tiroir après le tutoriel, ouvrir la boutique, cliquer ou
+faire glisser la colonne des sections et faire glisser la grille.
+Les cartes futures portent le niveau requis. La police du profil
+français est 1_006 pour les catégories, titres et prix. Le bouton de prix
+d’une attraction ou décoration disponible ouvre la pose. La croix annule
+et la coche valide la case et le débit. Les changements restent en mémoire.
+
+Sur écran virtuel 1280 × 720, le test privé de niveau 2 parcourt
+Animaux (24 sur 41), Attractions (10 sur 17), Décorations (17 sur 46),
+Spécial et Nouveautés. Amis reste inaccessible. Le plafond de la table
+est 20 sur ce profil. Les 27 aperçus des deux catégories de construction
+sont testés, avec achat, double confirmation, refus sans fonds et
+annulation sur la première carte de chacune. Captures de début et fin
+de liste et de pose dans /tmp/cmenu, hors dépôt. La comparaison directe
+avec l’original et l’essai du propriétaire restent à faire.
+
+- `cargo test --locked -p reborn-core shop::` donne 4 succès.
+- `cargo test --locked -p reborn-app` donne 219 succès et 9 ignorés.
+- Les tests privés `menu_capture` et
+  `probe_nursery_opens_with_first_egg_and_charges_once` passent séparément.
+- U065 et U068 restent ouverts, notamment pour l'achat d'autres familles,
+  les articles spéciaux et la persistance. L’adoption de la première famille
+  conserve son parcours par le nid libre.
