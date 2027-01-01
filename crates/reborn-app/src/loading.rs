@@ -2007,6 +2007,24 @@ mod tests {
         assert!(!base.objects.iter().any(|o| o.name == "spe_pirate"));
     }
 
+    /// Extrait les packs `52`, `58` et `60` d'un `.amz` telecharge vers un
+    /// dossier (outil de travail, hors depot).
+    #[test]
+    #[ignore = "packs prives requis"]
+    fn extraire_les_packs_d_un_amz() {
+        let path = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_AMZ").unwrap());
+        let out = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_OUT").unwrap());
+        std::fs::create_dir_all(&out).unwrap();
+        let entries = reborn_formats::amz::extract_amz(&std::fs::read(&path).unwrap());
+        for e in &entries {
+            if matches!(e.name.as_str(), "52" | "58" | "60") {
+                let file = out.join(&e.name);
+                std::fs::write(&file, &e.data).unwrap();
+                eprintln!("ECRIT {} {}", file.display(), e.data.len());
+            }
+        }
+    }
+
     /// Éléments et planches du décor mis à jour : `dino_iceportal_idle`
     /// (type 3 sous-type 5, sprite 607) demande une animation absente de la
     /// planche lue par le client (U108).
@@ -2104,6 +2122,66 @@ mod tests {
             assert_eq!(screen.village_name.borrow().stored(), Some(name));
             screen.naming_input(true);
             assert!(!screen.naming.borrow().open);
+        });
+    }
+
+    /// Capture hors écran de la carte du bateau pirate (`start_update.data`).
+    ///
+    /// ```bash
+    /// REBORN_TEST_CACHE=~/iav-cache REBORN_TEST_CAPTURE=/tmp/carte2.png \
+    ///   cargo test --locked -p reborn-app carte2_capture -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn carte2_capture() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        let mut conf = crate::window_conf();
+        conf.window_width = 1280;
+        conf.window_height = 720;
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            screen.profile_path = None;
+            screen.naming.borrow_mut().done = true;
+            screen.dialogue_open = false;
+            let map: u8 = std::env::var("REBORN_TEST_MAP")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(2);
+            screen.projection = Some(village::Projection::load_map(&cache, true, &[], map).unwrap());
+            screen.projection.as_mut().unwrap().passage.begin(0);
+            match std::env::var("REBORN_TEST_OBJ").ok().and_then(|name| {
+                screen
+                    .projection
+                    .as_ref()
+                    .unwrap()
+                    .placement_world(&name)
+            }) {
+                Some([x, y]) => screen.projection.as_mut().unwrap().center_on_world(x, y),
+                None => screen.projection.as_mut().unwrap().center_on_village(),
+            }
+            let size = [screen_width() as u32, screen_height() as u32];
+            clear_background(BLACK);
+            let now = 10_000;
+            screen.projection.as_mut().unwrap().update_camera(
+                now,
+                reborn_core::tutorial::Stage::Exhausted,
+                false,
+            );
+            let scene = screen.projection.as_ref().unwrap();
+            let drawn = scene.draw(
+                size,
+                now,
+                reborn_core::tutorial::Stage::Exhausted,
+                false,
+                false,
+                false,
+                None,
+            );
+            eprintln!("dessine : {}", drawn.is_some());
+            get_screen_data().export_png(&path);
         });
     }
 

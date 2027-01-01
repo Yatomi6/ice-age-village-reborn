@@ -71,3 +71,20 @@ Limites ajoutées : U104 (portrait/côté absents des appels `006f36cc` de
 `00507fac`), U105 (bascule de carte), U106 (confirmation de
 `Dialog_Expansion2_*`), U107 (libellés 12 et 545 du panneau `19_016`).
 Note : [282](../../research/282-cinematiques-transition-territoire.md).
+
+## Bateau pirate visible (U109 levé)
+
+Les planches `52.pak_000`, `58.pak_007` et `60_*` étaient des stubs dans le
+cache : l'APK ne livre que des stubs de 75 o, le contenu réel est dans les
+packs `.amz` téléchargés (`~/Downloads/IceAgeVillage_*_ETC_*.amz`). Les packs
+`52`, `58`, `60` du `.amz` `ETC_350i_003` ont été convertis par
+`tools/aurora_extract.py` + `reborn-import` et copiés dans le cache p55
+(hors dépôt, procédure en research/282 §11).
+
+- `carte 2` (`start_update.data`) charge ses **454 objets** sans exception.
+- Le bateau `spe_pirate` est peint : case `(-19, 15)`, position monde
+  `(-816, 48)`, à l'ouest du village.
+- Test de capture `carte2_capture` (`REBORN_TEST_MAP`, `REBORN_TEST_OBJ`) :
+  capture hors écran reproductible du décor et du bateau.
+- Repères ajoutés pour ces captures : `Projection::placement_world`,
+  `Projection::center_on_world`, `Site::model_index`.

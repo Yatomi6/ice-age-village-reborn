@@ -158,3 +158,35 @@ Les packs `52`, `58`, `60` ne sont pas dans l'APK extrait (seul `60`, 1 166 o,
 y figure) : ces contenus sont téléchargés par le jeu. Le bateau est donc placé
 à `(-19, 15)` mais **aucune texture** ne permet de le peindre : rien n'est
 dessiné à sa place.
+
+## 11. Les vraies planches sont dans les packs `.amz` téléchargés (U109 levé)
+
+Le cache p55 avait des **stubs** (75 o) pour `52.pak_000`, `58.pak_007` et
+`60_*` parce que l'APK ne contient que ces stubs : le contenu lourd est dans
+les packs `.amz` que le jeu télécharge (`~/Downloads/IceAgeVillage_*_ETC_*.amz`,
+même conteneur que `iav_data.amz` : en-tête `00 00 1C D4` + `version: 101`).
+
+Extraction reproductible (hors dépôt) :
+
+```bash
+# 1. les packs 52 / 58 / 60 d'un .amz téléchargé
+REBORN_TEST_AMZ=~/Downloads/IceAgeVillage_SamsungI9000_ETC_350i_003.amz \
+  REBORN_TEST_OUT=/tmp/pack/assets \
+  cargo test --locked -p reborn-app extraire_les_packs -- --ignored --nocapture
+# 2. AuroraX -> blobs .bin
+python3 tools/aurora_extract.py /tmp/blob52 /tmp/blob52out
+# 3. blobs -> meta + textures (dans un cache jetable)
+cargo run -p reborn-import -- /tmp/blob52out /tmp/cachetest
+# 4. copie des 30 planches réelles dans le cache du jeu
+#    meta/52.pak_00N.bin, textures/52.pak_00N.png, 58.pak_00N, 60_00N
+```
+
+Résultat dans le cache p55 : `52.pak_000` = 13 050 o / 4 236 061 o de texture
+(contre 75 o / 288 o), `58.pak_007` = 3 265 o / 1 647 560 o, `60_000` = 1,6 Mo.
+
+`carte 2` (`start_update.data`) se charge alors **en entier** : 454 objets
+au lieu de 453, plus aucun objet sauté. Le bateau `spe_pirate` est peint à la
+position monde `(-816, 48)` (case `(-19, 15)`), visible en déplaçant la caméra
+vers l'ouest depuis le village.
+
+Capture de contrôle : test `carte2_capture` (`REBORN_TEST_MAP`, `REBORN_TEST_OBJ`).

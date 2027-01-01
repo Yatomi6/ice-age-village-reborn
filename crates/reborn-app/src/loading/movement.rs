@@ -16,6 +16,11 @@ pub(super) struct Site {
 }
 
 impl Site {
+    /// Rang du modèle dans la table `21_001` (outil de capture).
+    pub(super) fn model_index(&self) -> usize {
+        self.model_index
+    }
+
     pub(super) fn new(model_index: usize, m: &ElementDef, x: i32, y: i32) -> Option<Self> {
         let priority = match m.type_ {
             0 => HABITAT_PRIORITY,

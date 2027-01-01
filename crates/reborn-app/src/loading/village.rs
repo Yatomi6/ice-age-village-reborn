@@ -1884,6 +1884,21 @@ impl Projection {
 
     /// Outil de capture : ancre la caméra sur l'ancre de boot `004c51dc`.
     #[cfg(test)]
+    /// Outil de capture : position monde d'un objet placé, par son nom.
+    pub(super) fn placement_world(&self, name: &str) -> Option<[f32; 2]> {
+        let index = self.models.iter().position(|m| m.name == name)?;
+        self.objects
+            .iter()
+            .find(|p| p.site.as_ref().is_some_and(|s| s.model_index() == index))
+            .map(|p| p.world)
+    }
+
+    /// Outil de capture : centre la caméra sur une position monde.
+    pub(super) fn center_on_world(&mut self, x: f32, y: f32) {
+        eprintln!("camera centree sur ({x},{y})");
+        self.pan.set(Some(Pan::new(Vec2::new(x, y))));
+    }
+
     pub(super) fn center_on_village(&mut self) {
         self.pan.set(Some(Pan::new(Vec2::from(CENTER))));
     }
