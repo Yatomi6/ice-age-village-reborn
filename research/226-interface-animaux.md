@@ -64,15 +64,28 @@ confirmateur `006f36cc`, 006f4ae8), et laisse sinon le nid de P30 encaisser
 (`004e2bd0`). Test `a_full_nursery_shows_the_message_instead_of_the_adoption`
 (`nursery_full`).
 
-## 3. Ce qui reste ouvert
+## 3. Le libellé de la fiche 12 (états 2/3) : « Bébé : »
 
-- **Libellé « Bébé … »** : la fiche 12 en état 2/3 lit le champe 1 de
-  l'objet modèle (`ldp x2, x1, [x0, #0x8]` en 0x49f124) et bifurque sur les clés
-  `MessageContextButtonBabyReady`, `MessageContextButtonBreedInProg`,
-  `MessageContextButtonRecover` ; l'état 4 compose `MessageContextButtonChangeHabitat`
-  + ` \[%i]`. Aucune clé `.LANG` ne donne « Bébé paresseux » (recherche dans
-  `22.pak_001` : `OpenGraph_Baby_Ani` = « Bébé » seule, `MessageBreedingMenu_Baby`
-  = `%s`). Le nom du bébé reste donc à établir → `UNKNOWNS`.
+Désassemblage de `00573104` (ELF 0x473104) : `ldrsh w8, [x8, #0xec]` puis
+`sub w9, w8, #2 / cmp w9, #2 / b.lo 0x489bd4` (états 2 et 3). Cette branche
+lit le nom localisé du modèle et le passe à `0073b5fc`/`00670618`, puis
+`00670738`, et retient, dans l'ordre :
+
+| Site (ELF) | Clé chargée | Valeur FR |
+|---|---|---|
+| 0x49f164 | `MessageContextButtonBabyReady` | « Bébé prêt » |
+| 0x4b9930 | `MessageContextButtonBabyRecover` | « Récupérer bébé » |
+| 0x4b98c0 | `MessageContextButtonBabyBreedInProg` | « Élevage en cours » |
+| 0x4b99a4 | `MessageContextButtonComplete` | « Bébé : » |
+
+La composition finale (`0x4b99f4`, `0072ea74`) ne porte que
+`MessageContextButtonComplete` : le libellé de l'état 2/3 sans nid à
+signaler est donc **« Bébé : »** (EN « Baby: »), pas le nom de l'espèce.
+`companion::action_label` renvoie maintenant `MessageContextButtonComplete`
+(`Panel::complete`, déjà chargé) aux états 2/3 ; le titre (fiche 10) garde le
+nom localisé de l'espèce.
+
+## 4. Ce qui reste ouvert
 - **Image du bébé** : `48_000` (planche de `ani_sloth`) n'a que 4 animations,
   toutes l'adulte ; aucune animation « bébé » n'a été trouvée pour ce modèle.
   → `UNKNOWNS`.

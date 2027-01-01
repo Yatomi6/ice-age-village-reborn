@@ -16,14 +16,18 @@
    `habitat_buy_click_opens_the_nursery_outside_the_tutorial` et
    `a_full_nursery_shows_the_message_instead_of_the_adoption`.
 
+3. **Libellé bébé (fiche 12, états 2/3)** : `00573104` (ELF 0x473104) bifurque
+   sur `MessageContextButtonBabyReady` / `…BabyRecover` / `…BabyBreedInProg`,
+   puis sur `MessageContextButtonComplete` (« Bébé : ») quand aucun nid n'est à
+   signaler. `action_label` renvoie donc `MessageContextButtonComplete` aux
+   états 2/3 ; le titre garde le nom d'espèce. Test
+   `action_label_follows_habitat_state`.
+
 ## Non résolu (UNKNOWNS à ajouter à la liste partagée)
 
-- **U-L1 — Libellé « Bébé … » du panneau 6** : la fiche 12 en état 2/3 lit le
-  nom localisé du modèle (`ElementName_Ani_Sloth` = « Paresseux ») et bifurque
-  sur `MessageContextButtonBabyReady` / `…BreedInProg` / `…Recover` ; l'état 4
-  compose `MessageContextButtonChangeHabitat` + ` \[%i]`. Aucune clé `.LANG`
-  de `22.pak_001` ne donne « Bébé paresseux ». Quel libellé exact l'original
-  affiche-t-il dans cet état, et par quelle clé ?
+- **U-L1 — Libellé « Bébé … » (nom d'espèce du bébé)** : l'original affiche
+  « Bébé : » seul; aucune clé `.LANG` ne donne « Bébé paresseux ». La
+  composition attendue par le propriétaire reste à établir.
 - **U-L2 — Image du bébé (P6 fiche 14 et carte de la boutique)** :
   `48_000` (planche de `ani_sloth`) n'a que 4 animations, toutes l'adulte ;
   aucune animation « bébé » trouvée pour ce modèle. Quelle planche/anim porte
