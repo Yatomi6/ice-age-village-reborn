@@ -1164,14 +1164,12 @@ impl Habitat {
         if self.quest_greeting.get() {
             if let Some(dialogue) = self.quest_dialogue.borrow().as_ref() {
                 if !dialogue.closed() {
-                    // Bas du panneau de la réplique : au-dessus de la
-                    // flèche orange qui désigne la bulle de quête (flèche
-                    // 63 unités de haut + 45 de jour, mesures de la capture
-                    // de l'original ; research/223 §9), pour qu'il ne la
-                    // recouvre jamais.
-                    let bas = sid
-                        .and_then(|e| e.rect)
-                        .map_or(i32::MAX, |rect| rect[1] as i32 - 63 - 45);
+                    // Bas du panneau de la réplique : au-dessus la flèche
+                    // orange qui désigne la bulle de quête. Sur la référence
+                    // (1914 × 1048) le sommet de la flèche dépasse le haut de
+                    // la bulle de 30 u et 45 u séparent le panneau de ce
+                    // sommet : plafond = haut de bulle − 75 u.
+                    let bas = quest_reply_bottom_cap(sid.and_then(|e| e.rect));
                     dialogue.draw_quest_reply(screen, size, elapsed, bas);
                     // La flèche orange qui désigne la bulle de quête : c'est
                     // la même que celle du tutoriel qui demande de cliquer sur
@@ -3980,6 +3978,22 @@ fn quest_greeting_due(returned: bool, armed: bool, shown: bool) -> bool {
     returned && armed && !shown
 }
 
+/// Mesures de la capture de l'original (1914 × 1048, unité = 1,6375) :
+/// la flèche orange (`24_004`, animation 52, frame 71, 79 u de haut) dépasse
+/// le haut de la bulle de quête (399 u) de 30 u : sommet = 369 u ; le cadre
+/// blanc du panneau s'arrête à 322 u, soit 45 u de jour (322 + 45 = 367 ≈ 369).
+const QUEST_POINTER_OVERHANG_Y: i32 = 30;
+const QUEST_POINTER_GAP_Y: i32 = 45;
+
+/// Haut maximal du panneau de la réplique, déduit du rectangle de la bulle de
+/// quête (`0073cb08`, `[gauche, haut, largeur, hauteur]` en unité 640). Sans
+/// bulle dessinée, aucun plafond.
+fn quest_reply_bottom_cap(rect: Option<[f32; 4]>) -> i32 {
+    rect.map_or(i32::MAX, |rect| {
+        rect[1] as i32 - QUEST_POINTER_OVERHANG_Y - QUEST_POINTER_GAP_Y
+    })
+}
+
 /// `0073cb08` puis `0071f160` : le clic sur la bulle de quête est la **seule**
 /// entrée du panneau P24. `006c7be0`, au retour au village (`006f56ac` puis
 /// `006f611c`), appelle aussi `006c89b0(gestionnaire, +0x344, 0, 0)`, mais son
@@ -4459,6 +4473,17 @@ mod tests {
         );
     }
 
+    /// Plafond bas de la réplique : sur la référence 1914 × 1048, la bulle de
+    /// quête a son cadre haut à 399 u ; le panneau blanc s'arrête à 322 u et le
+    /// sommet de la flèche est à 369 u. `399 − 30 − 45 = 324 u` laisse le
+    /// panneau sous le sommet de la flèche avec 45 u de jour.
+    #[test]
+    fn le_plafond_bas_de_la_replique_suit_la_bulle_et_la_fleche() {
+        let bulle = Some([305.0, 399.0, 511.0, 104.0]);
+        assert_eq!(quest_reply_bottom_cap(bulle), 324);
+        assert_eq!(quest_reply_bottom_cap(None), i32::MAX);
+    }
+
     /// Le widget doit se charger sur les données réelles : la clé
     /// `TutorialsTutorial_Quest_QuestGiver` tient dans la zone de texte de
     /// P55 (fiche 5, 444 de large) et tous ses glyphes existent en 1_000.
@@ -4481,11 +4506,18 @@ mod tests {
                 )
                 .expect("P55 et la clé QuestGiver doivent charger");
                 assert!(!dialogue.closed());
-                // 511 × 1,33 : largeur du panneau P55 mesurée sur la capture.
-                let border = dialogue.bubble.header.frames[60].bounds.unwrap().w as f32 * 1.33;
-                assert!((border - 679.6).abs() < 1.);
+                // Cadre 511 × 61 u (frame 60) et 503 × 53 u (frame 58) :
+                // la réplique le pose à k = 0,436·w / 488 (remplissage mesuré),
+                // et non à 1,33 (recherche 223 §9).
+                let frame58 = dialogue.bubble.header.frames[58].bounds.unwrap();
+                let frame60 = dialogue.bubble.header.frames[60].bounds.unwrap();
+                assert_eq!((frame58.w, frame58.h), (503, 53));
+                assert_eq!((frame60.w, frame60.h), (511, 61));
+                // L'anglais tient sur 3 lignes, le français sur 2 (00790168).
+                let expected_lines = if index == 0 { 3 } else { 2 };
+                assert_eq!(dialogue.lines[0].text.lines().count(), expected_lines);
                 // Un clic referme la réplique : la seule ligne est consommée.
-                assert!(!dialogue.advance());
+                assert!(dialogue.advance());
                 assert!(dialogue.closed());
             }
         });

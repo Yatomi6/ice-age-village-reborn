@@ -6,9 +6,11 @@ use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
 use reborn_formats::bsprite::{aframe_index, fmodule_index, Module};
 
 // Profil HD, 006e1c60 et 006e1ebc.
-/// Centre vertical de la réplique de Sid, mesuré sur la capture de
-/// l'original du 31 décembre 2026 (1914 × 1048) : bleu de la bulle
-/// 233..512 -> centre 0,355 × 640 = 227. research/223 §8.
+/// Centre vertical de la réplique de Sid, mesuré sur la capture complète
+/// de l'original du 31 décembre 2026 (1914 × 1048, unité = 1,6375) :
+/// cadre blanc 216..528 px, bleu 230..514 px, centre 372 px = **227 u/640**.
+/// research/223 §8 ; la capture 1305 × 662 est un recadrage de la même
+/// image (décalage 79, 153), pas un écran complet (research/223 §11).
 const QUEST_REPLY_CENTER_Y: i32 = 227;
 
 const HD: f32 = 1.33;
@@ -320,16 +322,24 @@ fn script(second_story: bool) -> &'static [(&'static str, usize)] {
     }
 }
 
-fn wrap(text: &str, width: f32, font: &Font<'_>) -> Option<String> {
+/// Découpe un texte aux espaces. `00790168` pèse les mots avec l'espace qui
+/// les suit : un mot non final compte un espace de plus dans le test de
+/// débordement (la ligne 1 anglaise 443 + espace = 450 dépasse 444 et coupe
+/// avant « heads » ; la dernière ligne française reste à 441). Un mot seul
+/// plus large que la zone reste refusé.
+fn wrap_with(text: &str, width: f32, measure: impl Fn(&str) -> f32) -> Option<String> {
     let mut lines = Vec::new();
+    let space = measure(" ");
     for paragraph in text.lines() {
+        let words: Vec<&str> = paragraph.split(' ').collect();
         let mut line = String::new();
-        for word in paragraph.split(' ') {
-            if font.line_width(word) > width {
+        for (i, word) in words.iter().enumerate() {
+            if measure(word) > width {
                 return None;
             }
+            let trailing = if i + 1 < words.len() { space } else { 0. };
             if !line.is_empty() {
-                if font.line_width(&line) + font.line_width(" ") + font.line_width(word) > width {
+                if measure(&line) + space + measure(word) + trailing > width {
                     lines.push(std::mem::take(&mut line));
                 } else {
                     line.push(' ');
@@ -340,6 +350,59 @@ fn wrap(text: &str, width: f32, font: &Font<'_>) -> Option<String> {
         lines.push(line);
     }
     (!lines.is_empty()).then(|| lines.join("\n"))
+}
+
+fn wrap(text: &str, width: f32, font: &Font<'_>) -> Option<String> {
+    wrap_with(text, width, |s| font.line_width(s))
+}
+
+/// `00619f8c` : hauteur du texte comptée pour dimensionner la bulle.
+///
+/// Le premier argument (titre) vide compte une ligne de plus que le texte
+/// (`L = lignes + 1`) et `fVar11 = DAT_019860d0 × 10` ajoute 10 u en profil
+/// standard (`004a6240` : 1,0 entre 321 et 2047 px de côté). La source lit
+/// hauteur 23 et interligne 4 (`0078f380`/`0078f350`, marqueurs de la frame 0
+/// de `1_000`) : pour 3 lignes, `10 + 23×4 + 4×3 = 114`, soit 174 u avec les
+/// 2 × 30 u de marge. La capture de référence (1914 × 1048) mesure un cadre
+/// blanc de 216..528 px = **190 u** (bleu 173,4 u, centre 227 u) : l'écart de
+/// 16 u vaut exactement `4 × L`. En prenant la hauteur de ligne 27 (23 + 4)
+/// comme terme de hauteur, la règle redonne **190 u**, conforme à la mesure.
+/// L'appelant exact de `00619f8c` pour la réplique n'est pas identifié
+/// (U040) ; la capture reste la référence de calibrage.
+fn quest_reply_text_height(lines: i32, line_height: i32, leading: i32) -> i32 {
+    let counted = lines + 1;
+    10 + line_height * counted + leading * (counted - 1)
+}
+
+/// `00619f8c` : `extra` est la hauteur étirée de la frame 59, `half` la
+/// demi-hauteur de la bulle (frames 58 + 59 + 60) et `center` le centre
+/// vertical. Le panneau ne descend pas sous `max_bottom` (sommet de la flèche
+/// moins le jour mesuré), puis le centre est borné par la marge de 30 de
+/// chaque côté de l'écran. `top_bottom` = `[h58, h60]` déjà multipliés par `k`.
+fn quest_reply_layout(
+    lines: i32,
+    line_height: i32,
+    leading: i32,
+    top_bottom: [i32; 2],
+    margin: i32,
+    max_bottom: i32,
+) -> (i32, i32, i32) {
+    let text = quest_reply_text_height(lines, line_height, leading);
+    let extra = (text + 2 * margin - top_bottom[0] - top_bottom[1]).max(0);
+    let half = (top_bottom[0] + extra + top_bottom[1]) / 2;
+    let brut = (max_bottom - half).min(QUEST_REPLY_CENTER_Y);
+    let lo = half + margin;
+    let hi = (640 - half - margin).max(lo);
+    (extra, half, brut.clamp(lo, hi))
+}
+
+/// Origine de la queue (frame 363 de `24_004`, 57 × 40 u, x de −57 à 0) pour la
+/// réplique : son bord droit tombe sur le bord gauche du cadre de la bulle
+/// (`anchor.x − 255`) et son centre ~50 u au-dessus du centre vertical, comme
+/// sur la capture (triangle blanc 270..302 × 165..189 u). La file P55 garde
+/// l'ancrage de sa ligne (`rows[3]` / `rows[8]`).
+fn quest_reply_tail_origin(anchor_x: f32, center: i32) -> [f32; 2] {
+    [anchor_x - 255.0, (center - 50) as f32]
 }
 
 // Réplique de Sid au retour au village : c'est le même widget P55 (19_055)
@@ -729,15 +792,20 @@ impl Dialogue {
         // 006f4ae8 conserve le widget 1 et ne remplace que X et le miroir.
         // Réplique de quête (`max_bottom` fourni) : bulle et portrait sont posés
         // d'après la capture de l'original du 31 décembre 2026 (1914 × 1048) :
-        // bleu de la bulle 501..1335 × 233..512, anneau du portrait 99..377.
-        // Centre (0,480 · w ; 0,355 · 640), échelle 1,0 de la référence 640
-        // (bulle 511 = 509 mesuré, anneau 173 = 170 mesuré). research/223 §8.
+        // cadre blanc 483..1354 × 216..528, bleu 500..1337 × 230..514, anneau
+        // du portrait 99..377. La capture 1305 × 662 est le même rendu recadré
+        // (décalage 79, 153), pas un écran complet.
+        // Centre (0,480 · w ; 0,355 · 640), échelle 1,0 de la référence 640 :
+        // le cadre 511 u fait 534 u, son remplissage 488 u fait 509 u (836 px
+        // mesuré) ; l'anneau du portrait 173 u = 283 px. research/223 §8.
         let quete = max_bottom.is_some();
         // Largeur du panneau = 0,436 de la largeur de l'écran, comme la
-        // capture de l'original (bleu 501..1335 sur 1914) : `k` suit donc le
-        // rapport d'aspect au lieu d'une constante, la bulle mesurant 511
-        // unités à k = 1 (509 mesuré sur l'original 1914 × 1048).
-        let k = if quete { 0.436 * w as f32 / 511.0 } else { HD };
+        // capture de l'original (bleu 500..1336 sur 1914 = 836 px) : cette
+        // largeur est celle du **remplissage** de la frame 58/60 (488 u,
+        // module FillRect), pas celle du cadre (511 u). Diviser par 511
+        // rétrécissait la bulle de 4,7 % (795 px au lieu de 838 px sur la
+        // capture de contrôle). `k` suit donc le rapport d'aspect.
+        let k = if quete { 0.436 * w as f32 / 488.0 } else { HD };
         let anchor = if quete {
             vec2(w as f32 * 0.480, pos(bubble_row).y)
         } else {
@@ -767,28 +835,45 @@ impl Dialogue {
             unit * scale,
             current.side == 1,
         );
-        self.tail.draw(tail[6] as usize, pos(tail) * unit, unit);
-
         // 00619f8c, un bloc de texte court sans titre.
         let line_height = self.height + self.leading;
-        let block = current.text.lines().count() as i32 * line_height - self.leading;
+        let lines = current.text.lines().count() as i32;
+        let block = lines * line_height - self.leading;
         let h = |i: usize| (self.bubble.header.frames[i].bounds.unwrap().h as f32 * k) as i32;
         let margin = MARGIN;
-        let extra = (block + 2 * margin - h(58) - h(60)).max(0);
-        let half = (h(58) + extra + h(60)) / 2;
-        // Position verticale mesurée sur la capture de référence du 30
-        // décembre (Waydroid 1305 × 662) : cadre y 50..439, bleu intérieur
-        // 84..411, donc centre 239 dans l'unité 640 du jeu. Le
-        // propriétaire trouvait la fenêtre trop basse. research/223.
-        // Bas du panneau : jamais sous `max_bottom` (le haut de la flèche
-        // orange, mesure de l'original : panneau 125..327, flèche 372..435,
-        // soit 45 unités de jour). research/223 §9.
-        let brut = match max_bottom {
-            Some(bas) => (bas - half).min(QUEST_REPLY_CENTER_Y),
-            None => anchor.y as i32,
+        let (extra, half, center) = match max_bottom {
+            // Réplique de quête : `00619f8c` compte une ligne de plus et 10 u
+            // pour dimensionner la bulle (hauteur 190 u, haut 132 u sur la
+            // référence 1914 × 1048) ; le texte reste centré sur `block`.
+            Some(bas) => quest_reply_layout(
+                lines,
+                line_height,
+                self.leading,
+                [h(58), h(60)],
+                margin,
+                bas,
+            ),
+            // File P55 (premier et second dialogue) : taille sur le bloc
+            // visible et ancrage de la ligne du widget (`rows[2]` / `rows[7]`).
+            None => {
+                let extra = (block + 2 * margin - h(58) - h(60)).max(0);
+                let half = (h(58) + extra + h(60)) / 2;
+                let center = (anchor.y as i32).clamp(half + margin, 640 - half - margin);
+                (extra, half, center)
+            }
         };
-        let center = brut.clamp(half + margin, 640 - half - margin);
         let top = center - half;
+        // Réplique de quête : la queue pointée vers le portrait est attachée au
+        // bord gauche de la bulle, ~50 u au-dessus de son centre (capture de
+        // l'original : triangle blanc x 442..495, y 270..310 px sur 1914 × 1048,
+        // soit un centre à 177 u et un bord droit sur le cadre gauche à 305 u).
+        // La file P55 garde l'ancrage de sa ligne (`rows[3]`, `rows[8]`).
+        let tail_pos = if quete {
+            Vec2::from_array(quest_reply_tail_origin(anchor.x, center))
+        } else {
+            pos(tail)
+        };
+        self.tail.draw(tail[6] as usize, tail_pos * unit, unit);
         let draw = |i, y: i32, sy| {
             self.bubble
                 .draw(i, vec2(anchor.x, y as f32) * unit, unit * k * vec2(1., sy))
@@ -1053,5 +1138,208 @@ mod tests {
         assert_eq!(records(&row).unwrap().len(), 1);
         row[9] = 255;
         assert!(records(&row).is_none());
+    }
+}
+
+#[cfg(test)]
+mod quest_reply_tests {
+    use super::*;
+
+    /// Avances des glyphes de `1_000` employés par les deux répliques
+    /// (relevé du cache privé, 1_000.bin). Le test reste déterministe et sans
+    /// cache utilisateur.
+    fn avance_1_000(c: char) -> Option<f32> {
+        Some(match c {
+            ' ' => 7.,
+            '!' => 6.,
+            '\'' => 4.,
+            'Q' => 17.,
+            'S' => 16.,
+            'V' => 15.,
+            'a' => 13.,
+            'b' => 13.,
+            'c' => 12.,
+            'd' => 14.,
+            'e' => 12.,
+            'f' => 9.,
+            'g' => 13.,
+            'h' => 13.,
+            'i' => 6.,
+            'l' => 6.,
+            'm' => 20.,
+            'n' => 12.,
+            'o' => 13.,
+            'p' => 13.,
+            'q' => 13.,
+            'r' => 8.,
+            's' => 11.,
+            't' => 10.,
+            'u' => 12.,
+            'v' => 12.,
+            'w' => 16.,
+            'x' => 12.,
+            'y' => 11.,
+            _ => return None,
+        })
+    }
+
+    fn mesure_reference(texte: &str) -> f32 {
+        texte.chars().map(|c| avance_1_000(c).unwrap_or(0.)).sum()
+    }
+
+    fn replique(langue: u8) -> &'static str {
+        match langue {
+            0 => {
+                "Swing by so we can put our brilliant heads together and figure out where to start!"
+            }
+            _ => "Viens ! Qu'on connecte nos cerveaux brillants pour savoir par quoi commencer !",
+        }
+    }
+
+    /// `00790168` : l'original coupe l'anglais en 3 lignes (avant « heads ») et
+    /// le français en 2 lignes. Le test de débordement compte l'espace qui suit
+    /// le mot non final ; sans lui, « … brilliant heads » (443 u) tiendrait
+    /// dans 444 u et l'anglais ne ferait que 2 lignes.
+    #[test]
+    fn le_wrap_de_la_replique_suit_les_coupures_de_l_original() {
+        let en = wrap_with(replique(0), 444., mesure_reference);
+        assert_eq!(
+            en.as_deref(),
+            Some(
+                "Swing by so we can put our brilliant\nheads together and figure out where to\nstart!"
+            )
+        );
+        let fr = wrap_with(replique(1), 444., mesure_reference);
+        assert_eq!(
+            fr.as_deref(),
+            Some("Viens ! Qu'on connecte nos cerveaux\nbrillants pour savoir par quoi commencer !")
+        );
+        // La ligne française la plus large (441 u) tient dans 444 u ; le mot
+        // anglais « heads » (443 u + espace = 450 u) ne tient pas.
+        assert_eq!(
+            mesure_reference("Swing by so we can put our brilliant heads"),
+            443.
+        );
+        assert_eq!(
+            mesure_reference("brillants pour savoir par quoi commencer !"),
+            441.
+        );
+    }
+
+    /// `00619f8c` : avec la hauteur de ligne 27 (23 + 4) pour 3 lignes,
+    /// `10 + 27×4 + 4×3 = 130 u`, marge 30 : cadre blanc 190 u, centre 227 u,
+    /// haut 132 u, bas 322 u — exactement la référence 1914 × 1048
+    /// (blanc 216..528 px, centre 372 px = 227,2 u).
+    #[test]
+    fn la_bulle_de_la_replique_mesure_la_reference() {
+        let (extra, half, center) = quest_reply_layout(3, 27, 4, [53, 61], 30, 324);
+        assert_eq!(extra, 76);
+        assert_eq!(half, 95);
+        assert_eq!(center, 227);
+        assert_eq!((center - half, center + half), (132, 322));
+    }
+
+    /// La réplique française (2 lignes) garde le centre 227 u mais une bulle
+    /// plus courte : une ligne de moins (27 u) et 10 u de bord en moins.
+    #[test]
+    fn la_replique_francaise_de_deux_lignes_garde_le_centre_227() {
+        let (extra, half, center) = quest_reply_layout(2, 27, 4, [53, 61], 30, 324);
+        assert_eq!(extra, 45);
+        assert_eq!(half, 79);
+        assert_eq!(center, 227);
+        assert_eq!((center - half, center + half), (148, 306));
+    }
+
+    /// Plafond bas de `hud::quest_reply_bottom_cap` sur la référence :
+    /// haut de bulle 399 → plafond 324 ; `324 − 95 = 229 > 227`, le plafond ne
+    /// mord pas et le centre reste 227. Une bulle plus haute (plafond 250)
+    /// remonte la réplique à `250 − 95 = 155`.
+    #[test]
+    fn le_plafond_ne_mord_pas_sur_la_reference_et_remonte_si_la_bulle_monte() {
+        let (_, half, center) = quest_reply_layout(3, 27, 4, [53, 61], 30, 324);
+        assert_eq!((half, center), (95, 227));
+        let (_, _, remonte) = quest_reply_layout(3, 27, 4, [53, 61], 30, 250);
+        assert_eq!(remonte, 155);
+    }
+
+    /// Même géométrie en unités 640 sur les trois formats : la hauteur de
+    /// texte (130 u) domine les deux extrémités (114 × k), donc `half` et `top`
+    /// ne bougent pas ; seule l'échelle en pixels change.
+    #[test]
+    fn la_geometrie_est_la_meme_sur_les_trois_formats() {
+        for size in [[1920, 1080], [1280, 720], [1305, 662]] {
+            let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+            let k = 0.436 * w as f32 / 488.0;
+            let h58 = (53.0 * k) as i32;
+            let h60 = (61.0 * k) as i32;
+            let (_, half, center) = quest_reply_layout(3, 27, 4, [h58, h60], 30, 324);
+            assert_eq!(half, 95, "{size:?} k={k}");
+            assert_eq!(center, 227, "{size:?}");
+            assert_eq!(center - half, 132, "{size:?}");
+            // Centre horizontal = 0,480 de la largeur écran, à toute échelle.
+            let x = 0.480 * w as f32;
+            let px = x * (size[0] as f32 / w as f32);
+            assert!((px - 0.480 * size[0] as f32).abs() < 0.01);
+        }
+    }
+
+    /// Queue de la réplique : attachée au bord gauche du cadre (`anchor.x −
+    /// 255 u`), centre à 50 u au-dessus du centre de la bulle. Sur la capture
+    /// 1914 × 1048 (unité 1,6375) : x = 305,6 u = 500 px, y = 177 u = 290 px,
+    /// triangle mesuré 442..495 × 270..310 px.
+    #[test]
+    fn la_queue_de_la_replique_rejoint_le_bord_gauche_de_la_bulle() {
+        let [x, y] = quest_reply_tail_origin(560.64, 227);
+        assert!((x - 305.64).abs() < 0.01);
+        assert_eq!(y, 177.0);
+        assert!((x * 1.6375 - 500.5).abs() < 1.0);
+        assert!((y * 1.6375 - 289.8).abs() < 1.0);
+    }
+
+    /// Capture hors écran de la réplique seule, pour comparaison à la
+    /// référence `screenshot-2026-12-31_19-05-13-waydroid.png` (1914 × 1048).
+    ///
+    /// ```bash
+    /// REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
+    /// REBORN_TEST_CAPTURE=$PWD/target/captures/sid-reponse-1914.png \
+    /// REBORN_P55_LANG=0 REBORN_TEST_W=1914 REBORN_TEST_H=1048 \
+    ///   cargo test --locked -p reborn-app sid_reply_capture -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn sid_reply_capture() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        let read =
+            |k: &str, d: i32| std::env::var(k).map_or(d, |v| v.parse().expect("entier attendu"));
+        let mut conf = crate::window_conf();
+        conf.window_width = read("REBORN_TEST_W", 1914);
+        conf.window_height = read("REBORN_TEST_H", 1048);
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            let screen = LoadingScreen::load(&cache).unwrap();
+            let header = crate::loading::load_header(&cache, "1_000").unwrap();
+            let (advances, _) = crate::loading::font_metrics(&header);
+            let map = std::fs::read_to_string(cache.join("fonts/glyph-map.json")).unwrap();
+            let mapping = crate::loading::glyph_mapping(&map, "1_000").unwrap();
+            let index = std::env::var("REBORN_P55_LANG")
+                .ok()
+                .and_then(|v| v.parse::<u8>().ok())
+                .unwrap_or(0);
+            let lang = crate::loading::LoadedLang::load(
+                &cache.join(format!("lang/22.pak_{index:03}.bin")),
+            )
+            .unwrap();
+            let dialogue =
+                Dialogue::quest_giver(&cache, &lang, &header, &mapping, &advances).unwrap();
+            // Fond neige de la capture de référence, pour que les bords
+            // translucides (blanc, ombre) se composent comme sur l'original.
+            clear_background(Color::from_rgba(243, 247, 253, 255));
+            let size = [screen_width() as u32, screen_height() as u32];
+            // Plafond de la référence : haut de bulle 399 − 30 − 45 = 324 u.
+            dialogue.draw_quest_reply(&screen, size, 0, 324);
+            get_screen_data().export_png(&path);
+        });
     }
 }

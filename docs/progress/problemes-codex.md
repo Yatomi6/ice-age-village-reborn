@@ -52,18 +52,30 @@ test ignoré avec `REBORN_TEST_CAPTURE`). Les captures restent **hors dépôt**.
 2. ~~**Des flèches vertes parasites** restent affichées. La flèche attendue est **orange**, au-dessus de la bulle de quête.~~ **fermé le 1er janvier 2027 : plus de flèches vertes, flèche orange présente.**
 3. **Position de la fenêtre de dialogue** : trop basse ; la référence de
    l'original est `/home/yatomi/Pictures/Screenshots/screenshot-2026-12-30_21-10-22-waydroid.png`
-   (1305 × 662) et les boîtes mesurées sont dans `research/216` (cadre
-   `400..1299 × 50..439`, bleu intérieur `427..1287 × 84..411`, portrait
-   `22..399 × 66..375`, texte `494..1184 × 160..274` — 3 lignes de 27 px,
-   interligne 44 px, bulle de quête `815..934 × 454..661`, flèche
-   `818..935 × 454..599`).
+   (1305 × 662) **recadrée** de la capture complète du 31 décembre
+   (`screenshot-2026-12-31_19-05-13-waydroid.png`, 1914 × 1048, décalage
+   79, 153). Boîtes corrigées sur la capture complète (unité 1,6375) :
+   cadre blanc `483..1354 × 216..528`, bleu `500..1336 × 230..514`, texte
+   `608..1232 × 313..427` (3 lignes, interligne 44 px), portrait
+   `101..478 × 219..528`, bulle de quête `~890..1010 × 653..815`, flèche
+   `~885..983 × 605..714`. Le centre de la fenêtre est **227 u/640**
+   (372 px), pas 239 : l'ancienne mesure prenait le recadrage pour un écran
+   complet (`research/216` corrigé par la mesure du lot `sid-dialogue-haut`). **Lot
+   `sid-dialogue-haut`** : hauteur de bulle `00619f8c` (190 u, haut 132 u),
+   centre 227, `k = 0,436·w / 488` (remplissage mesuré), queue attachée au
+   bord gauche, plafond bas `haut bulle − 75 u` ; captures EN/FR 1914 × 1048,
+   EN 1280 × 720 ; en attente de l'essai propriétaire.
 
 **Fichiers** : `crates/reborn-app/src/loading/hud.rs` (`draw`, `release_at`,
-`quest_greeting`, `draw_quest_pointer`), `intro.rs` (`Dialogue::draw_widget`,
-`quest_arrow_origin`), `village.rs` (`focus_story_actor`, `Pan::glide`).
+`quest_greeting`, `draw_quest_pointer`, `quest_reply_bottom_cap`), `intro.rs`
+(`Dialogue::draw_quest_reply`, `draw_widget_at`, `quest_reply_layout`,
+`quest_reply_text_height`, `quest_reply_tail_origin`, `wrap_with`),
+`village.rs` (`focus_story_actor`, `Pan::glide`).
 
 **Notes** : `research/216`, `research/223`, `research/236`,
-`docs/progress/relais-quete-replique-placement.md`.
+`research/280`, `research/281`,
+`docs/progress/relais-quete-replique-placement.md`,
+`docs/progress/relais-sid-dialogue-haut.md`.
 
 ---
 
