@@ -806,7 +806,7 @@ fn axis_shift(origin: i32, extent: i32) -> f32 {
 
 // SAFETY: uniquement durant le dessin sur le thread macroquad, sans conserver
 // de référence au contexte entre deux appels de rendu.
-fn set_clip(rect: Option<(i32, i32, i32, i32)>) {
+pub(super) fn set_clip(rect: Option<(i32, i32, i32, i32)>) {
     unsafe {
         macroquad::window::get_internal_gl().quad_gl.scissor(rect);
     }

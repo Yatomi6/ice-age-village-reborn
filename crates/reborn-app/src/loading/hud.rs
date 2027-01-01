@@ -8,6 +8,8 @@ mod companion;
 mod level_up;
 #[path = "market.rs"]
 mod market;
+#[path = "menu.rs"]
+mod menu;
 #[path = "quest.rs"]
 pub(in crate::loading) mod quest;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
@@ -364,6 +366,7 @@ pub(in crate::loading) struct Habitat {
     second_placed: Cell<bool>,
     focused_actor: Cell<Option<u32>>,
     step: Stage,
+    menu: Option<menu::Menu>,
     drawer_open: bool,
     social_locked: bool,
     step_started: Cell<u64>,
@@ -440,7 +443,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
         // 005536bc : drapeau d'ancre nul pour les fiches 39 à 51 (tiroir
         // GOALS de 19_000 : bouton animé, six icônes et leurs libellés).
         39..=51 | 52 | 58 => 0,
-        78 | 79 | 82 | 87 | 90 | 86 | 84 | 100 | 98 | 101 | 102 => width - 960,
+        78 | 79 | 82 | 87 | 91 | 90 | 86 | 84 | 100 | 98 | 101 | 102 => width - 960,
         _ => x * width / 960 - x,
     };
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
@@ -825,6 +828,7 @@ impl Habitat {
             second_placed: Cell::new(false),
             focused_actor: Cell::new(None),
             step: Stage::Tools,
+            menu: menu::Menu::load(cache, lang, mapping),
             drawer_open: false,
             social_locked,
             step_started: Cell::new(0),
@@ -962,6 +966,10 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if let Some(menu) = self.menu.as_ref().filter(|m| m.open()) {
+            menu.draw(screen, view, w as i32, unit, elapsed);
+            return;
+        }
         if let Some(habitat) = screen
             .projection
             .as_ref()
@@ -1162,7 +1170,7 @@ impl Habitat {
                 }
             }
         }
-        let Some(labels) = self.labels.font() else {
+        let Some(labels) = self.labels.font_with_map(screen.mapping.as_deref()) else {
             return;
         };
         if self.drawer_open {
@@ -1184,7 +1192,7 @@ impl Habitat {
             }
             // 005a4b90 teste la hauteur logique (640 ici), pas la fenêtre.
             if pose.finished {
-                let Some(font) = self.actions.font() else {
+                let Some(font) = self.actions.font_with_map(screen.mapping.as_deref()) else {
                     return;
                 };
                 for ((i, _), text) in ACTIONS.iter().zip(&self.actions.texts) {
@@ -1679,8 +1687,51 @@ impl Habitat {
         self.confirm_press.set(inside.then_some(point));
     }
 
+    // 0049b4d0 et 00526588. Ne publier la nouvelle langue qu'une fois
+    // toutes les ressources du menu et du tiroir disponibles.
+    pub(in crate::loading) fn apply_menu_language(&mut self) -> Option<String> {
+        let menu = self.menu.as_mut()?;
+        let index = menu.requested_language()?;
+        if !matches!(index,0..=4|8..=10|13) {
+            return None;
+        }
+        let cache = &self.quest_cache;
+        let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
+        let name = lang.get("MessageHUD_Name")?.to_owned();
+        let labels = vec![
+            lang.get("MessageHUD_Quest")?.to_owned(),
+            lang.get("MessageHUD_Tools")?.to_owned(),
+        ];
+        let actions = ACTIONS
+            .iter()
+            .map(|(_, key)| lang.get(key).map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?;
+        let translated = menu.translated_resources(cache, &lang)?;
+        menu.translated(translated);
+        self.labels.texts = labels;
+        self.actions.texts = actions;
+        self.quest_lang = lang;
+        Some(name)
+    }
+
+    pub(in crate::loading) fn menu_open(&self) -> bool {
+        self.menu.as_ref().is_some_and(menu::Menu::open)
+    }
+    pub(in crate::loading) fn menu_drag(&mut self, p: Vec2, w: i32, pressed: bool) {
+        if let Some(menu) = &mut self.menu {
+            menu.drag(p, w, pressed)
+        }
+    }
+    pub(in crate::loading) fn menu_back(&mut self) -> bool {
+        if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
+            menu.back();
+            return true;
+        }
+        false
+    }
     pub(in crate::loading) fn can_edit(&self) -> bool {
-        self.tutorial_over()
+        !self.menu_open()
+            && self.tutorial_over()
             && self.step() == Stage::Exhausted
             && !self.level_up_open()
             && self.guide6.get() == 0
@@ -2045,6 +2096,33 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
+        if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
+            menu.release(p, w, elapsed);
+            return true;
+        }
+        if self.can_edit() && self.menu.is_some() {
+            if self
+                .buttons
+                .bounds(self.rows[79][6] as usize, position(&self.rows, 79, w))
+                .is_some_and(|b| menu::hit(b, p))
+            {
+                self.drawer_open = !self.drawer_open;
+                self.step_started.set(elapsed);
+                return true;
+            }
+            if self.drawer_open
+                && self
+                    .buttons
+                    .bounds(self.rows[91][6] as usize, position(&self.rows, 91, w))
+                    .is_some_and(|b| menu::hit(b, p))
+            {
+                if let Some(menu) = &mut self.menu {
+                    menu.enter(elapsed);
+                    self.drawer_open = false;
+                }
+                return true;
+            }
+        }
         if self.guide6.get() == GUIDE6_REWARD {
             if self.breeding_reward.as_ref().is_some_and(|p9| p9.hit(p, w)) {
                 self.guide6.set(GUIDE6_COINS);

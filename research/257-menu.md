@@ -70,3 +70,48 @@ centre du rectangle dans la frame et cible du rappel (confiance moyenne).
   police 0x51c, type 4 image, autres 0x51a. Départ hauteur de la
   première fiche divisée par quatre, délai 0x578 ms, 65 unités/s,
   boucle 005540c4. Croix 2, 00523e30.
+
+## Contrôle complémentaire du dispatch
+
+Table 01659640, P25 00562dec et P108 00560ec4 utilisent tous deux
+Contact_Contact_Menu_Title (fiches 12 et 4). P27 0056069c n'utilise
+MainLang_Title que si la langue n'est pas encore choisie. P35 0055ff0c
+indexe 0165a19c à partir de la fiche 2. Les libellés 5,9,…,33 renvoient
+aux clés IOS aux adresses 0057c6f8, 0057cb54, 0057c874, 0057cf98,
+0057d68c, 0057c9d8 (clé MainHelp), 0057c2f8 et 0057d510. Les états
+suivants lisent +32b…330, +333 et +331, tous à 1 en 007838e4.
+0051d9b8 et suivants basculent ces octets. 005540c4 gère le glissement
+de P26 et P35, limites par les fiches 3 et 2. Pour P46, 00563400
+sélectionne 25 son, 26 effets, 27 musique. 00565350 distingue 8,9,10
+sur P112. Les changements ne sont ici qu'en mémoire.
+
+## Contrôle après capture
+
+- 005f68d0, cas 0 et 12, saute P0 lorsque +17ac est armé, peint le
+  voile 0xaf110000 puis garde le sommet. Fond 202 à HD (006e1844,
+  [117](117-p6-croix.md)), croix 200 à 1. 0061e5f0 ajoute 0x96000000,
+  MainCredits_Title à +20, corps à +1b40, type 3 version de l'APK
+  (0061ece8), types 1 et 2 en palette bleue.
+- 0061f180 compose les clés Contact_Contact_Menu_Address et
+  Contact_Contact_Menu_Email séparées par LF (0173af0e), dans la fiche 5.
+- 004878e8 écrit 0x3c aux deux volumes +940 et +93c. 004b70c4 active
+  les deux canaux. 005147f0, 00514868, 00514b1c et 00514b94 coupent
+  et restaurent. 005148c4 et 005540c4 P46 utilisent la largeur de
+  la frame 46 autour de X4, curseurs 5 et 10, frames 30/65 et 39/65.
+  00563440, 0056b2a8, 0056b3d0, 00565398 et 0056856c sélectionnent
+  le slot 0x520 (1_006 en FR, 004c02d4), palette 1 comme P35.
+- 005266dc…00526754 donnent l'indice à 0049b4d0. 005264c0 puis
+  00526588 retirent P27 en jeu. Nom saisi conservé, MessageHUD_Name
+  relu à défaut. 0048d344 écrit le système, hors périmètre du lecteur
+  de nom actuel. Pas d'écriture d'un format de substitution.
+
+0051da60 limite le clic des notifications au rectangle 2. 0051db00
+remplace leur frame par 0x2b à l'arrêt, 00514d2c découpe la zone.
+0052664c et 004c02d4 distinguent les jeux de glyphes. Pour la cible
+actuelle on conserve les langues du même atlas latin et cyrillique
+(0 à 4, 8 à 10 et 13 selon le masque 0x138 de 004c02d4), sans réinitialiser l'état du village.
+
+0049d4c8 limite le pas à 50 ms et termine le mode 2 au-delà de
+350 ms. 0055e500 pose +81c = t/350, puis le rétablit à 1. Pas de
+lecture directe de ce facteur dans 0054313c. L'application aux couches
+reste à vérifier. Le saut final de 005e0850 masque aussi la fiche 18.

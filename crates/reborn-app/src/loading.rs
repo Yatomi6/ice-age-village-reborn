@@ -429,6 +429,17 @@ impl LoadingScreen {
     pub fn draw(&mut self) {
         self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
         let size = [screen_width() as u32, screen_height() as u32];
+        if let Some(hud) = self.preview.as_mut().filter(|h| h.menu_open()) {
+            if is_key_pressed(KeyCode::Backspace) {
+                hud.menu_back();
+            }
+            if is_mouse_button_down(MouseButton::Left) {
+                let (p, w) = village_point(size, mouse_position().into());
+                hud.menu_drag(p, w, is_mouse_button_pressed(MouseButton::Left));
+            }
+            self.draw_scene();
+            return;
+        }
         let mut gesture = None;
         if !self.dialogue_open && !self.naming.borrow().open {
             if let (Some(hud), Some(scene)) = (&self.preview, &mut self.projection) {
@@ -707,6 +718,13 @@ impl LoadingScreen {
                 return false;
             };
             let (p, w) = village_point(size, point);
+            if hud.menu_open() {
+                hud.release_at(size, point, hud_elapsed, None);
+                if let Some(name) = hud.apply_menu_language() {
+                    self.naming.borrow_mut().default_name = name;
+                }
+                return true;
+            }
             if scene.pinching() {
                 return true;
             }

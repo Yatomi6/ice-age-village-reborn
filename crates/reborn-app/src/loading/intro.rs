@@ -58,7 +58,7 @@ fn records(mut bytes: &[u8]) -> Option<Vec<Vec<i16>>> {
             .chunks_exact(2)
             .map(|p| i16::from_le_bytes([p[0], p[1]]))
             .collect();
-        if !matches!((words[0], n), (1, 25) | (7, 11)) {
+        if !matches!((words[0], n), (1, 25) | (2, 20) | (7, 11)) {
             return None;
         }
         rows.push(words);
