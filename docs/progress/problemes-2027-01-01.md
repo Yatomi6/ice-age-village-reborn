@@ -84,7 +84,7 @@ Capture de référence (hors dépôt) : `/tmp/ref-serre-boutique.png`
 - En **frottant les œufs** pendant l'éclosion, il n'y a **pas de cœurs**.
 - Les **pièces ne sont pas en face de leur nombre** (décalage).
 
-### J. Bonus d'une décoration dans son interface — **lot `deco-selection-animaux` intégré (432b9d0, sans ff16eb9), essai propriétaire à venir**
+### J. Bonus d'une décoration dans son interface — **lot `deco-selection-animaux` : seule partie gardée (bonus de décoration), essai propriétaire à venir**
 
 Quand on **clique sur une décoration** posée, son interface doit afficher son
 **bonus en pourcentage**. Capture de référence (hors dépôt) :
@@ -94,7 +94,7 @@ Quand on **clique sur une décoration** posée, son interface doit afficher son
 À rapprocher du problème **E** (zone d'influence et bonus pendant le
 déplacement) : même source (le bonus de la décoration), deux affichages.
 
-### K. Sélectionner en touchant l'entité visible — **lot `deco-selection-animaux` intégré (432b9d0), essai propriétaire à venir**
+### K. Sélectionner en touchant l'entité visible — **retiré (1er janvier) : seul le bonus de décoration (J) est gardé**
 
 Pour **sélectionner une entité** (habitat, décoration, animal…), il ne faut pas
 avoir à cliquer **juste en un point précis** : un clic **sur ce qui est visible

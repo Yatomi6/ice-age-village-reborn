@@ -1757,32 +1757,12 @@ impl Projection {
             .map(|walker| walker.actor)
     }
 
-    /// 0073beac–0073c094 : rectangle écran de l'image courante d'un objet posé,
-    /// c'est-à-dire son empreinte visible : le point de pose projeté par
-    /// 00869bcc plus les bornes de l'image (`0071c050`) multipliées par
-    /// l'échelle de dessin. C'est ce rectangle que 0073cb08 teste pour la
-    /// bulle et que `pick` retient pour le corps.
-    fn visible_rect(&self, obj: &Placement, width: u32, now: u64) -> Option<[f32; 4]> {
-        let (_, zoom, _) = self.passage.sample(now)?;
-        let center = self.pan.get()?.center.to_array();
-        let sheet = self.sheets.get(&obj.sheet)?;
-        let bounds = Self::first_rect(sheet, obj.animation)?;
-        let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
-        let pivot = screen(obj.world, center, zoom, anchor);
-        Some(element_rect(
-            pivot,
-            *bounds,
-            zoom * obj.scale * sheet.factor,
-        ))
-    }
-
-    // 0073c548 et 007399fc pour l'empreinte au sol, 0073cb08 pour l'empreinte
-    // visible : le clic sur le contour de la cible la sélectionne aussi.
+    // 0073c548 et 007399fc. Le pivot et l'origine sont les coins opposés.
     pub(super) fn hit_animal(&self, p: Vec2, width: u32, now: u64) -> Option<bool> {
-        let polygon = self.guide_target_polygon(width, now)?;
-        let (obj, _) = self.candidate.as_ref()?;
-        let visible = self.visible_rect(obj, width, now);
-        Some(movement::object_hit(polygon, visible, p))
+        Some(intro::hud::guide6_target_hit(
+            self.guide_target_polygon(width, now)?,
+            p,
+        ))
     }
 
     pub(super) fn draw(

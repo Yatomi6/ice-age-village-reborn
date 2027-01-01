@@ -155,19 +155,6 @@ impl Placement {
     }
 }
 
-/// Empreinte d'un objet posé pour le clic : le polygone au sol (`0073c548`,
-/// `007399fc`) **ou** le rectangle écran de son image courante
-/// (`0073beac–0073c094`, testé par `0073cb08` sur « position du sprite +
-/// bornes de l'image »). Un clic sur ce qui est visible de l'entité suffit :
-/// son contour, pas un point précis.
-pub(in crate::loading) fn object_hit(
-    polygon: [[f32; 2]; 4],
-    visible: Option<[f32; 4]>,
-    p: Vec2,
-) -> bool {
-    intro::hud::guide6_target_hit(polygon, p) || visible.is_some_and(|r| quest::inside(r, p.x, p.y))
-}
-
 /// `004de6e0` → `0069dd68(inventaire, nom, n)` : la quantité rendue à
 /// l'inventaire est le nombre d'occupants `+0xec` de l'habitat (`type 0`),
 /// une seule entrée pour un décor ou une attraction. Le cas `type 3`,
@@ -301,18 +288,15 @@ impl Projection {
     }
 
     pub(in crate::loading) fn selected_label(&self) -> Option<&str> {
-        Some(&self.selected_element()?.loc_key)
-    }
-
-    /// Espèce de l'habitat sélectionné (`21_001`, nom du modèle) : la fiche
-    /// P6 est chargée pour elle, quel que soit l'animal.
-    pub(in crate::loading) fn selected_species(&self) -> Option<String> {
-        Some(self.selected_element()?.name.clone())
+        let Edit::Selected(i) = self.edit else {
+            return None;
+        };
+        Some(&self.models.get(self.objects[i].site?.model_index)?.loc_key)
     }
 
     /// Modèle `21_001` de l'élément sélectionné : la fiche P7 en tire son nom
     /// localisé (`loc_key`) et, pour une décoration (`type 2`), son bonus
-    /// (`ints[7]`, `+0x104`, `005f28ec`).
+    /// (`ints[7]`, `+0x104`, `005f28ec`). research/265.
     pub(in crate::loading) fn selected_element(&self) -> Option<&ElementDef> {
         let Edit::Selected(i) = self.edit else {
             return None;
@@ -437,16 +421,18 @@ impl Projection {
                     .and_then(|f| f.bounds)
                     .is_some_and(|b| quest::inside(marker_rect(point, b), p.x, p.y))
             });
-            // 0073beac–0073c094 : l'empreinte visible d'un élément est le
-            // rectangle écran de son image (`element_rect`). Un clic sur ce qui
-            // est visible de l'entité la sélectionne, qu'elle soit prête ou
-            // non ; `ready` ne décide plus que de la récolte.
-            let visible = self.sheets.get(&obj.sheet).and_then(|sheet| {
-                Self::first_rect(sheet, obj.animation)
-                    .map(|b| element_rect(pivot, *b, zoom * obj.scale * sheet.factor))
-            });
+            let body = ready
+                && self.sheets.get(&obj.sheet).is_some_and(|sheet| {
+                    Self::first_rect(sheet, obj.animation).is_some_and(|b| {
+                        quest::inside(
+                            element_rect(pivot, *b, zoom * obj.scale * sheet.factor),
+                            p.x,
+                            p.y,
+                        )
+                    })
+                });
             let key = (on_badge, obj.key);
-            if (on_badge || object_hit(polygon, visible, p))
+            if (on_badge || body || intro::hud::guide6_target_hit(polygon, p))
                 && picked.is_none_or(|(old, _, _)| key >= old)
             {
                 picked = Some((key, i, ready));
@@ -809,30 +795,6 @@ mod tests {
             ..fixture(r, mask)
         }
         .with_kind(r, mask, kind)
-    }
-
-    /// 0073cb08 et 0073c548 : un clic sur ce qui est visible de l'entité — son
-    /// contour — la sélectionne, quel que soit son type.
-    #[test]
-    fn le_clic_selectionne_sur_l_empreinte_visible() {
-        // Habitat 4 × 4 : empreinte au sol en losange, sprite 40 × 120 au-dessus.
-        let sol = [[100., 100.], [140., 120.], [100., 140.], [60., 120.]];
-        let sprite = Some([80., -60., 40., 120.]);
-        assert!(object_hit(sol, sprite, vec2(100., 120.)), "centre au sol");
-        assert!(
-            object_hit(sol, sprite, vec2(100., 0.)),
-            "sur le sprite, hors de l'empreinte au sol"
-        );
-        assert!(!object_hit(sol, sprite, vec2(200., 0.)), "à côté");
-        assert!(!object_hit(sol, None, vec2(100., 0.)), "sans image");
-        // Décor 1 × 1 : même règle, l'image déborde du sol.
-        let case = [[100., 100.], [110., 105.], [100., 110.], [90., 105.]];
-        assert!(object_hit(case, Some([92., 60., 16., 45.]), vec2(100., 70.)));
-        // Animal : la bulle (`0073cb08`) tient lieu d'empreinte, sans polygone.
-        let point = [[0., 0.], [0., 0.], [0., 0.], [0., 0.]];
-        let bulle = Some([80., 40., 40., 30.]);
-        assert!(object_hit(point, bulle, vec2(100., 55.)));
-        assert!(!object_hit(point, bulle, vec2(100., 100.)));
     }
 
     /// `004de6e0` : l'habitat quitte le village, la grille est libérée et

@@ -1,3 +1,5 @@
+> **Retiré le 1er janvier 2027** : la sélection au contour (problème K) a été annulée à la demande du propriétaire — seul le bonus de décoration (J) est conservé. Note gardée comme référence.
+
 # 263 · Sélectionner au contour visible (problème K)
 
 Sources : `~/tmp/reborn-exports/all.txt` (hors dépôt), `research/137`, `research/256`.
