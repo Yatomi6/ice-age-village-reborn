@@ -1635,8 +1635,50 @@ pub(super) struct Hatch {
     state: Cell<HatchState>,
 }
 
+// 0067fe68, 006807c0, 00681fd0. Les cœurs ne dépendent pas du paiement.
+#[derive(Default, Clone, Copy)]
+struct Hearts {
+    ages: [Option<u64>; 7],
+    credit: Option<u64>,
+    left: bool,
+}
+
+impl Hearts {
+    fn advance(&mut self, dt: u64, rate: Option<u64>, cycle: u64) {
+        if let Some(rate) = rate {
+            let credit = self.credit.map_or(2000, |v| v + dt * rate / 2);
+            if credit >= 2000 {
+                let order = if self.left {
+                    [3, 2, 1, 0]
+                } else {
+                    [3, 4, 5, 6]
+                };
+                if let Some(i) = order.into_iter().find(|&i| self.ages[i].is_none()) {
+                    self.ages[i] = Some(0);
+                    self.left = !self.left;
+                }
+                self.credit = Some(credit - 2000);
+            } else {
+                self.credit = Some(credit);
+            }
+        } else if self.credit.is_some() {
+            self.credit = Some(0);
+        }
+        for age in &mut self.ages {
+            *age = age.and_then(|a| (a < cycle).then_some(a + (dt as f32 * 0.9) as u64));
+        }
+    }
+}
+
+// 00681074, 00683418. Ancre haute commune pour le texte et la pièce.
+fn gain_origins(origin: Vec2, height: i16, alpha: f32, width: f32) -> (Vec2, Vec2) {
+    let coin = origin + vec2(0., (alpha / 255. * f32::from(height)).trunc());
+    (coin, coin + vec2(width + 3., 0.))
+}
+
 #[derive(Default, Clone, Copy)]
 struct HatchState {
+    hearts: Hearts,
     last: u64,
     anchor: Option<Vec2>,
     work: u64,
@@ -1694,7 +1736,7 @@ impl Hatch {
         };
         let header = &sprite.header;
         header.frames.get(usize::try_from(rows[0][6]).ok()?)?;
-        for i in 2..=6 {
+        for i in (2..=6).chain([9]) {
             Timeline::new(
                 *header.anims.get(i)?,
                 &header.aframes,
@@ -1754,6 +1796,16 @@ impl Hatch {
         (self.state.get().work, self.goal)
     }
 
+    fn heart_timeline(&self) -> Option<Timeline<'_>> {
+        let header = &self.sprite.header;
+        Timeline::new(
+            *header.anims.get(9)?,
+            &header.aframes,
+            header.frames.len(),
+            DEFAULT_TICK_MS,
+        )
+    }
+
     pub(super) fn coins(&self) -> i64 {
         self.state.get().paid
     }
@@ -1797,10 +1849,11 @@ impl Hatch {
         }
         let mut drops = self.drops.borrow_mut();
         drops.retain_mut(|(_, opacity)| {
-            *opacity -= self.decay * dt as f32;
+            *opacity = (*opacity - self.decay * dt as f32).trunc();
             *opacity > 0.
         });
         let rubbing = now < state.rubbing_until;
+        let mut heart_rate = None;
         if state.work < self.goal {
             // 00681c94 / 00681cf0, vitesse par paliers de 500.
             let delta = if rubbing {
@@ -1811,6 +1864,7 @@ impl Hatch {
             state.speed = (state.speed + delta).clamp(0., 3000.);
             let tier = ((state.speed / 500.) as usize).min(5);
             state.work += dt * self.rates[tier];
+            heart_rate = (tier > 0).then_some(self.rates[tier]);
             let rate = self.reward[tier];
             // 00681074, une attribution par période et la fraction au relâchement.
             let gain = if rubbing && rate > 0 {
@@ -1840,6 +1894,9 @@ impl Hatch {
             }
         } else {
             state.after += dt;
+        }
+        if let Some(t) = self.heart_timeline() {
+            state.hearts.advance(dt, heart_rate, t.cycle_ms());
         }
         let anim = if state.work >= self.goal && state.after >= self.reveal {
             6
@@ -1946,6 +2003,24 @@ impl Hatch {
                     .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
         }
+        if let Some(t) = self.heart_timeline() {
+            for i in [0, 1, 2, 6, 5, 4, 3] {
+                let Some(age) = state.hearts.ages[i] else {
+                    continue;
+                };
+                let pose = t.sample(age, 1);
+                let center = pos(9)
+                    + vec2(
+                        (self.rows[9][5] / 6) as f32 * i as f32,
+                        (self.rows[9][6] / 2) as f32,
+                    );
+                let (origin, flags) = pose.placement(center.to_array(), [1.; 2], 1., 0);
+                if let Some(frame) = pose.frame {
+                    self.sprite
+                        .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+                }
+            }
+        }
         let success = state.work >= self.goal;
         if !success {
             // 00682b00 : le remplissage est découpé, sans déformer son image.
@@ -1980,17 +2055,18 @@ impl Hatch {
             hud.line_height,
         );
         for &(gain, alpha) in self.drops.borrow().iter() {
-            let at = pos(12) + vec2(0., alpha / 255. * self.rows[12][6] as f32);
-            self.coin.draw(1, at * unit, unit);
+            let Some(rect) = self.coin.header.frames[1].bounds else {
+                continue;
+            };
+            let (at, text_at) = gain_origins(pos(12), self.rows[12][6], alpha, rect.w as f32);
+            self.coin
+                .draw_flags_alpha(1, at * unit, unit, 0, alpha / 255.);
             if let Some(text) = coin_price::amount(&hud.quest_lang, gain) {
-                let x = self.coin.header.frames[1]
-                    .bounds
-                    .map(|r| r.w as f32)
-                    .unwrap_or_default()
-                    + 3.;
+                // 0x14 vise le haut, Item attend la ligne de base.
+                let y = rect.y as f32 + (rect.h / 2) as f32 + baseline(&screen.font_header, 1.);
                 let mut item = Item::new(
                     Content::Text(&font, &text, Align::Left),
-                    (at + vec2(x, 0.)).to_array(),
+                    (text_at + vec2(0., y)).to_array(),
                 );
                 item.effect.alpha = alpha / 255.;
                 screen.paint(&compose(view, &[item]), ICON_TINT, &screen.font_atlas);
@@ -2366,6 +2442,29 @@ mod tests {
     use super::*;
 
     // 0049ab18 : clés 798/799/800 par état `+0xec` 1/2/3, remise en pourcentage.
+    #[test]
+    fn hearts_start_in_center_then_alternate_and_expire() {
+        let mut h = Hearts::default();
+        h.advance(10, None, 2000);
+        assert_eq!(h.ages, [None; 7]);
+        h.advance(10, Some(10), 2000);
+        assert_eq!(h.ages[3], Some(9));
+        h.advance(400, Some(10), 2000);
+        assert_eq!(h.ages[2], Some(360));
+        h.advance(400, Some(10), 2000);
+        assert_eq!(h.ages[4], Some(360));
+        h.advance(3000, None, 2000);
+        h.advance(1, None, 2000);
+        assert_eq!(h.ages, [None; 7]);
+    }
+
+    #[test]
+    fn coin_and_amount_share_integer_top() {
+        let (coin, number) = gain_origins(vec2(10., 20.), 100, 128., 25.);
+        assert_eq!(coin, vec2(10., 70.));
+        assert_eq!(number, vec2(38., 70.));
+    }
+
     #[test]
     fn rubbing_counts_crossings_even_with_both_ends_outside() {
         let hit = |a, b| crosses_egg(a, b, Vec2::ZERO, vec2(10., 10.));

@@ -3219,6 +3219,14 @@ mod tests {
                 let x = if now % 200 == 0 { 350. } else { 550. };
                 assert!(!hatch.advance(now, Some(vec2(x, 350.)), 960));
             }
+            if let Ok(root) = std::env::var("REBORN_TEST_CAPTURE") {
+                let size = [screen_width() as u32, screen_height() as u32];
+                let width = (screen_width() * REFERENCE_HEIGHT / screen_height()) as u32;
+                let unit = vec2(screen_width() / width as f32, screen_height() / REFERENCE_HEIGHT);
+                hatch.draw(&hud, &screen, Viewport::new([width, 640], size).unwrap(), unit, width as i32);
+                get_screen_data().export_png(&format!("{root}/p54.png"));
+                next_frame().await;
+            }
             assert!(hatch.coins() > 0);
             assert!(hatch.progress().0 > 3300);
             for now in (33400..60000).step_by(100) {
