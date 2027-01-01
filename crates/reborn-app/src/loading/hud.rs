@@ -546,6 +546,26 @@ fn text_layer_fade(
 }
 
 // Les deux rappels P0 transmettent 0 et 1 à 006f7164.
+/// Fait avancer la file `006f9fc8` jusqu'à l'étape voulue (outil de debug).
+fn advance_family(
+    family: &mut reborn_core::tutorial::FirstFamily,
+    mut t: u64,
+    target: Stage,
+) -> u64 {
+    for _ in 0..Habitat::MAX_TICKS {
+        t += 1;
+        family.update(t);
+        if family.stage == target {
+            break;
+        }
+    }
+    t
+}
+
+fn family_stage(family: &reborn_core::tutorial::FirstFamily) -> Stage {
+    family.stage
+}
+
 /// Nom court d'une étape du tutoriel, pour le panneau de debug seulement :
 /// ce ne sont pas des textes du jeu.
 fn stage_label(stage: Stage) -> &'static str {
@@ -2121,18 +2141,22 @@ impl Habitat {
         &mut self,
         command: crate::debug_menu::Command,
         elapsed: u64,
+        scene: Option<&mut crate::loading::village::Projection>,
     ) {
         use crate::debug_menu::Command;
         eprintln!("Menu debug : {command:?}.");
         match command {
-            Command::SkipTutorial => self.debug_set_stage(Stage::Exhausted, true),
-            Command::RestartTutorial => self.debug_set_stage(Stage::Tools, false),
-            Command::NextStage => {
-                let stage = self.step();
-                if let Some(next) = stage.expected().and_then(|e| stage.notify(e, elapsed)) {
-                    self.debug_set_stage(next, next == Stage::Exhausted);
+            // Les étapes du tutoriel installent la famille, l'habitat, le
+            // bébé et `Breeding1` : « Sauter » les rejoue au lieu de poser
+            // seulement le libellé de l'étape.
+            Command::SkipTutorial => {
+                if let Some(scene) = scene {
+                    if self.debug_play_tutorial(scene, elapsed) {
+                        self.step = Stage::Exhausted;
+                    }
                 }
             }
+
             Command::LevelUp => {
                 let level = self.game.borrow().level;
                 let threshold = self.levels.threshold(level);
@@ -2153,14 +2177,159 @@ impl Habitat {
         }
     }
 
-    fn debug_set_stage(&mut self, stage: Stage, over: bool) {
-        if let Some(mut family) = self.family.get() {
-            family.stage = stage;
-            self.family.set(Some(family));
+    /// Bornes des boucles d'horloge synthétique : 1 ms par tour, 120 s de marge.
+    const MAX_TICKS: usize = 120_000;
+
+    /// Amène le HUD et la scène à l'état d'après tutoriel : famille du profil
+    /// neuf au bout de sa file, habitat `ani_sloth` posé avec ses occupants,
+    /// bébé adopté, œuf éclos, les trois paresseux, récompense de
+    /// `Breeding1`, XP de sortie et niveau 2.
+    pub(in crate::loading) fn debug_play_tutorial(
+        &mut self,
+        scene: &mut crate::loading::village::Projection,
+        start: u64,
+    ) -> bool {
+        if self.family.get().is_some() {
+            eprintln!("Menu debug : famille déjà installée, rejeu ignoré.");
+            return false;
         }
-        self.step = stage;
-        self.tutorial_over.set(over);
+        let Some(mut family) = scene.family() else {
+            eprintln!("Menu debug : aucune famille de tutoriel (projection sans marché).");
+            return false;
+        };
+        let mut t = start;
+        // 006f9fc8 : marché → placement → choix de l'habitat → fin de file.
+        family.stage = Stage::Market;
+        if !family.choose(t) || !family.confirm(t) {
+            eprintln!("Menu debug : achat du marché refusé (006f9fc8).");
+            return false;
+        }
+        t = advance_family(&mut family, t, Stage::Animal);
+        if family.stage != Stage::Animal || !family.select_habitat(t) || !family.confirm(t) {
+            eprintln!("Menu debug : choix de l'habitat refusé (006f9fc8).");
+            return false;
+        }
+        t = advance_family(&mut family, t, Stage::Exhausted);
+        if family.stage != Stage::Exhausted {
+            eprintln!("Menu debug : file du tutoriel non terminée (006f9fc8).");
+            return false;
+        }
+        self.family.set(Some(family));
+        self.step = family_stage(&family);
+        // 0070bdd0 : l'habitat du tutoriel est le candidat chargé depuis
+        // `start.data` (case (4, 7), 004c51dc) ; son effet d'arrivée occupe la
+        // grille, comme au bouton de pose (`begin_arrival`).
+        scene.begin_arrival(2, t);
+        t += 1_000;
+        // La quête de nurserie est acceptée avant l'adoption
+        // (`quest::accept_offer`, 006c89b0) : `QuestLog::adopt` ne compte
+        // l'événement 10 que sur la quête active.
+        self.quests.borrow_mut().accept("Breeding1", t);
+        // 004e2fc8 : adoption du bébé (prix P6, 008087d0).
+        self.guide6.set(GUIDE6_PANEL);
+        if !self.adopt_at_price(t, family.prices()[1]) {
+            eprintln!("Menu debug : adoption du bébé refusée (008087d0).");
+            return false;
+        }
+        t += 1_000;
+        // 00672b88 : le nid arrive à échéance, puis la fiche 5 pose l'œuf.
+        for _ in 0..Self::MAX_TICKS {
+            t += 100;
+            self.tick_nest(t);
+            if self.guide6.get() == GUIDE6_READY {
+                break;
+            }
+        }
+        if self.guide6.get() != GUIDE6_READY {
+            eprintln!("Menu debug : nid jamais prêt (00672b88).");
+            return false;
+        }
+        t += 490; // délai de pose après confirmation (place_ready, 0x1c1)
+        if let Some(hatch) = &self.hatch {
+            hatch.start(t);
+            self.guide6.set(GUIDE6_HATCH);
+        }
+        if self.guide6.get() != GUIDE6_HATCH {
+            eprintln!("Menu debug : P54 indisponible (U039).");
+            return false;
+        }
+        // 006f87e0 : le grattage de l'œuf jusqu'à l'éclosion.
+        let Some(hatch) = &self.hatch else {
+            return false;
+        };
+        let mut done = false;
+        for step in 0..6_000 {
+            t += 100;
+            let x = if step % 2 == 0 { 350. } else { 550. };
+            if hatch.advance(t, Some(vec2(x, 350.)), 960) {
+                done = true;
+                break;
+            }
+        }
+        if !done {
+            eprintln!("Menu debug : l'œuf n'a pas éclos (0070bd80).");
+            return false;
+        }
+        self.hatch_coins
+            .set(self.hatch_coins.get() + hatch.coins());
+        self.place_first_egg(t);
+        // 0070bdd0 : la famille revient, l'événement 11 puis 12 de
+        // `Breeding1`, la récompense P9 et l'XP.
+        for _ in 0..Self::MAX_TICKS {
+            t += 100;
+            self.advance_arrival(t);
+            if self.guide6.get() == GUIDE6_REWARD {
+                break;
+            }
+        }
+        if self.guide6.get() != GUIDE6_REWARD || self.members.get() != 3 {
+            eprintln!(
+                "Menu debug : arrivée incomplète (guide6={:#x}, membres={}, Breeding1={}, arrivée={}, récompense={}).",
+                self.guide6.get(),
+                self.members.get(),
+                self.quests.borrow().is_completed("Breeding1"),
+                self.arrival.get().is_some(),
+                self.reward_earned.get()
+            );
+            return false;
+        }
+        // 004e7784 : la récompense P9, puis les deux répliques des soldes.
+        self.guide6.set(GUIDE6_COINS);
+        for _ in 0..2 {
+            if let Some((next, over)) = currency_hint_next(self.guide6.get()) {
+                if over {
+                    self.tutorial_over.set(true);
+                }
+                self.guide6.set(next);
+            }
+        }
+        if self.guide6.get() != 0 || !self.tutorial_over() {
+            eprintln!("Menu debug : chaîne du tutoriel non vidée (guide6).");
+            return false;
+        }
+        // 004aca24 : l'XP de sortie passe le profil au niveau 2.
+        for _ in 0..Self::MAX_TICKS {
+            t += 100;
+            self.update(t);
+            if self.game.borrow().level >= 2 {
+                break;
+            }
+        }
+        if self.game.borrow().level < 2 {
+            eprintln!("Menu debug : XP de sortie du tutoriel non accordée (004aca24).");
+            return false;
+        }
+        self.step_started.set(t);
+        eprintln!(
+            "Menu debug : tutoriel rejoué — niveau {}, {} pièces, membres {}, guide6={:#x}.",
+            self.game.borrow().level,
+            self.wallet(self.family.get().unwrap())[0],
+            self.members.get(),
+            self.guide6.get()
+        );
+        true
     }
+
 
     pub(in crate::loading) fn drawer_open(&self) -> bool {
         self.drawer_open
@@ -3848,6 +4017,40 @@ mod fleche_de_quete_tests {
         assert!((cible.x - (815.0 + 59.5)).abs() < 0.01);
         assert!((cible.y - 454.0).abs() < 0.01);
     }
+}
+
+/// Rejeu complet sur le cache privé : l'état obtenu est celui d'après
+/// tutoriel (les trois paresseux, niveau 2, `Breeding1` terminée).
+///
+/// ```bash
+/// REBORN_TEST_CACHE=~/iav-cache \
+///   cargo test --locked -p reborn-app debug_skip_tutorial -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn debug_skip_tutorial_reaches_the_post_tutorial_village() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        let mut scene = screen.projection.take().unwrap();
+        let now = 10_000;
+        scene.passage.begin(now);
+        scene.update_camera(now, Stage::Tools, false);
+        assert!(hud.debug_play_tutorial(&mut scene, now));
+        let family = hud.family.get().expect("famille installée");
+        assert_eq!(family.stage, Stage::Exhausted);
+        assert_eq!(hud.step(), Stage::Exhausted);
+        assert!(hud.tutorial_over());
+        assert_eq!(hud.guide6.get(), 0);
+        assert_eq!(hud.members.get(), 3);
+        assert!(hud.quests.borrow().is_completed("Breeding1"));
+        assert!(hud.reward_earned.get());
+        assert!(hud.game.borrow().level >= 2);
+        assert!(hud.hatch_coins.get() > 0);
+        let wallet = hud.wallet(family);
+        assert!(wallet[0] > 0, "solde de pièces après le tutoriel");
+    });
 }
 
 /// Le porte-monnaie reçoit les ressources du panneau de debug, sans aucune

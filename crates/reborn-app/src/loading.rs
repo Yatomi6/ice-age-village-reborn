@@ -500,7 +500,7 @@ impl LoadingScreen {
                     .and_then(|(_, _, elapsed)| elapsed)
                     .unwrap_or(now);
                 if let Some(hud) = &mut self.preview {
-                    hud.debug_command(command, elapsed);
+                    hud.debug_command(command, elapsed, self.projection.as_mut());
                 }
             }
         }

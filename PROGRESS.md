@@ -6,7 +6,8 @@
 session ouvert par `REBORN_DEBUG_MENU=1` puis `F1` (`=open` pour l'ouvrir au
 lancement). Il donne des pièces, glands et cœurs, règle les multiplicateurs
 d'XP et de pièces de récolte, divise les durées de production des animaux,
-attractions et décors, saute, avance ou rejoue le tutoriel, change le niveau,
+attractions et décors, rejoue le tutoriel comme s'il avait été joué (famille,
+habitat, bébé, éclosion, trois paresseux, `Breeding1`, niveau 2), change le niveau,
 prend une capture dans `/tmp` et se remet à zéro. Aucune valeur de jeu n'est
 inventée : tout est relu au moment du calcul, journalisé, et rien n'apparaît
 sans la variable. 9 tests du panneau, `production_kind` et le minuteur testés,

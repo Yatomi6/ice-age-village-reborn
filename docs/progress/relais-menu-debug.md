@@ -36,7 +36,7 @@ la sortie d'erreurs (`Menu debug : …`).
 | XP gagnée | `−` `+` (×1 ×2 ×5 ×10 ×100) | ×1 | `Habitat::gain_xp` (`village_levels.rs`), après le facteur `--xp` |
 | Pièces récoltées | `−` `+` (×1 ×2 ×5 ×10 ×100) | ×1 | `Habitat::harvest` (`hud.rs`), branche `Collect`/`Attraction` |
 | Durée animaux / attractions / décors | `−` `+` (÷1 ÷2 ÷10 ÷100) | ÷1 | `Projection::production_remaining` (`movement.rs`) : divise `production_ms` selon `type_` (`0` habitat, `1` attraction, `2`/`3` décor) |
-| Tutoriel | `Sauter` `Suiv.` `Rejouer` | — | `Habitat::debug_command` : `Stage::Exhausted` (fin), étape suivante par `Stage::notify`, retour à `Stage::Tools` |
+| Tutoriel | `Sauter le tuto` | — | `Habitat::debug_play_tutorial` : rejoue toutes les étapes (voir ci-dessous) ; sans effet si la famille est déjà installée |
 | Niveau | `+1` `-1` `XP plein` | — | `Habitat::debug_command` : `game.level`/`game.xp` ; `+1` passe par le vrai chemin `gain_xp` (`00526f88`) |
 | `[ capture PNG ]` | — | — | `get_screen_data().export_png` dans `/tmp/reborn-debug-<n>.png` |
 | `[ réinitialiser ]` | — | — | remet tous les réglages de session à zéro |
@@ -62,6 +62,35 @@ ne produit toujours pas).
   (l'exemple compile `loading.rs` seul).
 - `tools/check.sh` — `debug_menu.rs` entre dans la liste `rustfmt`.
 
+## « Sauter le tuto » rejoue les étapes, il ne pose pas un libellé
+
+Poser seulement `Stage::Exhausted` laissait le village sans famille, sans
+habitat peuplé, sans niveau 2 : les étapes du tutoriel installent l'état qui
+sert ensuite. `Habitat::debug_play_tutorial` (dans `hud.rs`) rejoue donc la
+chaîne avec les fonctions du jeu, à une horloge synthétique et sans clic :
+
+1. `FirstFamily` du profil neuf (`21_002`, `ani_sloth`) : `choose`,
+   `confirm`, `update` jusqu'à `Stage::Animal`, `select_habitat`, `confirm`,
+   `update` jusqu'à `Stage::Exhausted` (`006f9fc8`) ;
+2. pose de l'habitat : le candidat du chargement (case (4, 7), `004c51dc`)
+   arrive par `begin_arrival` (`0070bdd0`), l'empreinte occupe la grille ;
+3. la quête de nurserie est acceptée avant l'adoption (`006c89b0`), puis
+   `adopt_at_price` (prix P6, `008087d0`), `tick_nest` jusqu'à `GUIDE6_READY`,
+   pose de l'œuf (`place_first_egg`), éclosion par `Hatch::advance` ;
+4. `advance_arrival` : événement 10 puis 11 de `Breeding1`, **trois
+   paresseux** (`members == 3`), récompense P9 (`breeding_reward`) et son XP ;
+5. les répliques des soldes (`currency_hint_next`) vident `guide6` et posent
+   `tutorial_over` ; le panneau du nom (`19_051`) s'ouvre comme à la fin du
+   tutoriel, puis `004aca24` accorde l'XP de sortie : **niveau 2** et
+   panneau `0xb` (montée de niveau).
+
+Résultat mesuré sur le cache d'essai : niveau 2, 3 255 pièces, 22 glands,
+`Paresseux` avec 3 pattes remplies dans P6, `Breeding1` terminée.
+
+Le bouton ne rejoue rien si la famille est déjà installée (il rend faux et
+journalise). Revenir au tutoriel demanderait un profil neuf : relancer le
+client sans `REBORN_SAVE_ON`.
+
 ## Tests
 
 ```bash
@@ -79,6 +108,10 @@ REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
 - `debug_grant_reaches_the_wallet` (ignoré, cache + écran) : les trois
   ressources entrent dans `wallet` et en ressortent à zéro ; `gain_xp` applique
   ×10 puis ×1.
+- `debug_skip_tutorial_reaches_the_post_tutorial_village` (ignoré, cache +
+  écran) : après le rejeu — famille `Exhausted`, `tutorial_over`, `guide6` à 0,
+  trois membres, `Breeding1` terminée, récompense créditée, niveau 2, pièces
+  d'éclosion et solde non nul.
 
 ## Vérifications faites à la main (écran virtuel)
 
@@ -86,16 +119,18 @@ REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
 - `REBORN_DEBUG_MENU=1` : panneau fermé, `F1` l'ouvre.
 - Sans la variable : aucun panneau, `F1` sans effet, clic à (310,146) sans
   conséquence.
-- `Sauter` : « Tutoriel : Terminé », le panneau du nom du village (`19_051`)
-  s'ouvre comme à la fin du tutoriel.
+- `Sauter le tuto` : « Tutoriel : Terminé », niveau 2, 3 255 pièces et
+  22 glands dans le panneau et dans la barre du haut, panneau du nom du
+  village (`19_051`) puis panneau de montée de niveau, P6 « Paresseux » avec
+  trois pattes remplies.
 - `+1k` deux fois : « Pièces 2 000 » ; `0` remet à zéro ; `÷` fait passer
   « Durée attractions » à ÷100.
 - `[ capture PNG ]` écrit bien `/tmp/reborn-debug-1.png`.
 
 ## Limites
 
-- `Rejouer` remet l'étape du tutoriel à `Tools` ; il ne remet pas le village à
-  neuf (aucune remise à zéro du profil n'est décodée).
+- Le rejeu ne remet pas le village à neuf : repartir d'un profil vierge
+  demande un relancement (aucune remise à zéro du profil n'est décodée).
 - Les multiplicateurs de temps ne touchent que le minuteur de production
   (`production_remaining`) : les délais du tutoriel et de l'éclosion gardent
   leurs valeurs d'origine.

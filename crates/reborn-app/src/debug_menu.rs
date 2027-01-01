@@ -211,8 +211,6 @@ pub struct View {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Command {
     SkipTutorial,
-    NextStage,
-    RestartTutorial,
     LevelUp,
     LevelDown,
     FillXp,
@@ -352,20 +350,11 @@ pub fn draw(view: &View) {
         FONT,
         WHITE,
     );
-    let mut bx = X + 250.;
-    bx = button(
-        bx,
-        at,
-        "Sauter",
-        Action::One(Command::SkipTutorial),
-        &mut hits,
-    );
-    bx = button(bx, at, "Suiv.", Action::One(Command::NextStage), &mut hits);
     button(
-        bx,
+        X + 250.,
         at,
-        "Rejouer",
-        Action::One(Command::RestartTutorial),
+        "Sauter le tuto",
+        Action::One(Command::SkipTutorial),
         &mut hits,
     );
     // Niveau.
@@ -378,7 +367,7 @@ pub fn draw(view: &View) {
         16.,
         WHITE,
     );
-    bx = X + 250.;
+    let mut bx = X + 250.;
     bx = button(bx, at, "+1", Action::One(Command::LevelUp), &mut hits);
     bx = button(bx, at, "-1", Action::One(Command::LevelDown), &mut hits);
     button(bx, at, "XP plein", Action::One(Command::FillXp), &mut hits);
