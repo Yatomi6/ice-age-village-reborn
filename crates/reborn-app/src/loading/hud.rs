@@ -608,6 +608,20 @@ impl Habitat {
                 .is_some_and(|dialogue| !dialogue.closed())
     }
 
+    /// Une réplique P55 occupe l'écran : la réplique `QuestGiver` de Sid ou
+    /// la file du second dialogue (`SecondScreen`). Le relâchement du doigt
+    /// valide la réplique sur **tout l'écran** (research 78) : ni une
+    /// sélection d'objet, ni la pose, ni les boutons du HUD ne doivent le
+    /// recevoir avant elle. `005e1844` traite P55 au sommet de la pile.
+    pub(crate) fn dialogue_p55_open(&self) -> bool {
+        self.quest_reply_open()
+            || self
+                .second
+                .borrow()
+                .as_ref()
+                .is_some_and(|second| second.shows_lines())
+    }
+
     pub(in crate::loading) fn load(
         cache: &Path,
         index: u8,

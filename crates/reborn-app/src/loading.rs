@@ -732,6 +732,15 @@ impl LoadingScreen {
             if scene.pinching() {
                 return true;
             }
+            // P55 est modal : tant qu'une réplique est lue, le relâchement la
+            // valide et ne va pas plus loin (research 78). Sans ce garde, un
+            // habitat sélectionné (`selected_habitat`) avalait le clic et le
+            // second dialogue du niveau 2 restait bloqué sur sa dernière
+            // réplique.
+            if hud.dialogue_p55_open() {
+                hud.release_at(size, point, hud_elapsed, scene.family());
+                return true;
+            }
             if let Some(habitat) = scene.selected_habitat() {
                 // 005e0850 cas 6 et 7 : déplacement (004ddc94), rangement
                 // (004de6e0) ou fermeture (0049e844) de la fiche de l'objet.
