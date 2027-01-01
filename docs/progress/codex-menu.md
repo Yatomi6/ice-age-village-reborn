@@ -89,3 +89,32 @@ avec l’original et l’essai du propriétaire restent à faire.
 - U065 et U068 restent ouverts, notamment pour l'achat d'autres familles,
   les articles spéciaux et la persistance. L’adoption de la première famille
   conserve son parcours par le nid libre.
+
+## Récolte et niveaux dans le village libre
+
+[Sources de la production, de P11 et des suites](../../research/260-recolte-niveaux.md).
+Après le guidage de la nurserie, attendre l'indicateur de production
+de l'habitat. Cliquer sur celui-ci ou sur l'habitat. La pièce et
+l'étoile rebondissent, se ramassent au clic ou automatiquement après
+cinq secondes puis rejoignent la barre. Vérifier le pourcentage
+temporaire, le retour du nom et la reprise de production. Une montée
+ouvre P11. Continuer donne la main à la suite de niveau si elle existe,
+avec une seconde d'attente aux niveaux 4 et 6. Le guidage du niveau 2
+conserve le passage par la quête. Amis reste verrouillé.
+
+- `cargo test --locked -p reborn-app` donne 221 succès et 11 ignorés.
+- Sur écran virtuel 1280 × 720, avec le cache privé, exécution séparée
+  par `cargo test --locked -p reborn-app <nom> -- --ignored`.
+  Les quatre tests passent. `harvest_journey` avance le temps de
+  production, vérifie le crédit manuel et automatique, le redémarrage,
+  le franchissement du seuil par une étoile et le refus du double crédit.
+  `level_journey` injecte l'XP pour passer de 2 à 30, vérifie les clics,
+  le délai et la longueur de chaque dialogue pris en charge.
+  `menu_capture` et `probe_nursery_opens_with_first_egg_and_charges_once`
+  couvrent le tiroir et le parcours de la nurserie.
+- Captures privées gain, niveau et suite dans /tmp/cmenu. Le parcours
+  accéléré ne valide pas toutes les quêtes d'une partie complète.
+  Comparaison directe avec l'original et essai propriétaire encore attendus.
+  Voir U069 et U070. Les cases dont le cache ne permet pas de résoudre
+  la frame restent sans image. Aucun tutoriel conditionné à un service
+  non vérifié n'est forcé par le seul niveau.
