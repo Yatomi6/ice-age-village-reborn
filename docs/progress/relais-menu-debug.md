@@ -199,22 +199,29 @@ cohérent puisque le minuteur lit la même horloge.
 ## Habillage
 
 Aucun asset du jeu n'est utilisé : le panneau est **dessiné** (rectangles
-arrondis, ombre, liserés) par `debug_paint`, dans l'espace de référence du HUD,
-avec la police des dialogues (`1_000`, `intro::hud::metrics`) pour les textes.
+arrondis, dégradés, reflets, liserés) par `debug_paint`, dans l'espace de
+référence du HUD, avec la police des dialogues (`1_000`,
+`intro::hud::metrics`) pour les textes.
 
 | Élément | Dessin |
 |---|---|
-| Fond | `#141A22` à 96 % + bordure `#2E3A48` + ombre portée, rectangle arrondi |
-| Barre de titre | bandeau plus sombre, nom `Menu debug`, version (`CARGO_PKG_VERSION` + SHA court), badges des réglages actifs, boutons `?` et `x` |
-| Badges | pastilles bleutées arrondies (`#1E3A5A`), et `+N` pour celles qui ne tiennent pas |
-| Onglets | texte seul ; l'onglet affiché est souligné `#4C9EE8` et porte son compteur `n/5` |
-| Ligne d'état | bandeau `#1A222C`, texte clair |
-| Sections | titre bleu `#7FB6F0` + filet `#2A3441` |
-| Lignes | grille fixe ; sélection = fond `#1B2735` + liseré `#4C9EE8` |
-| Champs | boîte `#0E141B`, bordure `#2E3A48` (nouvelle valeur = texte bleu) |
-| Boutons | quatre teintes d'un même dessin arrondi : normal `#243040`, survol `#2F4257`, appuyé `#3A5C86`, actif (l'onglet, le réglage armé) `#1E3A5A`, désactivé `#1A212A` texte grisé |
-| Textes | quatre groupes de teinte composés ensemble : normal `#D6DEE8`, atténué `#8DA0B4`, titre `#F2F6FA`, accent `#7FB6F0` |
-| Pied | aide contextuelle de la ligne sélectionnée (`RowSpec::hint`), enveloppée à la largeur + rappel des touches |
+| Cadre | ombre en deux passes, contour `#3A4A62`, fond en **dégradé vertical** `#1E2837` → `#0D1117`, arête claire (1 px, blanc à 8 %) en haut |
+| Barre de titre | bandeau `#28354B` arrondi en haut, reflet sur la moitié haute, filet bas + ombre courte de 4 px, **liseré d'accent** vertical devant le nom |
+| Boutons `?` / `x` | carré arrondi bordé, reflet haut, éclairci au survol (`help_hovered` / `close_hovered`) |
+| Badges | pilules bordées (`#426A9A` / fond `#1E324E`), `+N` pour celles qui ne tiennent pas |
+| Onglets | pilule `#304564` avec reflet et soulignement `#60ACFF` pour l'onglet affiché, fond `#1F2939` au survol, point bleu si un réglage de l'onglet est actif, compteur `n/5` |
+| Ligne d'état | bande `#131922` encadrée de deux filets `#1E2735` |
+| Sections | filet + trait d'accent vertical devant le titre bleu `#94CFFF` |
+| Lignes | grille fixe ; sélection = fond `#253956` arrondi + arête claire + trait d'accent à gauche ; survol = `#19212E` ; filet `#202937` entre les lignes |
+| Champs | bordure `#303E52` (accent si la saisie est ouverte, bleu sourd si la valeur a changé), **creux** en dégradé `#070A0E` → `#111620` |
+| Boutons | trois couches : bord `edge`, corps `base`, reflet sur la moitié haute. Teintes : normal, survol, appuyé (creusé), actif (bleu `#2A5CA0`, texte accent), désactivé (sans reflet, texte grisé) |
+| Textes | quatre groupes de teinte composés ensemble : normal `#E3EBF5`, atténué `#9EAEBC`, accent `#94CFFF`, grisé `#5C6678` |
+| Pied | filet + aide contextuelle de la ligne survolée ou sélectionnée (`RowSpec::hint`), enveloppée à la largeur, puis le rappel des touches |
+| Aide-mémoire | une **fenêtre** par-dessus : même cadre arrondi, bandeau de titre, trait d'accent et croix de fermeture ; elle prend seule les clics (le panneau caché ne répond plus) |
+
+Primitives ajoutées à `loading.rs` (aucune dépendance nouvelle) :
+`rounded_fill`, `rounded_top`, `rounded_gradient` (bandes horizontales dont
+les coins suivent l'arc du rayon), `lerp_color`, `rgba`.
 
 - `layout()` mesure les textes avec la **police du jeu** (closure `measure`
   passée par `loading.rs`) : les largeurs de boutons, de badges et de champs
@@ -300,7 +307,7 @@ client sans `REBORN_SAVE_ON`.
 ## Tests
 
 ```bash
-cargo test --locked -p reborn-app                      # 281 tests, dont 31 du panneau
+cargo test --locked -p reborn-app                      # 282 tests, dont 32 du panneau
 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
   cargo test --locked -p reborn-app debug_grant_reaches_the_wallet -- --ignored --nocapture
 ```
@@ -329,7 +336,9 @@ REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
   `the_wheel_changes_the_tab`, `a_held_button_repeats_its_action`,
   `copying_a_row_writes_its_label_and_value`, `the_footer_describes_the_selected_row`,
   `units_and_bounds_are_written_next_to_the_fields`,
-  `every_panel_text_uses_the_font_glyphs`.
+  `every_panel_text_uses_the_font_glyphs`,
+  `the_tab_under_the_pointer_is_marked_hovered` (survol de l'onglet, fenêtre
+  d'aide avec bandeau de titre et croix).
 - `debug_menu::tests` (**onglets**) : `every_tab_keeps_its_rows_inside_the_panel`
   (cinq onglets, tout dans 960 × 640, un rectangle par bouton et par champ),
   `each_tab_shows_its_own_settings`, `tabs_and_fields_answer_the_click`
