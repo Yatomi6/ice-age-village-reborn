@@ -156,6 +156,14 @@ fiche 0, soit 88 à 1280 x 720 et 1920 x 1080) **et se découpe au cadre**
 142,8..318,8. La découpe de l'onglet Collections reprend elle aussi le
 décalage du panneau.
 
+Reste un débordement à gauche : la colonne hors écran (slot 1) dépasse de
+~23 unités sous la baguette du panneau. `55e500` parcourt les fiches par
+indice croissant, donc les baguettes 56 à 58 de `19_013` sont peintes **après**
+la grille : `book.rs` dessine désormais les fonds (1, 2), puis la grille, puis
+les onglets 48…52, les titres 53/54 et enfin les baguettes 56…58. L'onglet
+Collections garde son ordre (ses baguettes 45/46/57 passent sous la ligne
+« Récompense »).
+
 ## Lancer depuis le worktree
 
 ```bash
