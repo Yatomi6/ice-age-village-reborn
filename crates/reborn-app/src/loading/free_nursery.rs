@@ -15,10 +15,11 @@ impl Habitat {
             && self.nursery.borrow().slots()[0].is_free()
             && self.arrival.get().is_none()
     }
-    pub(super) fn open_catalog(&mut self, breeding: bool, elapsed: u64) -> Option<()> {
+    pub(super) fn open_catalog(&mut self, section: i32, elapsed: u64) -> Option<()> {
         let family = self.family.get()?;
         let level = u16::try_from(self.game.borrow().level).ok()?;
-        let price = if self.available_family() {
+        let breeding = section == 9;
+        let price = if matches!(section, 0 | 9) && self.available_family() {
             Some(self.next_baby_price()?)
         } else {
             None
@@ -31,7 +32,7 @@ impl Habitat {
             &self.quest_lang,
             family,
             level,
-            breeding,
+            section,
             price,
         )?;
         self.page = Some(DrawerPage::Market);
@@ -155,7 +156,7 @@ impl Habitat {
             }
             1 => {
                 if self.available_family() {
-                    self.open_catalog(true, elapsed);
+                    self.open_catalog(9, elapsed);
                 } else {
                     self.step_started.set(elapsed);
                     self.nest_dialog = Some(Dialog::NoFamily)

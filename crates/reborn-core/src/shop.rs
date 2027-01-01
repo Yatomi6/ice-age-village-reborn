@@ -154,7 +154,8 @@ pub fn market_catalog<'a>(
             continue;
         };
         let visible = match section {
-            0..=2 => i32::from(m.type_) == section,
+            0 | 2 => i32::from(m.type_) == section,
+            1 => m.type_ == 1 && m.subtype == 0,
             7 => m.type_ == 3 && m.subtype != 10,
             8 => m.type_ <= 3 && offer.flags == 0 && i32::from(threshold) <= i32::from(level),
             _ => false,

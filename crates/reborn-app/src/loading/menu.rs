@@ -967,6 +967,32 @@ fn menu_capture() {
                     snapshot(&hud, 1901);
                     hud.market.as_ref().unwrap().check_scrolled_info(width);
                     snapshot(&hud, 1902);
+                    let wallet = hud.wallet(family);
+                    for (tab, id) in [
+                        (173, 0),
+                        (87, 1),
+                        (87, 2),
+                        (87, 2),
+                        (88, 7),
+                        (84, 2),
+                        (84, 0),
+                        (85, 8),
+                        (87, 0),
+                    ] {
+                        if tab != 173 {
+                            let at = pos(19, tab) + vec2(80., 23.);
+                            hud.menu_drag(at, width, true);
+                            click(&mut hud, at);
+                        }
+                        let n = hud.market.as_ref().unwrap().check_section(id);
+                        snapshot(&hud, 19000 + id as usize);
+                        hud.menu_drag(start, width, true);
+                        for j in 1..=n {
+                            hud.menu_drag(start - vec2(0., 100. * j as f32), width, false);
+                        }
+                        snapshot(&hud, 19100 + id as usize);
+                        assert_eq!(hud.wallet(family), wallet);
+                    }
                     click(&mut hud, pos(19, 5))
                 }
                 30 => {

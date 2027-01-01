@@ -2180,6 +2180,10 @@ impl Habitat {
                             self.page = None
                         } else if matches!(result, market::Release::Purchase) {
                             self.buy_baby(elapsed)
+                        } else if let market::Release::Section(section) = result {
+                            if self.open_catalog(section, elapsed).is_none() {
+                                eprintln!("P19 section {section} indisponible");
+                            }
                         }
                     }
                 }
@@ -2208,7 +2212,7 @@ impl Habitat {
                 if let Some(i) = [87, 85, 83, 99, 91].into_iter().find(|&i| hit(i)) {
                     match i {
                         87 => {
-                            if self.open_catalog(false, elapsed).is_none() {
+                            if self.open_catalog(0, elapsed).is_none() {
                                 return true;
                             }
                         }

@@ -3,7 +3,7 @@ use super::*;
 
 pub(super) struct CoinPrice {
     pub(super) number: String,
-    icon: Sprite,
+    icon: std::rc::Rc<Sprite>,
     frame: usize,
     advance: f32,
     leading_space: bool,
@@ -40,7 +40,21 @@ impl CoinPrice {
         frame: usize,
         leading_space: bool,
     ) -> Option<Self> {
-        let icon = Sprite::load(cache, 0, &[frame])?;
+        Self::with_icon(
+            std::rc::Rc::new(Sprite::load(cache, 0, &[frame])?),
+            lang,
+            value,
+            frame,
+            leading_space,
+        )
+    }
+    pub(super) fn with_icon(
+        icon: std::rc::Rc<Sprite>,
+        lang: &LoadedLang,
+        value: i64,
+        frame: usize,
+        leading_space: bool,
+    ) -> Option<Self> {
         let f = icon.header.frames.get(frame)?;
         if f.fmodule_count != 1 {
             return None;
@@ -63,10 +77,14 @@ impl CoinPrice {
         font: &Font<'_>,
         center: Vec2,
         space: f32,
+        face: Option<&Labels>,
     ) {
+        let (header, texture) = face
+            .map(|l| (&l.header, &l.texture))
+            .unwrap_or((&screen.font_header, &screen.font_atlas));
         let gap = if self.leading_space { space } else { 0. };
         let width = (gap + self.advance + font.line_width(&self.number)) as i32;
-        let origin = center + vec2(gap - (width >> 1) as f32, baseline(&screen.font_header, 1.));
+        let origin = center + vec2(gap - (width >> 1) as f32, baseline(header, 1.));
         for (offset, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., [1.; 3], 1.)] {
             let pos = origin + Vec2::splat(offset);
             let mut coin = Item::new(
@@ -86,7 +104,7 @@ impl CoinPrice {
                 (pos + vec2(self.advance, 0.)).to_array(),
             );
             number.effect.alpha = alpha;
-            screen.paint(&compose(view, &[number]), tint, &screen.font_atlas);
+            screen.paint(&compose(view, &[number]), tint, texture);
         }
     }
 }

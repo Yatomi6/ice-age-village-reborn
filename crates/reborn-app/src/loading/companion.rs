@@ -1104,6 +1104,7 @@ impl Panel {
             &font,
             pos(13) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1)),
             hud.space,
+            None,
         );
         // 005733a4, fiche 14 : vignette du modèle sélectionné.
         let r = &self.rows[14];

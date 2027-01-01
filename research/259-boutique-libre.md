@@ -41,3 +41,20 @@ du premier module aux animaux. 005fcb34 appelle 00543434 avec le
 rectangle 1 pour le cadrage. 006044d4 charge MarketItemUnlockLevel,
 00604ee4 le niveau +64. 00605f08–00605f68 utilise la fiche 99 pour
 le centre vertical, largeur de 112 et police 0x520 palette 0.
+
+005540c4 cas 146 utilise Y85 moins Y84, demi-pas entier pour le
+rappel et 005f75ac puis 0049437c pour la sélection. 00494520 impose
+le sous-type 0 aux attractions. 00601a24, 00601b78 et 00603e90
+emploient aussi 0x520 pour les titres et prix de P19, contrairement
+à P6 ([90](90-prix.md)). 005fc26c–005fc374, type 3 sous-type 4,
+planche 46 entrée 9, image 1 sur profil standard, centre de 94
+sans mise à l'échelle. 005fc3bc lit ensuite la quantité en +f8.
+
+La superposition de 172 sur la case 85 est visible sur la capture.
+Pour garder le texte lisible, le centre vertical de cette case est
+borné par le haut du portrait et la hauteur des glyphes. Cette
+correction de mise en page dérivée des assets est à comparer au client.
+
+006e21f8 et 006e24a0 sur le profil HD, planches /50 indices 0 à 16
+et /66 indices 0 à 6 au facteur 1,33. Le rapport maximal de
+00543434 tient compte de ce facteur.
