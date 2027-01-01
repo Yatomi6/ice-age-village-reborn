@@ -366,10 +366,72 @@ mod quest_giver_tests {
 /// Les séries 18 et 19 numérotent sur deux chiffres (22.pak_000, appels
 /// `006f36cc` de 004fed2c et 005008a0). research/277.
 fn story_key(series: u32, index: usize) -> String {
-    if matches!(series, 18 | 19) {
-        format!("Dialog_NewStoryDialog_{series}_{index:02}")
-    } else {
-        format!("Dialog_NewStoryDialog_{series}_{index}")
+    match series {
+        // 00507fac : sept répliques `Dialog_BGTransition_Dialog_01` à `_07`.
+        100 => format!("Dialog_BGTransition_Dialog_{index:02}"),
+        // 005094cc : introduction puis Manny et Sid en alternance, dans l'ordre
+        // des appels `00457c9c` de la fonction (research/282).
+        101 => LAND_EXPANSION_KEYS
+            .get(index.wrapping_sub(1))
+            .copied()
+            .unwrap_or_default()
+            .to_owned(),
+        // 0050a68c : cinq répliques `Dialog_Expansion2_01` à `_05`.
+        102 => format!("Dialog_Expansion2_{index:02}"),
+        18 | 19 => format!("Dialog_NewStoryDialog_{series}_{index:02}"),
+        _ => format!("Dialog_NewStoryDialog_{series}_{index}"),
+    }
+}
+
+/// Clés de `005094cc` dans l'ordre de ses appels `00457c9c` :
+/// `IntroDialogueSid`, `Manny1`, `Sid1`, `Manny2`, `Sid2`, `Manny3`, `Sid3`.
+const LAND_EXPANSION_KEYS: [&str; 7] = [
+    "Dialog_LandExpansionIntroDialogueSid",
+    "Dialog_LandExpansionDialogueManny1",
+    "Dialog_LandExpansionDialogueSid1",
+    "Dialog_LandExpansionDialogueManny2",
+    "Dialog_LandExpansionDialogueSid2",
+    "Dialog_LandExpansionDialogueManny3",
+    "Dialog_LandExpansionDialogueSid3",
+];
+
+#[cfg(test)]
+mod story_key_tests {
+    /// Les clés des trois séries de `00505f54` : transition de décor
+    /// (`00507fac`), agrandissement du territoire (`005094cc`, noms alternés
+    /// Manny/Sid) et seconde extension (`0050a68c`).
+    #[test]
+    fn les_series_de_transition_nomment_leurs_repliques() {
+        assert_eq!(
+            super::story_key(100, 1),
+            "Dialog_BGTransition_Dialog_01".to_string()
+        );
+        assert_eq!(
+            super::story_key(100, 7),
+            "Dialog_BGTransition_Dialog_07".to_string()
+        );
+        assert_eq!(
+            super::story_key(101, 1),
+            "Dialog_LandExpansionIntroDialogueSid".to_string()
+        );
+        assert_eq!(
+            super::story_key(101, 2),
+            "Dialog_LandExpansionDialogueManny1".to_string()
+        );
+        assert_eq!(
+            super::story_key(101, 7),
+            "Dialog_LandExpansionDialogueSid3".to_string()
+        );
+        assert_eq!(super::story_key(102, 5), "Dialog_Expansion2_05".to_string());
+        // Les séries de niveau gardent leur forme.
+        assert_eq!(
+            super::story_key(15, 3),
+            "Dialog_NewStoryDialog_15_3".to_string()
+        );
+        assert_eq!(
+            super::story_key(19, 8),
+            "Dialog_NewStoryDialog_19_08".to_string()
+        );
     }
 }
 

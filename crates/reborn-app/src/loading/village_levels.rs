@@ -81,14 +81,25 @@ const LEVEL_STORY: [(u32, u32, &[(usize, usize)], Option<u32>, u64); 12] = [
 
 // 004e7784, chaîne de conditions après la table (ELF 0x3e9cb0 à 0x3f06c8).
 // Chaque branche teste un niveau minimum puis un drapeau de récit
-// (006869b0/006869b4) ; les branches sans récit (BGTransition 00507fac,
-// LandExpansion 005094cc, Expansion2 0050a68c, DinoWorldDialog1 00501ca8,
-// HabitatCustomization 00507048, QuestStoryDialog) ne sont pas encore
-// implémentées : research/277 et UNKNOWNS. (niveau, drapeau, série,
-// répliques).
+// (006869b0/006869b4). Les séries 100, 101 et 102 sont passées par
+// `00505f54` (cas 2, 3 et 4) et nomment leurs répliques autrement que
+// `Dialog_NewStoryDialog_*` (voir `intro::story_key`). Les branches
+// `DinoWorldDialog1` (00501ca8), `HabitatCustomization` (00507048) et
+// `QuestStoryDialog` ne sont pas encore implémentées : research/281 et
+// UNKNOWNS. (niveau, drapeau, série, répliques).
 #[rustfmt::skip]
-const CHAIN_STORY: [(u32, u32, u32, &[(usize, usize)]); 5] = [
+const CHAIN_STORY: [(u32, u32, u32, &[(usize, usize)]); 8] = [
     (9, 0x10, 15, &[(1, 1), (5, 0), (1, 1), (5, 0), (3, 0), (1, 1), (5, 0)]),
+    // 00505f54 cas 2 -> 00507fac : transition de décor du niveau 11
+    // (`Dialog_BGTransition_Popup` puis les sept `Dialog_BGTransition_Dialog_*`).
+    // Les appels 006f36cc de cette fonction ne portent ni portrait ni côté
+    // (neuf arguments) : les deux restent à zéro comme leurs valeurs par
+    // défaut (U104).
+    (11, 0x13, 100, &[(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)]),
+    // 00505f54 cas 3 -> 005094cc : agrandissement du territoire, niveau > 42.
+    (43, 0x14, 101, &[(0, 1), (1, 1), (0, 0), (1, 1), (0, 0), (1, 1), (0, 0)]),
+    // 00505f54 cas 4 -> 0050a68c : seconde extension, niveau >= 50.
+    (50, 0x15, 102, &[(4, 1), (1, 1), (2, 0), (0, 1), (4, 0)]),
     (14, 0x17, 18, &[(6, 1), (1, 0), (6, 1), (5, 0), (6, 1), (6, 1), (6, 1), (1, 0), (6, 1), (1, 0), (5, 0)]),
     (20, 0x18, 19, &[(7, 1), (0, 0), (0, 0), (2, 1), (0, 0), (1, 1), (0, 0), (7, 1)]),
     (32, 0x11, 16, &[(2, 1), (0, 0), (2, 1), (0, 0)]),
@@ -349,10 +360,19 @@ mod tests {
     fn la_chaine_n_ouvre_qu_une_fois_par_drapeau() {
         for (level, series, count, flag, taken) in [
             (9, 15, 7, 0x10u32, Vec::new()),
-            (14, 18, 11, 0x17, vec![0x10]),
-            (20, 19, 8, 0x18, vec![0x10, 0x17]),
-            (32, 16, 4, 0x11, vec![0x10, 0x17, 0x18]),
-            (34, 17, 6, 0x12, vec![0x10, 0x17, 0x18, 0x11]),
+            (11, 100, 7, 0x13, vec![0x10]),
+            (43, 101, 7, 0x14, vec![0x10, 0x13]),
+            (50, 102, 5, 0x15, vec![0x10, 0x13, 0x14]),
+            (14, 18, 11, 0x17, vec![0x10, 0x13, 0x14, 0x15]),
+            (20, 19, 8, 0x18, vec![0x10, 0x13, 0x14, 0x15, 0x17]),
+            (32, 16, 4, 0x11, vec![0x10, 0x13, 0x14, 0x15, 0x17, 0x18]),
+            (
+                34,
+                17,
+                6,
+                0x12,
+                vec![0x10, 0x13, 0x14, 0x15, 0x17, 0x18, 0x11],
+            ),
         ] {
             let plan = story_plan(level, |id| taken.contains(&id)).expect("série attendue");
             assert_eq!(plan.series, series, "niveau {level}");
@@ -369,11 +389,13 @@ mod tests {
     }
 
     /// Les niveaux hors table et hors chaîne n'ouvrent rien, même drapeaux
-    /// libres ; 9 et 14 gardent leur propre série.
+    /// libres ; 9 et 14 gardent leur propre série. Le niveau 11 ouvre désormais
+    /// la transition de décor (`00505f54` cas 2), le 43 l'agrandissement du
+    /// territoire et le 50 la seconde extension.
     #[test]
     fn un_niveau_sans_histoire_n_ouvre_rien() {
         for level in [
-            1, 2, 3, 5, 7, 9, 11, 12, 16, 17, 21, 22, 24, 26, 28, 29, 31, 40,
+            1, 2, 3, 5, 7, 9, 12, 16, 17, 21, 22, 24, 26, 28, 29, 31, 40, 45, 49,
         ] {
             let plan = story_plan(level, |_| true);
             assert!(plan.is_none(), "niveau {level}");
