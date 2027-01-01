@@ -1415,6 +1415,9 @@ impl LoadingScreen {
                     ));
                     hud.update(ms);
                     scene.sync_births(hud, now);
+                    // Amas de neige (`006757b0`/`00712080`) : gate niveau ≥ 3
+                    // et jeu libre (`can_edit`), horloge de jeu (`p6_clock`).
+                    scene.tick_clutter(p6_clock::now_ms(), hud.level(), hud.can_edit());
                     scene.update_camera(now, hud.step(), hud.framing_purchase());
                     if let Some((effect, age)) = hud.effect(ms) {
                         playing = true;
@@ -1705,6 +1708,10 @@ impl LoadingScreen {
                 return true;
             }
             if !advanced && free && !placing {
+                // Amas de neige : tap prioritaire sur le sol (`006e44b8`).
+                if hud.take_snow_pile(scene, p, w as u32, now) {
+                    return true;
+                }
                 if let Some(index) = scene.egg_hit(p, w, now) {
                     hud.press_egg(index, hud_elapsed);
                     return true;
