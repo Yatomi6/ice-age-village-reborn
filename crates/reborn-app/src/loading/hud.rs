@@ -2534,6 +2534,22 @@ impl Habitat {
                 }
             }
         }
+        // 004e1838 : hors tutoriel, la fiche 3 de P6 garde la même action.
+        // Le clic sur l'habitat ouvre P6 (005e0850 cas 6) et 004e1838 y teste
+        // le nid libre (`+0xc0` à 1 dans 00643ad8) et le solde, puis 004e2368
+        // demande P30 (004cc148) : le deuxième bébé s'achète donc sans
+        // repasser par la chaîne du tutoriel.
+        if habitat_buy_click(
+            self.guide6.get(),
+            self.step(),
+            self.panel.as_ref().and_then(|panel| panel.fiche_at(p, w)),
+        ) {
+            if self.adopt_baby(elapsed) && self.nursery_panel.is_some() {
+                self.page = Some(DrawerPage::Nursery);
+                self.step_started.set(elapsed);
+            }
+            return true;
+        }
         let before = self.guide6.get();
         self.tick_nest(elapsed);
         if self.guide6.get() != before {
@@ -2741,6 +2757,13 @@ fn place_ready(state: u8, fiche: Option<i32>, since_confirmation: u64) -> bool {
 }
 
 const GUIDE6_REWARD: u8 = 0x41; // état interne P9
+
+/// 004e1838 : la fiche 3 de P6 achète le bébé dès que la chaîne du
+/// tutoriel est finie (`guide6 == 0`) et que la famille n'est plus à l'étape
+/// qui confirme la sélection de l'habitat (`Stage::AnimalPanel`).
+fn habitat_buy_click(guide6: u8, stage: Stage, fiche: Option<i32>) -> bool {
+    guide6 == 0 && stage != Stage::AnimalPanel && fiche == Some(3)
+}
 
 fn arrived_members(previous: u16) -> Option<u16> {
     match previous {
@@ -3128,6 +3151,20 @@ mod tests {
 
     /// 006fad2c : le clic doit tomber dans l'empreinte de l'habitat cible
     /// (+0x68) ; un clic hors de l'empreinte n'avance pas le compteur.
+    #[test]
+    /// 004e1838 : la fiche 3 de P6 achète le bébé hors tutoriel comme pendant
+    /// le tutoriel ; les autres fiches, le tutoriel en cours et l'étape
+    /// `AnimalPanel` de la famille gardent leur traitement.
+    #[test]
+    fn habitat_buy_click_opens_the_adoption_outside_the_tutorial() {
+        assert!(habitat_buy_click(0, Stage::Shop, Some(3)));
+        assert!(habitat_buy_click(0, Stage::Market, Some(3)));
+        assert!(!habitat_buy_click(0, Stage::Shop, Some(0)));
+        assert!(!habitat_buy_click(0, Stage::Shop, None));
+        assert!(!habitat_buy_click(0, Stage::AnimalPanel, Some(3)));
+        assert!(!habitat_buy_click(GUIDE6_PANEL, Stage::Shop, Some(3)));
+    }
+
     #[test]
     fn tutorial6_target_click_requires_the_habitat_footprint() {
         let polygon = [[100., 100.], [140., 100.], [150., 160.], [90., 160.]];
