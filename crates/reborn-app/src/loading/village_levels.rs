@@ -2,6 +2,7 @@
 use super::*;
 use reborn_formats::tables::IndexedFloat;
 use std::cell::RefCell;
+use std::num::NonZeroU64;
 
 // 006ed124 et 01672d40. Indices de 21_000, pas les montants d'XP.
 fn threshold_key(level: u32) -> u32 {
@@ -19,7 +20,17 @@ fn threshold_key(level: u32) -> u32 {
     }
 }
 
+// Option de test locale de ./dev run, extérieure aux données du profil.
+fn xp_multiplier(mut args: impl Iterator<Item = std::ffi::OsString>) -> Option<NonZeroU64> {
+    if args.any(|arg| arg == "--xp") {
+        args.next()?.to_str()?.parse().ok()
+    } else {
+        Some(NonZeroU64::MIN)
+    }
+}
+
 pub(super) struct Levels {
+    multiplier: NonZeroU64,
     pub(super) thresholds: Vec<u64>,
     settings: Vec<IndexedFloat>,
     percentage: Cell<Option<(u64, i32)>>,
@@ -48,7 +59,12 @@ impl Levels {
                 (value.is_finite() && value >= 1.).then_some(value as u64)
             })
             .collect::<Option<_>>()?;
+        let multiplier = xp_multiplier(std::env::args_os().skip(2))?;
+        if multiplier.get() != 1 {
+            eprintln!("Mode test, gains d’XP ×{multiplier}.");
+        }
         Some(Self {
+            multiplier,
             thresholds,
             settings,
             percentage: Cell::new(None),
@@ -97,7 +113,10 @@ impl Habitat {
     // du premier tutoriel appartient à TutorialExit.
     pub(super) fn gain_xp(&self, xp: u64, now: u64) {
         let mut game = self.game.borrow_mut();
-        game.xp = game.xp.saturating_add(xp);
+        // Les gains de récolte et de quête passent ici une seule fois.
+        // TutorialExit garde sa transition imposée au niveau 2.
+        let received = xp.saturating_mul(self.levels.multiplier.get());
+        game.xp = game.xp.saturating_add(received);
         self.levels.percentage.set(Some((now, 1500)));
         if game.xp < self.levels.threshold(game.level) {
             return;
@@ -216,6 +235,19 @@ impl Habitat {
 mod tests {
     use super::*;
     #[test]
+    fn multiplier_requires_a_positive_integer() {
+        let parse = |args: &[&str]| {
+            xp_multiplier(args.iter().map(std::ffi::OsString::from)).map(NonZeroU64::get)
+        };
+        assert_eq!(parse(&[]), Some(1));
+        assert_eq!(parse(&["--xp", "10"]), Some(10));
+        assert_eq!(parse(&["--xp"]), None);
+        for bad in ["0", "-1", "1.5", "x", "18446744073709551616"] {
+            assert_eq!(parse(&["--xp", bad]), None);
+        }
+    }
+
+    #[test]
     fn xp_then_name_fade() {
         assert_eq!(fade(1500), [1., 0.]);
         assert_eq!(fade(250), [127. / 255., 0.]);
@@ -260,11 +292,26 @@ fn level_journey() {
         let size = [screen_width() as u32, screen_height() as u32];
         let button = vec2(screen_width() / 2., screen_height() * 0.88);
         let mut now = 10000;
+        // Mode de test : deux gains multipliés, un seul franchissement,
+        // sans crédit de pièces tant que le seuil n'est pas atteint.
+        hud.levels.multiplier = NonZeroU64::new(10).unwrap();
+        let wallet = hud.wallet(family);
+        hud.gain_xp(1, now);
+        assert_eq!(hud.game.borrow().xp, 10);
+        assert_eq!(hud.wallet(family), wallet);
+        assert!(!hud.level_up_open());
         for level in 3..=30 {
             let xp = hud.levels.threshold(level - 1);
-            hud.gain_xp(xp - 1, now);
+            if level != 3 {
+                hud.gain_xp(xp - 1, now);
+            }
             assert!(!hud.level_up_open());
-            hud.gain_xp(2, now);
+            if level == 3 {
+                hud.gain_xp(1, now);
+                hud.levels.multiplier = NonZeroU64::MIN;
+            } else {
+                hud.gain_xp(2, now);
+            }
             assert_eq!(hud.game.borrow().level, level);
             assert_eq!(hud.game.borrow().xp, 0);
             assert!(hud.level_up_open());

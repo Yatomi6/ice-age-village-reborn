@@ -66,7 +66,31 @@ def changelog(base=None):
     (DIST / "CHANGELOG.md").write_text("# " + output("git", "describe", "--always", "--tags") + "\n\n" + log + "\n")
 
 
+def game_args(args):
+    """Transmet le cache en première position, même avec le seul --xp."""
+    positions = [i for i, arg in enumerate(args) if arg == "--xp" or arg.startswith("--xp=")]
+    if not positions:
+        return args
+    if len(positions) != 1:
+        raise SystemExit("Une seule option --xp est acceptée")
+    i = positions[0]
+    _, sep, value = args[i].partition("=")
+    if not sep:
+        value = args[i + 1] if i + 1 < len(args) else ""
+    try:
+        multiplier = int(value)
+    except ValueError:
+        multiplier = 0
+    if not value.isascii() or not value.isdecimal() or not 0 < multiplier < 2**64:
+        raise SystemExit("--xp attend un entier strictement positif sur 64 bits")
+    other = args[:i] + args[i + (1 if sep else 2):]
+    if not other or other[0].startswith("-"):
+        other.insert(0, str(CACHE))
+    return [*other, "--xp", str(multiplier)]
+
+
 def run(args):
+    args = game_args(args)
     sp.run(["cargo", "build", "--locked", "-p", "reborn-app"], check=True)
     env = dict(os.environ, RUST_BACKTRACE="1")
     env.setdefault("REBORN_LOG_FILE", str(DIST.resolve() / "client.log"))
