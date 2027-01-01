@@ -54,15 +54,23 @@ tombait dans le vide. `hud.rs` ajoute `habitat_buy_click` (guide6 nul, hors
 (`DrawerPage::Nursery`, `004cc148`). Test
 `habitat_buy_click_opens_the_nursery_outside_the_tutorial`.
 
-L'achat n'est pas déclenché par ce clic : `004e2fc8`, appelée par `004e2368`,
-cherche d'abord un nid libre (`FUN_00643ad8`, `+0xc0 == 1`) ; quand il n'y en a
-pas, `bVar2` passe à vrai et le binaire affiche `006f36cc` avec
-`MessageBreedingMenu_Full` (« Aucun nid n'est disponible. Tu dois en débloquer
-un avant de pouvoir obtenir un autre bébé ! »). Le client range ce cas dans
-`free_nursery::Dialog::Full`, dessiné en panneau court (`notice`, zone 21 du
-confirmateur `006f36cc`, 006f4ae8), et laisse sinon le nid de P30 encaisser
-(`004e2bd0`). Test `a_full_nursery_shows_the_message_instead_of_the_adoption`
-(`nursery_full`).
+`004e2fc8`, appelée par `004e2368`, cherche un nid libre (`FUN_00643ad8`,
+`+0xc0 == 1`) :
+
+- **nid libre** : le prix est débité (`008087d0`) et le bébé est posé dans ce
+  nid (`00670858`) **avant** l'ouverture de P30 ; l'œuf en ponte (état 0 du
+  nid, timers `parent_a`/`parent_b`) est donc visible dès l'ouverture ;
+- **aucun nid libre** (`bVar2`) : `006f36cc` affiche `MessageBreedingMenu_Full`
+  (« Aucun nid n'est disponible. Tu dois en débloquer un avant de pouvoir
+  obtenir un autre bébé ! »), sans débit.
+
+Le client range ce cas dans `free_nursery::Dialog::Full`, dessiné en panneau
+court (`notice`, zone 21 du confirmateur `006f36cc`, 006f4ae8) ; sinon il
+appelle `adopt_baby` puis ouvre `DrawerPage::Nursery`. Tests
+`a_full_nursery_shows_the_message_instead_of_the_adoption` (`nursery_full`) et
+`probe_nursery_opens_with_first_egg_and_charges_once` (ignoré, cache privé :
+le clic hors tutoriel pose l'œuf, débite et ouvre P30 ; trois nids pris →
+`Dialog::Full`, aucun débit).
 
 ## 3. Le libellé de la fiche 12 (états 2/3) : « Bébé : »
 

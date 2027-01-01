@@ -9,12 +9,14 @@
 2. **Achat du deuxième bébé** : le clic sur la fiche 3 de P6 n'était traité
    que dans l'état de guidage (`guide6 == GUIDE6_PANEL`). `hud.rs` ajoute
    `habitat_buy_click` (hors tutoriel, hors `Stage::AnimalPanel`, fiche 3),
-   qui ouvre P30 dans le tiroir (`004e2368` → `004cc148`). Le clic n'encaisse
-   pas : `004e2fc8` cherche un nid libre et affiche sinon `006f36cc` avec
-   `MessageBreedingMenu_Full` (`free_nursery::Dialog::Full`, panneau court
-   `notice`). L'achat reste sur le nid de P30 (`004e2bd0`). Tests
-   `habitat_buy_click_opens_the_nursery_outside_the_tutorial` et
-   `a_full_nursery_shows_the_message_instead_of_the_adoption`.
+   qui ouvre P30 dans le tiroir (`004e2368` → `004cc148`). `004e2fc8` cherche
+   un nid libre : s'il y en a un, le prix est débité et le bébé posé dans ce
+   nid (`00670858`) avant l'ouverture, l'œuf en ponte est donc dans la
+   nurserie ; sinon `006f36cc` affiche `MessageBreedingMenu_Full`
+   (`free_nursery::Dialog::Full`, panneau court `notice`) sans débit. Tests
+   `habitat_buy_click_opens_the_nursery_outside_the_tutorial`,
+   `a_full_nursery_shows_the_message_instead_of_the_adoption` et le probe
+   ignoré `probe_nursery_opens_with_first_egg_and_charges_once`.
 
 3. **Libellé bébé (fiche 12, états 2/3)** : `00573104` (ELF 0x473104) bifurque
    sur `MessageContextButtonBabyReady` / `…BabyRecover` / `…BabyBreedInProg`,

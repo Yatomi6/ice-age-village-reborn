@@ -2535,19 +2535,23 @@ impl Habitat {
             }
         }
         // 004e1838 : hors tutoriel, la fiche 3 de P6 garde la même action.
-        // 004e2368 demande P30 (004cc148) ; 004e2fc8 y cherche un nid libre
-        // (`+0xc0` à 1 dans 00643ad8) et affiche sinon 006f36cc avec
-        // MessageBreedingMenu_Full. L'achat lui-même reste sur le nid de P30
-        // (004e2bd0), comme dans le guidage.
+        // 004e2368 demande P30 (004cc148) et 004e2fc8 y cherche un nid libre
+        // (`+0xc0` à 1 dans 00643ad8) : le prix est débité et le bébé posé
+        // dans ce nid (`00670858`) avant l'ouverture, l'œuf en ponte se voit
+        // donc tout de suite ; sans nid libre, 006f36cc affiche
+        // MessageBreedingMenu_Full.
         if habitat_buy_click(
             self.guide6.get(),
             self.step(),
             self.panel.as_ref().and_then(|panel| panel.fiche_at(p, w)),
         ) {
             if self.nursery_panel.is_some() {
+                let full = nursery_full(&self.nursery.borrow());
+                if !full {
+                    self.adopt_baby(elapsed);
+                }
                 self.page = Some(DrawerPage::Nursery);
                 self.step_started.set(elapsed);
-                let full = nursery_full(&self.nursery.borrow());
                 self.nest_dialog = full.then_some(free_nursery::Dialog::Full);
             }
             return true;
@@ -3116,6 +3120,42 @@ mod tests {
             assert_eq!(hud.guide6.get(), 0);
             assert!(hud.nursery.borrow().now_ms() > 31200);
             assert_eq!(hud.nursery_spent.get(), family.prices()[1]);
+            // Hors tutoriel, la fiche 3 de P6 pose l'œuf dans le nid libre
+            // (004e2fc8 : 008087d0 puis 00670858) et ouvre la nurserie.
+            let button = (0..640)
+                .find_map(|y| {
+                    (0..960)
+                        .map(|x| vec2(x as f32, y as f32))
+                        .find(|&p| hud.panel.as_ref().unwrap().fiche_at(p, 960) == Some(3))
+                })
+                .unwrap();
+            let avant = hud.nursery_spent.get();
+            assert!(hud.release_at([960, 640], button, 90000, Some(family)));
+            assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
+            assert!(hud.nest_dialog.is_none());
+            assert_eq!(
+                hud.nursery.borrow().slots()[0].species,
+                hud.habitat_entity.clone().unwrap()
+            );
+            assert_eq!(hud.nursery.borrow().slots()[0].state, 0);
+            assert!(hud.nursery_spent.get() > avant);
+            // Trois nids pris : le clic n'encaisse plus et affiche le message.
+            hud.page = None;
+            {
+                let mut nursery = hud.nursery.borrow_mut();
+                let mut file =
+                    reborn_formats::breeding::BreedingFile::parse(&nursery.to_plaintext()).unwrap();
+                for slot in &mut file.slots {
+                    slot.state = 5;
+                    slot.flag = 0;
+                }
+                *nursery = reborn_core::breeding::Nursery::new(file);
+            }
+            let spent = hud.nursery_spent.get();
+            assert!(hud.release_at([960, 640], button, 91000, Some(family)));
+            assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
+            assert_eq!(hud.nest_dialog, Some(free_nursery::Dialog::Full));
+            assert_eq!(hud.nursery_spent.get(), spent);
         });
     }
 
