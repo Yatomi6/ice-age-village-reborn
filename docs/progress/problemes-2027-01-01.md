@@ -71,8 +71,18 @@ Capture de référence (hors dépôt) : `/tmp/ref-serre-boutique.png`
 - En **frottant les œufs** pendant l'éclosion, il n'y a **pas de cœurs**.
 - Les **pièces ne sont pas en face de leur nombre** (décalage).
 
+### J. Bonus d'une décoration dans son interface
+
+Quand on **clique sur une décoration** posée, son interface doit afficher son
+**bonus en pourcentage**. Capture de référence (hors dépôt) :
+`/tmp/ref-deco-bonus.png`
+(original : `/tmp/pi-clipboard-56b0e921-9342-4178-803e-475dbe630e77.png`).
+
+À rapprocher du problème **E** (zone d'influence et bonus pendant le
+déplacement) : même source (le bonus de la décoration), deux affichages.
+
 ## État des lots en cours / à lancer
 
 - Restent sur la tranche 1 : **dialogue de Sid** (fenêtre + Sid en bas),
   **Manny et Sid du mauvais côté / pas assez gros**.
-- À proposer : A, B, C, D, E, F, G, H, I.
+- À proposer : A, B, C, D, E, F, G, H, I, J.
