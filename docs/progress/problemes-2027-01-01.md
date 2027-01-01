@@ -1,3 +1,5 @@
+> **Liste remplacée** par [problemes-ouverts.md](problemes-ouverts.md) (liste unique, sans distinction de date). Page gardée pour l'historique.
+
 # Problèmes signalés le 1er janvier 2027
 
 Retours du propriétaire après les lots `codex-menu` et `codex-deplacement-batiments`.

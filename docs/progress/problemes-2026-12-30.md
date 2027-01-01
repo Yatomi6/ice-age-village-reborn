@@ -1,3 +1,5 @@
+> **Liste remplacée** par [problemes-ouverts.md](problemes-ouverts.md) (liste unique, sans distinction de date). Page gardée pour l'historique.
+
 # Problèmes signalés par le propriétaire — 30 décembre 2026 (essai du soir)
 
 Liste consolidée de ce qui reste à corriger, telle que le propriétaire l'a
