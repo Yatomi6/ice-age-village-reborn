@@ -892,6 +892,9 @@ pub(crate) mod tests {
             task.name = name.into();
             task.kind = kind;
             task.entity = "ani_test".into();
+            // `006ce860` (recherche 278) : pour kind 19 avec f0 = 2, la cible
+            // est le compteur `c`, pas `e`.
+            task.c = 600;
             task.e = 600;
             log.defs[0].tasks.push(name.into());
             log.tasks.insert(name.into(), task);

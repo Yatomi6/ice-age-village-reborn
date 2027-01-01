@@ -20,3 +20,10 @@
   11 et 13. 00577c60, 0057820c et 00578330 via 0061bcbc et
   0061bddc donnent les frames 0, 4 et 10 de 24_000 (00543434).
   Portrait standard selon 0165b5b0. P9 du tutoriel conserve sa suite guidée.
+
+Pour les événements, voir aussi [23](23-quest-rewards.md), notamment
+006caac0 (achat), 00710a04 (production), 0070df88 (nourrir) et
+006c6428. Pour Coins1, le décodage actuel de 21_004 rectifie le nom de
+champ historique de la recherche 23. Le montant cible correspond à c
+(+7c, mode f0=2), pas à e. Les statuts commencés et non terminés
+restent destinataires des récoltes indépendamment du dernier P8 consulté.

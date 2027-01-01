@@ -519,6 +519,12 @@ pub(super) fn accept_offer(log: &mut QuestLog, index: Option<usize>, now: u64) -
 fn objective_count(log: &QuestLog, def: &QuestDef, task: &TaskDef) -> u32 {
     if log.is_task_done(&def.name, &task.name) {
         u32::from(task.c)
+    } else if task.kind == 19 && task.f0 == 2 {
+        log.collected
+            .get(&def.name)
+            .copied()
+            .unwrap_or(0)
+            .min(u64::from(task.c)) as u32
     } else {
         log.progress.get(&task.name).copied().unwrap_or(0)
     }
@@ -1286,6 +1292,12 @@ mod tests {
                 assert!(hud.release_at(size, button(&hud, Phase::Tasks), t + 3001, None));
                 assert!(hud.quest_entries.borrow()[rank].accepted);
             }
+            // Le portrait a laissé place à l'icône. Relire saute P24.
+            assert!(hud.release_at(size, tab, 15000, None));
+            draw(&hud, 16000);
+            let at = hud.goal_center(1, width, 16000).unwrap();
+            assert!(hud.release_at(size, at * unit, 16001, None));
+            assert!(hud.release_at(size, button(&hud, Phase::Tasks), 16002, None));
             let target = hud.habitat_entity.as_deref().unwrap();
             hud.quests
                 .borrow_mut()
@@ -1336,6 +1348,19 @@ mod tests {
             assert!(scene
                 .quest_marker_rect(offer(log.def("CompleteFamily1").unwrap()).unwrap())
                 .is_none());
+            let wall = log.tasks[&log.def("Placement1").unwrap().tasks[0]]
+                .entity
+                .clone();
+            drop(log);
+            for kind in [4, 29] {
+                hud.quests
+                    .borrow_mut()
+                    .on_village_objective(kind, &wall, 18000);
+            }
+            hud.update(18001);
+            draw(&hud, 18002);
+            capture("p9-manny");
+            assert!(hud.quest_reward.borrow().is_some());
         });
     }
 

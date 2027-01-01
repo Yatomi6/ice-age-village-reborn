@@ -333,15 +333,29 @@ impl QuestLog {
             .or_else(|| self.on_entity_event(51, entity, 1, now_ms))
     }
 
+    fn started_names(&self) -> Vec<String> {
+        self.statuses.iter()
+            .filter(|s| status_started(s) && !status_completed(s))
+            .map(|s| s.name.clone()).collect()
+    }
+
+    /// 00710a04, 006c6428. Une récolte est transmise à chaque quête
+    /// acceptée, même si le dernier P8 ouvert concernait une autre quête.
+    pub fn on_village_harvest(&mut self, entity: &str, coins: u64, now: u64) {
+        let selection = self.active.take();
+        for name in self.started_names() {
+            self.active = Some(name);
+            self.harvest(entity, coins, now);
+        }
+        self.active = selection.filter(|q| self.is_started(q) && !self.is_completed(q));
+    }
+
     /// Objectifs unitaires du village (21_004, recherche 277).
     /// 006f1e9c compare la pose confirmée. Pour 12, l'appelant doit avoir
     /// constaté la famille complète (004e56fc), jamais un simple incrément.
     pub fn on_village_objective(&mut self, kind: u16, entity: &str, now: u64) {
-        if !matches!(kind, 4 | 12 | 29) { return; }
-        let started: Vec<_> = self.statuses.iter()
-            .filter(|s| status_started(s) && !status_completed(s))
-            .map(|s| s.name.clone()).collect();
-        for name in started {
+        if !matches!(kind, 2 | 4 | 12 | 18 | 29) { return; }
+        for name in self.started_names() {
             let Some(def) = self.def(&name) else { continue };
             let matching: Vec<_> = def.tasks.iter().filter(|key| {
                 !self.is_task_done(&name, key) && self.tasks.get(*key).is_some_and(|t|
@@ -536,7 +550,9 @@ impl QuestLog {
                 continue;
             }
             if let Some(td) = self.tasks.get(t) {
-                if td.kind == 19 && amount >= td.e as u64 {
+                // 006ce860, 21_004 (recherche 278).
+                let target = if td.f0 == 2 { u64::from(td.c) } else { u64::from(td.e) };
+                if td.kind == 19 && amount >= target {
                     self.mark_done(&quest, t, now_ms);
                     changed = true;
                 }
@@ -680,7 +696,7 @@ pub(crate) mod tests {
         let mut log = QuestLog::from_data(&quest_table(), &task_table()).unwrap().with_statuses(vec![]);
         let task = log.tasks.get_mut("Test1_Task1").unwrap();
         task.kind = 19;
-        task.e = 100;
+        task.c = 100;
         assert_eq!(log.harvest("test", 40, 1000), None);
         assert_eq!(log.harvest("test", 60, 2000).as_deref(), Some("Test1"));
         assert_eq!(log.harvest("test", 100, 3000), None);
@@ -716,8 +732,26 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn village_harvest_uses_the_counter_target_even_without_an_open_panel() {
+        let mut log = one_task(19, 100, "", 5);
+        log.tasks.get_mut("Test1_Task1").unwrap().f0 = 2;
+        log.on_village_harvest("animal", 100, 1);
+        assert!(log.collected.is_empty());
+        assert!(log.accept("Test1", 2));
+        log.active = None;
+        log.on_village_harvest("animal", 40, 3);
+        assert!(!log.is_completed("Test1"));
+        assert_eq!(log.collected["Test1"], 40);
+        log.on_village_harvest("animal", 60, 4);
+        assert!(log.is_completed("Test1"));
+        log.on_village_harvest("animal", 10, 5);
+        assert_eq!(log.collected["Test1"], 100);
+        assert!(log.active.is_none());
+    }
+
+    #[test]
     fn village_objectives_require_acceptance_and_the_matching_entity() {
-        for kind in [4,12,29] {
+        for kind in [2,4,12,18,29] {
             let mut log=one_task(kind,1,"target",0);
             let task=log.tasks.get_mut("Test1_Task1").unwrap();
             task.f0=2;

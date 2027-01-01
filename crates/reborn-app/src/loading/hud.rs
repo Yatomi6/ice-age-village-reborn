@@ -701,6 +701,10 @@ impl Habitat {
     /// valide la réplique sur **tout l'écran** (research 78) : ni une
     /// sélection d'objet, ni la pose, ni les boutons du HUD ne doivent le
     /// recevoir avant elle. `005e1844` traite P55 au sommet de la pile.
+    pub(in crate::loading) fn quest_modal_open(&self) -> bool {
+        self.quest_reward.borrow().is_some() || self.quest_panel.borrow().is_some()
+    }
+
     pub(crate) fn dialogue_p55_open(&self) -> bool {
         self.quest_reply_open()
             || self
@@ -1809,7 +1813,7 @@ impl Habitat {
         {
             self.open_quests();
         }
-        if self.can_edit() && self.page.is_none() && self.show_next_reward(elapsed) {
+        if self.can_edit() && self.show_next_reward(elapsed) {
             return;
         }
         let tail = self
@@ -2221,8 +2225,7 @@ impl Habitat {
             && self.step() == Stage::Exhausted
             && !self.level_up_open()
             && self.guide6.get() == 0
-            && self.quest_panel.borrow().is_none()
-            && self.quest_reward.borrow().is_none()
+            && !self.quest_modal_open()
             && !self.quest_reply_open()
             && self
                 .second
@@ -3012,6 +3015,9 @@ impl Habitat {
                     }
                 } else {
                     self.purchases[order.slot] += order.cost;
+                    self.quests
+                        .borrow_mut()
+                        .on_village_objective(2, &order.name, now);
                     // 0070bdd0 : l'habitat acheté reçoit sa famille.
                     scene.arrive_family(&self.quest_cache, &order.name, index, now);
                 }
@@ -3077,15 +3083,15 @@ impl Habitat {
         let amount = match action {
             Production::Feed => {
                 // 0070df88 : événement 18 et gain de type 2, au moins une unité.
-                self.quests
-                    .borrow_mut()
-                    .on_entity_event(18, &model.name, 1, elapsed);
+                let mut log = self.quests.borrow_mut();
+                log.on_entity_event(18, &model.name, 1, elapsed);
+                log.on_village_objective(18, &model.name, elapsed);
                 xp.max(1)
             }
             Production::Collect | Production::Attraction => {
                 self.quests
                     .borrow_mut()
-                    .harvest(&model.name, coins, elapsed);
+                    .on_village_harvest(&model.name, coins, elapsed);
                 // Réglage de test : multiplicateur des pièces de récolte.
                 crate::debug_menu::coin_gain(coins)
             }
