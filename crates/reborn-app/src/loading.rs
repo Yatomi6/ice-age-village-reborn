@@ -594,7 +594,9 @@ impl LoadingScreen {
         // `land_lock` à 1) : `004c743c` les rouvre au chargement.
         let saved_plots = profile_path
             .as_deref()
-            .map(profile::load_plots)
+            .map(|path| {
+                profile::load_plots_for_world(path, reborn_core::collections::World::Ice)
+            })
             .unwrap_or_default();
         let projection = Some(village::Projection::load(cache, true, &saved_plots)?);
         let preview = Some(intro::hud::Habitat::load(
@@ -1497,7 +1499,11 @@ impl LoadingScreen {
             return;
         }
         if let Some(path) = &profile_path {
-            if let Err(err) = profile::store_plot(path, parcel) {
+            if let Err(err) = profile::store_plot_for_world(
+                path,
+                reborn_core::collections::World::Ice,
+                parcel,
+            ) {
                 eprintln!(
                     "Extension non enregistrée dans IceAgeMap ({}): {err}",
                     path.display()
