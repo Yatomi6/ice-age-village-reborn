@@ -7,6 +7,8 @@ pub(super) enum Dialog {
     Unlock(usize, i64),
     Missing(i64),
     NoFamily,
+    /// `004e2fc8` : aucun nid libre (`+0xc0`), `MessageBreedingMenu_Full`.
+    Full,
 }
 
 impl Habitat {
@@ -110,7 +112,9 @@ impl Habitat {
             return;
         };
         if let Some(dialog) = self.nest_dialog {
-            if matches!(dialog, Dialog::NoFamily | Dialog::Missing(_)) || panel.cancel_hit(p, w) {
+            if matches!(dialog, Dialog::NoFamily | Dialog::Missing(_) | Dialog::Full)
+                || panel.cancel_hit(p, w)
+            {
                 self.nest_dialog = None;
             } else if panel.confirmation_hit(p, w) {
                 self.nest_dialog = None;

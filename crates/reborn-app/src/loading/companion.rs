@@ -549,7 +549,10 @@ impl InstantDialog {
             self.pos(i, w) + vec2((self.rows[i][5] >> 1) as f32, (self.rows[i][6] >> 1) as f32)
         };
         use free_nursery::Dialog;
-        let notice = matches!(hud.nest_dialog, Some(Dialog::Missing(_) | Dialog::NoFamily));
+        let notice = matches!(
+            hud.nest_dialog,
+            Some(Dialog::Missing(_) | Dialog::NoFamily | Dialog::Full)
+        );
         let zone = if notice { 21 } else { 4 };
         if !notice {
             self.background
@@ -587,6 +590,12 @@ impl InstantDialog {
             Some(Dialog::NoFamily) => hud
                 .quest_lang
                 .get("MessageBreedingMenu_NoFamilies")
+                .map(str::to_owned),
+            // 004e2fc8 : aucun nid libre (`+0xc0`) → 006f36cc avec
+            // MessageBreedingMenu_Full.
+            Some(Dialog::Full) => hud
+                .quest_lang
+                .get("MessageBreedingMenu_Full")
                 .map(str::to_owned),
             Some(Dialog::Unlock(_, price)) => hud
                 .quest_lang
@@ -709,8 +718,6 @@ pub(super) struct Panel {
     pub(super) title: String,
     pub(super) buy: String,
     pub(super) complete: String,
-    /// Libellé localisé de l'espèce (état 2/3), cf. `species_label`.
-    pub(super) species: String,
     selection_state: std::cell::Cell<u16>,
     picture: Sprite,
     picture_frame: usize,
@@ -862,7 +869,7 @@ impl Panel {
                             .all(|&i| p7.get(i).is_some_and(|r| r.len() == 16))
                 }),
             price,
-            title: lang.get(&model.loc_key)?.to_owned(),
+            title: species_label(lang, &model.loc_key)?,
             captions: [
                 lang.get("MessageContextButtonMove")?.to_owned(),
                 lang.get("MessageContextButtonPutAway")?.to_owned(),
@@ -877,7 +884,6 @@ impl Panel {
             // localisée `loc_key` (tables.rs, ligne 300) ; le binaire l'affiche
             // via `getLangString`. La planche `21_001` donne `ElementName_Ani_Sloth`
             // pour le modèle `ani_sloth` (lang/22.pak_000.bin, research/225).
-            species: species_label(lang, &model.loc_key)?,
             held: Default::default(),
             selection_state: std::cell::Cell::new(FRESH_SELECTION_STATE),
             picture,
@@ -1101,7 +1107,7 @@ impl Panel {
         self.selection_state.set(state);
     }
     fn label(&self) -> &str {
-        action_label(self.selection_state.get(), &self.buy, &self.species)
+        action_label(self.selection_state.get(), &self.buy, &self.complete)
     }
     /// Fiche 16 : `FUN_00572dbc` avec le bonus de décoration cumulé de
     /// l'habitat placé (`objet+0x27c`, `FUN_00499c54`). Bonus nul : texte
@@ -1141,8 +1147,15 @@ impl Panel {
             }
         }
         for i in [6, 8, 9] {
-            hud.buttons
-                .draw(if i == 9 { 93 } else { frame(i) }, pos(i) * unit, unit);
+            hud.buttons.draw(
+                if i == 9 {
+                    paw_frame(self.selection_state.get())
+                } else {
+                    frame(i)
+                },
+                pos(i) * unit,
+                unit,
+            );
         }
         let font = Font::new(
             Atlas {
@@ -1289,11 +1302,25 @@ fn species_label(lang: &LoadedLang, loc_key: &str) -> Option<String> {
     lang.get(loc_key).map(str::to_owned)
 }
 
-fn action_label<'a>(state: u16, buy: &'a str, species: &'a str) -> &'a str {
+// 00573104 : état 1 → `MessageContextButtonBuy` (« Trouver amie ») ;
+// états 2/3 → `MessageContextButtonComplete` (« Bébé : ») quand aucun nid
+// n'est prêt, en cours ou à récupérer (`00670618`, `00670738`) ; état 4 →
+// `MessageContextButtonChangeHabitat` + ` \[%i]`.
+fn action_label<'a>(state: u16, buy: &'a str, baby: &'a str) -> &'a str {
     match state {
-        2 | 3 => species,
+        2 | 3 => baby,
         _ => buy,
     }
+}
+
+// 005e0850 cas 6 (ELF 0x4e0850, ``strh`` en 0x4e0b58) : la fiche 9 de
+// `19_006` reçoit la frame `+0xec + 0x5c`, soit 93 à 96 pour un à quatre
+// animaux dans l'habitat. Ces frames de `24_004` empilent 1 à 4 empreintes
+// pleines sur les quatre empreintes vides (research/226).
+const PAW_FRAME_BASE: usize = 92;
+
+fn paw_frame(state: u16) -> usize {
+    usize::from(state) + PAW_FRAME_BASE
 }
 
 fn picture_frame_and_rect(
@@ -2381,6 +2408,17 @@ mod tests {
         assert_eq!(picture_animation(u16::MAX, 1), None);
     }
 
+    // 005e0850 cas 6 : `+0xec + 0x5c` ; les frames 93..96 de `24_004`
+    // données par le cache portent 1 à 4 empreintes pleines.
+    #[test]
+    fn paw_frame_follows_the_habitat_animal_count() {
+        assert_eq!(paw_frame(1), 93);
+        assert_eq!(paw_frame(2), 94);
+        assert_eq!(paw_frame(3), 95);
+        assert_eq!(paw_frame(4), 96);
+        assert_eq!(PAW_FRAME_BASE, 0x5c);
+    }
+
     #[test]
     fn species_label_is_the_localized_element_name() {
         let mut lang = LoadedLang { entries: vec![] };
@@ -2389,14 +2427,14 @@ mod tests {
             .push(("ElementName_Ani_Sloth".into(), "Sloth".into()));
         let label = species_label(&lang, "ElementName_Ani_Sloth").unwrap();
         assert_eq!(label, "Sloth");
-        assert_eq!(action_label(3, "Buy", &label), "Sloth");
     }
 
     #[test]
     fn action_label_follows_habitat_state() {
-        assert_eq!(action_label(1, "Buy", "Sloth"), "Buy");
-        assert_eq!(action_label(2, "Buy", "Sloth"), "Sloth");
-        assert_eq!(action_label(3, "Buy", "Sloth"), "Sloth");
+        assert_eq!(action_label(1, "Trouver amie", "Bébé :"), "Trouver amie");
+        assert_eq!(action_label(2, "Trouver amie", "Bébé :"), "Bébé :");
+        assert_eq!(action_label(3, "Trouver amie", "Bébé :"), "Bébé :");
+        assert_eq!(action_label(4, "Trouver amie", "Bébé :"), "Trouver amie");
         assert_eq!(GUIDE6_SELECTION_STATE, 2);
     }
 
