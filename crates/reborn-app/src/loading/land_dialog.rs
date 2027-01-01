@@ -733,6 +733,33 @@ mod tests {
     }
 
     #[test]
+    #[ignore = "cache privé REBORN_TEST_CACHE"]
+    fn p14_card_heights_and_positions_from_cache() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let rows = records(&std::fs::read(cache.join("blobs/19_020.bin")).unwrap()).unwrap();
+        let sheet = load_header(&cache, "28_001").unwrap();
+        let root = panel_root(&rows);
+        for (slot, row) in [(0, 6), (1, 12)] {
+            assert_eq!(rows[row][5], 201);
+            let bounds = sheet.frames[rows[row][6] as usize].bounds.unwrap();
+            assert_eq!(
+                (bounds.x, bounds.y, bounds.w, bounds.h),
+                (-107, -129, 214, 258)
+            );
+            let (origin, scale) = layout(&rows[row], 1137, root);
+            assert_eq!(scale, Vec2::ONE);
+            assert_eq!(origin.y + f32::from(bounds.y), 311.);
+            assert_eq!(rows[24 + slot][6], 250);
+            assert_eq!(rows[row + 1][6], 30);
+            assert_eq!(rows[row + 3][6], 47);
+            let center =
+                |variant| card_x(&rows, variant, slot).map(|x| x + 1137 * root / 960 - root);
+            assert_eq!(center(0), [Some(553), Some(844)][slot]);
+            assert_eq!(center(3), [Some(701), None][slot]);
+        }
+    }
+
+    #[test]
     fn text_rows_keep_their_table_position() {
         // Texte type 7 : meme decalage d'ancre que les images, echelle 1.
         let mut row = vec![0i16; 16];
