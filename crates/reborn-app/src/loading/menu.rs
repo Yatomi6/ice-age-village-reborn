@@ -966,7 +966,9 @@ fn menu_capture() {
                     for i in 1..=4 {
                         hud.menu_drag(start - vec2(0., 100. * i as f32), width, false)
                     }
-                    click(&mut hud, start - vec2(0., 400.));
+                    // Coin haut-gauche de la grille : hors des cartes, donc
+                    // sans achat d'animal depuis 004dcfd0 (U071).
+                    click(&mut hud, pos(19, 143) + vec2(2., 6.));
                     snapshot(&hud, 1901);
                     hud.market.as_ref().unwrap().check_scrolled_info(width);
                     snapshot(&hud, 1902);
@@ -975,7 +977,6 @@ fn menu_capture() {
                     for (tab, id) in [
                         (173, 0),
                         (87, 1),
-                        (87, 2),
                         (87, 2),
                         (88, 7),
                         (84, 2),
@@ -1047,7 +1048,9 @@ fn menu_capture() {
                         }
                         assert_eq!(hud.wallet(family), wallet);
                     }
-                    for id in [1, 2, 7] {
+                    // Le glissement vers le bas suit la liste native
+                    // 8, 0, 1, 2, 10 (Amis), 7 (00621a90).
+                    for id in [1, 2, 10, 7] {
                         let at = pos(19, 87) + vec2(80., 23.);
                         hud.menu_drag(at, width, true);
                         click(&mut hud, pos(19, 85) + vec2(80., 23.));

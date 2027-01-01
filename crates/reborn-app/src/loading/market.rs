@@ -40,7 +40,10 @@ pub(super) enum Release {
     Place(Order),
     Ignored,
     Turn,
+    /// Bébé de l'habitat (fiche 34, P30 → P19).
     Purchase,
+    /// Animal acheté en boutique libre (004dcfd0, type 0).
+    Animal(Order),
     Section(i32),
     Close,
 }
@@ -79,6 +82,9 @@ struct Card {
     title: String,
     lock: Option<String>,
     order: Option<Order>,
+    animal_order: Option<Order>,
+    /// Première carte de la catégorie 0 quand le prix du bébé est appliqué.
+    baby: bool,
     animal: bool,
     info: market_info::Info,
     price: CoinPrice,
@@ -159,7 +165,11 @@ impl Market {
         }
         if section == 0 {
             let amount = price.unwrap_or_else(|| initial.prices()[0]);
-            self.cards.first_mut()?.price = CoinPrice::load(cache, lang, amount, 22, false)?;
+            let card = self.cards.first_mut()?;
+            card.price = CoinPrice::load(cache, lang, amount, 22, false)?;
+            // Le prix du bébé n'est fourni que si l'habitat peut l'accueillir
+            // (0066feac, research/258) : sans lui la carte reste l'animal.
+            card.baby = price.is_some();
         }
         self.breeding = breeding;
         self.baby_price = price;
@@ -370,7 +380,7 @@ impl Market {
                 catalog.len(),
             )
         } else {
-            reborn_core::shop::animal_unlock_counts(models, &offers, &settings, level)?
+            reborn_core::shop::animal_unlock_counts(models, &offers, &settings, level, section)?
         };
         let counter_text = reborn_core::shop::format_unlocked_counter(
             unlocked_count,
@@ -419,7 +429,7 @@ impl Market {
             return None;
         }
         frames.entry(CLOSE_SHEET).or_default().push(CLOSE_PRESSED);
-        let icons = std::rc::Rc::new(Sprite::load(cache, 0, &[22, 29])?);
+        let icons = std::rc::Rc::new(Sprite::load(cache, 0, &[22, 29, 50])?);
         let info_icons = market_info::Info::assets(cache, frames.get_mut(&201)?)?;
         let mut cards = Vec::new();
         let mut textures = BTreeMap::new();
@@ -461,10 +471,13 @@ impl Market {
             } else {
                 i64::from(offer.price)
             };
+            // 00502968 : offre `+0x6c` nul → format `\[22]%s` ; 00502978 : un
+            // → `\[29]%s` ; sinon 0050302c → `\[50]%s`. Les trois clés sont
+            // voisines dans le `.so` (ELF 0x155fbbe, 0x155fbc6, 0x155fbce).
             let icon = match offer.flags {
                 0 => 22,
                 1 => 29,
-                _ => return None,
+                _ => 50,
             };
             let price = CoinPrice::with_icon(icons.clone(), lang, value, icon, false)?;
             validate(&price.number, font, font_header)?;
@@ -561,6 +574,22 @@ impl Market {
                 } else {
                     None
                 },
+                // 004dcfd0 branche type 0 : le prix ordinaire est débité du
+                // slot de la monnaie de l'offre (008087d0 / 008085cc).
+                animal_order: if free_level.is_some()
+                    && lock.is_none()
+                    && model.type_ == 0
+                    && value > 0
+                {
+                    reborn_core::shop::displayed_balance_index(offer.flags).map(|slot| Order {
+                        name: model.name.clone(),
+                        slot,
+                        cost: value,
+                    })
+                } else {
+                    None
+                },
+                baby: false,
                 lock,
                 animal,
                 info,
@@ -683,7 +712,7 @@ impl Market {
             return self
                 .tabs
                 .iter()
-                .filter(|(i, id)| *id != 10 && *i != 173 && ((*i > 86) == below))
+                .filter(|(i, _)| *i != 173 && ((*i > 86) == below))
                 .min_by_key(|(i, _)| i.abs_diff(86))
                 .map(|(_, id)| *id);
         } else {
@@ -693,7 +722,7 @@ impl Market {
             .iter()
             .find(|(i, _)| *i == row)
             .map(|(_, id)| *id)
-            .filter(|id| *id != 10 && *id != self.section)
+            .filter(|id| *id != self.section)
     }
     fn hit(&self, p: Vec2, w: i32) -> bool {
         self.price_at(p, w).is_some()
@@ -706,7 +735,16 @@ impl Market {
             .iter()
             .enumerate()
             .find_map(|(i, card)| {
-                if card.lock.is_some() || (card.order.is_none() && (self.section != 0 || i != 0)) {
+                if card.lock.is_some() {
+                    return None;
+                }
+                // Profil guidé : seule la première carte de la catégorie 0
+                // (le bébé de l'habitat) répond. En boutique libre, les
+                // animaux non verrouillés s'achètent (004dcfd0).
+                let buyable = card.order.is_some()
+                    || card.animal_order.is_some()
+                    || (self.level.is_none() && self.section == 0 && i == 0);
+                if !buyable {
                     return None;
                 }
                 let idx = card.row + 2;
@@ -742,7 +780,7 @@ impl Market {
         self.cards
             .iter()
             .filter(|c| c.lock.is_none())
-            .map(|c| c.order.as_ref().unwrap())
+            .filter_map(|c| c.order.as_ref())
     }
     #[cfg(test)]
     pub(super) fn test_price(&self, w: i32, locked: bool) -> Vec2 {
@@ -824,10 +862,20 @@ impl Market {
         if (self.level.is_none() && start != p) || self.price_at(start, w) != Some(index) {
             return Release::Ignored;
         }
-        self.cards[index]
-            .order
-            .clone()
-            .map_or(Release::Purchase, Release::Place)
+        let card = &self.cards[index];
+        if let Some(order) = card.order.clone() {
+            return Release::Place(order);
+        }
+        // Carte du bébé (prix de 00670858) : l'achat passe par 004e2bd0.
+        if card.baby {
+            return Release::Purchase;
+        }
+        if self.level.is_some() {
+            if let Some(order) = card.animal_order.clone() {
+                return Release::Animal(order);
+            }
+        }
+        Release::Purchase
     }
     pub(super) fn draw(
         &self,
@@ -1199,6 +1247,105 @@ fn market_capture() {
         let origin = market.pos(CLOSE_RING, w);
         assert!(market.close_hit(origin + vec2(36., 0.), w));
         assert!(!market.close_hit(origin + vec2(44., 0.), w));
+    });
+}
+
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn market_tabs_capture() {
+    use macroquad::prelude::*;
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        let mut scene = screen.projection.take().unwrap();
+        scene.passage.begin(0);
+        scene.update_camera(0, Stage::Exhausted, false).unwrap();
+        let mut family = scene.family().unwrap();
+        family.stage = Stage::Exhausted;
+        hud.family.set(Some(family));
+        hud.step = Stage::Exhausted;
+        hud.tutorial_over.set(true);
+        let size = [screen_width() as u32, screen_height() as u32];
+        let width = (screen_width() * REFERENCE_HEIGHT / screen_height()) as i32;
+        let unit = vec2(
+            screen_width() / width as f32,
+            screen_height() / REFERENCE_HEIGHT,
+        );
+        let snapshot = |hud: &Habitat, name: &str| {
+            clear_background(BLACK);
+            hud.draw(&screen, size, 100000, None);
+            get_screen_data().export_png(&format!("{root}/{name}.png"));
+        };
+        for id in [0, 1, 2, 7, 10] {
+            hud.open_catalog(id, 1000).expect("catégorie");
+            snapshot(&hud, &format!("onglet-{id}"));
+            let n = hud.market.as_ref().unwrap().cards.len();
+            eprintln!("Catégorie {id} : {n} cartes");
+        }
+        // Achat d'un animal de la catégorie 0 : solde avant et après le clic.
+        hud.open_catalog(0, 1000).unwrap();
+        let before = hud.wallet(family);
+        let membres = hud.members.get();
+        eprintln!("Soldes avant achat : {before:?}, occupants {membres}");
+        let cible = {
+            let market = hud.market.as_ref().unwrap();
+            market
+                .cards
+                .iter()
+                .filter(|c| c.lock.is_none() && !c.baby)
+                .filter_map(|c| {
+                    let o = c.animal_order.as_ref()?;
+                    let p = market.pos(c.row + 2, width) + vec2(0., c.dy + market.scroll);
+                    market.in_row(143, p, width).then_some((o, p))
+                })
+                .find(|(o, _)| before[o.slot] >= o.cost)
+                .map(|(o, p)| (o.clone(), p))
+                .expect("animal achetable")
+        };
+        eprintln!("Achat essayé : {} ({})", cible.0.name, cible.0.cost);
+        hud.market.as_mut().unwrap().drag(cible.1, width, true);
+        assert!(hud.release_at(size, cible.1 * unit, 1000, None));
+        let after = hud.wallet(family);
+        eprintln!(
+            "Soldes après achat : {after:?}, occupants {}",
+            hud.members.get()
+        );
+        assert_eq!(after[cible.0.slot], before[cible.0.slot] - cible.0.cost);
+        // 00709b84 : l'occupant supplémentaire n'est compté que pour
+        // l'espèce de l'habitat courant (le choix parmi `list_str` : U071).
+        let meme_espece = hud.habitat_entity.as_deref() == Some(cible.0.name.as_str());
+        assert_eq!(
+            hud.members.get(),
+            membres + u16::from(meme_espece),
+            "occupants de l'habitat"
+        );
+        snapshot(&hud, "onglet-0-apres-achat");
+        // Monnaie 3 (curseur Amis) : solde nul, l'achat est refusé.
+        hud.open_catalog(10, 1000).unwrap();
+        let celui = {
+            let market = hud.market.as_ref().unwrap();
+            market
+                .cards
+                .iter()
+                .filter(|c| c.lock.is_none())
+                .filter_map(|c| {
+                    let o = c.animal_order.as_ref()?;
+                    let p = market.pos(c.row + 2, width) + vec2(0., c.dy + market.scroll);
+                    market.in_row(143, p, width).then_some((o.clone(), p))
+                })
+                .next()
+        };
+        if let Some((o, p)) = celui {
+            eprintln!(
+                "Achat Amis essayé : {} ({}, case {})",
+                o.name, o.cost, o.slot
+            );
+            hud.market.as_mut().unwrap().drag(p, width, true);
+            assert!(hud.release_at(size, p * unit, 2000, None));
+            assert_eq!(hud.wallet(family), after, "fonds insuffisants");
+        }
     });
 }
 

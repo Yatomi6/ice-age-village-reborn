@@ -2067,6 +2067,54 @@ impl Habitat {
             .get()
             .is_some_and(|f| self.wallet(f)[order.slot] >= order.cost)
     }
+    // 004dcfd0 branche type 0 : 008087d0 contrôle le solde du slot de la
+    // monnaie de l'offre, puis l'animal rejoint l'habitat (00709b84, +0xec).
+    fn buy_animal(&mut self, order: &market::Order, elapsed: u64) -> bool {
+        let Some(family) = self.family.get() else {
+            return false;
+        };
+        let balances = self.wallet(family);
+        let Some(balance) = balances.get(order.slot).copied() else {
+            eprintln!(
+                "P19 : monnaie {} hors du portefeuille affiché, achat de {} refusé (U071).",
+                order.slot, order.name
+            );
+            return false;
+        };
+        if balance < order.cost {
+            // 008087d0 faux : son `sfx_ui_denied` et le dialogue par monnaie
+            // (table 01658fa8) restent hors périmètre (U071).
+            eprintln!(
+                "P19 : achat de {} refusé, solde {balance} < prix {} (008087d0 ; U071).",
+                order.name, order.cost
+            );
+            return false;
+        }
+        let Some(paid) = self.purchases.get_mut(order.slot) else {
+            eprintln!(
+                "P19 : monnaie {} non débitable sur ce profil, achat de {} refusé (U071).",
+                order.slot, order.name
+            );
+            return false;
+        };
+        *paid += order.cost;
+        // 00709b84 : un occupant de plus dans l'habitat, plafond 4. Le choix
+        // de l'habitat parmi `list_str` n'est pas décodé (U071).
+        if self.habitat_entity.as_deref() == Some(order.name.as_str()) {
+            let count = self.members.get();
+            if count < 4 {
+                self.members.set(count + 1);
+            }
+        }
+        self.step_started.set(elapsed);
+        eprintln!(
+            "P19 : achat de {} validé, solde {}, occupants {}.",
+            order.name,
+            balance - order.cost,
+            self.members.get()
+        );
+        true
+    }
     pub(in crate::loading) fn begin_purchase(
         &mut self,
         scene: &mut crate::loading::village::Projection,
@@ -2323,6 +2371,8 @@ impl Habitat {
                             if self.affordable(&order) {
                                 self.order = Some(order)
                             }
+                        } else if let market::Release::Animal(order) = result {
+                            self.buy_animal(&order, elapsed);
                         } else if let market::Release::Section(section) = result {
                             if self.open_catalog(section, elapsed).is_none() {
                                 eprintln!("P19 section {section} indisponible");
