@@ -14,6 +14,20 @@ use std::path::Path;
 const REFERENCE_HEIGHT: f32 = 640.0;
 const BACKGROUND_ATLAS: &str = "30_003";
 const FONT_ATLAS: &str = "1_000";
+/// Échelle « HD » des planches de panneau (`28_002`), identique à `HD` de
+/// `intro.rs` et au profil mesuré de P14 (`research/274`, `research/276`).
+const PANEL_HD: f32 = 1.33;
+/// Décalage vertical mesuré du disque de croix à 1080p (`research/276`).
+const CROSS_Y: f32 = 2.0;
+/// Cadence du curseur (allumage/extinction) et de la répétition des touches :
+/// valeurs d'ergonomie, sans contrepartie dans le blob.
+const CARET_HALF_PERIOD: f64 = 0.53;
+const KEY_REPEAT_DELAY: f64 = 0.40;
+const KEY_REPEAT_INTERVAL: f64 = 0.05;
+/// Curseur et voile de sélection du champ : l'original est une `EditText`
+/// Android, ces deux marques sont donc redessinées par le client.
+const CARET_WIDTH: f32 = 2.0;
+const SELECTION_ALPHA: f32 = 0.35;
 
 #[path = "loading/intro.rs"]
 mod intro;
@@ -272,19 +286,287 @@ pub struct LoadingScreen {
 struct Naming {
     open: bool,
     done: bool,
-    /// Texte du clavier, initialisé au libellé et modifiable jusqu’au vide.
-    text: String,
+    /// Texte, curseur et sélection du champ (EditText Android d'origine).
+    editor: FieldEditor,
+    /// Instant (s) du dernier mouvement du curseur, pour le clignotement.
+    caret_since: f64,
+    /// Croix ou bouton enfoncé par le clic courant (`0054313c`).
+    pressed: Option<NamingPress>,
+    /// Glissement en cours dans le champ (sélection à la souris).
+    dragging: bool,
+    /// Touche d'édition maintenue et prochaine répétition.
+    repeat: Option<NamingRepeat>,
     title: String,
     default_name: String,
     ok_label: String,
     /// `(x, y, w, h)` dans l'espace 960 × 640 : fiche 9 = titre, fiche 8 =
     /// champ du nom, fiche 7 = bouton de validation.
     zones: Option<[(f32, f32, f32, f32); 3]>,
-    /// Cadre du panneau (fiches 1 à 6, type 1) : sprite `row[5]`, image
-    /// `row[6]`, posé en `(row[2], row[3])`.
-    frame: Vec<(intro::Sprite, usize, [f32; 2])>,
+    /// Fiches 1 à 6, dans l'ordre de peinture (corps, personnages, fond du
+    /// champ, bouton, croix par-dessus l'anneau).
+    sprites: Vec<NamingSprite>,
+    /// Police `1_003` du libellé `MainContinue` (style `0x51d`), si le cache
+    /// la fournit ; sinon le libellé reprend la police `1_000`.
+    label: Option<NamingLabel>,
     /// Décalage horizontal de la racine (fiche 2), règle `x·w/960 − x`.
     shift_x: i16,
+}
+
+/// Nature d'une fiche peinte de `19_051`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NamingKind {
+    Cross,
+    Body,
+    Character,
+    FieldBackground,
+    Button,
+}
+
+/// Cible d'un appui : la croix (fiche 1) ou le bouton de validation (fiche 6).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NamingPress {
+    Cross,
+    Button,
+}
+
+/// Définition d'une fiche de `19_051`, sans texture : testable hors cache.
+#[derive(Clone, Copy)]
+struct NamingFicheDef {
+    kind: NamingKind,
+    /// Identifiant de planche (`row[5]`), résolu en `28_000`, `28_002`….
+    sprite: i16,
+    /// Frame au repos (`row[6]`, remplacée pour la croix par le disque mesuré).
+    rest: usize,
+    /// Frame enfoncée (`row[20]`, règle `0054313c`).
+    pressed: Option<usize>,
+    /// Frame dont la boîte sert au test de clic (`005e0850` cas `0x33`).
+    hit: Option<usize>,
+    /// Position `(row[2], row[3])`, avant décalage d'ancre.
+    pos: [f32; 2],
+    /// Échelle de la fiche (`PANEL_HD` pour `28_002`).
+    scale: f32,
+}
+
+struct NamingSprite {
+    def: NamingFicheDef,
+    sprite: intro::Sprite,
+}
+
+/// Police du libellé de bouton (`1_003`), chargée à côté de `1_000`.
+struct NamingLabel {
+    header: BspriteHeader,
+    texture: Texture2D,
+    advances: Vec<f32>,
+}
+
+#[derive(Clone, Copy)]
+struct NamingRepeat {
+    key: KeyCode,
+    next: f64,
+}
+
+/// État d'édition du champ, calqué sur l'`EditText` Android : texte, curseur
+/// et ancre de sélection en indices de caractères. Pur, testable sans rendu.
+#[derive(Clone, Debug, Default)]
+struct FieldEditor {
+    text: String,
+    cursor: usize,
+    anchor: usize,
+}
+
+impl FieldEditor {
+    /// Sélection repliée en fin de texte (`research/243` : `setSelection` à la
+    /// fin dans `classes2.dex`), texte prérempli.
+    fn new(text: &str) -> Self {
+        let end = text.chars().count();
+        Self {
+            text: text.to_owned(),
+            cursor: end,
+            anchor: end,
+        }
+    }
+
+    fn chars(&self) -> usize {
+        self.text.chars().count()
+    }
+
+    /// Indice d'octet pour un indice de caractères (borné à la fin).
+    fn byte(&self, index: usize) -> usize {
+        self.text
+            .char_indices()
+            .nth(index)
+            .map_or(self.text.len(), |(at, _)| at)
+    }
+
+    /// Bornes de la sélection en indices de caractères, si non vide.
+    fn selection(&self) -> Option<(usize, usize)> {
+        (self.anchor != self.cursor)
+            .then(|| (self.anchor.min(self.cursor), self.anchor.max(self.cursor)))
+    }
+
+    fn selected_text(&self) -> Option<&str> {
+        let (start, end) = self.selection()?;
+        Some(&self.text[self.byte(start)..self.byte(end)])
+    }
+
+    fn set_cursor(&mut self, index: usize, extend: bool) {
+        let index = index.min(self.chars());
+        self.cursor = index;
+        if !extend {
+            self.anchor = index;
+        }
+    }
+
+    fn select_all(&mut self) {
+        self.anchor = 0;
+        self.cursor = self.chars();
+    }
+
+    fn delete_selection(&mut self) -> bool {
+        let Some((start, end)) = self.selection() else {
+            return false;
+        };
+        let (from, to) = (self.byte(start), self.byte(end));
+        self.text.replace_range(from..to, "");
+        self.cursor = start;
+        self.anchor = start;
+        true
+    }
+
+    /// Remplace la sélection (ou insère au curseur) par `insert`, en ne
+    /// gardant que ce qui tient dans la limite UTF-16 (`InputFilter.LengthFilter`
+    /// de `classes2.dex`, 15 unités, `research/243`).
+    fn replace_selection(&mut self, insert: &str) -> bool {
+        let (start, end) = self.selection().unwrap_or((self.cursor, self.cursor));
+        let (from, to) = (self.byte(start), self.byte(end));
+        let kept =
+            self.text[..from].encode_utf16().count() + self.text[to..].encode_utf16().count();
+        let room = VillageName::MAX_UTF16.saturating_sub(kept);
+        let mut added = String::new();
+        let mut units = 0;
+        for c in insert.chars().filter(|c| !c.is_control()) {
+            if units + c.len_utf16() > room {
+                break;
+            }
+            added.push(c);
+            units += c.len_utf16();
+        }
+        if added.is_empty() && start == end {
+            return false;
+        }
+        let inserted = added.chars().count();
+        let mut text = String::with_capacity(self.text.len() + added.len());
+        text.push_str(&self.text[..from]);
+        text.push_str(&added);
+        text.push_str(&self.text[to..]);
+        self.text = text;
+        self.cursor = start + inserted;
+        self.anchor = self.cursor;
+        true
+    }
+
+    fn insert_char(&mut self, c: char) -> bool {
+        if c.is_control() {
+            return false;
+        }
+        self.replace_selection(&c.to_string())
+    }
+
+    fn insert_str(&mut self, text: &str) -> bool {
+        self.replace_selection(text)
+    }
+
+    fn backspace(&mut self) -> bool {
+        if self.delete_selection() {
+            return true;
+        }
+        if self.cursor == 0 {
+            return false;
+        }
+        let (from, to) = (self.byte(self.cursor - 1), self.byte(self.cursor));
+        self.text.replace_range(from..to, "");
+        self.cursor -= 1;
+        self.anchor = self.cursor;
+        true
+    }
+
+    fn delete(&mut self) -> bool {
+        if self.delete_selection() {
+            return true;
+        }
+        if self.cursor >= self.chars() {
+            return false;
+        }
+        let (from, to) = (self.byte(self.cursor), self.byte(self.cursor + 1));
+        self.text.replace_range(from..to, "");
+        true
+    }
+
+    fn left(&mut self, extend: bool) -> bool {
+        if let Some((start, _)) = self.selection() {
+            if !extend {
+                self.cursor = start;
+                self.anchor = start;
+                return true;
+            }
+            if self.cursor > 0 {
+                self.cursor -= 1;
+                return true;
+            }
+            return false;
+        }
+        if self.cursor == 0 {
+            return false;
+        }
+        self.cursor -= 1;
+        if !extend {
+            self.anchor = self.cursor;
+        }
+        true
+    }
+
+    fn right(&mut self, extend: bool) -> bool {
+        let count = self.chars();
+        if let Some((_, end)) = self.selection() {
+            if !extend {
+                self.cursor = end;
+                self.anchor = end;
+                return true;
+            }
+            if self.cursor < count {
+                self.cursor += 1;
+                return true;
+            }
+            return false;
+        }
+        if self.cursor >= count {
+            return false;
+        }
+        self.cursor += 1;
+        if !extend {
+            self.anchor = self.cursor;
+        }
+        true
+    }
+
+    fn home(&mut self, extend: bool) -> bool {
+        let changed = self.cursor != 0 || (!extend && self.anchor != 0);
+        self.set_cursor(0, extend);
+        changed
+    }
+
+    fn end(&mut self, extend: bool) -> bool {
+        let end = self.chars();
+        let changed = self.cursor != end || (!extend && self.anchor != end);
+        self.set_cursor(end, extend);
+        changed
+    }
+
+    fn cut(&mut self) -> Option<String> {
+        let cut = self.selected_text()?.to_owned();
+        self.delete_selection();
+        Some(cut)
+    }
 }
 
 impl Naming {
@@ -292,12 +574,120 @@ impl Naming {
         (i64::from(self.shift_x) * i64::from(width) / 960) as f32 - f32::from(self.shift_x)
     }
 
-    fn hit(&self, row: usize, point: Vec2) -> bool {
-        self.frame
-            .get(row - 1)
-            .and_then(|(sprite, index, at)| sprite.bounds(*index, Vec2::from(*at)))
+    fn fiche(&self, kind: NamingKind) -> Option<&NamingSprite> {
+        self.sprites.iter().find(|entry| entry.def.kind == kind)
+    }
+
+    /// Vrai si `point` (coordonnées 960×640, décalage d'ancre déjà retiré)
+    /// tombe dans la boîte de clic de la fiche. La croix et le bouton sont à
+    /// l'échelle 1 : leur boîte se lit directement dans la frame de la fiche.
+    fn hits(&self, kind: NamingKind, point: Vec2) -> bool {
+        let Some(entry) = self.fiche(kind) else {
+            return false;
+        };
+        let Some(hit) = entry.def.hit else {
+            return false;
+        };
+        entry
+            .sprite
+            .bounds(hit, Vec2::from(entry.def.pos))
             .is_some_and(|rect| rect.contains(point))
     }
+
+    /// Cible d'un appui : croix (fiche 1) ou bouton (fiche 6).
+    fn target(&self, point: Vec2) -> Option<NamingPress> {
+        if self.hits(NamingKind::Cross, point) {
+            Some(NamingPress::Cross)
+        } else if self.hits(NamingKind::Button, point) {
+            Some(NamingPress::Button)
+        } else {
+            None
+        }
+    }
+}
+
+/// Frame à peindre pour une fiche selon l'appui courant (`0054313c`).
+fn naming_frame_for(entry: &NamingSprite, pressed: Option<NamingPress>) -> usize {
+    let down = match entry.def.kind {
+        NamingKind::Cross => pressed == Some(NamingPress::Cross),
+        NamingKind::Button => pressed == Some(NamingPress::Button),
+        _ => false,
+    };
+    if down {
+        entry.def.pressed.unwrap_or(entry.def.rest)
+    } else {
+        entry.def.rest
+    }
+}
+
+/// Applique une touche d'édition répétable au champ.
+fn apply_edit_key(editor: &mut FieldEditor, key: KeyCode, shift: bool) -> bool {
+    match key {
+        KeyCode::Backspace => editor.backspace(),
+        KeyCode::Delete => editor.delete(),
+        KeyCode::Left => editor.left(shift),
+        KeyCode::Right => editor.right(shift),
+        _ => false,
+    }
+}
+
+/// Préfixe d'au plus `count` caractères.
+fn char_prefix(text: &str, count: usize) -> &str {
+    let end = text
+        .char_indices()
+        .nth(count)
+        .map_or(text.len(), |(at, _)| at);
+    &text[..end]
+}
+
+/// Échelle de texte de `00792cf8` : si le texte dépasse la largeur de la
+/// fiche, il est réduit à `largeur / texte` ; sinon il reste à l'échelle 1.
+fn fit_scale(width: f32, text_width: f32) -> f32 {
+    if text_width > width && text_width > 0. {
+        (width / text_width).min(1.)
+    } else {
+        1.
+    }
+}
+
+/// Ligne de base de la police (`0078eb3c`, `0079207c`, `00791230`), même
+/// formule que `hud::baseline` et `land_dialog::baseline`.
+fn text_baseline(header: &BspriteHeader, scale: f32) -> f32 {
+    let Some(frame) = header.frames.first() else {
+        return 0.;
+    };
+    let start = usize::from(frame.first_fmodule);
+    let (Some(first), Some(second)) = (header.fmodules.get(start), header.fmodules.get(start + 1))
+    else {
+        return 0.;
+    };
+    let y = i32::from(first.y);
+    let half = (i32::from(second.y) - y) >> 1;
+    (-y as f32 * scale).trunc() - (half as f32 * scale).trunc()
+}
+
+/// Indice de caractères le plus proche de l'abscisse `x` du champ.
+fn name_index_at(font: &Font<'_>, text: &str, x: f32, origin_x: f32, scale: f32) -> usize {
+    let count = text.chars().count();
+    let mut best = count;
+    let mut best_distance = f32::INFINITY;
+    for index in 0..=count {
+        let at = origin_x + font.line_width(char_prefix(text, index)) * scale;
+        let distance = (at - x).abs();
+        if distance < best_distance {
+            best_distance = distance;
+            best = index;
+        }
+    }
+    best
+}
+
+fn clipboard_get() -> Option<String> {
+    macroquad::miniquad::window::clipboard_get()
+}
+
+fn clipboard_set(text: &str) {
+    macroquad::miniquad::window::clipboard_set(text);
 }
 
 /// Lignes du panneau `0x33` lues dans `blobs/19_051.bin` : dix fiches de mots
@@ -339,18 +729,96 @@ fn naming_zones(rows: &[Vec<i16>]) -> Option<[(f32, f32, f32, f32); 3]> {
     Some([zone(9)?, zone(8)?, zone(7)?])
 }
 
-/// Cadre du panneau : fiches 1 à 6 (type 1), `[5]` = sprite, `[6]` = image.
-fn naming_frame(cache: &Path, rows: &[Vec<i16>]) -> Option<Vec<(intro::Sprite, usize, [f32; 2])>> {
-    rows.iter()
-        .skip(1)
-        .take(6)
-        .map(|row| {
-            (row[0] == 1 && row[7] == -1).then_some(())?;
-            let frame = usize::try_from(row[6]).ok()?;
-            let sprite = intro::Sprite::load(cache, row[5], &[frame])?;
-            Some((sprite, frame, [f32::from(row[2]), f32::from(row[3])]))
+/// Fiches 1 à 6 de `19_051` (type 1) : rôles, frames et échelles, dans
+/// l'ordre de peinture. `[5]` = planche, `[6]` = frame au repos, `[20]` =
+/// frame enfoncée (`0054313c`).
+fn naming_fiches(rows: &[Vec<i16>]) -> Option<Vec<NamingFicheDef>> {
+    if rows.len() < 10 {
+        return None;
+    }
+    let mut defs = Vec::with_capacity(6);
+    for index in 1..=6 {
+        let row = rows.get(index)?;
+        if row.len() != 30 || row[0] != 1 || row[7] != -1 {
+            return None;
+        }
+        let kind = match index {
+            1 => NamingKind::Cross,
+            2 => NamingKind::Body,
+            3 | 4 => NamingKind::Character,
+            5 => NamingKind::FieldBackground,
+            6 => NamingKind::Button,
+            _ => return None,
+        };
+        let sprite = row[5];
+        let rest = usize::try_from(row[6]).ok()?;
+        // La croix : le blob porte le carré 12/32, mais la mesure de P14
+        // (même planche `28_000`) retient le disque 70/71 dans l'anneau du
+        // panneau (`research/276`) ; la frame carrée reste la zone de clic.
+        let (rest, pressed) = match kind {
+            NamingKind::Cross => (70, Some(71)),
+            _ => {
+                let pressed = (row[20] > 0)
+                    .then(|| usize::try_from(row[20]).ok())
+                    .flatten();
+                (rest, pressed)
+            }
+        };
+        let hit = match kind {
+            NamingKind::Cross => Some(12),
+            NamingKind::Button => Some(rest),
+            _ => None,
+        };
+        defs.push(NamingFicheDef {
+            kind,
+            sprite,
+            rest,
+            pressed,
+            hit,
+            pos: [f32::from(row[2]), f32::from(row[3])],
+            // `006e1c60` / `006e1ebc` : `28_002` (202) au profil HD, comme le
+            // panneau de P14 ; les autres fiches gardent l'échelle 1.
+            scale: if sprite == 202 { PANEL_HD } else { 1. },
+        });
+    }
+    // Le corps porte l'anneau blanc que la croix doit recouvrir : il passe
+    // donc avant elle, même si la fiche 1 précède la fiche 2 dans le blob.
+    defs.sort_by_key(|def| match def.kind {
+        NamingKind::Body => 0,
+        NamingKind::Character => 1,
+        NamingKind::FieldBackground => 2,
+        NamingKind::Button => 3,
+        NamingKind::Cross => 4,
+    });
+    Some(defs)
+}
+
+fn naming_sprites(cache: &Path, rows: &[Vec<i16>]) -> Option<Vec<NamingSprite>> {
+    naming_fiches(rows)?
+        .into_iter()
+        .map(|def| {
+            let mut frames = vec![def.rest];
+            for extra in [def.pressed, def.hit].into_iter().flatten() {
+                if !frames.contains(&extra) {
+                    frames.push(extra);
+                }
+            }
+            let sprite = intro::Sprite::load(cache, def.sprite, &frames)?;
+            Some(NamingSprite { def, sprite })
         })
         .collect()
+}
+
+/// Police `1_003` du libellé de bouton (`0x51d`, `00584a98` / `research/271`).
+fn naming_label(cache: &Path) -> Option<NamingLabel> {
+    let header = load_header(cache, "1_003")?;
+    let texture = load_font_texture(&cache.join("textures/1_003.png"), &header)?;
+    let (advances, _) = font_metrics(&header);
+    Some(NamingLabel {
+        header,
+        texture,
+        advances,
+    })
 }
 
 /// Drapeaux de la branche de première ouverture posés par `FUN_0048c6b4` :
@@ -594,9 +1062,7 @@ impl LoadingScreen {
         // `land_lock` à 1) : `004c743c` les rouvre au chargement.
         let saved_plots = profile_path
             .as_deref()
-            .map(|path| {
-                profile::load_plots_for_world(path, reborn_core::collections::World::Ice)
-            })
+            .map(|path| profile::load_plots_for_world(path, reborn_core::collections::World::Ice))
             .unwrap_or_default();
         let projection = Some(village::Projection::load(
             cache,
@@ -618,6 +1084,10 @@ impl LoadingScreen {
             .ok()
             .as_deref()
             .and_then(naming_rows);
+        let sprites = rows
+            .as_deref()
+            .and_then(|rows| naming_sprites(cache, rows))
+            .unwrap_or_default();
         Some(Self {
             projection,
             preview,
@@ -642,15 +1112,17 @@ impl LoadingScreen {
             naming: RefCell::new(Naming {
                 open: false,
                 done: false,
-                text: String::new(),
+                editor: FieldEditor::default(),
+                caret_since: 0.,
+                pressed: None,
+                dragging: false,
+                repeat: None,
                 title: lang.get("MessageVillageNaming")?.to_owned(),
                 default_name: lang.get("MessageHUD_Name")?.to_owned(),
                 ok_label: lang.get("MainContinue")?.to_owned(),
                 zones: rows.as_deref().and_then(naming_zones),
-                frame: rows
-                    .as_deref()
-                    .and_then(|rows| naming_frame(cache, rows))
-                    .unwrap_or_default(),
+                sprites,
+                label: naming_label(cache),
                 shift_x: rows
                     .as_ref()
                     .and_then(|rows| rows.get(2))
@@ -1293,7 +1765,9 @@ impl LoadingScreen {
     }
 
     /// Saisie du nom (`0x33`). Le clavier de la machine remplace le clavier
-    /// logiciel Android (`FUN_004cac78` → `ShowKeyboard`).
+    /// logiciel Android (`FUN_004cac78` → `ShowKeyboard`) ; le champ conserve
+    /// le comportement de l'`EditText` : texte prérempli, curseur en fin de
+    /// texte, sélection, limite de 15 unités UTF-16, validation par Entrée.
     fn naming_input(&self, tutorial_over: bool) {
         if self.dialogue_open || self.naming.borrow().done {
             return;
@@ -1301,31 +1775,195 @@ impl LoadingScreen {
         if !self.naming.borrow().open {
             // `FUN_004cc6d0` : aucun nom enregistré et chaîne du tutoriel
             // vidée (nurserie, récompense, répliques des pièces et des glands).
-            let ready = self.naming.borrow().zones.is_some()
-                && !self.naming.borrow().frame.is_empty()
-                && self.village_name.borrow().stored().is_none()
-                && tutorial_over;
+            let ready = {
+                let naming = self.naming.borrow();
+                naming.zones.is_some()
+                    && naming.sprites.len() == 6
+                    && self.village_name.borrow().stored().is_none()
+                    && tutorial_over
+            };
             if !ready {
                 return;
             }
             let mut naming = self.naming.borrow_mut();
             naming.open = true;
+            naming.pressed = None;
+            naming.dragging = false;
+            naming.repeat = None;
+            naming.caret_since = get_time();
             // 005eb814 : curseur en fin de texte. Écarter les touches du tutoriel.
             clear_input_queue();
-            naming.text = naming.default_name.clone();
+            // Prérempli avec `MessageHUD_Name` (profil vide), sélection
+            // repliée à la fin (`classes2.dex`, research/243).
+            naming.editor = FieldEditor::new(&naming.default_name);
             eprintln!("Panneau 0x33 (19_051) : saisie du nom du village.");
+            // Ne pas traiter la frappe ni le clic qui ont ouvert le panneau :
+            // le joueur pourrait valider le libellé par défaut par accident.
+            return;
         }
+        let now = get_time();
+        let screen = [
+            screen_width().max(1.0) as u32,
+            screen_height().max(1.0) as u32,
+        ];
+        let w = (screen[0] as f32 * (REFERENCE_HEIGHT / screen[1] as f32)) as u32;
+        let unit = vec2(
+            screen[0] as f32 / w as f32,
+            screen[1] as f32 / REFERENCE_HEIGHT,
+        );
+        let Some((line_height, space)) = intro::hud::metrics(&self.font_header) else {
+            return;
+        };
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &self.font_header,
+            },
+            self.mapping.as_deref(),
+            &self.advances,
+            space,
+            line_height,
+        );
         let mut naming = self.naming.borrow_mut();
-        if is_key_pressed(KeyCode::Backspace) {
-            naming.text.pop();
+        let dx = naming.shift(w);
+        let Some(zones) = naming.zones else {
+            return;
+        };
+        let field = zones[1];
+        let field_x = field.0 + dx;
+        let field_scale = fit_scale(field.2, font.line_width(&naming.editor.text));
+        let raw = Vec2::from(mouse_position()) / unit;
+        let point = raw - vec2(dx, 0.);
+        let inside_field = (field_x..=field_x + field.2).contains(&point.x)
+            && (field.1..=field.1 + field.3).contains(&point.y);
+        let menu_under = crate::debug_menu::retains(raw);
+        // Souris : appui sur la croix ou le bouton, ou dans le champ pour
+        // placer le curseur ; glisser dans le champ étend la sélection.
+        if is_mouse_button_pressed(MouseButton::Left) && !menu_under {
+            if let Some(target) = naming.target(point) {
+                naming.pressed = Some(target);
+                naming.dragging = false;
+            } else if inside_field {
+                let index =
+                    name_index_at(&font, &naming.editor.text, point.x, field_x, field_scale);
+                naming.editor.set_cursor(index, false);
+                naming.caret_since = now;
+                naming.pressed = None;
+                naming.dragging = true;
+            } else {
+                naming.pressed = None;
+                naming.dragging = false;
+            }
         }
-        while let Some(c) = get_char_pressed() {
-            VillageName::append(&mut naming.text, c);
+        if naming.dragging && is_mouse_button_down(MouseButton::Left) {
+            let index = name_index_at(&font, &naming.editor.text, point.x, field_x, field_scale);
+            if naming.editor.cursor != index {
+                naming.editor.set_cursor(index, true);
+                naming.caret_since = now;
+            }
         }
+        // Un appui sorti de sa cible est annulé (même règle que P14/P19).
+        if naming.pressed.is_some()
+            && is_mouse_button_down(MouseButton::Left)
+            && naming.target(point).is_none()
+        {
+            naming.pressed = None;
+        }
+        let ctrl = is_key_down(KeyCode::LeftControl)
+            || is_key_down(KeyCode::RightControl)
+            || is_key_down(KeyCode::LeftSuper)
+            || is_key_down(KeyCode::RightSuper);
+        let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+        let mut edited = false;
+        if ctrl {
+            if is_key_pressed(KeyCode::A) {
+                naming.editor.select_all();
+                edited = true;
+            }
+            if is_key_pressed(KeyCode::C) {
+                if let Some(text) = naming.editor.selected_text() {
+                    clipboard_set(text);
+                }
+            }
+            if is_key_pressed(KeyCode::X) {
+                if let Some(text) = naming.editor.cut() {
+                    clipboard_set(&text);
+                    edited = true;
+                }
+            }
+            if is_key_pressed(KeyCode::V) {
+                if let Some(text) = clipboard_get() {
+                    edited |= naming.editor.insert_str(&text);
+                }
+            }
+        }
+        // Retour arrière, Suppr et flèches : répétition tant que la touche
+        // reste enfoncée (le clavier physique remplace le clavier Android).
+        let mut pressed_repeat = false;
+        for key in [
+            KeyCode::Backspace,
+            KeyCode::Delete,
+            KeyCode::Left,
+            KeyCode::Right,
+        ] {
+            if is_key_pressed(key) {
+                edited |= apply_edit_key(&mut naming.editor, key, shift);
+                naming.repeat = Some(NamingRepeat {
+                    key,
+                    next: now + KEY_REPEAT_DELAY,
+                });
+                pressed_repeat = true;
+                break;
+            }
+        }
+        if !pressed_repeat {
+            if let Some(repeat) = naming.repeat {
+                if is_key_down(repeat.key) {
+                    if now >= repeat.next {
+                        edited |= apply_edit_key(&mut naming.editor, repeat.key, shift);
+                        naming.repeat = Some(NamingRepeat {
+                            key: repeat.key,
+                            next: now + KEY_REPEAT_INTERVAL,
+                        });
+                    }
+                } else {
+                    naming.repeat = None;
+                }
+            }
+        }
+        if is_key_pressed(KeyCode::Home) {
+            edited |= naming.editor.home(shift);
+        }
+        if is_key_pressed(KeyCode::End) {
+            edited |= naming.editor.end(shift);
+        }
+        if !ctrl {
+            while let Some(c) = get_char_pressed() {
+                edited |= naming.editor.insert_char(c);
+            }
+        } else {
+            // Ctrl+A/C/V/X peut aussi livrer un caractère de contrôle : ne pas
+            // l'insérer dans le nom.
+            while get_char_pressed().is_some() {}
+        }
+        if edited {
+            naming.caret_since = now;
+        }
+        let confirm = is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter);
         drop(naming);
-        if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+        if confirm {
             self.naming_confirm();
         }
+    }
+
+    /// `FUN_004cc7f0` : la croix referme le panneau sans valider.
+    fn naming_cancel(&self) {
+        let mut naming = self.naming.borrow_mut();
+        naming.open = false;
+        naming.done = true;
+        naming.pressed = None;
+        naming.dragging = false;
+        naming.repeat = None;
     }
 
     /// `FUN_004cc870` : une saisie égale au libellé par défaut (`MessageHUD_Name`)
@@ -1333,7 +1971,7 @@ impl LoadingScreen {
     fn naming_confirm(&self) {
         let mut naming = self.naming.borrow_mut();
         let mut village = self.village_name.borrow_mut();
-        village.validate(&naming.text, &naming.default_name);
+        village.validate(&naming.editor.text, &naming.default_name);
         if let Some(path) = &self.profile_path {
             if let Err(err) = profile::store(path, &village) {
                 eprintln!(
@@ -1344,9 +1982,27 @@ impl LoadingScreen {
         }
         naming.open = false;
         naming.done = true;
+        naming.pressed = None;
+        naming.dragging = false;
+        naming.repeat = None;
     }
 
-    /// Panneau 0x33, fiches 1 à 9.
+    /// Consomme `Échap` quand le panneau `0x33` est ouvert : il est annulé
+    /// comme par la croix, et le client ne doit pas se fermer. À appeler dans
+    /// `main.rs` **avant** le `break` sur `KeyCode::Escape`.
+    pub fn took_escape(&mut self) -> bool {
+        if !self.naming.borrow().open || !is_key_pressed(KeyCode::Escape) {
+            return false;
+        }
+        self.naming_cancel();
+        eprintln!("Panneau 0x33 (19_051) : annulé par Échap.");
+        true
+    }
+
+    /// Panneau 0x33, fiches 1 à 9. Cadre `28_002` au profil HD, croix disque
+    /// `28_000` f70/f71 par-dessus l'anneau, titre `1_000` centré, champ
+    /// aligné à gauche avec curseur/sélection, libellé `MainContinue` en
+    /// `1_003` (style `0x51d`).
     fn naming_draw(&self) {
         let naming = self.naming.borrow();
         if !naming.open {
@@ -1380,24 +2036,114 @@ impl LoadingScreen {
             space,
             line_height,
         );
-        // Cadre du panneau (fiches 1 à 6) avant ses textes.
         let dx = naming.shift(w);
-        for (sprite, frame, at) in &naming.frame {
-            sprite.draw(*frame, vec2(at[0] + dx, at[1]) * unit, unit);
+        let now = get_time();
+        // 1. Cadre et personnages (fiches 2 à 6), puis croix (fiche 1) : le
+        // disque doit passer par-dessus l'anneau du panneau.
+        for entry in &naming.sprites {
+            let frame = naming_frame_for(entry, naming.pressed);
+            let mut at = vec2(entry.def.pos[0] + dx, entry.def.pos[1]);
+            if entry.def.kind == NamingKind::Cross {
+                at.y += CROSS_Y;
+            }
+            entry.sprite.draw(frame, at * unit, unit * entry.def.scale);
         }
-        // Même ligne de base que le HUD à l’échelle 1 (0078eb3c, 0079207c,
-        // 00791230). Les trois repères viennent d’être vérifiés par metrics.
-        let start = usize::from(self.font_header.frames[0].first_fmodule);
-        let marks = &self.font_header.fmodules[start..];
-        let top = i32::from(marks[0].y);
-        let baseline = (-top - ((i32::from(marks[1].y) - top) >> 1)) as f32;
-        let centre = |z: (f32, f32, f32, f32)| [z.0 + dx + z.2 / 2.0, z.1 + z.3 / 2.0 + baseline];
-        let items = [
-            loading_text(&font, &naming.title, centre(zones[0])),
-            loading_text(&font, &naming.text, centre(zones[1])),
-            loading_text(&font, &naming.ok_label, centre(zones[2])),
+        // 2. Titre `MessageVillageNaming` : style `0x51a` = `1_000`, blanc,
+        // centré dans la fiche 9, ajusté à sa largeur (`00792cf8`). Le binaire
+        // n'appelle qu'une fois `00792cf8` après `0078e550(1,1,1)` : pas
+        // d'ombre (contrairement au titre de P14).
+        let title_scale = fit_scale(zones[0].2, font.line_width(&naming.title));
+        let title_at = [
+            zones[0].0 + dx + zones[0].2 / 2.0,
+            zones[0].1 + zones[0].3 / 2.0 + text_baseline(&self.font_header, title_scale),
         ];
+        // 3. Champ : la zone de la fiche 8 (494 × 50) est déjà en retrait de
+        // 19 unités dans la barre HD de 530 unités ; le texte part de son
+        // bord gauche, comme l'EditText Android.
+        let field = zones[1];
+        let field_x = field.0 + dx;
+        let field_center_y = field.1 + field.3 / 2.0;
+        let field_scale = fit_scale(field.2, font.line_width(&naming.editor.text));
+        let field_y = field_center_y + text_baseline(&self.font_header, field_scale);
+        let line_half = line_height * field_scale / 2.0;
+        if let Some((start, end)) = naming.editor.selection() {
+            let x0 =
+                field_x + font.line_width(char_prefix(&naming.editor.text, start)) * field_scale;
+            let x1 = field_x + font.line_width(char_prefix(&naming.editor.text, end)) * field_scale;
+            draw_rectangle(
+                x0 * unit.x,
+                (field_center_y - line_half) * unit.y,
+                (x1 - x0).max(0.) * unit.x,
+                line_half * 2.0 * unit.y,
+                Color::new(1., 1., 1., SELECTION_ALPHA),
+            );
+        }
+        let mut items = Vec::with_capacity(2);
+        let mut title = Item::new(Content::Text(&font, &naming.title, Align::Center), title_at);
+        title.layer = 1;
+        title.scale = [title_scale; 2];
+        items.push(title);
+        let mut field_text = Item::new(
+            Content::Text(&font, &naming.editor.text, Align::Left),
+            [field_x, field_y],
+        );
+        field_text.layer = 1;
+        field_text.scale = [field_scale; 2];
+        items.push(field_text);
         self.render(&compose(viewport, &items), [1.; 3]);
+        // 4. Libellé du bouton : `MainContinue` en `1_003` (style `0x51d`,
+        // `00584a98`), centré dans la fiche 7 et ajusté à sa largeur.
+        let mut drawn_label = false;
+        if let Some(label) = naming.label.as_ref() {
+            if let Some((label_height, label_space)) = intro::hud::metrics(&label.header) {
+                let face = Font::new(
+                    Atlas {
+                        id: 2,
+                        header: &label.header,
+                    },
+                    self.mapping.as_deref(),
+                    &label.advances,
+                    label_space,
+                    label_height,
+                );
+                let button_scale = fit_scale(zones[2].2, face.line_width(&naming.ok_label));
+                let at = [
+                    zones[2].0 + dx + zones[2].2 / 2.0,
+                    zones[2].1 + zones[2].3 / 2.0 + text_baseline(&label.header, button_scale),
+                ];
+                let mut item = Item::new(Content::Text(&face, &naming.ok_label, Align::Center), at);
+                item.layer = 1;
+                item.scale = [button_scale; 2];
+                self.paint(&compose(viewport, &[item]), [1.; 3], &label.texture);
+                drawn_label = true;
+            }
+        }
+        if !drawn_label {
+            let button_scale = fit_scale(zones[2].2, font.line_width(&naming.ok_label));
+            let at = [
+                zones[2].0 + dx + zones[2].2 / 2.0,
+                zones[2].1 + zones[2].3 / 2.0 + text_baseline(&self.font_header, button_scale),
+            ];
+            let mut item = Item::new(Content::Text(&font, &naming.ok_label, Align::Center), at);
+            item.layer = 1;
+            item.scale = [button_scale; 2];
+            self.render(&compose(viewport, &[item]), [1.; 3]);
+        }
+        // 5. Curseur clignotant en fin de préfixe (EditText), masqué pendant
+        // une sélection.
+        let blink = (now - naming.caret_since).rem_euclid(2.0 * CARET_HALF_PERIOD);
+        if naming.editor.selection().is_none() && blink < CARET_HALF_PERIOD {
+            let x = field_x
+                + font.line_width(char_prefix(&naming.editor.text, naming.editor.cursor))
+                    * field_scale;
+            draw_rectangle(
+                (x - CARET_WIDTH / 2.0) * unit.x,
+                (field_center_y - line_half) * unit.y,
+                CARET_WIDTH * unit.x,
+                line_half * 2.0 * unit.y,
+                Color::new(1., 1., 1., 1.),
+            );
+        }
     }
 
     fn draw_scene(&self) {
@@ -1505,11 +2251,9 @@ impl LoadingScreen {
             return;
         }
         if let Some(path) = &profile_path {
-            if let Err(err) = profile::store_plot_for_world(
-                path,
-                reborn_core::collections::World::Ice,
-                parcel,
-            ) {
+            if let Err(err) =
+                profile::store_plot_for_world(path, reborn_core::collections::World::Ice, parcel)
+            {
                 eprintln!(
                     "Extension non enregistrée dans IceAgeMap ({}): {err}",
                     path.display()
@@ -1543,16 +2287,21 @@ impl LoadingScreen {
             let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
             let mut naming = self.naming.borrow_mut();
             let p = point / unit - vec2(naming.shift(w), 0.);
-            // 005e0850, cas 0x33 : fermeture (1), confirmation (6).
-            if naming.hit(1, p) {
-                naming.open = false;
-                naming.done = true;
-                return true;
-            }
-            if naming.hit(6, p) {
-                drop(naming);
-                self.naming_confirm();
-                return true;
+            let target = naming.target(p);
+            let pressed = naming.pressed.take();
+            naming.dragging = false;
+            // 005e0850, cas 0x33 : la croix (fiche 1) annule, le bouton
+            // (fiche 6) valide ; l'action n'a lieu que si l'appui a commencé
+            // sur la même cible (sortie du bouton = annulation).
+            if let Some(target) = target {
+                if pressed == Some(target) {
+                    drop(naming);
+                    match target {
+                        NamingPress::Cross => self.naming_cancel(),
+                        NamingPress::Button => self.naming_confirm(),
+                    }
+                    return true;
+                }
             }
             return false;
         }
@@ -1944,15 +2693,285 @@ mod tests {
         );
         assert_eq!(village.displayed(default), "Sid-Tropolis");
     }
+
+    /// Dix fiches synthétiques reproduisant les champs utiles de `19_051`.
+    fn naming_test_rows() -> Vec<Vec<i16>> {
+        let mut rows = vec![vec![0i16; 30]; 10];
+        rows[0] = vec![7, 1, -6, -134, 11, 110, 110, 1, 0, 0, 0, -1, 0, 0, 1, 50];
+        let mut image =
+            |index: usize, id: i16, x: i16, y: i16, sprite: i16, frame: i16, pressed: i16| {
+                let row = &mut rows[index];
+                row[0] = 1;
+                row[1] = id;
+                row[2] = x;
+                row[3] = y;
+                row[4] = 25;
+                row[5] = sprite;
+                row[6] = frame;
+                row[7] = -1;
+                row[20] = pressed;
+            };
+        image(1, 6, 788, 61, 200, 12, 32);
+        image(2, 2, 491, 191, 202, 6, 0);
+        image(3, 22, 78, 212, 600, 23, 0);
+        image(4, 23, 885, 212, 600, 25, 0);
+        image(5, 24, 479, 184, 202, 77, 0);
+        image(6, 3, 485, 268, 200, 4, 5);
+        for (index, (x, y, w, h)) in [
+            (406, 234, 160, 62),
+            (233, 159, 494, 50),
+            (268, 104, 434, 38),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            rows[7 + index] = vec![7, 0, x, y, 11, w, h, 1, 0, 0, 0, 2, 0, 0, 1, 50];
+        }
+        rows
+    }
+
+    /// Boîte d'une fiche : origine + bornes de sa frame × échelle.
+    fn naming_rect(
+        pos: [f32; 2],
+        bounds: (f32, f32, f32, f32),
+        scale: f32,
+    ) -> (f32, f32, f32, f32) {
+        (
+            pos[0] + bounds.0 * scale,
+            pos[1] + bounds.1 * scale,
+            bounds.2 * scale,
+            bounds.3 * scale,
+        )
+    }
+
+    #[test]
+    fn naming_fiches_use_hd_and_round_cross() {
+        let defs = naming_fiches(&naming_test_rows()).unwrap();
+        let kinds: Vec<_> = defs.iter().map(|def| def.kind).collect();
+        assert_eq!(
+            kinds,
+            [
+                NamingKind::Body,
+                NamingKind::Character,
+                NamingKind::Character,
+                NamingKind::FieldBackground,
+                NamingKind::Button,
+                NamingKind::Cross,
+            ]
+        );
+        let find = |kind| defs.iter().find(|def| def.kind == kind).unwrap();
+        // `28_002` (fiches 2 et 5) au profil HD, comme le panneau de P14.
+        assert_eq!(find(NamingKind::Body).scale, PANEL_HD);
+        assert_eq!(find(NamingKind::FieldBackground).scale, PANEL_HD);
+        for kind in [NamingKind::Cross, NamingKind::Character, NamingKind::Button] {
+            assert_eq!(find(kind).scale, 1.);
+        }
+        // Croix : disque mesuré 70/71 (research/276), zone de clic de la fiche
+        // (frame 12), malgré le couple carré 12/32 du blob.
+        let cross = find(NamingKind::Cross);
+        assert_eq!(
+            (cross.rest, cross.pressed, cross.hit),
+            (70, Some(71), Some(12))
+        );
+        // Bouton : frame 4 et état appuyé 5 (mot 20 de la fiche 6).
+        let button = find(NamingKind::Button);
+        assert_eq!(
+            (button.rest, button.pressed, button.hit),
+            (4, Some(5), Some(4))
+        );
+        let characters: Vec<_> = defs
+            .iter()
+            .filter(|def| def.kind == NamingKind::Character)
+            .map(|def| (def.sprite, def.rest))
+            .collect();
+        assert_eq!(characters, [(600, 23), (600, 25)]);
+    }
+
+    #[test]
+    fn naming_hd_layout_matches_the_p14_measurements() {
+        let rows = naming_test_rows();
+        let defs = naming_fiches(&rows).unwrap();
+        let root = rows[2][2];
+        let w = 1138u32;
+        let dx = (f64::from(root) * f64::from(w) / 960.).floor() as f32 - f32::from(root);
+        assert_eq!(dx, 91.);
+        let find = |kind| defs.iter().find(|def| def.kind == kind).unwrap();
+        // Bornes relevées sur le cache (research/243) ; elles ne dépendent
+        // d'aucun fichier pour ce test.
+        let body = find(NamingKind::Body);
+        let body_rect = naming_rect(
+            [body.pos[0] + dx, body.pos[1]],
+            (-256., -133., 513., 238.),
+            body.scale,
+        );
+        let button = find(NamingKind::Button);
+        let button_rect = naming_rect(
+            [button.pos[0] + dx, button.pos[1]],
+            (-155., -36., 310., 72.),
+            1.,
+        );
+        let field_bg = find(NamingKind::FieldBackground);
+        let field_rect = naming_rect(
+            [field_bg.pos[0] + dx, field_bg.pos[1]],
+            (-199., -21., 398., 42.),
+            field_bg.scale,
+        );
+        let zones = naming_zones(&rows).unwrap();
+        // Le bouton ne déborde plus du corps : il dépassait de 8 unités à
+        // l'échelle 1 (bas du bouton 304, bas du corps 296).
+        assert!(
+            body_rect.1 <= button_rect.1
+                && button_rect.1 + button_rect.3 <= body_rect.1 + body_rect.3
+        );
+        // Le titre (fiche 9, y=104) passe sous la bordure blanche de 28_002 f6 :
+        // bordure brute y=100..114, origine 191, ×1,33 → bas ≈ 88,6.
+        let border_bottom = 191.0 + (114.0 - 191.0) * PANEL_HD;
+        assert!(
+            zones[0].1 >= border_bottom,
+            "titre y={} au-dessus de la bordure {border_bottom}",
+            zones[0].1
+        );
+        // La zone du champ (fiche 8) tient dans la barre HD de 28_002 f77.
+        let zone_field = (zones[1].0 + dx, zones[1].1, zones[1].2, zones[1].3);
+        assert!(
+            field_rect.0 <= zone_field.0
+                && zone_field.0 + zone_field.2 <= field_rect.0 + field_rect.2
+        );
+        // À l'échelle 1, la même zone dépassait la barre : ce test documente
+        // pourquoi `28_002` doit être à ×1,33.
+        let flat = naming_rect(
+            [field_bg.pos[0] + dx, field_bg.pos[1]],
+            (-199., -21., 398., 42.),
+            1.,
+        );
+        assert!(zone_field.0 + zone_field.2 > flat.0 + flat.2);
+        // L'anneau du corps (trou centré vers (714, 96) en brut) tombe sur la
+        // croix (788, 61) + 2 quand le corps est à l'échelle HD.
+        let ring = (
+            body.pos[0] + dx + (714.0 - body.pos[0]) * body.scale,
+            body.pos[1] + (96.0 - body.pos[1]) * body.scale,
+        );
+        let cross = find(NamingKind::Cross);
+        let cross_at = (cross.pos[0] + dx, cross.pos[1] + CROSS_Y);
+        assert!(
+            (ring.0 - cross_at.0).abs() <= 2. && (ring.1 - cross_at.1).abs() <= 2.,
+            "anneau {ring:?} contre croix {cross_at:?}"
+        );
+    }
+
+    #[test]
+    fn fit_scale_matches_00792cf8() {
+        assert_eq!(fit_scale(434., 200.), 1.);
+        assert_eq!(fit_scale(434., 434.), 1.);
+        assert_eq!(fit_scale(160., 320.), 0.5);
+        assert_eq!(fit_scale(0., 100.), 0.);
+    }
+
+    #[test]
+    fn field_editor_starts_at_the_end_of_the_prefilled_text() {
+        let mut editor = FieldEditor::new("L'Âge de Glace");
+        assert_eq!(editor.cursor, 14);
+        assert_eq!(editor.anchor, 14);
+        assert_eq!(editor.selection(), None);
+        assert!(editor.insert_char('!'));
+        assert_eq!(editor.text, "L'Âge de Glace!");
+        assert_eq!(editor.cursor, 15);
+    }
+
+    #[test]
+    fn field_editor_enforces_the_fifteen_utf16_unit_filter() {
+        let mut editor = FieldEditor::new("");
+        for _ in 0..13 {
+            assert!(editor.insert_char('é'));
+        }
+        // 13 unités + emoji (2 unités UTF-16) = 15 : accepté, puis refusé.
+        assert!(editor.insert_char('🧊'));
+        assert_eq!(editor.text.encode_utf16().count(), 15);
+        assert!(!editor.insert_char('a'));
+        assert!(editor.backspace());
+        assert!(editor.insert_char('a'));
+        assert_eq!(editor.text.chars().count(), 14);
+        assert_eq!(editor.text.encode_utf16().count(), 14);
+        assert!(editor.insert_char('b'));
+        assert_eq!(editor.text.encode_utf16().count(), 15);
+        // Un collage plus long est tronqué à la place disponible.
+        let mut editor = FieldEditor::new("abc");
+        assert!(editor.insert_str("défghijklmnop"));
+        assert_eq!(editor.text, "abcdéfghijklmno");
+        assert_eq!(editor.text.encode_utf16().count(), 15);
+        assert_eq!(editor.cursor, 15);
+    }
+
+    #[test]
+    fn field_editor_replaces_the_selection_when_typing() {
+        let mut editor = FieldEditor::new("L'Âge de Glace");
+        editor.select_all();
+        assert_eq!(editor.selected_text(), Some("L'Âge de Glace"));
+        assert!(editor.insert_str("Sid-Tropolis"));
+        assert_eq!(editor.text, "Sid-Tropolis");
+        assert_eq!(editor.cursor, 12);
+        assert_eq!(editor.selection(), None);
+        // Un emoji seul remplace toute la sélection.
+        editor.select_all();
+        assert!(editor.insert_char('🧊'));
+        assert_eq!(editor.text, "🧊");
+        // Un caractère de contrôle n'entre jamais.
+        assert!(!editor.insert_char('\n'));
+        // Un collage filtre les contrôles et n'insère que le texte utile.
+        assert!(editor.insert_str("\u{1}a"));
+        assert_eq!(editor.text, "🧊a");
+    }
+
+    #[test]
+    fn field_editor_selection_moves_and_cuts_like_an_edit_text() {
+        let mut editor = FieldEditor::new("abc");
+        assert!(editor.left(false));
+        assert_eq!(editor.cursor, 2);
+        // Maj+flèche gauche étend la sélection (« b »).
+        assert!(editor.left(true));
+        assert_eq!(editor.selection(), Some((1, 2)));
+        assert_eq!(editor.selected_text(), Some("b"));
+        // Une flèche sans Maj replie en début de sélection.
+        assert!(editor.right(false));
+        assert_eq!(editor.cursor, 2);
+        assert_eq!(editor.selection(), None);
+        // Retour arrière puis Suppr.
+        assert!(editor.backspace());
+        assert_eq!(editor.text, "ac");
+        assert!(editor.delete());
+        assert_eq!(editor.text, "a");
+        assert!(!editor.delete());
+        assert!(!editor.end(false));
+        assert!(editor.home(false));
+        assert_eq!(editor.cursor, 0);
+        // Sélection par Maj+Fin puis coupe.
+        assert!(editor.end(true));
+        assert_eq!(editor.cut(), Some("a".to_owned()));
+        assert_eq!(editor.text, "");
+        assert_eq!(editor.cut(), None);
+        // Retour arrière sur une sélection efface la sélection.
+        let mut editor = FieldEditor::new("abcd");
+        editor.select_all();
+        assert!(editor.backspace());
+        assert_eq!(editor.text, "");
+    }
+
     #[test]
     #[ignore = "cache privé et affichage graphique requis"]
     fn naming_capture() {
         use macroquad::prelude::*;
         let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
         let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        let (width, height) = std::env::var("REBORN_TEST_SIZE")
+            .ok()
+            .and_then(|size| {
+                let (w, h) = size.split_once('x')?;
+                Some((w.parse().ok()?, h.parse().ok()?))
+            })
+            .unwrap_or((1280u32, 720u32));
         let mut conf = crate::window_conf();
-        conf.window_width = 1280;
-        conf.window_height = 720;
+        conf.window_width = width as i32;
+        conf.window_height = height as i32;
         conf.window_resizable = false;
         macroquad::Window::from_config(conf, async move {
             let mut screen = LoadingScreen::load(&cache).unwrap();
@@ -1962,29 +2981,74 @@ mod tests {
             assert!(!screen.naming.borrow().open);
             screen.naming_input(true);
             assert!(screen.naming.borrow().open);
-            assert_eq!(screen.naming.borrow().frame.len(), 6);
+            {
+                let naming = screen.naming.borrow();
+                assert_eq!(naming.sprites.len(), 6);
+                assert_eq!(naming.sprites.last().unwrap().def.kind, NamingKind::Cross);
+                assert_eq!(naming.editor.text, naming.default_name);
+                assert_eq!(naming.editor.cursor, naming.default_name.chars().count());
+                assert_eq!(naming.editor.selection(), None);
+                assert_eq!(naming.pressed, None);
+            }
             clear_background(BLACK);
             screen.naming_draw();
             get_screen_data().export_png(&path);
-            let name = "Étoile du nord";
-            let zone = screen.naming.borrow().zones.unwrap()[2];
-            {
-                let mut field = screen.naming.borrow_mut();
-                assert_eq!(field.text, field.default_name);
-                while field.text.pop().is_some() {}
-                for c in name.chars() {
-                    VillageName::append(&mut field.text, c);
+            // Capture facultative avec toute la sélection mise en évidence.
+            if let Ok(extra) = std::env::var("REBORN_TEST_CAPTURE_SELECTION") {
+                next_frame().await;
+                {
+                    let mut naming = screen.naming.borrow_mut();
+                    naming.editor.select_all();
                 }
+                clear_background(BLACK);
+                screen.naming_draw();
+                get_screen_data().export_png(&extra);
+                next_frame().await;
+                let mut naming = screen.naming.borrow_mut();
+                let end = naming.editor.chars();
+                naming.editor.set_cursor(end, false);
             }
+            let name = "Étoile du nord";
+            let zones = screen.naming.borrow().zones.unwrap();
             let size = [screen_width() as u32, screen_height() as u32];
-            let unit = vec2(
-                screen_width() / (screen_width() * 640. / screen_height()).floor(),
-                screen_height() / 640.,
-            );
-            let screen_shift = screen
-                .naming
-                .borrow()
-                .shift((screen_width() / unit.x).round() as u32);
+            let w = (size[0] as f32 * (640. / size[1] as f32)) as u32;
+            let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / 640.);
+            let screen_shift = screen.naming.borrow().shift(w);
+            // Un appui commencé sur le bouton ne valide pas s'il est relâché
+            // sur la croix (`pressed` ≠ cible).
+            {
+                let mut naming = screen.naming.borrow_mut();
+                naming.pressed = Some(NamingPress::Button);
+            }
+            assert!(!screen.release_at(size, vec2(788. + screen_shift, 61.) * unit,));
+            assert!(screen.naming.borrow().open);
+            // La croix annule (fiche 1) quand l'appui a commencé sur elle.
+            screen.naming.borrow_mut().pressed = Some(NamingPress::Cross);
+            assert!(screen.release_at(size, vec2(788. + screen_shift, 61.) * unit,));
+            assert!(screen.naming.borrow().done);
+            assert!(!screen.naming.borrow().open);
+            assert_eq!(screen.village_name.borrow().stored(), None);
+            // Réouverture artificielle pour l'essai de validation.
+            {
+                let mut naming = screen.naming.borrow_mut();
+                naming.done = false;
+                naming.open = true;
+                naming.editor = FieldEditor::new(&naming.default_name);
+                naming.caret_since = get_time();
+            }
+            {
+                let mut naming = screen.naming.borrow_mut();
+                naming.editor.select_all();
+                assert_eq!(
+                    naming.editor.selected_text(),
+                    Some(naming.default_name.as_str())
+                );
+                assert!(naming.editor.insert_str(name));
+                assert_eq!(naming.editor.text, name);
+                assert_eq!(naming.editor.cursor, name.chars().count());
+            }
+            let zone = zones[2];
+            screen.naming.borrow_mut().pressed = Some(NamingPress::Button);
             assert!(screen.release_at(
                 size,
                 vec2(zone.0 + zone.2 / 2. + screen_shift, zone.1 + zone.3 / 2.) * unit
