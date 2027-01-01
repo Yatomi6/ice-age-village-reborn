@@ -205,6 +205,12 @@ impl Habitat {
         ) else {
             return false;
         };
+        // 004e1838 : 006704f8 (incubation) et 00670738 (expiré) refusent
+        // l'achat, qui s'arrête alors sans message ni débit.
+        self.tick_nest(elapsed);
+        if breeding_blocks(self.village_egg(&model.name)) {
+            return false;
+        }
         // Un nid existant est consulté ou ouvert sans racheter le bébé.
         if self.village_egg(&model.name).is_none() {
             if let Some(reason) =
