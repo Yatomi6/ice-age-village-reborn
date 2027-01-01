@@ -24,6 +24,32 @@ const FICHE_ORDER: [usize; 5] = [0, 1, 3, 4, 7];
 // Fiches du guidage : achat (3) et croix (0). Le déplacement libre utilise la fiche 7.
 const BUTTON_FICHES: [usize; 2] = [3, 0];
 
+/// Actions des fiches bouton de la fiche d'un objet posé.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(in crate::loading) enum ObjectAction {
+    /// `004ddc94` : prise de l'objet pour le déplacer.
+    Move,
+    /// `004de6e0` : l'objet quitte le village et entre à l'inventaire.
+    PutAway,
+    /// `0049e844` : fermeture de la fiche (croix).
+    Close,
+}
+
+// 005e0850 cas 6 et cas 7 : chaque fiche bouton du panneau reçoit un rappel.
+// P6 : 7 → 004ddc94, 4 → 004de6e0, 0 → 0049e844. Les légendes 17 et 18 de
+// `19_006` sont posées sous les fiches 7 et 4 (x 348 et 504). P7 : 5 → 004ddc94,
+// 2 → 004de6e0, 0 → 0049e844, légendes 12 et 13 de `19_007` sous 5 et 2.
+const P6_BUTTONS: [(usize, ObjectAction); 3] = [
+    (7, ObjectAction::Move),
+    (4, ObjectAction::PutAway),
+    (0, ObjectAction::Close),
+];
+const P7_BUTTONS: [(usize, ObjectAction); 3] = [
+    (5, ObjectAction::Move),
+    (2, ObjectAction::PutAway),
+    (0, ObjectAction::Close),
+];
+
 // 0049ab18 : clé de réglage (FUN_0067cd78 sur FUN_00643000) remise par
 // l'état `+0xec` ; 1 → 0x31e (798), 2 → 799, 3 → 800, autre → pas de remise.
 pub(super) fn discount_key(state: u16) -> Option<u32> {
@@ -965,17 +991,17 @@ impl Panel {
         self.other.is_some()
     }
 
-    // 005e0850 : 004ddc94 est lié à P6/7 et P7/5.
-    pub(super) fn edit_action(&self, habitat: bool, p: Vec2, w: i32) -> Option<bool> {
-        let (rows, index) = if habitat {
-            (&self.rows, 7)
+    // 005e0850 : 004ddc94 est lié à P6/7 et P7/5, 004de6e0 à P6/4 et P7/2.
+    pub(super) fn edit_action(&self, habitat: bool, p: Vec2, w: i32) -> Option<ObjectAction> {
+        let (rows, buttons) = if habitat {
+            (&self.rows, &P6_BUTTONS[..])
         } else {
-            (self.other.as_ref()?, 5)
+            (self.other.as_ref()?, &P7_BUTTONS[..])
         };
-        [index, 0]
-            .into_iter()
-            .find(|&i| self.edit_hit(rows, i, p, w))
-            .map(|i| i == index)
+        buttons
+            .iter()
+            .find(|&&(i, _)| self.edit_hit(rows, i, p, w))
+            .map(|&(_, action)| action)
     }
 
     // P6 et P7 réutilisent 0061a748 et le gabarit 016607c6 (recherches 98, 261).
@@ -2353,6 +2379,34 @@ mod tests {
 
     // 0053f910 ne règle que l'objet police : l'icône inline (atlas /24, donc
     // 24_000) garde les couleurs de son sprite, sans la palette des textes.
+    // 005e0850 cas 6 et 7 : fiche « Déplacer » (004ddc94), fiche « Enlever »
+    // (004de6e0) et croix (0049e844). Les légendes 17/18 de `19_006` et 12/13
+    // de `19_007` sont posées sous les fiches 7/4 et 5/2.
+    #[test]
+    fn la_fiche_du_rangement_suit_le_panneau() {
+        assert_eq!(
+            P6_BUTTONS,
+            [
+                (7, ObjectAction::Move),
+                (4, ObjectAction::PutAway),
+                (0, ObjectAction::Close)
+            ]
+        );
+        assert_eq!(
+            P7_BUTTONS,
+            [
+                (5, ObjectAction::Move),
+                (2, ObjectAction::PutAway),
+                (0, ObjectAction::Close)
+            ]
+        );
+        // La croix reste la fiche 0 des deux panneaux, le guidage garde ses
+        // deux fiches 3 et 0.
+        assert_eq!(P6_BUTTONS[2].0, 0);
+        assert_eq!(P7_BUTTONS[2].0, 0);
+        assert_eq!(BUTTON_FICHES, [3, 0]);
+    }
+
     #[test]
     fn inline_icons_keep_their_own_colors() {
         assert_eq!(ICON_TINT, [1.; 3]);

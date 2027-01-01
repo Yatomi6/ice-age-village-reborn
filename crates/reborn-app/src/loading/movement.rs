@@ -155,6 +155,78 @@ impl Placement {
     }
 }
 
+/// `004de6e0` → `0069dd68(inventaire, nom, n)` : la quantité rendue à
+/// l'inventaire est le nombre d'occupants `+0xec` de l'habitat (`type 0`),
+/// une seule entrée pour un décor ou une attraction. Le cas `type 3`,
+/// sous-type 9 (`0x90000`) suit la même quantité de 1, par sa propre branche.
+fn put_away_count(model: &ElementDef, members: i32) -> i32 {
+    if model.type_ == 0 {
+        members
+    } else {
+        1
+    }
+}
+
+/// Cases des routes posées (type 2, sous-type 2).
+fn road_cells_of(objects: &[Placement]) -> std::collections::BTreeSet<(i32, i32)> {
+    objects
+        .iter()
+        .filter_map(|o| {
+            let s = o.site?;
+            let r = s.footprint.rect;
+            s.road().then_some((r.x, r.y))
+        })
+        .collect()
+}
+
+/// `004dee10` : raccords des routes, relus pour chaque route de la liste.
+fn relink_roads(objects: &mut [Placement]) {
+    let roads = road_cells_of(objects);
+    for item in objects.iter_mut() {
+        if let Some(s) = item.site.filter(|s| s.road()) {
+            let r = s.footprint.rect;
+            item.animation = road_animation(&roads, r.x, r.y);
+        }
+    }
+}
+
+/// Effet du bouton « Enlever » sur la liste du village : nom et quantité
+/// rendus à l'inventaire, et si l'objet retiré était l'habitat.
+struct PutAway {
+    name: String,
+    count: i32,
+    residents: bool,
+}
+
+/// `004de6e0` : libère l'empreinte (`0073cff8` → `0065cf68`), retire l'objet de
+/// la liste, ajoute une entrée à l'inventaire (`0069dd68`) et relance les
+/// raccords de route (`004dee10`).
+fn put_away_object(
+    objects: &mut Vec<Placement>,
+    starts: &mut Vec<Option<u64>>,
+    herd: &mut walkers::Herd,
+    inventory: &mut std::collections::BTreeMap<String, i32>,
+    models: &[ElementDef],
+    index: usize,
+    members: i32,
+) -> Option<PutAway> {
+    let obj = *objects.get(index)?;
+    let site = obj.site?;
+    let model = models.get(site.model_index)?;
+    let count = put_away_count(model, members);
+    let f = site.footprint;
+    herd.release(f.rect, f.mask);
+    *inventory.entry(model.name.clone()).or_insert(0) += count;
+    objects.remove(index);
+    starts.remove(index);
+    relink_roads(objects);
+    Some(PutAway {
+        name: model.name.clone(),
+        count,
+        residents: obj.residents,
+    })
+}
+
 // État 2 de 0070f1f4. Un décor sans durée ne produit jamais.
 fn remaining(duration: i64, start: Option<u64>, now: u64) -> Option<i64> {
     let start = start?;
@@ -417,6 +489,60 @@ impl Projection {
         Some(())
     }
 
+    /// `004de6e0` : bouton « Enlever » de P7/2 (`19_007`) et P6/4 (`19_006`).
+    ///
+    /// 1. `0073cff8` → `0065cf68` libère l'empreinte dans la grille ;
+    /// 2. `0069dd68(inventaire, nom, n)` ajoute le modèle à l'inventaire :
+    ///    `n` vaut le nombre d'occupants `+0xec` pour un habitat (type 0) et 1
+    ///    pour un décor ou une attraction ;
+    /// 3. l'objet est retiré de la liste et la sélection remise à zéro
+    ///    (`UI+0x710`). Le binaire remet aussi à zéro le bonus `+0x27c` de
+    ///    chaque objet puis relance `00499c54` : ici le bonus est recalculé à
+    ///    la demande par `bonus_for`, donc sans état à rafraîchir ;
+    /// 4. `004dee10` recalcule les raccords des routes restantes.
+    ///
+    /// Non reproduit : le garde `IceAgePlayerVO +0x2b0` (octet négatif exigé)
+    /// et les filtres `006f7e3c` du tutoriel, voir UNKNOWNS PRO-ENLEVER.
+    pub(in crate::loading) fn put_away(&mut self) -> Option<()> {
+        let Edit::Selected(index) = self.edit else {
+            return None;
+        };
+        self.edit = Edit::Idle;
+        let members = self.members();
+        let done = put_away_object(
+            &mut self.objects,
+            &mut self.production_starts,
+            self.walkers.get_mut(),
+            &mut self.inventory,
+            &self.models,
+            index,
+            members,
+        )?;
+        if done.residents {
+            self.habitat = None;
+            self.residents = None;
+            self.candidate = None;
+            self.occupied.set(false);
+        }
+        eprintln!(
+            "Enlever {} ×{} : grille libérée, village {} placements, inventaire {} entrées.",
+            done.name,
+            done.count,
+            self.objects.len(),
+            self.inventory.len()
+        );
+        Some(())
+    }
+
+    /// Occupants de l'habitat (`+0xec`) : `0070a524` en compte deux quand
+    /// l'effet d'arrivée est le 7 (recherches 82 et 85), un sinon.
+    fn members(&self) -> i32 {
+        match self.residents.as_ref().and_then(|r| r.arrival.get()) {
+            Some((7, _)) => 2,
+            _ => 1,
+        }
+    }
+
     fn replace_site(&mut self, index: usize, obj: Placement) -> Option<()> {
         let f = obj.site?.footprint;
         if obj.residents {
@@ -450,14 +576,7 @@ impl Projection {
     }
 
     fn road_cells(&self) -> std::collections::BTreeSet<(i32, i32)> {
-        self.objects
-            .iter()
-            .filter_map(|o| {
-                let s = o.site?;
-                let r = s.footprint.rect;
-                s.road().then_some((r.x, r.y))
-            })
-            .collect()
+        road_cells_of(&self.objects)
     }
     // 004d68c0, 0065d4f0 et 008699d4. Pas d'occupation avant confirmation.
     pub(in crate::loading) fn preview_order(&mut self, cache: &Path, name: &str) -> Option<()> {
@@ -507,13 +626,7 @@ impl Projection {
         }
         if site.road() {
             // 006f1e9c → 004dee10, raccords des routes.
-            let roads = self.road_cells();
-            for item in &mut self.objects {
-                if let Some(s) = item.site.filter(|s| s.road()) {
-                    let r = s.footprint.rect;
-                    item.animation = road_animation(&roads, r.x, r.y);
-                }
-            }
+            relink_roads(&mut self.objects);
         }
         self.edit = Edit::Idle;
         self.drag = None;
@@ -578,6 +691,195 @@ impl Projection {
 mod tests {
     use super::*;
 
+    /// Élément de `21_001` réduit à son nom et à son type.
+    fn modele(name: &str, type_: u16, subtype: u16) -> ElementDef {
+        ElementDef {
+            name: name.to_owned(),
+            type_,
+            subtype,
+            loc_key: String::new(),
+            sprite_id: 0,
+            anim: 0,
+            v12c: 0,
+            v12e: 0,
+            v130: 0,
+            v132: 0,
+            v134: 0,
+            v136: 0,
+            a0: String::new(),
+            ints: [0; 8],
+            width: 2,
+            height: 2,
+            v144: 0,
+            v110: 0,
+            flags_a: [0; 4],
+            b64: 0,
+            list_a: Vec::new(),
+            flag142: 0,
+            list_strings: Vec::new(),
+            v108: 0,
+            v10c: 0,
+            b60: 0,
+            holiday: String::new(),
+            v138: 0,
+            flag143: 0,
+            v114: 0,
+            v118: 0,
+            extra: [0; 2],
+            v128: 0,
+        }
+    }
+
+    fn pose(r: Rect, mask: u32, kind: u16, residents: bool) -> Placement {
+        Placement {
+            residents,
+            ..fixture(r, mask)
+        }
+        .with_kind(r, mask, kind)
+    }
+
+    /// `004de6e0` : l'habitat quitte le village, la grille est libérée et
+    /// l'inventaire reçoit une entrée par occupant (`+0xec`).
+    #[test]
+    fn enlever_libere_la_grille_et_remplit_l_inventaire() {
+        let r = Rect {
+            x: 1,
+            y: 1,
+            width: 2,
+            height: 2,
+        };
+        let mask = 0x46;
+        let mut objects = vec![pose(r, mask, 0, true)];
+        let mut starts = vec![Some(0u64)];
+        let mut herd = walkers::Herd::with_cells(6, 6, vec![1; 36]);
+        herd.occupy(r, mask);
+        assert!(!herd.grid().unwrap().can_place(r, mask));
+        let mut inventory = std::collections::BTreeMap::new();
+        let models = vec![modele("ani_sloth", 0, 0)];
+        let done = put_away_object(
+            &mut objects,
+            &mut starts,
+            &mut herd,
+            &mut inventory,
+            &models,
+            0,
+            2,
+        )
+        .unwrap();
+        assert_eq!(done.name, "ani_sloth");
+        assert_eq!(done.count, 2);
+        assert!(done.residents);
+        assert!(objects.is_empty());
+        assert!(starts.is_empty());
+        assert!(herd.grid().unwrap().can_place(r, mask));
+        assert_eq!(inventory.get("ani_sloth"), Some(&2));
+    }
+
+    /// Un décor rend une seule entrée et laisse les autres objets en place.
+    #[test]
+    fn enlever_un_decor_rend_une_entree_et_garde_les_autres_objets() {
+        let first = Rect {
+            x: 0,
+            y: 0,
+            width: 1,
+            height: 1,
+        };
+        let second = Rect {
+            x: 3,
+            y: 3,
+            width: 1,
+            height: 1,
+        };
+        let mut objects = vec![pose(first, 0x46, 2, false), pose(second, 0x46, 2, false)];
+        let mut starts = vec![Some(0u64), Some(0u64)];
+        let mut herd = walkers::Herd::with_cells(6, 6, vec![1; 36]);
+        let mut inventory = std::collections::BTreeMap::new();
+        let models = vec![modele("deco_sign", 2, 0)];
+        put_away_object(
+            &mut objects,
+            &mut starts,
+            &mut herd,
+            &mut inventory,
+            &models,
+            0,
+            2,
+        )
+        .unwrap();
+        assert_eq!(objects.len(), 1);
+        assert_eq!(starts.len(), 1);
+        assert_eq!(objects[0].site.unwrap().footprint.rect.x, second.x);
+        assert_eq!(inventory.get("deco_sign"), Some(&1));
+        // Le même nom revient une seconde fois : les quantités s'additionnent
+        // (`0069dd68` : `count += param_3`).
+        put_away_object(
+            &mut objects,
+            &mut starts,
+            &mut herd,
+            &mut inventory,
+            &models,
+            0,
+            1,
+        )
+        .unwrap();
+        assert!(objects.is_empty());
+        assert_eq!(inventory.get("deco_sign"), Some(&2));
+    }
+
+    /// La quantité rendue suit le type : occupants de l'habitat pour `type 0`,
+    /// une seule entrée pour un décor, une attraction ou la route.
+    #[test]
+    fn la_quantite_rendue_suit_le_type_de_l_element() {
+        assert_eq!(put_away_count(&modele("ani_sloth", 0, 0), 2), 2);
+        assert_eq!(put_away_count(&modele("ani_sloth", 0, 0), 1), 1);
+        for (type_, subtype) in [(1u16, 0u16), (2, 2), (3, 9)] {
+            assert_eq!(put_away_count(&modele("objet", type_, subtype), 4), 1);
+        }
+    }
+
+    /// `004dee10` : après le retrait d'une route, les raccords de l'autre
+    /// route changent.
+    #[test]
+    fn enlever_une_route_relance_les_raccords() {
+        let first = Rect {
+            x: 1,
+            y: 1,
+            width: 1,
+            height: 1,
+        };
+        let second = Rect {
+            x: 2,
+            y: 1,
+            width: 1,
+            height: 1,
+        };
+        let mut objects = vec![pose(first, 0x46, 2, false), pose(second, 0x46, 2, false)];
+        let mut starts = vec![Some(0u64), Some(0u64)];
+        let mut herd = walkers::Herd::with_cells(6, 6, vec![1; 36]);
+        let mut inventory = std::collections::BTreeMap::new();
+        let models = vec![modele("route", 2, 2)];
+        // Type 2, sous-type 2 : `Site::road` (19_007 et 004dee10).
+        for obj in &mut objects {
+            if let Some(site) = obj.site.as_mut() {
+                site.subtype = 2;
+            }
+        }
+        relink_roads(&mut objects);
+        // Voisin de gauche (bit 0) : (1, 1).
+        assert_eq!(objects[1].animation, 0b0001);
+        put_away_object(
+            &mut objects,
+            &mut starts,
+            &mut herd,
+            &mut inventory,
+            &models,
+            0,
+            1,
+        )
+        .unwrap();
+        assert_eq!(objects.len(), 1);
+        assert_eq!(objects[0].animation, 0);
+    }
+
     #[test]
     fn harvest_restarts_only_the_clicked_producer() {
         let duration = 300_002; // 21_001, paroi peinte
@@ -618,6 +920,15 @@ mod tests {
         }
         .at(r)
         .unwrap()
+    }
+
+    impl Placement {
+        fn with_kind(mut self, r: Rect, _mask: u32, kind: u16) -> Self {
+            if let Some(site) = self.site.as_mut() {
+                site.kind = kind;
+            }
+            self.at(r).unwrap()
+        }
     }
 
     #[test]
@@ -811,5 +1122,78 @@ fn attraction_panel_journey() {
             .unwrap();
         scene.edit = Edit::Selected(deco);
         assert!(scene.attraction_production(start).is_none());
+    })
+}
+
+/// Parcours du bouton « Enlever » sur le village libre : capture avant et
+/// après le retrait, grille libérée et inventaire rempli. Le décor retenu est
+/// le premier de `start.data` de type 2 (`Site::kind`).
+#[test]
+#[ignore = "cache privé et écran virtuel"]
+fn put_away_journey() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        // Village libre : même bascule que la capture de la barre.
+        hud.free_village();
+        let scene = screen.projection.as_mut().unwrap();
+        let size = [screen_width() as u32, screen_height() as u32];
+        let now = 10000;
+        scene.passage.begin(0);
+        scene.update_camera(now, Stage::Exhausted, false).unwrap();
+        // Un décor posé : les `ld_*` de `start.data` sont l'eau et le relief.
+        let (index, site) = scene
+            .objects
+            .iter()
+            .enumerate()
+            .find_map(|(i, o)| {
+                let site = o.site.filter(|s| s.kind == 2)?;
+                let name = &scene.models[site.model_index].name;
+                (!name.starts_with("ld_")).then_some((i, site))
+            })
+            .unwrap();
+        let model = scene.models[site.model_index].clone();
+        let rect = site.footprint.rect;
+        scene.edit = Edit::Selected(index);
+        clear_background(BLACK);
+        scene
+            .draw(size, now, Stage::Exhausted, false, false, false)
+            .unwrap();
+        hud.draw(&screen, size, now, None);
+        get_screen_data().export_png(&format!("{root}/enlever-avant.png"));
+        next_frame().await;
+
+        let scene = screen.projection.as_mut().unwrap();
+        let before = scene.objects.len();
+        scene.put_away().unwrap();
+        assert_eq!(scene.objects.len(), before - 1);
+        assert!(!scene.objects.iter().any(|o| o
+            .site
+            .is_some_and(|s| (s.footprint.rect.x, s.footprint.rect.y) == (rect.x, rect.y))));
+        assert_eq!(scene.inventory.get(&model.name), Some(&1));
+        assert!(scene.selected_habitat().is_none());
+        clear_background(BLACK);
+        scene
+            .draw(size, now, Stage::Exhausted, false, false, false)
+            .unwrap();
+        hud.draw(&screen, size, now, None);
+        get_screen_data().export_png(&format!("{root}/enlever-apres.png"));
+        next_frame().await;
+
+        // L'habitat : une entrée par occupant (`+0xec`) ; l'effet d'arrivée
+        // n'a pas joué ici, un seul occupant est compté.
+        let scene = screen.projection.as_mut().unwrap();
+        let habitat = scene.objects.iter().position(|o| o.residents).unwrap();
+        let model = scene.models[scene.objects[habitat].site.unwrap().model_index].clone();
+        let rect = scene.objects[habitat].site.unwrap().footprint.rect;
+        let mask = scene.objects[habitat].site.unwrap().footprint.mask;
+        scene.edit = Edit::Selected(habitat);
+        scene.put_away().unwrap();
+        assert!(!scene.objects.iter().any(|o| o.residents));
+        assert!(scene.walkers.borrow().grid().unwrap().can_place(rect, mask));
+        assert_eq!(scene.inventory.get(&model.name), Some(&1));
+        assert!(scene.residents.is_none() && scene.habitat.is_none());
     })
 }

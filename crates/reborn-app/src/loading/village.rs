@@ -778,6 +778,12 @@ pub(super) struct Projection {
     occupied: std::cell::Cell<bool>,
     pub(super) passage: Passage,
     family: Option<reborn_core::tutorial::FirstFamily>,
+    /// Objets retirés du village par le bouton « Enlever » (`004de6e0` →
+    /// `0069dd68` : nom du modèle et quantité). Le binaire tient cette liste
+    /// dans le gestionnaire `FUN_00642f60` et l'enregistre dans
+    /// `IceAgeInventory`. La refonte du panneau P13 n'est pas décodée (U067) :
+    /// la liste reste en mémoire, sans dessin.
+    inventory: BTreeMap<String, i32>,
 }
 
 impl Sheet {
@@ -1316,6 +1322,7 @@ impl Projection {
             shop_opened: std::cell::RefCell::new(None),
             passage: Passage::default(),
             family,
+            inventory: BTreeMap::new(),
         })
     }
 

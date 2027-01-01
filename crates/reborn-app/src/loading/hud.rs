@@ -17,6 +17,7 @@ enum DrawerPage {
 }
 #[path = "companion.rs"]
 mod companion;
+pub(in crate::loading) use companion::ObjectAction;
 #[path = "free_nursery.rs"]
 mod free_nursery;
 #[path = "harvest.rs"]
@@ -1869,6 +1870,17 @@ impl Habitat {
         }
         false
     }
+    /// Bascule des captures : village libre sans tutoriel, mêmes champs que
+    /// l'essai de la barre (`hud_barre_capture`).
+    #[cfg(test)]
+    pub(in crate::loading) fn free_village(&mut self) {
+        if let Some(mut family) = self.family.get() {
+            family.stage = Stage::Exhausted;
+            self.family.set(Some(family));
+        }
+        self.step = Stage::Exhausted;
+    }
+
     pub(in crate::loading) fn can_edit(&self) -> bool {
         !self.menu_open()
             && !self.levels.blocked()
@@ -1908,7 +1920,7 @@ impl Habitat {
         habitat: bool,
         p: Vec2,
         w: i32,
-    ) -> Option<bool> {
+    ) -> Option<ObjectAction> {
         self.panel.as_ref()?.edit_action(habitat, p, w)
     }
 
