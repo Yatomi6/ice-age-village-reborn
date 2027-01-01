@@ -605,6 +605,18 @@ impl LoadingScreen {
             );
         }
         if let Some((sprite, frame)) = &self.debug_button {
+            // Barre d'onglets : l'onglet affiché est plein, les autres plus
+            // discrets, comme un champ non saisi.
+            for tab in &layout.tabs {
+                let t = tab.rect;
+                let alpha = if tab.active { 1. } else { 0.45 };
+                sprite.plate(
+                    *frame,
+                    vec2(t.x * unit.x, t.y * unit.y),
+                    vec2(t.w * unit.x, t.h * unit.y),
+                    Color::new(1., 1., 1., alpha),
+                );
+            }
             for row in &layout.rows {
                 // Le champ en cours de saisie est plus clair que les autres.
                 if let Some(field) = &row.field {
@@ -629,15 +641,17 @@ impl LoadingScreen {
             }
         }
         // Textes : titre, lignes, libellés de boutons.
-        let mut texts: Vec<(String, [f32; 2])> = Vec::with_capacity(1 + layout.rows.len() * 3);
+        let mut texts: Vec<(String, [f32; 2])> =
+            Vec::with_capacity(3 + layout.tabs.len() + layout.rows.len() * 3);
         texts.push((layout.title.clone(), [rect.x + 16., rect.y + 26.]));
+        for tab in &layout.tabs {
+            texts.push((tab.label.clone(), [tab.rect.x + 8., tab.rect.y + 20.]));
+        }
+        texts.push((layout.status.clone(), [rect.x + 14., layout.status_y + 20.]));
         for row in &layout.rows {
             texts.push((row.label.clone(), [rect.x + 14., row.y + 20.]));
             if let Some(field) = &row.field {
-                texts.push((
-                    field.text.clone(),
-                    [field.rect.x + 8., field.rect.y + 20.],
-                ));
+                texts.push((field.text.clone(), [field.rect.x + 8., field.rect.y + 20.]));
             }
             for button in &row.buttons {
                 texts.push((

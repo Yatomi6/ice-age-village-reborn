@@ -6,13 +6,16 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 static PLACEMENT_START_MS: AtomicU64 = AtomicU64::new(u64::MAX);
 
-/// Horloge murale en millisecondes epoch, équivalent de `00825060`.
+/// Horloge de jeu en millisecondes epoch, équivalent de `00825060`.
+///
+/// Un seul point d'entrée pour tout le temps de jeu : les réglages de session
+/// du panneau de debug (gel, avance, accélération, voir `crate::debug_menu`)
+/// s'appliquent donc ici et partout à la fois. Sans ces réglages, la valeur
+/// est l'horloge murale telle quelle.
+///
 /// Définie ici pour que `loading.rs` compile aussi comme module d'exemple.
 pub(crate) fn now_ms() -> u64 {
-    std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis() as u64)
-        .unwrap_or(0)
+    crate::debug_menu::clock()
 }
 
 /// Mémorise l'instant du placement validé. Le premier instant conservé est
