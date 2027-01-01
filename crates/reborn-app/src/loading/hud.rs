@@ -401,6 +401,8 @@ pub(in crate::loading) struct Habitat {
     pending_rewards: std::cell::RefCell<std::collections::VecDeque<usize>>,
     quest_reward: std::cell::RefCell<Option<companion::QuestReward>>,
     quest_gains: Cell<[i64; 2]>,
+    /// Pièces et glands gagnés en tapant des amas de neige (`FUN_00712240`).
+    clutter_gains: Cell<[i64; 2]>,
     arrival: Cell<Option<(reborn_core::tutorial::PlacementClock, u64)>>,
     nest_times: Option<[i64; 2]>,
     instant_cap: Option<i64>,
@@ -1004,6 +1006,7 @@ impl Habitat {
             pending_rewards: Default::default(),
             quest_reward: Default::default(),
             quest_gains: Default::default(),
+            clutter_gains: Default::default(),
             nest_times,
             nest_dialog: None,
             land: land_dialog::Dialog::load(cache, lang),
@@ -2379,6 +2382,44 @@ impl Habitat {
         }
     }
 
+    /// Niveau courant (`player+0x280`), pour le gate des amas de neige.
+    pub(in crate::loading) fn level(&self) -> u32 {
+        self.game.borrow().level
+    }
+
+    /// Réglage de test : force le niveau sans passer par la montée de niveau.
+    #[cfg(test)]
+    pub(in crate::loading) fn set_level_for_test(&self, level: u32) {
+        self.game.borrow_mut().level = level;
+    }
+
+    /// Tap sur un amas de neige (`006e44b8` → `00712240`) : la scène décrémente
+    /// la taille et incrémente la tâche 20 ; le HUD crédite pièces et glands.
+    pub(in crate::loading) fn take_snow_pile(
+        &mut self,
+        scene: &mut crate::loading::village::Projection,
+        p: Vec2,
+        width: u32,
+        now: u64,
+    ) -> bool {
+        let game_now = p6_clock::now_ms();
+        let level = self.game.borrow().level;
+        let mut log = self.quests.borrow_mut();
+        let Some(tap) = scene.tap_clutter(p, width, now, game_now, level, &mut log) else {
+            return false;
+        };
+        drop(log);
+        if tap.coins != 0 || tap.acorns != 0 {
+            let [coins, acorns] = self.clutter_gains.get();
+            self.clutter_gains
+                .set([coins + tap.coins, acorns + tap.acorns]);
+        }
+        if let Some(quest) = &tap.quest {
+            eprintln!("Amas de neige : quête {quest} terminée (00712240).");
+        }
+        true
+    }
+
     /// Applique un réglage du panneau de debug. Hors règles du jeu : ni table
     /// ni sauvegarde ne changent, seul l'état de la session est déplacé.
     pub(in crate::loading) fn debug_command(
@@ -2425,6 +2466,16 @@ impl Habitat {
                 let mut game = self.game.borrow_mut();
                 game.level = target.max(1);
                 game.xp = 0;
+            }
+            // Entrée QA 50 « Snow Pile x%d » de l'original : pose des amas
+            // sans attendre le niveau 3 ni l'intervalle de spawn.
+            Command::SnowPiles(count) => {
+                if let Some(scene) = scene {
+                    let placed = scene.qa_snow_piles(count);
+                    eprintln!(
+                        "Menu debug : {placed} amas de neige posés (QA 50 « Snow Pile x%d »)."
+                    );
+                }
             }
         }
     }
@@ -3047,6 +3098,9 @@ impl Habitat {
         let [coins, nuts] = self.quest_gains.get();
         wallet[0] += coins;
         wallet[1] += nuts;
+        let [clutter_coins, clutter_nuts] = self.clutter_gains.get();
+        wallet[0] += clutter_coins;
+        wallet[1] += clutter_nuts;
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
         wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0] + grant[0])
             .min(reborn_core::simulation::WALLET_MAX as i64);

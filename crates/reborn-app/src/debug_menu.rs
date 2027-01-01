@@ -602,6 +602,9 @@ pub enum Command {
     FillXp,
     /// Niveau visé, atteint en rejouant les montées et descentes de niveau.
     SetLevel(u32),
+    /// Entrée QA 50 « Snow Pile x%d » de l'original : pose n amas de neige
+    /// interactifs, sans gate de niveau ni intervalle de spawn.
+    SnowPiles(u32),
 }
 
 /// Résultat d'un clic sur le panneau.
@@ -1564,6 +1567,38 @@ fn specs(tab: Tab, view: &View, state: &State) -> Vec<Content> {
                 activate: Some(Action::One(Command::SkipTutorial)),
                 changed: false,
                 disabled: done,
+            }));
+            // Entrée QA 50 « Snow Pile x%d » du menu de debug original
+            // (panneau P=12, fiche 50) : hors règles du jeu, pour l'essai.
+            out.push(Content::Section("Amas de neige (QA)"));
+            out.push(Content::Row(RowSpec {
+                label: "Amas de neige".to_owned(),
+                value: String::new(),
+                unit: String::new(),
+                effect: "pose 1 ou 5 amas de neige (QA 50)".to_owned(),
+                hint: "Amas de neige : entrée QA \"Snow Pile x%d\" de l'original (fiche 50 du \
+                       menu de debug). Pose 1 ou 5 amas sur les parcelles ouvertes, sans condition \
+                       de niveau ni intervalle ; le jeu normal les fait apparaître seul à partir \
+                       du niveau 3. Entrée ou Droite : 1 amas ; boutons x1 et x5 ; maximum 10."
+                    .to_owned(),
+                field: None,
+                buttons: vec![
+                    SpecButton {
+                        label: "x1".to_owned(),
+                        action: Action::One(Command::SnowPiles(1)),
+                        tone: tone(false),
+                    },
+                    SpecButton {
+                        label: "x5".to_owned(),
+                        action: Action::One(Command::SnowPiles(5)),
+                        tone: tone(false),
+                    },
+                ],
+                dec: None,
+                inc: Some(Action::One(Command::SnowPiles(1))),
+                activate: Some(Action::One(Command::SnowPiles(1))),
+                changed: false,
+                disabled: false,
             }));
         }
         // Préréglages et actions générales de la session.
@@ -4555,6 +4590,47 @@ mod tests {
                 Nav::Enter
             ),
             Click::Command(Command::SkipTutorial)
+        );
+        reset();
+    }
+
+    /// Entrée QA 50 « Snow Pile x%d » : troisième ligne de Progression.
+    #[test]
+    fn the_progression_tab_offers_the_snow_pile_qa_entry() {
+        let view = view();
+        let state = State::default();
+        let row = specs(Tab::Progression, &view, &state)
+            .into_iter()
+            .find_map(|content| match content {
+                Content::Row(row) if row.label == "Amas de neige" => Some(row),
+                _ => None,
+            })
+            .expect("ligne QA absente");
+        assert_eq!(row.activate, Some(Action::One(Command::SnowPiles(1))));
+        assert_eq!(row.inc, Some(Action::One(Command::SnowPiles(1))));
+        assert_eq!(
+            row.buttons
+                .iter()
+                .map(|b| (b.label.as_str(), b.action))
+                .collect::<Vec<_>>(),
+            [
+                ("x1", Action::One(Command::SnowPiles(1))),
+                ("x5", Action::One(Command::SnowPiles(5))),
+            ]
+        );
+        // Clavier : Progression, ligne 3 (index 2), Entrée → 1 amas.
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Progression;
+            s.selected[Tab::Progression.index()] = 2;
+        });
+        assert_eq!(
+            navigate(&view, Nav::Enter),
+            Click::Command(Command::SnowPiles(1))
+        );
+        assert_eq!(
+            navigate(&view, Nav::Right),
+            Click::Command(Command::SnowPiles(1))
         );
         reset();
     }

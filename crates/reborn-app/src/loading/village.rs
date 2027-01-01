@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 // fichier.
 #[path = "birds.rs"]
 mod birds;
+#[path = "clutter.rs"]
+mod clutter;
 #[path = "eggs.rs"]
 mod eggs;
 #[path = "movement.rs"]
@@ -24,6 +26,7 @@ mod walkers;
 #[path = "zoom.rs"]
 mod zoom;
 use movement::{Edit, Site};
+pub(in crate::loading) use clutter::Tap;
 
 // 0052f40c, 0065bfd0, 0065c000, profil standard.
 const GRID: IsoGrid = IsoGrid {
@@ -859,6 +862,8 @@ pub(super) struct Projection {
     deco_bonus_face: Option<BonusFace>,
     deco_bonus_mapping: Option<Vec<Option<u32>>>,
     deco_bonus_template: Option<String>,
+    /// Amas de neige interactifs (`FUN_00643d2c`, archive 46_001).
+    clutter: std::cell::RefCell<clutter::Clutter>,
 }
 
 impl Sheet {
@@ -1452,6 +1457,9 @@ impl Projection {
         let deco_bonus_face = load_bonus_face(cache);
         let deco_bonus_template = deco_bonus_template.map(str::to_owned);
         let deco_bonus_mapping = glyph_mapping.map(<[Option<u32>]>::to_vec);
+        // Amas de neige : configuration `21_000` et planche `46_001`. Absents
+        // ou illisibles, le système reste inactif sans bloquer le village.
+        let clutter = clutter::load(cache, &mut sheets);
         Some(Self {
             egg_pause: std::fs::read(cache.join("tables/21_000.bin"))
                 .ok()
@@ -1510,6 +1518,7 @@ impl Projection {
             deco_bonus_face,
             deco_bonus_mapping,
             deco_bonus_template,
+            clutter: std::cell::RefCell::new(clutter),
         })
     }
 
@@ -2387,6 +2396,13 @@ impl Projection {
             )
             .collect();
         keys.extend(sky.birds.iter().map(birds::Bird::key));
+        // Amas de neige : même liste triée que les objets (priorité 3, clé
+        // `0073dd6c`), planche 46_001, échelle zoom × 1,0 (`0073c2bc`).
+        let game_now = p6_clock::now_ms();
+        let piles = self.clutter.borrow().render_list(game_now);
+        let bird_base = self.objects.len();
+        let pile_base = bird_base + sky.birds.len();
+        keys.extend(piles.iter().map(|pile| pile.key));
         let ordered = draw_order(&keys).into_iter().filter_map(|index| {
             if let Some(obj) = self.objects.get(index) {
                 // L'habitat garde son rang dans la liste (il fait passer un
@@ -2404,12 +2420,12 @@ impl Projection {
                 }
                 let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
                 Some((index, obj.sheet, world, animation, obj.scale, elapsed, 1.))
-            } else {
+            } else if index < pile_base {
                 // 0073b5fc : nom vide des acteurs, exclu par 00551f60.
                 if stage == Stage::Market {
                     return None;
                 }
-                let bird = &sky.birds[index - self.objects.len()];
+                let bird = &sky.birds[index - bird_base];
                 Some((
                     index,
                     birds::SHEET,
@@ -2418,6 +2434,20 @@ impl Projection {
                     birds::SCALE,
                     bird.age,
                     bird.alpha(),
+                ))
+            } else {
+                if stage == Stage::Market {
+                    return None;
+                }
+                let pile = &piles[index - pile_base];
+                Some((
+                    index,
+                    clutter::SHEET,
+                    pile.world,
+                    pile.animation,
+                    1.,
+                    pile.age,
+                    1.,
                 ))
             }
         });
