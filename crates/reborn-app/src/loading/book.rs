@@ -451,23 +451,47 @@ impl Book {
                 }
             }
         };
-        let static_rows = if album {
-            &[1, 2, 3, 4, 32, 35, 36, 45, 46, 57][..]
+        // `55e500` parcourt les fiches par indice croissant : les fonds
+        // (fiches 1 à 4) passent avant la grille, les baguettes et les onglets
+        // (48…58 de `19_013`, 32…57 de `19_021`) après elle et recouvrent ses
+        // débordements latéraux.
+        // L'onglet Collections garde son ordre : ses baguettes (45/46/57)
+        // passent sous la ligne « Récompense ». L'onglet Inventaire, lui,
+        // dessine ses baguettes après la grille : elles masquent les deux
+        // colonnes hors écran qui dépassaient à gauche.
+        let (behind, tabs, baguettes) = if album {
+            (&[1, 2, 3, 4, 32, 35, 36, 45, 46, 57][..], &[][..], &[][..])
         } else {
-            &[1, 2, 48, 49, 50, 51, 52, 56, 57, 58][..]
+            (&[1, 2][..], &[48, 49, 50, 51, 52][..], &[56, 57, 58][..])
         };
-        for &i in static_rows {
+        for &i in behind {
             if let Some(at) = quest::origin(rows, i, w) {
                 paint(i, at)
             }
         }
-        for (i, key) in [
-            (if album { 34 } else { 53 }, "MessageInventory_Title"),
-            (if album { 44 } else { 54 }, "MessageCollection_Title"),
-        ] {
-            if let (Some(at), Some(text)) = (quest::origin(rows, i, w), lang.get(key)) {
-                label(3, text, at + size(&rows[i]) * 0.5, size(&rows[i]).x, true)
-            }
+        // Ordre de la table : onglets (51/52 ou 32/35/36), titres (53/54 ou
+        // 34/44), puis baguettes (56/57/58 ou 45/46/57).
+        macro_rules! titres_et_baguettes {
+            () => {
+                for &i in tabs {
+                    if let Some(at) = quest::origin(rows, i, w) {
+                        paint(i, at)
+                    }
+                }
+                for (i, key) in [
+                    (if album { 34 } else { 53 }, "MessageInventory_Title"),
+                    (if album { 44 } else { 54 }, "MessageCollection_Title"),
+                ] {
+                    if let (Some(at), Some(text)) = (quest::origin(rows, i, w), lang.get(key)) {
+                        label(3, text, at + size(&rows[i]) * 0.5, size(&rows[i]).x, true)
+                    }
+                }
+                for &i in baguettes {
+                    if let Some(at) = quest::origin(rows, i, w) {
+                        paint(i, at)
+                    }
+                }
+            };
         }
         if self.current.is_none() {
             // Onglet Inventaire : `00494a90` remplit les clés `UI+0x1050` et
@@ -555,6 +579,7 @@ impl Book {
                 }
             }
             market::set_clip(None);
+            titres_et_baguettes!();
             return;
         }
         let Some(index) = self.current else { return };
@@ -653,6 +678,7 @@ impl Book {
                 self.sheets[&id].draw(frame, at * unit, unit * 0.5)
             }
         }
+        titres_et_baguettes!();
     }
 }
 #[test]
