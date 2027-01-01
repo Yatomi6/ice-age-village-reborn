@@ -898,7 +898,14 @@ impl Rewards {
         // 006b0210 et 006b0450.
         for section in 0..=2 {
             for (model, _) in
-                reborn_core::shop::market_catalog(&models, &offers, &values, rank, section)?
+                reborn_core::shop::market_catalog(
+                    &models,
+                    &offers,
+                    &values,
+                    rank,
+                    section,
+                    &|_| true,
+                )?
                     .into_iter()
                     .filter(|(_, offer)| offer.category == rank)
                     .take(if section == 2 { 2 } else { 1 })

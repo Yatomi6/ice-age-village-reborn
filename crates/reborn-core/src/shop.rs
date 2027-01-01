@@ -103,6 +103,7 @@ pub fn market_catalog<'a>(
     settings: &[reborn_formats::tables::IndexedFloat],
     level: u16,
     section: i32,
+    allow_model: &dyn Fn(&str) -> bool,
 ) -> Option<
     Vec<(
         &'a reborn_formats::tables::ElementDef,
@@ -171,6 +172,7 @@ pub fn market_catalog<'a>(
             _ => false,
         };
         if !visible
+            || !allow_model(&m.name)
             || m.flag143 != 0
             || m.b60 != 0
             || m.flags_a[2] != 0
@@ -205,6 +207,7 @@ pub fn initial_animals<'a>(
     offers: &'a [reborn_formats::tables::ShopEntry],
     settings: &[reborn_formats::tables::IndexedFloat],
     level: u16,
+    allow_model: &dyn Fn(&str) -> bool,
 ) -> Option<
     Vec<(
         &'a reborn_formats::tables::ElementDef,
@@ -212,7 +215,7 @@ pub fn initial_animals<'a>(
     )>,
 > {
     Some(
-        market_catalog(models, offers, settings, level, 0)?
+        market_catalog(models, offers, settings, level, 0, allow_model)?
             .into_iter()
             .take_while(|(_, o)| i32::from(o.category as i16) <= i32::from(level))
             .collect(),
@@ -235,9 +238,10 @@ pub fn animal_unlock_counts(
     settings: &[reborn_formats::tables::IndexedFloat],
     level: u16,
     section: i32,
+    allow_model: &dyn Fn(&str) -> bool,
 ) -> Option<(usize, usize)> {
     // 00621a90 calcule le compteur juste après la liste de la section active.
-    let list = market_catalog(models, offers, settings, level, section)?;
+    let list = market_catalog(models, offers, settings, level, section, allow_model)?;
     let total = list.len();
     let locked = list
         .iter()
@@ -385,10 +389,30 @@ mod tests {
             test_offer("d", 6, 4), // above ceiling 5 -> excluded
         ];
         assert_eq!(
-            animal_unlock_counts(&models, &offers, &settings, 1, 0),
+            animal_unlock_counts(&models, &offers, &settings, 1, 0, &|_| true),
             Some((2, 3))
         );
         assert_eq!(format_unlocked_counter(2, 3, "Unlocked"), "2/3 Unlocked");
+    }
+
+    #[test]
+    fn un_element_de_collection_reste_masque_tant_qu_il_n_est_pas_debloque() {
+        let mut models = [test_model("a"), test_model("b")];
+        models[0].type_ = 0;
+        models[1].type_ = 0;
+        let offers = [test_offer("a", 0, 1), test_offer("b", 0, 2)];
+        let settings = test_settings();
+        let locked = |n: &str| n != "b";
+        let list = market_catalog(&models, &offers, &settings, 1, 0, &locked).unwrap();
+        assert_eq!(
+            list.iter().map(|(m, _)| m.name.as_str()).collect::<Vec<_>>(),
+            ["a"]
+        );
+        let list = market_catalog(&models, &offers, &settings, 1, 0, &|_| true).unwrap();
+        assert_eq!(
+            list.iter().map(|(m, _)| m.name.as_str()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
     }
 
     #[test]
@@ -410,7 +434,7 @@ mod tests {
             test_offer("d", 5, 0),
         ];
         let names = |section, level| {
-            market_catalog(&models, &offers, &test_settings(), level, section)
+            market_catalog(&models, &offers, &test_settings(), level, section, &|_| true)
                 .unwrap()
                 .into_iter()
                 .map(|(m, _)| m.name.as_str())
@@ -439,7 +463,7 @@ mod tests {
         offers[1].flags = 3;
         offers[2].flags = 0;
         let names = |section| {
-            market_catalog(&models, &offers, &test_settings(), 1, section)
+            market_catalog(&models, &offers, &test_settings(), 1, section, &|_| true)
                 .unwrap()
                 .into_iter()
                 .map(|(m, _)| m.name.as_str())
@@ -459,7 +483,7 @@ mod tests {
         models[1].type_ = 3;
         models[1].subtype = 10;
         let offers = [test_offer("a", 0, 1), test_offer("b", 0, 2)];
-        let list = market_catalog(&models, &offers, &test_settings(), 1, 7).unwrap();
+        let list = market_catalog(&models, &offers, &test_settings(), 1, 7, &|_| true).unwrap();
         assert_eq!(list.len(), 1);
         assert_eq!(list[0].0.name, "a");
     }

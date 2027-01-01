@@ -27,6 +27,8 @@ impl Habitat {
         if breeding && price.is_none() {
             return None;
         }
+        // Le client ne suit pas encore les collections : aucun bonus
+        // d'animal de collection n'est débloqué.
         self.market.as_mut()?.open(
             &self.quest_cache,
             &self.quest_lang,
@@ -34,6 +36,7 @@ impl Habitat {
             level,
             section,
             price,
+            &[],
         )?;
         self.page = Some(DrawerPage::Market);
         self.step_started.set(elapsed);
