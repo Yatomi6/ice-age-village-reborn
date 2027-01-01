@@ -244,6 +244,77 @@ fn production_kind(obj: &Placement) -> crate::debug_menu::Kind {
     }
 }
 
+/// Aura d'une décoration : empreinte au sol (`width` × `height`) élargie de
+/// `DECO_AURA_MARGIN_TILES` de chaque côté (`00499c54`, `00714a00`,
+/// `00714b4c`). L'étendue x est `modèle+0x13c` (= `model.height`, notre
+/// `rect.width`) et l'étendue y `modèle+0x13a` (= `model.width`, notre
+/// `rect.height`), voir `Site::new` et `pose_world`.
+fn deco_aura(rect: Rect, bonus: i32) -> reborn_formats::shop::DecorationAura {
+    use reborn_formats::shop::{DecorationAura, DECO_AURA_MARGIN_TILES};
+    DecorationAura::from_decoration(
+        rect.x,
+        rect.y,
+        rect.width as i32,
+        rect.height as i32,
+        bonus,
+        DECO_AURA_MARGIN_TILES,
+    )
+}
+
+/// Auras de toutes les décorations à bonus non nul (`00499c54`).
+fn deco_auras(sites: &[Site]) -> Vec<reborn_formats::shop::DecorationAura> {
+    sites
+        .iter()
+        .filter_map(|site| {
+            (site.kind == 2 && site.bonus != 0).then(|| deco_aura(site.footprint.rect, site.bonus))
+        })
+        .collect()
+}
+
+/// Bonus cumulé d'une cible (`00499c54`, profil client sans majoration VIP).
+fn deco_bonus_for(r: Rect, auras: &[reborn_formats::shop::DecorationAura]) -> i32 {
+    use reborn_formats::shop::compute_deco_bonus_pct;
+    compute_deco_bonus_pct(r.x, r.y, r.width as i32, r.height as i32, auras, 0)
+}
+
+/// Bâtiments couverts par l'aura de la décoration en cours de déplacement et
+/// bonus cumulé qu'ils auront à la position proposée (`00714b4c`). `moving`
+/// est le rang de l'aperçu dans `sites`; les autres décorations ne reçoivent
+/// pas de bonus (`receives_deco_bonus`).
+fn zone_bonus_targets(moving: usize, sites: &[Option<Site>]) -> Vec<(usize, i32)> {
+    use reborn_formats::shop::receives_deco_bonus;
+    let Some(site) = sites.get(moving).copied().flatten() else {
+        return Vec::new();
+    };
+    if site.kind != 2 || site.bonus == 0 {
+        return Vec::new();
+    }
+    let aura = deco_aura(site.footprint.rect, site.bonus);
+    let all: Vec<Site> = sites.iter().filter_map(|site| *site).collect();
+    let auras = deco_auras(&all);
+    sites
+        .iter()
+        .enumerate()
+        .filter_map(|(index, other)| {
+            let other = (*other)?;
+            if index == moving || !receives_deco_bonus(other.kind, other.subtype) {
+                return None;
+            }
+            let r = other.footprint.rect;
+            aura.intersects(r.x, r.y, r.width as i32, r.height as i32)
+                .then(|| (index, deco_bonus_for(r, &auras)))
+        })
+        .collect()
+}
+
+/// `.LANG` `MessageBuilding_Bonus` (`Bonus:\n+%i%%` en anglais,
+/// `Bonus :\n+ %i %%` en français) : `%i` reçoit le bonus cumulé, `%%` un `%`.
+pub(super) fn deco_bonus_text(template: &str, total: i32) -> String {
+    template
+        .replace("%i", &total.to_string())
+        .replace("%%", "%")
+}
+
 impl Projection {
     // 00499c54, profil sans majoration VIP. Les positions changent pendant la partie.
     pub(super) fn current_bonus(&self) -> i32 {
@@ -251,28 +322,42 @@ impl Projection {
     }
 
     fn bonus_for(&self, r: Rect) -> i32 {
-        use reborn_formats::shop::{
-            compute_deco_bonus_pct, DecorationAura, DECO_AURA_MARGIN_TILES,
+        let sites: Vec<Site> = self.objects.iter().filter_map(|obj| obj.site).collect();
+        deco_bonus_for(r, &deco_auras(&sites))
+    }
+
+    /// Aura de la décoration en cours de déplacement (`00714a00`). `None`
+    /// pour un habitat, une attraction ou une décoration sans bonus.
+    pub(super) fn moving_deco_aura(&self) -> Option<reborn_formats::shop::DecorationAura> {
+        let site = self.moving_object()?.site?;
+        (site.kind == 2 && site.bonus != 0).then(|| deco_aura(site.footprint.rect, site.bonus))
+    }
+
+    /// `00714b4c` : paires (rang du bâtiment, bonus cumulé) des bâtiments
+    /// couverts par l'aura de la décoration déplacée. Vide hors déplacement
+    /// d'une décoration à bonus.
+    pub(super) fn deco_zone_bonuses(&self) -> Vec<(usize, i32)> {
+        let Edit::Moving { index, .. } = self.edit else {
+            return Vec::new();
         };
-        let auras: Vec<_> = self
-            .objects
-            .iter()
-            .filter_map(|obj| {
-                let site = obj.site?;
-                let r = site.footprint.rect;
-                (site.kind == 2 && site.bonus != 0).then(|| {
-                    DecorationAura::from_decoration(
-                        r.x,
-                        r.y,
-                        r.height as i32,
-                        r.width as i32,
-                        site.bonus,
-                        DECO_AURA_MARGIN_TILES,
-                    )
-                })
-            })
-            .collect();
-        compute_deco_bonus_pct(r.x, r.y, r.height as i32, r.width as i32, &auras, 0)
+        let sites: Vec<Option<Site>> = self.objects.iter().map(|obj| obj.site).collect();
+        zone_bonus_targets(index, &sites)
+    }
+
+    /// `+0xb8` de l'aperçu (`0071538c`) : la case courante est libre pour
+    /// l'empreinte. La zone d'influence n'est peinte que dans ce cas
+    /// (`00714a00`), contrairement aux bulles (`00714b4c`).
+    pub(super) fn moving_deco_valid(&self) -> bool {
+        let Some(obj) = self.moving_object() else {
+            return false;
+        };
+        let Some(site) = obj.site else {
+            return false;
+        };
+        self.walkers
+            .borrow()
+            .grid()
+            .is_some_and(|grid| grid.can_place(site.footprint.rect, site.footprint.mask))
     }
 
     pub(in crate::loading) fn animal_names(&self) -> impl Iterator<Item = &str> {
@@ -1125,6 +1210,179 @@ mod tests {
         );
     }
 
+    fn site(kind: u16, subtype: u16, bonus: i32, r: Rect) -> Site {
+        Site {
+            footprint: Footprint {
+                rect: r,
+                mask: 0x46,
+            },
+            priority: HABITAT_PRIORITY,
+            model_index: 0,
+            kind,
+            subtype,
+            bonus,
+            rotated: false,
+            alternate: None,
+        }
+    }
+
+    /// `00499c54`, `00714a00` : l'aura s'étend sur `rect.width` en x et
+    /// `rect.height` en y (`modèle+0x13c` / `+0x13a`), pas l'inverse. Un décor
+    /// de modèle 1×3 (`rect.width = 3`, `rect.height = 1`) couvre donc
+    /// x ∈ [x−3, x+6[ et y ∈ [y−3, y+4[.
+    #[test]
+    fn decoration_aura_uses_the_world_footprint_axes() {
+        let deco = site(
+            2,
+            1,
+            7,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 3,
+                height: 1,
+            },
+        );
+        let auras = deco_auras(&[deco]);
+        assert_eq!(auras.len(), 1);
+        assert_eq!(
+            (auras[0].x, auras[0].y, auras[0].width, auras[0].height),
+            (-3, -3, 9, 7)
+        );
+        // x = 5 tomberait hors d'une aura transposée (largeur 7 au lieu de 9).
+        let target = Rect {
+            x: 5,
+            y: 0,
+            width: 2,
+            height: 1,
+        };
+        assert_eq!(deco_bonus_for(target, &auras), 7);
+        assert_eq!(
+            deco_bonus_for(
+                Rect {
+                    x: 7,
+                    y: 0,
+                    width: 2,
+                    height: 1,
+                },
+                &auras
+            ),
+            0
+        );
+    }
+
+    /// `00714b4c` : la zone liste les bâtiments receveurs qui chevauchent
+    /// l'aura, avec leur bonus cumulé (toutes décorations comprises).
+    #[test]
+    fn zone_bonus_targets_are_receivers_summed_with_all_decorations() {
+        let sites = vec![
+            Some(site(
+                2,
+                1,
+                10,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: 3,
+                    height: 1,
+                },
+            )),
+            Some(site(
+                0,
+                0,
+                0,
+                Rect {
+                    x: 5,
+                    y: 0,
+                    width: 2,
+                    height: 1,
+                },
+            )),
+            Some(site(
+                3,
+                7,
+                0,
+                Rect {
+                    x: -2,
+                    y: 0,
+                    width: 1,
+                    height: 2,
+                },
+            )),
+            Some(site(
+                2,
+                1,
+                20,
+                Rect {
+                    x: 0,
+                    y: 0,
+                    width: 1,
+                    height: 1,
+                },
+            )),
+            Some(site(
+                3,
+                4,
+                0,
+                Rect {
+                    x: -2,
+                    y: 0,
+                    width: 1,
+                    height: 2,
+                },
+            )),
+            Some(site(
+                1,
+                0,
+                0,
+                Rect {
+                    x: 20,
+                    y: 20,
+                    width: 2,
+                    height: 2,
+                },
+            )),
+        ];
+        // Le bâtiment 1 (x = 5) n'est couvert que par l'aura du décor 0 ;
+        // le 2 (type 3/7) l'est par les deux décors (10 + 20).
+        assert_eq!(zone_bonus_targets(0, &sites), vec![(1, 10), (2, 30)]);
+        // Un décor sans bonus n'ouvre pas de zone.
+        let mut no_bonus = sites.clone();
+        no_bonus[0] = Some(site(
+            2,
+            1,
+            0,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 3,
+                height: 1,
+            },
+        ));
+        assert!(zone_bonus_targets(0, &no_bonus).is_empty());
+        // Un habitat ou une attraction ne portent pas d'aura.
+        let mut habitat = sites.clone();
+        habitat[0] = Some(site(
+            0,
+            0,
+            0,
+            Rect {
+                x: 0,
+                y: 0,
+                width: 3,
+                height: 1,
+            },
+        ));
+        assert!(zone_bonus_targets(0, &habitat).is_empty());
+        assert!(zone_bonus_targets(5, &sites).is_empty());
+    }
+
+    #[test]
+    fn building_bonus_text_fills_the_lang_template() {
+        assert_eq!(deco_bonus_text("Bonus :\n+ %i %%", 15), "Bonus :\n+ 15 %");
+        assert_eq!(deco_bonus_text("Bonus:\n+%i%%", 15), "Bonus:\n+15%");
+    }
+
     fn fixture(r: Rect, mask: u32) -> Placement {
         Placement {
             sheet: 0,
@@ -1372,6 +1630,83 @@ fn attraction_panel_journey() {
             .unwrap();
         scene.edit = Edit::Selected(deco);
         assert!(scene.attraction_production(start).is_none());
+    })
+}
+
+/// Capture du déplacement d'une décoration : zone d'influence (`00714a00`) et
+/// bulles `MessageBuilding_Bonus` (`00714b4c`) autour d'un bâtiment receveur.
+/// Le décor est déplacé par le même `propose` que le glissement.
+#[test]
+#[ignore = "cache privé et écran virtuel"]
+fn deco_zone_journey() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let _hud = screen.preview.take().unwrap();
+        let scene = screen.projection.as_mut().unwrap();
+        let size = [screen_width() as u32, screen_height() as u32];
+        let now = 10000;
+        scene.passage.begin(0);
+        scene.update_camera(now, Stage::Exhausted, false).unwrap();
+        let zoom = scene.passage.sample(now).unwrap().1;
+        let receiver = |index: usize| {
+            let site = scene.objects[index].site?;
+            reborn_formats::shop::receives_deco_bonus(site.kind, site.subtype)
+                .then_some((index, site.footprint.rect))
+        };
+        let decos: Vec<usize> = (0..scene.objects.len())
+            .filter(|&i| {
+                scene.objects[i]
+                    .site
+                    .is_some_and(|s| s.kind == 2 && s.bonus != 0)
+            })
+            .collect();
+        let buildings: Vec<(usize, Rect)> = (0..scene.objects.len()).filter_map(receiver).collect();
+        let mut chosen = None;
+        for &deco in &decos {
+            scene.edit = Edit::Selected(deco);
+            if scene.select_action(true).is_none() {
+                continue;
+            }
+            'search: for &(building, br) in &buildings {
+                for cy in (br.y - 4)..=(br.y + br.height as i32 + 4) {
+                    for cx in (br.x - 6)..=(br.x + br.width as i32 + 4) {
+                        let world = GRID.project([cx as f32, cy as f32]).map(|v| v as f32);
+                        if scene.propose(Vec2::from(world), Vec2::ZERO, zoom).is_some()
+                            && scene
+                                .deco_zone_bonuses()
+                                .iter()
+                                .any(|&(index, _)| index == building)
+                        {
+                            chosen = Some((deco, building));
+                            break 'search;
+                        }
+                    }
+                }
+            }
+            if chosen.is_some() {
+                break;
+            }
+            scene.finish_move(false);
+        }
+        let (deco, building) = chosen.expect("décor à bonus déplaçable dans une zone");
+        let model = |index: usize| {
+            let site = scene.objects[index].site.unwrap();
+            scene.models[site.model_index].name.clone()
+        };
+        let targets = scene.deco_zone_bonuses();
+        eprintln!(
+            "Décor {} (#{deco}) déplacé près de {} (#{building}) ; cibles {targets:?}.",
+            model(deco),
+            model(building)
+        );
+        clear_background(BLACK);
+        scene
+            .draw(size, now, Stage::Exhausted, false, false, false, None)
+            .unwrap();
+        get_screen_data().export_png(&format!("{root}/deco-zone.png"));
+        next_frame().await;
     })
 }
 
