@@ -315,3 +315,16 @@ Quatre points restent ouverts et sont suivis ailleurs :
 La suite (tranches 2 à 11 : village à l'image, interactions, quêtes, boutique,
 inventaire, nurserie, succès, VIP, langues, boucle de jeu) reste à ouvrir ; le
 tutoriel en a déjà couvert une partie (voir le tableau de bord).
+
+### Menu du village libre et boutons du tiroir (1er janvier 2027)
+
+Lot `codex-menu` intégré (`828d353`) : le bouton 98 du tiroir ouvre le **menu**
+(P12) en village libre, qui intercepte les entrées du village ; croix et Retour
+remontent jusqu'au village ; **P16** (son, notifications, langue — neuf langues
+de l'atlas latin/cyrillique, alertes), **P25** (quatre catégories de **P26** et
+contact **P108**), **P34** (crédits). Les services externes restent inactifs.
+Aussi : Boutique libre avec défilement, Nurserie (trois nids, compte à rebours,
+éclosion du deuxième bébé), Inventaire vide du profil neuf, récolte remise à
+l'échelle du zoom du producteur, montée de niveau en pourcentage.
+Limites : réglages de session seulement, seul le profil neuf couvert. Nouvelles
+inconnues : U061 à U067.
