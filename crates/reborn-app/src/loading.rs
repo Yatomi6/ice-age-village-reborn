@@ -429,6 +429,18 @@ impl LoadingScreen {
     pub fn draw(&mut self) {
         self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
         let size = [screen_width() as u32, screen_height() as u32];
+        if let Some(hud) = self.preview.as_mut().filter(|h| h.menu_open()) {
+            if is_key_pressed(KeyCode::Backspace) {
+                hud.menu_back();
+            }
+            if is_mouse_button_down(MouseButton::Left) || is_mouse_button_pressed(MouseButton::Left)
+            {
+                let (p, w) = village_point(size, mouse_position().into());
+                hud.menu_drag(p, w, is_mouse_button_pressed(MouseButton::Left));
+            }
+            self.draw_scene();
+            return;
+        }
         let mut gesture = None;
         if !self.dialogue_open && !self.naming.borrow().open {
             if let (Some(hud), Some(scene)) = (&self.preview, &mut self.projection) {
@@ -616,6 +628,7 @@ impl LoadingScreen {
                     hud.habitat_panel_open(),
                 ) {
                     if let Some(ms) = age {
+                        scene.draw_drops(hud, screen, ms);
                         if hud.showing_candidate() || scene.moving() {
                             let width =
                                 (screen[0] as f32 * (REFERENCE_HEIGHT / screen[1] as f32)) as i32;
@@ -707,6 +720,14 @@ impl LoadingScreen {
                 return false;
             };
             let (p, w) = village_point(size, point);
+            if hud.menu_open() {
+                hud.release_at(size, point, hud_elapsed, None);
+                hud.begin_purchase(scene);
+                if let Some(name) = hud.apply_menu_language() {
+                    self.naming.borrow_mut().default_name = name;
+                }
+                return true;
+            }
             if scene.pinching() {
                 return true;
             }
@@ -727,7 +748,7 @@ impl LoadingScreen {
                     return true;
                 }
                 if scene.moving() {
-                    scene.finish_move(button == 0);
+                    hud.finish_placement(scene, button == 0);
                     return true;
                 }
             } else if (placing || free)

@@ -210,10 +210,11 @@ impl Picture {
 
 // 005536bc : les enfants partagent le déplacement de leur parent.
 // P24 et P8 sont en profil paysage, hauteur logique constante 640.
-fn origin(rows: &[Vec<i16>], index: usize, width: i32) -> Option<Vec2> {
+pub(super) fn origin(rows: &[Vec<i16>], index: usize, width: i32) -> Option<Vec2> {
     let r = rows.get(index)?;
     let parent = match r[0] {
         1 => r[27],
+        2 => r[19],
         7 => r[11],
         _ => return None,
     };
@@ -224,6 +225,7 @@ fn origin(rows: &[Vec<i16>], index: usize, width: i32) -> Option<Vec2> {
     };
     let flags = match root[0] {
         1 => root[26],
+        2 => root[18],
         7 => root[10],
         _ => return None,
     };

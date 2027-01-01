@@ -1,4 +1,4 @@
-//! Contrôle isolé P19, branche sans défilement. Voir research/81.
+//! P19 guidé et catalogue libre. Voir research/104, 258 et 259.
 use super::*;
 #[path = "market_info.rs"]
 mod market_info;
@@ -29,10 +29,19 @@ const CLOSE_RING: usize = 82;
 const CLOSE_RING_SCALE: f32 = HD;
 const CLOSE_RADIUS: f32 = 18.;
 
+#[derive(Clone)]
+pub(super) struct Order {
+    pub(super) name: String,
+    pub(super) slot: usize,
+    pub(super) cost: i64,
+}
+
 pub(super) enum Release {
+    Place(Order),
     Ignored,
     Turn,
     Purchase,
+    Section(i32),
     Close,
 }
 
@@ -41,6 +50,15 @@ pub(super) struct Market {
     layers: BTreeMap<i16, Sprite>,
     press: Cell<Option<Vec2>>,
     cards: Vec<Card>,
+    level: Option<u16>,
+    section: i32,
+    tabs: Vec<(usize, i32)>,
+    category_face: Labels,
+    tab_start: Cell<Option<Vec2>>,
+    pub(super) baby_price: Option<i64>,
+    breeding: bool,
+    scroll: f32,
+    last_y: Option<f32>,
     pub(super) categories: Vec<(usize, String)>,
     heading: Labels,
     balances: Labels,
@@ -52,12 +70,16 @@ pub(super) struct Market {
 
 struct Card {
     row: usize,
+    dy: f32,
     picture: Texture2D,
     header: BspriteHeader,
     frame: usize,
     scale: f32,
     shift: Vec2,
     title: String,
+    lock: Option<String>,
+    order: Option<Order>,
+    animal: bool,
     info: market_info::Info,
     price: CoinPrice,
 }
@@ -76,7 +98,110 @@ fn static_scale(unit: Vec2, w: i32, flags: i16) -> Vec2 {
     }
 }
 
+// Fiches 2 et 231 de P19, également 1 et 58 de P13.
+pub(super) fn load_sheet(cache: &Path, id: i16, indices: &[usize]) -> Option<Sprite> {
+    if id != 102 {
+        return Sprite::load(cache, id, indices);
+    }
+    let (image, extra_flags) = crate::loading::village::panorama::amz_image(cache, &["26"], 2)?;
+    for &index in indices {
+        image.header.frames.get(index)?;
+    }
+    Some(Sprite {
+        texture: Texture2D::from_rgba8(image.header.width, image.header.height, &image.rgba),
+        header: image.header,
+        extra_flags,
+    })
+}
+
 impl Market {
+    pub(super) fn open(
+        &mut self,
+        cache: &Path,
+        lang: &LoadedLang,
+        initial: FirstFamily,
+        level: u16,
+        section: i32,
+        price: Option<i64>,
+    ) -> Option<()> {
+        let breeding = section == 9;
+        let section = if breeding { 0 } else { section };
+        if self.level != Some(level) || self.section != section {
+            let models = reborn_formats::tables::parse_elements(
+                &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
+            )?;
+            let mapping = glyph_mapping(
+                &std::fs::read_to_string(cache.join("fonts/glyph-map.json")).ok()?,
+                FONT_ATLAS,
+            )?;
+            let header = load_header(cache, FONT_ATLAS)?;
+            let advances = font_metrics(&header).0;
+            let (height, space) = metrics(&header)?;
+            let font = Font::new(
+                Atlas {
+                    id: 2,
+                    header: &header,
+                },
+                Some(&mapping),
+                &advances,
+                space,
+                height,
+            );
+            *self = Self::load(
+                cache,
+                &models,
+                lang,
+                &font,
+                &header,
+                initial,
+                Some((level, section)),
+            )?;
+        }
+        if section == 0 {
+            let amount = price.unwrap_or_else(|| initial.prices()[0]);
+            self.cards.first_mut()?.price = CoinPrice::load(cache, lang, amount, 22, false)?;
+        }
+        self.breeding = breeding;
+        self.baby_price = price;
+        self.tab_start.set(None);
+        self.last_y = None;
+        self.scroll = 0.;
+        self.press.set(None);
+        self.close_press.set(None);
+        self.info_press.set(None);
+        for card in &self.cards {
+            card.info.reset()
+        }
+        Some(())
+    }
+    pub(super) fn drag(&mut self, p: Vec2, w: i32, pressed: bool) {
+        if pressed {
+            self.press.set(self.hit(p, w).then_some(p));
+            self.tab_start
+                .set((!self.breeding && self.in_row(146, p, w)).then_some(p));
+        }
+        if self.breeding {
+            return;
+        }
+        if pressed {
+            let at = self.pos(143, w);
+            let area = &self.rows[143];
+            self.last_y = Rect::new(at.x, at.y, area[5] as f32, area[6] as f32)
+                .contains(p)
+                .then_some(p.y);
+        } else if let Some(y) = self.last_y {
+            let dy = (p.y - y).clamp(-100., 100.);
+            self.last_y = Some(p.y);
+            let step = f32::from(self.rows[32][3] - self.rows[9][3]);
+            let end = self.cards.len().div_ceil(3).saturating_sub(2) as f32 * step + INITIAL_SCROLL;
+            self.scroll = (self.scroll + dy).clamp(-end, 0.);
+            if dy.abs() > 1. {
+                self.info_press.set(None);
+                self.press.set(None)
+            }
+        }
+    }
+
     pub(super) fn load(
         cache: &Path,
         models: &[reborn_formats::tables::ElementDef],
@@ -84,7 +209,10 @@ impl Market {
         font: &Font,
         font_header: &BspriteHeader,
         initial: FirstFamily,
+        free: Option<(u16, i32)>,
     ) -> Option<Self> {
+        let free_level = free.map(|(l, _)| l);
+        let (level, section) = free.unwrap_or((FRESH_LEVEL, 0));
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
         let offers = reborn_formats::tables::parse_shop_entries(
             &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
@@ -92,9 +220,13 @@ impl Market {
         let settings = reborn_formats::tables::parse_indexed_floats(
             &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
         )?;
-        let catalog = reborn_core::shop::initial_animals(models, &offers, &settings, FRESH_LEVEL)?;
+        let catalog = if free.is_some() {
+            reborn_core::shop::market_catalog(models, &offers, &settings, level, section)?
+        } else {
+            reborn_core::shop::initial_animals(models, &offers, &settings, level)?
+        };
         let model = catalog.first()?.0;
-        if model.name != "ani_sloth" {
+        if section == 0 && (model.name != "ani_sloth" || model.type_ != 0 || model.v12c != 100) {
             return None;
         }
         let mut frames = BTreeMap::<i16, Vec<usize>>::new();
@@ -134,7 +266,7 @@ impl Market {
             balances.texts.push(text);
         }
         // Première liste, aucune clé consultée (006b09cc).
-        let marker = initial.market_marker(FRESH_LEVEL, true);
+        let marker = free_level.is_none() && initial.market_marker(level, true);
         if marker {
             let r = rows.get(113)?;
             if model.flag143 != 0 || r.len() != 30 || r[0] != 1 || r[27] != base[1] {
@@ -168,9 +300,7 @@ impl Market {
             frames.entry(r[5]).or_default().push(frame);
         }
         // 005fc818 → 005fcb34, profil standard décrit en research/89.
-        if model.type_ != 0 || model.v12c != 100 {
-            return None;
-        }
+
         for i in [33, 94, 96, 99, 138, 145, 173] {
             let r = rows.get(i)?;
             if r.len() != 16 || r[0] != 7 || r[11] != base[1] || r[5] <= 0 || r[6] <= 0 {
@@ -179,18 +309,43 @@ impl Market {
         }
         // 0049541c → 00494468, profil type 0 et offre standard.
         // 005663a4 → 005facec, fenêtre au repos (research/104).
+        let face = load_header(cache, "1_006")?;
+        let category_face = Labels {
+            texture: load_font_texture(&cache.join("textures/1_006.png"), &face)?,
+            advances: font_metrics(&face).0,
+            header: face,
+            texts: Vec::new(),
+        };
+        let mapping = glyph_mapping(
+            &std::fs::read_to_string(cache.join("fonts/glyph-map.json")).ok()?,
+            FONT_ATLAS,
+        )?;
+        let card_font = category_face.font_with_map(Some(&mapping))?;
         let mut categories = Vec::new();
-        for (i, category) in (85..=89).zip(reborn_core::shop::tutorial_categories()) {
-            let r = rows.get(i)?;
-            if r.len() != 16 || r[0] != 7 || r[11] != base[1] || r[7] != 1 {
-                return None;
+        let mut tabs = Vec::new();
+        let choices = reborn_core::shop::active_categories(
+            free.is_none()
+                || !reborn_core::shop::market_catalog(models, &offers, &settings, level, 8)?
+                    .is_empty(),
+        );
+        let current = choices.iter().position(|c| c.id == section)?;
+        let mut rows = rows;
+        rows[172][6] = i16::try_from(choices[current].frame).ok()?;
+        frames
+            .entry(rows[172][5])
+            .or_default()
+            .push(choices[current].frame.into());
+        for (index, category) in choices.iter().enumerate() {
+            let slot = index as isize - current as isize;
+            if !(-2..=3).contains(&slot) {
+                continue;
             }
+            let i = if slot == 0 { 173 } else { (86 + slot) as usize };
             let text = lang.get(category.label_key)?;
-            if font.line_width(text) <= 0. {
-                return None;
-            }
-            categories.push((if category.id == 0 { 173 } else { i }, text.to_owned()));
+            categories.push((i, text.to_owned()));
+            tabs.push((i, category.id));
         }
+        let base = &rows[0];
         if rows[173][7] != 1 || rows[147].len() != 16 || rows[147][0] != 7 {
             return None;
         }
@@ -206,8 +361,17 @@ impl Market {
         {
             return None;
         }
-        let (unlocked_count, total_count) =
-            reborn_core::shop::animal_unlock_counts(models, &offers, &settings, FRESH_LEVEL)?;
+        let (unlocked_count, total_count) = if free.is_some() {
+            (
+                catalog
+                    .iter()
+                    .filter(|(_, offer)| i32::from(offer.category as i16) <= i32::from(level))
+                    .count(),
+                catalog.len(),
+            )
+        } else {
+            reborn_core::shop::animal_unlock_counts(models, &offers, &settings, level)?
+        };
         let counter_text = reborn_core::shop::format_unlocked_counter(
             unlocked_count,
             total_count,
@@ -255,10 +419,20 @@ impl Market {
             return None;
         }
         frames.entry(CLOSE_SHEET).or_default().push(CLOSE_PRESSED);
+        let icons = std::rc::Rc::new(Sprite::load(cache, 0, &[22, 29])?);
+        let info_icons = market_info::Info::assets(cache, frames.get_mut(&201)?)?;
         let mut cards = Vec::new();
         let mut textures = BTreeMap::new();
         // 005f1edc, première page sous le filtre de défilement du tutoriel.
-        for (row, (model, offer)) in [32, 37, 42, 51, 56, 61].into_iter().zip(catalog) {
+        let anchors = [32, 37, 42, 51, 56, 61];
+        let count = if free_level.is_some() {
+            catalog.len()
+        } else {
+            anchors.len()
+        };
+        for (index, (model, offer)) in catalog.into_iter().take(count).enumerate() {
+            let row = anchors[index % anchors.len()];
+            let dy = (index / anchors.len() * 2) as f32 * f32::from(rows[32][3] - rows[9][3]);
             for j in 0..5 {
                 let r = rows.get(row + j)?;
                 let expected = &rows[32 + j];
@@ -270,10 +444,19 @@ impl Market {
                     return None;
                 }
             }
+            let animal = model.type_ == 0;
+            let lock = if i32::from(offer.category as i16) > i32::from(level) {
+                Some(
+                    lang.get("MarketItemUnlockLevel")?
+                        .replace("%i", &offer.category.to_string()),
+                )
+            } else {
+                None
+            };
             let title = lang.get(&model.loc_key)?.to_owned();
             validate(&title, font, font_header)?;
-            let title = wrap(&title, f32::from(rows[96][5]), font)?;
-            let value = if row == 32 {
+            let title = wrap(&title, f32::from(rows[96][5]), &card_font)?;
+            let value = if section == 0 && index == 0 {
                 initial.prices()[0]
             } else {
                 i64::from(offer.price)
@@ -283,16 +466,26 @@ impl Market {
                 1 => 29,
                 _ => return None,
             };
-            let price = CoinPrice::load(cache, lang, value, icon, false)?;
+            let price = CoinPrice::with_icon(icons.clone(), lang, value, icon, false)?;
             validate(&price.number, font, font_header)?;
-            let info = market_info::Info::load(cache, model, lang, frames.get_mut(&201)?)?;
-            let factor = match model.v12c {
-                100 => 1.,
-                101..=114 => 1.33,
-                _ => return None,
+            let info = market_info::Info::load(info_icons.clone(), model, lang)?;
+            let (id, anim_index, pose) = if animal {
+                (model.v12c, usize::from(model.v12e) + 2, 0)
+            } else {
+                (
+                    model.sprite_id,
+                    usize::from(model.anim),
+                    usize::from(model.v136),
+                )
             };
-            let file = reborn_formats::tables::sprite_archive(model.v12c)?;
-            let name = file.strip_suffix(".bin")?;
+            let file = reborn_formats::tables::sprite_archive(id)?;
+            let stem = file.strip_suffix(".bin")?;
+            let packed = stem.replacen('_', ".pak_", 1);
+            let name = if cache.join("meta").join(&file).is_file() {
+                stem
+            } else {
+                packed.as_str()
+            };
             let mut header = load_header(cache, name)?;
             let picture = if let Some(t) = textures.get(name) {
                 Texture2D::clone(t)
@@ -301,71 +494,82 @@ impl Market {
                 textures.insert(name.to_owned(), t.clone());
                 t
             };
-            let anim = header.anims.get(usize::from(model.v12e) + 2)?;
-            if anim.aframe_count == 0 {
+            let anim = header.anims.get(anim_index)?;
+            if pose >= usize::from(anim.aframe_count) {
                 return None;
             }
-            let frame = reborn_formats::bsprite::aframe_index(
-                header.aframes.get(usize::from(anim.first_aframe))?,
-            );
-            if header.frames.get(frame)?.rect_count < 2 {
-                return None;
-            }
-            let start: usize = header.frames[..frame]
-                .iter()
-                .map(|f| usize::from(f.rect_count))
-                .sum();
-            let rect = header.rects.get(start + 1)?;
+            let pack = model.type_ == 3 && model.subtype == 4;
+            let frame = if pack {
+                1
+            } else {
+                reborn_formats::bsprite::aframe_index(
+                    header.aframes.get(usize::from(anim.first_aframe) + pose)?,
+                )
+            };
+            let f = header.frames.get(frame)?;
+            let size = vec2(rows[94][5] as f32, rows[94][6] as f32);
+            let (rect, centered) = if f.rect_count >= 2 {
+                let start: usize = header.frames[..frame]
+                    .iter()
+                    .map(|f| usize::from(f.rect_count))
+                    .sum();
+                (*header.rects.get(start + 1)?, true)
+            } else {
+                (f.bounds?, false)
+            };
             if rect.w == 0 || rect.h == 0 {
                 return None;
             }
-            let size = vec2(f32::from(rows[94][5]), f32::from(rows[94][6]));
-            let scale = (size.x / rect.w as f32)
-                .min(size.y / rect.h as f32)
-                .min(factor);
-            let shift = vec2(
-                axis_shift(rect.x.into(), rect.w.into()),
-                axis_shift(rect.y.into(), rect.h.into()),
-            ) * scale;
-            // UI+a21, 005fc958 et 0078c268. Cette feuille est privée à P19.
-            let preview = header.frames.get_mut(frame)?;
-            preview.first_fmodule = preview.first_fmodule.checked_add(1)?;
-            preview.fmodule_count = preview.fmodule_count.checked_sub(1)?;
-
+            let scale = (size.x / rect.w as f32).min(size.y / rect.h as f32);
+            let scale = if pack {
+                1.
+            } else if matches!(id, 101..=114 | 200..=216 | 1000..=1006) {
+                scale.min(HD)
+            } else {
+                scale.min(1.)
+            };
+            let shift = if centered && !pack {
+                vec2(
+                    axis_shift(rect.x.into(), rect.w.into()),
+                    axis_shift(rect.y.into(), rect.h.into()),
+                ) * scale
+            } else {
+                Vec2::ZERO
+            };
+            if animal {
+                let preview = header.frames.get_mut(frame)?;
+                preview.first_fmodule = preview.first_fmodule.checked_add(1)?;
+                preview.fmodule_count = preview.fmodule_count.checked_sub(1)?;
+            }
             cards.push(Card {
                 row,
+                dy,
                 picture,
                 header,
                 frame,
                 scale,
                 shift,
                 title,
+                order: if free_level.is_some() && lock.is_none() && matches!(model.type_, 1 | 2) {
+                    // 004dcfd0, 00668864, 01658630, hors promotions.
+                    let (slot, cost) = reborn_formats::shop::placement_cost(offer, 100.);
+                    (slot <= 1 && cost == value).then(|| Order {
+                        name: model.name.clone(),
+                        slot: usize::from(slot),
+                        cost,
+                    })
+                } else {
+                    None
+                },
+                lock,
+                animal,
                 info,
                 price,
             });
         }
         let mut layers = BTreeMap::new();
         for (id, indices) in frames {
-            // Fiches 2 et 231 : variante complète du décor dans iav_data.amz.
-            let layer = if id == 102 {
-                let (image, extra_flags) =
-                    crate::loading::village::panorama::amz_image(cache, &["26"], 2)?;
-                for &index in &indices {
-                    image.header.frames.get(index)?;
-                }
-                Sprite {
-                    texture: Texture2D::from_rgba8(
-                        image.header.width,
-                        image.header.height,
-                        &image.rgba,
-                    ),
-                    header: image.header,
-                    extra_flags,
-                }
-            } else {
-                Sprite::load(cache, id, &indices)?
-            };
-            layers.insert(id, layer);
+            layers.insert(id, load_sheet(cache, id, &indices)?);
         }
         if rows[93].len() != 30 || rows[93][27] != base[1] {
             return None;
@@ -386,6 +590,15 @@ impl Market {
         Some(Self {
             rows,
             cards,
+            level: free_level,
+            section,
+            tabs,
+            category_face,
+            tab_start: Cell::new(None),
+            baby_price: None,
+            breeding: false,
+            scroll: 0.,
+            last_y: None,
             categories,
             heading,
             balances,
@@ -426,40 +639,87 @@ impl Market {
             end.y as i32 - p.y as i32,
         )));
     }
-    fn draw_category(
-        &self,
-        screen: &LoadingScreen,
-        view: Viewport,
-        font: &Font,
-        w: i32,
-        i: usize,
-        text: &str,
-    ) {
+    fn draw_category(&self, screen: &LoadingScreen, view: Viewport, w: i32, i: usize, text: &str) {
+        let Some(font) = self.category_face.font_with_map(screen.mapping.as_deref()) else {
+            return;
+        };
         let row = &self.rows[i];
         let scale = (f32::from(self.rows[173][5]) / font.line_width(text)).min(1.);
-        let center = self.pos(i, w)
-            + vec2(
-                f32::from(row[5] >> 1),
-                f32::from(row[6] >> 1) + baseline(&screen.font_header, scale),
-            );
-        text_layer(screen, view, &screen.font_atlas, font, text, center, scale);
+        let mut center = self.pos(i, w) + vec2(f32::from(row[5] >> 1), f32::from(row[6] >> 1));
+        if i == 85 {
+            let icon = &self.rows[172];
+            if let (Some(bounds), Some((height, _))) = (
+                self.layers[&icon[5]].bounds(icon[6] as usize, self.pos(172, w)),
+                metrics(&self.category_face.header),
+            ) {
+                center.y = center.y.min(bounds.y - height * scale / 2.);
+            }
+        }
+        center.y += baseline(&self.category_face.header, scale);
+        text_layer(
+            screen,
+            view,
+            &self.category_face.texture,
+            &font,
+            text,
+            center,
+            scale,
+        );
+    }
+    fn in_row(&self, i: usize, p: Vec2, w: i32) -> bool {
+        let at = self.pos(i, w);
+        let row = &self.rows[i];
+        Rect::new(at.x, at.y, row[5] as f32, row[6] as f32).contains(p)
+    }
+    fn section_at(&self, p: Vec2, w: i32) -> Option<i32> {
+        if self.level.is_none() || self.breeding || !self.in_row(146, p, w) {
+            return None;
+        }
+        let start = self.tab_start.take()?;
+        let step = self.rows[85][3] - self.rows[84][3];
+        let delta = start.y - p.y;
+        let row = if delta.abs() >= f32::from(step >> 1) {
+            let below = delta > 0.;
+            return self
+                .tabs
+                .iter()
+                .filter(|(i, id)| *id != 10 && *i != 173 && ((*i > 86) == below))
+                .min_by_key(|(i, _)| i.abs_diff(86))
+                .map(|(_, id)| *id);
+        } else {
+            self.tabs.iter().find(|(i, _)| self.in_row(*i, p, w))?.0
+        };
+        self.tabs
+            .iter()
+            .find(|(i, _)| *i == row)
+            .map(|(_, id)| *id)
+            .filter(|id| *id != 10 && *id != self.section)
     }
     fn hit(&self, p: Vec2, w: i32) -> bool {
-        let clip = &self.rows[143];
-        let q = p - self.pos(143, w);
-        if q.x < 0. || q.y < 0. || q.x > clip[5] as f32 || q.y > clip[6] as f32 {
-            return false;
+        self.price_at(p, w).is_some()
+    }
+    fn price_at(&self, p: Vec2, w: i32) -> Option<usize> {
+        if !self.in_row(143, p, w) {
+            return None;
         }
-        let row = &self.rows[34];
-        let sprite = &self.layers[&row[5]];
-        let Some(b) = sprite.header.frames[row[6] as usize].bounds else {
-            return false;
-        };
-        let d = p - self.pos(34, w) - vec2(b.x as f32, b.y as f32);
-        d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
+        self.visible_cards()
+            .iter()
+            .enumerate()
+            .find_map(|(i, card)| {
+                if card.lock.is_some() || (card.order.is_none() && (self.section != 0 || i != 0)) {
+                    return None;
+                }
+                let idx = card.row + 2;
+                let row = &self.rows[idx];
+                let b = self.layers[&row[5]].header.frames[row[6] as usize].bounds?;
+                let at = self.pos(idx, w) + vec2(b.x as f32, b.y as f32 + card.dy + self.scroll);
+                Rect::new(at.x, at.y, b.w as f32, b.h as f32)
+                    .contains(p)
+                    .then_some(i)
+            })
     }
     /// La cible inclut le bord blanc, au-delà du disque rouge.
-    fn close_hit(&self, p: Vec2, w: i32) -> bool {
+    pub(super) fn close_hit(&self, p: Vec2, w: i32) -> bool {
         // Bounds de l'anneau blanc (fiche 82, 63x65) : c'est le bouton visible.
         let ring = &self.rows[CLOSE_RING];
         let Some(b) = self.layers[&ring[5]].header.frames[ring[6] as usize].bounds else {
@@ -477,13 +737,58 @@ impl Market {
         }
         Some(())
     }
+    #[cfg(test)]
+    pub(super) fn test_orders(&self) -> impl Iterator<Item = &Order> {
+        self.cards
+            .iter()
+            .filter(|c| c.lock.is_none())
+            .map(|c| c.order.as_ref().unwrap())
+    }
+    #[cfg(test)]
+    pub(super) fn test_price(&self, w: i32, locked: bool) -> Vec2 {
+        self.cards
+            .iter()
+            .filter(|c| c.lock.is_some() == locked)
+            .map(|c| self.pos(c.row + 2, w) + vec2(0., c.dy + self.scroll))
+            .find(|&p| self.in_row(143, p, w))
+            .unwrap()
+    }
+    #[cfg(test)]
+    pub(super) fn check_section(&self, id: i32) -> usize {
+        assert_eq!(self.section, id);
+        assert!(self.cards.iter().all(|c| !c.title.is_empty()));
+        self.cards.len()
+    }
+    #[cfg(test)]
+    pub(super) fn check_scrolled_info(&self, w: i32) {
+        assert!(self.scroll < 0.);
+        let (index, card) = self
+            .cards
+            .iter()
+            .enumerate()
+            .find(|(i, c)| *i >= 6 && self.info_hit(c, self.info_center(c, w), w))
+            .unwrap();
+        let p = self.info_center(card, w);
+        self.info_press.set(Some(index));
+        assert!(matches!(self.release(p, w, 0), Release::Turn));
+    }
+    fn info_center(&self, card: &Card, w: i32) -> Vec2 {
+        self.pos(card.info_row(), w) + vec2(3., INITIAL_SCROLL + card.dy + self.scroll)
+    }
+    fn visible_cards(&self) -> &[Card] {
+        if self.breeding {
+            &self.cards[..1]
+        } else {
+            &self.cards
+        }
+    }
     fn info_hit(&self, card: &Card, p: Vec2, w: i32) -> bool {
-        if card.info.busy() {
+        if !card.animal || card.info.busy() {
             return false;
         }
         let i = card.info_row();
         let row = &self.rows[i];
-        let at = self.pos(i, w) + vec2(3., INITIAL_SCROLL);
+        let at = self.info_center(card, w);
         let clip = self.pos(145, w);
         if at.y < clip.y || at.y > clip.y + f32::from(self.rows[145][6]) {
             return false;
@@ -495,6 +800,9 @@ impl Market {
         d.cmpge(Vec2::ZERO).all() && d.cmple(vec2(b.w as f32, b.h as f32)).all()
     }
     pub(super) fn release(&self, p: Vec2, w: i32, ms: u64) -> Release {
+        if let Some(section) = self.section_at(p, w) {
+            return Release::Section(section);
+        }
         if let Some(index) = self.info_press.take() {
             let card = &self.cards[index];
             self.press.set(None);
@@ -507,11 +815,19 @@ impl Market {
         if self.close_press.take() == Some(p) && self.close_hit(p, w) {
             return Release::Close;
         }
-        if self.press.take() == Some(p) && self.hit(p, w) {
-            Release::Purchase
-        } else {
-            Release::Ignored
+        let Some(start) = self.press.take() else {
+            return Release::Ignored;
+        };
+        let Some(index) = self.price_at(p, w) else {
+            return Release::Ignored;
+        };
+        if (self.level.is_none() && start != p) || self.price_at(start, w) != Some(index) {
+            return Release::Ignored;
         }
+        self.cards[index]
+            .order
+            .clone()
+            .map_or(Release::Purchase, Release::Place)
     }
     pub(super) fn draw(
         &self,
@@ -525,34 +841,29 @@ impl Market {
         // P19 shell and target card: table 19_019 (research/81, /83).
         let p = Vec2::from(mouse_position()) / unit;
         if is_mouse_button_pressed(MouseButton::Left) {
-            let button = self.cards.iter().position(|c| self.info_hit(c, p, w));
+            let button = self
+                .visible_cards()
+                .iter()
+                .position(|c| self.info_hit(c, p, w));
             self.info_press.set(button);
             let busy = self.cards.iter().any(|c| c.info.busy());
             let close = self.close_hit(p, w);
             self.close_press.set(close.then_some(p));
             self.press
                 .set((button.is_none() && !busy && !close && self.hit(p, w)).then_some(p));
-        } else if self.press.get() != Some(p) {
+        } else if self.level.is_none() && self.press.get() != Some(p) {
             self.press.set(None);
         }
 
-        let font = Font::new(
-            Atlas {
-                id: 2,
-                header: &screen.font_header,
-            },
-            screen.mapping.as_deref(),
-            &screen.advances,
-            hud.space,
-            hud.line_height,
-        );
-
+        let Some(font) = self.category_face.font_with_map(screen.mapping.as_deref()) else {
+            return;
+        };
         for &i in STATIC_ROWS {
             if i == 161 {
                 self.clip(147, w, unit);
                 for (i, text) in &self.categories {
-                    if *i != 173 {
-                        self.draw_category(screen, view, &font, w, *i, text);
+                    if *i != 173 && !self.breeding {
+                        self.draw_category(screen, view, w, *i, text);
                     }
                 }
                 set_clip(None);
@@ -567,6 +878,18 @@ impl Market {
 
         if let Some(face) = self.balances.font() {
             for (i, text) in (150..=152).zip(&self.balances.texts) {
+                let current;
+                let text = if let Some(family) = hud.family.get().filter(|_| hud.page.is_some()) {
+                    let Some(amount) =
+                        coin_price::amount(&hud.quest_lang, hud.wallet(family)[i - 150])
+                    else {
+                        continue;
+                    };
+                    current = amount;
+                    &current
+                } else {
+                    text
+                };
                 let row = &self.rows[i];
                 let scale = (f32::from(row[5]) / face.line_width(text)).min(1.);
                 let center = self.pos(i, w)
@@ -593,14 +916,15 @@ impl Market {
             );
         let delta = center - reference;
         self.clip(145, w, unit);
-        for (index, card) in self.cards.iter().enumerate() {
-            let anchor = self.pos(card.row + 1, w);
+        for (index, card) in self.visible_cards().iter().enumerate() {
+            let extra = vec2(0., card.dy + self.scroll);
+            let anchor = self.pos(card.row + 1, w) + extra;
             if card.info.animate(&self.layers[&201], anchor, unit, ms) {
                 continue;
             }
             for i in [card.row, card.row + 2] {
                 let row = &self.rows[i];
-                self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, unit);
+                self.layers[&row[5]].draw(row[6] as usize, (self.pos(i, w) + extra) * unit, unit);
             }
             let back = card.info.back();
             if back {
@@ -629,8 +953,8 @@ impl Market {
             }
             // 00601aa8–00601bb0, 00790dc8 (research/104).
             let top = anchor + self.pos(96, w) - reference;
-            let markers =
-                &screen.font_header.fmodules[screen.font_header.frames[0].first_fmodule as usize..];
+            let header = &self.category_face.header;
+            let markers = &header.fmodules[header.frames[0].first_fmodule as usize..];
             let y = f32::from(markers[0].y);
             let height = f32::from(markers[1].y) - y;
             let leading = f32::from(markers[2].y) - f32::from(markers[1].y);
@@ -645,20 +969,38 @@ impl Market {
                 screen.paint(
                     &compose(view, &[title]),
                     [34. / 255., 150. / 255., 201. / 255.],
-                    &screen.font_atlas,
+                    &self.category_face.texture,
                 );
             }
             // 00603e90, la référence X inclut le décalage de 005fb8fc.
-            card.price.draw(
-                screen,
-                view,
-                &font,
-                anchor + self.pos(99, w) - reference - vec2(3., 0.),
-                hud.space,
-            );
+            if let Some(lock) = &card.lock {
+                let scale = (self.rows[112][5] as f32 / font.line_width(lock)).min(1.);
+                let center = anchor + self.pos(99, w) - reference - vec2(3., 0.);
+                text_layer(
+                    screen,
+                    view,
+                    &self.category_face.texture,
+                    &font,
+                    lock,
+                    center + vec2(0., baseline(&self.category_face.header, scale)),
+                    scale,
+                )
+            } else {
+                card.price.draw(
+                    screen,
+                    view,
+                    &font,
+                    anchor + self.pos(99, w) - reference - vec2(3., 0.),
+                    hud.space,
+                    Some(&self.category_face),
+                );
+            }
+            if !card.animal {
+                continue;
+            }
             // 00608cb8, slot 3 normal, état +fa8 nul.
             let i = card.info_row();
-            let info = self.pos(i, w) + vec2(3., INITIAL_SCROLL);
+            let info = self.info_center(card, w);
             let clip = self.pos(145, w);
             let extent = vec2(f32::from(self.rows[145][5]), f32::from(self.rows[145][6]));
             if info.cmpge(clip).all() && info.cmple(clip + extent).all() {
@@ -685,12 +1027,12 @@ impl Market {
         set_clip(None);
         for (i, text) in &self.categories {
             if *i == 173 {
-                self.draw_category(screen, view, &font, w, *i, text);
+                self.draw_category(screen, view, w, *i, text);
             }
         }
         // 0x005a141c -> 0x004c2cd0 -> 0x004c8b48 : fiche 175, centrée (align 3),
         // y - 1, police 0x51f (1_005), couleur palette 1 (0x0053f910 cas 1).
-        if let Some(face) = self.unlocked.font() {
+        if let Some(face) = self.unlocked.font().filter(|_| !self.breeding) {
             let text = &self.unlocked.texts[0];
             let row = &self.rows[175];
             let center = self.pos(175, w)
@@ -722,14 +1064,17 @@ impl Market {
                 screen.paint(&compose(view, &[label]), tint, &self.heading.texture);
             }
         }
-        let buttons = &hud.buttons;
-        let h = &buttons.header;
-        if let Some(t) = Timeline::new(h.anims[51], &h.aframes, h.frames.len(), DEFAULT_TICK_MS) {
-            let pose = t.sample(ms, 0);
-            let source = self.pos(32, w) - vec2(0., INITIAL_SCROLL) + vec2(15., 100.);
-            let (origin, flags) = pose.placement(source.to_array(), [1.; 2], 1., 0);
-            if let Some(frame) = pose.frame {
-                buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+        if hud.page.is_none() {
+            let buttons = &hud.buttons;
+            let h = &buttons.header;
+            if let Some(t) = Timeline::new(h.anims[51], &h.aframes, h.frames.len(), DEFAULT_TICK_MS)
+            {
+                let pose = t.sample(ms, 0);
+                let source = self.pos(32, w) - vec2(0., INITIAL_SCROLL) + vec2(15., 100.);
+                let (origin, flags) = pose.placement(source.to_array(), [1.; 2], 1., 0);
+                if let Some(frame) = pose.frame {
+                    buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+                }
             }
         }
         // Dernier passage de P19 (research/240 §8) : découper la fiche 5
@@ -795,7 +1140,7 @@ fn disc_hit(offset: Vec2, size: Vec2, p: Vec2) -> bool {
 }
 
 // 00543434, recentrage du rectangle sélectionné.
-fn axis_shift(origin: i32, extent: i32) -> f32 {
+pub(super) fn axis_shift(origin: i32, extent: i32) -> f32 {
     let half = extent >> 1;
     (if origin < 0 {
         -origin - half
@@ -806,7 +1151,7 @@ fn axis_shift(origin: i32, extent: i32) -> f32 {
 
 // SAFETY: uniquement durant le dessin sur le thread macroquad, sans conserver
 // de référence au contexte entre deux appels de rendu.
-fn set_clip(rect: Option<(i32, i32, i32, i32)>) {
+pub(super) fn set_clip(rect: Option<(i32, i32, i32, i32)>) {
     unsafe {
         macroquad::window::get_internal_gl().quad_gl.scissor(rect);
     }

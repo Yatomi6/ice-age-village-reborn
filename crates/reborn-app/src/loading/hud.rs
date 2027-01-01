@@ -2,14 +2,35 @@
 //! Tiroir standard hors événement, branche de 004954b4.
 //! Barre supérieure de P0 sans VIP, voir research/249.
 use super::*;
+#[path = "book.rs"]
+mod book;
+#[derive(Clone, Copy)]
+pub(in crate::loading) enum Production {
+    Attraction,
+    Collect,
+    Feed,
+}
+enum DrawerPage {
+    Market,
+    Nursery,
+    Book(Box<book::Book>),
+}
 #[path = "companion.rs"]
 mod companion;
+#[path = "free_nursery.rs"]
+mod free_nursery;
+#[path = "harvest.rs"]
+mod harvest;
 #[path = "level_up.rs"]
 mod level_up;
 #[path = "market.rs"]
 mod market;
+#[path = "menu.rs"]
+mod menu;
 #[path = "quest.rs"]
 pub(in crate::loading) mod quest;
+#[path = "village_levels.rs"]
+mod village_levels;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
 use reborn_core::tutorial::{
     unlocked_quests, FirstFamily, RatePrompt, Stage, TutorialExit, LEVEL_UP_PANEL,
@@ -274,7 +295,7 @@ pub(in crate::loading) struct Habitat {
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
     placement_press: Cell<Option<(usize, bool)>>,
-    /// Sortie du tutoriel : profil local niveau 1, XP 0, seuils 21_011.
+    /// Sortie du tutoriel : profil local niveau 1, XP 0, seuils de 21_000.
     game: std::cell::RefCell<reborn_core::Game>,
     /// 006f6aac → 004cc21c → 004aca24 → 00526f88 → 004bcc38(0xb).
     exit: std::cell::RefCell<Option<TutorialExit>>,
@@ -304,7 +325,11 @@ pub(in crate::loading) struct Habitat {
     nursery_spent: Cell<i64>,
     acorns_spent: Cell<i64>,
     level_prize: [i64; 2],
+    levels: village_levels::Levels,
     collected: Cell<i64>,
+    drops: harvest::Drops,
+    order: Option<market::Order>,
+    purchases: [i64; 2],
     hatch_coins: Cell<i64>,
     reunion: Option<companion::Reunion>,
     members: Cell<u16>,
@@ -313,6 +338,9 @@ pub(in crate::loading) struct Habitat {
     arrival: Cell<Option<(reborn_core::tutorial::PlacementClock, u64)>>,
     nest_times: Option<[i64; 2]>,
     instant_cap: Option<i64>,
+    nest_dialog: Option<free_nursery::Dialog>,
+    family_discounts: Option<[f32; 3]>,
+    unlock_costs: [Option<i64>; 2],
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
     bar_plate: Option<Sprite>,
     bar_avatar: Option<Sprite>,
@@ -364,6 +392,8 @@ pub(in crate::loading) struct Habitat {
     second_placed: Cell<bool>,
     focused_actor: Cell<Option<u32>>,
     step: Stage,
+    page: Option<DrawerPage>,
+    menu: Option<menu::Menu>,
     drawer_open: bool,
     social_locked: bool,
     step_started: Cell<u64>,
@@ -440,7 +470,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
         // 005536bc : drapeau d'ancre nul pour les fiches 39 à 51 (tiroir
         // GOALS de 19_000 : bouton animé, six icônes et leurs libellés).
         39..=51 | 52 | 58 => 0,
-        78 | 79 | 82 | 87 | 90 | 86 | 84 | 100 | 98 | 101 | 102 => width - 960,
+        78 | 79 | 82..=87 | 90 | 91 | 98..=102 => width - 960,
         _ => x * width / 960 - x,
     };
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
@@ -491,10 +521,22 @@ fn text_layer(
     center: Vec2,
     scale: f32,
 ) {
+    text_layer_fade(screen, view, texture, font, text, center, [scale, 1.])
+}
+
+fn text_layer_fade(
+    screen: &LoadingScreen,
+    view: Viewport,
+    texture: &Texture2D,
+    font: &Font<'_>,
+    text: &str,
+    center: Vec2,
+    [scale, opacity]: [f32; 2],
+) {
     for (delta, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., [1.; 3], 1.)] {
         let mut item = loading_text(font, text, (center + Vec2::splat(delta)).to_array());
         item.scale = [scale; 2];
-        item.effect.alpha = alpha;
+        item.effect.alpha = alpha * opacity;
         screen.paint(&compose(view, &[item]), tint, texture);
     }
 }
@@ -566,24 +608,21 @@ impl Habitat {
             let frame = if text.lines().count() < 2 { 99 } else { 98 };
             messages.push((text, frame));
         }
-        // 21_011 : seuils de niveau du profil neuf (niveau 1, XP 0).
-        let levels = reborn_formats::tables::parse_levels(
-            &std::fs::read(cache.join("tables/21_011.bin")).ok()?,
-        )?;
         let start = reborn_formats::village::parse_village(
             &std::fs::read_to_string(cache.join("amz/start.data")).ok()?,
         )
         .ok()?;
         let mut game = reborn_core::Game::new(&start);
-        if !game.set_level_steps(reborn_formats::tables::level_steps(&levels)?) {
-            return None;
-        }
         // 006c9af0 après la montée de niveau : conditions des quêtes 21_003.
         let quests = reborn_core::quests::QuestLog::load(cache).ok()?;
         // 0050b734 : réglages 0x142 (premier palier) et 0x143 (pas).
         let settings = reborn_formats::tables::parse_indexed_floats(
             &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
         )?;
+        let levels = village_levels::Levels::load(settings.clone())?;
+        if !game.set_level_steps(levels.thresholds.clone()) {
+            return None;
+        }
         let setting = |key: u32| {
             settings
                 .iter()
@@ -610,6 +649,7 @@ impl Habitat {
         // absence ne prive pas le HUD du reste de P0.
         let bar_frames = BAR_ROWS
             .iter()
+            .chain([8].iter())
             .filter(|&&i| i != BAR_AVATAR_ROW)
             .filter_map(|&i| usize::try_from(rows.get(i)?[6]).ok())
             .collect::<Vec<_>>();
@@ -634,7 +674,7 @@ impl Habitat {
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
         // Profil neuf : panneau d'achat, marché et nurserie toujours chargés.
-        let (panel, market, habitat_entity, nest_times) = {
+        let (panel, market, habitat_entity, nest_times, reunion) = {
             let models = reborn_formats::tables::parse_elements(
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
@@ -652,23 +692,22 @@ impl Habitat {
             validate(&panel.complete, &font, header)?;
             frames.extend(panel.icons());
             frames.extend([58, 59, 60, 61, 321, 322, 323, 398]);
-            let market = market::Market::load(cache, &models, lang, &font, header, initial?)?;
+            let market = market::Market::load(cache, &models, lang, &font, header, initial?, None)?;
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
             }
+            let reunion = companion::Reunion::load(cache, lang, &panel.title, model);
             (
                 Some(panel),
                 Some(market),
                 Some(model.name.clone()),
                 Some([model.ints[1].into(), model.ints[2].into()]),
+                reunion,
             )
         };
         let breeding_reward = quests
             .def("Breeding1")
             .and_then(|def| companion::QuestReward::load(cache, lang, def));
-        let reunion = panel
-            .as_ref()
-            .and_then(|p| companion::Reunion::load(cache, lang, &p.title));
         let nursery_panel = companion::NurseryPanel::load(cache, lang, &panel.as_ref()?.title);
         {
             eprintln!(
@@ -685,6 +724,7 @@ impl Habitat {
             padding: vec![0, 0, 0],
         };
         breeding.slots[0].state = 1;
+        breeding.slots[0].flag = 0;
         let nursery = reborn_core::breeding::Nursery::new(breeding);
         // Palier de déblocage Social : 21_018, FUN_00526f88 (research 28 §5.1).
         let social_unlock = reborn_formats::tables_extra::parse_21_018(
@@ -784,8 +824,15 @@ impl Habitat {
             nursery: std::cell::RefCell::new(nursery),
             nursery_spent: Cell::new(0),
             acorns_spent: Cell::new(0),
-            level_prize: level_two_prize(setting)?,
+            level_prize: {
+                let [nuts, coins] = level_up::prize(2, setting)?;
+                [coins.into(), nuts.into()]
+            },
+            levels,
             collected: Cell::new(0),
+            drops: harvest::Drops::load(cache, setting)?,
+            order: None,
+            purchases: [0; 2],
             hatch_coins: Cell::new(0),
             arrival: Cell::new(None),
             reunion,
@@ -793,6 +840,10 @@ impl Habitat {
             breeding_reward,
             reward_earned: Cell::new(false),
             nest_times,
+            nest_dialog: None,
+            family_discounts: (|| Some([setting(798)?, setting(799)?, setting(800)?]))(),
+            unlock_costs: [33, 34]
+                .map(|key| setting(key).filter(|v| v.is_finite()).map(|v| v as i64)),
             instant_cap: setting(0x25).map(|v| v as i64),
             family: Cell::new(None),
             confirm_press: Cell::new(None),
@@ -825,6 +876,8 @@ impl Habitat {
             second_placed: Cell::new(false),
             focused_actor: Cell::new(None),
             step: Stage::Tools,
+            page: None,
+            menu: menu::Menu::load(cache, lang, mapping),
             drawer_open: false,
             social_locked,
             step_started: Cell::new(0),
@@ -847,6 +900,9 @@ impl Habitat {
         animal_arrow: Option<Vec2>,
     ) {
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
+            return;
+        }
+        if self.levels.draw_story(screen, size, elapsed) {
             return;
         }
         // 0071eae8 puis 0073cb08 : la scène porte la bulle de quête de
@@ -962,6 +1018,55 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        // Panneau 0xb (P=11, 19_011), au-dessus de P0 : bras 563060 et 565c88.
+        let draw_level = || {
+            if let Some(panel) = &self.level_up {
+                panel.draw(
+                    screen,
+                    view,
+                    unit,
+                    w as i32,
+                    REFERENCE_HEIGHT as i32,
+                    self.game.borrow().level,
+                    self.space,
+                    self.line_height,
+                    elapsed.saturating_sub(
+                        self.levels.opened.get().unwrap_or(self.step_started.get()),
+                    ),
+                );
+            }
+        };
+        if self.levels.opened.get().is_some() && self.guide6.get() != 0 {
+            draw_level();
+            return;
+        }
+        if let Some(page) = &self.page {
+            match page {
+                DrawerPage::Market => {
+                    if let Some(market) = &self.market {
+                        market.draw(
+                            screen,
+                            self,
+                            unit,
+                            w as i32,
+                            elapsed.saturating_sub(self.step_started.get()),
+                            view,
+                        );
+                    }
+                }
+                DrawerPage::Nursery => {
+                    if let Some(panel) = &self.nursery_panel {
+                        panel.draw(self, screen, view, unit, w as i32);
+                    }
+                }
+                DrawerPage::Book(book) => book.draw(self, screen, view, w as i32, unit),
+            }
+            return;
+        }
+        if let Some(menu) = self.menu.as_ref().filter(|m| m.open()) {
+            menu.draw(screen, view, w as i32, unit, elapsed);
+            return;
+        }
         if let Some(habitat) = screen
             .projection
             .as_ref()
@@ -1039,7 +1144,7 @@ impl Habitat {
                 let touch = is_mouse_button_down(MouseButton::Left)
                     .then(|| Vec2::from(mouse_position()) / unit);
                 if hatch.advance(elapsed, touch, w as i32) {
-                    self.hatch_coins.set(hatch.coins());
+                    self.hatch_coins.set(self.hatch_coins.get() + hatch.coins());
                     self.place_first_egg(elapsed);
                 } else {
                     hatch.draw(self, screen, view, unit, w as i32);
@@ -1125,6 +1230,22 @@ impl Habitat {
                     } else {
                         (Vec2::ZERO, Vec2::ONE)
                     };
+                    if i == 11 {
+                        // 0059abb8 → 005c3d84 et 005c48b8 : fiche 8 sous le masque 9.
+                        let game = self.game.borrow();
+                        if game.xp > 0 {
+                            let ratio = game.xp as f32 / self.levels.threshold(game.level) as f32;
+                            let right = bar_position(&self.rows, 9, w as i32).x
+                                + (self.rows[9][5] as f32 * ratio).trunc();
+                            market::set_clip(Some((0, 0, (right * unit.x) as i32, size[1] as i32)));
+                            sprite.draw(
+                                frame(8),
+                                bar_position(&self.rows, 8, w as i32) * unit,
+                                unit * bar_paint_scale(&self.rows[8], unit, w as i32),
+                            );
+                            market::set_clip(None);
+                        }
+                    }
                     sprite.draw(
                         self.rows[i][6] as usize,
                         (pos + offset) * unit,
@@ -1142,27 +1263,43 @@ impl Habitat {
                     let wallet = self.family.get().map(|f| bar_wallet(self.wallet(f)));
                     let level = self.game.borrow().level as i64;
                     let name = self.village_name.borrow();
+                    let [xp_alpha, title_alpha] = self.levels.intensities(elapsed);
+                    let game = self.game.borrow();
+                    if xp_alpha > 0. && level > 1 && game.xp > 0 {
+                        let percent =
+                            game.xp as f32 / self.levels.threshold(game.level) as f32 * 100.;
+                        let content = format!("{}%", percent as u32);
+                        let pos = bar_text_center(&self.rows, 9, w as i32)
+                            + vec2(5., 2. + baseline(&face.header, 1.));
+                        let mut item = loading_text(&font, &content, pos.to_array());
+                        item.effect.alpha = xp_alpha;
+                        screen.paint(&compose(view, &[item]), [1.; 3], &face.texture);
+                    }
                     for (i, text) in bar_texts(wallet, level, &self.quest_lang, name.as_deref()) {
                         let scale = if i == BAR_LEVEL_ROW {
                             1.
                         } else {
                             (f32::from(self.rows[i][5]) / font.line_width(&text)).min(1.)
                         };
-                        text_layer(
-                            screen,
-                            view,
-                            &face.texture,
-                            &font,
-                            &text,
-                            bar_text_center(&self.rows, i, w as i32)
-                                + vec2(0., baseline(&face.header, scale)),
-                            scale,
-                        );
+                        let center = bar_text_center(&self.rows, i, w as i32)
+                            + vec2(0., baseline(&face.header, scale));
+                        let opacity = if i == BAR_TITLE_ROW { title_alpha } else { 1. };
+                        if opacity > 0. {
+                            text_layer_fade(
+                                screen,
+                                view,
+                                &face.texture,
+                                &font,
+                                &text,
+                                center,
+                                [scale, opacity],
+                            );
+                        }
                     }
                 }
             }
         }
-        let Some(labels) = self.labels.font() else {
+        let Some(labels) = self.labels.font_with_map(screen.mapping.as_deref()) else {
             return;
         };
         if self.drawer_open {
@@ -1184,7 +1321,7 @@ impl Habitat {
             }
             // 005a4b90 teste la hauteur logique (640 ici), pas la fenêtre.
             if pose.finished {
-                let Some(font) = self.actions.font() else {
+                let Some(font) = self.actions.font_with_map(screen.mapping.as_deref()) else {
                     return;
                 };
                 for ((i, _), text) in ACTIONS.iter().zip(&self.actions.texts) {
@@ -1215,21 +1352,8 @@ impl Habitat {
                 scale,
             );
         }
-        // Panneau 0xb (P=11, 19_011), au-dessus de P0 : bras 563060 et 565c88.
         if self.level_up_open() {
-            if let Some(panel) = &self.level_up {
-                panel.draw(
-                    screen,
-                    view,
-                    unit,
-                    w as i32,
-                    REFERENCE_HEIGHT as i32,
-                    self.game.borrow().level,
-                    self.space,
-                    self.line_height,
-                    elapsed.saturating_sub(self.step_started.get()),
-                );
-            }
+            draw_level();
             return;
         }
         // 006fa984 / 006fab60 : consignes P0, direction 0 (01673110).
@@ -1432,7 +1556,13 @@ impl Habitat {
 
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
+        if self.levels.blocked() {
+            return;
+        }
         self.advance_arrival(elapsed);
+        if self.tutorial_over() {
+            self.tick_nest(elapsed);
+        }
         // Suivre la définition affichée, même si le moteur a déjà changé active.
         if !matches!(self.guide6.get(), GUIDE6_REUNION | GUIDE6_REWARD)
             && currency_hint(self.guide6.get()).is_none()
@@ -1606,7 +1736,13 @@ impl Habitat {
     fn open_quests(&self) {
         let level = self.game.borrow().level;
         let log = self.quests.borrow();
-        let opened = unlocked_quests(&log.defs, level, &[]);
+        let completed: Vec<_> = log
+            .defs
+            .iter()
+            .filter(|q| log.is_completed(&q.name))
+            .map(|q| q.name.as_str())
+            .collect();
+        let opened = unlocked_quests(&log.defs, level, &completed);
         for quest in &opened {
             eprintln!(
                 "006c9af0 : quête « {} » ouverte au niveau {} (006ca48c, message Quest_NewQuest).",
@@ -1679,8 +1815,66 @@ impl Habitat {
         self.confirm_press.set(inside.then_some(point));
     }
 
+    // 0049b4d0 et 00526588. Ne publier la nouvelle langue qu'une fois
+    // toutes les ressources du menu et du tiroir disponibles.
+    pub(in crate::loading) fn apply_menu_language(&mut self) -> Option<String> {
+        let menu = self.menu.as_mut()?;
+        let index = menu.requested_language()?;
+        if !matches!(index,0..=4|8..=10|13) {
+            return None;
+        }
+        let cache = &self.quest_cache;
+        let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
+        let name = lang.get("MessageHUD_Name")?.to_owned();
+        let labels = vec![
+            lang.get("MessageHUD_Quest")?.to_owned(),
+            lang.get("MessageHUD_Tools")?.to_owned(),
+        ];
+        let actions = ACTIONS
+            .iter()
+            .map(|(_, key)| lang.get(key).map(str::to_owned))
+            .collect::<Option<Vec<_>>>()?;
+        let translated = menu.translated_resources(cache, &lang)?;
+        menu.translated(translated);
+        self.labels.texts = labels;
+        self.actions.texts = actions;
+        self.quest_lang = lang;
+        Some(name)
+    }
+
+    pub(in crate::loading) fn menu_open(&self) -> bool {
+        self.page.is_some() || self.menu.as_ref().is_some_and(menu::Menu::open)
+    }
+    pub(in crate::loading) fn menu_drag(&mut self, p: Vec2, w: i32, pressed: bool) {
+        if matches!(self.page, Some(DrawerPage::Market)) {
+            if let Some(market) = &mut self.market {
+                market.drag(p, w, pressed)
+            }
+        } else if let Some(DrawerPage::Book(book)) = &mut self.page {
+            book.drag(p, w, pressed);
+        } else if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
+            menu.drag(p, w, pressed)
+        }
+    }
+    pub(in crate::loading) fn menu_back(&mut self) -> bool {
+        if self.nest_dialog.take().is_some() {
+            return true;
+        }
+        if self.page.take().is_some() {
+            return true;
+        }
+        if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
+            menu.back();
+            return true;
+        }
+        false
+    }
     pub(in crate::loading) fn can_edit(&self) -> bool {
-        self.tutorial_over()
+        !self.menu_open()
+            && !self.levels.blocked()
+            && self.order.is_none()
+            && self.tutorial_over()
+            && self.arrival.get().is_none()
             && self.step() == Stage::Exhausted
             && !self.level_up_open()
             && self.guide6.get() == 0
@@ -1823,7 +2017,8 @@ impl Habitat {
     /// Panneau 0xb ouvert par `00526f88` (00497640) : il est alors au sommet
     /// de la pile `UI+0x240`, quelle que soit l'étape du tutoriel.
     fn level_up_open(&self) -> bool {
-        matches!(*self.exit.borrow(), Some(TutorialExit::LevelUpPanel))
+        self.levels.opened.get().is_some()
+            || matches!(*self.exit.borrow(), Some(TutorialExit::LevelUpPanel))
     }
 
     /// Relâchement d'un bouton P0. Filtre 006fb1b0 : pas 0 → (0, 0x4f) si
@@ -1834,7 +2029,11 @@ impl Habitat {
     // premier emplacement libre. Prix : 0049ab18 clé 800 (état +0xec 3) puis
     // 0049ac34, déjà porté par FirstFamily::prices()[1] (prix P6).
     fn tick_nest(&self, elapsed: u64) {
-        if !matches!(
+        if self.tutorial_over() {
+            if self.nursery.borrow().slots()[0].species.is_empty() {
+                return;
+            }
+        } else if !matches!(
             self.guide6.get(),
             GUIDE6_P30 | GUIDE6_CONFIRM | GUIDE6_READY
         ) {
@@ -1847,7 +2046,9 @@ impl Habitat {
             let end = (first.baby_id + first.parent_a) as u64;
             if confirm_first_egg(&mut nursery, true, end) {
                 nursery.tick(elapsed);
-                self.guide6.set(GUIDE6_READY);
+                if !self.tutorial_over() {
+                    self.guide6.set(GUIDE6_READY);
+                }
             }
         }
     }
@@ -1861,8 +2062,44 @@ impl Habitat {
     }
 
     // Le niveau est déjà incrémenté à l'ouverture de P11. Aucun crédit par image.
+    fn affordable(&self, order: &market::Order) -> bool {
+        self.family
+            .get()
+            .is_some_and(|f| self.wallet(f)[order.slot] >= order.cost)
+    }
+    pub(in crate::loading) fn begin_purchase(
+        &mut self,
+        scene: &mut crate::loading::village::Projection,
+    ) {
+        if let Some(order) = &self.order {
+            if scene
+                .preview_order(&self.quest_cache, &order.name)
+                .is_some()
+            {
+                self.page = None
+            } else {
+                self.order = None
+            }
+        }
+    }
+    pub(in crate::loading) fn finish_placement(
+        &mut self,
+        scene: &mut crate::loading::village::Projection,
+        confirm: bool,
+    ) {
+        // 004dcfd0 et 004dd20c. Une pose refusée conserve son aperçu.
+        if confirm && self.order.as_ref().is_some_and(|o| !self.affordable(o)) {
+            return;
+        }
+        if scene.finish_move(confirm).is_some() {
+            if let Some(order) = self.order.take().filter(|_| confirm) {
+                self.purchases[order.slot] += order.cost;
+            }
+        }
+    }
     fn wallet(&self, family: FirstFamily) -> [i64; 3] {
         let mut wallet = family.market_balances();
+        self.levels.add_prizes(&mut wallet);
         if self.game.borrow().level >= 2 {
             wallet[0] += self.level_prize[0];
             wallet[1] += self.level_prize[1];
@@ -1876,9 +2113,9 @@ impl Habitat {
             wallet[1] += reward.nuts;
         }
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
-        wallet[0] =
-            (wallet[0] + self.collected.get()).min(reborn_core::simulation::WALLET_MAX as i64);
-        wallet[1] -= self.acorns_spent.get();
+        wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0])
+            .min(reborn_core::simulation::WALLET_MAX as i64);
+        wallet[1] -= self.acorns_spent.get() + self.purchases[1];
         wallet
     }
 
@@ -1886,25 +2123,38 @@ impl Habitat {
         &self,
         model: &reborn_formats::tables::ElementDef,
         bonus: i32,
-        habitat: bool,
+        action: Production,
         elapsed: u64,
+        world: Vec2,
+        scale: f32,
     ) -> Option<()> {
         use reborn_core::simulation::{Stage as FamilyStage, Vip};
-        let stage = match (habitat, self.members.get()) {
-            (false, _) | (true, 1) => FamilyStage::Base,
-            (true, 2) => FamilyStage::Two,
-            (true, 3) => FamilyStage::Three,
+        let stage = match (action, self.members.get()) {
+            (Production::Attraction, _) | (_, 1) => FamilyStage::Base,
+            (_, 2) => FamilyStage::Two,
+            (_, 3) => FamilyStage::Three,
+            // 007f7ed4, 007f8f88 : aucune amélioration au profil neuf.
+            (_, 4) => FamilyStage::Four { bonus: 0 },
             _ => return None,
         };
         let (coins, xp) = Vip::default().harvest_reward(model, bonus, stage);
-        let balance = self.wallet(self.family.get()?)[0];
-        let room = reborn_core::simulation::WALLET_MAX as i64 - balance;
-        self.collected
-            .set(self.collected.get() + room.min(i64::try_from(coins).ok()?));
-        self.game.borrow_mut().add_xp(xp);
-        self.quests
-            .borrow_mut()
-            .harvest(&model.name, coins, elapsed);
+        self.family.get()?;
+        let amount = match action {
+            Production::Feed => {
+                // 0070df88 : événement 18 et gain de type 2, au moins une unité.
+                self.quests
+                    .borrow_mut()
+                    .on_entity_event(18, &model.name, 1, elapsed);
+                xp.max(1)
+            }
+            Production::Collect | Production::Attraction => {
+                self.quests
+                    .borrow_mut()
+                    .harvest(&model.name, coins, elapsed);
+                coins
+            }
+        };
+        self.drops.spawn(world, scale, action, amount, elapsed);
         Some(())
     }
 
@@ -1912,7 +2162,12 @@ impl Habitat {
         let Some(family) = self.family.get() else {
             return false;
         };
-        let price = family.prices()[1];
+        self.adopt_at_price(elapsed, family.prices()[1])
+    }
+    fn adopt_at_price(&self, elapsed: u64, price: i64) -> bool {
+        let Some(family) = self.family.get() else {
+            return false;
+        };
         let coins = self.wallet(family)[0];
         if coins < price {
             eprintln!(
@@ -1948,7 +2203,9 @@ impl Habitat {
                     eprintln!("Tutoriel 6 : quête {quest} terminée (événement 10).");
                 }
                 self.step_started.set(elapsed);
-                self.guide6.set(GUIDE6_P30);
+                if !self.tutorial_over() {
+                    self.guide6.set(GUIDE6_P30);
+                }
                 true
             }
             Err(error) => {
@@ -2021,7 +2278,7 @@ impl Habitat {
         } else if done.as_deref() == Some("Breeding1") && !self.reward_earned.get() {
             if let Some(reward) = &self.breeding_reward {
                 self.reward_earned.set(true);
-                self.game.borrow_mut().add_xp(reward.xp);
+                self.gain_xp(reward.xp, elapsed);
                 self.guide6.set(GUIDE6_REWARD);
             }
         }
@@ -2045,6 +2302,86 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
+        if self.release_level(p, w, elapsed) {
+            return true;
+        }
+        if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
+            menu.release(p, w, elapsed);
+            return true;
+        }
+        if let Some(page) = &mut self.page {
+            match page {
+                DrawerPage::Market => {
+                    if let Some(market) = &self.market {
+                        let result =
+                            market.release(p, w, elapsed.saturating_sub(self.step_started.get()));
+                        if matches!(result, market::Release::Close) || market.close_hit(p, w) {
+                            self.page = None
+                        } else if matches!(result, market::Release::Purchase) {
+                            self.buy_baby(elapsed)
+                        } else if let market::Release::Place(order) = result {
+                            if self.affordable(&order) {
+                                self.order = Some(order)
+                            }
+                        } else if let market::Release::Section(section) = result {
+                            if self.open_catalog(section, elapsed).is_none() {
+                                eprintln!("P19 section {section} indisponible");
+                            }
+                        }
+                    }
+                }
+                DrawerPage::Nursery => self.release_nest(p, w, elapsed),
+                DrawerPage::Book(book) => {
+                    if book.release(p, w) {
+                        self.page = None
+                    }
+                }
+            }
+            return true;
+        }
+        if self.can_edit() {
+            let hit = |i: usize| {
+                self.buttons
+                    .bounds(self.rows[i][6] as usize, position(&self.rows, i, w))
+                    .is_some_and(|b| menu::hit(b, p))
+            };
+            if hit(79) {
+                self.drawer_open = !self.drawer_open;
+                self.step_started.set(elapsed);
+                return true;
+            }
+            // 005e0850, voir research/258. Consommer aussi le clic sur le cadenas.
+            if self.drawer_open {
+                if let Some(i) = [87, 85, 83, 99, 91].into_iter().find(|&i| hit(i)) {
+                    match i {
+                        87 => {
+                            if self.open_catalog(0, elapsed).is_none() {
+                                return true;
+                            }
+                        }
+                        85 if self.nursery_panel.is_some() => self.page = Some(DrawerPage::Nursery),
+                        83 => {
+                            if let Some(book) = book::Book::load(&self.quest_cache) {
+                                self.page = Some(DrawerPage::Book(Box::new(book)));
+                            } else {
+                                return true;
+                            }
+                        }
+                        91 => {
+                            if let Some(menu) = &mut self.menu {
+                                menu.enter(elapsed)
+                            } else {
+                                return true;
+                            }
+                        }
+                        _ => return true,
+                    }
+                    self.step_started.set(elapsed);
+                    self.drawer_open = false;
+                    return true;
+                }
+            }
+        }
         if self.guide6.get() == GUIDE6_REWARD {
             if self.breeding_reward.as_ref().is_some_and(|p9| p9.hit(p, w)) {
                 self.guide6.set(GUIDE6_COINS);
@@ -2351,15 +2688,6 @@ fn guide_arrow_source(guide6: u8, anchor: Option<Vec2>) -> Option<Vec2> {
 }
 
 // 00671f6c et 00672b88, branche payante de la prévisualisation market.
-fn level_two_prize(get: impl Fn(u32) -> Option<f32>) -> Option<[i64; 2]> {
-    // 00526f88, même branche que level_up::amounts pour le profil neuf.
-    if get(844)? as i32 <= 2 || get(1010)? <= 2. || get(1008)? <= 2. {
-        return None;
-    }
-    let coins = (2. / get(845)?).powf(1. / (1. - get(846)?));
-    Some([((coins / 10.).round() * 10.) as i64, get(1007)? as i64])
-}
-
 fn instant_cost(ms: i64, cap: i64) -> i64 {
     if ms <= 0 {
         return 0;

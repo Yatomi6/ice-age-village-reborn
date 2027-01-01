@@ -58,7 +58,7 @@ fn records(mut bytes: &[u8]) -> Option<Vec<Vec<i16>>> {
             .chunks_exact(2)
             .map(|p| i16::from_le_bytes([p[0], p[1]]))
             .collect();
-        if !matches!((words[0], n), (1, 25) | (7, 11)) {
+        if !matches!((words[0], n), (1, 25) | (2, 20) | (7, 11)) {
             return None;
         }
         rows.push(words);
@@ -134,6 +134,9 @@ impl Sprite {
     }
 
     fn draw_flags(&self, index: usize, pos: Vec2, scale: Vec2, flags: u8) {
+        self.draw_flags_alpha(index, pos, scale, flags, 1.)
+    }
+    fn draw_flags_alpha(&self, index: usize, pos: Vec2, scale: Vec2, flags: u8, alpha: f32) {
         let frame = &self.header.frames[index];
         let start = frame.first_fmodule as usize;
         for fm in &self.header.fmodules[start..start + frame.fmodule_count as usize] {
@@ -164,7 +167,7 @@ impl Sprite {
                         &self.texture,
                         p.x,
                         p.y,
-                        WHITE,
+                        Color { a: alpha, ..WHITE },
                         DrawTextureParams {
                             source: Some(Rect::new(x as f32, y as f32, w as f32, h as f32)),
                             dest_size: Some(scale * vec2(w as f32, h as f32)),
@@ -188,7 +191,7 @@ impl Sprite {
                         p.y,
                         scale.x * w as f32,
                         scale.y * h as f32,
-                        Color::from_rgba(r, g, b, a),
+                        Color::from_rgba(r, g, b, (a as f32 * alpha) as u8),
                     );
                 }
                 Module::Marker { .. } => {}
@@ -235,12 +238,13 @@ impl Cursor {
 }
 
 struct DialogueLine {
+    portrait: usize,
     text: String,
     side: usize,
 }
 
 // 005e1844 cas 55, mots de 32 bits à 0165b5e0 et 0165b5e4.
-const PORTRAIT_FRAMES: [usize; 2] = [8, 9];
+const PORTRAIT_FRAMES: [usize; 5] = [8, 9, 10, 11, 12];
 
 const INTRO_LINES: [(&str, usize); 6] = [
     ("Dialog_NewStoryDialog_1_1", 0),
@@ -343,6 +347,40 @@ impl Dialogue {
         )
     }
 
+    pub(super) fn level_story(
+        cache: &Path,
+        lang: &LoadedLang,
+        series: u32,
+        actors: &[(usize, usize)],
+    ) -> Option<Self> {
+        let header = load_header(cache, "1_000")?;
+        let mapping = glyph_mapping(
+            &std::fs::read_to_string(cache.join("fonts/glyph-map.json")).ok()?,
+            "1_000",
+        )?;
+        let advances = font_metrics(&header).0;
+        let keys: Vec<_> = (1..=actors.len())
+            .map(|i| format!("Dialog_NewStoryDialog_{series}_{i}"))
+            .collect();
+        let lines: Vec<_> = keys
+            .iter()
+            .zip(actors)
+            .map(|(key, &(_, side))| (key.as_str(), side))
+            .collect();
+        let mut dialogue = Self::build(
+            cache,
+            lang,
+            &header,
+            &mapping,
+            &advances,
+            &lines,
+            "suite de niveau",
+        )?;
+        for (line, &(actor, _)) in dialogue.lines.iter_mut().zip(actors) {
+            line.portrait = actor
+        }
+        Some(dialogue)
+    }
     fn build(
         cache: &Path,
         lang: &LoadedLang,
@@ -435,6 +473,7 @@ impl Dialogue {
                 format!("texte trop large pour {} : {key}", text_row[5])
             );
             lines.push(DialogueLine {
+                portrait: side,
                 text: wrapped,
                 side,
             });
@@ -642,7 +681,7 @@ impl Dialogue {
         };
         let mut portrait_pos = vec2(pos(portrait_anchor).x, pos(&self.rows[1]).y);
         if quete {
-            let frame = PORTRAIT_FRAMES[current.side];
+            let frame = PORTRAIT_FRAMES[current.portrait];
             let b = self
                 .portrait
                 .header
@@ -659,7 +698,7 @@ impl Dialogue {
             );
         }
         self.portrait.draw_oriented(
-            PORTRAIT_FRAMES[current.side],
+            PORTRAIT_FRAMES[current.portrait],
             portrait_pos * unit,
             unit * scale,
             current.side == 1,

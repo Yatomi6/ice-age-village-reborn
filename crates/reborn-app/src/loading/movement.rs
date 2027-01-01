@@ -70,7 +70,10 @@ impl Site {
 pub(super) enum Edit {
     Idle,
     Selected(usize),
-    Moving { index: usize, original: Placement },
+    Moving {
+        index: usize,
+        original: Option<Placement>,
+    },
 }
 
 // 00497444. Le point et la taille sont exprimés dans le même repère que le HUD.
@@ -238,12 +241,35 @@ impl Projection {
 
     pub(super) fn production_badge(
         &self,
+        index: usize,
         remaining: Option<i64>,
         pivot: [f32; 2],
         zoom: f32,
     ) -> Option<(usize, [f32; 2])> {
-        let (frame, offset) = badge_pose(&self.sheets.get(&quest::SHEET_KEY)?.header, remaining?)?;
+        let (frame, offset) = badge_pose(
+            &self.sheets.get(&quest::SHEET_KEY)?.header,
+            remaining?,
+            self.objects.get(index)?.feeding,
+        )?;
         Some((frame, badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom)))
+    }
+
+    pub(in crate::loading) fn draw_drops(
+        &self,
+        hud: &intro::hud::Habitat,
+        size: [u32; 2],
+        elapsed: u64,
+    ) {
+        if let (Some(pan), Some(zoom)) = (self.pan.get(), self.passage.last_zoom.get()) {
+            let w = (size[0] as f32 * REFERENCE_HEIGHT / size[1] as f32) as i32;
+            hud.draw_drops(
+                elapsed,
+                pan.center,
+                zoom,
+                w,
+                vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT),
+            )
+        }
     }
 
     pub(in crate::loading) fn pick(
@@ -281,7 +307,7 @@ impl Projection {
             let pivot = screen(obj.world, center, zoom, anchor);
             let remaining = self.production_remaining(i, stamp);
             let ready = remaining == Some(0);
-            let badge = self.production_badge(remaining, pivot, zoom);
+            let badge = self.production_badge(i, remaining, pivot, zoom);
             let on_badge = badge.is_some_and(|(frame, point)| {
                 self.sheets[&quest::SHEET_KEY]
                     .header
@@ -307,6 +333,12 @@ impl Projection {
                 picked = Some((key, i, ready));
             }
         }
+        // La pastille reste cliquable même si une pièce passe devant.
+        if !matches!(picked, Some(((true, _), _, _)))
+            && hud.pickup(p, center.into(), zoom, anchor.into(), elapsed)
+        {
+            return Some(());
+        }
         let (_, index, ready) = picked?;
         let item = self.objects[index];
         if ready {
@@ -317,8 +349,33 @@ impl Projection {
             } else {
                 0
             };
-            hud.harvest(model, bonus, item.residents, elapsed)?;
-            self.production_starts[index] = Some(stamp);
+            // 0073dc98 : centre de l'empreinte, y compris après rotation.
+            let r = site.footprint.rect;
+            let world = GRID.project([
+                r.x as f32 + r.width as f32 * 0.5,
+                r.y as f32 + r.height as f32 * 0.5,
+            ]);
+            use intro::hud::Production;
+            let action = if item.feeding {
+                Production::Feed
+            } else if item.residents {
+                Production::Collect
+            } else {
+                Production::Attraction
+            };
+            hud.harvest(
+                model,
+                bonus,
+                action,
+                elapsed,
+                vec2(world[0] as f32, world[1] as f32),
+                item.scale,
+            )?;
+            // 0070e2e0 puis 0070df88 → 0070e500.
+            self.objects[index].feeding = matches!(action, Production::Collect);
+            if !self.objects[index].feeding {
+                self.production_starts[index] = Some(stamp);
+            }
             return Some(());
         }
         // Sans rectangle de sprite, 006f0d04 ne peut pas positionner la barre.
@@ -336,7 +393,10 @@ impl Projection {
             let original = self.objects[index];
             let f = original.site?.footprint;
             self.walkers.get_mut().release(f.rect, f.mask);
-            self.edit = Edit::Moving { index, original };
+            self.edit = Edit::Moving {
+                index,
+                original: Some(original),
+            };
             self.pan.set(Some(Pan::new(origin(f.rect).into())));
         }
         Some(())
@@ -374,14 +434,51 @@ impl Projection {
         self.replace_site(index, obj)
     }
 
+    fn road_cells(&self) -> std::collections::BTreeSet<(i32, i32)> {
+        self.objects
+            .iter()
+            .filter_map(|o| {
+                let s = o.site?;
+                let r = s.footprint.rect;
+                s.road().then_some((r.x, r.y))
+            })
+            .collect()
+    }
+    // 004d68c0, 0065d4f0 et 008699d4. Pas d'occupation avant confirmation.
+    pub(in crate::loading) fn preview_order(&mut self, cache: &Path, name: &str) -> Option<()> {
+        if !matches!(self.edit, Edit::Idle) {
+            return None;
+        }
+        let [x, y] = GRID.cell(self.pan.get()?.center.to_array().map(|v| v as i32))?;
+        let roads = self.road_cells();
+        let obj = prepare_building(cache, &self.models, &mut self.sheets, &roads, name, x, y)?
+            .preview(&self.walkers.get_mut().grid()?, [x, y], true)?;
+        self.pan
+            .set(Some(Pan::new(origin(obj.site?.footprint.rect).into())));
+        self.edit = Edit::Moving {
+            index: self.objects.len(),
+            original: None,
+        };
+        self.objects.push(obj);
+        self.production_starts.push(None);
+        self.drag = None;
+        Some(())
+    }
     pub(in crate::loading) fn finish_move(&mut self, confirm: bool) -> Option<()> {
         let Edit::Moving { index, original } = self.edit else {
             return None;
         };
         let obj = if confirm {
             self.objects[index]
-        } else {
+        } else if let Some(original) = original {
             original
+        } else {
+            debug_assert_eq!(index + 1, self.objects.len());
+            self.objects.pop();
+            self.production_starts.pop();
+            self.edit = Edit::Idle;
+            self.drag = None;
+            return Some(());
         };
         let site = obj.site?;
         let f = site.footprint;
@@ -390,17 +487,12 @@ impl Projection {
         }
         self.replace_site(index, obj)?;
         self.walkers.get_mut().occupy(f.rect, f.mask);
+        if original.is_none() && obj.production_ms > 0 {
+            self.production_starts[index] = Some(p6_clock::now_ms());
+        }
         if site.road() {
             // 006f1e9c → 004dee10, raccords des routes.
-            let roads = self
-                .objects
-                .iter()
-                .filter_map(|o| {
-                    let s = o.site?;
-                    let r = s.footprint.rect;
-                    s.road().then_some((r.x, r.y))
-                })
-                .collect();
+            let roads = self.road_cells();
             for item in &mut self.objects {
                 if let Some(s) = item.site.filter(|s| s.road()) {
                     let r = s.footprint.rect;
@@ -494,6 +586,7 @@ mod tests {
             world: [0.; 2],
             key: 0,
             residents: true,
+            feeding: false,
             walker: None,
             market_visible: false,
             production_ms: 0,
@@ -608,5 +701,34 @@ mod tests {
         let locked = Grid::new(14, 14, vec![0x401; 196]).unwrap();
         assert!(old.preview(&locked, cell, false).is_none());
         assert!(old.preview(&locked, cell, true).is_none());
+    }
+}
+
+#[cfg(test)]
+impl Projection {
+    pub(in crate::loading) fn ready_for_test(&mut self, now: u64, width: i32) -> Vec2 {
+        let i = self.objects.iter().position(|o| o.residents).unwrap();
+        let item = self.objects[i];
+        self.production_starts[i] = Some(p6_clock::now_ms() - item.production_ms as u64);
+        let zoom = self.passage.sample(now).unwrap().1;
+        let pivot = screen(
+            item.world,
+            self.pan.get().unwrap().center.to_array(),
+            zoom,
+            [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+        );
+        let (frame, p) = self
+            .production_badge(
+                i,
+                self.production_remaining(i, p6_clock::now_ms()),
+                pivot,
+                zoom,
+            )
+            .unwrap();
+        let bounds = self.sheets[&quest::SHEET_KEY].header.frames[frame]
+            .bounds
+            .unwrap();
+        let r = marker_rect(p, bounds);
+        vec2(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
     }
 }

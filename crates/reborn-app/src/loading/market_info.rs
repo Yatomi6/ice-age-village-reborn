@@ -34,7 +34,7 @@ impl Face {
 
 pub(in super::super) struct Info {
     state: Cell<Face>,
-    icons: Sprite,
+    icons: std::rc::Rc<Sprite>,
     lines: [String; 3],
 }
 
@@ -56,12 +56,10 @@ fn duration(lang: &LoadedLang, ms: u32) -> Option<String> {
 }
 
 impl Info {
-    pub(super) fn load(
-        cache: &Path,
-        model: &reborn_formats::tables::ElementDef,
-        lang: &LoadedLang,
-        frames: &mut Vec<usize>,
-    ) -> Option<Self> {
+    pub(super) fn reset(&self) {
+        self.state.set(Face::default())
+    }
+    pub(super) fn assets(cache: &Path, frames: &mut Vec<usize>) -> Option<std::rc::Rc<Sprite>> {
         let h = load_header(cache, "28_001")?;
         let a = *h.anims.get(FLIP)?;
         Timeline::new(a, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)?;
@@ -69,9 +67,16 @@ impl Info {
         for step in h.aframes.get(start..start + usize::from(a.aframe_count))? {
             frames.push(aframe_index(step));
         }
+        Some(std::rc::Rc::new(Sprite::load(cache, 0, &ICONS)?))
+    }
+    pub(super) fn load(
+        icons: std::rc::Rc<Sprite>,
+        model: &reborn_formats::tables::ElementDef,
+        lang: &LoadedLang,
+    ) -> Option<Self> {
         Some(Self {
             state: Cell::default(),
-            icons: Sprite::load(cache, 0, &ICONS)?,
+            icons,
             lines: [
                 coin_price::amount(lang, model.ints[4].into())?,
                 coin_price::amount(lang, model.ints[5].into())?,
