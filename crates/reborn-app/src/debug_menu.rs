@@ -747,6 +747,8 @@ pub struct TabButton {
     pub active: bool,
     /// Vrai quand un réglage de cet onglet s'écarte du défaut.
     pub badge: bool,
+    /// Vrai quand le pointeur est sur l'onglet.
+    pub hovered: bool,
     pub label_at: [f32; 2],
 }
 
@@ -817,8 +819,13 @@ pub struct HelpLine {
 /// Aide-mémoire affiché par-dessus le panneau.
 pub struct HelpPanel {
     pub rect: Rect,
+    /// Bandeau de titre de la fenêtre d'aide.
+    pub head: Rect,
     pub title: String,
     pub title_at: [f32; 2],
+    /// Croix de fermeture de l'aide.
+    pub close: Rect,
+    pub close_at: [f32; 2],
     pub lines: Vec<HelpLine>,
 }
 
@@ -852,8 +859,12 @@ pub struct Layout {
     pub tab_count_at: [f32; 2],
     /// Ligne d'état : horloge de jeu et réglages actifs, et sa hauteur.
     pub status: String,
-    pub status_y: f32,
     pub status_at: [f32; 2],
+    /// Bande de la ligne d'état (fond et filets).
+    pub status_rect: Rect,
+    /// Vrai quand le pointeur est sur le bouton d'aide ou la croix.
+    pub help_hovered: bool,
+    pub close_hovered: bool,
     pub sections: Vec<Section>,
     pub rows: Vec<Row>,
     pub footer: Footer,
@@ -1608,7 +1619,7 @@ fn lay(
                 + BUTTON_GAP * (row.buttons.len().saturating_sub(1)) as f32
         })
         .fold(0., f32::max);
-    let title_w = measure(&title) * LABEL_FIT + 12. + 8.;
+    let title_w = measure(&title) * LABEL_FIT + 18. + 8.;
     let version_w = body_width(&version, measure) + 10.;
     let badges_w: f32 = badges_text
         .iter()
@@ -1713,6 +1724,7 @@ fn lay(
             rect,
             active: tab == state.tab,
             badge: tab_has_setting(tab, state),
+            hovered: hover.is_some_and(|point| rect.contains(point)),
             label_at: [rect.x + w * 0.5, body_baseline(rect.y, rect.h, metrics)],
         });
         hits.push(Hit {
@@ -1912,19 +1924,41 @@ fn lay(
         }
         hy += (metrics.line_height - metrics.ascent).max(0.) * BODY;
         let bottom = (hy + PAD).min(bounds.y - 8.);
+        let close = Rect::new(
+            ox + width - PAD - BUTTON_W + 4.,
+            oy + (TITLE_H - BUTTON_W) * 0.5,
+            BUTTON_W,
+            BUTTON_W,
+        );
         HelpPanel {
             rect: Rect::new(ox, oy, width, bottom - oy),
+            head: Rect::new(ox, oy, width, TITLE_H),
             title: "Aide - touches et réglages".to_owned(),
             title_at: [ox + PAD, title_baseline(oy, TITLE_H, metrics)],
+            close,
+            close_at: [
+                close.x + BUTTON_W * 0.5,
+                title_baseline(close.y, close.h, metrics),
+            ],
             lines,
         }
     });
+
+    // L'aide recouvre le panneau : seule sa croix répond, le reste de la
+    // fenêtre consomme le clic sans rien déclencher.
+    if let Some(panel) = &help {
+        hits.clear();
+        hits.push(Hit {
+            rect: panel.close,
+            action: Action::Help,
+        });
+    }
 
     let layout = Layout {
         rect: Rect::new(ox, oy, width, height),
         title_bar,
         title,
-        title_at: [ox + 12., title_baseline(oy, TITLE_H, metrics)],
+        title_at: [ox + 18., title_baseline(oy, TITLE_H, metrics)],
         version,
         version_at: [ox + title_w + 6., title_baseline(oy, TITLE_H, metrics)],
         help_button,
@@ -1942,8 +1976,10 @@ fn lay(
         tab_count,
         tab_count_at,
         status,
-        status_y,
         status_at,
+        status_rect: Rect::new(ox + 1., status_y, width - 2., STATUS_H),
+        help_hovered: hover.is_some_and(|point| help_button.contains(point)),
+        close_hovered: hover.is_some_and(|point| close.contains(point)),
         sections,
         rows,
         footer,
@@ -2046,7 +2082,18 @@ pub fn layout(
             );
         }
     });
-    PANEL.with(|panel| panel.set(layout.rect));
+    // La zone qui garde les clics est le panneau, élargi à l'aide quand elle
+    // est ouverte (elle peut dépasser le bas du panneau).
+    let taken = match &layout.help {
+        Some(help) => Rect::new(
+            layout.rect.x.min(help.rect.x),
+            layout.rect.y.min(help.rect.y),
+            layout.rect.right().max(help.rect.right()) - layout.rect.x.min(help.rect.x),
+            layout.rect.bottom().max(help.rect.bottom()) - layout.rect.y.min(help.rect.y),
+        ),
+        None => layout.rect,
+    };
+    PANEL.with(|panel| panel.set(taken));
     HITS.with(|store| store.replace(hits));
     Some(layout)
 }
@@ -3137,6 +3184,30 @@ mod tests {
         }
     }
 
+    /// L'onglet sous le pointeur est marqué pour le survol, et lui seul.
+    #[test]
+    fn the_tab_under_the_pointer_is_marked_hovered() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Resources;
+        });
+        let (layout, _) = page();
+        let target = layout.tabs[2].rect;
+        let (hovered, _) = page_at(vec2(target.x + target.w * 0.5, target.y + target.h * 0.5));
+        let marked: Vec<bool> = hovered.tabs.iter().map(|tab| tab.hovered).collect();
+        assert_eq!(marked, [false, false, true, false, false]);
+        let (layout, _) = page();
+        assert!(layout.tabs.iter().all(|tab| !tab.hovered), "sans pointeur");
+        // L'aide est une fenêtre : bandeau de titre et croix de fermeture.
+        with(|s| s.help = true);
+        let (layout, _) = page();
+        let help = layout.help.as_ref().expect("aide");
+        assert_eq!(help.head.h, layout.title_bar.h);
+        assert!(help.close.x + help.close.w <= help.rect.right());
+        assert!(help.close.y >= help.rect.y);
+        reset();
+    }
+
     /// La barre de titre garde autant de badges que la place le permet et
     /// compte les autres : jamais de chevauchement ni de débordement.
     #[test]
@@ -3400,13 +3471,22 @@ mod tests {
                 line.effect
             );
         }
-        // Le bouton referme l'aide.
+        // La croix referme l'aide ; un clic ailleurs sur la fenêtre ne
+        // déclenche rien du panneau caché (l'onglet ne change pas).
         let (layout, hits) = page();
+        let cross = layout.help.as_ref().expect("aide").close;
         install(&layout, hits);
         assert!(matches!(
             press_at(center(layout.help_button), 0),
             Click::Consumed
         ));
+        with(|s| {
+            assert!(s.help, "un clic derrière l'aide ne la ferme pas");
+            assert_eq!(s.tab, Tab::Time, "l'onglet caché n'a pas bougé");
+        });
+        let (layout, hits) = page();
+        install(&layout, hits);
+        assert!(matches!(press_at(center(cross), 0), Click::Consumed));
         with(|s| assert!(!s.help));
         reset();
     }
