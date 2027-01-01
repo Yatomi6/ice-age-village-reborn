@@ -11,9 +11,9 @@ Travail dans le worktree `codex-grands-contenus`, sans pousser.
 | 2 · bateau pirate / Sid's Egg Rescue | **aucune** cinématique : les 20 clés `Dialog_Pirate_*` n'ont aucune référence ; panneaux P88 (règles) et P89 (fin) identifiés, blobs présents dans le cache | rien de plus que le palier de niveau 11 déjà livré | U100 (placement du bateau, entrée du mini-jeu), U101 (fonction qui renseigne P88/P89) |
 | 3 · Dino World | `start_dino.data` se lit avec `parse_village` ; décor `58_007` / `60_000..60_008` ; échelles de `006e21f8` ; gardes des dialogues de Buck | rien de nouveau (catalogue filtré et parcelles par monde inchangés) | U091 (écriture `UI+0x11fe8 = 1` dans le trou `0x523f1c–0x5250d4`), U102 (échelle par défaut des planches `/60`), U103 (P55 à deux boutons) |
 
-Notes : [279](../research/279-onglet-amis.md),
-[280](../research/280-bateau-pirate-sid.md),
-[281](../research/281-dino-scene-et-dialogues.md).
+Notes : [279](../../research/279-onglet-amis.md),
+[280](../../research/280-bateau-pirate-sid.md),
+[281](../../research/281-dino-scene-et-dialogues.md).
 
 ## Commandes
 
