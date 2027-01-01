@@ -253,6 +253,19 @@ pub struct State {
     pressed: Option<Action>,
     /// Glissement en cours : décalage et pointeur au départ.
     drag: Option<(f32, f32, f32, f32)>,
+    /// Filtre des lignes de l'onglet affiché, et saisie du filtre en cours.
+    query: String,
+    searching: bool,
+    /// Instant (ms réels) du début du fondu d'ouverture / de fermeture.
+    fade: Option<(u64, bool)>,
+    /// Opacité courante du panneau, de 0 (fondu) à 1 (opaque).
+    alpha: f32,
+    /// Lissage du survol, de 0 (repos) à 1 (survol installé).
+    hover_mix: f32,
+    /// Instant de la dernière image, pour le lissage du survol.
+    frame_at: u64,
+    /// Instant du dernier clic sur la barre de titre (double-clic = recentrer).
+    title_click: Option<u64>,
 }
 
 impl Default for State {
@@ -282,6 +295,13 @@ impl Default for State {
             repeat: None,
             pressed: None,
             drag: None,
+            query: String::new(),
+            searching: false,
+            fade: None,
+            alpha: 1.,
+            hover_mix: 0.,
+            frame_at: 0,
+            title_click: None,
         }
     }
 }
@@ -617,6 +637,8 @@ pub enum Action {
     Div(Kind, bool),
     One(Command),
     Shot,
+    /// Ouvre la saisie du filtre des lignes (`/`).
+    Search,
     Zero,
     /// Affiche un onglet.
     Show(Tab),
@@ -663,50 +685,117 @@ struct Hit {
 //
 // Espace de référence du HUD : 960 x 640 comme les panneaux du jeu, la
 // largeur réelle dépend du rapport de la fenêtre (`bounds`).
+//
+// Tout suit une grille de 4 (8 / 12 / 16) : padding intérieur 16, gouttière
+// 12 entre deux colonnes, hauteur de ligne 32, coins arrondis de rayon 10.
 
-const X: f32 = 16.;
-const Y: f32 = 74.;
+/// Palette du panneau : couleurs de **l'outil**, jamais des valeurs du jeu,
+/// en composantes `[r, g, b, a]`.
+pub mod palette {
+    /// Fond du panneau, `#0E1116` à ~92 % (le village reste visible derrière).
+    pub const BG: [u8; 4] = [0x0E, 0x11, 0x16, 235];
+    /// Le même fond, opaque : la fenêtre d'aide recouvre le panneau.
+    pub const BG_SOLID: [u8; 4] = [0x0E, 0x11, 0x16, 255];
+    /// Surface : bande d'état, pied, carte.
+    pub const SURFACE: [u8; 4] = [0x16, 0x1B, 0x22, 255];
+    /// Surface surélevée : survol d'une ligne, d'un onglet, d'un bouton.
+    pub const SURFACE_HI: [u8; 4] = [0x1C, 0x24, 0x30, 255];
+    /// Séparateur d'un pixel.
+    pub const LINE: [u8; 4] = [0x23, 0x2B, 0x36, 255];
+    /// Texte principal.
+    pub const TEXT: [u8; 4] = [0xE6, 0xED, 0xF3, 255];
+    /// Texte secondaire.
+    pub const TEXT_DIM: [u8; 4] = [0x8B, 0x98, 0xA9, 255];
+    /// Accent : onglet affiché, focus, liseré.
+    pub const ACCENT: [u8; 4] = [0x4C, 0x8D, 0xFF, 255];
+    /// Valeur qui s'écarte du défaut.
+    pub const CHANGED: [u8; 4] = [0xD2, 0x99, 0x22, 255];
+    /// Succès : horloge qui avance.
+    pub const OK: [u8; 4] = [0x3F, 0xB9, 0x50, 255];
+    /// Erreur.
+    pub const ERROR: [u8; 4] = [0xF8, 0x51, 0x49, 255];
+    /// Désactivé, texte grisé.
+    pub const MUTED: [u8; 4] = [0x5B, 0x66, 0x75, 255];
+    /// Creux d'un champ.
+    pub const FIELD: [u8; 4] = [0x0B, 0x0E, 0x13, 255];
+    /// Bord d'un champ au repos.
+    pub const FIELD_BORDER: [u8; 4] = [0x2B, 0x36, 0x44, 255];
+    /// Contour intérieur du panneau : blanc à ~6 %.
+    pub const INNER: [u8; 4] = [0xFF, 0xFF, 0xFF, 15];
+}
+
+pub const X: f32 = 16.;
+pub const Y: f32 = 74.;
 /// Largeur de base du panneau, et bornes (unités de référence).
-const W: f32 = 800.;
-const MIN_W: f32 = 560.;
-const MAX_W: f32 = 900.;
-const PAD: f32 = 14.;
-const TITLE_H: f32 = 34.;
-const TABS_H: f32 = 30.;
-const STATUS_H: f32 = 26.;
-const ROW_H: f32 = 34.;
-const SECTION_H: f32 = 26.;
-const BUTTON_H: f32 = 22.;
-const BUTTON_PAD: f32 = 6.;
-const BUTTON_GAP: f32 = 5.;
+pub const W: f32 = 800.;
+pub const MIN_W: f32 = 560.;
+pub const MAX_W: f32 = 900.;
+/// Padding intérieur du panneau (grille de 4 : 16).
+pub const PAD: f32 = 16.;
+/// Gouttière entre deux colonnes, deux contrôles, deux onglets (12).
+pub const GUTTER: f32 = 12.;
+/// Bande de titre, barre d'onglets, bande d'état, hauteur d'une ligne.
+pub const TITLE_H: f32 = 40.;
+pub const TABS_H: f32 = 36.;
+pub const STATUS_H: f32 = 28.;
+pub const ROW_H: f32 = 32.;
+pub const SECTION_H: f32 = 24.;
+/// Côté d'un bouton : bouton icône rond (`+`, `-`, `0`, `?`, `x`) ou bouton
+/// texte, même hauteur pour que la grille reste droite.
+pub const BUTTON_H: f32 = 22.;
+const BUTTON_PAD: f32 = 9.;
+const BUTTON_GAP: f32 = 8.;
+/// Rayon des blocs (panneau, fenêtre d'aide) et des pilules (champ, bande).
+pub const RADIUS: f32 = 10.;
+pub const RADIUS_S: f32 = 8.;
 /// Marge sur la largeur mesurée d'un libellé : la mesure de la police
 /// sous-estime les chiffres d'environ 10 %.
 const LABEL_FIT: f32 = 1.12;
 /// Colonnes de la grille, depuis le bord gauche du panneau.
-const COL_LABEL: f32 = 14.;
-const COL_VALUE: f32 = 350.;
-const COL_UNIT: f32 = 360.;
-const COL_CTRL: f32 = 470.;
-const FIELD_W: f32 = 110.;
-const FIELD_PAD: f32 = 6.;
-const BADGE_PAD: f32 = 8.;
-const BADGE_GAP: f32 = 6.;
-const BUTTON_W: f32 = 24.;
-/// Échelle du texte du corps par rapport à la police de jeu ; le titre, la
-/// version et le nom du panneau restent à 1.
+const COL_LABEL: f32 = PAD;
+const COL_VALUE: f32 = 372.;
+const COL_UNIT: f32 = 384.;
+const COL_CTRL: f32 = 484.;
+const FIELD_W: f32 = 120.;
+const FIELD_PAD: f32 = 12.;
+const BADGE_PAD: f32 = 9.;
+const BADGE_GAP: f32 = 8.;
+/// Côté du bouton icône de la barre de titre (`?`, `x`).
+const BUTTON_W: f32 = 22.;
+/// Padding du pied de panneau et place de son icône.
+const FOOT_PAD: f32 = 12.;
+const FOOT_ICON: f32 = 10.;
+/// Padding horizontal d'une capsule de touche (`Haut`, `Échap`, `?`).
+const CAP_PAD: f32 = 6.;
+/// Épaisseur du liseré d'accent d'une ligne sélectionnée, et marge entre le
+/// bord du panneau et ce liseré (la barre de titre en porte un aussi).
+pub const MARK_W: f32 = 3.;
+pub const MARK_PAD: f32 = PAD;
+
+/// Trois niveaux typographiques du panneau, en unités de référence : titre,
+/// intertitre de section et corps. Les chiffres restent alignés (tous les
+/// textes du panneau sont mesurés avec la même police).
+pub const SIZE_TITLE: f32 = 19.;
+pub const SIZE_SECTION: f32 = 11.;
+pub const SIZE_BODY: f32 = 13.5;
+/// Échelle du texte du corps par rapport à la police **du jeu** : elle sert
+/// seulement au repli quand aucune police système n'est trouvée.
 pub const BODY: f32 = 0.8;
+/// Échelle du titre quand la police du jeu sert de repli.
 pub const TITLE_SCALE: f32 = 1.;
-/// Hauteur d'une ligne de texte du corps, déduite de la police : c'est la
-/// même pour tout le panneau.
-fn body_line(line_height: f32) -> f32 {
-    line_height * BODY
-}
+
+/// Durée du fondu d'ouverture et de fermeture (ms), et du lissage du survol.
+pub const FADE_MS: u64 = 80;
+const HOVER_MS: u64 = 90;
+
 /// Longueur maximale d'une valeur saisie, et niveau le plus haut du panneau.
 const MAX_DIGITS: usize = 9;
 const MAX_LEVEL: u32 = 99;
 /// Délai avant répétition d'un bouton maintenu, et période des rappels (ms).
 const REPEAT_DELAY_MS: u64 = 420;
 const REPEAT_PERIOD_MS: u64 = 60;
+/// Délai d'un double-clic sur la barre de titre (ms).
+const DOUBLE_CLICK_MS: u64 = 400;
 /// Touches `1`…`5` qui choisissent l'onglet.
 const TAB_KEYS: [KeyCode; 5] = [
     KeyCode::Key1,
@@ -717,7 +806,7 @@ const TAB_KEYS: [KeyCode; 5] = [
 ];
 
 /// Aide-mémoire : le tableau des touches du panneau.
-const HELP_KEYS: [(&str, &str); 11] = [
+const HELP_KEYS: [(&str, &str); 12] = [
     ("F1", "ouvrir / fermer le panneau"),
     ("Haut / Bas", "ligne sélectionnée (Tab / Maj+Tab aussi)"),
     ("Gauche / Droite", "ajuster la valeur de la ligne"),
@@ -726,9 +815,32 @@ const HELP_KEYS: [(&str, &str); 11] = [
     ("Échap", "annuler la saisie, puis fermer"),
     ("1 à 5", "onglet (ou clic sur l'onglet)"),
     ("Molette", "onglet précédent / suivant"),
+    ("/", "filtrer les lignes de l'onglet par libellé"),
     ("Ctrl+C", "copier libellé et valeur (sortie standard)"),
     ("?", "cette aide"),
     ("Clic", "sélectionner une ligne, appuyer sur un bouton"),
+];
+
+/// Rappel de touches du pied, en capsules : (texte, est-ce une touche ?).
+/// Le premier enchaînement qui tient dans la largeur est retenu, jamais une
+/// troncature silencieuse.
+const KEY_CAPS: [(&str, bool); 16] = [
+    ("Haut", true),
+    ("Bas", true),
+    ("ligne", false),
+    ("Gauche", true),
+    ("Droite", true),
+    ("valeur", false),
+    ("Entrée", true),
+    ("saisir", false),
+    ("/", true),
+    ("filtrer", false),
+    ("?", true),
+    ("aide", false),
+    ("Échap", true),
+    ("fermer", false),
+    ("Ctrl+C", true),
+    ("copier", false),
 ];
 
 /// Un bouton du panneau, dans l'espace de référence.
@@ -736,8 +848,10 @@ pub struct Button {
     pub label: String,
     pub rect: Rect,
     pub tone: Tone,
-    /// Origine du libellé : x au centre du bouton, y en haut du texte.
+    /// Origine du libellé : x au centre du bouton, y sur la ligne de base.
     pub label_at: [f32; 2],
+    /// Vrai pour un bouton **icône** rond (libellé d'un seul caractère).
+    pub icon: bool,
 }
 
 /// Bouton de la barre d'onglets : libellé, rectangle et onglet affiché.
@@ -752,15 +866,15 @@ pub struct TabButton {
     pub label_at: [f32; 2],
 }
 
-/// Champ de saisie d'une ligne : sa valeur et son rectangle.
+/// Champ de saisie d'une ligne : sa valeur et son rectangle (une pilule).
 pub struct FieldBox {
     pub text: String,
     pub rect: Rect,
-    /// Vrai quand la saisie est en cours (le client l'éclaire).
+    /// Vrai quand la saisie est en cours (bord accent et curseur).
     pub focused: bool,
-    /// Vrai quand la valeur s'écarte du défaut (accent).
+    /// Vrai quand la valeur s'écarte du défaut (texte orange).
     pub changed: bool,
-    /// Origine du texte : aligné à droite du champ.
+    /// Origine du texte : aligné à droite du champ, sur la ligne de base.
     pub text_at: [f32; 2],
 }
 
@@ -768,7 +882,7 @@ pub struct FieldBox {
 pub struct Badge {
     pub text: String,
     pub rect: Rect,
-    /// x au centre du badge, y en haut du texte.
+    /// x au centre du badge, y sur la ligne de base.
     pub text_at: [f32; 2],
 }
 
@@ -829,14 +943,88 @@ pub struct HelpPanel {
     pub lines: Vec<HelpLine>,
 }
 
-/// Pied du panneau : aide de la ligne survolée ou sélectionnée, puis le
-/// rappel des touches.
+/// Capsule de touche du pied de panneau (`Haut`, `Échap`, `?`…).
+pub struct KeyCap {
+    pub text: String,
+    pub rect: Rect,
+    pub text_at: [f32; 2],
+    /// Vrai pour une **touche** (capsule), faux pour un mot de liaison.
+    pub key: bool,
+}
+
+/// Pied du panneau : encadré de surface avec une puce, l'aide de la ligne
+/// survolée ou sélectionnée, puis les raccourcis en capsules de touches.
 pub struct Footer {
     pub rect: Rect,
-    /// Lignes de l'aide contextuelle, déjà enveloppées à la largeur du panneau.
+    /// Centre de la puce qui précède le texte d'aide.
+    pub icon: [f32; 2],
+    /// Lignes de l'aide contextuelle, déjà enveloppées à la largeur du pied.
     pub hint: Vec<(String, [f32; 2])>,
-    pub keys: String,
-    pub keys_at: [f32; 2],
+    pub keys: Vec<KeyCap>,
+}
+
+/// Pastille colorée de la bande d'état : gel (bleu), vitesse (orange),
+/// avance (vert).
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum DotKind {
+    Frozen,
+    Speed,
+    Advance,
+}
+
+/// Une pastille de la bande d'état.
+pub struct StatusDot {
+    pub center: [f32; 2],
+    pub radius: f32,
+    pub kind: DotKind,
+}
+
+/// Champ de filtre des lignes de l'onglet affiché (`/`).
+pub struct SearchBox {
+    pub rect: Rect,
+    pub text: String,
+    /// Vrai quand la saisie du filtre est ouverte.
+    pub active: bool,
+    pub text_at: [f32; 2],
+}
+
+/// Niveau typographique d'un texte du panneau.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Level {
+    Title,
+    Section,
+    Body,
+}
+
+/// Teinte d'un texte, prise dans [`palette`].
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tint {
+    Main,
+    Dim,
+    Accent,
+    Changed,
+    Muted,
+    Ok,
+    Error,
+}
+
+/// Alignement horizontal d'un texte autour de son origine.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum TextAlign {
+    Left,
+    Center,
+    Right,
+}
+
+/// Un texte à peindre : contenu, origine (ligne de base), style et couche
+/// (`0` = panneau, `1` = fenêtre d'aide posée par-dessus).
+pub struct TextRun {
+    pub text: String,
+    pub at: [f32; 2],
+    pub level: Level,
+    pub tint: Tint,
+    pub align: TextAlign,
+    pub layer: u8,
 }
 
 /// Mise en page complète, en unités de référence. Le client la peint ; les
@@ -854,14 +1042,20 @@ pub struct Layout {
     pub close_at: [f32; 2],
     pub help_at: [f32; 2],
     pub badges: Vec<Badge>,
+    /// Barre d'onglets segmentée : le fond de la barre, puis ses onglets.
+    pub tab_bar: Rect,
     pub tabs: Vec<TabButton>,
     pub tab_count: String,
     pub tab_count_at: [f32; 2],
-    /// Ligne d'état : horloge de jeu et réglages actifs, et sa hauteur.
+    /// Ligne d'état : horloge de jeu et réglages actifs.
     pub status: String,
     pub status_at: [f32; 2],
     /// Bande de la ligne d'état (fond et filets).
     pub status_rect: Rect,
+    /// Pastilles de la bande d'état (gel, vitesse, avance).
+    pub dots: Vec<StatusDot>,
+    /// Champ de filtre, quand un filtre est saisi.
+    pub search: Option<SearchBox>,
     /// Vrai quand le pointeur est sur le bouton d'aide ou la croix.
     pub help_hovered: bool,
     pub close_hovered: bool,
@@ -869,6 +1063,10 @@ pub struct Layout {
     pub rows: Vec<Row>,
     pub footer: Footer,
     pub help: Option<HelpPanel>,
+    /// Opacité courante du panneau (fondu de 80 ms à l'ouverture/fermeture).
+    pub alpha: f32,
+    /// Lissage du survol, de 0 (repos) à 1 (survol installé).
+    pub hover_mix: f32,
 }
 
 fn step_up(value: u32, steps: &[u32]) -> u32 {
@@ -1505,17 +1703,58 @@ fn specs(tab: Tab, view: &View, state: &State) -> Vec<Content> {
             }));
         }
     }
-    out
+    filtered(out, &state.query)
+}
+
+/// Retient les lignes dont le libellé contient le filtre (`/`), et les
+/// intertitres qui gardent au moins une ligne. Sans filtre, rien ne bouge.
+fn filtered(contents: Vec<Content>, query: &str) -> Vec<Content> {
+    let needle = normalize(query.trim());
+    if needle.is_empty() {
+        return contents;
+    }
+    let mut kept: Vec<Content> = Vec::new();
+    let mut pending: Option<Content> = None;
+    for content in contents {
+        match content {
+            Content::Section(title) => pending = Some(Content::Section(title)),
+            Content::Row(spec) => {
+                if normalize(&spec.label).contains(&needle) {
+                    if let Some(section) = pending.take() {
+                        kept.push(section);
+                    }
+                    kept.push(Content::Row(spec));
+                }
+            }
+        }
+    }
+    kept
 }
 
 /// Largeur mesurée d'un texte du corps, avec la marge des chiffres.
 fn body_width(text: &str, measure: &dyn Fn(&str) -> f32) -> f32 {
-    measure(text) * BODY * LABEL_FIT
+    measure(text) * LABEL_FIT
 }
 
-/// Largeur d'un bouton ou d'un onglet pour son libellé.
+/// Largeur d'un texte d'un autre niveau typographique que le corps.
+fn level_width(text: &str, measure: &dyn Fn(&str) -> f32, scale: f32) -> f32 {
+    measure(text) * scale * LABEL_FIT
+}
+
+/// Largeur d'un onglet pour son libellé (pilule de la barre segmentée).
 fn control_width(label: &str, measure: &dyn Fn(&str) -> f32) -> f32 {
     body_width(label, measure) + BUTTON_PAD * 2.
+}
+
+/// Largeur d'un bouton : un libellé d'un seul caractère est un **bouton
+/// icône rond** de la hauteur d'un bouton, les autres une pilule à son
+/// libellé.
+fn button_width(label: &str, measure: &dyn Fn(&str) -> f32) -> f32 {
+    if label.chars().count() == 1 {
+        BUTTON_H
+    } else {
+        body_width(label, measure) + BUTTON_PAD * 2.
+    }
 }
 
 /// Enveloppe un texte à la largeur donnée : découpe aux espaces, sans jamais
@@ -1542,13 +1781,16 @@ fn wrap(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
     lines
 }
 
-/// Métriques verticales de la police des dialogues : hauteur de ligne et
-/// montée (distance du haut de la ligne à la ligne de base, où le texte est
-/// posé). Lues dans l'atlas `1_000` par le client.
+/// Métriques verticales de la police du panneau, **à la taille du corps** :
+/// hauteur de ligne et montée (distance du haut de la ligne à la ligne de
+/// base, où le texte est posé), plus l'échelle relative des deux autres
+/// niveaux typographiques.
 #[derive(Clone, Copy, Debug)]
 pub struct Metrics {
     pub line_height: f32,
     pub ascent: f32,
+    pub title_scale: f32,
+    pub section_scale: f32,
 }
 
 /// Origine (ligne de base) d'un texte de `scale` centré verticalement dans
@@ -1559,12 +1801,12 @@ fn baseline(top: f32, height: f32, metrics: Metrics, scale: f32) -> f32 {
 
 /// Ligne de base d'un texte du corps centré dans une bande.
 fn body_baseline(top: f32, height: f32, metrics: Metrics) -> f32 {
-    baseline(top, height, metrics, BODY)
+    baseline(top, height, metrics, 1.)
 }
 
 /// Ligne de base d'un texte de titre centré dans une bande.
 fn title_baseline(top: f32, height: f32, metrics: Metrics) -> f32 {
-    baseline(top, height, metrics, TITLE_SCALE)
+    baseline(top, height, metrics, metrics.title_scale)
 }
 
 /// Touche de navigation ou d'activation du panneau.
@@ -1576,6 +1818,32 @@ enum Nav {
     Right,
     Enter,
     Space,
+}
+
+/// Pastilles de la bande d'état : gel, vitesse, avance.
+fn status_dots(state: &State) -> Vec<DotKind> {
+    let mut dots = Vec::new();
+    if state.frozen.is_some() {
+        dots.push(DotKind::Frozen);
+    }
+    if state.speed > 1 {
+        dots.push(DotKind::Speed);
+    }
+    if state.advance_ms > 0 {
+        dots.push(DotKind::Advance);
+    }
+    dots
+}
+
+/// Libellé du champ de filtre, quand un filtre est saisi ou en cours.
+fn search_label(state: &State) -> Option<String> {
+    if state.query.is_empty() && !state.searching {
+        return None;
+    }
+    if state.query.is_empty() {
+        return Some("Filtre : taper".to_owned());
+    }
+    Some(format!("Filtre : {}", state.query))
 }
 
 /// Mise en page, sans fenêtre ni variable d'environnement : c'est elle que
@@ -1602,6 +1870,9 @@ fn lay(
     let title = "Menu debug".to_owned();
     let version = version_text().to_owned();
     let badges_text = active_badges(state);
+    let dots = status_dots(state);
+    let search = search_label(state);
+    let line = metrics.line_height;
 
     // -- Largeur : le contenu le plus large décide, borné par l'espace de
     // référence et par la largeur maximale du panneau.
@@ -1614,22 +1885,32 @@ fn lay(
         .map(|row| {
             row.buttons
                 .iter()
-                .map(|button| control_width(&button.label, measure))
+                .map(|button| button_width(&button.label, measure))
                 .sum::<f32>()
                 + BUTTON_GAP * (row.buttons.len().saturating_sub(1)) as f32
         })
         .fold(0., f32::max);
-    let title_w = measure(&title) * LABEL_FIT + 18. + 8.;
+    let title_w = MARK_W + 10. + level_width(&title, measure, metrics.title_scale);
     let version_w = body_width(&version, measure) + 10.;
     let badges_w: f32 = badges_text
         .iter()
         .map(|badge| body_width(badge, measure) + 2. * BADGE_PAD)
         .sum::<f32>()
         + BADGE_GAP * (badges_text.len().saturating_sub(1)) as f32;
-    let title_needed = title_w + version_w + badges_w + 10. + 2. * (BUTTON_W + 6.) + PAD;
-    let status_w = measure(&status) * LABEL_FIT + 2. * PAD + 4.;
+    let title_needed = title_w + 8. + version_w + badges_w + 10. + 2. * (BUTTON_W + 8.) + 2. * PAD;
+    // Bande d'état : le texte de l'horloge, le champ de filtre et les
+    // pastilles, jamais l'un sur l'autre.
+    let dots_w = if dots.is_empty() {
+        0.
+    } else {
+        dots.len() as f32 * 12. + 6.
+    };
+    let search_w = search
+        .as_ref()
+        .map_or(0., |text| body_width(text, measure) + 2. * FIELD_PAD + 4.);
+    let status_w = body_width(&status, measure) + search_w + dots_w + 2. * GUTTER;
     let mut width = W
-        .max(status_w)
+        .max(status_w + 2. * PAD + 24.)
         .max(COL_CTRL + widest_controls + PAD)
         .max(title_needed)
         .clamp(MIN_W, MAX_W);
@@ -1641,12 +1922,12 @@ fn lay(
     let oy = Y + state.offset.1;
     let title_bar = Rect::new(ox, oy, width, TITLE_H);
     let close = Rect::new(
-        ox + width - PAD - BUTTON_W + 4.,
+        ox + width - PAD - BUTTON_W,
         oy + (TITLE_H - BUTTON_W) * 0.5,
         BUTTON_W,
         BUTTON_W,
     );
-    let help_button = Rect::new(close.x - 6. - BUTTON_W, close.y, BUTTON_W, BUTTON_W);
+    let help_button = Rect::new(close.x - 8. - BUTTON_W, close.y, BUTTON_W, BUTTON_W);
     // La barre de titre se glisse : le hit est posé avant les boutons pour
     // qu'un bouton reste prioritaire.
     hits.push(Hit {
@@ -1683,7 +1964,8 @@ fn lay(
         }
         count
     };
-    let available = (left_of_badges - (ox + title_w + version_w)).max(0.);
+    let badges_from = ox + PAD + title_w + 8. + version_w;
+    let available = (left_of_badges - badges_from).max(0.);
     let mut kept = fit(available);
     let mut counter = (kept < badges_text.len()).then(|| badges_text.len() - kept);
     if let Some(count) = counter {
@@ -1699,10 +1981,10 @@ fn lay(
     }
     let total: f32 = shown.iter().map(|text| width_of(text)).sum::<f32>()
         + BADGE_GAP * (shown.len().saturating_sub(1)) as f32;
-    let mut badge_x = (left_of_badges - total).max(ox + title_w + version_w);
+    let mut badge_x = (left_of_badges - total).max(badges_from);
     for badge in shown {
         let w = width_of(&badge);
-        let rect = Rect::new(badge_x, oy + (TITLE_H - 18.) * 0.5, w, 18.);
+        let rect = Rect::new(badge_x, oy + (TITLE_H - 20.) * 0.5, w, 20.);
         badges.push(Badge {
             text: badge,
             rect,
@@ -1711,14 +1993,27 @@ fn lay(
         badge_x += w + BADGE_GAP;
     }
 
-    // -- Barre d'onglets.
+    // -- Barre d'onglets : une barre segmentée (fond de surface) dont
+    // l'onglet affiché est une pilule à l'accent, soulignée.
     let tabs_y = oy + TITLE_H;
+    let tab_count = format!("{}/{}", state.tab.index() + 1, Tab::ALL.len());
+    let tab_count_w = body_width(&tab_count, measure);
+    let tab_count_at = [
+        ox + width - PAD,
+        body_baseline(tabs_y + 4., TABS_H - 8., metrics),
+    ];
+    let tab_bar = Rect::new(
+        ox + PAD,
+        tabs_y + 4.,
+        (width - 2. * PAD - tab_count_w - GUTTER).max(0.),
+        TABS_H - 8.,
+    );
     let mut tabs: Vec<TabButton> = Vec::new();
-    let mut x = ox + PAD;
+    let mut x = tab_bar.x + 3.;
     for tab in Tab::ALL {
         let label = tab.title();
         let w = control_width(label, measure);
-        let rect = Rect::new(x, tabs_y + 3., w, TABS_H - 6.);
+        let rect = Rect::new(x, tab_bar.y + 2., w, tab_bar.h - 4.);
         tabs.push(TabButton {
             label: label.to_owned(),
             rect,
@@ -1731,14 +2026,53 @@ fn lay(
             rect,
             action: Action::Show(tab),
         });
-        x += w + BUTTON_GAP;
+        x += w + 2.;
     }
-    let tab_count = format!("{}/{}", state.tab.index() + 1, Tab::ALL.len());
-    let tab_count_at = [ox + width - PAD, body_baseline(tabs_y, TABS_H, metrics)];
 
-    // -- Ligne d'état (horloge de jeu).
+    // -- Ligne d'état (horloge de jeu), champ de filtre et pastilles.
     let status_y = tabs_y + TABS_H;
-    let status_at = [ox + PAD, body_baseline(status_y, STATUS_H, metrics)];
+    let status_rect = Rect::new(
+        ox + PAD,
+        status_y,
+        (width - 2. * PAD).max(0.),
+        STATUS_H - 4.,
+    );
+    let status_at = [
+        status_rect.x + 12.,
+        body_baseline(status_rect.y, status_rect.h, metrics),
+    ];
+    let mut dot_shapes: Vec<StatusDot> = Vec::new();
+    let mut edge = status_rect.right() - 12.;
+    for kind in dots.iter().rev() {
+        dot_shapes.push(StatusDot {
+            center: [edge - 3., status_rect.y + status_rect.h * 0.5],
+            radius: 3.,
+            kind: *kind,
+        });
+        edge -= 12.;
+    }
+    // Les pastilles sont posées de droite à gauche : on les rend dans
+    // l'ordre de lecture (gauche à droite).
+    dot_shapes.reverse();
+    let search_box = search.map(|label| {
+        let w = body_width(&label, measure) + 2. * FIELD_PAD + 4.;
+        let rect = Rect::new(
+            (edge - 8. - w).max(status_rect.x + 8.),
+            status_rect.y + 2.,
+            w,
+            status_rect.h - 4.,
+        );
+        hits.push(Hit {
+            rect,
+            action: Action::Search,
+        });
+        SearchBox {
+            text: label,
+            rect,
+            active: state.searching,
+            text_at: [rect.x + FIELD_PAD, body_baseline(rect.y, rect.h, metrics)],
+        }
+    });
 
     // -- Lignes : une par réglage, sur la grille.
     let mut rows: Vec<Row> = Vec::new();
@@ -1750,14 +2084,17 @@ fn lay(
             Content::Section(title) => {
                 sections.push(Section {
                     title: title.to_owned(),
-                    rect: Rect::new(ox + 4., y, width - 8., SECTION_H),
-                    at: [ox + COL_LABEL, body_baseline(y, SECTION_H, metrics)],
+                    rect: Rect::new(ox + PAD, y, (width - 2. * PAD).max(0.), SECTION_H),
+                    at: [
+                        ox + COL_LABEL,
+                        baseline(y, SECTION_H, metrics, metrics.section_scale),
+                    ],
                 });
                 y += SECTION_H;
             }
             Content::Row(spec) => {
                 let index = rows.len();
-                let rect = Rect::new(ox + 4., y, width - 8., ROW_H);
+                let rect = Rect::new(ox + 6., y, (width - 12.).max(0.), ROW_H);
                 // Le clic sur la ligne la sélectionne : posé avant les
                 // contrôles, il ne les masque pas (`action_at` lit la liste à
                 // l'envers).
@@ -1790,7 +2127,8 @@ fn lay(
                 let mut buttons: Vec<Button> = Vec::new();
                 let mut button_x = ox + COL_CTRL;
                 for button in &spec.buttons {
-                    let w = control_width(&button.label, measure);
+                    let icon = button.label.chars().count() == 1;
+                    let w = button_width(&button.label, measure);
                     let rect = Rect::new(button_x, y + (ROW_H - BUTTON_H) * 0.5, w, BUTTON_H);
                     let tone = if button.tone == Tone::Disabled {
                         Tone::Disabled
@@ -1806,6 +2144,7 @@ fn lay(
                         rect,
                         tone,
                         label_at: [rect.x + w * 0.5, body_baseline(rect.y, rect.h, metrics)],
+                        icon,
                     });
                     hits.push(Hit {
                         rect,
@@ -1846,51 +2185,97 @@ fn lay(
         row.hovered = hover_row == Some(row.index);
     }
 
-    // -- Pied du panneau : aide de la ligne survolée, sinon de la sélection.
+    // -- Pied du panneau : encadré de surface, puce, aide de la ligne
+    // survolée (sinon de la sélection), puis les raccourcis en capsules.
     let hint = hover_row
         .and_then(|index| rows.get(index))
         .or_else(|| rows.get(selected))
         .map(|row| row.hint.clone())
         .unwrap_or_else(|| "Choisir un onglet (1 à 5) pour régler la session.".to_owned());
     let content_bottom = y;
-    // Un filet et une marge séparent le pied de la dernière ligne.
-    let footer_y = content_bottom + 12.;
-    let inner = width - 2. * PAD;
-    let hint_lines = wrap(&hint, inner, measure);
-    let gap = body_line(metrics.line_height) + 2.;
-    let descent = (metrics.line_height - metrics.ascent).max(0.) * BODY;
+    let footer_y = content_bottom + 8.;
+    let footer_x = ox + PAD;
+    let footer_w = (width - 2. * PAD).max(0.);
+    let foot_inner = (footer_w - 2. * FOOT_PAD).max(0.);
+    let hint_w = (foot_inner - FOOT_ICON - 8.).max(0.);
+    let hint_lines = wrap(&hint, hint_w, measure);
+    let gap = line + 2.;
+    let descent = (line - metrics.ascent).max(0.);
+    let mut base = footer_y + FOOT_PAD + metrics.ascent;
     let mut hint_at: Vec<(String, [f32; 2])> = Vec::new();
-    // Le texte est posé sur sa ligne de base : la première commence une
-    // montée sous le haut du pied.
-    let mut base = footer_y + metrics.ascent * BODY;
-    for line in hint_lines {
-        hint_at.push((line, [ox + PAD, base]));
+    for text in hint_lines {
+        hint_at.push((text, [footer_x + FOOT_PAD + FOOT_ICON + 8., base]));
         base += gap;
     }
-    let keys = keys_reminder(inner, measure);
-    let keys_at = [ox + PAD, base];
-    let keys_bottom = base + descent;
+    let icon_center = [
+        footer_x + FOOT_PAD + FOOT_ICON * 0.5,
+        base - gap - metrics.ascent + 3.,
+    ];
+    // Raccourcis : capsules de touches et mots de liaison, enchaînés sur les
+    // lignes de la largeur du pied (jamais de troncature silencieuse).
+    let cap_h = line + 4.;
+    let mut caps: Vec<KeyCap> = Vec::new();
+    // Une touche et son mot ne se séparent pas : chaque unité passe à la
+    // ligne suivante d'un seul bloc.
+    let mut units: Vec<Vec<(&str, bool)>> = Vec::new();
+    for (text, is_key) in KEY_CAPS {
+        match units.last_mut() {
+            Some(unit) if !is_key && unit.len() == 1 => unit.push((text, is_key)),
+            _ => units.push(vec![(text, is_key)]),
+        }
+    }
+    let width_of = |token: &(&str, bool)| {
+        if token.1 {
+            body_width(token.0, measure) + 2. * CAP_PAD
+        } else {
+            body_width(token.0, measure)
+        }
+    };
+    let mut cx = footer_x + FOOT_PAD;
+    let mut cy = base - metrics.ascent + 4.;
+    for unit in units {
+        let unit_w: f32 = unit.iter().map(&width_of).sum::<f32>() + 6. * unit.len() as f32;
+        if cx > footer_x + FOOT_PAD && cx + unit_w > footer_x + FOOT_PAD + foot_inner {
+            cx = footer_x + FOOT_PAD;
+            cy += cap_h + 4.;
+        }
+        for (text, is_key) in unit {
+            let w = width_of(&(text, is_key));
+            let rect = Rect::new(cx, cy, w, cap_h);
+            caps.push(KeyCap {
+                text: text.to_owned(),
+                rect,
+                text_at: [
+                    if is_key { cx + w * 0.5 } else { cx },
+                    body_baseline(rect.y, rect.h, metrics),
+                ],
+                key: is_key,
+            });
+            cx += w + 6.;
+        }
+    }
+    let caps_bottom = cy + cap_h;
     let footer = Footer {
         rect: Rect::new(
-            ox + 4.,
-            footer_y - 7.,
-            width - 8.,
-            keys_bottom - footer_y + 7.,
+            footer_x,
+            footer_y,
+            footer_w,
+            (caps_bottom - footer_y + FOOT_PAD).max(0.),
         ),
+        icon: icon_center,
         hint: hint_at,
-        keys,
-        keys_at,
+        keys: caps,
     };
-    let height = keys_bottom - oy + PAD;
+    let height = footer.rect.bottom() - oy + PAD;
 
     // -- Aide-mémoire : tableau des touches, puis l'effet des lignes de
     // l'onglet affiché.
     let help = state.help.then(|| {
         let mut lines: Vec<HelpLine> = Vec::new();
         let key_x = ox + COL_LABEL + 150.;
-        let effect_x = key_x + 12.;
+        let effect_x = key_x + 16.;
         let effect_w = width - (effect_x - ox) - PAD;
-        let mut hy = oy + TITLE_H + 6. + metrics.ascent * BODY;
+        let mut hy = oy + TITLE_H + 10. + metrics.ascent;
         for (key, effect) in HELP_KEYS {
             lines.push(HelpLine {
                 key: key.to_owned(),
@@ -1898,7 +2283,7 @@ fn lay(
                 effect: effect.to_owned(),
                 effect_at: [effect_x, hy],
             });
-            hy += body_line(metrics.line_height) + 2.;
+            hy += gap;
         }
         hy += 6.;
         for row in &rows {
@@ -1919,13 +2304,13 @@ fn lay(
                     },
                 });
                 first = false;
-                hy += body_line(metrics.line_height) + 2.;
+                hy += gap;
             }
         }
-        hy += (metrics.line_height - metrics.ascent).max(0.) * BODY;
+        hy += descent;
         let bottom = (hy + PAD).min(bounds.y - 8.);
         let close = Rect::new(
-            ox + width - PAD - BUTTON_W + 4.,
+            ox + width - PAD - BUTTON_W,
             oy + (TITLE_H - BUTTON_W) * 0.5,
             BUTTON_W,
             BUTTON_W,
@@ -1938,7 +2323,7 @@ fn lay(
             close,
             close_at: [
                 close.x + BUTTON_W * 0.5,
-                title_baseline(close.y, close.h, metrics),
+                body_baseline(close.y, close.h, metrics),
             ],
             lines,
         }
@@ -1958,34 +2343,328 @@ fn lay(
         rect: Rect::new(ox, oy, width, height),
         title_bar,
         title,
-        title_at: [ox + 18., title_baseline(oy, TITLE_H, metrics)],
+        title_at: [
+            ox + MARK_PAD + MARK_W + 10.,
+            title_baseline(oy, TITLE_H, metrics),
+        ],
         version,
-        version_at: [ox + title_w + 6., title_baseline(oy, TITLE_H, metrics)],
+        version_at: [
+            ox + PAD + title_w + 8.,
+            title_baseline(oy, TITLE_H, metrics),
+        ],
         help_button,
         close,
         close_at: [
             close.x + BUTTON_W * 0.5,
-            title_baseline(close.y, close.h, metrics),
+            body_baseline(close.y, close.h, metrics),
         ],
         help_at: [
             help_button.x + BUTTON_W * 0.5,
-            title_baseline(help_button.y, help_button.h, metrics),
+            body_baseline(help_button.y, help_button.h, metrics),
         ],
         badges,
+        tab_bar,
         tabs,
         tab_count,
         tab_count_at,
         status,
         status_at,
-        status_rect: Rect::new(ox + 1., status_y, width - 2., STATUS_H),
+        status_rect,
+        dots: dot_shapes,
+        search: search_box,
         help_hovered: hover.is_some_and(|point| help_button.contains(point)),
         close_hovered: hover.is_some_and(|point| close.contains(point)),
         sections,
         rows,
         footer,
         help,
+        alpha: state.alpha,
+        hover_mix: state.hover_mix,
     };
     (layout, hits)
+}
+
+/// Textes du panneau, groupés par niveau et par teinte : le client les peint
+/// tels quels, les tests vérifient qu'aucun ne sort du panneau.
+pub fn texts(layout: &Layout) -> Vec<TextRun> {
+    fn push(
+        out: &mut Vec<TextRun>,
+        text: &str,
+        at: [f32; 2],
+        level: Level,
+        tint: Tint,
+        align: TextAlign,
+        layer: u8,
+    ) {
+        if !text.is_empty() {
+            out.push(TextRun {
+                text: text.to_owned(),
+                at,
+                level,
+                tint,
+                align,
+                layer,
+            });
+        }
+    }
+    let mut out: Vec<TextRun> = Vec::new();
+    push(
+        &mut out,
+        &layout.title,
+        layout.title_at,
+        Level::Title,
+        Tint::Main,
+        TextAlign::Left,
+        0,
+    );
+    push(
+        &mut out,
+        &layout.version,
+        layout.version_at,
+        Level::Body,
+        Tint::Dim,
+        TextAlign::Left,
+        0,
+    );
+    push(
+        &mut out,
+        "?",
+        layout.help_at,
+        Level::Body,
+        Tint::Dim,
+        TextAlign::Center,
+        0,
+    );
+    push(
+        &mut out,
+        "x",
+        layout.close_at,
+        Level::Body,
+        Tint::Dim,
+        TextAlign::Center,
+        0,
+    );
+    push(
+        &mut out,
+        &layout.tab_count,
+        layout.tab_count_at,
+        Level::Body,
+        Tint::Dim,
+        TextAlign::Right,
+        0,
+    );
+    push(
+        &mut out,
+        &layout.status,
+        layout.status_at,
+        Level::Body,
+        Tint::Dim,
+        TextAlign::Left,
+        0,
+    );
+    if let Some(search) = &layout.search {
+        let tint = if search.active {
+            Tint::Accent
+        } else {
+            Tint::Dim
+        };
+        push(
+            &mut out,
+            &search.text,
+            search.text_at,
+            Level::Body,
+            tint,
+            TextAlign::Left,
+            0,
+        );
+    }
+    for badge in &layout.badges {
+        push(
+            &mut out,
+            &badge.text,
+            badge.text_at,
+            Level::Body,
+            Tint::Accent,
+            TextAlign::Center,
+            0,
+        );
+    }
+    for tab in &layout.tabs {
+        let tint = if tab.active { Tint::Main } else { Tint::Dim };
+        push(
+            &mut out,
+            &tab.label,
+            tab.label_at,
+            Level::Body,
+            tint,
+            TextAlign::Center,
+            0,
+        );
+    }
+    for section in &layout.sections {
+        push(
+            &mut out,
+            &section.title.to_uppercase(),
+            section.at,
+            Level::Section,
+            Tint::Dim,
+            TextAlign::Left,
+            0,
+        );
+    }
+    for row in &layout.rows {
+        let tint = if row.disabled {
+            Tint::Muted
+        } else if row.selected {
+            Tint::Main
+        } else {
+            Tint::Dim
+        };
+        push(
+            &mut out,
+            &row.label,
+            row.label_at,
+            Level::Body,
+            tint,
+            TextAlign::Left,
+            0,
+        );
+        if !row.value.is_empty() {
+            let tint = if row.disabled {
+                Tint::Muted
+            } else if row.changed {
+                Tint::Changed
+            } else {
+                Tint::Main
+            };
+            push(
+                &mut out,
+                &row.value,
+                row.value_at,
+                Level::Body,
+                tint,
+                TextAlign::Right,
+                0,
+            );
+        }
+        push(
+            &mut out,
+            &row.unit,
+            row.unit_at,
+            Level::Body,
+            Tint::Dim,
+            TextAlign::Left,
+            0,
+        );
+        if let Some(field) = &row.field {
+            let tint = if field.changed {
+                Tint::Changed
+            } else if field.focused {
+                Tint::Main
+            } else {
+                Tint::Main
+            };
+            push(
+                &mut out,
+                &field.text,
+                field.text_at,
+                Level::Body,
+                tint,
+                TextAlign::Right,
+                0,
+            );
+        }
+        for button in &row.buttons {
+            let tint = match button.tone {
+                Tone::Disabled => Tint::Muted,
+                Tone::Active => Tint::Accent,
+                _ => Tint::Main,
+            };
+            push(
+                &mut out,
+                &button.label,
+                button.label_at,
+                Level::Body,
+                tint,
+                TextAlign::Center,
+                0,
+            );
+        }
+    }
+    for (line, at) in &layout.footer.hint {
+        push(
+            &mut out,
+            line,
+            *at,
+            Level::Body,
+            Tint::Dim,
+            TextAlign::Left,
+            0,
+        );
+    }
+    for cap in &layout.footer.keys {
+        // Une touche est centrée dans sa capsule, un mot de liaison est posé
+        // à gauche, juste après elle.
+        let align = if cap.key {
+            TextAlign::Center
+        } else {
+            TextAlign::Left
+        };
+        push(
+            &mut out,
+            &cap.text,
+            cap.text_at,
+            Level::Body,
+            Tint::Dim,
+            align,
+            0,
+        );
+    }
+    // L'aide-mémoire est une fenêtre opaque posée sur le panneau : ses textes
+    // passent par-dessus les autres.
+    if let Some(help) = &layout.help {
+        push(
+            &mut out,
+            &help.title,
+            help.title_at,
+            Level::Title,
+            Tint::Main,
+            TextAlign::Left,
+            1,
+        );
+        push(
+            &mut out,
+            "x",
+            help.close_at,
+            Level::Body,
+            Tint::Main,
+            TextAlign::Center,
+            1,
+        );
+        for line in &help.lines {
+            if !line.key.is_empty() {
+                push(
+                    &mut out,
+                    &line.key,
+                    line.key_at,
+                    Level::Body,
+                    Tint::Accent,
+                    TextAlign::Right,
+                    1,
+                );
+            }
+            push(
+                &mut out,
+                &line.effect,
+                line.effect_at,
+                Level::Body,
+                Tint::Main,
+                TextAlign::Left,
+                1,
+            );
+        }
+    }
+    out
 }
 
 /// Vrai quand un réglage de cet onglet s'écarte du défaut : c'est le badge de
@@ -2007,21 +2686,6 @@ fn tab_has_setting(tab: Tab, state: &State) -> bool {
     }
 }
 
-/// Rappel des touches du pied de panneau : la première variante qui tient
-/// dans la largeur disponible (jamais de troncature silencieuse).
-fn keys_reminder(width: f32, measure: &dyn Fn(&str) -> f32) -> String {
-    for candidate in [
-        "[Haut/Bas] ligne   [Gauche/Droite] valeur   [Entrée] saisir   [Échap] fermer   [?] aide",
-        "[Haut/Bas] ligne   [Gauche/Droite] valeur   [Entrée] saisir   [?] aide",
-        "[Haut/Bas] ligne   [?] aide",
-    ] {
-        if body_width(candidate, measure) <= width {
-            return candidate.to_owned();
-        }
-    }
-    "?".to_owned()
-}
-
 /// Bascule `F1` puis rend la mise en page. Sans autorisation ou panneau
 /// fermé, rend `None` : le client ne peint rien et ne garde aucun clic.
 ///
@@ -2034,11 +2698,16 @@ pub fn layout(
     metrics: Metrics,
     measure: &dyn Fn(&str) -> f32,
 ) -> Option<Layout> {
+    // Le survol se lisse d'une image sur l'autre : on lit les zones de la
+    // dernière mise en page avant de les effacer.
+    let hover_target =
+        action_at(point).is_some_and(|action| !matches!(action, Action::Select(_) | Action::Drag));
     HITS.with(|hits| hits.borrow_mut().clear());
     PANEL.with(|panel| panel.set(Rect::new(0., 0., 0., 0.)));
     TOOK_ESCAPE.with(|flag| flag.set(false));
     LAST.with(|last| last.set(Some(*view)));
     let start_open = mode()?;
+    let now = real_now_ms();
     // `=open` n'ouvre qu'à la première image : ensuite `F1` garde la main.
     let first = with(|s| {
         let first = !s.started;
@@ -2051,25 +2720,53 @@ pub fn layout(
     if is_key_pressed(KeyCode::F1) {
         with(|s| s.open = !s.open);
     }
-    let state = with(|s| s.clone());
+    if with(|s| s.open) {
+        drag(point);
+        wheel(point);
+        hotkeys(view);
+        keys(view);
+    }
+    // Fondu de 80 ms à l'ouverture et à la fermeture, survol lissé.
+    let state = with(|s| {
+        match s.fade {
+            Some((_, opening)) if opening != s.open => s.fade = Some((now, s.open)),
+            None if s.open => s.fade = Some((now, true)),
+            _ => {}
+        }
+        if !s.open {
+            if let Some((at, false)) = s.fade {
+                if now.saturating_sub(at) >= FADE_MS {
+                    s.fade = None;
+                }
+            }
+        }
+        s.alpha = match s.fade {
+            Some((at, opening)) => {
+                let t = (now.saturating_sub(at) as f32 / FADE_MS as f32).clamp(0., 1.);
+                if opening {
+                    t
+                } else {
+                    1. - t
+                }
+            }
+            None => 1.,
+        };
+        let dt = now.saturating_sub(s.frame_at).min(200) as f32;
+        s.frame_at = now;
+        let target = if hover_target { 1. } else { 0. };
+        s.hover_mix += (target - s.hover_mix) * (dt / HOVER_MS as f32).clamp(0., 1.);
+        s.clone()
+    });
     if !state.open {
+        // Fondu de fermeture : le panneau s'efface encore, sans garder le
+        // moindre clic.
+        if state.fade.is_some() && state.alpha > 0.001 {
+            let (layout, _) = lay(view, &state, now, None, bounds, metrics, measure);
+            return Some(layout);
+        }
         return None;
     }
-    drag(point);
-    wheel(point);
-    hotkeys(view);
-    keys(view);
-    // L'état a pu changer (onglet, saisie) : on relit avant de mettre en page.
-    let state = with(|s| s.clone());
-    let (layout, hits) = lay(
-        view,
-        &state,
-        real_now_ms(),
-        Some(point),
-        bounds,
-        metrics,
-        measure,
-    );
+    let (layout, hits) = lay(view, &state, now, Some(point), bounds, metrics, measure);
     // Le panneau reste dans l'espace de référence : le décalage est ramené
     // dans ses bornes pour l'image suivante.
     let max_x = (bounds.x - layout.rect.w - 4. - X).max(0.);
@@ -2145,6 +2842,11 @@ fn hotkeys(view: &View) {
     if with(|s| s.edit.is_some()) {
         return;
     }
+    // Pendant la saisie du filtre, le clavier appartient au champ.
+    if with(|s| s.searching) {
+        return;
+    }
+    let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
     if with(|s| s.help) {
         if is_key_pressed(KeyCode::Escape) {
             with(|s| s.help = false);
@@ -2158,17 +2860,27 @@ fn hotkeys(view: &View) {
     for (index, key) in TAB_KEYS.iter().enumerate() {
         if is_key_pressed(*key) {
             let tab = Tab::ALL[index];
-            with(|s| s.tab = tab);
+            with(|s| {
+                s.tab = tab;
+                s.selected[index] = 0;
+            });
             note(format_args!("onglet {}", tab.title()));
             return;
         }
     }
     if is_key_pressed(KeyCode::Slash) {
-        with(|s| s.help = true);
-        note(format_args!("aide"));
+        if shift {
+            with(|s| s.help = true);
+            note(format_args!("aide"));
+        } else {
+            with(|s| s.searching = true);
+            // Les caractères tapés avant l'ouverture du filtre ne doivent
+            // pas entrer dans le champ : la file est vidée à l'ouverture.
+            while get_char_pressed().is_some() {}
+            note(format_args!("filtre"));
+        }
         return;
     }
-    let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
     let nav = if is_key_pressed(KeyCode::Up) {
         Some(Nav::Up)
     } else if is_key_pressed(KeyCode::Down) {
@@ -2199,6 +2911,16 @@ fn hotkeys(view: &View) {
         return;
     }
     if is_key_pressed(KeyCode::Escape) {
+        // Un filtre posé se retire avant de fermer le panneau.
+        if with(|s| !s.query.is_empty()) {
+            with(|s| {
+                s.query.clear();
+                s.selected[s.tab.index()] = 0;
+            });
+            TOOK_ESCAPE.with(|flag| flag.set(true));
+            note(format_args!("filtre retiré"));
+            return;
+        }
         with(|s| {
             s.open = false;
             s.edit = None;
@@ -2339,7 +3061,29 @@ fn press_at(point: Vec2, now: u64) -> Click {
             return Click::Consumed;
         }
         Action::Drag => {
-            with(|s| s.drag = Some((s.offset.0, s.offset.1, point.x, point.y)));
+            // Double-clic sur la barre de titre : le panneau revient à sa
+            // place. Un clic simple arme le glissement.
+            let double = with(|s| {
+                let twice = s
+                    .title_click
+                    .is_some_and(|at| now.saturating_sub(at) <= DOUBLE_CLICK_MS);
+                s.title_click = Some(now);
+                twice
+            });
+            if double {
+                with(|s| {
+                    s.offset = (0., 0.);
+                    s.title_click = None;
+                    s.drag = None;
+                });
+                note(format_args!("panneau recentré"));
+            } else {
+                with(|s| s.drag = Some((s.offset.0, s.offset.1, point.x, point.y)));
+            }
+            return Click::Consumed;
+        }
+        Action::Search => {
+            with(|s| s.searching = true);
             return Click::Consumed;
         }
         Action::Close => {
@@ -2513,6 +3257,7 @@ fn apply_with(action: Action, view: &View, log: bool) -> Click {
         | Action::Help
         | Action::Close
         | Action::Drag
+        | Action::Search
         | Action::Recenter => Click::Consumed,
     }
 }
@@ -2560,6 +3305,10 @@ fn open_field(field: Field, view: &View) {
 /// suivant. Sans champ ouvert, rien n'est lu (la file de caractères reste au
 /// jeu).
 fn keys(view: &View) {
+    if with(|s| s.searching) {
+        search_keys();
+        return;
+    }
     let Some((field, mut text)) = with(|s| s.edit.clone()) else {
         return;
     };
@@ -2611,6 +3360,70 @@ fn keys(view: &View) {
     if changed {
         with(|s| s.edit = Some((field, text)));
     }
+}
+
+/// Longueur maximale d'un filtre de lignes.
+const MAX_QUERY: usize = 24;
+
+/// Saisie du filtre des lignes : lettres et chiffres, `Retour arrière` efface,
+/// `Entrée` referme la saisie (le filtre reste), `Échap` l'annule.
+fn search_keys() {
+    if is_key_pressed(KeyCode::Escape) {
+        with(|s| {
+            s.searching = false;
+            s.query.clear();
+        });
+        TOOK_ESCAPE.with(|flag| flag.set(true));
+        note(format_args!("filtre annulé"));
+        return;
+    }
+    let mut query = with(|s| s.query.clone());
+    let mut changed = false;
+    if is_key_pressed(KeyCode::Backspace) {
+        query.pop();
+        changed = true;
+    }
+    while let Some(c) = get_char_pressed() {
+        if (c.is_ascii_alphanumeric() || c == ' ' || c == '-' || c == '_')
+            && query.chars().count() < MAX_QUERY
+        {
+            query.push(c.to_ascii_lowercase());
+            changed = true;
+        }
+    }
+    if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+        with(|s| {
+            s.searching = false;
+            s.selected[s.tab.index()] = 0;
+        });
+        return;
+    }
+    if changed {
+        with(|s| {
+            s.query = query;
+            s.selected[s.tab.index()] = 0;
+        });
+    }
+}
+
+/// Forme comparable d'un texte : minuscules sans accent (`Durée` → `duree`),
+/// pour que le filtre trouve `duree` comme `Durée`.
+fn normalize(text: &str) -> String {
+    text.chars()
+        .flat_map(|c| c.to_lowercase())
+        .flat_map(|c| {
+            let plain = match c {
+                'à' | 'â' | 'ä' => 'a',
+                'é' | 'è' | 'ê' | 'ë' => 'e',
+                'î' | 'ï' => 'i',
+                'ô' | 'ö' => 'o',
+                'ù' | 'û' | 'ü' => 'u',
+                'ç' => 'c',
+                other => other,
+            };
+            plain.to_lowercase()
+        })
+        .collect()
 }
 
 /// Valide le texte d'un champ : applique l'effet et referme la saisie.
@@ -2732,10 +3545,13 @@ mod tests {
         text.len() as f32 * 8.
     }
 
-    /// Métriques de la police, pour les tests (une ligne de 10 unités).
+    /// Métriques de la police, pour les tests (une ligne de 10 unités, aux
+    /// trois niveaux typographiques du panneau).
     const LINE: Metrics = Metrics {
         line_height: 10.,
         ascent: 8.,
+        title_scale: SIZE_TITLE / SIZE_BODY,
+        section_scale: SIZE_SECTION / SIZE_BODY,
     };
 
     /// Espace de référence d'un 1280 x 720 (canevas 960 x 640).
@@ -3175,11 +3991,28 @@ mod tests {
                     tab.title()
                 );
             }
-            assert!(
-                body(&layout.footer.keys) <= layout.rect.w - 2. * PAD + 0.5,
-                "{} : rappel des touches trop large",
-                tab.title()
-            );
+            // Les capsules de touches restent dans le pied, l'une sous
+            // l'autre sans se chevaucher.
+            for cap in &layout.footer.keys {
+                assert!(
+                    cap.rect.x >= layout.footer.rect.x - 0.5
+                        && cap.rect.x + cap.rect.w <= layout.footer.rect.right() + 0.5,
+                    "{} : capsule « {} » hors du pied",
+                    tab.title(),
+                    cap.text
+                );
+                let half = body(&cap.text) * 0.5;
+                if cap.key {
+                    assert!(
+                        cap.text_at[0] - half >= cap.rect.x - 0.5
+                            && cap.text_at[0] + half <= cap.rect.x + cap.rect.w + 0.5,
+                        "{} : libellé de la capsule « {} » hors de sa touche",
+                        tab.title(),
+                        cap.text
+                    );
+                }
+                assert!(cap.rect.bottom() <= layout.footer.rect.bottom() + 0.5);
+            }
             assert!(layout.footer.rect.bottom() <= layout.rect.bottom());
         }
     }
@@ -3744,17 +4577,25 @@ mod tests {
             .join(" ");
         assert!(hint.contains("Pièces récoltées"), "{hint}");
         assert!(hint.contains("défaut 1"), "{hint}");
-        // Le rappel des touches est présent.
-        assert!(
-            layout.footer.keys.contains("Haut/Bas"),
-            "{}",
-            layout.footer.keys
-        );
-        assert!(
-            layout.footer.keys.contains("[?] aide"),
-            "{}",
-            layout.footer.keys
-        );
+        // Le rappel des touches est présent, en capsules de touches.
+        let caps: Vec<&str> = layout
+            .footer
+            .keys
+            .iter()
+            .filter(|cap| cap.key)
+            .map(|cap| cap.text.as_str())
+            .collect();
+        for key in ["Haut", "Bas", "Gauche", "Droite", "Entrée", "Échap", "?"] {
+            assert!(caps.contains(&key), "capsule {key} absente de {caps:?}");
+        }
+        let words: Vec<&str> = layout
+            .footer
+            .keys
+            .iter()
+            .filter(|cap| !cap.key)
+            .map(|cap| cap.text.as_str())
+            .collect();
+        assert!(words.contains(&"aide"), "{words:?}");
         // Survol : la ligne sous le pointeur l'emporte sur la sélection.
         let row = layout.rows[0].clone_rect();
         let (hovered, _) = page_at(center(row));
@@ -3981,26 +4822,14 @@ mod tests {
                 s.tab = tab;
             });
             let (layout, _) = page();
-            let mut texts = vec![
-                layout.title.clone(),
-                layout.version.clone(),
-                layout.status.clone(),
-                layout.tab_count.clone(),
-                layout.footer.keys.clone(),
-            ];
+            // Tous les textes peints (`texts`), plus l'aide contextuelle et
+            // les capsules du pied.
+            let mut texts: Vec<String> = texts(&layout).into_iter().map(|run| run.text).collect();
             texts.extend(layout.footer.hint.iter().map(|(line, _)| line.clone()));
-            texts.extend(layout.badges.iter().map(|badge| badge.text.clone()));
-            texts.extend(layout.tabs.iter().map(|t| t.label.clone()));
-            texts.extend(layout.sections.iter().map(|s| s.title.clone()));
+            texts.extend(layout.footer.keys.iter().map(|cap| cap.text.clone()));
             for row in &layout.rows {
-                texts.push(row.label.clone());
-                texts.push(row.value.clone());
-                texts.push(row.unit.clone());
                 texts.push(row.hint.clone());
-                texts.extend(row.buttons.iter().map(|b| b.label.clone()));
-                if let Some(field) = &row.field {
-                    texts.push(field.text.clone());
-                }
+                texts.push(row.effect.clone());
             }
             for text in texts {
                 for c in text.chars() {
@@ -4011,6 +4840,298 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    // -- Refonte visuelle (lot 4) -----------------------------------------
+
+    /// Luminance relative d'une couleur de la palette (WCAG).
+    fn luminance(rgb: [u8; 4]) -> f32 {
+        let canal = |v: u8| {
+            let c = f32::from(v) / 255.;
+            if c <= 0.03928 {
+                c / 12.92
+            } else {
+                ((c + 0.055) / 1.055).powf(2.4)
+            }
+        };
+        0.2126 * canal(rgb[0]) + 0.7152 * canal(rgb[1]) + 0.0722 * canal(rgb[2])
+    }
+
+    /// Contraste entre deux couleurs de la palette.
+    fn contraste(a: [u8; 4], b: [u8; 4]) -> f32 {
+        let (x, y) = (luminance(a), luminance(b));
+        let (haut, bas) = if x > y { (x, y) } else { (y, x) };
+        (haut + 0.05) / (bas + 0.05)
+    }
+
+    /// La palette reste lisible : tous les textes lisibles dépassent 4,5:1
+    /// sur le fond du panneau et sur une surface (ligne, bande d'état), et le
+    /// fond est bien le `#0E1116` à ~92 % d'opacité.
+    #[test]
+    fn the_palette_keeps_every_reading_text_above_4_5_to_1() {
+        assert_eq!(palette::BG, [0x0E, 0x11, 0x16, 235], "fond #0E1116 à 92 %");
+        assert_eq!(palette::SURFACE, [0x16, 0x1B, 0x22, 255]);
+        assert_eq!(palette::SURFACE_HI, [0x1C, 0x24, 0x30, 255]);
+        assert_eq!(palette::LINE, [0x23, 0x2B, 0x36, 255]);
+        for (nom, teinte) in [
+            ("texte", palette::TEXT),
+            ("texte secondaire", palette::TEXT_DIM),
+            ("accent", palette::ACCENT),
+            ("valeur modifiée", palette::CHANGED),
+            ("succès", palette::OK),
+            ("erreur", palette::ERROR),
+        ] {
+            for (fond_nom, fond) in [("panneau", palette::BG), ("surface", palette::SURFACE)] {
+                let ratio = contraste(teinte, fond);
+                assert!(
+                    ratio >= 4.5,
+                    "{nom} sur {fond_nom} : contraste {ratio:.2} < 4,5"
+                );
+            }
+        }
+        // Le gris des contrôles désactivés est volontairement plus sourd.
+        assert!(contraste(palette::MUTED, palette::BG) > 3.);
+    }
+
+    /// Les trois niveaux typographiques sont nets et la grille suit la
+    /// grille de 4 (padding 16, gouttière 12, ligne 32, rayon 10).
+    #[test]
+    fn the_typography_and_the_grid_are_the_ones_of_the_refonte() {
+        assert!(SIZE_BODY >= 13. && SIZE_BODY <= 14.);
+        assert!(SIZE_TITLE >= 18. && SIZE_TITLE <= 20.);
+        assert!(SIZE_SECTION >= 10. && SIZE_SECTION <= 12.);
+        assert!(SIZE_TITLE > SIZE_BODY && SIZE_BODY > SIZE_SECTION);
+        assert_eq!((PAD, GUTTER, ROW_H, RADIUS), (16., 12., 32., 10.));
+        for valeur in [
+            PAD, GUTTER, ROW_H, SECTION_H, TITLE_H, TABS_H, STATUS_H, RADIUS_S,
+        ] {
+            assert_eq!(valeur % 4., 0., "{valeur} hors grille de 4");
+        }
+        // Le bouton icône rond fait 22 de côté (direction artistique) : il
+        // est centré dans la ligne de 32.
+        assert_eq!(BUTTON_H, 22.);
+        assert!(BUTTON_H < ROW_H);
+        // Le titre, l'intertitre et le corps ont chacun leur ligne de base,
+        // centrée sur leur propre hauteur de ligne : le titre occupe le haut
+        // de la bande, le corps le milieu.
+        let haut_titre = title_baseline(100., TITLE_H, LINE) - LINE.ascent * LINE.title_scale;
+        let haut_corps = body_baseline(100., TITLE_H, LINE) - LINE.ascent;
+        assert!(
+            haut_titre < haut_corps,
+            "le titre monte plus haut que le corps"
+        );
+        let haut_section =
+            baseline(100., TITLE_H, LINE, LINE.section_scale) - LINE.ascent * LINE.section_scale;
+        assert!(
+            haut_corps < haut_section,
+            "l'intertitre est le plus petit niveau"
+        );
+    }
+
+    /// La bande d'état marque les réglages actifs par des pastilles : gel
+    /// (bleu), vitesse (orange), avance (vert), et rien quand tout est à
+    /// zéro.
+    #[test]
+    fn the_status_band_marks_the_active_settings_with_dots() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Time;
+        });
+        let (layout, _) = page();
+        assert!(layout.dots.is_empty(), "aucun réglage actif au départ");
+        freeze_at(0);
+        let (layout, _) = page();
+        assert_eq!(
+            layout.dots.iter().map(|d| d.kind).collect::<Vec<_>>(),
+            [DotKind::Frozen]
+        );
+        set_speed_at(0, 10);
+        advance_at(0, 60_000);
+        let (layout, _) = page();
+        assert_eq!(
+            layout.dots.iter().map(|d| d.kind).collect::<Vec<_>>(),
+            [DotKind::Frozen, DotKind::Speed, DotKind::Advance]
+        );
+        for dot in &layout.dots {
+            assert!(
+                layout
+                    .status_rect
+                    .contains(vec2(dot.center[0], dot.center[1])),
+                "pastille hors de la bande d'état"
+            );
+        }
+        // Les pastilles restent à droite, avant le bord de la bande.
+        let left = layout.status_rect.x + body(&layout.status) + 12.;
+        assert!(layout.dots.iter().all(|dot| dot.center[0] >= left));
+        reset();
+    }
+
+    /// Le filtre (`/`) ne garde que les lignes dont le libellé contient le
+    /// texte cherché, sans accent ni casse, et les intertitres qui gardent
+    /// au moins une ligne.
+    #[test]
+    fn the_filter_keeps_only_the_matching_rows() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Time;
+            s.query = "duree".to_owned();
+        });
+        let (layout, _) = page();
+        let labels: Vec<&str> = layout.rows.iter().map(|r| r.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            ["Durée animaux", "Durée attractions", "Durée décors"]
+        );
+        assert_eq!(layout.sections.len(), 1, "un seul intertitre gardé");
+        assert_eq!(layout.sections[0].title, "Durées de production");
+        // Un filtre qui ne trouve rien laisse l'onglet vide, sans invention.
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Time;
+            s.query = "zzz".to_owned();
+        });
+        let (layout, _) = page();
+        assert!(layout.rows.is_empty());
+        assert!(layout.sections.is_empty());
+        // Le champ de filtre est visible dans la bande d'état.
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Time;
+            s.query = "duree".to_owned();
+            s.searching = true;
+        });
+        let (layout, _) = page();
+        let search = layout.search.as_ref().expect("champ de filtre");
+        assert!(search.active, "la saisie du filtre est ouverte");
+        assert_eq!(search.text, "Filtre : duree");
+        assert!(layout
+            .status_rect
+            .contains(vec2(search.rect.x, search.rect.y)));
+        // Sans filtre ni saisie, aucun champ n'apparaît.
+        set(|s| s.open = true);
+        assert!(page().0.search.is_none());
+        // Formes comparables : accents et casse ignorés.
+        assert_eq!(normalize("Durée"), "duree");
+        assert_eq!(normalize("PIÈCES"), "pieces");
+        reset();
+    }
+
+    /// Un double-clic sur la barre de titre recentre le panneau ; un clic
+    /// simple arme le glissement.
+    #[test]
+    fn a_double_click_on_the_title_bar_recenters_the_panel() {
+        set(|s| {
+            s.open = true;
+            s.offset = (120., 40.);
+        });
+        let (layout, hits) = page();
+        install(&layout, hits);
+        let point = vec2(layout.title_bar.x + 5., layout.title_bar.y + 5.);
+        // Premier clic : le glissement s'arme, la position ne bouge pas.
+        assert!(matches!(press_at(point, 10_000), Click::Consumed));
+        with(|s| {
+            assert_eq!(s.offset, (120., 40.));
+            assert!(s.drag.is_some(), "le glissement est armé");
+        });
+        // Second clic dans le délai : le panneau revient à sa place.
+        assert!(matches!(
+            press_at(point, 10_000 + DOUBLE_CLICK_MS),
+            Click::Consumed
+        ));
+        with(|s| {
+            assert_eq!(s.offset, (0., 0.));
+            assert!(s.drag.is_none(), "le recentrage n'arme pas de glissement");
+        });
+        // Deux clics trop espacés ne recentrent rien.
+        set(|s| {
+            s.open = true;
+            s.offset = (120., 40.);
+        });
+        let (layout, hits) = page();
+        install(&layout, hits);
+        press_at(point, 10_000);
+        press_at(point, 10_000 + 2 * DOUBLE_CLICK_MS);
+        with(|s| assert_eq!(s.offset, (120., 40.), "pas de recentrage"));
+        reset();
+    }
+
+    /// Les textes peints restent tous dans le panneau (aucune ligne ni
+    /// libellé hors cadre) et les boutons d'un seul caractère sont des
+    /// boutons icône.
+    #[test]
+    fn every_drawn_text_stays_inside_the_panel() {
+        for tab in Tab::ALL {
+            set(|s| {
+                s.open = true;
+                s.tab = tab;
+            });
+            let (layout, _) = page();
+            for run in texts(&layout) {
+                let largeur = measure(&run.text)
+                    * match run.level {
+                        Level::Title => LINE.title_scale,
+                        Level::Section => LINE.section_scale,
+                        Level::Body => 1.,
+                    }
+                    * LABEL_FIT;
+                let gauche = match run.align {
+                    TextAlign::Left => run.at[0],
+                    TextAlign::Center => run.at[0] - largeur * 0.5,
+                    TextAlign::Right => run.at[0] - largeur,
+                };
+                assert!(
+                    gauche >= layout.rect.x - 1. && gauche + largeur <= layout.rect.right() + 1.,
+                    "onglet {} : « {} » sort du panneau ({gauche} … {})",
+                    tab.title(),
+                    run.text,
+                    gauche + largeur
+                );
+                assert!(
+                    run.at[1] >= layout.rect.y && run.at[1] <= layout.rect.bottom(),
+                    "onglet {} : « {} » hors du panneau en hauteur",
+                    tab.title(),
+                    run.text
+                );
+            }
+            // Un libellé d'un seul caractère est un bouton icône rond.
+            for button in layout.rows.iter().flat_map(|row| row.buttons.iter()) {
+                assert_eq!(
+                    button.icon,
+                    button.label.chars().count() == 1,
+                    "bouton « {} » de l'onglet {}",
+                    button.label,
+                    tab.title()
+                );
+                if button.icon {
+                    assert!((button.rect.w - button.rect.h).abs() < 0.01);
+                }
+            }
+        }
+    }
+
+    /// Le champ de saisie est une pilule : aussi haute que large de bout
+    /// arrondi, texte aligné à droite, unité à côté.
+    #[test]
+    fn the_fields_are_pills_and_the_buttons_keep_the_grid() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Resources;
+        });
+        let (layout, _) = page();
+        for row in &layout.rows {
+            let field = row.field.as_ref().expect("champ");
+            assert_eq!(field.rect.h, BUTTON_H, "hauteur de bouton");
+            assert_eq!(field.rect.w, FIELD_W);
+            assert!(
+                field.text_at[0] <= field.rect.right() - 2.,
+                "le texte reste dans la pilule"
+            );
+            assert_eq!(field.text_at[0], field.rect.right() - FIELD_PAD);
+            // Le champ est à gauche de l'unité, l'unité à gauche des boutons.
+            assert!(row.unit_at[0] >= field.rect.right());
+            let premier = row.buttons.first().expect("bouton");
+            assert!(premier.rect.x >= row.unit_at[0] + body(&row.unit));
         }
     }
 
