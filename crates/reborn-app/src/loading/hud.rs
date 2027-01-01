@@ -3016,6 +3016,10 @@ impl Habitat {
             {
                 self.page = None
             } else {
+                eprintln!(
+                    "P19 : aperçu de pose impossible pour {} (aucune case libre ou espèce déjà au village) — commande abandonnée.",
+                    order.name
+                );
                 self.order = None;
                 self.from_inventory = false;
             }

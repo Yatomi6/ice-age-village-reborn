@@ -718,13 +718,34 @@ impl Projection {
         }
         let [x, y] = GRID.cell(self.pan.get()?.center.to_array().map(|v| v as i32))?;
         let roads = self.road_cells();
-        let mut obj = prepare_building(cache, &self.models, &mut self.sheets, &roads, name, x, y)?
-            .preview(&self.walkers.get_mut().grid()?, [x, y], true)?;
+        let mut base = prepare_building(cache, &self.models, &mut self.sheets, &roads, name, x, y)?;
         // Seule la famille initiale utilise le champ residents. Les achats
         // P19 reçoivent leur propre entrée dans families (0070bdd0).
         if self.inventory.contains_key(name) && self.family().is_some_and(|f| f.species() == name) {
-            obj.residents = true;
+            base.residents = true;
         }
+        // La case sous le centre de la caméra peut être prise (par exemple par
+        // l'objet qu'on vient de poser) : l'aperçu cherche alors la case libre
+        // la plus proche au lieu de perdre la commande.
+        let mut obj = {
+            let grid = self.walkers.get_mut().grid()?;
+            let mut found = None;
+            'rings: for radius in 0..=16i32 {
+                for dy in -radius..=radius {
+                    for dx in -radius..=radius {
+                        if dx.abs().max(dy.abs()) != radius {
+                            continue;
+                        }
+                        if let Some(p) = base.preview(&grid, [x + dx, y + dy], true) {
+                            found = Some(p);
+                            break 'rings;
+                        }
+                    }
+                }
+            }
+            found?
+        };
+        let _ = &mut obj;
         self.pan
             .set(Some(Pan::new(origin(obj.site?.footprint.rect).into())));
         self.edit = Edit::Moving {
