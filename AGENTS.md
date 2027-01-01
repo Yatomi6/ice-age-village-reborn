@@ -8,7 +8,7 @@
 
 
 ## Mission
-Faire de **Ice Age Village: Reborn** une réimplémentation **1:1 en Rust** d'Ice Age Village : mêmes visuels (assets, polices et sons originaux), même comportement, mêmes chiffres, mêmes sauvegardes. Cible 1 : application Linux ; cible 2 : APK Android.
+Faire de **Ice Age Village: Reborn** une réimplémentation **1:1 en Rust** de mon jeu dont j'ai les fichiers décompilés : mêmes visuels (assets, polices et sons originaux), même comportement, mêmes chiffres, mêmes sauvegardes. Cible 1 : application Linux ; cible 2 : APK Android.
 
 ## Règle d'or : on n'invente rien
 1. Chaque élément visible ou valeur de jeu (texte, image, position, couleur, constante, règle) doit venir d'une source : **fonction décompilée** (adresse Ghidra), **table `21_0xx`**, **clé `.LANG`** ou **asset de l'APK**.
