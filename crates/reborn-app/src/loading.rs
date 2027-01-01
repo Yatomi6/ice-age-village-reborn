@@ -254,6 +254,8 @@ pub struct LoadingScreen {
     /// l'affiche (repli sur `MessageHUD_Name`). research/243.
     village_name: RefCell<VillageName>,
     profile_path: Option<std::path::PathBuf>,
+    /// Horloge (ms) du décompte `00621598` avant l'ouverture de P14.
+    land_clock: u64,
     /// Panneau `0x33` : saisie du nom du village.
     naming: RefCell<Naming>,
     /// Police monospace système du panneau de debug (hors dépôt, hors jeu).
@@ -621,6 +623,7 @@ impl LoadingScreen {
             advances,
             village_name: RefCell::new(village_name),
             profile_path,
+            land_clock: 0,
             // Outil de développement seulement : sans `REBORN_DEBUG_MENU`,
             // aucune police système n'est chargée.
             debug_font: if crate::debug_menu::enabled() {
@@ -1473,6 +1476,7 @@ impl LoadingScreen {
     /// (`0050f44c`) et la carte locale est écrite.
     fn finish_land_reveal(&mut self) {
         let now = (get_time() * 1000.) as u64;
+        self.step_land_select(now);
         let profile_path = self.profile_path.clone();
         let Some(scene) = &mut self.projection else {
             return;
@@ -1496,6 +1500,21 @@ impl LoadingScreen {
             "Extension ouverte : parcelle ({}, {}) (0050f44c).",
             parcel.0, parcel.1
         );
+    }
+
+    /// `005f7218` : décompte du délai `00621598` (300 ms) entre le tap sur une
+    /// parcelle verrouillée et l'ouverture de P14. Le contour bleu de la
+    /// parcelle est peint pendant tout le décompte (`land_selected`).
+    fn step_land_select(&mut self, now: u64) {
+        let Some(hud) = &mut self.preview else {
+            return;
+        };
+        let elapsed = now.saturating_sub(self.land_clock) as i64;
+        if elapsed <= 0 {
+            return;
+        }
+        self.land_clock = now;
+        hud.step_land_select(elapsed);
     }
 
     pub fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
@@ -1679,7 +1698,9 @@ impl LoadingScreen {
                 let picked = scene.pick(p, w, now, hud, hud_elapsed).is_some();
                 if !picked {
                     if let Some(parcel) = scene.land_click(p, w, now) {
-                        if hud.begin_land_panel(parcel, scene.land_count()).is_some() {
+                        // `00621598` : le tap sélectionne la parcelle et arme
+                        // le délai de 300 ms ; `005f7218` ouvre P14 ensuite.
+                        if hud.begin_land_select(parcel, scene.land_count()).is_some() {
                             return true;
                         }
                     }
@@ -1990,17 +2011,20 @@ mod tests {
             let parcel = (14, 0);
             let count = screen.projection.as_ref().unwrap().land_count();
             {
+                // `00621598` : le tap sélectionne la parcelle et arme les
+                // 300 ms du contour bleu ; P14 s'ouvre ensuite (`005f7218`).
                 let hud = screen.preview.as_mut().unwrap();
-                hud.begin_land_panel(parcel, count).unwrap();
+                hud.begin_land_select(parcel, count).unwrap();
+                assert_eq!(hud.land_selected(), Some(parcel));
             }
             macro_rules! paint {
                 ($now:expr) => {{
                     let now = $now;
-                    screen
-                        .projection
-                        .as_mut()
-                        .unwrap()
-                        .update_camera(now, reborn_core::tutorial::Stage::Exhausted, false);
+                    screen.projection.as_mut().unwrap().update_camera(
+                        now,
+                        reborn_core::tutorial::Stage::Exhausted,
+                        false,
+                    );
                     {
                         let scene = screen.projection.as_ref().unwrap();
                         assert!(scene
@@ -2020,6 +2044,17 @@ mod tests {
                     hud.draw_land_dialog(&screen, size);
                 }};
             }
+            // Contour bleu de la parcelle visée, avant l'ouverture de P14.
+            clear_background(BLACK);
+            paint!(10_000);
+            get_screen_data().export_png(&format!("{path}-contour.png"));
+            // `005f7218` : les 300 ms écoulées, P14 s'ouvre (`00516210`).
+            {
+                let hud = screen.preview.as_mut().unwrap();
+                assert_eq!(hud.step_land_select(300), Some(parcel));
+                assert!(hud.land_panel_open());
+                assert_eq!(hud.land_selected(), Some(parcel));
+            }
             clear_background(BLACK);
             paint!(10_000);
             get_screen_data().export_png(&format!("{path}-panel.png"));
@@ -2027,7 +2062,7 @@ mod tests {
             {
                 let hud = screen.preview.as_mut().unwrap();
                 assert!(matches!(
-                    hud.land_panel_click(vec2(472., 440.), 1138),
+                    hud.land_panel_click(vec2(595., 440.), 1138),
                     intro::hud::LandPanelClick::Acorns {
                         parcel: p,
                         price: 0
@@ -2070,10 +2105,17 @@ mod tests {
             // Deuxième achat : le prix monte (compteur 2 → clé 2 = 10 glands).
             let next = (21, 0);
             let count = screen.projection.as_ref().unwrap().land_count();
-            let price = {
+            {
                 let hud = screen.preview.as_mut().unwrap();
                 hud.begin_land_panel(next, count).unwrap();
-                hud.land_panel_click(vec2(469., 295.), 1138);
+                hud.land_panel_click(vec2(447., 440.), 1138);
+            }
+            // Variante 0 (`00516210`) : deux cartes, glands à 447 et pièces à 738.
+            clear_background(BLACK);
+            paint!(20_000);
+            get_screen_data().export_png(&format!("{path}-panel-2.png"));
+            let price = {
+                let hud = screen.preview.as_mut().unwrap();
                 hud.begin_land_purchase(next, 10, true).unwrap();
                 hud.land_price().unwrap()
             };
