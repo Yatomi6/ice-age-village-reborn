@@ -2362,6 +2362,42 @@ impl Habitat {
             eprintln!("Menu debug : XP de sortie du tutoriel non accordée (004aca24).");
             return false;
         }
+        // Le joueur n'a plus rien à cliquer après « Sauter le tuto » :
+        //  1. le panneau 0xb se ferme comme si « Continuer » avait été pressé
+        //     (`004bcc38` → `004d1858`) ;
+        //  2. la file du second dialogue (les sept répliques du niveau 2) est
+        //     déroulée jusqu'à `Done`, sans attente ni clic ;
+        //  3. la réplique de Sid « clique sur la bulle » est marquée comme
+        //     déjà lue, pour ne pas s'afficher au retour de la caméra.
+        self.levels.opened.set(None);
+        {
+            let mut slot = self.exit.borrow_mut();
+            if let Some(exit) = slot.as_mut() {
+                if exit.close_panel(LEVEL_UP_PANEL) {
+                    self.open_quests();
+                    if exit.after_level_panel_close(t, EXIT_SKIP_B34, EXIT_UI_17F2) {
+                        if let Some(dialogue) = self.second_dialogue.borrow_mut().take() {
+                            if let Some(mut second) =
+                                super::SecondScreen::open(*exit, dialogue, t)
+                            {
+                                second.update(t + 1_000);
+                                for _ in 0..reborn_core::tutorial::SECOND_STORY_LINES.len() {
+                                    second.release();
+                                }
+                                second.update(t + 2_000);
+                                self.second.borrow_mut().replace(second);
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
+            dialogue.advance();
+        }
+        self.quest_greeting.set(true);
+        t += 2_000;
+        self.update(t);
         self.step_started.set(t);
         eprintln!(
             "Menu debug : tutoriel rejoué — niveau {}, {} pièces, membres {}, guide6={:#x}.",

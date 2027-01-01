@@ -551,6 +551,23 @@ impl LoadingScreen {
         if let Some(hud) = &mut self.preview {
             hud.debug_command(command, elapsed, self.projection.as_mut());
         }
+        // « Sauter le tuto » referme aussi la file P55 du premier dialogue :
+        // le joueur n'a pas de réplique à lire pour entrer dans le jeu
+        // (même sortie que le dernier relâchement de `release_at`).
+        if command == crate::debug_menu::Command::SkipTutorial && self.dialogue_open {
+            if let Some(dialogue) = &mut self.intro {
+                while dialogue.advance() && !dialogue.closed() {}
+            }
+            self.dialogue_open = false;
+            if let Some(scene) = &mut self.projection {
+                scene.passage.begin((get_time() * 1000.) as u64);
+            }
+        }
+        // Le panneau du nom (`19_051`), posé dès la fin du tutoriel, est
+        // validé avec le nom par défaut : le joueur arrive directement en jeu.
+        if command == crate::debug_menu::Command::SkipTutorial && !self.naming.borrow().done {
+            self.naming_confirm();
+        }
     }
 
     /// Peint le panneau de debug avec les plaques et la police du jeu : plaque

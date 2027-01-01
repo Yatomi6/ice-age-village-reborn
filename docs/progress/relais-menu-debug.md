@@ -136,6 +136,14 @@ chaîne avec les fonctions du jeu, à une horloge synthétique et sans clic :
 Résultat mesuré sur le cache d'essai : niveau 2, 3 255 pièces, 22 glands,
 `Paresseux` avec 3 pattes remplies dans P6, `Breeding1` terminée.
 
+Après le saut, **rien n'attend le joueur** : le panneau 0xb (montée de niveau)
+est refermé comme si « Continuer » avait été pressé (`004bcc38` → `004d1858`),
+la file du second dialogue du niveau 2 (sept répliques) est déroulée jusqu'à
+`Done`, la réplique de Sid « clique sur la bulle » est marquée lue, la file du
+premier dialogue (P55) est refermée et le panneau du nom (`19_051`) est validé
+avec le nom par défaut. On arrive directement dans le village, niveau 2,
+habitat aux **trois paresseux**.
+
 Le bouton ne rejoue rien si la famille est déjà installée (il rend faux et
 journalise). Revenir au tutoriel demanderait un profil neuf : relancer le
 client sans `REBORN_SAVE_ON`.
