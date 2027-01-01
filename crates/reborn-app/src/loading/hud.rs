@@ -23,7 +23,18 @@ pub(in crate::loading) use companion::ObjectAction;
 pub(in crate::loading) enum LandClick {
     None,
     Close,
-    Accept { parcel: (i32, i32), price: i64 },
+    Accept {
+        parcel: (i32, i32),
+        price: i64,
+        acorns: bool,
+    },
+}
+/// Résultat d'un clic dans le panneau d'achat P14 (`19_014`, `00516210`).
+pub(in crate::loading) enum LandPanelClick {
+    None,
+    Close,
+    Acorns { parcel: (i32, i32), price: i64 },
+    Coins { parcel: (i32, i32), price: i64 },
 }
 #[path = "free_nursery.rs"]
 mod free_nursery;
@@ -362,10 +373,16 @@ pub(in crate::loading) struct Habitat {
     nest_dialog: Option<free_nursery::Dialog>,
     /// Confirmation d'achat d'une extension de territoire (`00517a30`).
     land: Option<land_dialog::Dialog>,
+    /// Panneau d'achat P14 (`00516210`, table `19_014`).
+    land_panel: Option<land_dialog::Panel>,
     /// Vrai quand la confirmation occupe l'écran (le panneau reste chargé).
     land_active: bool,
+    /// Vrai quand le panneau P14 occupe l'écran.
+    land_panel_active: bool,
     /// Glands débités par les extensions achetées.
     land_spent: Cell<i64>,
+    /// Pièces débitées par les extensions achetées (`00517870`).
+    land_coins_spent: Cell<i64>,
     family_discounts: Option<[f32; 3]>,
     unlock_costs: [Option<i64>; 2],
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
@@ -942,8 +959,11 @@ impl Habitat {
             nest_times,
             nest_dialog: None,
             land: land_dialog::Dialog::load(cache, lang),
+            land_panel: land_dialog::Panel::load(cache, lang),
             land_active: false,
+            land_panel_active: false,
             land_spent: Cell::new(0),
+            land_coins_spent: Cell::new(0),
             family_discounts: (|| Some([setting(798)?, setting(799)?, setting(800)?]))(),
             unlock_costs: [33, 34]
                 .map(|key| setting(key).filter(|v| v.is_finite()).map(|v| v as i64)),
@@ -2497,6 +2517,10 @@ impl Habitat {
         self.land_active
     }
 
+    pub(in crate::loading) fn land_panel_open(&self) -> bool {
+        self.land_panel_active
+    }
+
     /// Prix affiché par la confirmation en cours (0 pour un refus).
     pub(in crate::loading) fn land_price(&self) -> Option<i64> {
         self.land_active
@@ -2504,36 +2528,92 @@ impl Habitat {
             .flatten()
     }
 
-    /// `00517a30` : prix `0051713c` (glands), contrôle du solde `008087d0`.
-    /// Solde suffisant → confirmation avec le prix ; sinon refus avec le
-    /// montant manquant (`MessageIAP_Popup_ConnectionFailedCash`). Renvoie
-    /// vrai si un panneau a été préparé.
-    pub(in crate::loading) fn begin_land_purchase(
+    fn land_setting(&self, count: i64, acorns: bool) -> Option<i64> {
+        let key = reborn_core::land::price_key_for(count, acorns)?;
+        let value = self.levels.setting(key)?;
+        (value.is_finite() && value >= 0.).then_some(value as i64)
+    }
+
+    fn land_balance(&self, acorns: bool) -> i64 {
+        let slot = usize::from(acorns);
+        self.family
+            .get()
+            .map(|f| self.wallet(f)[slot])
+            .unwrap_or(0)
+    }
+
+    /// `005f7218` → `00516210` : tap sur une parcelle verrouillée, ouverture
+    /// du panneau P14 avec les deux prix (`0051713c`).
+    pub(in crate::loading) fn begin_land_panel(
         &mut self,
         parcel: (i32, i32),
         count: i64,
     ) -> Option<()> {
-        let key = reborn_core::land::price_key(count)?;
-        let value = self.levels.setting(key)?;
-        if !value.is_finite() || value < 0. {
-            return None;
+        let acorns_price = self.land_setting(count, true)?;
+        let coins_price = self.land_setting(count, false)?;
+        self.land_panel.as_mut()?.prepare(parcel, acorns_price, coins_price)?;
+        self.land_panel_active = true;
+        eprintln!(
+            "Extension de territoire : panneau P14, parcelle ({}, {}), {} glands / {} pièces (00516210).",
+            parcel.0, parcel.1, acorns_price, coins_price
+        );
+        Some(())
+    }
+
+    pub(in crate::loading) fn land_panel_click(
+        &mut self,
+        p: Vec2,
+        w: i32,
+    ) -> LandPanelClick {
+        if !self.land_panel_active {
+            return LandPanelClick::None;
         }
-        let price = value as i64;
-        let balance = self.family.get().map(|f| self.wallet(f)[1]).unwrap_or(0);
+        let Some(panel) = &self.land_panel else {
+            return LandPanelClick::None;
+        };
+        match panel.click(p, w) {
+            land_dialog::PanelClick::None => LandPanelClick::None,
+            land_dialog::PanelClick::Close => {
+                self.land_panel_active = false;
+                LandPanelClick::Close
+            }
+            land_dialog::PanelClick::Acorns => LandPanelClick::Acorns {
+                parcel: panel.parcel(),
+                price: panel.acorns_price(),
+            },
+            land_dialog::PanelClick::Coins => LandPanelClick::Coins {
+                parcel: panel.parcel(),
+                price: panel.coins_price(),
+            },
+        }
+    }
+
+    /// `00517a30` (glands) / `00517870` (pièces) : contrôle du solde
+    /// (`008087d0`) puis confirmation (`006f36cc`, `MessageLandExpansionConfirm`)
+    /// ou refus avec le montant manquant (`MessageIAP_Popup_ConnectionFailedCash`).
+    pub(in crate::loading) fn begin_land_purchase(
+        &mut self,
+        parcel: (i32, i32),
+        price: i64,
+        acorns: bool,
+    ) -> Option<()> {
+        let balance = self.land_balance(acorns);
         let dialog = self.land.as_mut()?;
         let prepared = if balance >= price {
-            dialog.prepare(&self.quest_lang, parcel, price)
+            dialog.prepare(&self.quest_lang, parcel, price, acorns)
         } else {
             dialog.refuse(&self.quest_lang, parcel, price - balance)
         };
         prepared?;
         eprintln!(
-            "Extension de territoire : parcelle ({}, {}), prix {} glands, solde {} (0051713c, 00517a30).",
+            "Extension de territoire : parcelle ({}, {}), prix {} {} (solde {}) (0051713c, 00517a30).",
             parcel.0,
             parcel.1,
             price,
+            if acorns { "glands" } else { "pièces" },
             balance
         );
+        self.land_panel_active = false;
         self.land_active = true;
         Some(())
     }
@@ -2554,18 +2634,33 @@ impl Habitat {
             land_dialog::Click::Accept => {
                 let parcel = dialog.parcel();
                 let price = dialog.price();
-                LandClick::Accept { parcel, price }
+                let acorns = dialog.acorns();
+                LandClick::Accept {
+                    parcel,
+                    price,
+                    acorns,
+                }
             }
         }
     }
 
-    /// Débit confirmé : le prix est retenu sur le solde de glands.
-    pub(in crate::loading) fn land_paid(&mut self, price: i64) {
-        self.land_spent.set(self.land_spent.get() + price);
+    /// Débit confirmé : le prix est retenu sur le solde de la monnaie.
+    pub(in crate::loading) fn land_paid(&mut self, price: i64, acorns: bool) {
+        if acorns {
+            self.land_spent.set(self.land_spent.get() + price);
+        } else {
+            self.land_coins_spent.set(self.land_coins_spent.get() + price);
+        }
         self.land_active = false;
     }
 
     pub(in crate::loading) fn draw_land_dialog(&self, screen: &LoadingScreen, size: [u32; 2]) {
+        if self.land_panel_active {
+            if let Some(panel) = &self.land_panel {
+                panel.draw(self, screen, size);
+            }
+            return;
+        }
         if !self.land_active {
             return;
         }
@@ -2656,6 +2751,7 @@ impl Habitat {
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
         wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0] + grant[0])
             .min(reborn_core::simulation::WALLET_MAX as i64);
+        wallet[0] -= self.land_coins_spent.get();
         wallet[1] -= self.acorns_spent.get() + self.purchases[1] + self.land_spent.get();
         wallet[1] += grant[1];
         wallet[2] -= self.purchases[2] + self.hearts_spent.get();

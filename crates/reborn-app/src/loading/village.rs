@@ -741,6 +741,16 @@ impl Pan {
     }
 }
 
+/// `0051744c` : animation de révélation d'une parcelle (`58_004`, anim 0),
+/// positionnée sur la parcelle (`+0x240` du `land_lock`).
+#[derive(Clone, Copy)]
+struct LandFx {
+    parcel: (i32, i32),
+    start: u64,
+    world: [f32; 2],
+    duration: u64,
+}
+
 pub(super) struct Projection {
     egg_pause: Option<u64>,
     egg_badges: Option<[usize; 2]>,
@@ -755,6 +765,8 @@ pub(super) struct Projection {
     /// locale (`land_lock` à 1, research/142).
     plots: Vec<(i32, i32)>,
     plot_layers: Vec<([f32; 2], usize)>,
+    /// Effet d'ouverture d'une parcelle (`0051744c` : `58_004`, animation 0).
+    land_fx: std::cell::Cell<Option<LandFx>>,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
     models: Vec<reborn_formats::tables::ElementDef>,
@@ -1153,6 +1165,9 @@ impl Projection {
         }
         let mut family = None;
         let mut sheets = BTreeMap::new();
+        if let Some(sheet) = Sheet::with_factor(cache, 604, 1.33) {
+            sheets.insert(604, sheet);
+        }
         let mut objects = Vec::new();
         let mut prepare =
             |name: &str, x, y| prepare_building(cache, &elements, &mut sheets, &roads, name, x, y);
@@ -1380,6 +1395,7 @@ impl Projection {
             ground_frames,
             plots,
             plot_layers,
+            land_fx: std::cell::Cell::new(None),
             sheets,
             production_starts: {
                 let load = p6_clock::now_ms();
@@ -1437,6 +1453,55 @@ impl Projection {
         let cell = GRID.cell([world[0] as i32, world[1] as i32])?;
         let parcel = reborn_core::land::parcel_at((cell[0], cell[1]))?;
         reborn_core::land::buyable(&self.plots, parcel).then_some(parcel)
+    }
+
+    /// `0051744c` : lance l'animation d'ouverture (`58_004`, animation 0) sur
+    /// la parcelle avant de la libérer (`004e590c` → `0050f44c`).
+    pub(in crate::loading) fn start_land_reveal(&mut self, parcel: (i32, i32), now: u64) -> bool {
+        if !reborn_core::land::buyable(&self.plots, parcel) {
+            return false;
+        }
+        let Some(sheet) = self.sheets.get(&604) else {
+            return false;
+        };
+        let Some(anim) = sheet.header.anims.first().copied() else {
+            return false;
+        };
+        let Some(duration) = Timeline::new(
+            anim,
+            &sheet.header.aframes,
+            sheet.header.frames.len(),
+            DEFAULT_TICK_MS,
+        )
+        .map(|t| t.cycle_ms())
+        else {
+            return false;
+        };
+        // Land lock 7 × 14 : pivot `project(x + 7, y + 14)` (`pose_world`).
+        let Some(world) = pose_world(
+            parcel.0,
+            parcel.1,
+            reborn_core::land::PARCEL_HEIGHT as u16,
+            reborn_core::land::PARCEL_WIDTH as u16,
+        ) else {
+            return false;
+        };
+        self.land_fx.set(Some(LandFx {
+            parcel,
+            start: now,
+            world,
+            duration,
+        }));
+        true
+    }
+
+    pub(in crate::loading) fn land_reveal_done(&self, now: u64) -> Option<(i32, i32)> {
+        let fx = self.land_fx.get()?;
+        (now.saturating_sub(fx.start) >= fx.duration).then_some(fx.parcel)
+    }
+
+    pub(in crate::loading) fn clear_land_reveal(&self) {
+        self.land_fx.set(None);
     }
 
     /// `0050f44c` : ouvre la parcelle (0x400 libéré sur 7 × 14), l'ajoute au
@@ -2031,6 +2096,24 @@ impl Projection {
                 let pivot = screen(world, center, zoom, anchor);
                 let mut item = Item::new(Content::Frame(ground, frame), pivot);
                 item.scale = [zoom * 0.5; 2];
+                items.push(item);
+            }
+            if let (Some(fx), Some(sheet)) = (self.land_fx.get(), self.sheets.get(&604)) {
+                let pivot = screen(fx.world, center, zoom, anchor);
+                let mut item = Item::new(
+                    Content::Animation {
+                        atlas: Atlas {
+                            id: 604,
+                            header: &sheet.header,
+                        },
+                        index: 0,
+                        elapsed_ms: now.saturating_sub(fx.start),
+                        tick_ms: DEFAULT_TICK_MS,
+                        plays: 1,
+                    },
+                    pivot,
+                );
+                item.scale = [zoom * 0.5 * sheet.factor; 2];
                 items.push(item);
             }
         }

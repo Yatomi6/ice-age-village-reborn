@@ -32,6 +32,9 @@ pub(super) struct Dialog {
     notice: bool,
     parcel: (i32, i32),
     price: i64,
+    /// Monnaie débitée : `true` glands (`00517a30`), `false` pièces
+    /// (`00517870`).
+    acorns: bool,
 }
 
 impl Dialog {
@@ -49,7 +52,7 @@ impl Dialog {
             rows[7][5],
             &[rows[6][6] as usize, rows[7][6] as usize],
         )?;
-        let acorn = Sprite::load(cache, 0, &[29])?;
+        let acorn = Sprite::load(cache, 0, &[29, 182])?;
         let notice_sprites = (|| {
             Some((
                 Sprite::load(cache, rows[18][5], &[0])?,
@@ -69,6 +72,7 @@ impl Dialog {
             notice: false,
             parcel: (0, 0),
             price: 0,
+            acorns: true,
         })
     }
 
@@ -78,12 +82,13 @@ impl Dialog {
         lang: &LoadedLang,
         parcel: (i32, i32),
         price: i64,
+        acorns: bool,
     ) -> Option<()> {
-        let text = lang.get("MainLand_Expansion_Confirmation")?;
-        self.message = text.replace("%d", &price.to_string());
+        self.message = lang.get("MessageLandExpansionConfirm")?.to_owned();
         self.notice = false;
         self.parcel = parcel;
         self.price = price;
+        self.acorns = acorns;
         Some(())
     }
 
@@ -99,6 +104,7 @@ impl Dialog {
         self.notice = true;
         self.parcel = parcel;
         self.price = 0;
+        self.acorns = true;
         Some(())
     }
 
@@ -108,6 +114,10 @@ impl Dialog {
 
     pub(super) fn price(&self) -> i64 {
         self.price
+    }
+
+    pub(super) fn acorns(&self) -> bool {
+        self.acorns
     }
 
     fn pos(&self, i: usize, w: i32) -> Vec2 {
@@ -305,6 +315,182 @@ impl Dialog {
                 screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);
                 at.x += font.line_width(text) * scale;
             }
+        }
+    }
+}
+
+
+/// Panneau d'achat d'une extension (P14, table `19_014`, `00516210`).
+///
+/// Fiches : 2 fond (28_002 f37), 3 boîte d'icône (f78), 4 bouton vert
+/// (28_000 f4), 0 barre du bas (28_002 f42), 6 titre, 7 message, 5/1
+/// libellés des deux boutons. Les clés `.LANG` sont `MessageBuyExpansionTitle`,
+/// `MessageBuyExpansion`, et les prix portent l'icône inline `\[29]` (glands)
+/// ou `\[22]` (pièces, `24_000` f182, research 98).
+pub(super) enum PanelClick {
+    None,
+    Close,
+    Acorns,
+    Coins,
+}
+
+pub(super) struct Panel {
+    rows: Vec<Vec<i16>>,
+    frames: Sprite,
+    green: Sprite,
+    icon: Sprite,
+    title: String,
+    message: String,
+    acorn_label: String,
+    coin_label: String,
+    parcel: (i32, i32),
+    acorns_price: i64,
+    coins_price: i64,
+}
+
+impl Panel {
+    pub(super) fn load(cache: &Path, lang: &LoadedLang) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("blobs/19_014.bin")).ok()?)?;
+        if rows.len() != 8 || rows[2][0] != 1 || rows[4][0] != 1 {
+            return None;
+        }
+        let frames = Sprite::load(
+            cache,
+            rows[2][5],
+            &[rows[0][6] as usize, rows[2][6] as usize, rows[3][6] as usize],
+        )?;
+        let green = Sprite::load(cache, rows[4][5], &[rows[4][6] as usize])?;
+        let icon = Sprite::load(cache, 0, &[29, 105, 182])?;
+        Some(Self {
+            rows,
+            frames,
+            green,
+            icon,
+            title: lang.get("MessageBuyExpansionTitle")?.to_owned(),
+            message: lang.get("MessageBuyExpansion")?.to_owned(),
+            acorn_label: lang.get("MessageBuyExpansion1")?.to_owned(),
+            coin_label: lang.get("MessageBuyExpansion2")?.to_owned(),
+            parcel: (0, 0),
+            acorns_price: 0,
+            coins_price: 0,
+        })
+    }
+
+    pub(super) fn prepare(
+        &mut self,
+        parcel: (i32, i32),
+        acorns_price: i64,
+        coins_price: i64,
+    ) -> Option<()> {
+        self.parcel = parcel;
+        self.acorns_price = acorns_price;
+        self.coins_price = coins_price;
+        Some(())
+    }
+
+    pub(super) fn parcel(&self) -> (i32, i32) {
+        self.parcel
+    }
+
+    pub(super) fn acorns_price(&self) -> i64 {
+        self.acorns_price
+    }
+
+    pub(super) fn coins_price(&self) -> i64 {
+        self.coins_price
+    }
+
+    fn pos(&self, i: usize, w: i32) -> Vec2 {
+        let r = &self.rows[i];
+        let x = i32::from(self.rows[2][2]);
+        vec2(f32::from(r[2]) + (x * w / 960 - x) as f32, f32::from(r[3]))
+    }
+
+    fn inside(&self, i: usize, frame: usize, sheet: &Sprite, p: Vec2, w: i32) -> bool {
+        let Some(bounds) = sheet.header.frames.get(frame).and_then(|f| f.bounds) else {
+            return false;
+        };
+        let origin = self.pos(i, w);
+        let x0 = origin.x + f32::from(bounds.x);
+        let y0 = origin.y + f32::from(bounds.y);
+        (x0..=x0 + f32::from(bounds.w)).contains(&p.x)
+            && (y0..=y0 + f32::from(bounds.h)).contains(&p.y)
+    }
+
+    pub(super) fn click(&self, p: Vec2, w: i32) -> PanelClick {
+        if self.inside(4, self.rows[4][6] as usize, &self.green, p, w) {
+            PanelClick::Acorns
+        } else if self.inside(0, self.rows[0][6] as usize, &self.frames, p, w) {
+            PanelClick::Coins
+        } else if self.inside(2, self.rows[2][6] as usize, &self.frames, p, w) {
+            PanelClick::None
+        } else {
+            PanelClick::Close
+        }
+    }
+
+    pub(super) fn draw(&self, hud: &Habitat, screen: &LoadingScreen, size: [u32; 2]) {
+        let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1].max(1) as f32)) as i32;
+        let Some(view) = Viewport::new([w.max(1) as u32, REFERENCE_HEIGHT as u32], size) else {
+            return;
+        };
+        let unit = vec2(
+            size[0] as f32 / w.max(1) as f32,
+            size[1] as f32 / REFERENCE_HEIGHT,
+        );
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+        self.frames
+            .draw(self.rows[2][6] as usize, self.pos(2, w) * unit, unit);
+        self.green
+            .draw(self.rows[4][6] as usize, self.pos(4, w) * unit, unit);
+        self.frames
+            .draw(self.rows[0][6] as usize, self.pos(0, w) * unit, unit);
+        let center = |i: usize| {
+            let r = &self.rows[i];
+            self.pos(i, w) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1))
+        };
+        for (i, text) in [(6, self.title.as_str()), (7, self.message.as_str())] {
+            let scale = (f32::from(self.rows[i][5]) / font.line_width(text)).min(1.);
+            text_layer(
+                screen,
+                view,
+                &screen.font_atlas,
+                &font,
+                text,
+                center(i) + vec2(0., baseline(&screen.font_header, scale)),
+                scale,
+            );
+        }
+        for (i, label, price, frame) in [
+            (5, self.acorn_label.as_str(), self.acorns_price, 29usize),
+            (1, self.coin_label.as_str(), self.coins_price, 182),
+        ] {
+            let text = format!("{} {}", label, price);
+            let advance = self
+                .icon
+                .header
+                .frames
+                .get(frame)
+                .and_then(|f| f.bounds)
+                .map_or(0., |b| f32::from(b.w));
+            let width = font.line_width(&text) + advance;
+            let scale = (f32::from(self.rows[i][5]) / width).min(1.);
+            let mut at =
+                center(i) + vec2(-width * scale / 2., baseline(&screen.font_header, scale));
+            let mut item = Item::new(Content::Text(&font, &text, Align::Left), at.to_array());
+            item.scale = [scale; 2];
+            screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);
+            at.x += font.line_width(&text) * scale;
+            self.icon.draw(frame, at * unit, unit * scale);
         }
     }
 }
