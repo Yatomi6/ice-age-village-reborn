@@ -2,7 +2,8 @@
 
 La [recherche 271](../../research/271-nid-unique-bouton.md) donne les
 adresses : le libellé de la fiche 12 (00573104), le compte à rebours de la
-fiche 13 (00572d74 → 006717d8 → 0072cb8c) et le refus d'achat (004e1838).
+fiche 13 (00572d74 → 006717d8 → 0072cb8c) et le refus d'achat (004e1838 →
+004e2368).
 
 ## Ce qui change
 
@@ -11,26 +12,30 @@ fiche 13 (00572d74 → 006717d8 → 0072cb8c) et le refus d'achat (004e1838).
   ou `MessageContextButtonComplete` selon l'état du nid de l'espèce
   (`00670618`, `006704f8`, `00670738`). États 1 et 4 inchangés.
 - Fiche 13 : quand le nid de l'espèce est en incubation, le prix laisse la
-  place au temps restant du nid, formaté par `0072cb8c` (police 2, `1_002`).
-- Clic de la fiche 3 : un œuf en incubation ou expiré arrête l'achat sans
-  débit, message ni ouverture de P30 ; la nurserie garde un seul œuf.
+  place au temps restant du nid, formaté par `0072cb8c`, dans la **police
+  0x51a** (`1_000`) du prix et du libellé.
+- Clic de la fiche 3 : sur un œuf en incubation ou expiré, aucun achat ni
+  débit ; P30 s'ouvre et, pour l'incubation, la demande d'accélération
+  (`MessageBreedingMenu_AskInstant`, 00671f6c) est posée sur le nid de
+  l'espèce. La nurserie garde un seul œuf.
 
 ## Vérifications
 
-`cargo test --locked -p reborn-app` : 260 réussites, 26 ignorés. Nouveaux
+`cargo test --locked -p reborn-app` : 259 réussites, 26 ignorés. Nouveaux
 tests déterministes : `action_label_follows_habitat_state` (les quatre
 libellés d'état 2/3), `incubation_shows_the_remaining_nest_time`
-(`nest_remaining` + `format_timer`), `an_egg_in_the_nest_blocks_the_baby_purchase`.
+(`nest_remaining` + `format_timer`).
 
 Parcours graphiques en Xvnc privé, `REBORN_P55_LANG=1`,
 `REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh`,
 `REBORN_TEST_CAPTURE=/tmp/oeuf.jV2uM1vN` :
 
 - `market_repurchase_with_three_members` : après l'achat du quatrième
-  paresseux, la fiche 3 de P6 refuse un second achat (soldes et octets de
-  la nurserie inchangés, aucun panneau), puis l'achat redevient possible
-  après l'éclosion. Capture `p6-oeuf.png` : « Élevage en cours » puis
-  « 29 s » sous le libellé.
+  paresseux, la fiche 3 de P6 n'achète plus rien (soldes et octets de la
+  nurserie inchangés), ouvre P30 sur le nid de l'espèce avec
+  `Dialog::Instant`, puis l'achat redevient possible après l'éclosion.
+  Capture `p6-oeuf.png` : « Élevage en cours » puis « 29 s » sous le
+  libellé, dans la police du panneau.
 - `probe_nursery_opens_with_first_egg_and_charges_once`,
   `market_tabs_capture`, `village_egg_lifecycle` : inchangés, réussis.
 

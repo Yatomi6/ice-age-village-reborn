@@ -45,11 +45,16 @@ référencée dans la branche. **Le temps n'est donc pas dans le libellé.**
    clé courte localisée `GameTimeShortSecond` / `GameTimeShortSeconds`
    (`22.pak_001` : « s » / « s » en FR ; `22.pak_000` : « sec » / « secs »
    en EN).
-3. Le texte est peint par `0053f500` (`ELF 0x4b3ef0`) avec la police
-   `UI+0x1cf8` + `0x28e0` — police 2, atlas `1_002` ([76](76-demarrage.md)
-   §2.13) — à l'échelle 1, alignement 3, dans la fiche 13 de `19_006` :
-   centre `(403, 439)`, 194 × 25, juste sous la fiche 12 (centre
-   `(373, 410)`, 247 × 25). Les deux textes sont donc sur **deux lignes**.
+3. Le texte est placé sur la chaîne `sp+0x1b840` (`ELF 0x4b3fb4`, appel
+   `0x3663ec`) puis peint par `00543028` en `ELF 0x4c8280` — `w1 = 0x51a`,
+   échelle 1, alignement 3, opacité 255 — avec la **police `0x51a`**
+   (`UI+0x1cf8` + `0x28d0`, atlas `1_000`, [76](76-demarrage.md) §2.13) :
+   c'est la même police que le prix et le libellé de P6, pas la police 2.
+   La fiche 13 de `19_006` est au centre `(403, 439)`, 194 × 25, juste sous
+   la fiche 12 (centre `(373, 410)`, 247 × 25) : les deux textes sont donc
+   sur **deux lignes**. Le dessin à `0053f500` avec `UI+0x1cf8` + `0x28e0`
+   (`ELF 0x4b3ef0`) appartient à une autre fiche : il est atteint par
+   `0x4a7c70` depuis `00683f84`, pas par la branche du minuteur.
 
 Le prix normal (`00668864`, `0049ab18`, `0049ac34`) n'est pas calculé dans
 cette branche : l'œuf en incubation le remplace.
@@ -67,23 +72,45 @@ refus de tutoriel (`006f7e3c`) il calcule :
   et `004e2368` → P30.
 
 Un œuf de l'espèce **bloque donc tout nouvel achat** depuis la fiche 3, sans
-débit, sans message et sans ouverture de panneau. L'état 3 (prêt) n'entre pas
-dans cette exclusion : c'est `004e250c` / `00670e74` qui lancent la naissance
-(recherche [268](268-achats-bebes.md)). Un nid **libre** est requis pour un
-bébé de plus (états 2/3), ce que le client faisait déjà par
-`nursery_full` / `Dialog::Full`.
+débit. L'état 3 (prêt) n'entre pas dans cette exclusion : c'est
+`004e250c` / `00670e74` qui lancent la naissance (recherche
+[268](268-achats-bebes.md)). Un nid **libre** est requis pour un bébé de plus
+(états 2/3), ce que le client faisait déjà par `nursery_full` /
+`Dialog::Full`.
+
+### Ce que fait la fin de `004e1838` : `004e2368`
+
+Quand `bVar5` est faux — œuf en incubation ou expiré — `004e1838` ne sort
+pas : sa dernière instruction est `FUN_004e2368(param_1)`.
+
+Puis, pour l'état 2/3, `004e2368` :
+
+1. parcourt les trois nids et, sur un nid du même nom en état 3, appelle
+   `00670e74(nursery, index)` (naissance) et s'arrête ;
+2. sinon **`004cc148(param_1)` ouvre P30** (même appel que la recherche 267) ;
+3. puis teste `006704f8` (incubation) et `00670738` (expiré) :
+   - ni l'un ni l'autre → `004e2fc8` (prix, solde, adoption) ;
+   - œuf en incubation → `sfx_ui_select`, lecture du nid de l'espèce et
+     **`00671f6c(nursery, index)`**, la demande d'accélération
+     (`MessageBreedingMenu_AskInstant`, `MessageCashConfirmYes`,
+     `MessageCashConfirmCancel`, `MainWait_Button`) ;
+   - œuf expiré → `sfx_ui_select` et rien de plus.
+
+Le clic sur la fiche 3 pendant une incubation ouvre donc **la nurserie avec
+la demande de finir l'éclosion plus vite**, sans débit et sans second œuf.
 
 ## 4. Ce que le client fait maintenant
 
 - `companion::ButtonLabels` + `action_label` : état 2/3 → prêt / incubation /
   expiré / « Bébé : » selon l'état du nid de l'espèce (`village_egg`), état 1
   et 4 inchangés.
-- `companion::Panel` garde le nom de modèle, charge les trois clés et la
-  police 2 (`1_002`) ; la fiche 13 peint `format_timer(nest_remaining)` à la
-  place du prix quand le nid est en état 2.
-- `hud::breeding_blocks` : `004e1838` refuse l'achat si l'espèce est en
-  incubation ou expirée ; `free_nursery::buy_selected` sort alors sans rien
-  changer.
+- `companion::Panel` garde le nom de modèle et les trois clés ; la fiche 13
+  peint `format_timer(nest_remaining)` à la place du prix quand le nid est
+  en état 2, avec la police `0x51a` (`1_000`) du prix et du libellé.
+- `free_nursery::buy_selected` : sur un œuf de l'espèce en incubation ou
+  expiré, aucun achat ; P30 s'ouvre (`page = Nursery`) et, pour
+  l'incubation seule, `nest_dialog = Some(Dialog::Instant)` sur le nid de
+  l'espèce (`00671f6c`).
 
 ## 5. Limites
 
