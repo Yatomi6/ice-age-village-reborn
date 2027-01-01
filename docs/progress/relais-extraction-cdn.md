@@ -9,7 +9,7 @@
 
 | Livrable | Emplacement |
 |---|---|
-| Notes de format (conteneur DLC, `iris-config`, packs `.amz`) | [`research/263-dlc-gamecontent.md`](../../research/263-dlc-gamecontent.md) |
+| Notes de format (conteneur DLC, `iris-config`, packs `.amz`) | [`research/266-dlc-gamecontent.md`](../../research/266-dlc-gamecontent.md) |
 | Outil d'extraction des DLC | [`tools/iadlc_extract.py`](../../tools/iadlc_extract.py) |
 | Blobs DLC extraits (359, 457 Mo) | `~/iav-cache-cdn/dlc/` + `index.json` |
 | Tables `21_001` 2015 décodées | `~/iav-cache-cdn/tables-2015/` |
@@ -86,12 +86,12 @@ miroirs Iris, dont les noms de fichiers portent l'epoch de publication.
 | 3.5.9a | 2019-11-14 | — |
 
 Les autres versions (3.2.0l, 3.3.0j, 3.5.0i, 3.5.2p…) n'ont **pas** de date
-sourcée dans l'archive : elles restent sans date (UNKNOWN U077).
+sourcée dans l'archive : elles restent sans date (UNKNOWN U080).
 
 ## 2. `iris-config.zip` — la liste d'objets du serveur
 
 Vrai ZIP (`store`), deux entrées JSON (format en
-[263 §2](../../research/263-dlc-gamecontent.md)) :
+[266 §2](../../research/266-dlc-gamecontent.md)) :
 
 | Date | Objets | `ANIMAL_FAMILY` |
 |---|---|---|
@@ -145,7 +145,7 @@ renommée `FUN_BUILDING` entre-temps).
 
 ## 3. Les archives DLC `IADLC-*.zip`
 
-Format décodé et documenté en [263 §1](../../research/263-dlc-gamecontent.md) :
+Format décodé et documenté en [266 §1](../../research/266-dlc-gamecontent.md) :
 en-tête « GameContent » (records de 108 octets terminés par la signature
 `a1 d9 53 51 00 00 00 8c` et deux `u64` d'intervalle), blobs **zlib**, puis
 flux **LZMA « alone »** précédés de `0x7f`.
@@ -164,7 +164,7 @@ Extraction complète avec `python3 tools/iadlc_extract.py --input ~/Downloads
 Conclusion : les DLC contiennent bien les **sprites** d'événement, mais le
 conteneur ne porte **pas** la correspondance blob ↔ numéro d'archive. Un
 animé d'événement ne peut donc pas être relié à sa planche par les seules
-données DLC : c'est l'objet de l'UNKNOWN U078. Ce que les DLC apportent
+données DLC : c'est l'objet de l'UNKNOWN U081. Ce que les DLC apportent
 réellement ici, c'est la **preuve que les planches existent** et leur volume.
 
 ## 4. Packs de version 2015 : comparaison des `21_001`
@@ -189,7 +189,7 @@ la table `21_001` (chiffrée XTEA, clé `0x7FA1E9`) se lit avec le schéma
   non-`up` restants et les 7 `up25…`). En revanche il contient 3 animaux que
   `3.6.9a` n'a plus : `ani_longdan_tiger`, `ani_rattlersaurus`,
   `ani_stagmoose`. Le schéma d'enregistrement de la branche 3.4.0 diffère
-  (U079).
+  (U082).
 - `3.5.2p` contient **la totalité des 36 animaux** de la liste serveur — y
   compris les `up25` du cirque, absents du 3.4.0.
 
@@ -232,7 +232,7 @@ référence complète.
   960 octets, charge utile 7z d'un seul fichier `IADLC.zip_pack` (pas de
   contenu de jeu).
 - Tables `21_0xx` autres que `21_001` : non comparées dans ce lot (la
-  comparaison `21_002` / `21_003` reste à faire, cf. U080).
+  comparaison `21_002` / `21_003` reste à faire, cf. U083).
 
 ## 7. Rapport final — les 36 animaux récupérés
 
@@ -300,14 +300,14 @@ Notes :
 
 ## 8. Inconnues ouvertes ce lot
 
-- **U077** — date de publication des versions 3.2 à 3.5 : aucune source dans
+- **U080** — date de publication des versions 3.2 à 3.5 : aucune source dans
   l'archive (seules 2.2 à 3.1 et 3.5.9a sont datées).
-- **U078** — correspondance blob DLC ↔ numéro d'archive (`46_008`, `48_000`…) :
+- **U081** — correspondance blob DLC ↔ numéro d'archive (`46_008`, `48_000`…) :
   absente du conteneur `GameContent`. Sans elle, un animé d'événement ne peut
   pas être relié à sa planche DLC.
-- **U079** — schéma d'enregistrement `21_001` de la branche 3.4.0 (le parseur
+- **U082** — schéma d'enregistrement `21_001` de la branche 3.4.0 (le parseur
   3.5/3.6 échoue ; 239 noms seulement sont lisibles).
-- **U080** — comparaison `21_002` / `21_003` (prix, catégories de boutique) et
+- **U083** — comparaison `21_002` / `21_003` (prix, catégories de boutique) et
   `21_009` (groupes) des packs 2015 non faite : les 36 animaux ont une
   fiche `21_001` mais leur prix et leur catégorie de boutique restent à
   relever.

@@ -85,7 +85,7 @@ autres font 12 octets à eux tous.
 **Aucune table.** Les charges utiles ne portent aucun nom (recherche de chaînes
 imprimables : 0 résultat) : la correspondance blob ↔ numéro d'archive
 (`46_008`, `48_000`, …) n'est **pas** dans le conteneur. Voir
-[UNKNOWNS](../UNKNOWNS.md) U078.
+[UNKNOWNS](../UNKNOWNS.md) U081.
 
 ## 2. `iris-config.zip` — listes d'objets du serveur
 
@@ -142,5 +142,5 @@ Schéma `21_001` reconstitué en Python (`parse_elements` de
 ## 4. Reste à faire
 
 - Décoder l'en-tête de 194 octets du blob et le pied de record des flux LZMA.
-- Retrouver la correspondance blob DLC ↔ numéro d'archive (U078).
+- Retrouver la correspondance blob DLC ↔ numéro d'archive (U081).
 - Décoder le schéma `21_001` de la branche 3.4.0.
