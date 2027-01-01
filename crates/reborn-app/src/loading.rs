@@ -82,6 +82,54 @@ fn rounded_top(x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color) {
     draw_circle(x + w - r, y + r, r, color);
 }
 
+/// Rectangle arrondi rempli d'un dégradé vertical : macroquad ne sait pas
+/// dégradér un rectangle, on peint donc des bandes dont les coins suivent
+/// l'arrondi.
+fn rounded_gradient(x: f32, y: f32, w: f32, h: f32, radius: f32, top: Color, bottom: Color) {
+    if w <= 0. || h <= 0. {
+        return;
+    }
+    let r = radius.min(w * 0.5).min(h * 0.5);
+    let bands = (h / 2.5).ceil().clamp(2., 80.);
+    let count = bands as i32;
+    let step = h / bands;
+    for index in 0..count {
+        let t = (index as f32 + 0.5) / bands;
+        let mid = y + t * h;
+        // Demi-largeur retirée dans les coins : l'arc d'un disque de rayon r.
+        let off = if mid < y + r {
+            r - (mid - y)
+        } else if mid > y + h - r {
+            r - (y + h - mid)
+        } else {
+            0.
+        };
+        let inset = if off > 0. {
+            r - (r * r - off * off).max(0.).sqrt()
+        } else {
+            0.
+        };
+        draw_rectangle(
+            x + inset,
+            mid - step * 0.5 - 0.5,
+            w - 2. * inset,
+            step + 1.,
+            lerp_color(top, bottom, t),
+        );
+    }
+}
+
+/// Mélange deux couleurs (`t` = 0 rend `a`, `t` = 1 rend `b`).
+fn lerp_color(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0., 1.);
+    Color::new(
+        a.r + (b.r - a.r) * t,
+        a.g + (b.g - a.g) * t,
+        a.b + (b.b - a.b) * t,
+        a.a + (b.a - a.a) * t,
+    )
+}
+
 fn village_point(size: [u32; 2], point: Vec2) -> (Vec2, i32) {
     let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as i32;
     (
@@ -640,233 +688,385 @@ impl LoadingScreen {
     /// titre, onglets, sections, lignes, pied d'aide), sans plaque de jeu,
     /// avec la police des dialogues pour les textes. Les couleurs sont celles
     /// de l'outil, pas des valeurs de jeu.
+    /// Peint le panneau de debug : cadre, barre de titre, onglets, ligne
+    /// d'état, sections, lignes, champs, boutons, pied et aide. Tout est
+    /// dessiné (rectangles arrondis, dégradés, liserés) ; aucun asset du jeu.
     fn debug_paint(&self, layout: &crate::debug_menu::Layout, unit: Vec2, font: &Font<'_>) {
         use crate::debug_menu::Tone;
         // (x, y, largeur, hauteur) à l'écran, depuis l'espace de référence.
         let s = |r: Rect| (r.x * unit.x, r.y * unit.y, r.w * unit.x, r.h * unit.y);
-        let radius = 6. * unit.x;
-        let thin = unit.x;
+        let px = |v: f32| v * unit.x;
+        let py = |v: f32| v * unit.y;
+        let hair = py(1.);
+        let r4 = px(4.);
+        let r8 = px(9.);
+        let accent = rgba(96, 172, 255, 255);
+
+        // -- Cadre : ombre en deux passes, contour, fond en dégradé, arête
+        // claire sur le bord haut.
         let (x, y, w, h) = s(layout.rect);
-        // Ombre portée, bordure, fond : trois rectangles arrondis superposés.
-        rounded_fill(
-            x + 5. * unit.x,
-            y + 7. * unit.y,
-            w,
-            h,
-            radius,
-            rgba(0, 0, 0, 110),
+        rounded_fill(x, y + py(9.), w, h, r8, rgba(0, 0, 0, 40));
+        rounded_fill(x, y + py(3.), w, h, r8, rgba(0, 0, 0, 72));
+        rounded_fill(x, y, w, h, r8, rgba(58, 74, 98, 255));
+        rounded_gradient(
+            x + hair,
+            y + hair,
+            w - 2. * px(1.),
+            h - 2. * hair,
+            (r8 - px(1.)).max(0.),
+            rgba(30, 40, 55, 255),
+            rgba(13, 17, 23, 255),
         );
-        rounded_fill(x, y, w, h, radius, rgba(58, 68, 88, 255));
-        rounded_fill(
-            x + thin,
-            y + thin,
-            w - 2. * thin,
-            h - 2. * thin,
-            (radius - thin).max(0.),
-            rgba(17, 20, 27, 245),
+        draw_rectangle(
+            x + r8,
+            y + hair,
+            w - 2. * r8,
+            px(1.),
+            rgba(255, 255, 255, 20),
         );
-        // Barre de titre, plus claire, arrondie en haut seulement.
+
+        // -- Barre de titre : bandeau plus clair, filet bas, liseré d'accent
+        // à gauche du nom.
         let (tx, ty, tw, th) = s(layout.title_bar);
-        rounded_top(tx, ty, tw, th, (radius - thin).max(0.), rgba(27, 33, 45, 255));
-        // Croix de fermeture et bouton d'aide : deux carrés arrondis.
-        for rect in [layout.close, layout.help_button] {
-            let (bx, by, bw, bh) = s(rect);
-            rounded_fill(bx, by, bw, bh, 4. * unit.x, rgba(42, 50, 66, 255));
-        }
-        // Badges des réglages actifs.
-        for badge in &layout.badges {
-            let (bx, by, bw, bh) = s(badge.rect);
-            rounded_fill(bx, by, bw, bh, bh * 0.5, rgba(40, 52, 74, 255));
-        }
-        // Barre d'onglets : fond, soulignement de l'onglet affiché, badge.
-        for tab in &layout.tabs {
-            let (bx, by, bw, bh) = s(tab.rect);
-            let color = if tab.active {
-                rgba(38, 48, 68, 255)
-            } else {
-                rgba(22, 27, 37, 255)
-            };
-            rounded_fill(bx, by, bw, bh, 4. * unit.x, color);
-            if tab.active {
-                draw_rectangle(bx, by + bh - 2. * unit.y, bw, 2. * unit.y, rgba(86, 150, 255, 255));
-            }
-            if tab.badge {
-                draw_circle(
-                    bx + bw - 6. * unit.x,
-                    by + 6. * unit.y,
-                    3. * unit.x,
-                    rgba(86, 150, 255, 255),
-                );
-            }
-        }
-        // Filet sous la ligne d'état.
-        let (_, sy, _, _) = s(Rect::new(0., layout.status_y + 24., 0., 0.));
-        draw_rectangle(x + thin, sy, w - 2. * thin, thin, rgba(38, 45, 60, 255));
-        // Sections : filet d'entrée.
-        for section in &layout.sections {
-            let (sx, line_y, sw, _) = s(section.rect);
+        rounded_top(tx, ty, tw, th, (r8 - px(1.)).max(0.), rgba(40, 53, 75, 255));
+        rounded_top(
+            tx + px(1.),
+            ty + hair,
+            tw - px(2.),
+            (th - hair) * 0.42,
+            (r8 - px(1.)).max(0.),
+            rgba(255, 255, 255, 12),
+        );
+        draw_rectangle(
+            tx + px(1.),
+            ty + th - hair,
+            tw - px(2.),
+            hair,
+            rgba(16, 22, 32, 255),
+        );
+        // Ombre courte sous la barre de titre : elle la détache des onglets.
+        for step in 0..4 {
             draw_rectangle(
-                sx + 8. * unit.x,
-                line_y,
-                sw - 16. * unit.x,
-                thin,
-                rgba(38, 45, 60, 255),
+                tx + px(1.),
+                ty + th + py(step as f32),
+                tw - px(2.),
+                py(1.),
+                rgba(6, 9, 14, 70 - step * 16),
             );
         }
-        // Lignes : fond de survol ou de sélection, filet, champ, boutons.
+        rounded_fill(
+            tx + px(5.),
+            ty + (th - py(13.)) * 0.5,
+            px(3.),
+            py(13.),
+            px(1.5),
+            accent,
+        );
+
+        // -- Boutons de la barre de titre (`?` et la croix).
+        for (rect, hovered) in [
+            (layout.help_button, layout.help_hovered),
+            (layout.close, layout.close_hovered),
+        ] {
+            let (bx, by, bw, bh) = s(rect);
+            let base = if hovered {
+                rgba(62, 82, 112, 255)
+            } else {
+                rgba(46, 59, 82, 255)
+            };
+            rounded_fill(bx, by, bw, bh, r4, rgba(28, 38, 53, 255));
+            rounded_fill(bx + hair, by + hair, bw - 2. * hair, bh - 2. * hair, r4 - hair, base);
+            rounded_top(
+                bx + hair,
+                by + hair,
+                bw - 2. * hair,
+                (bh - 2. * hair) * 0.5,
+                (r4 - hair).max(0.),
+                rgba(255, 255, 255, 16),
+            );
+        }
+
+        // -- Badges des réglages actifs : pilules bordées d'un bleu sourd.
+        for badge in &layout.badges {
+            let (bx, by, bw, bh) = s(badge.rect);
+            rounded_fill(bx, by, bw, bh, bh * 0.5, rgba(66, 106, 154, 255));
+            rounded_fill(
+                bx + hair,
+                by + hair,
+                bw - 2. * hair,
+                bh - 2. * hair,
+                (bh - 2. * hair) * 0.5,
+                rgba(30, 50, 78, 255),
+            );
+        }
+
+        // -- Barre d'onglets : pilule, reflet, onglet affiché souligné, point
+        // bleu quand un réglage de l'onglet est actif.
+        for tab in &layout.tabs {
+            let (bx, by, bw, bh) = s(tab.rect);
+            if tab.active {
+                rounded_fill(bx, by, bw, bh, r4, rgba(48, 69, 100, 255));
+                rounded_top(
+                    bx + hair,
+                    by + hair,
+                    bw - 2. * hair,
+                    (bh - 2. * hair) * 0.5,
+                    (r4 - hair).max(0.),
+                    rgba(255, 255, 255, 16),
+                );
+                draw_rectangle(
+                    bx + px(7.),
+                    by + bh - py(2.),
+                    bw - px(14.),
+                    py(2.),
+                    accent,
+                );
+            } else if tab.hovered {
+                rounded_fill(bx, by, bw, bh, r4, rgba(31, 41, 57, 255));
+            }
+            if tab.badge {
+                draw_circle(bx + bw - px(5.), by + py(5.), px(2.6), accent);
+            }
+        }
+
+        // -- Ligne d'état : bande plus sombre, encadrée de deux filets.
+        let (sx, sy, sw, sh) = s(layout.status_rect);
+        draw_rectangle(sx, sy, sw, sh, rgba(19, 25, 34, 255));
+        draw_rectangle(sx, sy, sw, hair, rgba(30, 39, 53, 255));
+        draw_rectangle(sx, sy + sh - hair, sw, hair, rgba(30, 39, 53, 255));
+
+        // -- Sections : filet, puis un trait d'accent devant le titre.
+        for section in &layout.sections {
+            let (cx, cy, cw, ch) = s(section.rect);
+            draw_rectangle(cx, cy, cw, hair, rgba(38, 49, 66, 255));
+            rounded_fill(
+                cx + px(1.),
+                cy + (ch - py(11.)) * 0.5,
+                px(3.),
+                py(11.),
+                px(1.5),
+                accent,
+            );
+        }
+
+        // -- Lignes : fond de sélection ou de survol, séparateur, champ,
+        // boutons.
         for row in &layout.rows {
             let (rx, ry, rw, rh) = s(row.rect);
             if row.selected {
-                rounded_fill(rx, ry, rw, rh, 4. * unit.x, rgba(33, 43, 62, 255));
-                draw_rectangle(
-                    rx,
-                    ry + 3. * unit.y,
-                    3. * unit.x,
-                    rh - 6. * unit.y,
-                    rgba(86, 150, 255, 255),
+                rounded_fill(rx, ry + py(1.), rw, rh - py(2.), r4, rgba(37, 57, 86, 255));
+                rounded_fill(rx, ry + py(1.), rw, py(1.), (r4 - px(1.)).max(0.), rgba(255, 255, 255, 14));
+                rounded_fill(
+                    rx + px(1.),
+                    ry + py(6.),
+                    px(3.),
+                    rh - py(12.),
+                    px(1.5),
+                    accent,
                 );
             } else if row.hovered {
-                rounded_fill(rx, ry, rw, rh, 4. * unit.x, rgba(26, 32, 45, 255));
+                rounded_fill(rx, ry + py(1.), rw, rh - py(2.), r4, rgba(25, 33, 46, 255));
+            } else {
+                draw_rectangle(
+                    rx + px(6.),
+                    ry + rh - hair,
+                    rw - px(12.),
+                    hair,
+                    rgba(32, 41, 55, 255),
+                );
             }
-            draw_rectangle(
-                rx + 8. * unit.x,
-                ry + rh - thin,
-                rw - 16. * unit.x,
-                thin,
-                rgba(31, 37, 50, 255),
-            );
             if let Some(field) = &row.field {
                 let (fx, fy, fw, fh) = s(field.rect);
                 let border = if field.focused {
-                    rgba(86, 150, 255, 255)
+                    accent
                 } else if field.changed {
-                    rgba(120, 190, 255, 190)
+                    rgba(96, 132, 180, 255)
                 } else {
-                    rgba(48, 58, 78, 255)
+                    rgba(48, 62, 82, 255)
                 };
-                rounded_fill(fx, fy, fw, fh, 4. * unit.x, border);
-                rounded_fill(
-                    fx + thin,
-                    fy + thin,
-                    fw - 2. * thin,
-                    fh - 2. * thin,
-                    (4. * unit.x - thin).max(0.),
-                    rgba(10, 13, 18, 255),
+                rounded_fill(fx, fy, fw, fh, r4, border);
+                // Creux : le haut du champ est plus sombre que le bas.
+                rounded_gradient(
+                    fx + hair,
+                    fy + hair,
+                    fw - 2. * hair,
+                    fh - 2. * hair,
+                    r4 - hair,
+                    rgba(7, 10, 14, 255),
+                    rgba(17, 22, 30, 255),
                 );
             }
             for button in &row.buttons {
                 let (bx, by, bw, bh) = s(button.rect);
-                let color = match button.tone {
-                    Tone::Normal => rgba(36, 44, 60, 255),
-                    Tone::Hover => rgba(50, 60, 82, 255),
-                    Tone::Pressed => rgba(26, 33, 46, 255),
-                    Tone::Active => rgba(40, 78, 136, 255),
-                    Tone::Disabled => rgba(24, 28, 36, 255),
+                let (base, edge, shine) = match button.tone {
+                    Tone::Normal => (
+                        rgba(40, 51, 70, 255),
+                        rgba(27, 36, 52, 255),
+                        rgba(255, 255, 255, 20),
+                    ),
+                    Tone::Hover => (
+                        rgba(56, 72, 100, 255),
+                        rgba(30, 41, 59, 255),
+                        rgba(255, 255, 255, 26),
+                    ),
+                    Tone::Pressed => (
+                        rgba(26, 34, 48, 255),
+                        rgba(14, 20, 30, 255),
+                        rgba(0, 0, 0, 40),
+                    ),
+                    Tone::Active => (
+                        rgba(42, 92, 160, 255),
+                        rgba(20, 48, 88, 255),
+                        rgba(255, 255, 255, 34),
+                    ),
+                    Tone::Disabled => (
+                        rgba(24, 29, 38, 255),
+                        rgba(17, 22, 30, 255),
+                        rgba(0, 0, 0, 0),
+                    ),
                 };
-                rounded_fill(bx, by, bw, bh, 4. * unit.x, color);
+                rounded_fill(bx, by, bw, bh, r4, edge);
+                rounded_fill(bx + hair, by + hair, bw - 2. * hair, bh - 2. * hair, r4 - hair, base);
+                if button.tone != Tone::Disabled {
+                    rounded_top(
+                        bx + hair,
+                        by + hair,
+                        bw - 2. * hair,
+                        (bh - 2. * hair) * 0.48,
+                        (r4 - hair).max(0.),
+                        shine,
+                    );
+                }
             }
         }
-        // Pied : filet au-dessus de l'aide contextuelle.
-        let (fx, fy, fw, fh) = s(layout.footer.rect);
-        draw_rectangle(fx + 8. * unit.x, fy, fw - 16. * unit.x, thin, rgba(38, 45, 60, 255));
-        let _ = fh;
-        // Aide-mémoire : un panneau opaque par-dessus le reste.
+
+        // -- Pied : filet au-dessus de l'aide contextuelle.
+        let (fx, fy, fw, _) = s(layout.footer.rect);
+        draw_rectangle(fx, fy, fw, hair, rgba(38, 49, 66, 255));
+
+        // -- Aide-mémoire : une fenêtre par-dessus le reste.
         if let Some(help) = &layout.help {
             let (hx, hy, hw, hh) = s(help.rect);
-            rounded_fill(hx, hy, hw, hh, radius, rgba(58, 68, 88, 255));
+            rounded_fill(hx, hy + py(8.), hw, hh, r8, rgba(0, 0, 0, 70));
+            rounded_fill(hx, hy, hw, hh, r8, rgba(58, 74, 98, 255));
+            rounded_gradient(
+                hx + hair,
+                hy + hair,
+                hw - 2. * hair,
+                hh - 2. * hair,
+                (r8 - hair).max(0.),
+                rgba(26, 35, 49, 255),
+                rgba(12, 16, 22, 255),
+            );
+            let (dx, dy, dw, dh) = s(help.head);
+            rounded_top(dx, dy, dw, dh, (r8 - hair).max(0.), rgba(40, 53, 75, 255));
+            draw_rectangle(dx + px(1.), dy + dh - hair, dw - px(2.), hair, rgba(16, 22, 32, 255));
             rounded_fill(
-                hx + thin,
-                hy + thin,
-                hw - 2. * thin,
-                hh - 2. * thin,
-                (radius - thin).max(0.),
-                rgba(20, 24, 32, 250),
+                dx + px(5.),
+                dy + (dh - py(13.)) * 0.5,
+                px(3.),
+                py(13.),
+                px(1.5),
+                accent,
+            );
+            let (cx, cy, cw, chh) = s(help.close);
+            rounded_fill(cx, cy, cw, chh, r4, rgba(28, 38, 53, 255));
+            rounded_fill(cx + hair, cy + hair, cw - 2. * hair, chh - 2. * hair, r4 - hair, rgba(46, 59, 82, 255));
+            rounded_top(
+                cx + hair,
+                cy + hair,
+                cw - 2. * hair,
+                (chh - 2. * hair) * 0.5,
+                (r4 - hair).max(0.),
+                rgba(255, 255, 255, 16),
             );
         }
+
         // -- Textes, groupés par teinte : la couleur est portée par le rendu.
         let body = crate::debug_menu::BODY;
         let mut normal: Vec<(String, [f32; 2], f32, Align)> = Vec::new();
         let mut dim: Vec<(String, [f32; 2], f32, Align)> = Vec::new();
-        let mut accent: Vec<(String, [f32; 2], f32, Align)> = Vec::new();
+        let mut accent_text: Vec<(String, [f32; 2], f32, Align)> = Vec::new();
         let mut muted: Vec<(String, [f32; 2], f32, Align)> = Vec::new();
         let title_scale = crate::debug_menu::TITLE_SCALE;
         // L'aide-mémoire recouvre le panneau : ses textes ne sont pas peints
         // par-dessus, seuls ceux de l'aide le sont.
         if layout.help.is_none() {
-        normal.push((layout.title.clone(), layout.title_at, title_scale, Align::Left));
-        normal.push(("x".to_owned(), layout.close_at, title_scale, Align::Center));
-        normal.push(("?".to_owned(), layout.help_at, title_scale, Align::Center));
-        dim.push((layout.version.clone(), layout.version_at, body, Align::Left));
-        dim.push((layout.status.clone(), layout.status_at, body, Align::Left));
-        dim.push((layout.tab_count.clone(), layout.tab_count_at, body, Align::Right));
-        for badge in &layout.badges {
-            accent.push((badge.text.clone(), badge.text_at, body, Align::Center));
-        }
-        for tab in &layout.tabs {
-            let line = (tab.label.clone(), tab.label_at, body, Align::Center);
-            if tab.active {
-                normal.push(line);
-            } else {
-                dim.push(line);
+            normal.push((layout.title.clone(), layout.title_at, title_scale, Align::Left));
+            normal.push(("x".to_owned(), layout.close_at, title_scale, Align::Center));
+            normal.push(("?".to_owned(), layout.help_at, title_scale, Align::Center));
+            dim.push((layout.version.clone(), layout.version_at, body, Align::Left));
+            dim.push((layout.status.clone(), layout.status_at, body, Align::Left));
+            dim.push((layout.tab_count.clone(), layout.tab_count_at, body, Align::Right));
+            for badge in &layout.badges {
+                accent_text.push((badge.text.clone(), badge.text_at, body, Align::Center));
             }
-        }
-        for section in &layout.sections {
-            accent.push((section.title.clone(), section.at, body, Align::Left));
-        }
-        for row in &layout.rows {
-            let line = (row.label.clone(), row.label_at, body, Align::Left);
-            if row.disabled {
-                muted.push(line);
-            } else if row.selected {
-                normal.push(line);
-            } else {
-                dim.push(line);
+            for tab in &layout.tabs {
+                let line = (tab.label.clone(), tab.label_at, body, Align::Center);
+                if tab.active {
+                    normal.push(line);
+                } else {
+                    dim.push(line);
+                }
             }
-            if !row.value.is_empty() {
-                let line = (row.value.clone(), row.value_at, body, Align::Right);
+            for section in &layout.sections {
+                accent_text.push((section.title.clone(), section.at, body, Align::Left));
+            }
+            for row in &layout.rows {
+                let line = (row.label.clone(), row.label_at, body, Align::Left);
                 if row.disabled {
                     muted.push(line);
-                } else if row.changed {
-                    accent.push(line);
-                } else {
+                } else if row.selected {
                     normal.push(line);
+                } else {
+                    dim.push(line);
+                }
+                if !row.value.is_empty() {
+                    let line = (row.value.clone(), row.value_at, body, Align::Right);
+                    if row.disabled {
+                        muted.push(line);
+                    } else if row.changed {
+                        accent_text.push(line);
+                    } else {
+                        normal.push(line);
+                    }
+                }
+                if !row.unit.is_empty() {
+                    dim.push((row.unit.clone(), row.unit_at, body, Align::Left));
+                }
+                if let Some(field) = &row.field {
+                    let line = (field.text.clone(), field.text_at, body, Align::Right);
+                    if field.changed {
+                        accent_text.push(line);
+                    } else {
+                        normal.push(line);
+                    }
+                }
+                for button in &row.buttons {
+                    let line = (button.label.clone(), button.label_at, body, Align::Center);
+                    match button.tone {
+                        Tone::Disabled => muted.push(line),
+                        Tone::Active => accent_text.push(line),
+                        _ => normal.push(line),
+                    }
                 }
             }
-            if !row.unit.is_empty() {
-                dim.push((row.unit.clone(), row.unit_at, body, Align::Left));
+            for (line, at) in &layout.footer.hint {
+                normal.push((line.clone(), *at, body, Align::Left));
             }
-            if let Some(field) = &row.field {
-                let line = (field.text.clone(), field.text_at, body, Align::Right);
-                if field.changed {
-                    accent.push(line);
-                } else {
-                    normal.push(line);
-                }
-            }
-            for button in &row.buttons {
-                let line = (button.label.clone(), button.label_at, body, Align::Center);
-                if button.tone == Tone::Disabled {
-                    muted.push(line);
-                } else {
-                    normal.push(line);
-                }
-            }
-        }
-        for (line, at) in &layout.footer.hint {
-            normal.push((line.clone(), *at, body, Align::Left));
-        }
-        dim.push((
-            layout.footer.keys.clone(),
-            layout.footer.keys_at,
-            body,
-            Align::Left,
-        ));
+            dim.push((
+                layout.footer.keys.clone(),
+                layout.footer.keys_at,
+                body,
+                Align::Left,
+            ));
         }
         if let Some(help) = &layout.help {
             normal.push((help.title.clone(), help.title_at, title_scale, Align::Left));
+            normal.push(("x".to_owned(), help.close_at, title_scale, Align::Center));
             for line in &help.lines {
                 if !line.key.is_empty() {
-                    accent.push((line.key.clone(), line.key_at, body, Align::Right));
+                    accent_text.push((line.key.clone(), line.key_at, body, Align::Right));
                 }
                 normal.push((line.effect.clone(), line.effect_at, body, Align::Left));
             }
@@ -880,9 +1080,9 @@ impl LoadingScreen {
             return;
         };
         let groups: [(Vec<(String, [f32; 2], f32, Align)>, [f32; 3]); 4] = [
-            (normal, [0.88, 0.91, 0.95]),
-            (dim, [0.60, 0.65, 0.74]),
-            (accent, [0.58, 0.80, 1.0]),
+            (normal, [0.89, 0.92, 0.96]),
+            (dim, [0.62, 0.68, 0.78]),
+            (accent_text, [0.58, 0.81, 1.0]),
             (muted, [0.36, 0.40, 0.47]),
         ];
         for (group, tint) in groups {
@@ -894,10 +1094,7 @@ impl LoadingScreen {
             let items: Vec<Item<'_>> = group
                 .iter()
                 .map(|(text, at, scale, align)| {
-                    let mut item = Item::new(
-                        Content::Text(font, text.as_str(), *align),
-                        *at,
-                    );
+                    let mut item = Item::new(Content::Text(font, text.as_str(), *align), *at);
                     item.layer = 1;
                     item.scale = [*scale, *scale];
                     item
