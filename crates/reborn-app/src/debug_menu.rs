@@ -9,9 +9,12 @@
 //! Activation : `REBORN_DEBUG_MENU=1` autorise le menu, `F1` l'ouvre ou le
 //! ferme ; `REBORN_DEBUG_MENU=open` l'ouvre dès le lancement.
 //!
-//! Le panneau est découpé en **onglets** (Ressources, Gains, Temps,
-//! Progression, Session) ; la ligne d'état sous les onglets montre l'horloge
-//! de jeu (date UTC) et l'état des réglages actifs.
+//! Le panneau est un **outil sombre** : barre de titre (nom, version, badges
+//! des réglages actifs, aide, croix), barre d'onglets (onglet actif souligné,
+//! badge, compteur), ligne d'état (horloge de jeu), grille de lignes (libellé
+//! à gauche, valeur ou champ aligné, unité, contrôles à droite) et pied d'aide
+//! contextuelle. Le clavier navigue de ligne en ligne (`Haut`/`Bas`), ajuste la
+//! valeur (`Gauche`/`Droite`), saisit (`Entrée`) ; la molette change d'onglet.
 //!
 //! L'horloge de jeu passe par `p6_clock::now_ms()`, qui lit [`clock`] ici :
 //! gel, avance et accélération s'appliquent donc partout à la fois.
@@ -22,6 +25,19 @@ use std::sync::OnceLock;
 
 /// Variable d'environnement qui autorise le menu (fermé par défaut).
 pub const ENV: &str = "REBORN_DEBUG_MENU";
+
+/// Version du client, suivie du SHA court quand `REBORN_BUILD_SHA` est posé à
+/// la compilation. Affichée dans la barre de titre du panneau.
+pub fn version_text() -> &'static str {
+    static VALUE: OnceLock<String> = OnceLock::new();
+    VALUE.get_or_init(|| {
+        let base = concat!("v", env!("CARGO_PKG_VERSION"));
+        match option_env!("REBORN_BUILD_SHA") {
+            Some(sha) if !sha.is_empty() => format!("{base} {}", &sha[..sha.len().min(7)]),
+            _ => base.to_owned(),
+        }
+    })
+}
 
 /// Catégorie d'objet dont la durée de production est modifiable.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -74,6 +90,9 @@ pub enum Gain {
     Coins,
 }
 
+/// Nombre d'onglets du panneau.
+pub const TAB_COUNT: usize = 5;
+
 /// Onglet du panneau.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Tab {
@@ -86,7 +105,7 @@ pub enum Tab {
 
 impl Tab {
     /// Ordre d'affichage et des touches `1`…`5`.
-    pub const ALL: [Tab; 5] = [
+    pub const ALL: [Tab; TAB_COUNT] = [
         Tab::Resources,
         Tab::Gains,
         Tab::Time,
@@ -110,6 +129,10 @@ impl Tab {
 
     fn next(self) -> Tab {
         Tab::ALL[(self.index() + 1) % Tab::ALL.len()]
+    }
+
+    fn previous(self) -> Tab {
+        Tab::ALL[(self.index() + Tab::ALL.len() - 1) % Tab::ALL.len()]
     }
 }
 
@@ -154,6 +177,34 @@ const ADVANCE_STEPS: [(&str, i64); 4] = [
 /// Bornes d'une avance saisie au clavier, en minutes.
 const MAX_ADVANCE_MINUTES: i64 = 525_600;
 const MINUTE: i64 = 60_000;
+/// Bornes d'un multiplicateur ou d'un diviseur saisi au clavier.
+const SETTING_MAX: i64 = 10_000;
+
+/// Préréglage de session : n'utilise que les réglages existants du panneau.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Preset {
+    /// Niveau 10, 50 000 pièces, 1 000 glands.
+    FreePlay,
+    /// Horloge de jeu à ×10.
+    FastTime,
+    /// Tous les réglages de session à zéro, horloge comprise.
+    ResetAll,
+}
+
+impl Preset {
+    pub fn title(self) -> &'static str {
+        match self {
+            Preset::FreePlay => "Profil jeu libre",
+            Preset::FastTime => "Temps x10",
+            Preset::ResetAll => "Tout remettre à zéro",
+        }
+    }
+}
+
+/// Niveau et soldes visés par le préréglage « Profil jeu libre ».
+const FREE_LEVEL: u32 = 10;
+const FREE_COINS: i64 = 50_000;
+const FREE_ACORNS: i64 = 1_000;
 
 /// Réglages de la session. `Default` = aucun effet sur le jeu.
 #[derive(Clone, Debug, PartialEq)]
@@ -190,6 +241,18 @@ pub struct State {
     /// Vrai après la première image : `REBORN_DEBUG_MENU=open` n'ouvre le
     /// panneau qu'une fois, `F1` garde ensuite la main.
     started: bool,
+    /// Ligne sélectionnée par onglet (navigation clavier), gardée en session.
+    selected: [usize; TAB_COUNT],
+    /// Aide-mémoire affiché (touche `?` ou bouton).
+    help: bool,
+    /// Décalage du panneau, en unités de référence (glisser la barre de titre).
+    offset: (f32, f32),
+    /// Appui maintenu : action répétée et instant du prochain rappel (ms).
+    repeat: Option<(Action, u64)>,
+    /// Bouton actuellement appuyé (état `appuyé`).
+    pressed: Option<Action>,
+    /// Glissement en cours : décalage et pointeur au départ.
+    drag: Option<(f32, f32, f32, f32)>,
 }
 
 impl Default for State {
@@ -213,6 +276,12 @@ impl Default for State {
             edit: None,
             fresh: false,
             started: false,
+            selected: [0; TAB_COUNT],
+            help: false,
+            offset: (0., 0.),
+            repeat: None,
+            pressed: None,
+            drag: None,
         }
     }
 }
@@ -225,10 +294,23 @@ impl State {
             Resource::Hearts => &mut self.hearts,
         }
     }
+    fn grant(&self, resource: Resource) -> i64 {
+        match resource {
+            Resource::Coins => self.coins,
+            Resource::Acorns => self.acorns,
+            Resource::Hearts => self.hearts,
+        }
+    }
     fn mult_mut(&mut self, gain: Gain) -> &mut u32 {
         match gain {
             Gain::Xp => &mut self.xp_mult,
             Gain::Coins => &mut self.coin_mult,
+        }
+    }
+    fn mult(&self, gain: Gain) -> u32 {
+        match gain {
+            Gain::Xp => self.xp_mult,
+            Gain::Coins => self.coin_mult,
         }
     }
     fn div(&self, kind: Kind) -> u32 {
@@ -244,6 +326,22 @@ impl State {
             Kind::Attraction => &mut self.attraction_div,
             Kind::Decoration => &mut self.deco_div,
         }
+    }
+
+    /// Vrai quand aucun réglage de session ne s'écarte du défaut : le
+    /// préréglage « Tout remettre à zéro » n'a alors rien à faire.
+    fn at_defaults(&self) -> bool {
+        self.coins == 0
+            && self.acorns == 0
+            && self.hearts == 0
+            && self.xp_mult == 1
+            && self.coin_mult == 1
+            && self.animal_div == 1
+            && self.attraction_div == 1
+            && self.deco_div == 1
+            && self.speed == 1
+            && self.frozen.is_none()
+            && self.advance_ms == 0
     }
 
     // -- Horloge de jeu ---------------------------------------------------
@@ -425,18 +523,25 @@ pub fn force(f: impl FnOnce(&mut State)) {
 }
 
 /// Remet tous les réglages de session à zéro (aucun effet sur le jeu lui-même).
-/// L'horloge de jeu revient au temps réel.
+/// L'horloge de jeu revient au temps réel. La mémoire de session du panneau
+/// (onglet, ligne sélectionnée, position, aide) est conservée.
 pub fn reset() {
     with(|s| {
         let open = s.open;
         let shots = s.shots;
         let started = s.started;
         let tab = s.tab;
+        let selected = s.selected;
+        let help = s.help;
+        let offset = s.offset;
         *s = State {
             open,
             shots,
             started,
             tab,
+            selected,
+            help,
+            offset,
             ..State::default()
         }
     });
@@ -489,12 +594,24 @@ pub enum Click {
     Command(Command),
 }
 
+/// État visuel d'un bouton ou d'un onglet.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Tone {
+    Normal,
+    Hover,
+    Pressed,
+    /// Option en cours (vitesse active, onglet affiché, réglage posé).
+    Active,
+    /// Contrôle sans effet possible ici (grisé, insensible au clic).
+    Disabled,
+}
+
 /// Ce qu'un bouton du panneau déclenche.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-enum Action {
+pub enum Action {
     /// Ouvre la saisie d'un champ (« indiquer la valeur que l'on veut »).
     Edit(Field),
-    /// `reset` vrai remet la ressource à zéro.
+    /// `zero` vrai remet la ressource à zéro.
     Grant(Resource, i64, bool),
     Mult(Gain, bool),
     Div(Kind, bool),
@@ -509,6 +626,31 @@ enum Action {
     Speed(u32),
     /// Avance de l'horloge de jeu, en millisecondes.
     Advance(i64),
+    Preset(Preset),
+    /// Sélectionne une ligne (navigation clavier et pied d'aide).
+    Select(usize),
+    /// Ouvre ou ferme l'aide-mémoire.
+    Help,
+    /// Ferme le panneau.
+    Close,
+    /// Glisse le panneau par sa barre de titre.
+    Drag,
+    /// Ramène le panneau à sa position d'origine.
+    Recenter,
+}
+
+impl Action {
+    /// Vrai quand l'action se répète tant que le bouton est maintenu.
+    fn repeats(self) -> bool {
+        matches!(
+            self,
+            Action::Grant(_, _, false)
+                | Action::Mult(_, _)
+                | Action::Div(_, _)
+                | Action::Speed(_)
+                | Action::Advance(_)
+        )
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -517,37 +659,54 @@ struct Hit {
     action: Action,
 }
 
-/// Espace de référence du HUD (960 × 640), comme les panneaux du jeu.
+// -- Grille ---------------------------------------------------------------
+//
+// Espace de référence du HUD : 960 x 640 comme les panneaux du jeu, la
+// largeur réelle dépend du rapport de la fenêtre (`bounds`).
+
 const X: f32 = 16.;
 const Y: f32 = 74.;
-const W: f32 = 600.;
-/// Largeur maximale du panneau, dans l'espace de référence du HUD (960 × 640).
+/// Largeur de base du panneau, et bornes (unités de référence).
+const W: f32 = 800.;
+const MIN_W: f32 = 560.;
 const MAX_W: f32 = 900.;
-/// Largeur forfaitaire d'un caractère de la ligne d'état, pour que la plaque
-/// reste plus large que le texte rendu (la mesure de la police sous-estime
-/// les chiffres).
-const STATUS_CHAR: f32 = 11.;
-/// Marge sur la largeur mesurée d'un libellé de bouton ou d'onglet.
-const LABEL_FIT: f32 = 1.12;
-const ROW: f32 = 30.;
-const PAD: f32 = 12.;
-/// Hauteur réservée au titre au-dessus de la barre d'onglets.
-const TITLE: f32 = 26.;
-/// Ordonnée de la barre d'onglets, sous le titre du panneau.
-const TABS_Y: f32 = Y + TITLE + 8.;
-/// Décalage de la colonne des boutons depuis le bord gauche du panneau.
-const COLUMN: f32 = 300.;
-const BUTTON_H: f32 = 24.;
-/// Colonne et largeur des champs de saisie.
-const FIELD_X: f32 = X + 216.;
-/// Colonne de départ d'une ligne sans champ (boutons seuls).
-const FREE_X: f32 = X + 196.;
-const FIELD_W: f32 = 74.;
-const BUTTON_PAD: f32 = 8.;
+const PAD: f32 = 14.;
+const TITLE_H: f32 = 34.;
+const TABS_H: f32 = 30.;
+const STATUS_H: f32 = 26.;
+const ROW_H: f32 = 34.;
+const SECTION_H: f32 = 26.;
+const BUTTON_H: f32 = 22.;
+const BUTTON_PAD: f32 = 6.;
 const BUTTON_GAP: f32 = 5.;
+/// Marge sur la largeur mesurée d'un libellé : la mesure de la police
+/// sous-estime les chiffres d'environ 10 %.
+const LABEL_FIT: f32 = 1.12;
+/// Colonnes de la grille, depuis le bord gauche du panneau.
+const COL_LABEL: f32 = 14.;
+const COL_VALUE: f32 = 350.;
+const COL_UNIT: f32 = 360.;
+const COL_CTRL: f32 = 470.;
+const FIELD_W: f32 = 110.;
+const FIELD_PAD: f32 = 6.;
+const BADGE_PAD: f32 = 8.;
+const BADGE_GAP: f32 = 6.;
+const BUTTON_W: f32 = 24.;
+/// Échelle du texte du corps par rapport à la police de jeu ; le titre, la
+/// version et le nom du panneau restent à 1.
+pub const BODY: f32 = 0.8;
+pub const TITLE_SCALE: f32 = 1.;
+/// Hauteur d'une ligne de texte du corps, déduite de la police : c'est la
+/// même pour tout le panneau.
+fn body_line(line_height: f32) -> f32 {
+    line_height * BODY
+}
 /// Longueur maximale d'une valeur saisie, et niveau le plus haut du panneau.
 const MAX_DIGITS: usize = 9;
 const MAX_LEVEL: u32 = 99;
+/// Délai avant répétition d'un bouton maintenu, et période des rappels (ms).
+const REPEAT_DELAY_MS: u64 = 420;
+const REPEAT_PERIOD_MS: u64 = 60;
 /// Touches `1`…`5` qui choisissent l'onglet.
 const TAB_KEYS: [KeyCode; 5] = [
     KeyCode::Key1,
@@ -557,10 +716,28 @@ const TAB_KEYS: [KeyCode; 5] = [
     KeyCode::Key5,
 ];
 
+/// Aide-mémoire : le tableau des touches du panneau.
+const HELP_KEYS: [(&str, &str); 11] = [
+    ("F1", "ouvrir / fermer le panneau"),
+    ("Haut / Bas", "ligne sélectionnée (Tab / Maj+Tab aussi)"),
+    ("Gauche / Droite", "ajuster la valeur de la ligne"),
+    ("Entrée", "saisir la valeur, ou activer la ligne"),
+    ("Espace", "basculer le réglage à deux états (gel)"),
+    ("Échap", "annuler la saisie, puis fermer"),
+    ("1 à 5", "onglet (ou clic sur l'onglet)"),
+    ("Molette", "onglet précédent / suivant"),
+    ("Ctrl+C", "copier libellé et valeur (sortie standard)"),
+    ("?", "cette aide"),
+    ("Clic", "sélectionner une ligne, appuyer sur un bouton"),
+];
+
 /// Un bouton du panneau, dans l'espace de référence.
 pub struct Button {
     pub label: String,
     pub rect: Rect,
+    pub tone: Tone,
+    /// Origine du libellé : x au centre du bouton, y en haut du texte.
+    pub label_at: [f32; 2],
 }
 
 /// Bouton de la barre d'onglets : libellé, rectangle et onglet affiché.
@@ -568,6 +745,11 @@ pub struct TabButton {
     pub label: String,
     pub rect: Rect,
     pub active: bool,
+    /// Vrai quand un réglage de cet onglet s'écarte du défaut.
+    pub badge: bool,
+    /// Vrai quand le pointeur est sur l'onglet.
+    pub hovered: bool,
+    pub label_at: [f32; 2],
 }
 
 /// Champ de saisie d'une ligne : sa valeur et son rectangle.
@@ -576,26 +758,117 @@ pub struct FieldBox {
     pub rect: Rect,
     /// Vrai quand la saisie est en cours (le client l'éclaire).
     pub focused: bool,
+    /// Vrai quand la valeur s'écarte du défaut (accent).
+    pub changed: bool,
+    /// Origine du texte : aligné à droite du champ.
+    pub text_at: [f32; 2],
+}
+
+/// Badge des réglages actifs, dans la barre de titre.
+pub struct Badge {
+    pub text: String,
+    pub rect: Rect,
+    /// x au centre du badge, y en haut du texte.
+    pub text_at: [f32; 2],
+}
+
+/// Titre de section, avec le filet qui le sépare de la section précédente.
+pub struct Section {
+    pub title: String,
+    pub rect: Rect,
+    pub at: [f32; 2],
 }
 
 /// Une ligne du panneau : son texte, son champ et ses boutons.
 pub struct Row {
+    pub index: usize,
     pub label: String,
-    pub y: f32,
+    /// Origine du libellé (aligné à gauche).
+    pub label_at: [f32; 2],
+    /// Valeur affichée à droite du libellé quand la ligne n'a pas de champ.
+    pub value: String,
+    /// Origine de la valeur (alignée à droite).
+    pub value_at: [f32; 2],
+    /// Unité affichée après la valeur ou le champ.
+    pub unit: String,
+    pub unit_at: [f32; 2],
+    /// Zone entière de la ligne : clic, survol et sélection.
+    pub rect: Rect,
     pub field: Option<FieldBox>,
     pub buttons: Vec<Button>,
+    pub selected: bool,
+    pub hovered: bool,
+    /// Vrai quand la valeur s'écarte du défaut (accent).
+    pub changed: bool,
+    /// Vrai quand la ligne entière est grisée.
+    pub disabled: bool,
+    /// Aide contextuelle de la ligne (pied du panneau).
+    pub hint: String,
+    /// Effet en une ligne, pour l'aide-mémoire.
+    pub effect: String,
 }
 
-/// Mise en page complète, en unités de référence. Le client la peint avec
-/// les plaques et la police du jeu ; les rectangles servent aussi au clic.
+/// Ligne de l'aide-mémoire : une touche et son effet.
+pub struct HelpLine {
+    pub key: String,
+    pub key_at: [f32; 2],
+    pub effect: String,
+    pub effect_at: [f32; 2],
+}
+
+/// Aide-mémoire affiché par-dessus le panneau.
+pub struct HelpPanel {
+    pub rect: Rect,
+    /// Bandeau de titre de la fenêtre d'aide.
+    pub head: Rect,
+    pub title: String,
+    pub title_at: [f32; 2],
+    /// Croix de fermeture de l'aide.
+    pub close: Rect,
+    pub close_at: [f32; 2],
+    pub lines: Vec<HelpLine>,
+}
+
+/// Pied du panneau : aide de la ligne survolée ou sélectionnée, puis le
+/// rappel des touches.
+pub struct Footer {
+    pub rect: Rect,
+    /// Lignes de l'aide contextuelle, déjà enveloppées à la largeur du panneau.
+    pub hint: Vec<(String, [f32; 2])>,
+    pub keys: String,
+    pub keys_at: [f32; 2],
+}
+
+/// Mise en page complète, en unités de référence. Le client la peint ; les
+/// rectangles servent aussi au clic.
 pub struct Layout {
     pub rect: Rect,
+    pub title_bar: Rect,
     pub title: String,
+    pub title_at: [f32; 2],
+    pub version: String,
+    pub version_at: [f32; 2],
+    pub help_button: Rect,
+    pub close: Rect,
+    /// Origine du libellé de la croix et du bouton d'aide.
+    pub close_at: [f32; 2],
+    pub help_at: [f32; 2],
+    pub badges: Vec<Badge>,
     pub tabs: Vec<TabButton>,
+    pub tab_count: String,
+    pub tab_count_at: [f32; 2],
     /// Ligne d'état : horloge de jeu et réglages actifs, et sa hauteur.
     pub status: String,
-    pub status_y: f32,
+    pub status_at: [f32; 2],
+    /// Bande de la ligne d'état (fond et filets).
+    pub status_rect: Rect,
+    /// Vrai quand le pointeur est sur le bouton d'aide ou la croix.
+    pub help_hovered: bool,
+    pub close_hovered: bool,
+    pub sections: Vec<Section>,
     pub rows: Vec<Row>,
+    pub footer: Footer,
+    pub help: Option<HelpPanel>,
 }
 
 fn step_up(value: u32, steps: &[u32]) -> u32 {
@@ -611,49 +884,29 @@ fn step_down(value: u32, steps: &[u32]) -> u32 {
         .unwrap_or(value)
 }
 
-/// Range un bouton à droite du précédent et retient son rectangle.
-fn push_button(
-    row: &mut Row,
-    hits: &mut Vec<Hit>,
-    x: &mut f32,
-    label: &str,
-    action: Action,
-    measure: &dyn Fn(&str) -> f32,
-) {
-    // La mesure de la police sous-estime les chiffres d'environ 10 % : le
-    // bouton prend une marge pour que son libellé reste dans la plaque.
-    let width = measure(label) * LABEL_FIT + BUTTON_PAD * 2.;
-    let rect = Rect::new(*x, row.y, width, BUTTON_H);
-    row.buttons.push(Button {
-        label: label.to_owned(),
-        rect,
-    });
-    hits.push(Hit { rect, action });
-    *x += width + BUTTON_GAP;
+/// Nombre avec séparateur de milliers par une espace (« 5 000 »).
+fn grouped(value: i64) -> String {
+    let digits = value.unsigned_abs().to_string();
+    let mut out = String::new();
+    for (index, c) in digits.chars().enumerate() {
+        if index > 0 && (digits.len() - index) % 3 == 0 {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    if value < 0 {
+        out.insert(0, '-');
+    }
+    out
 }
 
-/// Ajoute une ligne au panneau.
-fn push_row(rows: &mut Vec<Row>, label: String, y: f32) {
-    rows.push(Row {
-        label,
-        y,
-        field: None,
-        buttons: Vec::new(),
-    });
-}
-
-/// Ajoute le champ de saisie d'une ligne et retient son rectangle.
-fn push_field(row: &mut Row, hits: &mut Vec<Hit>, field: Field, text: String, focused: bool) {
-    let rect = Rect::new(FIELD_X, row.y, FIELD_W, BUTTON_H);
-    row.field = Some(FieldBox {
-        text,
-        rect,
-        focused,
-    });
-    hits.push(Hit {
-        rect,
-        action: Action::Edit(field),
-    });
+/// Nombre signé pour un badge (« +5 000 »).
+fn signed(value: i64) -> String {
+    if value >= 0 {
+        format!("+{}", grouped(value))
+    } else {
+        grouped(value)
+    }
 }
 
 /// Date et heure UTC lisibles pour un instant en millisecondes epoch.
@@ -715,289 +968,1072 @@ fn status_text(state: &State, real: u64) -> String {
     parts.join(" | ")
 }
 
-/// Mise en page, sans fenêtre ni variable d'environnement : c'est elle que
-/// les tests vérifient.
-fn lay(view: &View, state: &State, real: u64, measure: &dyn Fn(&str) -> f32) -> (Layout, Vec<Hit>) {
-    let mut rows: Vec<Row> = Vec::new();
-    let mut hits: Vec<Hit> = Vec::new();
-    let mut tabs: Vec<TabButton> = Vec::new();
-    let editing = state.edit.as_ref().map(|(field, _)| *field);
-    // Texte d'un champ : la saisie en cours, sinon la valeur courante.
-    let text = |field: Field| match &state.edit {
-        Some((edited, buffer)) if *edited == field => buffer.clone(),
-        _ => field_text(field, view, state),
-    };
-    // Barre d'onglets, sous le titre.
-    let mut x = X + PAD;
-    for tab in Tab::ALL {
-        let label = tab.title();
-        let width = measure(label) * LABEL_FIT + BUTTON_PAD * 2.;
-        let rect = Rect::new(x, TABS_Y, width, BUTTON_H);
-        tabs.push(TabButton {
-            label: label.to_owned(),
-            rect,
-            active: tab == state.tab,
-        });
-        hits.push(Hit {
-            rect,
-            action: Action::Show(tab),
-        });
-        x += width + BUTTON_GAP;
+/// Badges de la barre de titre : les réglages de session actifs, du plus
+/// lisible au plus discret. Au-delà de la place disponible, le panneau en
+/// garde autant qu'il peut et compte les autres (`+2`).
+fn active_badges(state: &State) -> Vec<String> {
+    let mut out = Vec::new();
+    if state.frozen.is_some() {
+        out.push("gelé".to_owned());
     }
-    // Les lignes commencent sous la barre d'onglets et la ligne d'état.
-    let mut y = TABS_Y + ROW * 2.;
-    match state.tab {
+    if state.speed != 1 {
+        out.push(format!("x{}", state.speed));
+    }
+    if state.advance_ms > 0 {
+        out.push(format!("+{}", span_text(state.advance_ms)));
+    }
+    if state.xp_mult != 1 {
+        out.push(format!("XP x{}", state.xp_mult));
+    }
+    if state.coin_mult != 1 {
+        out.push(format!("récolte x{}", state.coin_mult));
+    }
+    for (kind, label) in [
+        (Kind::Animal, "animaux"),
+        (Kind::Attraction, "attractions"),
+        (Kind::Decoration, "décors"),
+    ] {
+        let div = state.div(kind);
+        if div != 1 {
+            out.push(format!("{label} /{div}"));
+        }
+    }
+    for (resource, label) in [
+        (Resource::Coins, "pièces"),
+        (Resource::Acorns, "glands"),
+        (Resource::Hearts, "coeurs"),
+    ] {
+        let grant = state.grant(resource);
+        if grant != 0 {
+            out.push(format!("{label} {}", signed(grant)));
+        }
+    }
+    out
+}
+
+/// Un bouton et son état, avant mise en page.
+#[derive(Clone, Debug, PartialEq)]
+struct SpecButton {
+    label: String,
+    action: Action,
+    tone: Tone,
+}
+
+/// Ligne du panneau avant mise en page : c'est la source unique de la grille
+/// et du clavier (`Haut`/`Bas`, `Gauche`/`Droite`, `Entrée`, `Espace`).
+#[derive(Clone, Debug, PartialEq)]
+struct RowSpec {
+    label: String,
+    value: String,
+    unit: String,
+    /// Aide longue du pied de panneau (bornes, défaut, détail).
+    hint: String,
+    /// Effet en une ligne, pour l'aide-mémoire (`?`).
+    effect: String,
+    field: Option<Field>,
+    buttons: Vec<SpecButton>,
+    dec: Option<Action>,
+    inc: Option<Action>,
+    activate: Option<Action>,
+    changed: bool,
+    disabled: bool,
+}
+
+/// Contenu d'un onglet : titres de section et lignes, dans l'ordre.
+#[derive(Clone, Debug, PartialEq)]
+enum Content {
+    Section(&'static str),
+    Row(RowSpec),
+}
+
+fn tone(disabled: bool) -> Tone {
+    if disabled {
+        Tone::Disabled
+    } else {
+        Tone::Normal
+    }
+}
+
+/// Multiplicateur ou diviseur : la valeur s'écarte-t-elle du défaut (1) ?
+fn moved(value: u32) -> bool {
+    value != 1
+}
+
+/// Lignes d'un onglet. Pure : la mise en page et le clavier la lisent tous les
+/// deux, les tests la vérifient sans fenêtre.
+fn specs(tab: Tab, view: &View, state: &State) -> Vec<Content> {
+    let mut out: Vec<Content> = Vec::new();
+    match tab {
         // Solde du porte-monnaie : champ de la valeur voulue, puis − / + / 0.
         Tab::Resources => {
-            for (field, resource, label, step) in [
-                (Field::Coins, Resource::Coins, "Pièces", COINS_STEP),
-                (Field::Acorns, Resource::Acorns, "Glands", ACORNS_STEP),
-                (Field::Hearts, Resource::Hearts, "Coeurs", HEART_STEP),
+            out.push(Content::Section("Porte-monnaie"));
+            for (field, resource, label, unit, step) in [
+                (
+                    Field::Coins,
+                    Resource::Coins,
+                    "Pièces",
+                    "pièces",
+                    COINS_STEP,
+                ),
+                (
+                    Field::Acorns,
+                    Resource::Acorns,
+                    "Glands",
+                    "glands",
+                    ACORNS_STEP,
+                ),
+                (
+                    Field::Hearts,
+                    Resource::Hearts,
+                    "Coeurs",
+                    "coeurs",
+                    HEART_STEP,
+                ),
             ] {
-                push_row(&mut rows, label.to_owned(), y);
-                let row = rows.last_mut().expect("ligne ajoutée");
-                push_field(row, &mut hits, field, text(field), editing == Some(field));
-                let mut x = X + COLUMN;
-                push_button(
-                    row,
-                    &mut hits,
-                    &mut x,
-                    "-",
-                    Action::Grant(resource, -step, false),
-                    measure,
-                );
-                push_button(
-                    row,
-                    &mut hits,
-                    &mut x,
-                    "+",
-                    Action::Grant(resource, step, false),
-                    measure,
-                );
-                push_button(
-                    row,
-                    &mut hits,
-                    &mut x,
-                    "0",
-                    Action::Grant(resource, 0, true),
-                    measure,
-                );
-                y += ROW;
+                let granted = state.grant(resource);
+                out.push(Content::Row(RowSpec {
+                    label: label.to_owned(),
+                    value: String::new(),
+                    unit: unit.to_owned(),
+                    effect: "solde visé, différence ajoutée au portefeuille".to_owned(),
+                    hint: format!(
+                        "{label} : saisir le solde visé, la différence est ajoutée au porte-monnaie. \
+                         Les boutons empilent un ajout de session ({}/{}).",
+                        signed(step),
+                        signed(-step)
+                    ),
+                    field: Some(field),
+                    buttons: vec![
+                        SpecButton {
+                            label: "-".to_owned(),
+                            action: Action::Grant(resource, -step, false),
+                            tone: Tone::Normal,
+                        },
+                        SpecButton {
+                            label: "+".to_owned(),
+                            action: Action::Grant(resource, step, false),
+                            tone: Tone::Normal,
+                        },
+                        SpecButton {
+                            label: "0".to_owned(),
+                            action: Action::Grant(resource, 0, true),
+                            tone: tone(granted == 0),
+                        },
+                    ],
+                    dec: Some(Action::Grant(resource, -step, false)),
+                    inc: Some(Action::Grant(resource, step, false)),
+                    activate: None,
+                    changed: granted != 0,
+                    disabled: false,
+                }));
             }
         }
         // Multiplicateurs de gains : XP et pièces de récolte.
         Tab::Gains => {
-            for (field, gain, label) in [
-                (Field::XpMult, Gain::Xp, "XP gagnée x"),
-                (Field::CoinMult, Gain::Coins, "Pièces récoltées x"),
+            out.push(Content::Section("Multiplicateurs de gains"));
+            for (field, gain, label, what) in [
+                (Field::XpMult, Gain::Xp, "XP gagnée", "l'XP des récoltes"),
+                (
+                    Field::CoinMult,
+                    Gain::Coins,
+                    "Pièces récoltées",
+                    "les pièces d'une récolte",
+                ),
             ] {
-                push_row(&mut rows, label.to_owned(), y);
-                let row = rows.last_mut().expect("ligne ajoutée");
-                push_field(row, &mut hits, field, text(field), editing == Some(field));
-                let mut x = X + COLUMN;
-                push_button(
-                    row,
-                    &mut hits,
-                    &mut x,
-                    "-",
-                    Action::Mult(gain, false),
-                    measure,
-                );
-                push_button(
-                    row,
-                    &mut hits,
-                    &mut x,
-                    "+",
-                    Action::Mult(gain, true),
-                    measure,
-                );
-                y += ROW;
+                let value = state.mult(gain);
+                out.push(Content::Row(RowSpec {
+                    label: label.to_owned(),
+                    value: String::new(),
+                    unit: "x".to_owned(),
+                    effect: "multiplicateur de gain (1…10 000)".to_owned(),
+                    hint: format!(
+                        "{label} : multiplie {what}. 1…{}, défaut 1.",
+                        grouped(SETTING_MAX)
+                    ),
+                    field: Some(field),
+                    buttons: vec![
+                        SpecButton {
+                            label: "-".to_owned(),
+                            action: Action::Mult(gain, false),
+                            tone: tone(value == GAIN_STEPS[0]),
+                        },
+                        SpecButton {
+                            label: "+".to_owned(),
+                            action: Action::Mult(gain, true),
+                            tone: tone(value == *GAIN_STEPS.last().unwrap_or(&1)),
+                        },
+                    ],
+                    dec: Some(Action::Mult(gain, false)),
+                    inc: Some(Action::Mult(gain, true)),
+                    activate: None,
+                    changed: moved(value),
+                    disabled: false,
+                }));
             }
         }
         // Horloge de jeu : gel, vitesse, avances, puis diviseurs de durée.
         Tab::Time => {
             let frozen = state.frozen.is_some();
-            push_row(
-                &mut rows,
-                format!("Gel : {}", if frozen { "gelé" } else { "en marche" }),
-                y,
-            );
-            let row = rows.last_mut().expect("ligne ajoutée");
-            let mut x = X + COLUMN;
-            push_button(
-                row,
-                &mut hits,
-                &mut x,
-                if frozen { "Dégeler" } else { "Geler" },
-                Action::Freeze(!frozen),
-                measure,
-            );
-            y += ROW;
-
-            push_row(&mut rows, format!("Vitesse : x{}", state.speed), y);
-            let row = rows.last_mut().expect("ligne ajoutée");
-            let mut x = X + COLUMN;
-            for mult in SPEED_STEPS {
-                push_button(
-                    row,
-                    &mut hits,
-                    &mut x,
-                    &format!("x{mult}"),
-                    Action::Speed(mult),
-                    measure,
-                );
-            }
-            y += ROW;
-
-            push_row(&mut rows, "Avance".to_owned(), y);
-            let row = rows.last_mut().expect("ligne ajoutée");
-            let mut x = FREE_X;
-            for (label, ms) in ADVANCE_STEPS {
-                push_button(row, &mut hits, &mut x, label, Action::Advance(ms), measure);
-            }
-            y += ROW;
-
-            push_row(&mut rows, "Avance (minutes)".to_owned(), y);
-            let row = rows.last_mut().expect("ligne ajoutée");
-            push_field(
-                row,
-                &mut hits,
-                Field::Advance,
-                text(Field::Advance),
-                editing == Some(Field::Advance),
-            );
-            y += ROW;
-
-            for (kind, label) in [
-                (Kind::Animal, "Durée animaux /"),
-                (Kind::Attraction, "Durée attractions /"),
-                (Kind::Decoration, "Durée décors /"),
+            out.push(Content::Section("Horloge de jeu"));
+            let toggle = Action::Freeze(!frozen);
+            out.push(Content::Row(RowSpec {
+                label: "Gel".to_owned(),
+                value: if frozen { "gelé" } else { "en marche" }.to_owned(),
+                unit: String::new(),
+                effect: "fige l'horloge de jeu (Espace)".to_owned(),
+                hint:
+                    "Gel : fige l'horloge de jeu, donc les productions, les oeufs, les quêtes et \
+                       les badges. Défaut : en marche. Espace bascule ce réglage."
+                        .to_owned(),
+                field: None,
+                buttons: vec![SpecButton {
+                    label: if frozen { "Dégeler" } else { "Geler" }.to_owned(),
+                    action: toggle,
+                    tone: if frozen { Tone::Active } else { Tone::Normal },
+                }],
+                dec: None,
+                inc: None,
+                activate: Some(toggle),
+                changed: frozen,
+                disabled: false,
+            }));
+            out.push(Content::Row(RowSpec {
+                label: "Vitesse".to_owned(),
+                value: format!("x{}", state.speed),
+                unit: String::new(),
+                effect: "multiplie l'écoulement de l'horloge".to_owned(),
+                hint: "Vitesse : multiplie l'écoulement de l'horloge de jeu (x1 = temps réel, \
+                       x60 = une minute de jeu par seconde). Défaut 1."
+                    .to_owned(),
+                field: None,
+                buttons: SPEED_STEPS
+                    .iter()
+                    .map(|&mult| SpecButton {
+                        label: format!("x{mult}"),
+                        action: Action::Speed(mult),
+                        tone: if state.speed == mult {
+                            Tone::Active
+                        } else {
+                            Tone::Normal
+                        },
+                    })
+                    .collect(),
+                dec: (state.speed > SPEED_STEPS[0])
+                    .then(|| Action::Speed(step_down(state.speed, &SPEED_STEPS))),
+                inc: (state.speed < *SPEED_STEPS.last().unwrap_or(&1))
+                    .then(|| Action::Speed(step_up(state.speed, &SPEED_STEPS))),
+                activate: None,
+                changed: moved(state.speed),
+                disabled: false,
+            }));
+            out.push(Content::Row(RowSpec {
+                label: "Avance".to_owned(),
+                value: if state.advance_ms > 0 {
+                    format!("+{}", span_text(state.advance_ms))
+                } else {
+                    String::new()
+                },
+                unit: String::new(),
+                effect: "décale l'horloge de la durée choisie".to_owned(),
+                hint: "Avance : décale l'horloge de jeu de la durée choisie, gelée ou non. \
+                       Défaut 0, jamais de recul."
+                    .to_owned(),
+                field: None,
+                buttons: ADVANCE_STEPS
+                    .iter()
+                    .map(|(label, ms)| SpecButton {
+                        label: (*label).to_owned(),
+                        action: Action::Advance(*ms),
+                        tone: Tone::Normal,
+                    })
+                    .collect(),
+                dec: None,
+                inc: None,
+                activate: None,
+                changed: state.advance_ms > 0,
+                disabled: false,
+            }));
+            out.push(Content::Row(RowSpec {
+                label: "Avance (minutes)".to_owned(),
+                value: String::new(),
+                unit: "min".to_owned(),
+                effect: "minutes ajoutées à l'horloge de jeu".to_owned(),
+                hint: format!(
+                    "Avance (minutes) : minutes ajoutées à l'horloge de jeu. 0…{}, défaut 0.",
+                    grouped(MAX_ADVANCE_MINUTES)
+                ),
+                field: Some(Field::Advance),
+                buttons: Vec::new(),
+                dec: Some(Action::Advance(-MINUTE)),
+                inc: Some(Action::Advance(MINUTE)),
+                activate: None,
+                changed: state.advance_ms > 0,
+                disabled: false,
+            }));
+            out.push(Content::Section("Durées de production"));
+            for (kind, label, what) in [
+                (Kind::Animal, "Durée animaux", "des habitats"),
+                (Kind::Attraction, "Durée attractions", "des attractions"),
+                (Kind::Decoration, "Durée décors", "des décors"),
             ] {
-                let field = Field::Div(kind);
-                push_row(&mut rows, label.to_owned(), y);
-                let row = rows.last_mut().expect("ligne ajoutée");
-                push_field(row, &mut hits, field, text(field), editing == Some(field));
-                let mut x = X + COLUMN;
-                push_button(
-                    row,
-                    &mut hits,
-                    &mut x,
-                    "-",
-                    Action::Div(kind, false),
-                    measure,
-                );
-                push_button(
-                    row,
-                    &mut hits,
-                    &mut x,
-                    "+",
-                    Action::Div(kind, true),
-                    measure,
-                );
-                y += ROW;
+                let value = state.div(kind);
+                out.push(Content::Row(RowSpec {
+                    label: label.to_owned(),
+                    value: String::new(),
+                    unit: "/".to_owned(),
+                    effect: "divise la durée de production".to_owned(),
+                    hint: format!(
+                        "{label} : divise la durée de production {what}. 1…{}, défaut 1.",
+                        grouped(SETTING_MAX)
+                    ),
+                    field: Some(Field::Div(kind)),
+                    buttons: vec![
+                        SpecButton {
+                            label: "-".to_owned(),
+                            action: Action::Div(kind, false),
+                            tone: tone(value == TIME_STEPS[0]),
+                        },
+                        SpecButton {
+                            label: "+".to_owned(),
+                            action: Action::Div(kind, true),
+                            tone: tone(value == *TIME_STEPS.last().unwrap_or(&1)),
+                        },
+                    ],
+                    dec: Some(Action::Div(kind, false)),
+                    inc: Some(Action::Div(kind, true)),
+                    activate: None,
+                    changed: moved(value),
+                    disabled: false,
+                }));
             }
         }
         // Niveau et tutoriel.
         Tab::Progression => {
-            push_row(
-                &mut rows,
-                format!("Niveau {} (XP {}/{})", view.level, view.xp, view.threshold),
-                y,
-            );
-            let row = rows.last_mut().expect("ligne ajoutée");
-            push_field(
-                row,
-                &mut hits,
-                Field::Level,
-                text(Field::Level),
-                editing == Some(Field::Level),
-            );
-            let mut x = X + COLUMN;
-            push_button(
-                row,
-                &mut hits,
-                &mut x,
-                "+1",
-                Action::One(Command::LevelUp),
-                measure,
-            );
-            push_button(
-                row,
-                &mut hits,
-                &mut x,
-                "-1",
-                Action::One(Command::LevelDown),
-                measure,
-            );
-            push_button(
-                row,
-                &mut hits,
-                &mut x,
-                "XP plein",
-                Action::One(Command::FillXp),
-                measure,
-            );
-            y += ROW;
-
-            push_row(&mut rows, format!("Tutoriel : {}", view.stage), y);
-            let row = rows.last_mut().expect("ligne ajoutée");
-            let mut x = X + COLUMN;
-            push_button(
-                row,
-                &mut hits,
-                &mut x,
-                "Sauter le tuto",
-                Action::One(Command::SkipTutorial),
-                measure,
-            );
-            y += ROW;
+            out.push(Content::Section("Progression"));
+            let over = view.level >= MAX_LEVEL;
+            out.push(Content::Row(RowSpec {
+                label: "Niveau".to_owned(),
+                value: String::new(),
+                unit: format!("1…{MAX_LEVEL}"),
+                effect: "niveau visé, posé directement".to_owned(),
+                hint: format!(
+                    "Niveau {} (XP {}/{}). Saisir le niveau visé : il est posé directement, \
+                     comme une descente. +1 passe par la vraie montée de niveau.",
+                    view.level, view.xp, view.threshold
+                ),
+                field: Some(Field::Level),
+                buttons: vec![
+                    SpecButton {
+                        label: "+1".to_owned(),
+                        action: Action::One(Command::LevelUp),
+                        tone: tone(over),
+                    },
+                    SpecButton {
+                        label: "-1".to_owned(),
+                        action: Action::One(Command::LevelDown),
+                        tone: tone(view.level <= 1),
+                    },
+                    SpecButton {
+                        label: "XP plein".to_owned(),
+                        action: Action::One(Command::FillXp),
+                        tone: tone(view.xp + 1 >= view.threshold),
+                    },
+                ],
+                dec: Some(Action::One(Command::LevelDown)),
+                inc: Some(Action::One(Command::LevelUp)),
+                activate: None,
+                changed: false,
+                disabled: false,
+            }));
+            out.push(Content::Section("Tutoriel"));
+            let done = view.stage == "Terminé";
+            out.push(Content::Row(RowSpec {
+                label: "Tutoriel".to_owned(),
+                value: view.stage.to_owned(),
+                unit: String::new(),
+                effect: "rejoue les étapes du tutoriel".to_owned(),
+                hint: "Tutoriel : rejoue toutes les étapes avec les fonctions du jeu (famille, \
+                       habitat, oeuf, niveau 2). Sans effet si la famille est déjà installée."
+                    .to_owned(),
+                field: None,
+                buttons: vec![SpecButton {
+                    label: "Sauter le tuto".to_owned(),
+                    action: Action::One(Command::SkipTutorial),
+                    tone: tone(done),
+                }],
+                dec: None,
+                inc: None,
+                activate: Some(Action::One(Command::SkipTutorial)),
+                changed: false,
+                disabled: done,
+            }));
         }
-        // Actions générales de la session.
+        // Préréglages et actions générales de la session.
         Tab::Session => {
-            push_row(&mut rows, String::new(), y);
-            let row = rows.last_mut().expect("ligne ajoutée");
-            let mut x = FREE_X;
-            push_button(row, &mut hits, &mut x, "capture", Action::Shot, measure);
-            push_button(
-                row,
-                &mut hits,
-                &mut x,
-                "réinitialiser",
-                Action::Zero,
-                measure,
-            );
-            y += ROW;
-            push_row(
-                &mut rows,
-                "Réglages de session : rien n'est écrit sur disque.".to_owned(),
-                y,
-            );
-            y += ROW;
+            out.push(Content::Section("Préréglages de session"));
+            for (preset, hint, effect) in [
+                (
+                    Preset::FreePlay,
+                    format!(
+                        "Profil jeu libre : niveau {}, {} pièces et {} glands, par les mêmes \
+                         réglages que les onglets.",
+                        FREE_LEVEL,
+                        grouped(FREE_COINS),
+                        grouped(FREE_ACORNS)
+                    ),
+                    "niveau 10, 50 000 pièces, 1 000 glands",
+                ),
+                (
+                    Preset::FastTime,
+                    "Temps x10 : pose la vitesse de l'horloge de jeu à x10.".to_owned(),
+                    "pose la vitesse de l'horloge à x10",
+                ),
+                (
+                    Preset::ResetAll,
+                    "Tout remettre à zéro : annule tous les réglages de session, horloge \
+                     comprise."
+                        .to_owned(),
+                    "annule tous les réglages de session",
+                ),
+            ] {
+                let idle = preset == Preset::ResetAll && state.at_defaults();
+                out.push(Content::Row(RowSpec {
+                    label: preset.title().to_owned(),
+                    value: String::new(),
+                    unit: String::new(),
+                    effect: effect.to_owned(),
+                    hint,
+                    field: None,
+                    buttons: vec![SpecButton {
+                        label: "Appliquer".to_owned(),
+                        action: Action::Preset(preset),
+                        tone: tone(idle),
+                    }],
+                    dec: None,
+                    inc: None,
+                    activate: None,
+                    changed: false,
+                    disabled: idle,
+                }));
+            }
+            out.push(Content::Section("Session"));
+            out.push(Content::Row(RowSpec {
+                label: "Capture".to_owned(),
+                value: String::new(),
+                unit: String::new(),
+                effect: "écrit /tmp/reborn-debug-<n>.png".to_owned(),
+                hint: "Capture : écrit la copie de l'écran dans /tmp/reborn-debug-<n>.png."
+                    .to_owned(),
+                field: None,
+                buttons: vec![SpecButton {
+                    label: "capture PNG".to_owned(),
+                    action: Action::Shot,
+                    tone: Tone::Normal,
+                }],
+                dec: None,
+                inc: None,
+                activate: None,
+                changed: false,
+                disabled: false,
+            }));
+            out.push(Content::Row(RowSpec {
+                label: "Réinitialiser".to_owned(),
+                value: String::new(),
+                unit: String::new(),
+                effect: "remet les réglages de session à zéro".to_owned(),
+                hint: "Réinitialiser : remet tous les réglages de session à zéro, horloge \
+                       comprise ; le panneau reste ouvert et l'onglet ne change pas."
+                    .to_owned(),
+                field: None,
+                buttons: vec![SpecButton {
+                    label: "réinitialiser".to_owned(),
+                    action: Action::Zero,
+                    tone: tone(state.at_defaults()),
+                }],
+                dec: None,
+                inc: None,
+                activate: None,
+                changed: false,
+                disabled: false,
+            }));
+            out.push(Content::Row(RowSpec {
+                label: "Panneau".to_owned(),
+                value: format!("{}, {}", X + state.offset.0, Y + state.offset.1),
+                unit: String::new(),
+                effect: "glisser la barre de titre pour déplacer".to_owned(),
+                hint: "Panneau : glisser la barre de titre pour le déplacer ; la position reste \
+                       en session et n'est jamais écrite sur disque."
+                    .to_owned(),
+                field: None,
+                buttons: vec![SpecButton {
+                    label: "Recentrer".to_owned(),
+                    action: Action::Recenter,
+                    tone: if state.offset == (0., 0.) {
+                        Tone::Disabled
+                    } else {
+                        Tone::Normal
+                    },
+                }],
+                dec: None,
+                inc: None,
+                activate: None,
+                changed: state.offset != (0., 0.),
+                disabled: false,
+            }));
+            out.push(Content::Row(RowSpec {
+                label: "Aide".to_owned(),
+                value: String::new(),
+                unit: String::new(),
+                effect: "affiche ce tableau des touches".to_owned(),
+                hint: "Aide : tableau des touches et effet de chaque réglage de l'onglet affiché."
+                    .to_owned(),
+                field: None,
+                buttons: vec![SpecButton {
+                    label: "?".to_owned(),
+                    action: Action::Help,
+                    tone: if state.help {
+                        Tone::Active
+                    } else {
+                        Tone::Normal
+                    },
+                }],
+                dec: None,
+                inc: None,
+                activate: Some(Action::Help),
+                changed: false,
+                disabled: false,
+            }));
         }
     }
-    let height = y - Y + PAD;
+    out
+}
+
+/// Largeur mesurée d'un texte du corps, avec la marge des chiffres.
+fn body_width(text: &str, measure: &dyn Fn(&str) -> f32) -> f32 {
+    measure(text) * BODY * LABEL_FIT
+}
+
+/// Largeur d'un bouton ou d'un onglet pour son libellé.
+fn control_width(label: &str, measure: &dyn Fn(&str) -> f32) -> f32 {
+    body_width(label, measure) + BUTTON_PAD * 2.
+}
+
+/// Enveloppe un texte à la largeur donnée : découpe aux espaces, sans jamais
+/// couper un mot plus long que la ligne (il reste seul sur sa ligne).
+fn wrap(text: &str, width: f32, measure: &dyn Fn(&str) -> f32) -> Vec<String> {
+    let mut lines: Vec<String> = Vec::new();
+    let mut current = String::new();
+    for word in text.split_whitespace() {
+        let candidate = if current.is_empty() {
+            word.to_owned()
+        } else {
+            format!("{current} {word}")
+        };
+        if current.is_empty() || body_width(&candidate, measure) <= width {
+            current = candidate;
+        } else {
+            lines.push(std::mem::take(&mut current));
+            current = word.to_owned();
+        }
+    }
+    if !current.is_empty() || lines.is_empty() {
+        lines.push(current);
+    }
+    lines
+}
+
+/// Métriques verticales de la police des dialogues : hauteur de ligne et
+/// montée (distance du haut de la ligne à la ligne de base, où le texte est
+/// posé). Lues dans l'atlas `1_000` par le client.
+#[derive(Clone, Copy, Debug)]
+pub struct Metrics {
+    pub line_height: f32,
+    pub ascent: f32,
+}
+
+/// Origine (ligne de base) d'un texte de `scale` centré verticalement dans
+/// une bande de `height` qui commence en `top`.
+fn baseline(top: f32, height: f32, metrics: Metrics, scale: f32) -> f32 {
+    top + ((height - metrics.line_height * scale) * 0.5).max(0.) + metrics.ascent * scale
+}
+
+/// Ligne de base d'un texte du corps centré dans une bande.
+fn body_baseline(top: f32, height: f32, metrics: Metrics) -> f32 {
+    baseline(top, height, metrics, BODY)
+}
+
+/// Ligne de base d'un texte de titre centré dans une bande.
+fn title_baseline(top: f32, height: f32, metrics: Metrics) -> f32 {
+    baseline(top, height, metrics, TITLE_SCALE)
+}
+
+/// Touche de navigation ou d'activation du panneau.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Nav {
+    Up,
+    Down,
+    Left,
+    Right,
+    Enter,
+    Space,
+}
+
+/// Mise en page, sans fenêtre ni variable d'environnement : c'est elle que
+/// les tests vérifient.
+fn lay(
+    view: &View,
+    state: &State,
+    real: u64,
+    hover: Option<Vec2>,
+    bounds: Vec2,
+    metrics: Metrics,
+    measure: &dyn Fn(&str) -> f32,
+) -> (Layout, Vec<Hit>) {
+    let mut hits: Vec<Hit> = Vec::new();
+    let contents = specs(state.tab, view, state);
+    let editing = state.edit.as_ref().map(|(field, _)| *field);
+    let pressed = state.pressed;
+    // Texte d'un champ : la saisie en cours, sinon la valeur courante.
+    let text = |field: Field| match &state.edit {
+        Some((edited, buffer)) if *edited == field => buffer.clone(),
+        _ => field_text(field, view, state),
+    };
     let status = status_text(state, real);
-    // La ligne d'état peut être longue (date, gel, vitesse, avance) : la
-    // plaque s'élargit pour la contenir, sans dépasser l'espace de référence.
-    let width = W
-        .max(measure(&status).max(status.chars().count() as f32 * STATUS_CHAR) + 2. * PAD + 14.)
-        .min(MAX_W);
-    (
-        Layout {
-            rect: Rect::new(X, Y, width, height),
-            title: "MENU DEBUG - outil de développement (F1)".to_owned(),
-            tabs,
-            status,
-            status_y: TABS_Y + ROW,
-            rows,
-        },
-        hits,
-    )
+    let title = "Menu debug".to_owned();
+    let version = version_text().to_owned();
+    let badges_text = active_badges(state);
+
+    // -- Largeur : le contenu le plus large décide, borné par l'espace de
+    // référence et par la largeur maximale du panneau.
+    let widest_controls = contents
+        .iter()
+        .filter_map(|content| match content {
+            Content::Row(row) => Some(row),
+            Content::Section(_) => None,
+        })
+        .map(|row| {
+            row.buttons
+                .iter()
+                .map(|button| control_width(&button.label, measure))
+                .sum::<f32>()
+                + BUTTON_GAP * (row.buttons.len().saturating_sub(1)) as f32
+        })
+        .fold(0., f32::max);
+    let title_w = measure(&title) * LABEL_FIT + 18. + 8.;
+    let version_w = body_width(&version, measure) + 10.;
+    let badges_w: f32 = badges_text
+        .iter()
+        .map(|badge| body_width(badge, measure) + 2. * BADGE_PAD)
+        .sum::<f32>()
+        + BADGE_GAP * (badges_text.len().saturating_sub(1)) as f32;
+    let title_needed = title_w + version_w + badges_w + 10. + 2. * (BUTTON_W + 6.) + PAD;
+    let status_w = measure(&status) * LABEL_FIT + 2. * PAD + 4.;
+    let mut width = W
+        .max(status_w)
+        .max(COL_CTRL + widest_controls + PAD)
+        .max(title_needed)
+        .clamp(MIN_W, MAX_W);
+    // Jamais plus large que l'espace de référence disponible : `bounds.x` est
+    // la largeur du canevas pour le rapport de la fenêtre.
+    width = width.min((bounds.x - X - 4.).max(MIN_W));
+
+    let ox = X + state.offset.0;
+    let oy = Y + state.offset.1;
+    let title_bar = Rect::new(ox, oy, width, TITLE_H);
+    let close = Rect::new(
+        ox + width - PAD - BUTTON_W + 4.,
+        oy + (TITLE_H - BUTTON_W) * 0.5,
+        BUTTON_W,
+        BUTTON_W,
+    );
+    let help_button = Rect::new(close.x - 6. - BUTTON_W, close.y, BUTTON_W, BUTTON_W);
+    // La barre de titre se glisse : le hit est posé avant les boutons pour
+    // qu'un bouton reste prioritaire.
+    hits.push(Hit {
+        rect: title_bar,
+        action: Action::Drag,
+    });
+    hits.push(Hit {
+        rect: help_button,
+        action: Action::Help,
+    });
+    hits.push(Hit {
+        rect: close,
+        action: Action::Close,
+    });
+
+    // Badges des réglages actifs, alignés sur la droite avant les boutons.
+    let left_of_badges = help_button.x - 10.;
+    let width_of = |text: &str| body_width(text, measure) + 2. * BADGE_PAD;
+    // Combien de badges tiennent dans `available` ?
+    let fit = |available: f32| -> usize {
+        let mut used = 0.;
+        let mut count = 0;
+        for text in &badges_text {
+            let step = if count == 0 {
+                width_of(text)
+            } else {
+                width_of(text) + BADGE_GAP
+            };
+            if used + step > available {
+                break;
+            }
+            used += step;
+            count += 1;
+        }
+        count
+    };
+    let available = (left_of_badges - (ox + title_w + version_w)).max(0.);
+    let mut kept = fit(available);
+    let mut counter = (kept < badges_text.len()).then(|| badges_text.len() - kept);
+    if let Some(count) = counter {
+        // Le compteur « +N » prend la place d'un badge.
+        let reserve = width_of(&format!("+{count}")) + BADGE_GAP;
+        kept = fit((available - reserve).max(0.));
+        counter = Some(badges_text.len() - kept);
+    }
+    let mut badges: Vec<Badge> = Vec::new();
+    let mut shown: Vec<String> = badges_text.iter().take(kept).cloned().collect();
+    if let Some(count) = counter {
+        shown.push(format!("+{count}"));
+    }
+    let total: f32 = shown.iter().map(|text| width_of(text)).sum::<f32>()
+        + BADGE_GAP * (shown.len().saturating_sub(1)) as f32;
+    let mut badge_x = (left_of_badges - total).max(ox + title_w + version_w);
+    for badge in shown {
+        let w = width_of(&badge);
+        let rect = Rect::new(badge_x, oy + (TITLE_H - 18.) * 0.5, w, 18.);
+        badges.push(Badge {
+            text: badge,
+            rect,
+            text_at: [rect.x + w * 0.5, body_baseline(rect.y, rect.h, metrics)],
+        });
+        badge_x += w + BADGE_GAP;
+    }
+
+    // -- Barre d'onglets.
+    let tabs_y = oy + TITLE_H;
+    let mut tabs: Vec<TabButton> = Vec::new();
+    let mut x = ox + PAD;
+    for tab in Tab::ALL {
+        let label = tab.title();
+        let w = control_width(label, measure);
+        let rect = Rect::new(x, tabs_y + 3., w, TABS_H - 6.);
+        tabs.push(TabButton {
+            label: label.to_owned(),
+            rect,
+            active: tab == state.tab,
+            badge: tab_has_setting(tab, state),
+            hovered: hover.is_some_and(|point| rect.contains(point)),
+            label_at: [rect.x + w * 0.5, body_baseline(rect.y, rect.h, metrics)],
+        });
+        hits.push(Hit {
+            rect,
+            action: Action::Show(tab),
+        });
+        x += w + BUTTON_GAP;
+    }
+    let tab_count = format!("{}/{}", state.tab.index() + 1, Tab::ALL.len());
+    let tab_count_at = [ox + width - PAD, body_baseline(tabs_y, TABS_H, metrics)];
+
+    // -- Ligne d'état (horloge de jeu).
+    let status_y = tabs_y + TABS_H;
+    let status_at = [ox + PAD, body_baseline(status_y, STATUS_H, metrics)];
+
+    // -- Lignes : une par réglage, sur la grille.
+    let mut rows: Vec<Row> = Vec::new();
+    let mut sections: Vec<Section> = Vec::new();
+    let selected = state.selected[state.tab.index()];
+    let mut y = status_y + STATUS_H + 6.;
+    for content in contents {
+        match content {
+            Content::Section(title) => {
+                sections.push(Section {
+                    title: title.to_owned(),
+                    rect: Rect::new(ox + 4., y, width - 8., SECTION_H),
+                    at: [ox + COL_LABEL, body_baseline(y, SECTION_H, metrics)],
+                });
+                y += SECTION_H;
+            }
+            Content::Row(spec) => {
+                let index = rows.len();
+                let rect = Rect::new(ox + 4., y, width - 8., ROW_H);
+                // Le clic sur la ligne la sélectionne : posé avant les
+                // contrôles, il ne les masque pas (`action_at` lit la liste à
+                // l'envers).
+                hits.push(Hit {
+                    rect,
+                    action: Action::Select(index),
+                });
+                let field = spec.field.map(|field| {
+                    let box_rect = Rect::new(
+                        ox + COL_VALUE - FIELD_W,
+                        y + (ROW_H - BUTTON_H) * 0.5,
+                        FIELD_W,
+                        BUTTON_H,
+                    );
+                    hits.push(Hit {
+                        rect: box_rect,
+                        action: Action::Edit(field),
+                    });
+                    FieldBox {
+                        text: text(field),
+                        rect: box_rect,
+                        focused: editing == Some(field),
+                        changed: spec.changed,
+                        text_at: [
+                            ox + COL_VALUE - FIELD_PAD,
+                            body_baseline(box_rect.y, box_rect.h, metrics),
+                        ],
+                    }
+                });
+                let mut buttons: Vec<Button> = Vec::new();
+                let mut button_x = ox + COL_CTRL;
+                for button in &spec.buttons {
+                    let w = control_width(&button.label, measure);
+                    let rect = Rect::new(button_x, y + (ROW_H - BUTTON_H) * 0.5, w, BUTTON_H);
+                    let tone = if button.tone == Tone::Disabled {
+                        Tone::Disabled
+                    } else if pressed == Some(button.action) {
+                        Tone::Pressed
+                    } else if hover.is_some_and(|point| rect.contains(point)) {
+                        Tone::Hover
+                    } else {
+                        button.tone
+                    };
+                    buttons.push(Button {
+                        label: button.label.clone(),
+                        rect,
+                        tone,
+                        label_at: [rect.x + w * 0.5, body_baseline(rect.y, rect.h, metrics)],
+                    });
+                    hits.push(Hit {
+                        rect,
+                        action: button.action,
+                    });
+                    button_x += w + BUTTON_GAP;
+                }
+                rows.push(Row {
+                    index,
+                    label: spec.label,
+                    label_at: [ox + COL_LABEL, body_baseline(y, ROW_H, metrics)],
+                    value: spec.value,
+                    value_at: [ox + COL_VALUE, body_baseline(y, ROW_H, metrics)],
+                    unit: spec.unit,
+                    unit_at: [ox + COL_UNIT, body_baseline(y, ROW_H, metrics)],
+                    rect,
+                    field,
+                    buttons,
+                    selected: false,
+                    hovered: false,
+                    changed: spec.changed,
+                    disabled: spec.disabled,
+                    hint: spec.hint,
+                    effect: spec.effect,
+                });
+                y += ROW_H;
+            }
+        }
+    }
+    // Les index de ligne ne sont connus qu'après le parcours : on applique
+    // enfin la sélection et le survol.
+    let last = rows.len().saturating_sub(1);
+    let selected = selected.min(last.max(0));
+    let hover_row = hover.and_then(|point| rows.iter().position(|row| row.rect.contains(point)));
+    let any = !rows.is_empty();
+    for row in rows.iter_mut() {
+        row.selected = any && row.index == selected;
+        row.hovered = hover_row == Some(row.index);
+    }
+
+    // -- Pied du panneau : aide de la ligne survolée, sinon de la sélection.
+    let hint = hover_row
+        .and_then(|index| rows.get(index))
+        .or_else(|| rows.get(selected))
+        .map(|row| row.hint.clone())
+        .unwrap_or_else(|| "Choisir un onglet (1 à 5) pour régler la session.".to_owned());
+    let content_bottom = y;
+    // Un filet et une marge séparent le pied de la dernière ligne.
+    let footer_y = content_bottom + 12.;
+    let inner = width - 2. * PAD;
+    let hint_lines = wrap(&hint, inner, measure);
+    let gap = body_line(metrics.line_height) + 2.;
+    let descent = (metrics.line_height - metrics.ascent).max(0.) * BODY;
+    let mut hint_at: Vec<(String, [f32; 2])> = Vec::new();
+    // Le texte est posé sur sa ligne de base : la première commence une
+    // montée sous le haut du pied.
+    let mut base = footer_y + metrics.ascent * BODY;
+    for line in hint_lines {
+        hint_at.push((line, [ox + PAD, base]));
+        base += gap;
+    }
+    let keys = keys_reminder(inner, measure);
+    let keys_at = [ox + PAD, base];
+    let keys_bottom = base + descent;
+    let footer = Footer {
+        rect: Rect::new(
+            ox + 4.,
+            footer_y - 7.,
+            width - 8.,
+            keys_bottom - footer_y + 7.,
+        ),
+        hint: hint_at,
+        keys,
+        keys_at,
+    };
+    let height = keys_bottom - oy + PAD;
+
+    // -- Aide-mémoire : tableau des touches, puis l'effet des lignes de
+    // l'onglet affiché.
+    let help = state.help.then(|| {
+        let mut lines: Vec<HelpLine> = Vec::new();
+        let key_x = ox + COL_LABEL + 150.;
+        let effect_x = key_x + 12.;
+        let effect_w = width - (effect_x - ox) - PAD;
+        let mut hy = oy + TITLE_H + 6. + metrics.ascent * BODY;
+        for (key, effect) in HELP_KEYS {
+            lines.push(HelpLine {
+                key: key.to_owned(),
+                key_at: [key_x, hy],
+                effect: effect.to_owned(),
+                effect_at: [effect_x, hy],
+            });
+            hy += body_line(metrics.line_height) + 2.;
+        }
+        hy += 6.;
+        for row in &rows {
+            let mut first = true;
+            for part in wrap(
+                &format!("{} : {}", row.label, row.effect),
+                effect_w,
+                measure,
+            ) {
+                lines.push(HelpLine {
+                    key: String::new(),
+                    key_at: [key_x, hy],
+                    effect: part,
+                    effect_at: if first {
+                        [effect_x, hy]
+                    } else {
+                        [effect_x + 8., hy]
+                    },
+                });
+                first = false;
+                hy += body_line(metrics.line_height) + 2.;
+            }
+        }
+        hy += (metrics.line_height - metrics.ascent).max(0.) * BODY;
+        let bottom = (hy + PAD).min(bounds.y - 8.);
+        let close = Rect::new(
+            ox + width - PAD - BUTTON_W + 4.,
+            oy + (TITLE_H - BUTTON_W) * 0.5,
+            BUTTON_W,
+            BUTTON_W,
+        );
+        HelpPanel {
+            rect: Rect::new(ox, oy, width, bottom - oy),
+            head: Rect::new(ox, oy, width, TITLE_H),
+            title: "Aide - touches et réglages".to_owned(),
+            title_at: [ox + PAD, title_baseline(oy, TITLE_H, metrics)],
+            close,
+            close_at: [
+                close.x + BUTTON_W * 0.5,
+                title_baseline(close.y, close.h, metrics),
+            ],
+            lines,
+        }
+    });
+
+    // L'aide recouvre le panneau : seule sa croix répond, le reste de la
+    // fenêtre consomme le clic sans rien déclencher.
+    if let Some(panel) = &help {
+        hits.clear();
+        hits.push(Hit {
+            rect: panel.close,
+            action: Action::Help,
+        });
+    }
+
+    let layout = Layout {
+        rect: Rect::new(ox, oy, width, height),
+        title_bar,
+        title,
+        title_at: [ox + 18., title_baseline(oy, TITLE_H, metrics)],
+        version,
+        version_at: [ox + title_w + 6., title_baseline(oy, TITLE_H, metrics)],
+        help_button,
+        close,
+        close_at: [
+            close.x + BUTTON_W * 0.5,
+            title_baseline(close.y, close.h, metrics),
+        ],
+        help_at: [
+            help_button.x + BUTTON_W * 0.5,
+            title_baseline(help_button.y, help_button.h, metrics),
+        ],
+        badges,
+        tabs,
+        tab_count,
+        tab_count_at,
+        status,
+        status_at,
+        status_rect: Rect::new(ox + 1., status_y, width - 2., STATUS_H),
+        help_hovered: hover.is_some_and(|point| help_button.contains(point)),
+        close_hovered: hover.is_some_and(|point| close.contains(point)),
+        sections,
+        rows,
+        footer,
+        help,
+    };
+    (layout, hits)
+}
+
+/// Vrai quand un réglage de cet onglet s'écarte du défaut : c'est le badge de
+/// l'onglet dans la barre d'onglets.
+fn tab_has_setting(tab: Tab, state: &State) -> bool {
+    match tab {
+        Tab::Resources => state.coins != 0 || state.acorns != 0 || state.hearts != 0,
+        Tab::Gains => state.xp_mult != 1 || state.coin_mult != 1,
+        Tab::Time => {
+            state.frozen.is_some()
+                || state.speed != 1
+                || state.advance_ms > 0
+                || state.animal_div != 1
+                || state.attraction_div != 1
+                || state.deco_div != 1
+        }
+        Tab::Progression => false,
+        Tab::Session => false,
+    }
+}
+
+/// Rappel des touches du pied de panneau : la première variante qui tient
+/// dans la largeur disponible (jamais de troncature silencieuse).
+fn keys_reminder(width: f32, measure: &dyn Fn(&str) -> f32) -> String {
+    for candidate in [
+        "[Haut/Bas] ligne   [Gauche/Droite] valeur   [Entrée] saisir   [Échap] fermer   [?] aide",
+        "[Haut/Bas] ligne   [Gauche/Droite] valeur   [Entrée] saisir   [?] aide",
+        "[Haut/Bas] ligne   [?] aide",
+    ] {
+        if body_width(candidate, measure) <= width {
+            return candidate.to_owned();
+        }
+    }
+    "?".to_owned()
 }
 
 /// Bascule `F1` puis rend la mise en page. Sans autorisation ou panneau
 /// fermé, rend `None` : le client ne peint rien et ne garde aucun clic.
-pub fn layout(view: &View, measure: &dyn Fn(&str) -> f32) -> Option<Layout> {
+///
+/// `bounds` est la taille de l'espace de référence (largeur du canevas, 640)
+/// et `point` le pointeur dans ce même espace.
+pub fn layout(
+    view: &View,
+    bounds: Vec2,
+    point: Vec2,
+    metrics: Metrics,
+    measure: &dyn Fn(&str) -> f32,
+) -> Option<Layout> {
     HITS.with(|hits| hits.borrow_mut().clear());
     PANEL.with(|panel| panel.set(Rect::new(0., 0., 0., 0.)));
     TOOK_ESCAPE.with(|flag| flag.set(false));
@@ -1019,20 +2055,104 @@ pub fn layout(view: &View, measure: &dyn Fn(&str) -> f32) -> Option<Layout> {
     if !state.open {
         return None;
     }
-    hotkeys();
+    drag(point);
+    wheel(point);
+    hotkeys(view);
     keys(view);
     // L'état a pu changer (onglet, saisie) : on relit avant de mettre en page.
     let state = with(|s| s.clone());
-    let (layout, hits) = lay(view, &state, real_now_ms(), measure);
-    PANEL.with(|panel| panel.set(layout.rect));
+    let (layout, hits) = lay(
+        view,
+        &state,
+        real_now_ms(),
+        Some(point),
+        bounds,
+        metrics,
+        measure,
+    );
+    // Le panneau reste dans l'espace de référence : le décalage est ramené
+    // dans ses bornes pour l'image suivante.
+    let max_x = (bounds.x - layout.rect.w - 4. - X).max(0.);
+    let max_y = (bounds.y - layout.rect.h - 4. - Y).max(0.);
+    with(|s| {
+        if s.drag.is_none() {
+            s.offset = (
+                s.offset.0.clamp(-X + 4., max_x),
+                s.offset.1.clamp(-Y + 4., max_y),
+            );
+        }
+    });
+    // La zone qui garde les clics est le panneau, élargi à l'aide quand elle
+    // est ouverte (elle peut dépasser le bas du panneau).
+    let taken = match &layout.help {
+        Some(help) => Rect::new(
+            layout.rect.x.min(help.rect.x),
+            layout.rect.y.min(help.rect.y),
+            layout.rect.right().max(help.rect.right()) - layout.rect.x.min(help.rect.x),
+            layout.rect.bottom().max(help.rect.bottom()) - layout.rect.y.min(help.rect.y),
+        ),
+        None => layout.rect,
+    };
+    PANEL.with(|panel| panel.set(taken));
     HITS.with(|store| store.replace(hits));
     Some(layout)
 }
 
-/// Raccourcis du panneau : `1`…`5` choisissent l'onglet, `Tab` passe au
-/// suivant, `Échap` ferme. Pendant une saisie, le clavier appartient au champ.
-fn hotkeys() {
+/// Glissement du panneau par sa barre de titre : la position reste en session.
+fn drag(point: Vec2) {
+    if let Some((bx, by, px, py)) = with(|s| s.drag) {
+        if is_mouse_button_down(MouseButton::Left) {
+            with(|s| s.offset = (bx + point.x - px, by + point.y - py));
+        } else {
+            with(|s| s.drag = None);
+        }
+    }
+}
+
+/// Molette : onglet précédent ou suivant, quand le pointeur est sur le
+/// panneau. Les listes ne débordent pas (mesuré au 1280 × 720), il n'y a donc
+/// rien à faire défiler.
+fn wheel(point: Vec2) {
+    if with(|s| s.edit.is_some() || s.help) || !inside(point) {
+        return;
+    }
+    let dy = mouse_wheel().1;
+    if dy == 0. {
+        return;
+    }
+    let tab = with(|s| {
+        s.tab = wheel_tab(s.tab, dy);
+        s.tab
+    });
+    note(format_args!("onglet {}", tab.title()));
+}
+
+/// Onglet atteint par un cran de molette : vers le bas, l'onglet suivant.
+fn wheel_tab(tab: Tab, dy: f32) -> Tab {
+    if dy > 0. {
+        tab.next()
+    } else {
+        tab.previous()
+    }
+}
+
+/// Raccourcis du panneau : `1`…`5` choisissent l'onglet, `Haut`/`Bas` et
+/// `Tab` déplacent la ligne sélectionnée, `Gauche`/`Droite` ajustent sa
+/// valeur, `Entrée` saisit ou active, `Espace` bascule, `?` ouvre l'aide,
+/// `Ctrl+C` copie la ligne, `Échap` ferme. Pendant une saisie, le clavier
+/// appartient au champ.
+fn hotkeys(view: &View) {
     if with(|s| s.edit.is_some()) {
+        return;
+    }
+    if with(|s| s.help) {
+        if is_key_pressed(KeyCode::Escape) {
+            with(|s| s.help = false);
+            TOOK_ESCAPE.with(|flag| flag.set(true));
+            note(format_args!("aide fermée"));
+        } else if is_key_pressed(KeyCode::Slash) {
+            with(|s| s.help = false);
+        }
         return;
     }
     for (index, key) in TAB_KEYS.iter().enumerate() {
@@ -1040,15 +2160,43 @@ fn hotkeys() {
             let tab = Tab::ALL[index];
             with(|s| s.tab = tab);
             note(format_args!("onglet {}", tab.title()));
+            return;
         }
     }
-    if is_key_pressed(KeyCode::Tab) {
-        let next = with(|s| {
-            let next = s.tab.next();
-            s.tab = next;
-            next
-        });
-        note(format_args!("onglet {}", next.title()));
+    if is_key_pressed(KeyCode::Slash) {
+        with(|s| s.help = true);
+        note(format_args!("aide"));
+        return;
+    }
+    let shift = is_key_down(KeyCode::LeftShift) || is_key_down(KeyCode::RightShift);
+    let nav = if is_key_pressed(KeyCode::Up) {
+        Some(Nav::Up)
+    } else if is_key_pressed(KeyCode::Down) {
+        Some(Nav::Down)
+    } else if is_key_pressed(KeyCode::Tab) {
+        Some(if shift { Nav::Up } else { Nav::Down })
+    } else if is_key_pressed(KeyCode::Left) {
+        Some(Nav::Left)
+    } else if is_key_pressed(KeyCode::Right) {
+        Some(Nav::Right)
+    } else if is_key_pressed(KeyCode::Enter) || is_key_pressed(KeyCode::KpEnter) {
+        Some(Nav::Enter)
+    } else if is_key_pressed(KeyCode::Space) {
+        Some(Nav::Space)
+    } else {
+        None
+    };
+    if let Some(key) = nav {
+        if let Click::Command(command) = navigate(view, key) {
+            QUEUED.with(|queued| queued.set(Some(command)));
+        }
+        return;
+    }
+    if (is_key_down(KeyCode::LeftControl) || is_key_down(KeyCode::RightControl))
+        && is_key_pressed(KeyCode::C)
+    {
+        copy_row(view);
+        return;
     }
     if is_key_pressed(KeyCode::Escape) {
         with(|s| {
@@ -1060,11 +2208,93 @@ fn hotkeys() {
     }
 }
 
+/// Navigation clavier sur les lignes de l'onglet affiché. Pure : les tests
+/// l'utilisent sans fenêtre.
+fn navigate(view: &View, key: Nav) -> Click {
+    let state = with(|s| s.clone());
+    let contents = specs(state.tab, view, &state);
+    let rows: Vec<&RowSpec> = contents
+        .iter()
+        .filter_map(|content| match content {
+            Content::Row(row) => Some(row),
+            Content::Section(_) => None,
+        })
+        .collect();
+    if rows.is_empty() {
+        return Click::Consumed;
+    }
+    let at = state.selected[state.tab.index()].min(rows.len() - 1);
+    match key {
+        Nav::Up | Nav::Down => {
+            let next = if key == Nav::Up {
+                (at + rows.len() - 1) % rows.len()
+            } else {
+                (at + 1) % rows.len()
+            };
+            with(|s| s.selected[s.tab.index()] = next);
+            Click::Consumed
+        }
+        Nav::Left | Nav::Right => {
+            let row = rows[at];
+            let action = if key == Nav::Left { row.dec } else { row.inc };
+            match action {
+                Some(action) if !row.disabled => apply(action, view),
+                _ => Click::Consumed,
+            }
+        }
+        Nav::Enter | Nav::Space => {
+            let row = rows[at];
+            if let Some(field) = row.field {
+                if key == Nav::Enter {
+                    open_field(field, view);
+                    return Click::Consumed;
+                }
+                return Click::Consumed;
+            }
+            match row.activate {
+                Some(action) if !row.disabled => apply(action, view),
+                _ => Click::Consumed,
+            }
+        }
+    }
+}
+
+/// Copie la ligne sélectionnée sur la sortie standard (« libellé = valeur »).
+fn copy_row(view: &View) {
+    if let Some(line) = copy_text(view) {
+        println!("Menu debug : {line}");
+    }
+}
+
+/// Texte copié pour la ligne sélectionnée : libellé, valeur et unité.
+fn copy_text(view: &View) -> Option<String> {
+    let state = with(|s| s.clone());
+    let contents = specs(state.tab, view, &state);
+    let rows: Vec<&RowSpec> = contents
+        .iter()
+        .filter_map(|content| match content {
+            Content::Row(row) => Some(row),
+            Content::Section(_) => None,
+        })
+        .collect();
+    let row = rows.get(state.selected[state.tab.index()])?;
+    let value = match row.field {
+        Some(field) => field_text(field, view, &state),
+        None => row.value.clone(),
+    };
+    Some(if row.unit.is_empty() {
+        format!("{} = {value}", row.label)
+    } else {
+        format!("{} = {value} {}", row.label, row.unit)
+    })
+}
+
 /// Bouton sous le point, sans rien déclencher.
 fn action_at(point: Vec2) -> Option<Action> {
     HITS.with(|hits| {
         hits.borrow()
             .iter()
+            .rev()
             .find(|hit| hit.rect.contains(point))
             .map(|hit| hit.action)
     })
@@ -1077,6 +2307,7 @@ pub fn retains(point: Vec2) -> bool {
     enabled() && inside(point)
 }
 
+#[cfg(test)]
 fn retains_panel(point: Vec2) -> bool {
     inside(point)
 }
@@ -1087,23 +2318,120 @@ pub fn press(point: Vec2) -> Click {
     if !enabled() {
         return Click::Pass;
     }
-    press_panel(point)
+    press_at(point, real_now_ms())
 }
 
-fn press_panel(point: Vec2) -> Click {
+fn press_at(point: Vec2, now: u64) -> Click {
     if !inside(point) {
         return Click::Pass;
     }
     let Some(action) = action_at(point) else {
         return Click::Consumed;
     };
+    let view = LAST.with(|last| last.get()).unwrap_or(EMPTY);
     match action {
         Action::Edit(field) => {
-            let view = LAST.with(|last| last.get()).unwrap_or(EMPTY);
             open_field(field, &view);
-            Click::Consumed
+            return Click::Consumed;
         }
-        Action::One(cmd) => Click::Command(cmd),
+        Action::Select(index) => {
+            with(|s| s.selected[s.tab.index()] = index);
+            return Click::Consumed;
+        }
+        Action::Drag => {
+            with(|s| s.drag = Some((s.offset.0, s.offset.1, point.x, point.y)));
+            return Click::Consumed;
+        }
+        Action::Close => {
+            with(|s| {
+                s.open = false;
+                s.edit = None;
+            });
+            note(format_args!("panneau fermé"));
+            return Click::Consumed;
+        }
+        Action::Help => {
+            with(|s| s.help = !s.help);
+            return Click::Consumed;
+        }
+        Action::Recenter => {
+            with(|s| s.offset = (0., 0.));
+            note(format_args!("panneau recentré"));
+            return Click::Consumed;
+        }
+        _ => {}
+    }
+    with(|s| {
+        s.pressed = Some(action);
+        if action.repeats() {
+            s.repeat = Some((action, now + REPEAT_DELAY_MS));
+        }
+    });
+    apply(action, &view)
+}
+
+/// Bouton maintenu : répète l'action après le délai, sans la journaliser une
+/// seconde fois.
+pub fn held(point: Vec2) -> Click {
+    if !enabled() {
+        return Click::Pass;
+    }
+    held_at(point, real_now_ms())
+}
+
+fn held_at(point: Vec2, now: u64) -> Click {
+    if !inside(point) {
+        return Click::Pass;
+    }
+    let Some(action) = action_at(point) else {
+        return Click::Consumed;
+    };
+    let due = with(|s| match &mut s.repeat {
+        Some((repeat, next)) if *repeat == action && now >= *next => {
+            *next = now + REPEAT_PERIOD_MS;
+            true
+        }
+        _ => false,
+    });
+    if !due {
+        return Click::Consumed;
+    }
+    let view = LAST.with(|last| last.get()).unwrap_or(EMPTY);
+    apply_quiet(action, &view)
+}
+
+/// Relâchement : la répétition et l'état `appuyé` s'arrêtent.
+pub fn released() {
+    with(|s| {
+        s.repeat = None;
+        s.pressed = None;
+        s.drag = None;
+    });
+}
+
+/// Applique une action du panneau. Journalise une fois, à l'appui.
+fn apply(action: Action, view: &View) -> Click {
+    apply_with(action, view, true)
+}
+
+/// Applique une action sans la journaliser : c'est la répétition d'un bouton
+/// maintenu, déjà journalisée à l'appui.
+fn apply_quiet(action: Action, view: &View) -> Click {
+    apply_with(action, view, false)
+}
+
+/// Applique une action ; `log` faux tait le journal.
+fn apply_with(action: Action, view: &View, log: bool) -> Click {
+    let note = |args: std::fmt::Arguments<'_>| {
+        if log {
+            note(args);
+        }
+    };
+    match action {
+        Action::One(command) => {
+            note(format_args!("{command:?}"));
+            Click::Command(command)
+        }
         Action::Grant(resource, delta, zero) => {
             let value = with(|s| {
                 let slot = s.grant_mut(resource);
@@ -1177,6 +2505,42 @@ fn press_panel(point: Vec2) -> Click {
         Action::Advance(ms) => {
             advance_at(real_now_ms(), ms);
             note(format_args!("horloge de jeu avancée de {}", span_text(ms)));
+            Click::Consumed
+        }
+        Action::Preset(preset) => preset_apply(preset, view),
+        Action::Edit(_)
+        | Action::Select(_)
+        | Action::Help
+        | Action::Close
+        | Action::Drag
+        | Action::Recenter => Click::Consumed,
+    }
+}
+
+/// Applique un préréglage de session : uniquement les réglages existants.
+fn preset_apply(preset: Preset, view: &View) -> Click {
+    match preset {
+        Preset::FreePlay => {
+            with(|s| {
+                s.coins = s.coins.saturating_add(FREE_COINS - view.coins);
+                s.acorns = s.acorns.saturating_add(FREE_ACORNS - view.acorns);
+            });
+            note(format_args!(
+                "préréglage {} : niveau {FREE_LEVEL}, {} pièces, {} glands",
+                preset.title(),
+                grouped(FREE_COINS),
+                grouped(FREE_ACORNS)
+            ));
+            Click::Command(Command::SetLevel(FREE_LEVEL))
+        }
+        Preset::FastTime => {
+            set_speed_at(real_now_ms(), 10);
+            note(format_args!("préréglage {} : horloge x10", preset.title()));
+            Click::Consumed
+        }
+        Preset::ResetAll => {
+            reset();
+            note(format_args!("préréglage {}", preset.title()));
             Click::Consumed
         }
     }
@@ -1294,7 +2658,7 @@ fn parse(field: Field, text: &str, view: &View) -> Effect {
 /// Un multiplicateur ou un diviseur reste au moins à 1 : à 0 le calcul de
 /// durée et de gain n'a plus de sens.
 fn clamp_setting(value: i64) -> u32 {
-    value.clamp(1, 10_000) as u32
+    value.clamp(1, SETTING_MAX) as u32
 }
 
 /// Applique un effet de saisie ; rend la commande à faire jouer au jeu.
@@ -1368,6 +2732,15 @@ mod tests {
         text.len() as f32 * 8.
     }
 
+    /// Métriques de la police, pour les tests (une ligne de 10 unités).
+    const LINE: Metrics = Metrics {
+        line_height: 10.,
+        ascent: 8.,
+    };
+
+    /// Espace de référence d'un 1280 x 720 (canevas 960 x 640).
+    const BOUNDS: Vec2 = Vec2::new(960., 640.);
+
     /// Remet l'état de session à zéro avant chaque scénario.
     fn set(f: impl FnOnce(&mut State)) {
         with(|s| {
@@ -1398,6 +2771,32 @@ mod tests {
         vec2(rect.x + rect.w * 0.5, rect.y + rect.h * 0.5)
     }
 
+    /// Met en page le panneau courant dans l'espace de référence d'un
+    /// 1280 x 720, sans pointeur.
+    fn page() -> (Layout, Vec<Hit>) {
+        let state = with(|s| s.clone());
+        lay(&view(), &state, 0, None, BOUNDS, LINE, &measure)
+    }
+
+    /// Met en page avec un pointeur donné (survol).
+    fn page_at(point: Vec2) -> (Layout, Vec<Hit>) {
+        let state = with(|s| s.clone());
+        lay(&view(), &state, 0, Some(point), BOUNDS, LINE, &measure)
+    }
+
+    /// Installe une mise en page comme le fait `layout` : rectangles de clic
+    /// retenus et zone du panneau.
+    fn install(layout: &Layout, hits: Vec<Hit>) {
+        PANEL.with(|panel| panel.set(layout.rect));
+        HITS.with(|store| store.replace(hits));
+        LAST.with(|last| last.set(Some(view())));
+    }
+
+    /// Largeur d'un texte du corps, comme la mise en page la calcule.
+    fn body(text: &str) -> f32 {
+        body_width(text, &measure)
+    }
+
     #[test]
     fn default_state_changes_nothing() {
         set(|_| {});
@@ -1410,6 +2809,12 @@ mod tests {
         // Horloge de jeu : temps réel, sans gel ni avance.
         assert_eq!(game_time(1_000), 1_000);
         assert_eq!(game_time(5_000), 5_000);
+        with(|s| {
+            assert!(s.at_defaults(), "aucun réglage n'est posé au départ");
+            assert_eq!(s.selected, [0; TAB_COUNT]);
+            assert!(!s.help);
+            assert_eq!(s.offset, (0., 0.));
+        });
     }
 
     #[test]
@@ -1471,6 +2876,11 @@ mod tests {
         assert_eq!(step_down(100, &TIME_STEPS), 10);
         // Vitesses proposées par l'onglet Temps : x1 x2 x10 x60.
         assert_eq!(SPEED_STEPS, [1, 2, 10, 60]);
+        // Nombres lisibles : séparateur de milliers, signe des badges.
+        assert_eq!(grouped(5_000), "5 000");
+        assert_eq!(grouped(-30), "-30");
+        assert_eq!(signed(1_000), "+1 000");
+        assert_eq!(signed(-1), "-1");
     }
 
     #[test]
@@ -1481,6 +2891,9 @@ mod tests {
             s.coins = 10;
             s.xp_mult = 10;
             s.tab = Tab::Time;
+            s.selected[Tab::Time.index()] = 2;
+            s.help = true;
+            s.offset = (40., 20.);
         });
         reset();
         with(|s| {
@@ -1489,6 +2902,14 @@ mod tests {
             assert_eq!(s.coins, 0);
             assert_eq!(s.xp_mult, 1);
             assert_eq!(s.tab, Tab::Time, "l'onglet affiché reste le même");
+            assert_eq!(
+                s.selected[Tab::Time.index()],
+                2,
+                "la ligne sélectionnée reste"
+            );
+            assert!(s.help, "l'aide reste ouverte");
+            assert_eq!(s.offset, (40., 20.), "la position reste");
+            assert!(s.at_defaults());
         });
     }
 
@@ -1565,7 +2986,7 @@ mod tests {
         });
         freeze_at(0);
         advance_at(0, 3_600_000);
-        let (layout, _) = lay(&view(), &with(|s| s.clone()), 0, &measure);
+        let (layout, _) = page();
         assert!(
             layout.status.contains("1970-01-01 01:00 UTC"),
             "{}",
@@ -1577,12 +2998,15 @@ mod tests {
         assert_eq!(date_text(0), "1970-01-01 00:00 UTC");
         assert_eq!(span_text(3_600_000), "1 h");
         assert_eq!(span_text(90_000), "1 min");
+        // Les réglages actifs se lisent aussi en badges dans la barre de titre.
+        let badges: Vec<&str> = layout.badges.iter().map(|b| b.text.as_str()).collect();
+        assert!(badges.contains(&"gelé"), "{badges:?}");
+        assert!(badges.contains(&"+1 h"), "{badges:?}");
     }
 
     // -- Panneau ----------------------------------------------------------
 
-    /// Chaque onglet a sa table de lignes, toutes dans le panneau et dans
-    /// l'espace de référence 960 × 640 du HUD.
+    /// Chaque onglet tient dans l'espace de référence 960 × 640 du HUD.
     #[test]
     fn every_tab_keeps_its_rows_inside_the_panel() {
         for tab in Tab::ALL {
@@ -1590,7 +3014,7 @@ mod tests {
                 s.open = true;
                 s.tab = tab;
             });
-            let (layout, hits) = lay(&view(), &with(|s| s.clone()), 0, &measure);
+            let (layout, hits) = page();
             assert_eq!(layout.tabs.len(), 5, "cinq onglets");
             assert_eq!(
                 layout.tabs.iter().filter(|t| t.active).count(),
@@ -1608,13 +3032,20 @@ mod tests {
                 "onglet {} : panneau trop large",
                 tab.title()
             );
+            assert_eq!(
+                layout.tab_count,
+                format!("{}/5", tab.index() + 1),
+                "compteur d'onglet"
+            );
             let fields = layout.rows.iter().filter(|r| r.field.is_some()).count();
             assert_eq!(
                 hits.len(),
                 layout.tabs.len()
                     + fields
-                    + layout.rows.iter().map(|r| r.buttons.len()).sum::<usize>(),
-                "chaque bouton et chaque champ a son rectangle de clic ({})",
+                    + layout.rows.iter().map(|r| r.buttons.len()).sum::<usize>()
+                    + layout.rows.len()
+                    + 3,
+                "chaque bouton, chaque champ, chaque ligne et la barre de titre ont leur rectangle ({})",
                 tab.title()
             );
             for hit in &hits {
@@ -1629,51 +3060,315 @@ mod tests {
                 );
             }
             for row in &layout.rows {
-                assert!(row.y > layout.rect.y && row.y < layout.rect.bottom());
+                assert!(row.rect.y > layout.rect.y && row.rect.y < layout.rect.bottom());
             }
         }
     }
 
-    /// Les lignes de chaque onglet sont celles attendues, dans l'ordre, avec
-    /// la valeur courante du jeu dans les champs.
+    /// La grille ne se chevauche pas : lignes, champs, boutons et textes
+    /// restent dans leur colonne et dans le panneau.
     #[test]
-    fn each_tab_shows_its_own_settings() {
-        let labels = |tab: Tab| -> Vec<String> {
+    fn the_grid_never_overlaps() {
+        for tab in Tab::ALL {
             set(|s| {
                 s.open = true;
                 s.tab = tab;
             });
-            lay(&view(), &with(|s| s.clone()), 0, &measure)
+            let (layout, _) = page();
+            let mut previous_bottom = f32::MIN;
+            for row in &layout.rows {
+                assert!(
+                    row.rect.y >= previous_bottom,
+                    "{} : deux lignes se chevauchent en {}",
+                    tab.title(),
+                    row.rect.y
+                );
+                previous_bottom = row.rect.y + row.rect.h;
+                // Le libellé tient avant la valeur, le champ avant l'unité.
+                let label_end = row.label_at[0] + body(&row.label);
+                let value_left = row
+                    .field
+                    .as_ref()
+                    .map(|field| field.rect.x)
+                    .unwrap_or(row.value_at[0] - body(&row.value));
+                assert!(
+                    label_end <= value_left - 4.,
+                    "{} : libellé « {} » trop long ({label_end} > {value_left})",
+                    tab.title(),
+                    row.label
+                );
+                let unit_end = row.unit_at[0] + body(&row.unit);
+                let control_left = row
+                    .buttons
+                    .first()
+                    .map(|button| button.rect.x)
+                    .unwrap_or(layout.rect.right() - PAD + 2.);
+                assert!(
+                    unit_end <= control_left,
+                    "{} : unité « {} » trop longue ({unit_end} > {control_left})",
+                    tab.title(),
+                    row.unit
+                );
+                if let Some(field) = &row.field {
+                    assert!(
+                        field.rect.x + field.rect.w <= layout.rect.right(),
+                        "{} : champ hors panneau",
+                        tab.title()
+                    );
+                }
+                // Les boutons d'une ligne ne se chevauchent pas et restent
+                // dans le panneau.
+                let mut edge = f32::MIN;
+                for button in &row.buttons {
+                    assert!(
+                        button.rect.x >= edge,
+                        "{} : boutons « {} » qui se chevauchent",
+                        tab.title(),
+                        button.label
+                    );
+                    edge = button.rect.x + button.rect.w;
+                    assert!(
+                        edge <= layout.rect.right() - 2.,
+                        "{} : bouton « {} » hors panneau ({edge})",
+                        tab.title(),
+                        button.label
+                    );
+                    // Le libellé du bouton reste dans son rectangle.
+                    let half = body(&button.label) * 0.5;
+                    assert!(button.label_at[0] - half >= button.rect.x - 0.5);
+                    assert!(button.label_at[0] + half <= button.rect.x + button.rect.w + 0.5);
+                }
+            }
+            // Titre, version, badges, onglets, état et pied restent dans le
+            // panneau et ne se chevauchent pas.
+            let title_end = layout.title_at[0] + measure(&layout.title);
+            assert!(title_end <= layout.version_at[0], "titre et version");
+            let version_end = layout.version_at[0] + body(&layout.version);
+            assert!(
+                version_end
+                    <= layout
+                        .badges
+                        .first()
+                        .map_or(layout.rect.right(), |b| b.rect.x)
+                    || layout.badges.is_empty()
+            );
+            for badge in &layout.badges {
+                assert!(badge.rect.right() <= layout.rect.right());
+                assert!(badge.rect.x >= version_end - 1.);
+            }
+            let mut tab_edge = f32::MIN;
+            for tab_button in &layout.tabs {
+                assert!(tab_button.rect.x >= tab_edge, "onglets qui se chevauchent");
+                tab_edge = tab_button.rect.x + tab_button.rect.w;
+                let half = body(&tab_button.label) * 0.5;
+                assert!(tab_button.label_at[0] - half >= tab_button.rect.x - 0.5);
+                assert!(
+                    tab_button.label_at[0] + half <= tab_button.rect.x + tab_button.rect.w + 0.5
+                );
+            }
+            assert!(tab_edge <= layout.tab_count_at[0] - body(&layout.tab_count));
+            assert!(body(&layout.status) <= layout.rect.w);
+            for (line, _) in &layout.footer.hint {
+                assert!(
+                    body(line) <= layout.rect.w - 2. * PAD + 0.5,
+                    "{} : ligne d'aide trop large : {line}",
+                    tab.title()
+                );
+            }
+            assert!(
+                body(&layout.footer.keys) <= layout.rect.w - 2. * PAD + 0.5,
+                "{} : rappel des touches trop large",
+                tab.title()
+            );
+            assert!(layout.footer.rect.bottom() <= layout.rect.bottom());
+        }
+    }
+
+    /// L'onglet sous le pointeur est marqué pour le survol, et lui seul.
+    #[test]
+    fn the_tab_under_the_pointer_is_marked_hovered() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Resources;
+        });
+        let (layout, _) = page();
+        let target = layout.tabs[2].rect;
+        let (hovered, _) = page_at(vec2(target.x + target.w * 0.5, target.y + target.h * 0.5));
+        let marked: Vec<bool> = hovered.tabs.iter().map(|tab| tab.hovered).collect();
+        assert_eq!(marked, [false, false, true, false, false]);
+        let (layout, _) = page();
+        assert!(layout.tabs.iter().all(|tab| !tab.hovered), "sans pointeur");
+        // L'aide est une fenêtre : bandeau de titre et croix de fermeture.
+        with(|s| s.help = true);
+        let (layout, _) = page();
+        let help = layout.help.as_ref().expect("aide");
+        assert_eq!(help.head.h, layout.title_bar.h);
+        assert!(help.close.x + help.close.w <= help.rect.right());
+        assert!(help.close.y >= help.rect.y);
+        reset();
+    }
+
+    /// La barre de titre garde autant de badges que la place le permet et
+    /// compte les autres : jamais de chevauchement ni de débordement.
+    #[test]
+    fn the_title_bar_counts_the_badges_that_do_not_fit() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Resources;
+            s.frozen = Some(0);
+            s.speed = 60;
+            s.advance_ms = 86_400_000;
+            s.xp_mult = 10;
+            s.coin_mult = 100;
+            s.animal_div = 10;
+            s.attraction_div = 10;
+            s.deco_div = 10;
+            s.coins = 5_000;
+            s.acorns = 1_000;
+            s.hearts = 1;
+        });
+        assert_eq!(active_badges(&with(|s| s.clone())).len(), 11);
+        let (layout, _) = page();
+        assert!(!layout.badges.is_empty(), "au moins un badge");
+        let last = layout.badges.last().expect("badge");
+        assert!(
+            last.text.starts_with('+'),
+            "les badges en trop sont comptés : {:?}",
+            layout
+                .badges
+                .iter()
+                .map(|badge| badge.text.as_str())
+                .collect::<Vec<_>>()
+        );
+        let mut edge = f32::MIN;
+        for badge in &layout.badges {
+            assert!(
+                badge.rect.x >= edge,
+                "badges qui se chevauchent : {}",
+                badge.text
+            );
+            edge = badge.rect.x + badge.rect.w;
+            assert!(
+                badge.rect.x >= layout.version_at[0] + body(&layout.version) - 1.,
+                "badge « {} » sur la version",
+                badge.text
+            );
+        }
+        assert!(
+            edge <= layout.help_button.x,
+            "badge hors de la barre de titre ({edge} > {})",
+            layout.help_button.x
+        );
+        // Avec deux réglages seulement, tous les badges tiennent.
+        set(|s| {
+            s.open = true;
+            s.speed = 10;
+            s.frozen = Some(0);
+        });
+        let (layout, _) = page();
+        let texts: Vec<&str> = layout
+            .badges
+            .iter()
+            .map(|badge| badge.text.as_str())
+            .collect();
+        assert_eq!(texts, ["gelé", "x10"]);
+        reset();
+    }
+
+    /// Les lignes de chaque onglet sont celles attendues, dans l'ordre, avec
+    /// la valeur courante du jeu.
+    #[test]
+    fn each_tab_shows_its_own_settings() {
+        let rows = |tab: Tab| -> Vec<(String, String)> {
+            set(|s| {
+                s.open = true;
+                s.tab = tab;
+            });
+            page()
                 .0
                 .rows
                 .iter()
-                .map(|r| r.label.clone())
+                .map(|r| (r.label.clone(), r.value.clone()))
                 .collect()
         };
+        let labels =
+            |tab: Tab| -> Vec<String> { rows(tab).into_iter().map(|(label, _)| label).collect() };
         assert_eq!(labels(Tab::Resources), ["Pièces", "Glands", "Coeurs"]);
-        assert_eq!(labels(Tab::Gains), ["XP gagnée x", "Pièces récoltées x"]);
-        let time = labels(Tab::Time);
-        assert_eq!(time[0], "Gel : en marche");
-        assert_eq!(time[1], "Vitesse : x1");
-        assert_eq!(time[2], "Avance");
-        assert_eq!(time[3], "Avance (minutes)");
+        assert_eq!(labels(Tab::Gains), ["XP gagnée", "Pièces récoltées"]);
+        let time = rows(Tab::Time);
+        assert_eq!(time[0], ("Gel".to_owned(), "en marche".to_owned()));
+        assert_eq!(time[1], ("Vitesse".to_owned(), "x1".to_owned()));
+        assert_eq!(time[2].0, "Avance");
+        assert_eq!(time[3].0, "Avance (minutes)");
         assert_eq!(
-            &time[4..],
-            ["Durée animaux /", "Durée attractions /", "Durée décors /"]
+            &labels(Tab::Time)[4..],
+            ["Durée animaux", "Durée attractions", "Durée décors"]
         );
-        let progression = labels(Tab::Progression);
-        assert_eq!(progression[0], "Niveau 2 (XP 7/15)");
-        assert_eq!(progression[1], "Tutoriel : Terminé");
+        let progression = rows(Tab::Progression);
+        assert_eq!(progression[0].0, "Niveau");
+        assert_eq!(
+            progression[1],
+            ("Tutoriel".to_owned(), "Terminé".to_owned())
+        );
+        // L'onglet Session porte les préréglages et les actions générales.
+        let session = labels(Tab::Session);
+        assert_eq!(
+            &session[..3],
+            ["Profil jeu libre", "Temps x10", "Tout remettre à zéro"]
+        );
+        assert!(session.contains(&"Capture".to_owned()));
+        assert!(session.contains(&"Réinitialiser".to_owned()));
+        assert!(session.contains(&"Aide".to_owned()));
+        // Titres de section : ils précèdent leurs lignes.
+        assert_eq!(
+            page().0.sections.len(),
+            2,
+            "onglet Session : préréglages puis session"
+        );
 
         // Valeur courante dans le champ de saisie.
         set(|s| {
             s.open = true;
             s.tab = Tab::Resources;
         });
-        let (layout, _) = lay(&view(), &with(|s| s.clone()), 0, &measure);
+        let (layout, _) = page();
         assert_eq!(
             layout.rows[0].field.as_ref().map(|f| f.text.as_str()),
             Some("1500")
+        );
+    }
+
+    /// Les unités et les bornes sont affichées à côté des champs.
+    #[test]
+    fn units_and_bounds_are_written_next_to_the_fields() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Time;
+        });
+        let (layout, _) = page();
+        assert_eq!(layout.rows[3].unit, "min", "avance en minutes");
+        assert_eq!(layout.rows[4].unit, "/", "diviseur de durée");
+        assert_eq!(
+            layout.rows[3].hint.contains("0…525 600"),
+            true,
+            "{}",
+            layout.rows[3].hint
+        );
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Gains;
+        });
+        let (layout, _) = page();
+        assert_eq!(layout.rows[0].unit, "x");
+        assert!(
+            layout.rows[0].hint.contains("1…10 000"),
+            "{}",
+            layout.rows[0].hint
+        );
+        assert!(
+            layout.rows[0].hint.contains("défaut 1"),
+            "{}",
+            layout.rows[0].hint
         );
     }
 
@@ -1685,29 +3380,115 @@ mod tests {
             s.open = true;
             s.tab = Tab::Resources;
         });
-        let (layout, hits) = lay(&view(), &with(|s| s.clone()), 0, &measure);
-        PANEL.with(|panel| panel.set(layout.rect));
-        HITS.with(|store| store.replace(hits));
-        LAST.with(|last| last.set(Some(view())));
+        let (layout, hits) = page();
+        install(&layout, hits);
         // Les cinq onglets sont cliquables et changent l'onglet affiché.
         for (index, tab) in Tab::ALL.iter().enumerate() {
             let point = center(layout.tabs[index].rect);
             assert!(retains_panel(point));
-            assert!(matches!(press_panel(point), Click::Consumed));
+            assert!(matches!(press_at(point, 0), Click::Consumed));
             with(|s| assert_eq!(s.tab, *tab));
         }
         // Un clic sur un champ ouvre sa saisie avec la valeur courante.
         with(|s| s.tab = Tab::Resources);
-        let (layout, hits) = lay(&view(), &with(|s| s.clone()), 0, &measure);
-        PANEL.with(|panel| panel.set(layout.rect));
-        HITS.with(|store| store.replace(hits));
-        LAST.with(|last| last.set(Some(view())));
+        let (layout, hits) = page();
+        install(&layout, hits);
         let field = layout.rows[0].field.as_ref().expect("champ des pièces");
-        assert!(matches!(press_panel(center(field.rect)), Click::Consumed));
+        assert!(matches!(press_at(center(field.rect), 0), Click::Consumed));
         with(|s| {
             assert_eq!(s.edit.as_ref().map(|(f, _)| *f), Some(Field::Coins));
             assert_eq!(s.edit.as_ref().map(|(_, t)| t.as_str()), Some("1500"));
         });
+        // Un clic sur le fond d'une ligne la sélectionne.
+        with(|s| {
+            s.edit = None;
+            s.tab = Tab::Resources;
+        });
+        let (layout, hits) = page();
+        install(&layout, hits);
+        let row = &layout.rows[2];
+        assert!(matches!(
+            press_at(vec2(layout.rect.x + 6., row.rect.y + 4.), 0),
+            Click::Consumed
+        ));
+        with(|s| assert_eq!(s.selected[Tab::Resources.index()], 2));
+        // La croix ferme le panneau.
+        let (layout, hits) = page();
+        install(&layout, hits);
+        assert!(matches!(press_at(center(layout.close), 0), Click::Consumed));
+        with(|s| assert!(!s.open));
+        reset();
+    }
+
+    /// Le bouton `?` de la barre de titre ouvre l'aide-mémoire, qui liste les
+    /// touches et l'effet des réglages de l'onglet affiché.
+    #[test]
+    fn the_help_button_lists_the_keys_and_the_settings() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Time;
+        });
+        let (layout, hits) = page();
+        assert!(layout.help.is_none(), "pas d'aide au départ");
+        install(&layout, hits);
+        assert!(matches!(
+            press_at(center(layout.help_button), 0),
+            Click::Consumed
+        ));
+        with(|s| assert!(s.help));
+        let (layout, _) = page();
+        let help = layout.help.as_ref().expect("aide affichée");
+        let keys: Vec<&str> = help.lines.iter().map(|line| line.key.as_str()).collect();
+        for key in [
+            "F1",
+            "Haut / Bas",
+            "Gauche / Droite",
+            "Entrée",
+            "Espace",
+            "Échap",
+            "Ctrl+C",
+        ] {
+            assert!(keys.contains(&key), "touche {key} absente de l'aide");
+        }
+        let text: String = help
+            .lines
+            .iter()
+            .map(|line| line.effect.clone())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(
+            text.contains("Gel :"),
+            "l'aide décrit les réglages : {text}"
+        );
+        assert!(text.contains("Vitesse :"), "{text}");
+        // L'aide tient dans l'espace de référence.
+        assert!(help.rect.bottom() <= 640., "{}", help.rect.bottom());
+        assert!(help.rect.right() <= 960.);
+        for line in &help.lines {
+            assert!(
+                line.effect_at[0] + body(&line.effect) <= help.rect.right() - 2.,
+                "ligne d'aide trop large : {}",
+                line.effect
+            );
+        }
+        // La croix referme l'aide ; un clic ailleurs sur la fenêtre ne
+        // déclenche rien du panneau caché (l'onglet ne change pas).
+        let (layout, hits) = page();
+        let cross = layout.help.as_ref().expect("aide").close;
+        install(&layout, hits);
+        assert!(matches!(
+            press_at(center(layout.help_button), 0),
+            Click::Consumed
+        ));
+        with(|s| {
+            assert!(s.help, "un clic derrière l'aide ne la ferme pas");
+            assert_eq!(s.tab, Tab::Time, "l'onglet caché n'a pas bougé");
+        });
+        let (layout, hits) = page();
+        install(&layout, hits);
+        assert!(matches!(press_at(center(cross), 0), Click::Consumed));
+        with(|s| assert!(!s.help));
+        reset();
     }
 
     /// Fermé, le panneau ne vole aucun clic : ni sur un onglet, ni sur un
@@ -1718,11 +3499,12 @@ mod tests {
         PANEL.with(|panel| panel.set(Rect::new(0., 0., 0., 0.)));
         HITS.with(|hits| hits.borrow_mut().clear());
         assert!(!retains_panel(vec2(100., 100.)));
-        assert!(matches!(press_panel(vec2(100., 100.)), Click::Pass));
+        assert!(matches!(press_at(vec2(100., 100.), 0), Click::Pass));
         assert_eq!(grants(), [0, 0, 0]);
         // Fermé, la mise en page n'existe pas : aucun rectangle n'est retenu.
         assert!(!retains(vec2(300., 120.)));
         assert!(matches!(press(vec2(300., 120.)), Click::Pass));
+        assert!(matches!(held(vec2(300., 120.)), Click::Pass));
     }
 
     /// Un appui sur un bouton s'applique une fois ; le survol, jamais.
@@ -1741,11 +3523,61 @@ mod tests {
             assert!(retains_panel(point));
         }
         assert_eq!(grants(), [0, 0, 0]);
-        assert!(matches!(press_panel(point), Click::Consumed));
+        assert!(matches!(press_at(point, 0), Click::Consumed));
         assert_eq!(grants(), [1_000, 0, 0]);
         reset();
         HITS.with(|hits| hits.borrow_mut().clear());
         PANEL.with(|panel| panel.set(Rect::new(0., 0., 0., 0.)));
+    }
+
+    /// Un bouton maintenu répète son action après le délai, sans la
+    /// journaliser deux fois : l'appui pose le premier pas, `held` les autres.
+    #[test]
+    fn a_held_button_repeats_its_action() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Resources;
+        });
+        let (layout, hits) = page();
+        install(&layout, hits);
+        let plus = layout.rows[0]
+            .buttons
+            .iter()
+            .find(|b| b.label == "+")
+            .expect("bouton +")
+            .rect;
+        let point = center(plus);
+        // Appui : +1 000 une fois, la répétition est armée.
+        assert!(matches!(press_at(point, 1_000), Click::Consumed));
+        assert_eq!(grants()[0], 1_000);
+        with(|s| {
+            assert_eq!(
+                s.pressed,
+                Some(Action::Grant(Resource::Coins, 1_000, false))
+            );
+            assert_eq!(
+                s.repeat,
+                Some((
+                    Action::Grant(Resource::Coins, 1_000, false),
+                    1_000 + REPEAT_DELAY_MS
+                ))
+            );
+        });
+        // Avant le délai : rien de plus.
+        assert!(matches!(held_at(point, 1_100), Click::Consumed));
+        assert_eq!(grants()[0], 1_000);
+        // Après le délai : un pas, puis un pas par période.
+        assert!(matches!(held_at(point, 1_500), Click::Consumed));
+        assert_eq!(grants()[0], 2_000);
+        assert!(matches!(held_at(point, 1_501), Click::Consumed));
+        assert_eq!(grants()[0], 2_000, "la période n'est pas écoulée");
+        assert!(matches!(held_at(point, 1_600), Click::Consumed));
+        assert_eq!(grants()[0], 3_000);
+        // Relâchement : plus rien.
+        released();
+        assert!(matches!(held_at(point, 9_000), Click::Consumed));
+        assert_eq!(grants()[0], 3_000);
+        reset();
     }
 
     /// Les boutons de l'onglet Temps agissent sur l'horloge de jeu.
@@ -1755,9 +3587,8 @@ mod tests {
             s.open = true;
             s.tab = Tab::Time;
         });
-        let (layout, hits) = lay(&view(), &with(|s| s.clone()), 0, &measure);
-        PANEL.with(|panel| panel.set(layout.rect));
-        HITS.with(|store| store.replace(hits));
+        let (layout, hits) = page();
+        install(&layout, hits);
         let button = |layout: &Layout, label: &str| {
             layout
                 .rows
@@ -1769,30 +3600,238 @@ mod tests {
         };
         // Geler, puis avancer de 24 h : l'horloge de jeu rend la valeur gelée.
         assert!(matches!(
-            press_panel(center(button(&layout, "Geler"))),
+            press_at(center(button(&layout, "Geler")), 0),
             Click::Consumed
         ));
         let frozen = with(|s| s.frozen.expect("horloge gelée"));
         assert!(matches!(
-            press_panel(center(button(&layout, "+24 h"))),
+            press_at(center(button(&layout, "+24 h")), 0),
             Click::Consumed
         ));
         assert_eq!(game_time(u64::MAX), frozen + 86_400_000);
         // x60 : le multiplicateur est posé tel quel.
         assert!(matches!(
-            press_panel(center(button(&layout, "x60"))),
+            press_at(center(button(&layout, "x60")), 0),
             Click::Consumed
         ));
         with(|s| assert_eq!(s.speed, 60));
         // Dégeler rend l'horloge au temps réel, depuis l'instant atteint.
-        let (layout, hits) = lay(&view(), &with(|s| s.clone()), 0, &measure);
-        PANEL.with(|panel| panel.set(layout.rect));
-        HITS.with(|store| store.replace(hits));
+        let (layout, hits) = page();
+        install(&layout, hits);
         assert!(matches!(
-            press_panel(center(button(&layout, "Dégeler"))),
+            press_at(center(button(&layout, "Dégeler")), 0),
             Click::Consumed
         ));
         with(|s| assert_eq!(s.frozen, None));
+        // L'option retenue est marquée « active » : x60 est en surbrillance.
+        let (layout, _) = page();
+        let speed = layout
+            .rows
+            .iter()
+            .find(|row| row.label == "Vitesse")
+            .expect("ligne Vitesse");
+        assert_eq!(speed.value, "x60");
+        assert_eq!(
+            speed
+                .buttons
+                .iter()
+                .find(|b| b.label == "x60")
+                .map(|b| b.tone),
+            Some(Tone::Active)
+        );
+        reset();
+    }
+
+    /// Le clavier déplace la ligne sélectionnée et ajuste sa valeur.
+    #[test]
+    fn the_keyboard_walks_rows_and_adjusts_values() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Time;
+        });
+        let view = view();
+        // Bas / Haut : la sélection fait le tour des lignes de l'onglet.
+        assert!(matches!(navigate(&view, Nav::Down), Click::Consumed));
+        with(|s| assert_eq!(s.selected[Tab::Time.index()], 1));
+        assert!(matches!(navigate(&view, Nav::Up), Click::Consumed));
+        assert!(matches!(navigate(&view, Nav::Up), Click::Consumed));
+        with(|s| {
+            assert_eq!(
+                s.selected[Tab::Time.index()],
+                6,
+                "le tour revient sur la dernière ligne"
+            );
+        });
+        // Gauche / Droite sur « Vitesse » : les valeurs proposées.
+        with(|s| s.selected[Tab::Time.index()] = 1);
+        assert!(matches!(navigate(&view, Nav::Right), Click::Consumed));
+        with(|s| assert_eq!(s.speed, 2));
+        assert!(matches!(navigate(&view, Nav::Right), Click::Consumed));
+        with(|s| assert_eq!(s.speed, 10));
+        assert!(matches!(navigate(&view, Nav::Left), Click::Consumed));
+        with(|s| assert_eq!(s.speed, 2));
+        // Gauche / Droite sur un champ : le diviseur monte et descend.
+        with(|s| s.selected[Tab::Time.index()] = 4);
+        assert!(matches!(navigate(&view, Nav::Right), Click::Consumed));
+        with(|s| assert_eq!(s.animal_div, 2));
+        assert!(matches!(navigate(&view, Nav::Left), Click::Consumed));
+        with(|s| assert_eq!(s.animal_div, 1));
+        // Une ligne sans réglage (Gel) ne bouge pas avec Gauche / Droite.
+        with(|s| s.selected[Tab::Time.index()] = 0);
+        assert!(matches!(navigate(&view, Nav::Left), Click::Consumed));
+        with(|s| assert_eq!(s.frozen, None));
+        // Entrée sur un champ ouvre sa saisie.
+        with(|s| s.selected[Tab::Time.index()] = 3);
+        assert!(matches!(navigate(&view, Nav::Enter), Click::Consumed));
+        with(|s| {
+            assert_eq!(s.edit.as_ref().map(|(f, _)| *f), Some(Field::Advance));
+            s.edit = None;
+        });
+        // Espace bascule le gel (seul réglage à deux états de la ligne).
+        with(|s| s.selected[Tab::Time.index()] = 0);
+        assert!(matches!(navigate(&view, Nav::Space), Click::Consumed));
+        with(|s| assert!(s.frozen.is_some(), "Espace gèle l'horloge"));
+        assert!(matches!(navigate(&view, Nav::Space), Click::Consumed));
+        with(|s| assert_eq!(s.frozen, None, "Espace dégèle l'horloge"));
+        // Entrée sur « Sauter le tuto » produit la commande attendue.
+        with(|s| {
+            s.tab = Tab::Progression;
+            s.selected[Tab::Progression.index()] = 0;
+        });
+        assert_eq!(
+            navigate(
+                &View {
+                    stage: "Outils",
+                    ..view
+                },
+                Nav::Enter
+            ),
+            Click::Consumed,
+            "la ligne Niveau a un champ : Entrée ouvre la saisie"
+        );
+        with(|s| {
+            s.edit = None;
+            s.selected[Tab::Progression.index()] = 1;
+        });
+        assert_eq!(
+            navigate(
+                &View {
+                    stage: "Outils",
+                    ..view
+                },
+                Nav::Enter
+            ),
+            Click::Command(Command::SkipTutorial)
+        );
+        reset();
+    }
+
+    /// La ligne sélectionnée et la ligne survolée décident de l'aide du pied.
+    #[test]
+    fn the_footer_describes_the_selected_row() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Gains;
+            s.selected[Tab::Gains.index()] = 1;
+        });
+        let (layout, _) = page();
+        let hint: String = layout
+            .footer
+            .hint
+            .iter()
+            .map(|(line, _)| line.clone())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(hint.contains("Pièces récoltées"), "{hint}");
+        assert!(hint.contains("défaut 1"), "{hint}");
+        // Le rappel des touches est présent.
+        assert!(
+            layout.footer.keys.contains("Haut/Bas"),
+            "{}",
+            layout.footer.keys
+        );
+        assert!(
+            layout.footer.keys.contains("[?] aide"),
+            "{}",
+            layout.footer.keys
+        );
+        // Survol : la ligne sous le pointeur l'emporte sur la sélection.
+        let row = layout.rows[0].clone_rect();
+        let (hovered, _) = page_at(center(row));
+        let hint: String = hovered
+            .footer
+            .hint
+            .iter()
+            .map(|(line, _)| line.clone())
+            .collect::<Vec<_>>()
+            .join(" ");
+        assert!(hint.contains("XP gagnée"), "{hint}");
+        reset();
+    }
+
+    /// La molette change d'onglet, dans les deux sens, en boucle.
+    #[test]
+    fn the_wheel_changes_the_tab() {
+        assert_eq!(wheel_tab(Tab::Resources, 1.), Tab::Gains);
+        assert_eq!(wheel_tab(Tab::Session, 1.), Tab::Resources);
+        assert_eq!(wheel_tab(Tab::Resources, -1.), Tab::Session);
+        assert_eq!(wheel_tab(Tab::Time, -1.), Tab::Gains);
+        // Un badge signale l'onglet qui porte un réglage actif.
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Resources;
+            s.xp_mult = 10;
+        });
+        let (layout, _) = page();
+        let badges: Vec<bool> = layout.tabs.iter().map(|t| t.badge).collect();
+        assert_eq!(badges, [false, true, false, false, false]);
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Resources;
+            s.coins = 1_000;
+        });
+        let (layout, _) = page();
+        assert!(layout.tabs[0].badge, "l'onglet Ressources porte un badge");
+        reset();
+    }
+
+    /// Les préréglages n'utilisent que les réglages existants du panneau.
+    #[test]
+    fn the_presets_use_the_existing_settings_only() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Session;
+        });
+        let start = view();
+        // « Profil jeu libre » : niveau 10, 50 000 pièces, 1 000 glands.
+        assert_eq!(
+            preset_apply(Preset::FreePlay, &start),
+            Click::Command(Command::SetLevel(10))
+        );
+        assert_eq!(
+            grants(),
+            [48_500, 978, 0],
+            "la différence avec le solde visé"
+        );
+        // « Temps x10 » : la même action que le bouton x10 de l'onglet Temps.
+        assert_eq!(preset_apply(Preset::FastTime, &start), Click::Consumed);
+        with(|s| assert_eq!(s.speed, 10));
+        // « Tout remettre à zéro » : plus aucun réglage de session.
+        assert_eq!(preset_apply(Preset::ResetAll, &start), Click::Consumed);
+        with(|s| {
+            assert!(s.at_defaults());
+            assert_eq!(s.speed, 1);
+            assert_eq!(s.tab, Tab::Session, "l'onglet ne change pas");
+        });
+        // Le préréglage « Tout remettre à zéro » est grisé quand il n'y a rien
+        // à remettre : le bouton est désactivé.
+        let (layout, _) = page();
+        let row = layout
+            .rows
+            .iter()
+            .find(|row| row.label == "Tout remettre à zéro")
+            .expect("ligne du préréglage");
+        assert_eq!(row.buttons[0].tone, Tone::Disabled);
         reset();
     }
 
@@ -1836,8 +3875,23 @@ mod tests {
         // Illisible ou absurde : aucun effet, jamais de repli inventé.
         assert_eq!(parse(Field::Coins, "", &view), Effect::Nothing);
         assert_eq!(parse(Field::Coins, "abc", &view), Effect::Nothing);
+        // Valeurs bornées : multiplicateur 1…10 000, niveau 1…99, avance 0…un an.
         assert_eq!(parse(Field::XpMult, "0", &view), Effect::Mult(Gain::Xp, 1));
+        assert_eq!(
+            parse(Field::XpMult, "99999", &view),
+            Effect::Mult(Gain::Xp, 10_000)
+        );
+        assert_eq!(
+            parse(Field::Div(Kind::Decoration), "-3", &view),
+            Effect::Div(Kind::Decoration, 1)
+        );
         assert_eq!(parse(Field::Level, "0", &view), Effect::Level(1));
+        assert_eq!(parse(Field::Level, "999", &view), Effect::Level(99));
+        assert_eq!(parse(Field::Advance, "-10", &view), Effect::Advance(0));
+        assert_eq!(
+            parse(Field::Advance, "99999999", &view),
+            Effect::Advance(MAX_ADVANCE_MINUTES * MINUTE)
+        );
         // Application : le solde visé devient un ajout au porte-monnaie.
         assert_eq!(run(Effect::Grant(Resource::Coins, 24_000)), None);
         assert_eq!(grants()[0], 24_000);
@@ -1861,12 +3915,11 @@ mod tests {
             s.tab = Tab::Gains;
             s.xp_mult = 10;
         });
-        let (layout, hits) = lay(&view(), &with(|s| s.clone()), 0, &measure);
-        PANEL.with(|panel| panel.set(layout.rect));
-        HITS.with(|store| store.replace(hits));
+        let (layout, hits) = page();
+        install(&layout, hits);
         let field = layout.rows[0].field.as_ref().expect("champ de l'XP");
         assert_eq!(field.text, "10");
-        assert!(matches!(press_panel(center(field.rect)), Click::Consumed));
+        assert!(matches!(press_at(center(field.rect), 0), Click::Consumed));
         with(|s| {
             assert_eq!(s.edit.as_ref().map(|(f, _)| *f), Some(Field::XpMult));
             assert!(s.fresh, "le premier chiffre remplace la valeur");
@@ -1897,10 +3950,80 @@ mod tests {
         assert_eq!(fields(Tab::Session).len(), 0);
     }
 
+    /// La copie d'une ligne donne libellé, valeur et unité.
+    #[test]
+    fn copying_a_row_writes_its_label_and_value() {
+        set(|s| {
+            s.open = true;
+            s.tab = Tab::Time;
+            s.selected[Tab::Time.index()] = 1;
+        });
+        assert_eq!(copy_text(&view()), Some("Vitesse = x1".to_owned()));
+        with(|s| s.selected[Tab::Time.index()] = 4);
+        assert_eq!(
+            copy_text(&view()),
+            Some("Durée animaux = 1 /".to_owned()),
+            "le champ donne sa valeur courante"
+        );
+        reset();
+    }
+
+    /// L'aide-mémoire et le pied n'écrivent que des caractères que la police
+    /// du jeu sait dessiner (ASCII, accents, `…`).
+    #[test]
+    fn every_panel_text_uses_the_font_glyphs() {
+        fn supported(c: char) -> bool {
+            c.is_ascii() || "éèàçùôîêëïâûÉÈÀÇÙÔÎÊËÏÂÛ…".contains(c)
+        }
+        for tab in Tab::ALL {
+            set(|s| {
+                s.open = true;
+                s.tab = tab;
+            });
+            let (layout, _) = page();
+            let mut texts = vec![
+                layout.title.clone(),
+                layout.version.clone(),
+                layout.status.clone(),
+                layout.tab_count.clone(),
+                layout.footer.keys.clone(),
+            ];
+            texts.extend(layout.footer.hint.iter().map(|(line, _)| line.clone()));
+            texts.extend(layout.badges.iter().map(|badge| badge.text.clone()));
+            texts.extend(layout.tabs.iter().map(|t| t.label.clone()));
+            texts.extend(layout.sections.iter().map(|s| s.title.clone()));
+            for row in &layout.rows {
+                texts.push(row.label.clone());
+                texts.push(row.value.clone());
+                texts.push(row.unit.clone());
+                texts.push(row.hint.clone());
+                texts.extend(row.buttons.iter().map(|b| b.label.clone()));
+                if let Some(field) = &row.field {
+                    texts.push(field.text.clone());
+                }
+            }
+            for text in texts {
+                for c in text.chars() {
+                    assert!(
+                        supported(c),
+                        "onglet {} : caractère {c:?} hors police dans {text:?}",
+                        tab.title()
+                    );
+                }
+            }
+        }
+    }
+
     /// Le champ suivant d'un onglet, comme le fait `Tab` pendant une saisie.
     fn tab_fields_next(tab: Tab, field: Field) -> Option<Field> {
         let order = fields(tab);
         let at = order.iter().position(|f| *f == field)?;
         order.get((at + 1) % order.len()).copied()
+    }
+
+    impl Row {
+        fn clone_rect(&self) -> Rect {
+            self.rect
+        }
     }
 }

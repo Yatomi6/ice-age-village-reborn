@@ -24,6 +24,112 @@ mod profile;
 #[path = "loading/village.rs"]
 mod village;
 
+/// Métriques verticales du panneau de debug : hauteur de ligne et montée de
+/// la police des dialogues (`1_000`), la même que les autres panneaux.
+fn debug_metrics(header: &BspriteHeader) -> Option<crate::debug_menu::Metrics> {
+    let (line_height, _) = intro::hud::metrics(header)?;
+    let mark = usize::from(header.frames.first()?.first_fmodule);
+    let ascent = -f32::from(header.fmodules.get(mark)?.y);
+    Some(crate::debug_menu::Metrics {
+        line_height,
+        ascent,
+    })
+}
+
+/// Couleur du panneau de debug depuis des composantes 0…255.
+const fn rgba(r: u8, g: u8, b: u8, a: u8) -> Color {
+    Color::new(
+        r as f32 / 255.,
+        g as f32 / 255.,
+        b as f32 / 255.,
+        a as f32 / 255.,
+    )
+}
+
+/// Rectangle arrondi plein : un corps, deux bandes et quatre disques de coin
+/// (aucune dépendance nouvelle, `draw_circle` de macroquad suffit).
+fn rounded_fill(x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color) {
+    if w <= 0. || h <= 0. {
+        return;
+    }
+    let r = radius.min(w * 0.5).min(h * 0.5);
+    if r <= 0.5 {
+        draw_rectangle(x, y, w, h, color);
+        return;
+    }
+    draw_rectangle(x + r, y, w - 2. * r, h, color);
+    draw_rectangle(x, y + r, r, h - 2. * r, color);
+    draw_rectangle(x + w - r, y + r, r, h - 2. * r, color);
+    draw_circle(x + r, y + r, r, color);
+    draw_circle(x + w - r, y + r, r, color);
+    draw_circle(x + r, y + h - r, r, color);
+    draw_circle(x + w - r, y + h - r, r, color);
+}
+
+/// Rectangle arrondi **en haut** seulement (barre de titre, barre d'onglets).
+fn rounded_top(x: f32, y: f32, w: f32, h: f32, radius: f32, color: Color) {
+    if w <= 0. || h <= 0. {
+        return;
+    }
+    let r = radius.min(w * 0.5).min(h);
+    if r <= 0.5 {
+        draw_rectangle(x, y, w, h, color);
+        return;
+    }
+    draw_rectangle(x, y + r, w, h - r, color);
+    draw_rectangle(x + r, y, w - 2. * r, r, color);
+    draw_circle(x + r, y + r, r, color);
+    draw_circle(x + w - r, y + r, r, color);
+}
+
+/// Rectangle arrondi rempli d'un dégradé vertical : macroquad ne sait pas
+/// dégradér un rectangle, on peint donc des bandes dont les coins suivent
+/// l'arrondi.
+fn rounded_gradient(x: f32, y: f32, w: f32, h: f32, radius: f32, top: Color, bottom: Color) {
+    if w <= 0. || h <= 0. {
+        return;
+    }
+    let r = radius.min(w * 0.5).min(h * 0.5);
+    let bands = (h / 2.5).ceil().clamp(2., 80.);
+    let count = bands as i32;
+    let step = h / bands;
+    for index in 0..count {
+        let t = (index as f32 + 0.5) / bands;
+        let mid = y + t * h;
+        // Demi-largeur retirée dans les coins : l'arc d'un disque de rayon r.
+        let off = if mid < y + r {
+            r - (mid - y)
+        } else if mid > y + h - r {
+            r - (y + h - mid)
+        } else {
+            0.
+        };
+        let inset = if off > 0. {
+            r - (r * r - off * off).max(0.).sqrt()
+        } else {
+            0.
+        };
+        draw_rectangle(
+            x + inset,
+            mid - step * 0.5 - 0.5,
+            w - 2. * inset,
+            step + 1.,
+            lerp_color(top, bottom, t),
+        );
+    }
+}
+
+/// Mélange deux couleurs (`t` = 0 rend `a`, `t` = 1 rend `b`).
+fn lerp_color(a: Color, b: Color, t: f32) -> Color {
+    let t = t.clamp(0., 1.);
+    Color::new(
+        a.r + (b.r - a.r) * t,
+        a.g + (b.g - a.g) * t,
+        a.b + (b.b - a.b) * t,
+        a.a + (b.a - a.a) * t,
+    )
+}
+
 fn village_point(size: [u32; 2], point: Vec2) -> (Vec2, i32) {
     let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as i32;
     (
@@ -50,11 +156,6 @@ pub struct LoadingScreen {
     profile_path: Option<std::path::PathBuf>,
     /// Panneau `0x33` : saisie du nom du village.
     naming: RefCell<Naming>,
-    /// Plaques du panneau `19_051` réutilisées par le menu de debug : le
-    /// corps bleu (fiche 2) et le bouton vert de validation (fiche 6). Ce
-    /// sont les plaques du panneau du nom, donc celles du jeu.
-    debug_panel: Option<(intro::Sprite, usize)>,
-    debug_button: Option<(intro::Sprite, usize)>,
 }
 
 /// Panneau `0x33` (`blobs/19_051.bin`, fiche de 10 lignes).
@@ -398,13 +499,6 @@ impl LoadingScreen {
             .ok()
             .as_deref()
             .and_then(naming_rows);
-        // Corps bleu (fiche 2) et bouton vert (fiche 6) du panneau du nom,
-        // réutilisés tels quels par le menu de debug.
-        let plate = |cache: &Path, rows: &[Vec<i16>], row: usize| {
-            let r = rows.get(row)?;
-            let frame = usize::try_from(r[6]).ok()?;
-            Some((intro::Sprite::load(cache, r[5], &[frame])?, frame))
-        };
         Some(Self {
             projection,
             preview,
@@ -435,8 +529,6 @@ impl LoadingScreen {
                     .and_then(|rows| rows.get(2))
                     .map_or(0, |root| root[2]),
             }),
-            debug_panel: rows.as_deref().and_then(|rows| plate(cache, rows, 2)),
-            debug_button: rows.as_deref().and_then(|rows| plate(cache, rows, 6)),
         })
     }
 
@@ -460,8 +552,12 @@ impl LoadingScreen {
         if !self.dialogue_open && !self.naming.borrow().open {
             if let (Some(hud), Some(scene)) = (&self.preview, &mut self.projection) {
                 let placing = hud.can_place() || scene.moving();
+                let menu_under = crate::debug_menu::retains(
+                    village_point(size, mouse_position().into()).0,
+                );
                 if (placing || hud.can_edit())
                     && scene.selected_habitat().is_none()
+                    && !menu_under
                     && !scene.zoom_input(size)
                     && (is_mouse_button_down(MouseButton::Left)
                         || is_mouse_button_pressed(MouseButton::Left))
@@ -501,7 +597,7 @@ impl LoadingScreen {
             screen_height().max(1.0) as u32,
         ];
         // Le panneau vit dans l'espace de référence du HUD (960 × 640), comme
-        // les panneaux du jeu : même police, mêmes plaques, même échelle.
+        // les panneaux du jeu : même police, même échelle.
         let (p, w) = village_point(size, point);
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let Some((line_height, space)) = intro::hud::metrics(&self.font_header) else {
@@ -517,7 +613,17 @@ impl LoadingScreen {
             space,
             line_height,
         );
-        let Some(layout) = crate::debug_menu::layout(&view, &|text| font.line_width(text)) else {
+        let bounds = vec2(w as f32, REFERENCE_HEIGHT);
+        let Some(metrics) = debug_metrics(&self.font_header) else {
+            return false;
+        };
+        let Some(layout) = crate::debug_menu::layout(
+            &view,
+            bounds,
+            p,
+            metrics,
+            &|text| font.line_width(text),
+        ) else {
             return false;
         };
         self.debug_paint(&layout, unit, &font);
@@ -526,6 +632,10 @@ impl LoadingScreen {
         if let Some(command) = crate::debug_menu::take_command() {
             self.debug_run(command);
         }
+        // Un bouton maintenu se répète ; relâché, l'état `appuyé` retombe.
+        if !is_mouse_button_down(MouseButton::Left) {
+            crate::debug_menu::released();
+        }
         // Le panneau garde les clics qu'il couvre ; seul un appui applique un
         // bouton, le simple survol ne change rien.
         if !crate::debug_menu::retains(p) {
@@ -533,6 +643,10 @@ impl LoadingScreen {
         }
         if is_mouse_button_pressed(MouseButton::Left) {
             if let crate::debug_menu::Click::Command(command) = crate::debug_menu::press(p) {
+                self.debug_run(command);
+            }
+        } else if is_mouse_button_down(MouseButton::Left) {
+            if let crate::debug_menu::Click::Command(command) = crate::debug_menu::held(p) {
                 self.debug_run(command);
             }
         }
@@ -570,94 +684,391 @@ impl LoadingScreen {
         }
     }
 
-    /// Peint le panneau de debug avec les plaques et la police du jeu : plaque
-    /// de la barre du haut (9-slice) pour le fond et les boutons, texte dans
-    /// la police `1_000`, comme les dialogues et le panneau du nom.
+    /// Peint le panneau de debug : outil sombre (fond, bordure, barre de
+    /// titre, onglets, sections, lignes, pied d'aide), sans plaque de jeu,
+    /// avec la police des dialogues pour les textes. Les couleurs sont celles
+    /// de l'outil, pas des valeurs de jeu.
+    /// Peint le panneau de debug : cadre, barre de titre, onglets, ligne
+    /// d'état, sections, lignes, champs, boutons, pied et aide. Tout est
+    /// dessiné (rectangles arrondis, dégradés, liserés) ; aucun asset du jeu.
     fn debug_paint(&self, layout: &crate::debug_menu::Layout, unit: Vec2, font: &Font<'_>) {
-        let rect = layout.rect;
-        let dest = Rect::new(
-            rect.x * unit.x,
-            rect.y * unit.y,
-            rect.w * unit.x,
-            rect.h * unit.y,
+        use crate::debug_menu::Tone;
+        // (x, y, largeur, hauteur) à l'écran, depuis l'espace de référence.
+        let s = |r: Rect| (r.x * unit.x, r.y * unit.y, r.w * unit.x, r.h * unit.y);
+        let px = |v: f32| v * unit.x;
+        let py = |v: f32| v * unit.y;
+        let hair = py(1.);
+        let r4 = px(4.);
+        let r8 = px(9.);
+        let accent = rgba(96, 172, 255, 255);
+
+        // -- Cadre : ombre en deux passes, contour, fond en dégradé, arête
+        // claire sur le bord haut.
+        let (x, y, w, h) = s(layout.rect);
+        rounded_fill(x, y + py(9.), w, h, r8, rgba(0, 0, 0, 40));
+        rounded_fill(x, y + py(3.), w, h, r8, rgba(0, 0, 0, 72));
+        rounded_fill(x, y, w, h, r8, rgba(58, 74, 98, 255));
+        rounded_gradient(
+            x + hair,
+            y + hair,
+            w - 2. * px(1.),
+            h - 2. * hair,
+            (r8 - px(1.)).max(0.),
+            rgba(30, 40, 55, 255),
+            rgba(13, 17, 23, 255),
         );
-        if let Some((sprite, frame)) = &self.debug_panel {
-            // Le haut de la plaque du panneau du nom est décoré de nuages :
-            // la zone bleue commence à 24,7 % de la hauteur de l'image et
-            // finit à 96 %. On étire la plaque pour que le bleu couvre
-            // exactement le cadre du menu.
-            const BLUE_TOP: f32 = 0.272;
-            const BLUE_BOTTOM: f32 = 0.96;
-            let height = dest.h / (BLUE_BOTTOM - BLUE_TOP);
-            sprite.plate(
-                *frame,
-                vec2(dest.x, dest.y - BLUE_TOP * height),
-                vec2(dest.w, height),
-                Color::new(1., 1., 1., 0.98),
-            );
-        } else {
+        draw_rectangle(
+            x + r8,
+            y + hair,
+            w - 2. * r8,
+            px(1.),
+            rgba(255, 255, 255, 20),
+        );
+
+        // -- Barre de titre : bandeau plus clair, filet bas, liseré d'accent
+        // à gauche du nom.
+        let (tx, ty, tw, th) = s(layout.title_bar);
+        rounded_top(tx, ty, tw, th, (r8 - px(1.)).max(0.), rgba(40, 53, 75, 255));
+        rounded_top(
+            tx + px(1.),
+            ty + hair,
+            tw - px(2.),
+            (th - hair) * 0.42,
+            (r8 - px(1.)).max(0.),
+            rgba(255, 255, 255, 12),
+        );
+        draw_rectangle(
+            tx + px(1.),
+            ty + th - hair,
+            tw - px(2.),
+            hair,
+            rgba(16, 22, 32, 255),
+        );
+        // Ombre courte sous la barre de titre : elle la détache des onglets.
+        for step in 0..4 {
             draw_rectangle(
-                dest.x,
-                dest.y,
-                dest.w,
-                dest.h,
-                Color::from_rgba(12, 16, 24, 235),
+                tx + px(1.),
+                ty + th + py(step as f32),
+                tw - px(2.),
+                py(1.),
+                rgba(6, 9, 14, 70 - step * 16),
             );
         }
-        if let Some((sprite, frame)) = &self.debug_button {
-            // Barre d'onglets : l'onglet affiché est plein, les autres plus
-            // discrets, comme un champ non saisi.
-            for tab in &layout.tabs {
-                let t = tab.rect;
-                let alpha = if tab.active { 1. } else { 0.45 };
-                sprite.plate(
-                    *frame,
-                    vec2(t.x * unit.x, t.y * unit.y),
-                    vec2(t.w * unit.x, t.h * unit.y),
-                    Color::new(1., 1., 1., alpha),
+        rounded_fill(
+            tx + px(5.),
+            ty + (th - py(13.)) * 0.5,
+            px(3.),
+            py(13.),
+            px(1.5),
+            accent,
+        );
+
+        // -- Boutons de la barre de titre (`?` et la croix).
+        for (rect, hovered) in [
+            (layout.help_button, layout.help_hovered),
+            (layout.close, layout.close_hovered),
+        ] {
+            let (bx, by, bw, bh) = s(rect);
+            let base = if hovered {
+                rgba(62, 82, 112, 255)
+            } else {
+                rgba(46, 59, 82, 255)
+            };
+            rounded_fill(bx, by, bw, bh, r4, rgba(28, 38, 53, 255));
+            rounded_fill(bx + hair, by + hair, bw - 2. * hair, bh - 2. * hair, r4 - hair, base);
+            rounded_top(
+                bx + hair,
+                by + hair,
+                bw - 2. * hair,
+                (bh - 2. * hair) * 0.5,
+                (r4 - hair).max(0.),
+                rgba(255, 255, 255, 16),
+            );
+        }
+
+        // -- Badges des réglages actifs : pilules bordées d'un bleu sourd.
+        for badge in &layout.badges {
+            let (bx, by, bw, bh) = s(badge.rect);
+            rounded_fill(bx, by, bw, bh, bh * 0.5, rgba(66, 106, 154, 255));
+            rounded_fill(
+                bx + hair,
+                by + hair,
+                bw - 2. * hair,
+                bh - 2. * hair,
+                (bh - 2. * hair) * 0.5,
+                rgba(30, 50, 78, 255),
+            );
+        }
+
+        // -- Barre d'onglets : pilule, reflet, onglet affiché souligné, point
+        // bleu quand un réglage de l'onglet est actif.
+        for tab in &layout.tabs {
+            let (bx, by, bw, bh) = s(tab.rect);
+            if tab.active {
+                rounded_fill(bx, by, bw, bh, r4, rgba(48, 69, 100, 255));
+                rounded_top(
+                    bx + hair,
+                    by + hair,
+                    bw - 2. * hair,
+                    (bh - 2. * hair) * 0.5,
+                    (r4 - hair).max(0.),
+                    rgba(255, 255, 255, 16),
+                );
+                draw_rectangle(
+                    bx + px(7.),
+                    by + bh - py(2.),
+                    bw - px(14.),
+                    py(2.),
+                    accent,
+                );
+            } else if tab.hovered {
+                rounded_fill(bx, by, bw, bh, r4, rgba(31, 41, 57, 255));
+            }
+            if tab.badge {
+                draw_circle(bx + bw - px(5.), by + py(5.), px(2.6), accent);
+            }
+        }
+
+        // -- Ligne d'état : bande plus sombre, encadrée de deux filets.
+        let (sx, sy, sw, sh) = s(layout.status_rect);
+        draw_rectangle(sx, sy, sw, sh, rgba(19, 25, 34, 255));
+        draw_rectangle(sx, sy, sw, hair, rgba(30, 39, 53, 255));
+        draw_rectangle(sx, sy + sh - hair, sw, hair, rgba(30, 39, 53, 255));
+
+        // -- Sections : filet, puis un trait d'accent devant le titre.
+        for section in &layout.sections {
+            let (cx, cy, cw, ch) = s(section.rect);
+            draw_rectangle(cx, cy, cw, hair, rgba(38, 49, 66, 255));
+            rounded_fill(
+                cx + px(1.),
+                cy + (ch - py(11.)) * 0.5,
+                px(3.),
+                py(11.),
+                px(1.5),
+                accent,
+            );
+        }
+
+        // -- Lignes : fond de sélection ou de survol, séparateur, champ,
+        // boutons.
+        for row in &layout.rows {
+            let (rx, ry, rw, rh) = s(row.rect);
+            if row.selected {
+                rounded_fill(rx, ry + py(1.), rw, rh - py(2.), r4, rgba(37, 57, 86, 255));
+                rounded_fill(rx, ry + py(1.), rw, py(1.), (r4 - px(1.)).max(0.), rgba(255, 255, 255, 14));
+                rounded_fill(
+                    rx + px(1.),
+                    ry + py(6.),
+                    px(3.),
+                    rh - py(12.),
+                    px(1.5),
+                    accent,
+                );
+            } else if row.hovered {
+                rounded_fill(rx, ry + py(1.), rw, rh - py(2.), r4, rgba(25, 33, 46, 255));
+            } else {
+                draw_rectangle(
+                    rx + px(6.),
+                    ry + rh - hair,
+                    rw - px(12.),
+                    hair,
+                    rgba(32, 41, 55, 255),
                 );
             }
-            for row in &layout.rows {
-                // Le champ en cours de saisie est plus clair que les autres.
-                if let Some(field) = &row.field {
-                    let f = field.rect;
-                    let alpha = if field.focused { 1. } else { 0.55 };
-                    sprite.plate(
-                        *frame,
-                        vec2(f.x * unit.x, f.y * unit.y),
-                        vec2(f.w * unit.x, f.h * unit.y),
-                        Color::new(1., 1., 1., alpha),
-                    );
-                }
-                for button in &row.buttons {
-                    let b = button.rect;
-                    sprite.plate(
-                        *frame,
-                        vec2(b.x * unit.x, b.y * unit.y),
-                        vec2(b.w * unit.x, b.h * unit.y),
-                        Color::new(1., 1., 1., 1.),
-                    );
-                }
-            }
-        }
-        // Textes : titre, lignes, libellés de boutons.
-        let mut texts: Vec<(String, [f32; 2])> =
-            Vec::with_capacity(3 + layout.tabs.len() + layout.rows.len() * 3);
-        texts.push((layout.title.clone(), [rect.x + 16., rect.y + 26.]));
-        for tab in &layout.tabs {
-            texts.push((tab.label.clone(), [tab.rect.x + 8., tab.rect.y + 20.]));
-        }
-        texts.push((layout.status.clone(), [rect.x + 14., layout.status_y + 20.]));
-        for row in &layout.rows {
-            texts.push((row.label.clone(), [rect.x + 14., row.y + 20.]));
             if let Some(field) = &row.field {
-                texts.push((field.text.clone(), [field.rect.x + 8., field.rect.y + 20.]));
+                let (fx, fy, fw, fh) = s(field.rect);
+                let border = if field.focused {
+                    accent
+                } else if field.changed {
+                    rgba(96, 132, 180, 255)
+                } else {
+                    rgba(48, 62, 82, 255)
+                };
+                rounded_fill(fx, fy, fw, fh, r4, border);
+                // Creux : le haut du champ est plus sombre que le bas.
+                rounded_gradient(
+                    fx + hair,
+                    fy + hair,
+                    fw - 2. * hair,
+                    fh - 2. * hair,
+                    r4 - hair,
+                    rgba(7, 10, 14, 255),
+                    rgba(17, 22, 30, 255),
+                );
             }
             for button in &row.buttons {
-                texts.push((
-                    button.label.clone(),
-                    [button.rect.x + 8., button.rect.y + 20.],
-                ));
+                let (bx, by, bw, bh) = s(button.rect);
+                let (base, edge, shine) = match button.tone {
+                    Tone::Normal => (
+                        rgba(40, 51, 70, 255),
+                        rgba(27, 36, 52, 255),
+                        rgba(255, 255, 255, 20),
+                    ),
+                    Tone::Hover => (
+                        rgba(56, 72, 100, 255),
+                        rgba(30, 41, 59, 255),
+                        rgba(255, 255, 255, 26),
+                    ),
+                    Tone::Pressed => (
+                        rgba(26, 34, 48, 255),
+                        rgba(14, 20, 30, 255),
+                        rgba(0, 0, 0, 40),
+                    ),
+                    Tone::Active => (
+                        rgba(42, 92, 160, 255),
+                        rgba(20, 48, 88, 255),
+                        rgba(255, 255, 255, 34),
+                    ),
+                    Tone::Disabled => (
+                        rgba(24, 29, 38, 255),
+                        rgba(17, 22, 30, 255),
+                        rgba(0, 0, 0, 0),
+                    ),
+                };
+                rounded_fill(bx, by, bw, bh, r4, edge);
+                rounded_fill(bx + hair, by + hair, bw - 2. * hair, bh - 2. * hair, r4 - hair, base);
+                if button.tone != Tone::Disabled {
+                    rounded_top(
+                        bx + hair,
+                        by + hair,
+                        bw - 2. * hair,
+                        (bh - 2. * hair) * 0.48,
+                        (r4 - hair).max(0.),
+                        shine,
+                    );
+                }
+            }
+        }
+
+        // -- Pied : filet au-dessus de l'aide contextuelle.
+        let (fx, fy, fw, _) = s(layout.footer.rect);
+        draw_rectangle(fx, fy, fw, hair, rgba(38, 49, 66, 255));
+
+        // -- Aide-mémoire : une fenêtre par-dessus le reste.
+        if let Some(help) = &layout.help {
+            let (hx, hy, hw, hh) = s(help.rect);
+            rounded_fill(hx, hy + py(8.), hw, hh, r8, rgba(0, 0, 0, 70));
+            rounded_fill(hx, hy, hw, hh, r8, rgba(58, 74, 98, 255));
+            rounded_gradient(
+                hx + hair,
+                hy + hair,
+                hw - 2. * hair,
+                hh - 2. * hair,
+                (r8 - hair).max(0.),
+                rgba(26, 35, 49, 255),
+                rgba(12, 16, 22, 255),
+            );
+            let (dx, dy, dw, dh) = s(help.head);
+            rounded_top(dx, dy, dw, dh, (r8 - hair).max(0.), rgba(40, 53, 75, 255));
+            draw_rectangle(dx + px(1.), dy + dh - hair, dw - px(2.), hair, rgba(16, 22, 32, 255));
+            rounded_fill(
+                dx + px(5.),
+                dy + (dh - py(13.)) * 0.5,
+                px(3.),
+                py(13.),
+                px(1.5),
+                accent,
+            );
+            let (cx, cy, cw, chh) = s(help.close);
+            rounded_fill(cx, cy, cw, chh, r4, rgba(28, 38, 53, 255));
+            rounded_fill(cx + hair, cy + hair, cw - 2. * hair, chh - 2. * hair, r4 - hair, rgba(46, 59, 82, 255));
+            rounded_top(
+                cx + hair,
+                cy + hair,
+                cw - 2. * hair,
+                (chh - 2. * hair) * 0.5,
+                (r4 - hair).max(0.),
+                rgba(255, 255, 255, 16),
+            );
+        }
+
+        // -- Textes, groupés par teinte : la couleur est portée par le rendu.
+        let body = crate::debug_menu::BODY;
+        let mut normal: Vec<(String, [f32; 2], f32, Align)> = Vec::new();
+        let mut dim: Vec<(String, [f32; 2], f32, Align)> = Vec::new();
+        let mut accent_text: Vec<(String, [f32; 2], f32, Align)> = Vec::new();
+        let mut muted: Vec<(String, [f32; 2], f32, Align)> = Vec::new();
+        let title_scale = crate::debug_menu::TITLE_SCALE;
+        // L'aide-mémoire recouvre le panneau : ses textes ne sont pas peints
+        // par-dessus, seuls ceux de l'aide le sont.
+        if layout.help.is_none() {
+            normal.push((layout.title.clone(), layout.title_at, title_scale, Align::Left));
+            normal.push(("x".to_owned(), layout.close_at, title_scale, Align::Center));
+            normal.push(("?".to_owned(), layout.help_at, title_scale, Align::Center));
+            dim.push((layout.version.clone(), layout.version_at, body, Align::Left));
+            dim.push((layout.status.clone(), layout.status_at, body, Align::Left));
+            dim.push((layout.tab_count.clone(), layout.tab_count_at, body, Align::Right));
+            for badge in &layout.badges {
+                accent_text.push((badge.text.clone(), badge.text_at, body, Align::Center));
+            }
+            for tab in &layout.tabs {
+                let line = (tab.label.clone(), tab.label_at, body, Align::Center);
+                if tab.active {
+                    normal.push(line);
+                } else {
+                    dim.push(line);
+                }
+            }
+            for section in &layout.sections {
+                accent_text.push((section.title.clone(), section.at, body, Align::Left));
+            }
+            for row in &layout.rows {
+                let line = (row.label.clone(), row.label_at, body, Align::Left);
+                if row.disabled {
+                    muted.push(line);
+                } else if row.selected {
+                    normal.push(line);
+                } else {
+                    dim.push(line);
+                }
+                if !row.value.is_empty() {
+                    let line = (row.value.clone(), row.value_at, body, Align::Right);
+                    if row.disabled {
+                        muted.push(line);
+                    } else if row.changed {
+                        accent_text.push(line);
+                    } else {
+                        normal.push(line);
+                    }
+                }
+                if !row.unit.is_empty() {
+                    dim.push((row.unit.clone(), row.unit_at, body, Align::Left));
+                }
+                if let Some(field) = &row.field {
+                    let line = (field.text.clone(), field.text_at, body, Align::Right);
+                    if field.changed {
+                        accent_text.push(line);
+                    } else {
+                        normal.push(line);
+                    }
+                }
+                for button in &row.buttons {
+                    let line = (button.label.clone(), button.label_at, body, Align::Center);
+                    match button.tone {
+                        Tone::Disabled => muted.push(line),
+                        Tone::Active => accent_text.push(line),
+                        _ => normal.push(line),
+                    }
+                }
+            }
+            for (line, at) in &layout.footer.hint {
+                normal.push((line.clone(), *at, body, Align::Left));
+            }
+            dim.push((
+                layout.footer.keys.clone(),
+                layout.footer.keys_at,
+                body,
+                Align::Left,
+            ));
+        }
+        if let Some(help) = &layout.help {
+            normal.push((help.title.clone(), help.title_at, title_scale, Align::Left));
+            normal.push(("x".to_owned(), help.close_at, title_scale, Align::Center));
+            for line in &help.lines {
+                if !line.key.is_empty() {
+                    accent_text.push((line.key.clone(), line.key_at, body, Align::Right));
+                }
+                normal.push((line.effect.clone(), line.effect_at, body, Align::Left));
             }
         }
         let size = [
@@ -668,15 +1079,30 @@ impl LoadingScreen {
         let Some(viewport) = Viewport::new([width, 640], size) else {
             return;
         };
-        let items: Vec<Item<'_>> = texts
-            .iter()
-            .map(|(text, at)| {
-                let mut item = Item::new(Content::Text(font, text, Align::Left), *at);
-                item.layer = 1;
-                item
-            })
-            .collect();
-        self.render(&compose(viewport, &items), [1.; 3]);
+        let groups: [(Vec<(String, [f32; 2], f32, Align)>, [f32; 3]); 4] = [
+            (normal, [0.89, 0.92, 0.96]),
+            (dim, [0.62, 0.68, 0.78]),
+            (accent_text, [0.58, 0.81, 1.0]),
+            (muted, [0.36, 0.40, 0.47]),
+        ];
+        for (group, tint) in groups {
+            if group.is_empty() {
+                continue;
+            }
+            // L'origine d'un texte est dans l'espace de référence : c'est le
+            // `Viewport` qui la projette à l'écran.
+            let items: Vec<Item<'_>> = group
+                .iter()
+                .map(|(text, at, scale, align)| {
+                    let mut item = Item::new(Content::Text(font, text.as_str(), *align), *at);
+                    item.layer = 1;
+                    item.scale = [*scale, *scale];
+                    item
+                })
+                .collect();
+            let draws = compose(viewport, &items);
+            self.paint(&draws, tint, &self.font_atlas);
+        }
     }
 
     /// Saisie du nom (`0x33`). Le clavier de la machine remplace le clavier
