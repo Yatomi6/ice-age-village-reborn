@@ -99,6 +99,7 @@ pub(super) struct Market {
     rows: Vec<Vec<i16>>,
     layers: BTreeMap<i16, Sprite>,
     press: Cell<Option<Vec2>>,
+    balance_press: Cell<Option<usize>>,
     cards: Vec<Card>,
     families: Families,
     level: Option<u16>,
@@ -252,6 +253,7 @@ impl Market {
         self.last_y = None;
         self.scroll = 0.;
         self.press.set(None);
+        self.balance_press.set(None);
         self.close_press.set(None);
         self.info_press.set(None);
         for card in &self.cards {
@@ -261,9 +263,20 @@ impl Market {
     }
     pub(super) fn drag(&mut self, p: Vec2, w: i32, pressed: bool) {
         if pressed {
+            self.balance_press.set(self.balance_at(p, w));
             self.press.set(self.hit(p, w).then_some(p));
             self.tab_start
                 .set((!self.breeding && self.in_row(146, p, w)).then_some(p));
+        }
+        if !pressed {
+            if self.balance_press.get().is_some()
+                && self.balance_press.get() != self.balance_at(p, w)
+            {
+                self.balance_press.set(None);
+            }
+            if self.press.get().is_some() && self.pressed_card(w) != self.price_at(p, w) {
+                self.press.set(None);
+            }
         }
         if self.breeding {
             return;
@@ -407,6 +420,13 @@ impl Market {
             }
             let frame = usize::try_from(r[6]).ok()?;
             frames.entry(r[5]).or_default().push(frame);
+            // 19_019, mot 20 des boutons de prix et de solde (recherche 270).
+            if matches!(i, 34 | 135..=137) {
+                frames
+                    .entry(r[5])
+                    .or_default()
+                    .push(usize::try_from(r[20]).ok()?);
+            }
         }
         // 005fc818 → 005fcb34, profil standard décrit en research/89.
 
@@ -783,6 +803,7 @@ impl Market {
             close_press: Cell::new(None),
             layers,
             press: Cell::new(None),
+            balance_press: Cell::new(None),
         })
     }
     fn pos(&self, i: usize, w: i32) -> Vec2 {
@@ -873,6 +894,19 @@ impl Market {
     fn hit(&self, p: Vec2, w: i32) -> bool {
         self.price_at(p, w).is_some()
     }
+    fn balance_at(&self, p: Vec2, w: i32) -> Option<usize> {
+        (135..=137).find(|&i| {
+            let row = &self.rows[i];
+            self.layers[&row[5]]
+                .bounds(row[6] as usize, self.pos(i, w))
+                .is_some_and(|b| b.contains(p))
+        })
+    }
+
+    fn pressed_card(&self, w: i32) -> Option<usize> {
+        self.press.get().and_then(|p| self.price_at(p, w))
+    }
+
     fn price_at(&self, p: Vec2, w: i32) -> Option<usize> {
         if !self.in_row(143, p, w) {
             return None;
@@ -987,6 +1021,7 @@ impl Market {
         d.cmpge(Vec2::ZERO).all() && d.cmple(vec2(b.w as f32, b.h as f32)).all()
     }
     pub(super) fn release(&self, p: Vec2, w: i32, ms: u64) -> Release {
+        self.balance_press.set(None);
         if let Some(section) = self.section_at(p, w) {
             return Release::Section(section);
         }
@@ -1066,7 +1101,12 @@ impl Market {
             }
             let row = &self.rows[i];
             let scale = static_scale(unit, w, row[28]);
-            self.layers[&row[5]].draw(row[6] as usize, self.pos(i, w) * unit, scale);
+            let frame = row[if self.balance_press.get() == Some(i) {
+                20
+            } else {
+                6
+            }];
+            self.layers[&row[5]].draw(frame as usize, self.pos(i, w) * unit, scale);
         }
 
         if let Some(face) = self.balances.font() {
@@ -1109,6 +1149,7 @@ impl Market {
             );
         let delta = center - reference;
         self.clip(145, w, unit);
+        let pressed_card = self.pressed_card(w);
         for (index, card) in self.visible_cards().iter().enumerate() {
             let extra = vec2(0., card.dy + self.scroll);
             let anchor = self.pos(card.row + 1, w) + extra;
@@ -1131,7 +1172,8 @@ impl Market {
                         Color::new(LOCK_VEIL[0], LOCK_VEIL[1], LOCK_VEIL[2], 1.),
                     );
                 } else {
-                    self.layers[&row[5]].draw(row[6] as usize, at, unit);
+                    let pressed = i == card.row + 2 && pressed_card == Some(index);
+                    self.layers[&row[5]].draw(row[if pressed { 20 } else { 6 }] as usize, at, unit);
                 }
             }
             let back = card.info.back();
@@ -1520,6 +1562,15 @@ fn market_tabs_capture() {
                 .expect("animal achetable")
         };
         eprintln!("Achat essayé : {} ({})", cible.0.name, cible.0.cost);
+        hud.menu_drag(cible.1, width, true);
+        let market = hud.market.as_ref().unwrap();
+        assert_eq!(market.pressed_card(width), market.price_at(cible.1, width));
+        snapshot(&hud, "prix-appuye");
+        hud.menu_drag(cible.1 + vec2(0., 10.), width, false);
+        assert!(hud.market.as_ref().unwrap().pressed_card(width).is_none());
+        assert!(hud.release_at(size, cible.1 * unit, 1000, None));
+        assert!(hud.order.is_none());
+        hud.open_catalog(0, 1000).unwrap();
         hud.market.as_mut().unwrap().drag(cible.1, width, true);
         assert!(hud.release_at(size, cible.1 * unit, 1000, None));
         // 004dcfd0 : l'achat enchaîne sur la pose de l'habitat, comme une
