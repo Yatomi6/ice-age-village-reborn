@@ -2263,7 +2263,9 @@ impl Habitat {
         // 0070bdd0 : l'habitat du tutoriel est le candidat chargé depuis
         // `start.data` (case (4, 7), 004c51dc) ; son effet d'arrivée occupe la
         // grille, comme au bouton de pose (`begin_arrival`).
-        scene.begin_arrival(2, t);
+        // Effet 7 (`0070b34c`) : la famille entière — deux adultes plus les
+        // petits — et non l'effet 2 du seul compagnon de la pose initiale.
+        scene.begin_arrival(7, t);
         t += 1_000;
         // La quête de nurserie est acceptée avant l'adoption
         // (`quest::accept_offer`, 006c89b0) : `QuestLog::adopt` ne compte
