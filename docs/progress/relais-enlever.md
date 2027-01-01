@@ -129,6 +129,30 @@ REBORN_SAVE_ON=0 REBORN_P55_LANG=1 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpRE
   -- --ignored --nocapture
 ```
 
+## Famille de l'habitat reposé
+
+`004de6e0` écrit la quantité `*(short *)(objet + 0xec)` : pour un habitat,
+c'est son nombre d'occupants. `498d84` le repose donc avec sa famille. Le
+client garde `Projection::residents` pendant le rangement, marque l'habitat
+dans `preview_order`, et `take_inventory(name, now)` rend l'effet d'arrivée 7
+(deux membres) ou 1 à la pose ; la quantité entière d'un habitat quitte
+l'inventaire.
+
+Parcours `enlever_habitat_journey` : habitat à deux occupants retiré
+(inventaire = 2), carte cliquée, pose confirmée → l'habitat revient avec ses
+deux paresseux (`/tmp/habitat-repose.png`) et l'inventaire est vide.
+
+## Alignement du panneau P13
+
+Mesures comparées à la capture de référence du propriétaire (`1280 x 720`
+logique 1137,8 x 640) : bords du cadre et des cases identiques au dixième
+près — cadre à 100,8 / 127,4, cases à 230,6 / 253,1 / 426,8 / 449,3, carte à
+54..228. Le cadre suit l'ancre `x·W/960 − x` de `005536bc` (x = 482 de la
+fiche 0), les 12 slots gardent leurs coordonnées de table (aucun parent
+résolu). À un autre rapport que 16:9, `W` change et le cadre se décale par
+rapport à la grille : reproduit à 1280 x 800, où le panneau glisse de 32
+unités. Point ouvert en U073.
+
 ## Lancer depuis le worktree
 
 ```bash

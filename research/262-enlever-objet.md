@@ -163,3 +163,16 @@ sa description à la même abscisse, puis appelle `0053fd04` pour le contenu :
 
 Le client suit ces trois points ; la seule incertitude restante est la
 verticale exacte des textes, `53f500` n'ayant pas été dépouillé plus avant.
+
+
+## 7. La famille revient avec l'habitat
+
+`004de6e0` ajoute `0069dd68(inventaire, nom, *(short *)(objet + 0xec))` : la
+quantité d'un habitat est son **nombre d'occupants**. `00494a90` la relit par
+`0069dc4c` pour la carte, et `498d84` repose l'objet avec sa famille. Le
+client conserve donc `Projection::residents` (la configuration des occupants)
+pendant le rangement, marque l'habitat comme `residents` dans
+`preview_order`, et `take_inventory` rend l'effet d'arrivée 7 pour deux
+membres ou 1 pour un seul (`0070a524`, research/82 et 85) à l'instant de la
+pose. La quantité entière d'un habitat quitte l'inventaire quand il est
+reposé : il n'en reste pas un « demi-habitat ».
