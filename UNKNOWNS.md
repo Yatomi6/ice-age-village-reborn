@@ -87,6 +87,8 @@ inventée). Voir la décision
 
 | U084 | Porte-monnaie / troisième solde | `FirstFamily::market_balances` (`tutorial.rs`) renvoie `[pièces, 20, 0]` : le troisième emplacement n'a aucune écriture décodée ni affichage retrouvé dans la barre supérieure. Le panneau de debug (outil hors tables) peut y ajouter une valeur de session ; sa contrepartie en jeu (cœur ? autre ressource ?) n'est pas établie, le panneau affiche donc un solde qui n'est lu par aucun écran du client. | Écriture de l'index 2 du porte-monnaie dans `libiceage.so`, ou capture de l'original montrant ce solde | ouvert |
 
+| U086 | Extensions de territoire (panneau P14 et variante pièces) | Le tap sur une parcelle verrouillée ouvre P14 (`00516210`) avec trois variantes ; le rappel exact qui mène de P14 à `00517a30` (achat en glands) et à `00517870` (achat en pièces) n'est pas dans le dump. Le client ouvre directement la confirmation `006f36cc` de la branche glands ; la variante pièces (`00517870`, clé impaire de `21_000`) et la remise VIP `LandExpansionPrice_Discount` (`0049ae38`, `21_023`, 0 % en profil neuf) ne sont pas câblées. Le débit des glands reste en mémoire, seule la carte locale `land_lock` est écrite. | [269](research/269-extensions-territoire.md) · tracer le callback de P14 vers `00517a30` ; ajouter l'état VIP pour appliquer `0049ae38` | ouvert |
+
 ## Convention dans le code
 
 - Aucun écran, texte, couleur, position ou constante sans source ne doit être
