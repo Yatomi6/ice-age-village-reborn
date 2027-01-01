@@ -37,11 +37,90 @@ pub(super) struct Levels {
     gains: Cell<[i64; 2]>,
     pub(super) opened: Cell<Option<u64>>,
     story: RefCell<Option<Story>>,
+    // Drapeaux de récit « déjà vu » (006869b0 lecture, 006869b4 écriture),
+    // indexés par l'entier passé à 00834544/00834598. research/277.
+    story_flags: RefCell<Vec<u32>>,
 }
 struct Story {
     dialogue: super::super::Dialogue,
     focus: Cell<Option<u32>>,
     start: u64,
+}
+
+/// Ce que `004e7784` met en file pour un niveau : série `.LANG`, couples
+/// (portrait, côté) des appels `006f36cc`, acteur cadré par `006f3dfc` et
+/// attente `006f3c24`.
+struct Plan {
+    series: u32,
+    lines: &'static [(usize, usize)],
+    actor: Option<u32>,
+    wait: u64,
+    flag: Option<u32>,
+}
+
+// 004e7784 : table 0165903c (ELF 0x155903c), indexée par niveau − 8 pour les
+// niveaux 8 à 30. Chaque ligne donne (niveau, série, répliques, acteur,
+// attente en ms). Les couples (portrait, côté) sont les arguments 12 et 14
+// des appels 006f36cc (0x3e79c4 à 0x3f6a14) ; 006f3dfc cadre l'acteur et
+// 006f3c24 pose l'attente de 1000 ms. research/260 et 277.
+#[rustfmt::skip]
+const LEVEL_STORY: [(u32, u32, &[(usize, usize)], Option<u32>, u64); 12] = [
+    (4, 3, &[(2, 1), (1, 0), (2, 1), (2, 1), (2, 1)], Some(2), 1000),
+    (6, 4, &[(4, 1), (1, 0), (4, 1), (1, 0), (4, 1), (1, 0)], Some(4), 1000),
+    (8, 5, &[(1, 0), (3, 1), (1, 0), (0, 0), (3, 1), (3, 1)], Some(3), 1000),
+    (10, 6, &[(2, 1), (0, 0), (2, 1), (0, 0)], None, 0),
+    (13, 7, &[(3, 1), (1, 0), (3, 1), (1, 0), (3, 1), (1, 0)], None, 0),
+    (15, 8, &[(3, 1), (1, 0), (2, 1), (4, 0), (2, 1), (4, 0), (3, 1)], None, 0),
+    (18, 9, &[(3, 1), (1, 0), (2, 1), (1, 0), (2, 1), (1, 0), (0, 1)], None, 0),
+    (19, 10, &[(0, 1), (1, 0), (0, 1)], None, 0),
+    (23, 11, &[(0, 1), (1, 0), (0, 1), (2, 0), (0, 1), (2, 0), (0, 1)], None, 0),
+    (25, 12, &[(3, 1), (1, 0), (3, 1), (1, 0), (3, 1)], None, 0),
+    (27, 13, &[(1, 1), (0, 0), (1, 1), (0, 0), (0, 0), (1, 1), (0, 0), (1, 1)], None, 0),
+    (30, 14, &[(4, 1), (2, 0), (4, 1), (0, 0), (2, 0), (4, 1)], None, 0),
+];
+
+// 004e7784, chaîne de conditions après la table (ELF 0x3e9cb0 à 0x3f06c8).
+// Chaque branche teste un niveau minimum puis un drapeau de récit
+// (006869b0/006869b4) ; les branches sans récit (BGTransition 00507fac,
+// LandExpansion 005094cc, Expansion2 0050a68c, DinoWorldDialog1 00501ca8,
+// HabitatCustomization 00507048, QuestStoryDialog) ne sont pas encore
+// implémentées : research/277 et UNKNOWNS. (niveau, drapeau, série,
+// répliques).
+#[rustfmt::skip]
+const CHAIN_STORY: [(u32, u32, u32, &[(usize, usize)]); 5] = [
+    (9, 0x10, 15, &[(1, 1), (5, 0), (1, 1), (5, 0), (3, 0), (1, 1), (5, 0)]),
+    (14, 0x17, 18, &[(6, 1), (1, 0), (6, 1), (5, 0), (6, 1), (6, 1), (6, 1), (1, 0), (6, 1), (1, 0), (5, 0)]),
+    (20, 0x18, 19, &[(7, 1), (0, 0), (0, 0), (2, 1), (0, 0), (1, 1), (0, 0), (7, 1)]),
+    (32, 0x11, 16, &[(2, 1), (0, 0), (2, 1), (0, 0)]),
+    (34, 0x12, 17, &[(5, 1), (1, 0), (2, 1), (1, 0), (5, 1), (1, 0)]),
+];
+
+/// 004e7784 : table `0165903c` pour les niveaux exacts, puis la chaîne de
+/// conditions (niveau minimum et drapeau de récit libre). `seen` répond comme
+/// `006869b0` : le drapeau est déjà pris.
+fn story_plan(level: u32, seen: impl Fn(u32) -> bool) -> Option<Plan> {
+    if let Some(&(_, series, lines, actor, wait)) = LEVEL_STORY
+        .iter()
+        .find(|row: &&(u32, u32, &[(usize, usize)], Option<u32>, u64)| row.0 == level)
+    {
+        return Some(Plan {
+            series,
+            lines,
+            actor,
+            wait,
+            flag: None,
+        });
+    }
+    CHAIN_STORY
+        .iter()
+        .find(|row| level >= row.0 && !seen(row.1))
+        .map(|&(_, flag, series, lines)| Plan {
+            series,
+            lines,
+            actor: None,
+            wait: 0,
+            flag: Some(flag),
+        })
 }
 
 fn fade(left: i32) -> [f32; 2] {
@@ -71,8 +150,19 @@ impl Levels {
             gains: Cell::new([0; 2]),
             opened: Cell::new(None),
             story: RefCell::new(None),
+            story_flags: RefCell::new(Vec::new()),
         })
     }
+    /// 006869b0 : ce récit a-t-il déjà été mis en file ?
+    fn story_flag(&self, id: u32) -> bool {
+        self.story_flags.borrow().contains(&id)
+    }
+
+    /// 006869b4 : marque le récit comme vu (00834598, octet +0x38).
+    fn set_story_flag(&self, id: u32) {
+        self.story_flags.borrow_mut().push(id)
+    }
+
     pub(super) fn threshold(&self, level: u32) -> u64 {
         self.thresholds[level.min(148) as usize - 1]
     }
@@ -179,62 +269,22 @@ impl Habitat {
     }
 
     fn story_for(&self, level: u32, now: u64) -> Option<Story> {
-        // 004e7784, table 0165903c. (portrait, côté) par appel à 006f36cc.
-        let (series, lines, actor): (u32, &[(usize, usize)], Option<u32>) = match level {
-            4 => (3, &[(2, 1), (1, 0), (2, 1), (2, 1), (2, 1)], Some(2)),
-            6 => (
-                4,
-                &[(4, 1), (1, 0), (4, 1), (1, 0), (4, 1), (1, 0)],
-                Some(4),
-            ),
-            10 => (6, &[(2, 1), (0, 0), (2, 1), (0, 0)], None),
-            13 => (7, &[(3, 1), (1, 0), (3, 1), (1, 0), (3, 1), (1, 0)], None),
-            15 => (
-                8,
-                &[(3, 1), (1, 0), (2, 1), (4, 0), (2, 1), (4, 0), (3, 1)],
-                None,
-            ),
-            18 => (
-                9,
-                &[(3, 1), (1, 0), (2, 1), (1, 0), (2, 1), (1, 0), (0, 1)],
-                None,
-            ),
-            19 => (10, &[(0, 1), (1, 0), (0, 1)], None),
-            23 => (
-                11,
-                &[(0, 1), (1, 0), (0, 1), (2, 0), (0, 1), (2, 0), (0, 1)],
-                None,
-            ),
-            25 => (12, &[(3, 1), (1, 0), (3, 1), (1, 0), (3, 1)], None),
-            27 => (
-                13,
-                &[
-                    (1, 1),
-                    (0, 0),
-                    (1, 1),
-                    (0, 0),
-                    (0, 0),
-                    (1, 1),
-                    (0, 0),
-                    (1, 1),
-                ],
-                None,
-            ),
-            30 => (14, &[(4, 1), (2, 0), (4, 1), (0, 0), (2, 0), (4, 1)], None),
-            _ => return None,
-        };
-        let start = if actor.is_some() { now + 1000 } else { now };
+        let plan = story_plan(level, |id| self.levels.story_flag(id))?;
+        let start = now + plan.wait;
         let mut dialogue = super::super::Dialogue::level_story(
             &self.quest_cache,
             &self.quest_lang,
-            series,
-            lines,
+            plan.series,
+            plan.lines,
         )?;
         dialogue.reopen(start);
+        if let Some(flag) = plan.flag {
+            self.levels.set_story_flag(flag)
+        }
         Some(Story {
             dialogue,
             start,
-            focus: Cell::new(actor),
+            focus: Cell::new(plan.actor),
         })
     }
 }
@@ -262,6 +312,88 @@ mod tests {
         assert_eq!(fade(0), [0., 0.]);
         assert_eq!(fade(-250), [0., 127. / 255.]);
         assert_eq!(fade(-500), [0., 1.]);
+    }
+
+    /// Table 0165903c : un niveau de la table ouvre exactement sa série, avec
+    /// le nombre de répliques relevé sur les appels 006f36cc.
+    #[test]
+    fn la_table_ouvre_la_serie_du_niveau() {
+        for (level, series, count) in [
+            (4, 3, 5),
+            (6, 4, 6),
+            (8, 5, 6),
+            (10, 6, 4),
+            (13, 7, 6),
+            (15, 8, 7),
+            (18, 9, 7),
+            (19, 10, 3),
+            (23, 11, 7),
+            (25, 12, 5),
+            (27, 13, 8),
+            (30, 14, 6),
+        ] {
+            let plan = story_plan(level, |_| false).expect("série attendue");
+            assert_eq!(plan.series, series, "niveau {level}");
+            assert_eq!(plan.lines.len(), count, "niveau {level}");
+            assert!(
+                plan.flag.is_none(),
+                "niveau {level} : la table n'arme aucun drapeau"
+            );
+        }
+    }
+
+    /// Chaîne de 004e7784 : niveau minimum, puis drapeau de récit (006869b0).
+    /// Chaque série n'est mise en file qu'une fois, et la branche suivante
+    /// prend la main quand le drapeau est déjà posé.
+    #[test]
+    fn la_chaine_n_ouvre_qu_une_fois_par_drapeau() {
+        for (level, series, count, flag, taken) in [
+            (9, 15, 7, 0x10u32, Vec::new()),
+            (14, 18, 11, 0x17, vec![0x10]),
+            (20, 19, 8, 0x18, vec![0x10, 0x17]),
+            (32, 16, 4, 0x11, vec![0x10, 0x17, 0x18]),
+            (34, 17, 6, 0x12, vec![0x10, 0x17, 0x18, 0x11]),
+        ] {
+            let plan = story_plan(level, |id| taken.contains(&id)).expect("série attendue");
+            assert_eq!(plan.series, series, "niveau {level}");
+            assert_eq!(plan.lines.len(), count, "niveau {level}");
+            assert_eq!(plan.flag, Some(flag));
+            assert_eq!(plan.wait, 0, "niveau {level} : pas d'attente 006f3c24");
+            assert_eq!(plan.actor, None, "niveau {level} : pas d'acteur 006f3dfc");
+            // Drapeau pris : cette série ne revient pas.
+            assert_ne!(
+                story_plan(level, |id| id == flag || taken.contains(&id)).map(|p| p.series),
+                Some(series)
+            );
+        }
+    }
+
+    /// Les niveaux hors table et hors chaîne n'ouvrent rien, même drapeaux
+    /// libres ; 9 et 14 gardent leur propre série.
+    #[test]
+    fn un_niveau_sans_histoire_n_ouvre_rien() {
+        for level in [
+            1, 2, 3, 5, 7, 9, 11, 12, 16, 17, 21, 22, 24, 26, 28, 29, 31, 40,
+        ] {
+            let plan = story_plan(level, |_| true);
+            assert!(plan.is_none(), "niveau {level}");
+        }
+    }
+
+    /// 004e7784 cadre l'acteur par 006f3dfc et attend 1000 ms par 006f3c24
+    /// pour les niveaux 4, 6 et 8 seulement.
+    #[test]
+    fn les_trois_seuls_niveaux_a_acteur_et_attente() {
+        for (level, actor) in [(4, 2), (6, 4), (8, 3)] {
+            let plan = story_plan(level, |_| false).unwrap();
+            assert_eq!(plan.actor, Some(actor), "niveau {level}");
+            assert_eq!(plan.wait, 1000, "niveau {level}");
+        }
+        for level in [10, 13, 15, 18, 19, 23, 25, 27, 30] {
+            let plan = story_plan(level, |_| false).unwrap();
+            assert_eq!(plan.actor, None, "niveau {level}");
+            assert_eq!(plan.wait, 0, "niveau {level}");
+        }
     }
 
     #[test]
@@ -331,16 +463,20 @@ fn level_journey() {
             get_screen_data().export_png(&format!("{root}/niveau-{level}.png"));
             assert!(hud.release_at(size, button, now, None));
             assert!(!hud.level_up_open());
+            // research/277 : la table 0165903c ajoute le niveau 8 (série 5)
+            // et la chaîne de 004e7784 les séries 15 (9), 18 (14) et 19 (20).
             let expected = match level {
                 4 | 25 => 5,
-                6 | 13 | 30 => 6,
+                6 | 8 | 13 | 30 => 6,
                 10 => 4,
-                15 | 18 | 23 => 7,
+                9 | 15 | 18 | 23 => 7,
                 19 => 3,
+                14 => 11,
+                20 => 8,
                 27 => 8,
                 _ => 0,
             };
-            if matches!(level, 4 | 6) {
+            if matches!(level, 4 | 6 | 8) {
                 hud.release_at(size, button, now + 999, None);
                 now += 1000;
             }
