@@ -115,7 +115,8 @@ impl Habitat {
         let mut game = self.game.borrow_mut();
         // Les gains de récolte et de quête passent ici une seule fois.
         // TutorialExit garde sa transition imposée au niveau 2.
-        let received = xp.saturating_mul(self.levels.multiplier.get());
+        // Le facteur `--xp` puis le multiplicateur du panneau de debug.
+        let received = crate::debug_menu::xp_gain(xp.saturating_mul(self.levels.multiplier.get()));
         game.xp = game.xp.saturating_add(received);
         self.levels.percentage.set(Some((now, 1500)));
         if game.xp < self.levels.threshold(game.level) {

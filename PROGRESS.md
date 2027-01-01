@@ -1,5 +1,20 @@
 # État d'avancement
 
+## 1er janvier — menu de debug (outil de développement)
+
+[Menu de triche/débogage](docs/progress/relais-menu-debug.md) : panneau de
+session ouvert par `REBORN_DEBUG_MENU=1` puis `F1` (`=open` pour l'ouvrir au
+lancement). Il donne des pièces, glands et cœurs, règle les multiplicateurs
+d'XP et de pièces de récolte, divise les durées de production des animaux,
+attractions et décors, rejoue le tutoriel comme s'il avait été joué (famille,
+habitat, bébé, éclosion, trois paresseux, `Breeding1`, niveau 2), change le niveau,
+prend une capture dans `/tmp` et se remet à zéro. Aucune valeur de jeu n'est
+inventée : tout est relu au moment du calcul, journalisé, et rien n'apparaît
+sans la variable. 9 tests du panneau, `production_kind` et le minuteur testés,
+porte-monnaie et gain d'XP vérifiés sur le HUD.
+
+`REBORN_DEBUG_MENU=open REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
+
 ## 30 décembre — boutique, profil neuf
 
 [Soldes](research/98-soldes.md), [marqueur](research/98-marqueur.md)

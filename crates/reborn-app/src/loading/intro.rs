@@ -115,6 +115,21 @@ impl Sprite {
         })
     }
 
+    /// Plaque du jeu étirée à la taille voulue : la barre du haut s'étire
+    /// ainsi d'origine (`0055e500`, trois largeurs à l'écran).
+    pub(super) fn plate(&self, index: usize, pos: Vec2, size: Vec2, tint: Color) {
+        let Some(b) = self.bounds(index, Vec2::ZERO) else {
+            return;
+        };
+        if b.w == 0. || b.h == 0. {
+            return;
+        }
+        let scale = vec2(size.x / b.w, size.y / b.h);
+        // La frame est centrée sur son origine : on ramène son cadre à `pos`.
+        let at = pos - vec2(b.x * scale.x, b.y * scale.y);
+        self.draw_flags_tint(index, at, scale, 0, tint.a, tint);
+    }
+
     pub(super) fn bounds(&self, index: usize, pos: Vec2) -> Option<Rect> {
         let b = self.header.frames.get(index)?.bounds?;
         Some(Rect::new(

@@ -84,6 +84,7 @@ inventée). Voir la décision
 | U082 | Archive CDN / tables | Schéma d'enregistrement de `21_001` dans la branche 3.4.0 (`3.4.0j`, `3.4.2b`) : le parseur `ElementDef` de 3.5/3.6 échoue ; seuls 239 noms d'animaux sont lisibles par extraction de chaînes. | Décompilation du lecteur de table 3.4.0 ou comparaison des tailles d'enregistrement · [266](research/266-dlc-gamecontent.md) | ouvert |
 | U083 | Archive CDN / tables | Comparaison des tables `21_002` (prix, catégories de boutique), `21_003` (décorations/bâtiments) et `21_009` (groupes) des packs 2015 avec celles de 3.6.9a : non faite dans le lot `extraction-cdn`. Les 36 animaux récupérés ont une fiche `21_001` mais pas encore de prix ni de catégorie de boutique. | Extraction et comparaison des tables citées des packs `3.5.0i`/`3.5.2p` · [266](research/266-dlc-gamecontent.md) | ouvert |
 
+| U084 | Porte-monnaie / troisième solde | `FirstFamily::market_balances` (`tutorial.rs`) renvoie `[pièces, 20, 0]` : le troisième emplacement n'a aucune écriture décodée ni affichage retrouvé dans la barre supérieure. Le panneau de debug (outil hors tables) peut y ajouter une valeur de session ; sa contrepartie en jeu (cœur ? autre ressource ?) n'est pas établie, le panneau affiche donc un solde qui n'est lu par aucun écran du client. | Écriture de l'index 2 du porte-monnaie dans `libiceage.so`, ou capture de l'original montrant ce solde | ouvert |
 
 ## Convention dans le code
 

@@ -47,6 +47,11 @@ avec l'interface inventée.
 
 ### Diagnostiquer
 
+- `REBORN_DEBUG_MENU=1` autorise le **menu de debug** (outil de développement,
+  hors règles du jeu) et `F1` l'ouvre ou le ferme ; `REBORN_DEBUG_MENU=open`
+  l'ouvre dès le lancement. Sans la variable, aucun panneau n'apparaît et
+  aucun clic n'est détourné. Voir
+  [`docs/progress/relais-menu-debug.md`](progress/relais-menu-debug.md).
 - `REBORN_LOG=debug` règle le filtre (off, error, warn, info, debug, trace).
   Sortie stderr horodatée ; `REBORN_LOG_FILE` ajoute un fichier dans un dossier
   existant, avec rotation vers `.1` à 2 Mo.

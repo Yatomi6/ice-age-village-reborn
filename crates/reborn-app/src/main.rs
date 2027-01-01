@@ -5,6 +5,7 @@
 //!
 //! Consulter UNKNOWNS.md pour la liste des éléments encore inconnus.
 
+mod debug_menu;
 mod diagnostics;
 #[path = "loading/ecran_demarrage.rs"]
 mod ecran_demarrage;
@@ -227,8 +228,11 @@ async fn main() {
                 ecran_demarrage::Phase::P55 => {
                     if let Some(screen) = &mut loading {
                         screen.draw();
-                        if is_mouse_button_released(MouseButton::Left) {
-                            let (x, y) = mouse_position();
+                        let (x, y) = mouse_position();
+                        // Le panneau de debug, quand il est ouvert, garde les
+                        // clics qu'il reçoit : le jeu ne les voit pas.
+                        let menu_over = screen.debug_menu(vec2(x, y));
+                        if !menu_over && is_mouse_button_released(MouseButton::Left) {
                             screen.release_at(
                                 [
                                     screen_width().max(1.0) as u32,

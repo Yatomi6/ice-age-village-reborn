@@ -1514,6 +1514,7 @@ impl Projection {
         self.family
     }
 
+
     fn first_rect(sheet: &Sheet, animation: usize) -> Option<&reborn_formats::bsprite::Rect> {
         let h = &sheet.header;
         let anim = h.anims.get(animation)?;

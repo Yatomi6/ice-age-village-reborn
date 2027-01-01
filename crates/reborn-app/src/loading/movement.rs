@@ -234,6 +234,16 @@ fn remaining(duration: i64, start: Option<u64>, now: u64) -> Option<i64> {
         .then(|| reborn_core::breeding::production_remaining_ms(duration, start as i64, now as i64))
 }
 
+/// Catégorie d'un objet pour le diviseur de durée du panneau de debug.
+/// `type_` (`21_001`) : 0 = habitat, 1 = attraction, 2 et 3 = décors.
+fn production_kind(obj: &Placement) -> crate::debug_menu::Kind {
+    match obj.site {
+        Some(site) if site.kind == 0 => crate::debug_menu::Kind::Animal,
+        Some(site) if site.kind == 1 => crate::debug_menu::Kind::Attraction,
+        _ => crate::debug_menu::Kind::Decoration,
+    }
+}
+
 impl Projection {
     // 00499c54, profil sans majoration VIP. Les positions changent pendant la partie.
     pub(super) fn current_bonus(&self) -> i32 {
@@ -341,7 +351,12 @@ impl Projection {
         } else {
             self.production_starts[i]
         };
-        remaining(obj.production_ms, start, now)
+        // Diviseur de session du panneau de debug, relu à chaque calcul.
+        remaining(
+            crate::debug_menu::production_ms(production_kind(obj), obj.production_ms),
+            start,
+            now,
+        )
     }
 
     pub(super) fn production_badge(
@@ -952,6 +967,42 @@ mod tests {
         assert_eq!(remaining(duration, starts[0], now * 2), Some(0));
         assert_eq!(remaining(0, starts[1], now), None);
         assert_eq!(remaining(duration, None, now), None);
+    }
+
+    #[test]
+    fn debug_divisor_reaches_the_production_timer() {
+        use crate::debug_menu::{production_ms, Kind};
+        let duration = 300_002; // 21_001, paroi peinte
+        crate::debug_menu::force(|s| s.animal_div = 10);
+        assert_eq!(
+            remaining(production_ms(Kind::Animal, duration), Some(0), 0),
+            Some(30_000)
+        );
+        crate::debug_menu::force(|s| s.animal_div = 1);
+        assert_eq!(
+            remaining(production_ms(Kind::Animal, duration), Some(0), 0),
+            Some(duration)
+        );
+    }
+
+    #[test]
+    fn production_kind_follows_the_object_type() {
+        use crate::debug_menu::Kind;
+        let r = Rect {
+            x: 0,
+            y: 0,
+            width: 2,
+            height: 2,
+        };
+        assert_eq!(production_kind(&fixture(r, 1)), Kind::Animal);
+        assert_eq!(
+            production_kind(&fixture(r, 1).with_kind(r, 1, 1)),
+            Kind::Attraction
+        );
+        assert_eq!(
+            production_kind(&fixture(r, 1).with_kind(r, 1, 2)),
+            Kind::Decoration
+        );
     }
 
     fn fixture(r: Rect, mask: u32) -> Placement {
