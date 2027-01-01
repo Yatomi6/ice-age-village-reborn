@@ -657,22 +657,23 @@ fn village_egg_lifecycle() {
         hud.page = None;
         let size = [screen_width() as u32, screen_height() as u32];
         let width = (screen_width() * REFERENCE_HEIGHT / screen_height()) as i32;
-        let snapshot = |hud: &Habitat, now: u64, name: &str| {
-            scene.sync_births(hud, now);
-            scene.update_camera(now, Stage::Exhausted, false).unwrap();
-            scene
-                .draw(size, now, Stage::Exhausted, false, false, false)
-                .unwrap();
-            get_screen_data().export_png(&format!("{root}/{name}.png"));
-        };
+        let snapshot =
+            |scene: &crate::loading::village::Projection, hud: &Habitat, now: u64, name: &str| {
+                scene.sync_births(hud, now);
+                scene.update_camera(now, Stage::Exhausted, false).unwrap();
+                scene
+                    .draw(size, now, Stage::Exhausted, false, false, false)
+                    .unwrap();
+                get_screen_data().export_png(&format!("{root}/{name}.png"));
+            };
         let [a, b] = hud.nest_times.unwrap();
         eprintln!("Durées 21_001 {a} puis {b} ms");
         let ready = 3000 + a as u64;
         let deadline = ready + b as u64;
-        snapshot(&hud, 3000, "incubation");
+        snapshot(&scene, &hud, 3000, "incubation");
         next_frame().await;
         hud.tick_nest(ready);
-        snapshot(&hud, ready, "pret");
+        snapshot(&scene, &hud, ready, "pret");
         let point = scene.egg_center_for_test(width, ready).unwrap();
         let index = scene.egg_hit(point, width, ready).unwrap();
         let saved = hud.nursery.borrow().clone();
@@ -682,12 +683,18 @@ fn village_egg_lifecycle() {
         assert!(hud.start_hatch(index, deadline + 1).is_none());
         assert_eq!(hud.members.get(), 2);
         next_frame().await;
-        snapshot(&hud, deadline + 1, "expire");
+        snapshot(&scene, &hud, deadline + 1, "expire");
         hud.page = Some(DrawerPage::Nursery);
         hud.draw(&screen, size, deadline + 1, None);
         get_screen_data().export_png(&format!("{root}/fendu.png"));
         hud.page = None;
         *hud.nursery.borrow_mut() = saved;
+        // 0070dbb8 : le clic sur le corps de l'habitat porteur de la pastille
+        // d'œuf agit sur l'œuf, pas sur la fiche de l'habitat.
+        let body = scene.habitat_body_for_test(width, ready).unwrap();
+        scene.pick(body, width, ready, &mut hud, ready).unwrap();
+        assert_eq!(hud.guide6.get(), GUIDE6_HATCH);
+        assert_eq!(scene.selected_habitat(), None);
         hud.press_egg(index, ready);
         assert_eq!(hud.guide6.get(), GUIDE6_HATCH);
         hud.place_egg(ready);
@@ -700,7 +707,7 @@ fn village_egg_lifecycle() {
             if hud.birth_playing(family.species()) && dt % 200 == 0 {
                 assert!(scene.passage.sample(now).unwrap().1 > 2.);
                 next_frame().await;
-                snapshot(&hud, now, &format!("naissance-{dt}"));
+                snapshot(&scene, &hud, now, &format!("naissance-{dt}"));
                 captured = true;
             }
         }

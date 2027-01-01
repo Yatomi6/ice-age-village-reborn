@@ -343,7 +343,7 @@ fn harvest_journey() {
         let mut xp = 0;
         for (step, kind) in [(0, Gain::Coins), (1, Gain::Xp)] {
             let at = now + step * 6000;
-            scene.pick(badge, width, at, &hud, at).unwrap();
+            scene.pick(badge, width, at, &mut hud, at).unwrap();
             {
                 let items = hud.drops.pending.borrow();
                 assert_eq!(items.len(), 1);
@@ -421,9 +421,9 @@ fn harvest_journey() {
         // Deuxième cycle : deux clics immédiats puis ramassage manuel.
         let now = now + 12000;
         let badge = scene.ready_for_test(now, width);
-        scene.pick(badge, width, now, &hud, now).unwrap();
+        scene.pick(badge, width, now, &mut hud, now).unwrap();
         assert_eq!(hud.drops.pending.borrow().len(), 1);
-        scene.pick(badge, width, now, &hud, now).unwrap();
+        scene.pick(badge, width, now, &mut hud, now).unwrap();
         assert_eq!(hud.drops.pending.borrow().len(), 2);
         let world = hud.drops.pending.borrow()[0].world;
         let center = vec2(width as f32 / 2., REFERENCE_HEIGHT / 2.);

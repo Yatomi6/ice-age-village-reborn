@@ -444,7 +444,7 @@ impl Projection {
         p: Vec2,
         width: i32,
         now: u64,
-        hud: &intro::hud::Habitat,
+        hud: &mut intro::hud::Habitat,
         elapsed: u64,
     ) -> Option<()> {
         let stamp = p6_clock::now_ms();
@@ -483,7 +483,10 @@ impl Projection {
                     .and_then(|f| f.bounds)
                     .is_some_and(|b| quest::inside(marker_rect(point, b), p.x, p.y))
             });
-            let body = ready
+            // La pastille d'œuf (nid prêt ou expiré) vaut la même priorité que
+            // la production prête : le corps de l'habitat reste cliquable.
+            let egg = self.egg_slot(i).is_some();
+            let body = (ready || egg)
                 && self.sheets.get(&obj.sheet).is_some_and(|sheet| {
                     Self::first_rect(sheet, obj.animation).is_some_and(|b| {
                         quest::inside(
@@ -508,6 +511,12 @@ impl Projection {
         }
         let (_, index, ready) = picked?;
         let item = self.objects[index];
+        // 0070dbb8 : la pastille d'œuf prime sur l'ouverture de la fiche, comme
+        // la production prête (00710a04, research 256).
+        if let Some(slot) = self.egg_slot(index) {
+            hud.press_egg(slot, elapsed);
+            return Some(());
+        }
         if ready {
             let site = item.site?;
             let model = self.models.get(site.model_index)?;
@@ -1589,7 +1598,7 @@ fn enlever_habitat_journey() {
                     .projection
                     .as_mut()
                     .unwrap()
-                    .pick(vec2(600., 400.), w, now, &hud, 0);
+                    .pick(vec2(600., 400.), w, now, &mut hud, 0);
             next_frame().await;
         }
         let scene = screen.projection.as_ref().unwrap();
