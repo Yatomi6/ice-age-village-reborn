@@ -87,3 +87,16 @@ d'attente, compteur par image divisé par 80, jusqu'à 40 pour cent.
 Le rappel +118 (01934d90 → 0072107c → 007207f4) rétablit l'opacité
 à 100 au démarrage du trajet. 00720240 convertit le pourcentage
 vers un octet pour le dessin.
+
+## Cases de P11
+
+004c3fa8–004c4154 lit les quatre entiers courts de 21_018 dans
+l'ordre +78, +80, +7c, +84. 00526f88 compare +84 au niveau et
+écarte le monde des dinosaures si déjà acquis (+350 non nul).
+005b23a4–005b2410 et 005c52e4–005c5310 utilisent donc le premier
+et le troisième pour la planche et la frame. 00543434 demande le
+rectangle 1 s'il existe, sinon la taille de frame et le rectangle
+0, nul si absent selon 0078baac. 006b0210 limite les classes 0,1,2
+à une, une et deux cases. La fonctionnalité vient ensuite (00553a9c).
+Matrice de [141](141-levelup-recompenses-2.md) et bordures 00553c5c
+selon présence des mondes 0 et 1, hors pression.

@@ -1000,6 +1000,28 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        // Panneau 0xb (P=11, 19_011), au-dessus de P0 : bras 563060 et 565c88.
+        let draw_level = || {
+            if let Some(panel) = &self.level_up {
+                panel.draw(
+                    screen,
+                    view,
+                    unit,
+                    w as i32,
+                    REFERENCE_HEIGHT as i32,
+                    self.game.borrow().level,
+                    self.space,
+                    self.line_height,
+                    elapsed.saturating_sub(
+                        self.levels.opened.get().unwrap_or(self.step_started.get()),
+                    ),
+                );
+            }
+        };
+        if self.levels.opened.get().is_some() && self.guide6.get() != 0 {
+            draw_level();
+            return;
+        }
         if let Some(page) = &self.page {
             match page {
                 DrawerPage::Market => {
@@ -1296,23 +1318,8 @@ impl Habitat {
                 scale,
             );
         }
-        // Panneau 0xb (P=11, 19_011), au-dessus de P0 : bras 563060 et 565c88.
         if self.level_up_open() {
-            if let Some(panel) = &self.level_up {
-                panel.draw(
-                    screen,
-                    view,
-                    unit,
-                    w as i32,
-                    REFERENCE_HEIGHT as i32,
-                    self.game.borrow().level,
-                    self.space,
-                    self.line_height,
-                    elapsed.saturating_sub(
-                        self.levels.opened.get().unwrap_or(self.step_started.get()),
-                    ),
-                );
-            }
+            draw_level();
             return;
         }
         // 006fa984 / 006fab60 : consignes P0, direction 0 (01673110).
@@ -1515,6 +1522,9 @@ impl Habitat {
 
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
+        if self.levels.blocked() {
+            return;
+        }
         self.advance_arrival(elapsed);
         if self.tutorial_over() {
             self.tick_nest(elapsed);

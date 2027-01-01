@@ -638,7 +638,6 @@ fn clickable(rows: &[Vec<i16>], i: usize) -> bool {
 /// Disposition des cases récompenses/déblocages dans `005e0850` cas `0xb`
 /// (`0x5ea404..0x5eff4c`). `unlocks` = `(UI+0x1d60 - UI+0x1d58) / 8` (0..=4),
 /// `has_feature` = `UI+0xb08 != 0`.
-#[cfg_attr(not(test), allow(dead_code))]
 #[derive(Debug, PartialEq, Eq)]
 struct SlotLayout {
     first_border: usize,
@@ -648,7 +647,6 @@ struct SlotLayout {
     unlock_callbacks: bool,
 }
 
-#[cfg_attr(not(test), allow(dead_code))]
 fn slot_layout(
     unlocks: usize,
     has_feature: bool,
@@ -786,15 +784,21 @@ impl Icon {
     fn new(sprite: Sprite, frame: usize, model: bool) -> Option<Self> {
         let header = &sprite.header;
         let f = header.frames.get(frame)?;
-        let index = usize::from(model);
-        if usize::from(f.rect_count) <= index {
-            return None;
+        let start = usize::from(f.first_fmodule);
+        for module in header
+            .fmodules
+            .get(start..start + usize::from(f.fmodule_count))?
+        {
+            header.modules.get(fmodule_index(module))?;
         }
+        let second = model && f.rect_count > 1;
         let start: usize = header.frames[..frame]
             .iter()
             .map(|f| usize::from(f.rect_count))
             .sum();
-        let rect = header.rects.get(start + index)?;
+        let rect = (f.rect_count > 0)
+            .then(|| header.rects.get(start + usize::from(second)))
+            .flatten();
         let axis = |x: i16, w: u16| {
             let half = i32::from(w) >> 1;
             (if x < 0 {
@@ -803,8 +807,8 @@ impl Icon {
                 i32::from(x) + half
             }) as f32
         };
-        let shift = vec2(axis(rect.x, rect.w), axis(rect.y, rect.h));
-        let bounds = if model { rect } else { &f.bounds? };
+        let shift = rect.map_or(Vec2::ZERO, |r| vec2(axis(r.x, r.w), axis(r.y, r.h)));
+        let bounds = if second { rect? } else { &f.bounds? };
         let size = vec2(bounds.w.into(), bounds.h.into());
         if size.min_element() <= 0. {
             return None;
@@ -824,6 +828,19 @@ impl Icon {
         } else {
             (m.sprite_id, m.anim)
         };
+        let sprite = Self::environment(cache, id)?;
+        let header = &sprite.header;
+        let animation = header.anims.get(usize::from(anim))?;
+        if animation.aframe_count == 0 {
+            return None;
+        }
+        let frame = reborn_formats::bsprite::aframe_index(
+            header.aframes.get(usize::from(animation.first_aframe))?,
+        );
+        Self::new(sprite, frame, true)
+    }
+
+    fn environment(cache: &Path, id: u16) -> Option<Sprite> {
         let file = reborn_formats::tables::sprite_archive(id)?;
         let name = file.strip_suffix(".bin")?;
         let name = if cache.join("meta").join(&file).is_file() {
@@ -832,35 +849,21 @@ impl Icon {
             name.replacen('_', ".pak_", 1)
         };
         let header = load_header(cache, &name)?;
-        let animation = header.anims.get(usize::from(anim))?;
-        if animation.aframe_count == 0 {
-            return None;
-        }
-        let frame = reborn_formats::bsprite::aframe_index(
-            header.aframes.get(usize::from(animation.first_aframe))?,
-        );
-        let f = header.frames.get(frame)?;
-        let start = usize::from(f.first_fmodule);
-        for module in header
-            .fmodules
-            .get(start..start + usize::from(f.fmodule_count))?
-        {
-            header.modules.get(fmodule_index(module))?;
-        }
-        let sprite = Sprite {
+        Some(Sprite {
             header,
             texture: load_texture(&cache.join(format!("textures/{name}.png")))?,
             extra_flags: reborn_formats::bsprite::parse_bsprite_extra_flags(
                 &std::fs::read(cache.join(format!("meta/{name}.bin"))).ok()?,
             )?,
-        };
-        Self::new(sprite, frame, true)
+        })
     }
 }
 
 struct Rewards {
     borders: Sprite,
-    icons: Vec<Icon>,
+    icons: Vec<Option<Icon>>,
+    layout: SlotLayout,
+    frames: Vec<usize>,
     labels: [String; 3],
 }
 
@@ -881,27 +884,53 @@ impl Rewards {
             _ => 0x8b,
         };
         let mut icons = vec![
-            Icon::new(Sprite::load(cache, 0, &[acorn])?, acorn, false)?,
-            Icon::new(Sprite::load(cache, 0, &[0xd])?, 0xd, false)?,
+            Icon::new(Sprite::load(cache, 0, &[acorn])?, acorn, false),
+            Icon::new(Sprite::load(cache, 0, &[0xd])?, 0xd, false),
         ];
-        // 006b0450, ordre des trois classes standard dans les fiches 53,55,57.
+        let mut frames = vec![0x207; 2];
+        // 00553c5c, hors pression.
+        let border = |worlds: &[u16]| match (worlds.contains(&0), worlds.contains(&1)) {
+            (true, true) => Some(500),
+            (true, false) => Some(0x1f2),
+            (false, true) => Some(499),
+            _ => None,
+        };
+        // 006b0210 et 006b0450.
         for section in 0..=2 {
-            for (model, offer) in
+            for (model, _) in
                 reborn_core::shop::market_catalog(&models, &offers, &values, rank, section)?
+                    .into_iter()
+                    .filter(|(_, offer)| offer.category == rank)
+                    .take(if section == 2 { 2 } else { 1 })
             {
-                if offer.category == rank && icons.len() < 5 {
-                    icons.push(Icon::model(cache, model)?);
-                }
+                icons.push(Icon::model(cache, model));
+                frames.push(border(&model.list_a)?);
             }
         }
-        if rows[27..=31].iter().any(|r| r[0] != 1 || r[5] != 4)
-            || rows[49..=61].iter().any(|r| r[0] != 7)
+        let feature = reborn_formats::tables_extra::parse_21_018(&read(18)?)?
+            .into_iter()
+            .find(|f| f.fields[3] == rank);
+        let layout = slot_layout(icons.len() - 2, feature.is_some(), level, 0)?;
+        if let Some(f) = feature {
+            let [id, _, frame, _] = f.fields;
+            let frame = usize::from(frame);
+            let sprite = match f.category.as_str() {
+                "UI" => Sprite::load(cache, i16::try_from(id).ok()?, &[frame]),
+                "Environment" => Icon::environment(cache, id),
+                _ => None,
+            };
+            icons.push(sprite.and_then(|s| Icon::new(s, frame, true)));
+            frames.push(border(&f.values)?);
+        }
+        if rows[26..=32].iter().any(|r| r[0] != 1 || r[5] != 4)
+            || rows[47..=61].iter().any(|r| r[0] != 7)
         {
             return None;
         }
         Some(Self {
-            // 005eaf58 et 00553c5c : trois offres, monde 0 seul.
-            borders: Sprite::load(cache, rows[27][5], &[0x207, 0x1f2])?,
+            borders: Sprite::load(cache, rows[27][5], &frames)?,
+            frames,
+            layout,
             icons,
             // 005b4644, 005b25c0 (01660e6a) et 005ac3a4.
             labels: [
@@ -920,39 +949,43 @@ impl Rewards {
         origin: impl Fn(usize) -> Vec2,
         label: impl Fn(&str, Vec2),
     ) {
-        // 005e0850 cas 0xb, +1d60 − +1d58 = 0x18, +b08 nul.
-        for i in 27..27 + self.icons.len() {
+        // 005e0850 cas 0xb, matrice de research/141.
+        let shift = if self.layout.half_shift {
+            vec2(f32::from((rows[49][2] - rows[47][2]) / 2), 0.)
+        } else {
+            Vec2::ZERO
+        };
+        let center =
+            |i: usize| origin(i) + (vec2(rows[i][5].into(), rows[i][6].into()) * 0.5).trunc();
+        for (i, &frame) in self.frames.iter().enumerate() {
             draw_sprite_alpha(
                 &self.borders,
-                if i <= 28 { 0x207 } else { 0x1f2 },
-                origin(i) * unit,
+                frame,
+                (origin(self.layout.first_border + i) + shift) * unit,
                 unit,
                 alpha,
             );
         }
-        // 00563060, table 0165a418. 47 et 59 restent sans contenu.
-        for (i, row) in rows.iter().enumerate().take(62).skip(49) {
-            let size = vec2(row[5].into(), row[6].into());
-            let center = origin(i) + (size * 0.5).trunc();
-            match i {
-                49 | 51 | 53 | 55 | 57 => {
-                    let Some(icon) = self.icons.get((i - 49) / 2) else {
-                        continue;
-                    };
-                    let scale = (size / icon.size).min_element().min(1.);
-                    draw_sprite_alpha(
-                        &icon.sprite,
-                        icon.frame,
-                        (center + icon.shift * scale) * unit,
-                        unit * scale,
-                        alpha,
-                    );
-                }
-                50 => label(&self.labels[0], center),
-                52 => label(&self.labels[1], center),
-                61 if self.icons.len() > 2 => label(&self.labels[2], center),
-                _ => {}
+        for (i, icon) in self.icons.iter().enumerate() {
+            if let Some(icon) = icon {
+                let index = self.layout.reward_labels[0] - 1 + 2 * i;
+                let row = &rows[index];
+                let size = vec2(row[5].into(), row[6].into());
+                let scale = (size / icon.size).min_element().min(1.);
+                draw_sprite_alpha(
+                    &icon.sprite,
+                    icon.frame,
+                    (center(index) + shift + icon.shift * scale) * unit,
+                    unit * scale,
+                    alpha,
+                );
             }
+            if let Some(&index) = self.layout.reward_labels.get(i) {
+                label(&self.labels[i], center(index) + shift);
+            }
+        }
+        if self.layout.count > 2 {
+            label(&self.labels[2], center(61));
         }
     }
 }
