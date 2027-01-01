@@ -126,6 +126,16 @@ complète manque (clés `.LANG` `MessageFamilyComplete_Title`,
 présentes dans `22.pak_000`). À décoder : la source du bonus (rendement de la
 famille complète) et son affichage dans P30/P9 de la réunion.
 
+### N. Pourcentage de la décoration : couleur et police
+
+Dans l'**interface d'une décoration** (fiche P7), le **pourcentage de bonus**
+n'est pas affiché avec la bonne police : il apparaît **blanc** au lieu d'être
+**bleu** (la teinte bleue des fiches 9/10 de P7, utilisée pour la ligne
+« BONUS +N% »). À vérifier : la police et la couleur exactes de l'original
+(`005f28ec`, branche `sVar4 == 2`, `text_layer_tinted`, teinte `LABEL_TINT`)
+et corriger l'affichage. Voir problème **J** (le bonus lui-même) et
+`research/265-bonus-decoration-fiche.md`.
+
 ## État des lots en cours / à lancer
 
 - Restent sur la tranche 1 : **dialogue de Sid** (fenêtre + Sid en bas),
