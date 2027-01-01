@@ -534,6 +534,19 @@ impl Projection {
         Some(())
     }
 
+    /// Une unité de l'objet quitte l'inventaire quand sa pose est validée
+    /// (`498d84` : la carte passe en pose et l'objet est planté).
+    pub(in crate::loading) fn take_inventory(&mut self, name: &str) -> Option<i32> {
+        let count = self.inventory.get_mut(name)?;
+        *count -= 1;
+        let left = *count;
+        if left <= 0 {
+            self.inventory.remove(name);
+        }
+        eprintln!("Poser {name} depuis l'inventaire : il en reste {left}.");
+        Some(left)
+    }
+
     /// Occupants de l'habitat (`+0xec`) : `0070a524` en compte deux quand
     /// l'effet d'arrivée est le 7 (recherches 82 et 85), un sinon.
     fn members(&self) -> i32 {
@@ -1210,9 +1223,10 @@ fn inventaire_journey() {
         let mut screen = LoadingScreen::load(&cache).unwrap();
         let mut hud = screen.preview.take().unwrap();
         hud.free_village();
+        hud.ensure_family(screen.projection.as_ref().and_then(|s| s.family()));
         let size = [screen_width() as u32, screen_height() as u32];
         let now = 10000;
-        {
+        let name = {
             let scene = screen.projection.as_mut().unwrap();
             scene.passage.begin(0);
             scene.update_camera(now, Stage::Exhausted, false).unwrap();
@@ -1246,15 +1260,69 @@ fn inventaire_journey() {
                 scene.put_away().unwrap();
             }
             assert_eq!(scene.inventory.get(&name), Some(&2));
-        }
+            name
+        };
         assert!(hud.open_book());
+        {
+            let scene = screen.projection.as_ref().unwrap();
+            clear_background(BLACK);
+            scene
+                .draw(size, now, Stage::Exhausted, false, false, false)
+                .unwrap();
+            hud.draw(&screen, size, now, None);
+        }
+        get_screen_data().export_png(&format!("{root}/inventaire.png"));
+        next_frame().await;
+
+        // Clic sur la carte 0 (bouton `12`, recentré sur (X + 1, Y + 89)) :
+        // 498d84 ferme P13 et passe l'objet en pose.
+        let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as i32;
+        // Label du slot 2 : `19_013` fiche 16 (145, 246) ; le bouton est
+        // recentré sur (X + 1, Y + 89) = (146, 335).
+        let at = vec2(146., 335.);
+        hud.book_release_at(at, width);
+        assert!(hud.inventory_order());
+        let scene = screen.projection.as_mut().unwrap();
+        hud.begin_purchase(scene);
+        assert!(scene.moving());
+        // Confirmation de la pose : l'objet reste et l'inventaire est débité.
+        hud.finish_placement(scene, true);
+        let scene = screen.projection.as_mut().unwrap();
+        assert!(!scene.moving());
+        assert_eq!(scene.inventory.get(&name), Some(&1));
+        clear_background(BLACK);
+        scene
+            .draw(size, now, Stage::Exhausted, false, false, false)
+            .unwrap();
+        hud.draw(&screen, size, now, None);
+        get_screen_data().export_png(&format!("{root}/inventaire-pose.png"));
+        next_frame().await;
+    })
+}
+
+/// Capture de l'onglet Collections (P21, `19_021`).
+#[test]
+#[ignore = "cache privé et écran virtuel"]
+fn collections_journey() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        hud.free_village();
+        let size = [screen_width() as u32, screen_height() as u32];
+        let now = 10000;
+        let scene = screen.projection.as_mut().unwrap();
+        scene.passage.begin(0);
+        scene.update_camera(now, Stage::Exhausted, false).unwrap();
+        assert!(hud.open_collections());
         let scene = screen.projection.as_ref().unwrap();
         clear_background(BLACK);
         scene
             .draw(size, now, Stage::Exhausted, false, false, false)
             .unwrap();
         hud.draw(&screen, size, now, None);
-        get_screen_data().export_png(&format!("{root}/inventaire.png"));
+        get_screen_data().export_png(&format!("{root}/collections.png"));
         next_frame().await;
     })
 }

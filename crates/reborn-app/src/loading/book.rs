@@ -110,6 +110,19 @@ const CARD_QUANTITY: Vec2 = vec2(21., 46.);
 const CARD_PLACE: Vec2 = vec2(0., 86.);
 const CARD_PLACE_WIDTH: f32 = 144.;
 
+/// Résultat d'un relâchement dans P13/P21.
+pub(super) enum BookAction {
+    None,
+    Close,
+    /// `498d84` : poser l'objet de cette clé au centre du village.
+    Place(String),
+}
+impl BookAction {
+    fn close(&self) -> bool {
+        matches!(self, BookAction::Close)
+    }
+}
+
 /// Position d'un label de slot : la fiche 10 + 3k de `19_013` porte
 /// `word[10] = 0` (aucun drapeau d'ancrage `005536bc`) et son parent
 /// `word[11] = 1` n'existe pas dans la table : ses coordonnées sont absolues.
@@ -137,6 +150,9 @@ pub(super) struct Book {
     /// Images des objets de l'inventaire, chargées au premier dessin : la
     /// liste vient de la scène (`Projection::inventory`), pas de `Book::load`.
     inventory_pictures: std::cell::RefCell<BTreeMap<String, Option<Picture>>>,
+    /// Clés des cartes affichées, dans l'ordre des slots : la scène les donne
+    /// au dessin (`Projection::inventory`), le relâchement les relit.
+    inventory_keys: std::cell::RefCell<Vec<String>>,
     current: Option<usize>,
     last: Option<f32>,
     offset: f32,
@@ -149,6 +165,12 @@ fn xy(row: &[i16]) -> Vec2 {
 }
 fn center(row: &[i16]) -> Vec2 {
     xy(row) + (size(row) * 0.5).floor()
+}
+/// Ancre d'un texte de carte : `5436e0` et `53fd04` centrent en X sur la
+/// fiche et prennent son bord supérieur en Y (`53f500`, `542f48`), sans la
+/// demi-hauteur.
+fn top_center(row: &[i16]) -> Vec2 {
+    vec2(xy(row).x + size(row).x * 0.5, xy(row).y)
 }
 fn target(index: usize, count: usize, offset: f32, step: f32) -> usize {
     if offset < -step * 0.5 {
@@ -246,11 +268,19 @@ impl Book {
             cache: cache.to_owned(),
             pictures: BTreeMap::new(),
             inventory_pictures: Default::default(),
+            inventory_keys: Default::default(),
             current: None,
             last: None,
             offset: 0.,
         })
     }
+    /// Bascule des captures : onglet Collections (fiche 52 de `19_013` →
+    /// `0049409c` → `00497640(0x15)`, panneau `19_021`).
+    #[cfg(test)]
+    pub(super) fn show_collections(&mut self) {
+        self.select(Some(0));
+    }
+
     fn select(&mut self, index: Option<usize>) {
         self.current = index;
         self.offset = 0.;
@@ -301,7 +331,14 @@ impl Book {
             );
         }
     }
+    /// Relâchement dans le panneau. `bool` : la page se ferme.
     pub(super) fn release(&mut self, p: Vec2, w: i32) -> bool {
+        self.release_action(p, w).close()
+    }
+
+    /// Action du relâchement : fermeture, changement d'onglet ou pose de
+    /// l'objet d'une carte de l'inventaire (`498d84`).
+    pub(super) fn release_action(&mut self, p: Vec2, w: i32) -> BookAction {
         if let Some(i) = self.current.filter(|_| self.last.is_some()) {
             self.drag(p, w, false);
             let next = target(i, self.entries.len(), self.offset, self.step());
@@ -310,7 +347,7 @@ impl Book {
             if next != i {
                 self.select(Some(next))
             }
-            return false;
+            return BookAction::None;
         }
         let (rows, close, tab) = if self.current.is_some() {
             (&self.album, 3, 32)
@@ -323,12 +360,43 @@ impl Book {
                 .is_some_and(|b| menu::hit(b, p))
         };
         if hit(close) {
-            return true;
+            return BookAction::Close;
+        }
+        if self.current.is_none() {
+            if let Some(name) = self.card_at(p) {
+                return BookAction::Place(name);
+            }
         }
         if hit(tab) {
             self.select(self.current.is_none().then_some(0))
         }
-        false
+        BookAction::None
+    }
+
+    /// Carte de l'inventaire sous le point : bouton `12 + 3k`, recentré sur
+    /// `(X + 1, Y + 89)` (`664760`/`664778`, fiche 5 − fiche 4) sur la frame
+    /// 58 de `28_000`.
+    fn card_at(&self, p: Vec2) -> Option<String> {
+        let keys = self.inventory_keys.borrow();
+        for k in 0..SLOT_COUNT {
+            let Some(name) = k.checked_sub(SLOT_START).and_then(|i| keys.get(i)) else {
+                continue;
+            };
+            let Some(at) = slot_origin(&self.inventory, SLOT_LABELS + 3 * k) else {
+                continue;
+            };
+            let Some(plate) = self
+                .sheets
+                .get(&200)
+                .and_then(|sheet| sheet.bounds(58, at + CARD_PLATE))
+            else {
+                continue;
+            };
+            if menu::hit(plate, p) {
+                return Some(name.clone());
+            }
+        }
+        None
     }
 
     pub(super) fn draw(
@@ -404,6 +472,7 @@ impl Book {
                         .collect()
                 })
                 .unwrap_or_default();
+            *self.inventory_keys.borrow_mut() = items.iter().map(|(k, _)| k.clone()).collect();
             for k in 0..SLOT_COUNT {
                 let Some(at) = slot_origin(rows, SLOT_LABELS + 3 * k) else {
                     continue;
@@ -464,9 +533,11 @@ impl Book {
         }
         let Some(index) = self.current else { return };
         let d = &self.entries[index];
-        let Some(clip) = quest::origin(rows, 42, w) else {
-            return;
-        };
+        // 5436e0 : la découpe de la grille est posée aux coordonnées de la
+        // fiche 42 elle-même, sans le décalage de panneau (`73f004(gfx,
+        // fiche42.x, 4db290(0x15, 42, 3), fiche42.w, fiche42.h)`), soit
+        // (19, 131, 910, 312) — et non (107, 131) comme la fiche dessinée.
+        let clip = xy(&rows[42]);
         let span = size(&rows[42]) * unit;
         market::set_clip(Some((
             (clip.x * unit.x) as i32,
@@ -489,7 +560,13 @@ impl Book {
             let delta = root - xy(&rows[5]);
             paint(5, root);
             if let Some(name) = lang.get(&entry.loc_name) {
-                label(2, name, center(&rows[19]) + delta, size(&rows[19]).x, false)
+                label(
+                    2,
+                    name,
+                    top_center(&rows[19]) + delta,
+                    size(&rows[19]).x,
+                    false,
+                )
             }
             if let Some(desc) = lang.get(&entry.loc_desc) {
                 let face = Font::new(
@@ -509,7 +586,7 @@ impl Book {
                     &screen.font_atlas,
                     &face,
                     desc,
-                    center(&rows[20]) + delta + vec2(0., baseline(&screen.font_header, scale)),
+                    top_center(&rows[20]) + delta + vec2(0., baseline(&screen.font_header, scale)),
                     scale,
                 );
             }
@@ -519,7 +596,13 @@ impl Book {
                 let offset = delta + vec2(column * (xy(&rows[7]).x - xy(&rows[6]).x) - shift, 0.);
                 paint(6 + j, xy(&rows[6 + j]) + delta - vec2(shift, 0.));
                 if let Some(name) = lang.get(&self.models[key].loc_key) {
-                    label(6, name, center(&rows[21]) + offset, size(&rows[21]).x, true)
+                    label(
+                        6,
+                        name,
+                        top_center(&rows[21]) + offset,
+                        size(&rows[21]).x,
+                        true,
+                    )
                 }
                 if let Some(pic) = self.pictures.get(key) {
                     pic.draw(screen, view, center(&rows[23]) + offset)
