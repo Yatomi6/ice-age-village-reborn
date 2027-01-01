@@ -749,7 +749,7 @@ impl LoadingScreen {
                     return true;
                 }
                 if scene.moving() {
-                    hud.finish_placement(scene, button == 0);
+                    hud.finish_placement(scene, button == 0, now);
                     return true;
                 }
             } else if (placing || free)

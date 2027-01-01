@@ -2086,14 +2086,17 @@ impl Habitat {
         &mut self,
         scene: &mut crate::loading::village::Projection,
         confirm: bool,
+        now: u64,
     ) {
         // 004dcfd0 et 004dd20c. Une pose refusée conserve son aperçu.
         if confirm && self.order.as_ref().is_some_and(|o| !self.affordable(o)) {
             return;
         }
-        if scene.finish_move(confirm).is_some() {
+        if let Some(index) = scene.finish_move(confirm) {
             if let Some(order) = self.order.take().filter(|_| confirm) {
                 self.purchases[order.slot] += order.cost;
+                // 0070bdd0 : l'habitat acheté reçoit sa famille.
+                scene.arrive_family(&self.quest_cache, &order.name, index, now);
             }
         }
     }
@@ -2322,6 +2325,18 @@ impl Habitat {
                         } else if let market::Release::Place(order) = result {
                             if self.affordable(&order) {
                                 self.order = Some(order)
+                            }
+                        } else if let market::Release::Animal(order) = result {
+                            // 004dcfd0 : l'animal acheté passe par la même pose
+                            // que les bâtiments ; sa famille arrive ensuite
+                            // (0070bdd0).
+                            if self.affordable(&order) {
+                                self.order = Some(order)
+                            } else {
+                                eprintln!(
+                                    "P19 : achat de {} refusé, fonds insuffisants (008087d0 ; U071).",
+                                    order.name
+                                );
                             }
                         } else if let market::Release::Section(section) = result {
                             if self.open_catalog(section, elapsed).is_none() {

@@ -19,7 +19,7 @@ impl Site {
     pub(super) fn new(model_index: usize, m: &ElementDef, x: i32, y: i32) -> Option<Self> {
         let priority = match m.type_ {
             0 => HABITAT_PRIORITY,
-            1 | 2 => map_priority(m.type_, m.subtype, m.v144, &m.name)?,
+            1 | 2 | 3 => map_priority(m.type_, m.subtype, m.v144, &m.name)?,
             _ => return None,
         };
         Some(Self {
@@ -222,6 +222,14 @@ impl Projection {
         Some(&self.models.get(self.objects[i].site?.model_index)?.loc_key)
     }
 
+    /// Famille présente dans le village (habitat du tutoriel ou acheté).
+    #[cfg(test)]
+    pub(in crate::loading) fn has_family(&self) -> bool {
+        self.residents
+            .as_ref()
+            .is_some_and(|r| r.arrival.get().is_some())
+            || !self.families.is_empty()
+    }
     pub(in crate::loading) fn moving_road(&self) -> bool {
         self.moving_object()
             .and_then(|o| o.site)
@@ -479,7 +487,9 @@ impl Projection {
         self.drag = None;
         Some(())
     }
-    pub(in crate::loading) fn finish_move(&mut self, confirm: bool) -> Option<()> {
+    /// Rend le rang de l'objet validé (0070bdd0 : la famille de l'habitat
+    /// acheté entre ensuite dans la liste).
+    pub(in crate::loading) fn finish_move(&mut self, confirm: bool) -> Option<usize> {
         let Edit::Moving { index, original } = self.edit else {
             return None;
         };
@@ -493,7 +503,7 @@ impl Projection {
             self.production_starts.pop();
             self.edit = Edit::Idle;
             self.drag = None;
-            return Some(());
+            return Some(index);
         };
         let site = obj.site?;
         let f = site.footprint;
@@ -517,7 +527,7 @@ impl Projection {
         }
         self.edit = Edit::Idle;
         self.drag = None;
-        Some(())
+        Some(index)
     }
 
     fn propose(&mut self, center: Vec2, offset: Vec2, zoom: f32) -> Option<()> {

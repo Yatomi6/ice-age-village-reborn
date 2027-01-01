@@ -147,7 +147,14 @@ pub fn market_catalog<'a>(
     let mut list = Vec::new();
     for offer in offers {
         let threshold = offer.category as i16;
-        if ceiling.is_some_and(|c| i32::from(threshold) > c) || !matches!(offer.flags, 0 | 1) {
+        // 00621a90 cas 10 (Amis) garde `+0x6c == 3`, la branche par défaut
+        // écarte `+0x6c == 3` et ne garde que 0 et 1 (research/104, 259).
+        let currency_kept = match offer.flags {
+            0 | 1 => true,
+            3 => section == 10,
+            _ => false,
+        };
+        if ceiling.is_some_and(|c| i32::from(threshold) > c) || !currency_kept {
             continue;
         }
         let Some(m) = models.iter().find(|m| m.name == offer.name) else {
@@ -158,6 +165,9 @@ pub fn market_catalog<'a>(
             1 => m.type_ == 1 && m.subtype == 0,
             7 => m.type_ == 3 && m.subtype != 10,
             8 => m.type_ <= 3 && offer.flags == 0 && i32::from(threshold) <= i32::from(level),
+            // 00621a90 cas 10 : 006aea64 sans filtre, puis seules les offres
+            // dont le drapeau `+0x6c` vaut 3 sont conservées.
+            10 => offer.flags == 3,
             _ => false,
         };
         if !visible
@@ -224,14 +234,39 @@ pub fn animal_unlock_counts(
     offers: &[reborn_formats::tables::ShopEntry],
     settings: &[reborn_formats::tables::IndexedFloat],
     level: u16,
+    section: i32,
 ) -> Option<(usize, usize)> {
-    let list = market_catalog(models, offers, settings, level, 0)?;
+    // 00621a90 calcule le compteur juste après la liste de la section active.
+    let list = market_catalog(models, offers, settings, level, section)?;
     let total = list.len();
     let locked = list
         .iter()
         .filter(|(_, offer)| i32::from(offer.category as i16) > i32::from(level))
         .count();
     Some((total - locked, total))
+}
+
+/// Case du portefeuille affichée par P19 pour une monnaie `+0x6c` de `21_002`.
+///
+/// Provenance : fiches 150, 151 et 152 de `19_019` ; `005a195c` lit le slot `0`,
+/// `005a19f4` le slot `1` et `005a1c40` appelle `00808580(3)` (research/98).
+/// `008087d0` refuse une monnaie au-delà de `10`.
+pub fn displayed_balance_index(flags: u8) -> Option<usize> {
+    match flags {
+        0 => Some(0),
+        1 => Some(1),
+        3 => Some(2),
+        _ => None,
+    }
+}
+
+/// `008087d0` : le solde du slot de la monnaie de l'offre couvre le prix.
+///
+/// `param_3` vaut `-prix` dans `004dcfd0` et la fonction renvoie vrai quand
+/// `solde + param_3 >= 0`, soit `solde >= prix`.
+pub fn can_afford(balances: &[i64; 3], flags: u8, price: i64) -> Option<bool> {
+    let index = displayed_balance_index(flags)?;
+    Some(balances[index] >= price)
 }
 
 /// Format du compteur de la fiche 175 de P19 (`0x005a141c` → `0x004c2cd0`).
@@ -350,7 +385,7 @@ mod tests {
             test_offer("d", 6, 4), // above ceiling 5 -> excluded
         ];
         assert_eq!(
-            animal_unlock_counts(&models, &offers, &settings, 1),
+            animal_unlock_counts(&models, &offers, &settings, 1, 0),
             Some((2, 3))
         );
         assert_eq!(format_unlocked_counter(2, 3, "Unlocked"), "2/3 Unlocked");
@@ -386,6 +421,62 @@ mod tests {
         assert_eq!(names(2, 2), ["c"]);
         assert_eq!(names(7, 2), ["d"]);
         assert!(names(10, 2).is_empty());
+    }
+
+    #[test]
+    fn l_onglet_amis_garde_la_monnaie_3_et_eux_seuls() {
+        let mut models = [test_model("a"), test_model("b"), test_model("c")];
+        models[0].type_ = 0;
+        models[1].type_ = 2;
+        models[1].subtype = 1;
+        models[2].type_ = 3;
+        let mut offers = [
+            test_offer("a", 0, 1),
+            test_offer("b", 0, 2),
+            test_offer("c", 0, 3),
+        ];
+        offers[0].flags = 3;
+        offers[1].flags = 3;
+        offers[2].flags = 0;
+        let names = |section| {
+            market_catalog(&models, &offers, &test_settings(), 1, section)
+                .unwrap()
+                .into_iter()
+                .map(|(m, _)| m.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(10), ["a", "b"]);
+        assert!(names(0).is_empty());
+        assert_eq!(names(7), ["c"]);
+    }
+
+    #[test]
+    fn l_onglet_special_ecarte_le_sous_type_dix() {
+        // 006aea64 branche `param_3 == 3` : `*(short*)(+0x32) == 10` est écarté.
+        let mut models = [test_model("a"), test_model("b")];
+        models[0].type_ = 3;
+        models[0].subtype = 4;
+        models[1].type_ = 3;
+        models[1].subtype = 10;
+        let offers = [test_offer("a", 0, 1), test_offer("b", 0, 2)];
+        let list = market_catalog(&models, &offers, &test_settings(), 1, 7).unwrap();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].0.name, "a");
+    }
+
+    #[test]
+    fn le_solde_est_lu_dans_la_case_de_sa_monnaie() {
+        let balances = [5000, 20, 0];
+        assert_eq!(can_afford(&balances, 0, 5000), Some(true));
+        assert_eq!(can_afford(&balances, 0, 5001), Some(false));
+        assert_eq!(can_afford(&balances, 1, 20), Some(true));
+        assert_eq!(can_afford(&balances, 1, 21), Some(false));
+        // La case affichée par la fiche 152 est le slot 3 : solde nul.
+        assert_eq!(displayed_balance_index(3), Some(2));
+        assert_eq!(can_afford(&balances, 3, 1000), Some(false));
+        assert_eq!(can_afford(&balances, 0, 0), Some(true));
+        assert_eq!(can_afford(&balances, 2, 1), None);
+        assert_eq!(can_afford(&balances, 5, 1), None);
     }
 
     #[test]
