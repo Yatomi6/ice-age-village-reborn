@@ -94,15 +94,17 @@ avec l’original et l’essai du propriétaire restent à faire.
 
 [Sources de la production, de P11 et des suites](../../research/260-recolte-niveaux.md).
 Après le guidage de la nurserie, attendre l'indicateur de production
-de l'habitat. Cliquer sur celui-ci ou sur l'habitat. La pièce et
-l'étoile rebondissent, se ramassent au clic ou automatiquement après
-cinq secondes puis rejoignent la barre. Vérifier le pourcentage
+de l'habitat. Cliquer sur la pièce. Elle rebondit et une pomme reste
+affichée sur la pastille, même quand la pièce a rejoint le solde.
+Cliquer sur la pomme pour nourrir les animaux, faire apparaître
+l'étoile et relancer le minuteur. Chaque gain se ramasse au clic
+ou automatiquement après cinq secondes puis rejoint la barre. Vérifier le pourcentage
 temporaire, le retour du nom et la reprise de production. Une montée
 ouvre P11. Continuer donne la main à la suite de niveau si elle existe,
 avec une seconde d'attente aux niveaux 4 et 6. Le guidage du niveau 2
 conserve le passage par la quête. Amis reste verrouillé.
 
-- `cargo test --locked -p reborn-app` donne 221 succès et 11 ignorés.
+- `cargo test --locked -p reborn-app` donne 222 succès et 11 ignorés.
 - Sur écran virtuel 1280 × 720, avec le cache privé, exécution séparée
   par `cargo test --locked -p reborn-app <nom> -- --ignored`.
   Les quatre tests passent. `harvest_journey` avance le temps de
@@ -112,7 +114,11 @@ conserve le passage par la quête. Amis reste verrouillé.
   le délai et la longueur de chaque dialogue pris en charge.
   `menu_capture` et `probe_nursery_opens_with_first_egg_and_charges_once`
   couvrent le tiroir et le parcours de la nurserie.
-- Captures privées gain, niveau et suite dans /tmp/cmenu. Le parcours
+- Captures privées dans /tmp/cmenu. Comparer gain-0-24 et zoom-0
+  pour la pièce, gain-1-24 et zoom-1 pour l'étoile, à temps identique
+  et zooms 1 et 1,6. La pastille garde sa taille écran. Les gains
+  suivent l'échelle de l'habitat. Les captures niveau et suite
+  couvrent les panneaux et dialogues. Le parcours
   accéléré ne valide pas toutes les quêtes d'une partie complète.
   Comparaison directe avec l'original et essai propriétaire encore attendus.
   Voir U069 et U070. Les cases dont le cache ne permet pas de résoudre
