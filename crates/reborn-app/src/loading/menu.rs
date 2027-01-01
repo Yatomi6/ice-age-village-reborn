@@ -1003,13 +1003,16 @@ fn menu_capture() {
                             hud.menu_drag(at, width, true);
                             click(&mut hud, at);
                             assert!(hud.order.is_none() && hud.menu_open());
+                            assert!(hud.purchase_dialog().is_some());
+                            click(&mut hud, at);
+                            assert!(hud.purchase_dialog().is_none());
                             hud.purchases[0] -= wallet[0];
                             for confirm in [false, true] {
                                 let at = hud.market.as_ref().unwrap().test_price(width, false);
                                 hud.menu_drag(at, width, true);
                                 click(&mut hud, at);
                                 let order = hud.order.clone().expect("commande");
-                                hud.begin_purchase(&mut scene);
+                                hud.begin_purchase(&mut scene, 100000);
                                 assert!(scene.moving());
                                 if confirm {
                                     clear_background(BLACK);
@@ -1044,6 +1047,7 @@ fn menu_capture() {
                             hud.menu_drag(at, width, true);
                             click(&mut hud, at);
                             assert!(hud.order.is_none() && hud.menu_open());
+                            assert!(hud.purchase_dialog().is_none());
                         }
                         assert_eq!(hud.wallet(family), wallet);
                     }
@@ -1070,7 +1074,7 @@ fn menu_capture() {
                     click(&mut hud, pos(30, 5));
                     assert!(matches!(hud.page, Some(DrawerPage::Market)));
                     snapshot(&hud, 1909);
-                    let price = hud.market.as_ref().unwrap().baby_price.unwrap();
+                    let price = hud.next_baby_price().unwrap();
                     let buy = pos(19, 34) + vec2(0., 50.);
                     hud.menu_drag(buy, width, true);
                     click(&mut hud, buy);

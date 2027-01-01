@@ -9,6 +9,49 @@ pub(super) enum Dialog {
     NoFamily,
     /// `004e2fc8` : aucun nid libre (`+0xc0`), `MessageBreedingMenu_Full`.
     Full,
+    AlreadyBreeding,
+    Purchase(Refusal),
+}
+
+// 004d5e80 et 004e2bd0/004e2fc8, profil hors ligne (recherche 270).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Refusal {
+    Coins(i64),
+    Acorns(i64),
+    Hearts(i64),
+    Offline,
+    SocialLocked,
+}
+
+impl Refusal {
+    fn for_purchase(slot: usize, price: i64, balance: i64, market: bool) -> Option<Self> {
+        if price <= balance {
+            return None;
+        }
+        let missing = price - balance;
+        match (slot, market) {
+            (0, true) => Some(Self::Coins(missing)),
+            (1, true) => Some(Self::Acorns(missing)),
+            (0 | 1, false) => Some(Self::Offline),
+            (2, _) => Some(Self::Hearts(missing)),
+            _ => None,
+        }
+    }
+
+    pub(super) fn message(self, lang: &LoadedLang) -> Option<String> {
+        let (key, missing) = match self {
+            Self::Coins(n) => ("MessageIAP_Popup_ConnectionFailedCoin", n),
+            Self::Acorns(n) => ("MessageIAP_Popup_ConnectionFailedCash", n),
+            Self::Hearts(n) => ("MessageSocialCurrency_NeedMore", n),
+            Self::Offline => return lang.get("MainNoInternetConnection").map(str::to_owned),
+            Self::SocialLocked => {
+                return lang
+                    .get("Android_Tutorial_Social_LockedInformation")
+                    .map(str::to_owned)
+            }
+        };
+        Some(lang.get(key)?.replace("%s", &missing.to_string()))
+    }
 }
 
 pub(super) struct Selection {
@@ -18,7 +61,82 @@ pub(super) struct Selection {
     offer: Option<(i64, u8)>,
 }
 
+// 0049ab18 puis 0049ac34, mêmes remises en P6 et P19.
+pub(super) fn member_cost(
+    offer: &reborn_formats::tables::ShopEntry,
+    count: u16,
+    discounts: &[f32; 3],
+) -> i64 {
+    use reborn_formats::shop::{effective_shop_price, family_member_price};
+    let base = effective_shop_price(offer.price, offer.price2, 100.);
+    family_member_price(base, count.into(), discounts, 0)
+}
+
+// 006adb84 : la présence d'un nid occulte uniquement l'espèce concernée.
+// L'arrivée conserve la réservation jusqu'à l'incrément de +ec.
+fn family_offers<'a>(
+    occupants: impl Iterator<Item = (&'a str, u16)>,
+    stored: impl Iterator<Item = &'a str>,
+    nursery: &'a reborn_core::breeding::Nursery,
+    arriving: Option<&'a str>,
+) -> market::Families {
+    use market::FamilyOffer;
+    let mut families: market::Families = occupants
+        .map(|(name, count)| (name.to_owned(), FamilyOffer::for_count(count)))
+        .collect();
+    let eggs = nursery
+        .slots()
+        .iter()
+        .filter(|s| matches!(s.state, 2..=4) && !s.species.is_empty())
+        .map(|s| s.species.as_str());
+    for name in stored.chain(eggs).chain(arriving) {
+        families.insert(name.to_owned(), FamilyOffer::Hidden);
+    }
+    families
+}
+
 impl Habitat {
+    pub(super) fn purchase_dialog(&self) -> Option<Refusal> {
+        match self.nest_dialog {
+            Some(Dialog::Purchase(reason)) => Some(reason),
+            _ => None,
+        }
+    }
+
+    pub(super) fn dismiss_purchase(&mut self, p: Vec2, w: i32) -> bool {
+        let Some(reason) = self.purchase_dialog() else {
+            return false;
+        };
+        if matches!(reason, Refusal::Hearts(_)) {
+            let Some(panel) = &self.nursery_panel else {
+                return true;
+            };
+            if panel.confirmation_hit(p, w) {
+                // 004cda5c puis 004e590c, profil sans la quête sociale validée.
+                self.page = None;
+                self.nest_dialog = Some(Dialog::Purchase(Refusal::SocialLocked));
+                return true;
+            }
+            if !panel.cancel_hit(p, w) {
+                return true;
+            }
+        }
+        self.nest_dialog = None;
+        true
+    }
+
+    pub(super) fn check_market_balance(&mut self, order: &market::Order) -> bool {
+        let Some(family) = self.family.get() else {
+            return false;
+        };
+        let balance = self.wallet(family)[order.slot];
+        if let Some(reason) = Refusal::for_purchase(order.slot, order.cost, balance, true) {
+            self.nest_dialog = Some(Dialog::Purchase(reason));
+            return false;
+        }
+        true
+    }
+
     pub(super) fn family_count(&self, name: &str) -> u16 {
         if self.habitat_entity.as_deref() == Some(name) {
             self.members.get()
@@ -81,17 +199,22 @@ impl Habitat {
         {
             return false;
         }
-        if *count == 1 {
-            let Some(slot) = reborn_core::shop::displayed_balance_index(*currency) else {
-                return false;
-            };
-            if !self
-                .family
-                .get()
-                .is_some_and(|f| self.wallet(f)[slot] >= *price)
+        let (Some(slot), Some(family)) = (
+            reborn_core::shop::displayed_balance_index(*currency),
+            self.family.get(),
+        ) else {
+            return false;
+        };
+        // Un nid existant est consulté ou ouvert sans racheter le bébé.
+        if self.village_egg(&model.name).is_none() {
+            if let Some(reason) =
+                Refusal::for_purchase(slot, *price, self.wallet(family)[slot], false)
             {
+                self.nest_dialog = Some(Dialog::Purchase(reason));
                 return false;
             }
+        }
+        if *count == 1 {
             self.purchases[slot] += price;
             self.other_members
                 .borrow_mut()
@@ -131,7 +254,10 @@ impl Habitat {
     }
 
     pub(super) fn available_family(&self) -> bool {
-        matches!(self.members.get(), 2 | 3)
+        self.habitat_entity
+            .as_ref()
+            .is_some_and(|name| !self.stored_animals.contains(name))
+            && matches!(self.members.get(), 2 | 3)
             && !nursery_full(&self.nursery.borrow())
             && !self
                 .nursery
@@ -145,26 +271,9 @@ impl Habitat {
         let family = self.family.get()?;
         let level = u16::try_from(self.game.borrow().level).ok()?;
         let breeding = section == 9;
-        let price = if matches!(section, 0 | 9) && self.available_family() {
-            Some(self.next_baby_price()?)
-        } else {
-            None
-        };
-        if breeding && price.is_none() {
+        let families = self.market_families();
+        if breeding && !self.available_family() {
             return None;
-        }
-        // Le client ne suit pas encore les collections : aucun bonus
-        // d'animal de collection n'est débloqué.
-        // 0067032c et retour propriétaire, recherche 267.
-        let mut complete = self
-            .other_members
-            .borrow()
-            .iter()
-            .filter(|(_, count)| **count == 4)
-            .map(|(name, _)| name.clone())
-            .collect::<std::collections::BTreeSet<_>>();
-        if self.members.get() == 4 {
-            complete.insert(family.species().to_owned());
         }
         self.market.as_mut()?.open(
             &self.quest_cache,
@@ -172,14 +281,14 @@ impl Habitat {
             family,
             level,
             section,
-            price,
             &[],
-            complete,
+            families,
         )?;
         self.page = Some(DrawerPage::Market);
         self.step_started.set(elapsed);
         Some(())
     }
+    #[cfg(test)]
     pub(super) fn next_baby_price(&self) -> Option<i64> {
         let (value, currency) =
             self.member_price(self.habitat_entity.as_deref()?, self.members.get())?;
@@ -187,27 +296,74 @@ impl Habitat {
     }
 
     fn member_price(&self, name: &str, count: u16) -> Option<(i64, u8)> {
-        use reborn_formats::shop::{effective_shop_price, family_member_price};
         let cache = &self.quest_cache;
         let offers = reborn_formats::tables::parse_shop_entries(
             &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
         )?;
         let offer = offers.iter().find(|o| o.name == name)?;
-        let base = effective_shop_price(offer.price, offer.price2, 100.);
-        let price = family_member_price(base, count.into(), &self.family_discounts?, 0);
+        let price = member_cost(offer, count, &self.family_discounts?);
         (price >= 0).then_some((price, offer.flags))
     }
-    pub(super) fn buy_baby(&mut self, elapsed: u64) {
-        if !self.available_family() {
+    fn market_families(&self) -> market::Families {
+        let others = self.other_members.borrow();
+        let initial = self
+            .habitat_entity
+            .as_deref()
+            .map(|name| (name, self.members.get()));
+        let arriving = self.arriving_species.borrow();
+        family_offers(
+            others
+                .iter()
+                .map(|(name, count)| (name.as_str(), *count))
+                .chain(initial),
+            self.stored_animals.iter().map(String::as_str),
+            &self.nursery.borrow(),
+            arriving.as_deref().filter(|_| self.arrival.get().is_some()),
+        )
+    }
+
+    // 004d5a1c relit l'état après le contrôle du solde (recherche 269).
+    pub(super) fn buy_animal(
+        &mut self,
+        order: market::Order,
+        currency: u8,
+        times: [i64; 2],
+        elapsed: u64,
+    ) {
+        use market::FamilyOffer;
+        if !self.check_market_balance(&order) {
             return;
         }
-        let Some(price) = self.market.as_ref().and_then(|m| m.baby_price) else {
-            return;
-        };
-        if self.adopt_at_price(elapsed, price) {
+        let name = &order.name;
+        let current = self.market_families().get(name).copied();
+        if self.village_egg(name).is_some() {
             self.page = Some(DrawerPage::Nursery);
+            self.step_started.set(elapsed);
+            self.nest_dialog = Some(Dialog::AlreadyBreeding);
+            return;
+        }
+        if self.market.as_ref().and_then(|m| m.family_offer(name)) != current {
+            return;
+        }
+        match current {
+            None => self.order = Some(order),
+            Some(FamilyOffer::Hidden) => (),
+            Some(FamilyOffer::Companion) => self.pending_pair = Some(order),
+            Some(FamilyOffer::Baby(_)) => {
+                if self.nursery_panel.is_none() {
+                    return;
+                }
+                self.tick_nest(elapsed);
+                let full = nursery_full(&self.nursery.borrow());
+                if full || self.adopt_species(elapsed, name, times, order.cost, currency) {
+                    self.page = Some(DrawerPage::Nursery);
+                    self.step_started.set(elapsed);
+                    self.nest_dialog = full.then_some(Dialog::Full);
+                }
+            }
         }
     }
+
     pub(in crate::loading) fn start_hatch(&mut self, index: usize, elapsed: u64) -> Option<()> {
         self.tick_nest(elapsed);
         let nursery = self.nursery.borrow();
@@ -276,8 +432,10 @@ impl Habitat {
             return;
         };
         if let Some(dialog) = self.nest_dialog {
-            if matches!(dialog, Dialog::NoFamily | Dialog::Missing(_) | Dialog::Full)
-                || panel.cancel_hit(p, w)
+            if matches!(
+                dialog,
+                Dialog::NoFamily | Dialog::Missing(_) | Dialog::Full | Dialog::AlreadyBreeding
+            ) || panel.cancel_hit(p, w)
             {
                 self.nest_dialog = None;
             } else if panel.confirmation_hit(p, w) {
@@ -558,4 +716,95 @@ fn village_egg_lifecycle() {
         ));
         assert_eq!(screen.preview.as_ref().unwrap().guide6.get(), GUIDE6_HATCH);
     });
+}
+
+#[cfg(test)]
+mod market_tests {
+    use super::*;
+    use market::FamilyOffer::*;
+    use reborn_core::breeding::Nursery;
+    use reborn_formats::breeding::{BreedingFile, NurserySlot};
+
+    #[test]
+    fn le_refus_distingue_la_source_et_ne_demande_que_le_manque() {
+        for (slot, refusal) in [Refusal::Coins(7), Refusal::Acorns(7), Refusal::Hearts(7)]
+            .into_iter()
+            .enumerate()
+        {
+            assert_eq!(Refusal::for_purchase(slot, 12, 5, true), Some(refusal));
+            assert_eq!(
+                Refusal::for_purchase(slot, 12, 5, false),
+                Some(if slot == 2 { refusal } else { Refusal::Offline })
+            );
+            for market in [false, true] {
+                assert_eq!(Refusal::for_purchase(slot, 12, 12, market), None);
+                assert_eq!(Refusal::for_purchase(slot, 12, 13, market), None);
+            }
+        }
+    }
+
+    #[test]
+    fn seule_une_espece_absente_passe_en_pose() {
+        let nursery = Nursery::new(BreedingFile {
+            slots: std::array::from_fn(|_| NurserySlot::empty()),
+            padding: vec![],
+        });
+        let offers = family_offers(
+            [("a", 1), ("b", 2), ("c", 3), ("d", 4), ("e", 2), ("f", 3)].into_iter(),
+            ["e"].into_iter(),
+            &nursery,
+            Some("f"),
+        );
+        assert_eq!(offers.get("absente"), None);
+        assert_eq!(offers["a"], Companion);
+        assert_eq!(offers["b"], Baby(2));
+        assert_eq!(offers["c"], Baby(3));
+        for name in ["d", "e", "f"] {
+            assert_eq!(offers[name], Hidden);
+        }
+    }
+
+    #[test]
+    fn chaque_etat_du_nid_retire_uniquement_son_espece() {
+        for state in [2, NEST_READY, NEST_EXPIRED] {
+            let mut slots = std::array::from_fn(|_| NurserySlot::empty());
+            slots[1].state = state;
+            slots[1].flag = 0;
+            slots[1].species = "b".into();
+            let nursery = Nursery::new(BreedingFile {
+                slots,
+                padding: vec![],
+            });
+            let offers = family_offers(
+                [("a", 2), ("b", 3)].into_iter(),
+                std::iter::empty(),
+                &nursery,
+                None,
+            );
+            assert_eq!(offers["a"], Baby(2));
+            assert_eq!(offers["b"], Hidden);
+            assert_eq!(nursery.slots()[1].state, state);
+        }
+    }
+
+    #[test]
+    fn le_prix_du_membre_suit_son_rang_sans_modifier_l_offre() {
+        // Données synthétiques, remises distinctes pour détecter un décalage.
+        let offer = reborn_formats::tables::ShopEntry {
+            name: "test".into(),
+            price: 100,
+            price2: 0,
+            flags: 1,
+            tag: 0,
+            category: 0,
+            field_44: 0,
+            id: 0,
+            field_5c: 0,
+            field_48: 0,
+            field_4c: 0,
+        };
+        let prices = [1, 2, 3].map(|n| member_cost(&offer, n, &[25., 50., 75.]));
+        assert_eq!(prices, [75, 50, 25]);
+        assert_eq!((offer.price, offer.flags), (100, 1));
+    }
 }

@@ -32,6 +32,9 @@ impl Projection {
     }
 
     pub(in crate::loading) fn sync_births(&self, hud: &intro::hud::Habitat, now: u64) {
+        for (&index, family) in &self.families {
+            self.advance_adult(index, family, now);
+        }
         for r in self.residents.iter().chain(self.families.values()) {
             let count = hud.visible_babies(&r.species);
             for start in r.babies.iter().take(count) {
@@ -56,6 +59,55 @@ impl Projection {
                 self.frame_birth(index, now);
             }
         }
+    }
+
+    // 00709fec : comme pour le petit, le premier seuil lance la caméra,
+    // le second démarre l'occupant et son effet pour un seul passage.
+    fn advance_adult(&self, index: usize, r: &Residents, now: u64) -> Option<()> {
+        use reborn_core::tutorial::PlacementClock;
+        let mut a = r.adult.get()?;
+        let elapsed = now.checked_sub(a.last)?;
+        if a.clock == PlacementClock::Playing {
+            let fx = &self.sheets.get(&0)?.header;
+            let duration = Timeline::new(
+                *fx.anims.get(a.effect)?,
+                &fx.aframes,
+                fx.frames.len(),
+                DEFAULT_TICK_MS,
+            )?
+            .cycle_ms();
+            if elapsed >= duration {
+                r.adult.set(None);
+            }
+            return Some(());
+        }
+        let next = a.clock.advance(u32::try_from(elapsed).ok()?);
+        if matches!(
+            (a.clock, next),
+            (
+                PlacementClock::BeforeCamera(_),
+                PlacementClock::BeforeEffect(_)
+            )
+        ) {
+            self.frame_birth(index, now);
+        }
+        if next == PlacementClock::Playing {
+            if a.effect == 2 {
+                r.first_start.set(Some(now));
+            }
+            r.arrival.set(Some((a.effect, now)));
+        }
+        a.clock = next;
+        a.last = now;
+        r.adult.set(Some(a));
+        Some(())
+    }
+
+    #[cfg(test)]
+    pub(in crate::loading) fn playing_adult(&self, name: &str) -> Option<usize> {
+        let r = self.families.values().find(|r| r.species == name)?;
+        let a = r.adult.get()?;
+        (a.clock == reborn_core::tutorial::PlacementClock::Playing).then_some(a.effect)
     }
 
     // 0070a4c0, 008697e0 et 00869948. Viser l'objet actuel même après déplacement.
