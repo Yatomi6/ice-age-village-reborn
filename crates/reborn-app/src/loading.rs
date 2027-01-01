@@ -521,6 +521,11 @@ impl LoadingScreen {
             return false;
         };
         self.debug_paint(&layout, unit, &font);
+        // Une valeur validée au clavier (`Entrée`) passe par le même chemin
+        // qu'un bouton.
+        if let Some(command) = crate::debug_menu::take_command() {
+            self.debug_run(command);
+        }
         // Le panneau garde les clics qu'il couvre ; seul un appui applique un
         // bouton, le simple survol ne change rien.
         if !crate::debug_menu::retains(p) {
@@ -528,19 +533,24 @@ impl LoadingScreen {
         }
         if is_mouse_button_pressed(MouseButton::Left) {
             if let crate::debug_menu::Click::Command(command) = crate::debug_menu::press(p) {
-                let now = (get_time() * 1000.) as u64;
-                let elapsed = self
-                    .projection
-                    .as_ref()
-                    .and_then(|scene| scene.passage.sample(now))
-                    .and_then(|(_, _, elapsed)| elapsed)
-                    .unwrap_or(now);
-                if let Some(hud) = &mut self.preview {
-                    hud.debug_command(command, elapsed, self.projection.as_mut());
-                }
+                self.debug_run(command);
             }
         }
         true
+    }
+
+    /// Fait jouer une commande du panneau de debug au HUD.
+    fn debug_run(&mut self, command: crate::debug_menu::Command) {
+        let now = (get_time() * 1000.) as u64;
+        let elapsed = self
+            .projection
+            .as_ref()
+            .and_then(|scene| scene.passage.sample(now))
+            .and_then(|(_, _, elapsed)| elapsed)
+            .unwrap_or(now);
+        if let Some(hud) = &mut self.preview {
+            hud.debug_command(command, elapsed, self.projection.as_mut());
+        }
     }
 
     /// Peint le panneau de debug avec les plaques et la police du jeu : plaque
@@ -579,6 +589,17 @@ impl LoadingScreen {
         }
         if let Some((sprite, frame)) = &self.debug_button {
             for row in &layout.rows {
+                // Le champ en cours de saisie est plus clair que les autres.
+                if let Some(field) = &row.field {
+                    let f = field.rect;
+                    let alpha = if field.focused { 1. } else { 0.55 };
+                    sprite.plate(
+                        *frame,
+                        vec2(f.x * unit.x, f.y * unit.y),
+                        vec2(f.w * unit.x, f.h * unit.y),
+                        Color::new(1., 1., 1., alpha),
+                    );
+                }
                 for button in &row.buttons {
                     let b = button.rect;
                     sprite.plate(
@@ -595,6 +616,12 @@ impl LoadingScreen {
         texts.push((layout.title.clone(), [rect.x + 16., rect.y + 26.]));
         for row in &layout.rows {
             texts.push((row.label.clone(), [rect.x + 14., row.y + 20.]));
+            if let Some(field) = &row.field {
+                texts.push((
+                    field.text.clone(),
+                    [field.rect.x + 8., field.rect.y + 20.],
+                ));
+            }
             for button in &row.buttons {
                 texts.push((
                     button.label.clone(),

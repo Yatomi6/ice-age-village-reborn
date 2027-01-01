@@ -2166,6 +2166,14 @@ impl Habitat {
                 let threshold = self.levels.threshold(level);
                 self.game.borrow_mut().xp = threshold.saturating_sub(1);
             }
+            // Niveau visé : posé directement, comme `LevelDown`. Passer par
+            // `gain_xp` échouerait dès qu'un palier n'a pas de récompense ;
+            // le bouton `+1` garde, lui, le vrai chemin.
+            Command::SetLevel(target) => {
+                let mut game = self.game.borrow_mut();
+                game.level = target.max(1);
+                game.xp = 0;
+            }
         }
     }
 

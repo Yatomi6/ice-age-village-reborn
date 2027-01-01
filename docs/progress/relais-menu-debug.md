@@ -11,7 +11,7 @@ comme avant.
 | Moyen | Effet |
 |---|---|
 | `REBORN_DEBUG_MENU=1` | autorise le menu, panneau **fermé** ; `F1` l'ouvre et le ferme |
-| `REBORN_DEBUG_MENU=open` | autorise le menu et l'ouvre dès le lancement |
+| `REBORN_DEBUG_MENU=open` | autorise le menu et l'ouvre à la première image ; `F1` garde ensuite la main |
 | sans `REBORN_DEBUG_MENU` | aucun panneau, `F1` sans effet, aucun clic détourné |
 
 Commande d'essai :
@@ -20,10 +20,37 @@ Commande d'essai :
 REBORN_DEBUG_MENU=open REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
 ```
 
-Le panneau s'affiche en surimpression à gauche (12 px du bord, 96 px du haut,
-470 px de large). **Fermé, il ne vole aucun clic** : `debug_menu::retains`
+Le panneau s'affiche en surimpression en haut à gauche, dans l'espace de
+référence 640 du HUD. **Fermé, il ne vole aucun clic** : `debug_menu::retains`
 répond faux hors du panneau, et le relâchement continue vers le jeu.
 Un bouton ne s'applique qu'à l'**appui** (`press`) ; le survol ne change rien.
+
+`REBORN_DEBUG_MENU=open` n'ouvre le panneau qu'à la première image : avant,
+il le ré-ouvrait à chaque tour et `F1` semblait ne pas fermer.
+
+## Saisie au clavier
+
+Chaque ligne réglable porte un **champ** (la plaque verte à gauche des
+boutons) qui affiche la valeur courante :
+
+1. clic sur le champ : la saisie s'ouvre, le champ s'éclaire ;
+2. chiffres au clavier (le premier remplace la valeur affichée), `Retour
+   arrière` efface ;
+3. `Entrée` valide, `Échap` annule.
+
+Aucune touche n'est lue quand aucun champ n'est ouvert : la file de
+caractères reste au jeu. Ce que la validation déclenche (`debug_menu::parse`) :
+
+| Champ | Valeur saisie | Effet |
+|---|---|---|
+| Pièces / Glands / Cœurs | solde voulu | la différence est ajoutée au porte-monnaie (`Effect::Grant`) |
+| XP gagnée / Pièces récoltées | multiplicateur | posé tel quel, borné à 1…10 000 (0 serait absurde) |
+| Durée animaux / attractions / décors | diviseur | posé tel quel, borné à 1…10 000 |
+| Niveau | niveau voulu | `Command::SetLevel`, borné à 1…99, posé directement comme `LevelDown` |
+
+`SetLevel` ne passe pas par `gain_xp` : au-delà d'un palier sans récompense
+dans la table, la montée s'arrête. Le bouton `+1`, lui, garde le vrai chemin
+`00526f88`.
 
 ## Réglages
 
@@ -32,12 +59,12 @@ la sortie d'erreurs (`Menu debug : …`).
 
 | Ligne | Boutons | Défaut | Appliqué dans |
 |---|---|---|---|
-| Pièces / Glands / Cœurs | `−` `+` `0` (±1 000 / ±10 / ±1) | 0 | `Habitat::wallet` (`hud.rs`) : ajoutés au porte-monnaie, sous le plafond `WALLET_MAX` pour les pièces |
-| XP gagnée | `−` `+` (×1 ×2 ×5 ×10 ×100) | ×1 | `Habitat::gain_xp` (`village_levels.rs`), après le facteur `--xp` |
-| Pièces récoltées | `−` `+` (×1 ×2 ×5 ×10 ×100) | ×1 | `Habitat::harvest` (`hud.rs`), branche `Collect`/`Attraction` |
-| Durée animaux / attractions / décors | `−` `+` (÷1 ÷2 ÷10 ÷100) | ÷1 | `Projection::production_remaining` (`movement.rs`) : divise `production_ms` selon `type_` (`0` habitat, `1` attraction, `2`/`3` décor) |
+| Pièces / Glands / Cœurs | champ, `−` `+` `0` (±1 000 / ±10 / ±1) | 0 | `Habitat::wallet` (`hud.rs`) : ajoutés au porte-monnaie, sous le plafond `WALLET_MAX` pour les pièces |
+| XP gagnée | champ, `−` `+` (×1 ×2 ×5 ×10 ×100) | ×1 | `Habitat::gain_xp` (`village_levels.rs`), après le facteur `--xp` |
+| Pièces récoltées | champ, `−` `+` (×1 ×2 ×5 ×10 ×100) | ×1 | `Habitat::harvest` (`hud.rs`), branche `Collect`/`Attraction` |
+| Durée animaux / attractions / décors | champ, `−` `+` (÷1 ÷2 ÷10 ÷100) | ÷1 | `Projection::production_remaining` (`movement.rs`) : divise `production_ms` selon `type_` (`0` habitat, `1` attraction, `2`/`3` décor) |
 | Tutoriel | `Sauter le tuto` | — | `Habitat::debug_play_tutorial` : rejoue toutes les étapes (voir ci-dessous) ; sans effet si la famille est déjà installée |
-| Niveau | `+1` `-1` `XP plein` | — | `Habitat::debug_command` : `game.level`/`game.xp` ; `+1` passe par le vrai chemin `gain_xp` (`00526f88`) |
+| Niveau | champ, `+1` `-1` `XP plein` | — | `Habitat::debug_command` : `game.level`/`game.xp` ; `+1` passe par le vrai chemin `gain_xp` (`00526f88`) |
 | `[ capture PNG ]` | — | — | `get_screen_data().export_png` dans `/tmp/reborn-debug-<n>.png` |
 | `[ réinitialiser ]` | — | — | remet tous les réglages de session à zéro |
 
