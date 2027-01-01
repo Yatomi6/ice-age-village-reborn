@@ -131,6 +131,27 @@ fn slot_origin(rows: &[Vec<i16>], index: usize) -> Option<Vec2> {
     (r[0] == 7).then(|| vec2(f32::from(r[2]), f32::from(r[3])))
 }
 
+/// Largeur logique d'une fenêtre 16:9 : `W × 640/H` tronqué, 1137 pour
+/// 1280 × 720 comme pour 1920 × 1080, la capture de référence.
+const REFERENCE_WIDTH: f32 = 1137.;
+
+/// Décalage à donner aux 12 slots pour qu'ils suivent le cadre quand la
+/// fenêtre n'est plus en 16:9.
+///
+/// `005536bc` étire le panneau avec `x·W/960 − x` sur l'ancre de la fiche 0
+/// (`x = 482`), mais les slots gardent leurs coordonnées de table (`word[10]
+/// = 0`, aucun parent résolu). À 1280 × 720 les deux Rendus coïncident avec la
+/// capture de référence ; à un autre rapport le cadre se décale par rapport à
+/// la grille. On rapporte donc le décalage à celui du 16:9 : nul à cette
+/// largeur (la référence reste exacte), égal à la dérive du cadre ailleurs.
+fn slot_shift(rows: &[Vec<i16>], w: i32) -> f32 {
+    let Some(anchor) = rows.first().map(|r| f32::from(r[2])) else {
+        return 0.;
+    };
+    let shift = |width: f32| anchor * width / 960. - anchor;
+    shift(w as f32) - shift(REFERENCE_WIDTH)
+}
+
 /// Quantité imprimée sur la carte : `x%i` seulement si elle dépasse 1 et que
 /// le modèle n'est pas un habitat (`61cda4` teste `UI+0x1068[slot] > 1` puis
 /// `item+0x30 != 0`, le type).
@@ -363,7 +384,7 @@ impl Book {
             return BookAction::Close;
         }
         if self.current.is_none() {
-            if let Some(name) = self.card_at(p) {
+            if let Some(name) = self.card_at(p, w) {
                 return BookAction::Place(name);
             }
         }
@@ -376,15 +397,16 @@ impl Book {
     /// Carte de l'inventaire sous le point : bouton `12 + 3k`, recentré sur
     /// `(X + 1, Y + 89)` (`664760`/`664778`, fiche 5 − fiche 4) sur la frame
     /// 58 de `28_000`.
-    fn card_at(&self, p: Vec2) -> Option<String> {
+    fn card_at(&self, p: Vec2, w: i32) -> Option<String> {
         let keys = self.inventory_keys.borrow();
         for k in 0..SLOT_COUNT {
             let Some(name) = k.checked_sub(SLOT_START).and_then(|i| keys.get(i)) else {
                 continue;
             };
-            let Some(at) = slot_origin(&self.inventory, SLOT_LABELS + 3 * k) else {
+            let Some(mut at) = slot_origin(&self.inventory, SLOT_LABELS + 3 * k) else {
                 continue;
             };
+            at.x += slot_shift(&self.inventory, w);
             let Some(plate) = self
                 .sheets
                 .get(&200)
@@ -474,9 +496,10 @@ impl Book {
                 .unwrap_or_default();
             *self.inventory_keys.borrow_mut() = items.iter().map(|(k, _)| k.clone()).collect();
             for k in 0..SLOT_COUNT {
-                let Some(at) = slot_origin(rows, SLOT_LABELS + 3 * k) else {
+                let Some(mut at) = slot_origin(rows, SLOT_LABELS + 3 * k) else {
                     continue;
                 };
+                at.x += slot_shift(rows, w);
                 let Some((name, count)) = k.checked_sub(SLOT_START).and_then(|i| items.get(i))
                 else {
                     // 61cda4 sans article : carte vide, frame 8 de `28_001`.
@@ -685,4 +708,18 @@ fn les_douze_slots_de_l_inventaire_suivent_la_table() {
     // Aucune fiche de slot ne porte de drapeau d'ancrage `005536bc`.
     assert_eq!(rows[SLOT_LABELS][10], 0);
     assert_eq!(rows[SLOT_LABELS + 33][10], 0);
+}
+
+/// Le décalage de la grille est nul au rapport 16:9 de la capture de
+/// référence et suit le cadre ailleurs (`005536bc`, ancre 482).
+#[test]
+fn le_decalage_de_la_grille_suit_le_cadre_hors_16_9() {
+    let rows: Vec<Vec<i16>> = (0..60i16).map(|i| vec![1, i, 482, 0, 25, 0, 0]).collect();
+    // 1280 × 720 : largeur logique 1137, la grille ne bouge pas.
+    assert_eq!(slot_shift(&rows, 1137), 0.);
+    // 1280 × 800 : largeur 1024, le cadre glisse de 32, la grille suit
+    // (décalage négatif : 1024 < 1137).
+    let expected = 482. * 1024. / 960. - 482. - (482. * REFERENCE_WIDTH / 960. - 482.);
+    assert!((slot_shift(&rows, 1024) - expected).abs() < 0.01);
+    assert!(slot_shift(&rows, 1024) < 0.);
 }
