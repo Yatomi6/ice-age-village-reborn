@@ -19,6 +19,8 @@ const FONT_ATLAS: &str = "1_000";
 mod intro;
 #[path = "loading/p6_clock.rs"]
 mod p6_clock;
+#[path = "loading/kungfu.rs"]
+mod kungfu;
 #[path = "loading/profile.rs"]
 mod profile;
 #[path = "loading/village.rs"]
@@ -258,6 +260,12 @@ pub struct LoadingScreen {
     land_clock: u64,
     /// Panneau `0x33` : saisie du nom du village.
     naming: RefCell<Naming>,
+    /// Cache local, pour ouvrir Kung Fu Scrat à la demande.
+    cache: std::path::PathBuf,
+    /// Langue chargée (`22.pak_*`), partagée avec Kung Fu Scrat.
+    lang: LoadedLang,
+    /// Écran Kung Fu Scrat actif, sinon `None`.
+    kung_fu: Option<kungfu::Screen>,
     /// Police monospace système du panneau de debug (hors dépôt, hors jeu).
     /// Vide : le panneau retombe sur la police des dialogues.
     debug_font: Option<macroquad::text::Font>,
@@ -633,6 +641,9 @@ impl LoadingScreen {
             } else {
                 None
             },
+            cache: cache.to_path_buf(),
+            lang: lang.clone(),
+            kung_fu: None,
             naming: RefCell::new(Naming {
                 open: false,
                 done: false,
@@ -653,8 +664,65 @@ impl LoadingScreen {
         })
     }
 
+    /// Ouvre l'écran Kung Fu Scrat si le bâtiment l'a demandé, puis le peint.
+    /// Rend vrai quand il occupe l'écran (le village n'est alors pas peint).
+    fn kung_fu_frame(&mut self) -> bool {
+        if self.preview.as_ref().is_some_and(|h| h.take_kung_fu_request())
+            && self.kung_fu.is_none()
+        {
+            let ctx = kungfu::Ctx {
+                cache: &self.cache,
+                lang: &self.lang,
+                font_header: &self.font_header,
+                font_atlas: &self.font_atlas,
+                mapping: self.mapping.as_deref(),
+                advances: &self.advances,
+            };
+            self.kung_fu = kungfu::Screen::load(&ctx);
+            if self.kung_fu.is_none() {
+                eprintln!("Kung Fu Scrat : écran indisponible (cache incomplet).");
+            }
+        }
+        let Some(kf) = self.kung_fu.as_mut() else {
+            return false;
+        };
+        let size = [
+            screen_width().max(1.0) as u32,
+            screen_height().max(1.0) as u32,
+        ];
+        let (p, w) = village_point(size, mouse_position().into());
+        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        let now = (get_time() * 1000.) as u64;
+        if is_mouse_button_pressed(MouseButton::Left) {
+            kf.press_at(p);
+        }
+        let ctx = kungfu::Ctx {
+            cache: &self.cache,
+            lang: &self.lang,
+            font_header: &self.font_header,
+            font_atlas: &self.font_atlas,
+            mapping: self.mapping.as_deref(),
+            advances: &self.advances,
+        };
+        if let Some(hud) = self.preview.as_mut() {
+            kf.update(&ctx, hud, now);
+        }
+        kf.draw(
+            &ctx,
+            self.preview.as_ref().unwrap(),
+            w,
+            unit,
+            size,
+            now,
+        );
+        true
+    }
+
     /// Une image : saisie du nom du village, puis la scène, puis le panneau.
     pub fn draw(&mut self) {
+        if self.kung_fu_frame() {
+            return;
+        }
         self.finish_land_reveal();
         self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
         let size = [screen_width() as u32, screen_height() as u32];
@@ -1532,6 +1600,28 @@ impl LoadingScreen {
     }
 
     pub fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
+        if self.kung_fu.is_some() {
+            let (p, w) = village_point(size, point);
+            let now = (get_time() * 1000.) as u64;
+            let ctx = kungfu::Ctx {
+                cache: &self.cache,
+                lang: &self.lang,
+                font_header: &self.font_header,
+                font_atlas: &self.font_atlas,
+                mapping: self.mapping.as_deref(),
+                advances: &self.advances,
+            };
+            let mut close = false;
+            if let (Some(hud), Some(kf)) = (self.preview.as_mut(), self.kung_fu.as_mut()) {
+                if !kf.release_at(&ctx, hud, w, p, now) {
+                    close = true;
+                }
+            }
+            if close {
+                self.kung_fu = None;
+            }
+            return true;
+        }
         if self.naming.borrow().open {
             let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
             let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);

@@ -486,7 +486,13 @@ impl Projection {
             // La pastille d'œuf (nid prêt ou expiré) vaut la même priorité que
             // la production prête : le corps de l'habitat reste cliquable.
             let egg = self.egg_slot(i).is_some();
-            let body = (ready || egg)
+            let special = site.kind == 3
+                && site.subtype == 1
+                && self
+                    .models
+                    .get(site.model_index)
+                    .is_some_and(|m| m.name == reborn_core::kung_fu::KUNG_FU_BUILDING);
+            let body = (ready || egg || special)
                 && self.sheets.get(&obj.sheet).is_some_and(|sheet| {
                     Self::first_rect(sheet, obj.animation).is_some_and(|b| {
                         quest::inside(
@@ -511,6 +517,20 @@ impl Projection {
         }
         let (_, index, ready) = picked?;
         let item = self.objects[index];
+        let special = item.site.is_some_and(|site| {
+            site.kind == 3
+                && site.subtype == 1
+                && self
+                    .models
+                    .get(site.model_index)
+                    .is_some_and(|m| m.name == reborn_core::kung_fu::KUNG_FU_BUILDING)
+        });
+        if special && !ready {
+            // Bouton `MessageContextButtonMinigameKungFuScrat` : ouvre l'écran
+            // d'accueil de Kung Fu Scrat (`004deee0`).
+            hud.request_kung_fu();
+            return Some(());
+        }
         // 0070dbb8 : la pastille d'œuf prime sur l'ouverture de la fiche, comme
         // la production prête (00710a04, research 256).
         if let Some(slot) = self.egg_slot(index) {

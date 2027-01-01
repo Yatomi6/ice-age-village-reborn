@@ -393,6 +393,13 @@ pub(in crate::loading) struct Habitat {
     /// la boutique : la pose débite l'inventaire au lieu du porte-monnaie.
     from_inventory: bool,
     purchases: [i64; 3],
+    /// Jetons gagnés (récolte `spe_kungfuscrat`, jeton quotidien) et dépensés
+    /// (parties payées). Slot 2 du porte-monnaie (`research/281`).
+    tokens_gained: Cell<i64>,
+    tokens_spent: Cell<i64>,
+    daily_token_day: Cell<Option<u32>>,
+    kung_fu_record: Cell<u64>,
+    kung_fu_request: Cell<bool>,
     hatch_coins: Cell<i64>,
     reunion: Option<companion::Reunion>,
     members: Cell<u16>,
@@ -995,6 +1002,11 @@ impl Habitat {
             stored_animals: Default::default(),
             from_inventory: false,
             purchases: [0; 3],
+            tokens_gained: Cell::new(0),
+            tokens_spent: Cell::new(0),
+            daily_token_day: Cell::new(None),
+            kung_fu_record: Cell::new(0),
+            kung_fu_request: Cell::new(false),
             hatch_coins: Cell::new(0),
             arrival: Cell::new(None),
             reunion,
@@ -3057,7 +3069,70 @@ impl Habitat {
         wallet[1] += grant[1];
         wallet[2] -= self.purchases[2] + self.hearts_spent.get();
         wallet[2] += grant[2];
+        wallet[2] += self.tokens_gained.get() - self.tokens_spent.get();
         wallet
+    }
+
+    /// Solde de jetons (slot 2 du porte-monnaie).
+    pub(in crate::loading) fn token_balance(&self) -> i64 {
+        self.family.get().map_or(
+            self.tokens_gained.get() - self.tokens_spent.get(),
+            |family| self.wallet(family)[2],
+        )
+    }
+
+    pub(in crate::loading) fn level(&self) -> u32 {
+        self.game.borrow().level
+    }
+
+    #[cfg(test)]
+    pub(in crate::loading) fn test_exhausted(&mut self, mut family: FirstFamily) {
+        family.stage = Stage::Exhausted;
+        self.step = Stage::Exhausted;
+        self.family.set(Some(family));
+        self.tutorial_over.set(true);
+        self.members.set(4);
+        self.game.borrow_mut().level = 6;
+    }
+
+    pub(in crate::loading) fn kung_fu_record(&self) -> u64 {
+        self.kung_fu_record.get()
+    }
+
+    pub(in crate::loading) fn set_kung_fu_record(&self, score: u64) {
+        self.kung_fu_record.set(score);
+    }
+
+    /// Demande d'ouverture de l'écran depuis le bâtiment `spe_kungfuscrat`.
+    pub(in crate::loading) fn request_kung_fu(&self) {
+        self.kung_fu_request.set(true);
+    }
+
+    pub(in crate::loading) fn take_kung_fu_request(&self) -> bool {
+        self.kung_fu_request.replace(false)
+    }
+
+    /// Débite une partie en jetons ; le premier jeu du jour est gratuit.
+    pub(in crate::loading) fn charge_kung_fu_token(&self, today: u32) -> bool {
+        let before = self.token_balance();
+        let mut tokens = before;
+        let mut day = self.daily_token_day.get();
+        if reborn_core::kung_fu::charge_token_play(
+            &mut tokens,
+            &mut day,
+            today,
+            reborn_core::kung_fu::TOKEN_PLAY_COST,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        self.daily_token_day.set(day);
+        let earned = (tokens - before).max(0);
+        let spent = (before - tokens).max(0);
+        self.tokens_gained.set(self.tokens_gained.get() + earned);
+        self.tokens_spent.set(self.tokens_spent.get() + spent);
+        true
     }
 
     pub(in crate::loading) fn harvest(
@@ -3070,6 +3145,16 @@ impl Habitat {
         scale: f32,
     ) -> Option<()> {
         use reborn_core::simulation::{Stage as FamilyStage, Vip};
+        if model.name == reborn_core::kung_fu::KUNG_FU_BUILDING {
+            // `spe_kungfuscrat` (21_001 type 3, subtype 1) : `ints[4]` = 1 jeton.
+            self.family.get()?;
+            let amount = reborn_core::kung_fu::harvest_tokens(&model.ints);
+            if amount > 0 {
+                self.drops
+                    .spawn_tokens(world, scale, amount as u64, elapsed);
+            }
+            return Some(());
+        }
         let stage = match (action, self.family_count(&model.name)) {
             (Production::Attraction, _) | (_, 1) => FamilyStage::Base,
             (_, 2) => FamilyStage::Two,
