@@ -91,3 +91,24 @@ FModules de l’habitat, avec la même échelle (recherche 87). Déclencher
 le lecteur du petit au début de la phase Playing de 0070bd80.
 006e21f8, profil 01986044 = 1, donne 1,33 pour /54 entrées 0 à 15
 et /56 entrées 0, 1, 2, 3, 5, 6, 8 et 9, comme pour /48 entrées 1 à 14.
+
+## Retour du propriétaire — caméra, effet et retrait de P19
+
+0067172c appelle 0070bd80 sur l’habitat du nid. Dans 00709fec,
+0070a3f4 attend que le compteur +318 soit négatif. 0070a4c0–0070a4ec
+demande 008697e0 sur la position de cet objet diminuée de la hauteur
+du module 4 multipliée par UI+11e50. Le zoom demandé vaut 2,2, avec
+seuils de distance 50 et de zoom 0,4 (recherche 91). Après le second
+délai, 0070a524–0070a904 appelle 0070b34c au rang du nouveau membre.
+Le lecteur +118 joue /46 entrée 0 une fois, animation 7 pour le deuxième
+membre uniquement et 2 pour les rangs 3 et 4. Le dessin 0070cc38–0070cd28
+place donc l’effet sur le petit, indépendamment de celui du compagnon.
+Ce lecteur est distinct des cœurs de frottement de P54.
+
+0067032c compte comme complète la famille à quatre membres.
+006adef0 lit +ec et ne retient que deux ou trois membres pour la
+reproduction (006aea64, recherche 258). Le propriétaire confirme le
+retrait de la famille complète du catalogue ordinaire. Appliquer ce
+retrait avant le comptage et la disposition des cartes, y compris si
+l’espèce retirée était la première. Le test précédent qui attendait
+une nouvelle offre adulte à quatre occupants contredisait ce retour.
