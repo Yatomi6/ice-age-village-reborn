@@ -100,3 +100,13 @@ rectangle 1 s'il existe, sinon la taille de frame et le rectangle
 à une, une et deux cases. La fonctionnalité vient ensuite (00553a9c).
 Matrice de [141](141-levelup-recompenses-2.md) et bordures 00553c5c
 selon présence des mondes 0 et 1, hors pression.
+
+## Pourcentage temporaire
+
+00510318 arme UI+a00 à 1500 ms. 00492a4c plafonne UI+cc0 à
+200 ms par image (également lu en 0072069c). 0055e9b4–0055ea00
+place le centre vertical en pile +ec. Voir [63](63-hud-code.md)
+pour les deux fondus opposés autour de zéro. 005c45e0–005c4624
+formate le pourcentage entier tronqué (016604cf). 005c493c lit
+la police au décalage 28d8, soit 51b, et 005c4978 dessine en
+alignement 3 au centre de la fiche 9 décalé de (+5,+2).

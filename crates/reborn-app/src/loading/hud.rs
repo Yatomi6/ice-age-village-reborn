@@ -515,10 +515,22 @@ fn text_layer(
     center: Vec2,
     scale: f32,
 ) {
+    text_layer_fade(screen, view, texture, font, text, center, [scale, 1.])
+}
+
+fn text_layer_fade(
+    screen: &LoadingScreen,
+    view: Viewport,
+    texture: &Texture2D,
+    font: &Font<'_>,
+    text: &str,
+    center: Vec2,
+    [scale, opacity]: [f32; 2],
+) {
     for (delta, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., [1.; 3], 1.)] {
         let mut item = loading_text(font, text, (center + Vec2::splat(delta)).to_array());
         item.scale = [scale; 2];
-        item.effect.alpha = alpha;
+        item.effect.alpha = alpha * opacity;
         screen.paint(&compose(view, &[item]), tint, texture);
     }
 }
@@ -1245,22 +1257,38 @@ impl Habitat {
                     let wallet = self.family.get().map(|f| bar_wallet(self.wallet(f)));
                     let level = self.game.borrow().level as i64;
                     let name = self.village_name.borrow();
+                    let [xp_alpha, title_alpha] = self.levels.intensities(elapsed);
+                    let game = self.game.borrow();
+                    if xp_alpha > 0. && level > 1 && game.xp > 0 {
+                        let percent =
+                            game.xp as f32 / self.levels.threshold(game.level) as f32 * 100.;
+                        let content = format!("{}%", percent as u32);
+                        let pos = bar_text_center(&self.rows, 9, w as i32)
+                            + vec2(5., 2. + baseline(&face.header, 1.));
+                        let mut item = loading_text(&font, &content, pos.to_array());
+                        item.effect.alpha = xp_alpha;
+                        screen.paint(&compose(view, &[item]), [1.; 3], &face.texture);
+                    }
                     for (i, text) in bar_texts(wallet, level, &self.quest_lang, name.as_deref()) {
                         let scale = if i == BAR_LEVEL_ROW {
                             1.
                         } else {
                             (f32::from(self.rows[i][5]) / font.line_width(&text)).min(1.)
                         };
-                        text_layer(
-                            screen,
-                            view,
-                            &face.texture,
-                            &font,
-                            &text,
-                            bar_text_center(&self.rows, i, w as i32)
-                                + vec2(0., baseline(&face.header, scale)),
-                            scale,
-                        );
+                        let center = bar_text_center(&self.rows, i, w as i32)
+                            + vec2(0., baseline(&face.header, scale));
+                        let opacity = if i == BAR_TITLE_ROW { title_alpha } else { 1. };
+                        if opacity > 0. {
+                            text_layer_fade(
+                                screen,
+                                view,
+                                &face.texture,
+                                &font,
+                                &text,
+                                center,
+                                [scale, opacity],
+                            );
+                        }
                     }
                 }
             }

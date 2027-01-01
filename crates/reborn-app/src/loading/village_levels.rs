@@ -22,6 +22,7 @@ fn threshold_key(level: u32) -> u32 {
 pub(super) struct Levels {
     pub(super) thresholds: Vec<u64>,
     settings: Vec<IndexedFloat>,
+    percentage: Cell<Option<(u64, i32)>>,
     gains: Cell<[i64; 2]>,
     pub(super) opened: Cell<Option<u64>>,
     story: RefCell<Option<Story>>,
@@ -30,6 +31,10 @@ struct Story {
     dialogue: super::super::Dialogue,
     focus: Cell<Option<u32>>,
     start: u64,
+}
+
+fn fade(left: i32) -> [f32; 2] {
+    [left, -left].map(|v| (255. * (v as f32 / 500.).clamp(0., 1.)).trunc() / 255.)
 }
 
 impl Levels {
@@ -46,6 +51,7 @@ impl Levels {
         Some(Self {
             thresholds,
             settings,
+            percentage: Cell::new(None),
             gains: Cell::new([0; 2]),
             opened: Cell::new(None),
             story: RefCell::new(None),
@@ -53,6 +59,15 @@ impl Levels {
     }
     pub(super) fn threshold(&self, level: u32) -> u64 {
         self.thresholds[level.min(148) as usize - 1]
+    }
+    // 00510318, 005c3df0 et 0059a844. Intensités XP puis nom.
+    pub(super) fn intensities(&self, now: u64) -> [f32; 2] {
+        let Some((last, remaining)) = self.percentage.get() else {
+            return [0., 1.];
+        };
+        let left = remaining - now.saturating_sub(last).min(200) as i32;
+        self.percentage.set((left > -500).then_some((now, left)));
+        fade(left)
     }
     pub(super) fn blocked(&self) -> bool {
         self.opened.get().is_some() || self.story.borrow().is_some()
@@ -83,6 +98,7 @@ impl Habitat {
     pub(super) fn gain_xp(&self, xp: u64, now: u64) {
         let mut game = self.game.borrow_mut();
         game.xp = game.xp.saturating_add(xp);
+        self.levels.percentage.set(Some((now, 1500)));
         if game.xp < self.levels.threshold(game.level) {
             return;
         }
@@ -199,6 +215,15 @@ impl Habitat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn xp_then_name_fade() {
+        assert_eq!(fade(1500), [1., 0.]);
+        assert_eq!(fade(250), [127. / 255., 0.]);
+        assert_eq!(fade(0), [0., 0.]);
+        assert_eq!(fade(-250), [0., 127. / 255.]);
+        assert_eq!(fade(-500), [0., 1.]);
+    }
+
     #[test]
     fn native_xp_table_switches_bands() {
         for (level, key) in [
