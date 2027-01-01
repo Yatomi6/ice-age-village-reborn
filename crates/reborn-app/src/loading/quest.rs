@@ -1997,7 +1997,13 @@ mod tests {
                 hud.go_pointer_task
                     .borrow()
                     .as_ref()
-                    .map(|task| task.name.as_str()),
+                    .map(|(quest, target)| (quest.as_str(), target.name.as_str())),
+                Some((def.name.as_str(), task.name.as_str()))
+            );
+            assert_eq!(
+                hud.active_go_pointer_task()
+                    .as_ref()
+                    .map(|target| target.name.as_str()),
                 Some(task.name.as_str())
             );
             scene
@@ -2031,15 +2037,19 @@ mod tests {
             if let Ok(path) = std::env::var("REBORN_TEST_CAPTURE_GO") {
                 get_screen_data().export_png(&path);
             }
-            let quest_log = hud.quests.get_mut();
-            quest_log.on_village_entity_event(task.kind, &task.entity, 1, 1501);
-            quest_log.on_village_objective(task.kind, &task.entity, 1501);
-            assert!(quest_log.is_task_done(&def.name, &task.name));
-            refreshed_panel.refresh_counts(quest_log, &cache).unwrap();
-            let objective = &refreshed_panel.list.as_ref().unwrap().objectives[task_index];
-            assert_eq!(objective.count, u32::from(task.c));
-            assert_eq!(objective.text_row, 16);
-            assert!(objective.go_to.is_none());
+            {
+                let quest_log = hud.quests.get_mut();
+                quest_log.on_village_entity_event(task.kind, &task.entity, 1, 1501);
+                quest_log.on_village_objective(task.kind, &task.entity, 1501);
+                assert!(quest_log.is_task_done(&def.name, &task.name));
+                refreshed_panel.refresh_counts(quest_log, &cache).unwrap();
+                let objective = &refreshed_panel.list.as_ref().unwrap().objectives[task_index];
+                assert_eq!(objective.count, u32::from(task.c));
+                assert_eq!(objective.text_row, 16);
+                assert!(objective.go_to.is_none());
+            }
+            assert!(hud.active_go_pointer_task().is_none());
+            assert!(hud.go_pointer_task.borrow().is_none());
         });
     }
 }

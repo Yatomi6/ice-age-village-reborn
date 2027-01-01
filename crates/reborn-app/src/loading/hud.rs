@@ -452,8 +452,8 @@ pub(in crate::loading) struct Habitat {
     guide6: Cell<u8>,
     /// Empreinte écran de l'habitat cible, relevée au dessin (0073c548).
     guide_polygon: Cell<Option<[[f32; 2]; 4]>>,
-    /// Cible de `UI+0x1750`, posée par `004d1404` après un GO d'entité.
-    go_pointer_task: std::cell::RefCell<Option<reborn_formats::quests::TaskDef>>,
+    /// Cible de `UI+0x1750`, posée par `004d1404` et retirée à la fin de la tâche.
+    go_pointer_task: std::cell::RefCell<Option<(String, reborn_formats::quests::TaskDef)>>,
     quest_cache: std::path::PathBuf,
     quest_lang: LoadedLang,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
@@ -1308,13 +1308,12 @@ impl Habitat {
                     self.draw_guide_pointer(unit, elapsed, source);
                 }
             }
-        } else if let (Some(task), Some(scene)) = (
-            self.go_pointer_task.borrow().as_ref(),
-            screen.projection.as_ref(),
-        ) {
+        } else if let (Some(task), Some(scene)) =
+            (self.active_go_pointer_task(), screen.projection.as_ref())
+        {
             let now = (get_time() * 1000.) as u64;
             let arrow_height = self.pointer_frame_height(GO_POINTER, elapsed).unwrap_or(0.);
-            if let Some(source) = scene.go_target_arrow(w, task, now, arrow_height) {
+            if let Some(source) = scene.go_target_arrow(w, &task, now, arrow_height) {
                 self.draw_pointer(GO_POINTER, source, elapsed, unit);
             }
         }
@@ -1801,6 +1800,16 @@ impl Habitat {
         match header.modules.get(fmodule_index(fmodule))? {
             Module::Image { h, .. } => Some(f32::from(*h)),
             _ => None,
+        }
+    }
+
+    fn active_go_pointer_task(&self) -> Option<reborn_formats::quests::TaskDef> {
+        let (quest, task) = self.go_pointer_task.borrow().clone()?;
+        if self.quests.borrow().is_task_done(&quest, &task.name) {
+            self.go_pointer_task.replace(None);
+            None
+        } else {
+            Some(task)
         }
     }
 
@@ -3616,7 +3625,9 @@ impl Habitat {
                 };
                 if routed {
                     if matches!(task.kind, 4 | 11 | 12 | 29 | 30 | 48) {
-                        self.go_pointer_task.replace(Some(task.clone()));
+                        if let Some(quest) = self.quests.borrow().active.clone() {
+                            self.go_pointer_task.replace(Some((quest, task.clone())));
+                        }
                     }
                     *self.quest_panel.borrow_mut() = None;
                     self.guide_habitat.set(guide);
