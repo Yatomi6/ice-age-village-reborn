@@ -1848,7 +1848,7 @@ impl Habitat {
             // Notification 3 après l’effet de pose. Le compagnon adulte
             // ne déclenche aucun événement de nurserie (10 ou 11).
             if let Some(entity) = &self.habitat_entity {
-                self.quests.borrow_mut().on_placed(entity, elapsed);
+                self.quests.borrow_mut().on_village_placed(entity, elapsed);
             }
         }
         if family.stage != before {
@@ -2044,22 +2044,26 @@ impl Habitat {
             .copied()
     }
 
-    fn select_quest(&self, entry: quest::Entry) {
+    fn select_quest(
+        &self,
+        entry: quest::Entry,
+        scene: Option<&crate::loading::village::Projection>,
+    ) {
         self.goals_open.set(None);
         self.quest_def.set(Some(entry.index));
         if entry.accepted {
             let mut log = self.quests.borrow_mut();
             log.active = Some(log.defs[entry.index].name.clone());
             drop(log);
-            self.show_quest(quest::Phase::Tasks);
+            self.show_quest(quest::Phase::Tasks, scene);
         } else {
-            self.show_quest(quest::CLICK_PHASE);
+            self.show_quest(quest::CLICK_PHASE, scene);
         }
     }
 
     /// 0071f160 ouvre P24 sur +52, 004e5064 réentre dans 006c89b0 avec
     /// +52 effacé. La définition vient du même rang aux deux passages.
-    fn show_quest(&self, phase: quest::Phase) {
+    fn show_quest(&self, phase: quest::Phase, scene: Option<&crate::loading::village::Projection>) {
         let log = self.quests.borrow();
         let def = match phase {
             quest::Phase::Intro => self
@@ -2069,14 +2073,9 @@ impl Habitat {
             quest::Phase::Tasks => log.active_def(),
         };
         let Some(def) = def else { return };
-        let Some(panel) = quest::Panel::load(
-            &self.quest_cache,
-            &self.quest_lang,
-            def,
-            &log,
-            phase,
-            self.habitat_entity.as_deref(),
-        ) else {
+        let Some(panel) =
+            quest::Panel::load(&self.quest_cache, &self.quest_lang, def, &log, phase, scene)
+        else {
             eprintln!(
                 "U038 : composition {:?} indisponible pour {}.",
                 phase, def.name
@@ -2998,9 +2997,11 @@ impl Habitat {
             if let Some((entity, rotated, moved)) = movement {
                 let mut log = self.quests.borrow_mut();
                 if rotated {
+                    log.on_village_entity_event(29, &entity, 1, now);
                     log.on_village_objective(29, &entity, now);
                 }
                 if moved {
+                    log.on_village_entity_event(4, &entity, 1, now);
                     log.on_village_objective(4, &entity, now);
                 }
             }
@@ -3010,14 +3011,19 @@ impl Habitat {
                     let count = scene.inventory().get(&order.name).copied();
                     scene.take_inventory(&order.name, now);
                     if let Some(count) = count {
+                        self.quests
+                            .borrow_mut()
+                            .on_village_increment_event(38, 1, now);
                         scene.arrive_family(&self.quest_cache, &order.name, index, now);
                         scene.restore_family(index, count, now);
                     }
                 } else {
                     self.purchases[order.slot] += order.cost;
-                    self.quests
-                        .borrow_mut()
-                        .on_village_objective(2, &order.name, now);
+                    let mut log = self.quests.borrow_mut();
+                    log.on_village_entity_event(1, &order.name, 1, now);
+                    log.on_village_objective(2, &order.name, now);
+                    log.on_village_placed(&order.name, now);
+                    drop(log);
                     // 0070bdd0 : l'habitat acheté reçoit sa famille.
                     scene.arrive_family(&self.quest_cache, &order.name, index, now);
                 }
@@ -3084,7 +3090,7 @@ impl Habitat {
             Production::Feed => {
                 // 0070df88 : événement 18 et gain de type 2, au moins une unité.
                 let mut log = self.quests.borrow_mut();
-                log.on_entity_event(18, &model.name, 1, elapsed);
+                log.on_village_entity_event(18, &model.name, 1, elapsed);
                 log.on_village_objective(18, &model.name, elapsed);
                 xp.max(1)
             }
@@ -3254,7 +3260,7 @@ impl Habitat {
                 .borrow_mut()
                 .insert(species.to_owned(), count);
         }
-        let done = log.on_entity_event(11, species, 1, elapsed);
+        let done = log.on_village_entity_event(11, species, 1, elapsed);
         if count == 4 {
             log.on_village_objective(12, species, elapsed);
             self.guide6.set(GUIDE6_REUNION);
@@ -3295,6 +3301,18 @@ impl Habitat {
         point: Vec2,
         elapsed: u64,
         initial: Option<FirstFamily>,
+    ) -> bool {
+        self.release_at_with_scene(size, point, elapsed, initial, None, elapsed)
+    }
+
+    pub(in crate::loading) fn release_at_with_scene(
+        &mut self,
+        size: [u32; 2],
+        point: Vec2,
+        elapsed: u64,
+        initial: Option<FirstFamily>,
+        scene: Option<&mut crate::loading::village::Projection>,
+        now: u64,
     ) -> bool {
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
             return false;
@@ -3398,7 +3416,7 @@ impl Habitat {
                             menu::hit(bounds, p).then_some(*e)
                         });
                 if let Some(e) = selected {
-                    self.select_quest(e);
+                    self.select_quest(e, scene.as_deref());
                     return true;
                 }
             }
@@ -3477,7 +3495,7 @@ impl Habitat {
                 if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
                     dialogue.advance();
                 }
-                self.select_quest(entry);
+                self.select_quest(entry, scene.as_deref());
             }
             return true;
         }
@@ -3486,7 +3504,12 @@ impl Habitat {
         // sous l'emprunt, puis appliquée après l'avoir relâché.
         enum QuestAction {
             Stay,
-            Close { guide: bool },
+            Close,
+            GoTo {
+                task: reborn_formats::quests::TaskDef,
+                guide: bool,
+                close_only: bool,
+            },
             AcceptIntro,
         }
         let action = {
@@ -3496,13 +3519,16 @@ impl Habitat {
                 Some(panel) => {
                     // GO (006cd734) et croix (004e5fac) -> 004e6018 -> 004e5130.
                     if panel.phase() == quest::Phase::Tasks {
-                        let log = self.quests.get_mut();
-                        if panel.hit(p, w) || panel.go_to_habitat(p, w, log) {
-                            Some(QuestAction::Close {
-                                guide: panel.guides_first_family(log),
-                            })
+                        if panel.hit(p, w) {
+                            Some(QuestAction::Close)
                         } else {
-                            Some(QuestAction::Stay)
+                            let task = panel.go_to_task_at(p, w, self.quests.get_mut());
+                            task.map(|task| QuestAction::GoTo {
+                                guide: panel.guides_first_family(&task),
+                                close_only: panel.go_closes_without_route(&task),
+                                task,
+                            })
+                            .or(Some(QuestAction::Stay))
                         }
                     } else if panel.hit(p, w) {
                         Some(QuestAction::AcceptIntro)
@@ -3514,14 +3540,53 @@ impl Habitat {
         };
         match action {
             Some(QuestAction::Stay) => return true,
-            Some(QuestAction::Close { guide }) => {
+            Some(QuestAction::Close) => {
                 *self.quest_panel.borrow_mut() = None;
-                self.guide_habitat.set(guide);
-                // 006faa3c passe l'entrée au compteur 1 : le pan absorbe
-                // l'événement, puis 006fad2c attend le clic sur +0x68.
-                self.guide6.set(if guide { GUIDE6_TARGET } else { 0 });
-                // La flèche de pointage repart de son rang zéro (01673110).
+                self.guide_habitat.set(false);
                 self.step_started.set(elapsed);
+                return true;
+            }
+            Some(QuestAction::GoTo {
+                task,
+                guide,
+                close_only,
+            }) => {
+                let routed = if guide {
+                    true
+                } else if close_only {
+                    true
+                } else {
+                    match task.kind {
+                        1 | 2 | 7 => {
+                            let target_type = scene
+                                .as_deref()
+                                .and_then(|scene| scene.go_context(&task).target_type);
+                            quest::market_section(&task, target_type)
+                                .and_then(|section| self.open_catalog(section, elapsed))
+                                .is_some()
+                        }
+                        10 => {
+                            if self.nursery_panel.is_some() {
+                                self.page = Some(DrawerPage::Nursery);
+                                true
+                            } else {
+                                false
+                            }
+                        }
+                        4 | 11 | 12 | 29 | 30 | 48 => scene
+                            .as_deref()
+                            .is_some_and(|scene| scene.focus_task(&task, now).is_some()),
+                        _ => false,
+                    }
+                };
+                if routed {
+                    *self.quest_panel.borrow_mut() = None;
+                    self.guide_habitat.set(guide);
+                    self.guide6.set(if guide { GUIDE6_TARGET } else { 0 });
+                    self.step_started.set(elapsed);
+                } else {
+                    eprintln!("U038 : destination GO indisponible pour {}", task.name);
+                }
                 return true;
             }
             Some(QuestAction::AcceptIntro) => {
@@ -3535,7 +3600,7 @@ impl Habitat {
                         e.accepted = true;
                         e.rect = None;
                     }
-                    self.show_quest(quest::Phase::Tasks);
+                    self.show_quest(quest::Phase::Tasks, scene.as_deref());
                 }
                 return true;
             }
@@ -3659,7 +3724,7 @@ impl Habitat {
             .and_then(|second| second.actor());
         if let Some(entry) = self.bubble_at(p) {
             if clicked_panel_phase(true, story_actor).is_some() {
-                self.select_quest(entry);
+                self.select_quest(entry, scene.as_deref());
                 return true;
             }
         }

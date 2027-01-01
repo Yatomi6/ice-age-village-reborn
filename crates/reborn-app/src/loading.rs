@@ -1633,7 +1633,7 @@ impl LoadingScreen {
                 return true;
             }
             if hud.menu_open() {
-                hud.release_at(size, point, hud_elapsed, None);
+                hud.release_at_with_scene(size, point, hud_elapsed, None, Some(&mut *scene), now);
                 hud.begin_purchase(scene, now);
                 if let Some(name) = hud.apply_menu_language() {
                     self.naming.borrow_mut().default_name = name;
@@ -1649,7 +1649,14 @@ impl LoadingScreen {
             // second dialogue du niveau 2 restait bloqué sur sa dernière
             // réplique.
             if hud.dialogue_p55_open() || hud.quest_modal_open() {
-                hud.release_at(size, point, hud_elapsed, scene.family());
+                hud.release_at_with_scene(
+                    size,
+                    point,
+                    hud_elapsed,
+                    scene.family(),
+                    Some(&mut *scene),
+                    now,
+                );
                 return true;
             }
             if let Some(habitat) = scene.selected_habitat() {
@@ -1697,7 +1704,14 @@ impl LoadingScreen {
                 return true;
             }
             let before = hud.step();
-            let advanced = hud.release_at(size, point, hud_elapsed, scene.family());
+            let advanced = hud.release_at_with_scene(
+                size,
+                point,
+                hud_elapsed,
+                scene.family(),
+                Some(&mut *scene),
+                now,
+            );
             if hud.inventory_order() {
                 // 498d84 : la carte de l'inventaire passe l'objet en pose
                 // (`00497fc8`) ; l'aperçu remplace la page du tiroir.

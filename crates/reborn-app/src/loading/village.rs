@@ -112,6 +112,7 @@ struct Sheet {
 #[derive(Clone, Copy)]
 struct Placement {
     site: Option<Site>,
+    model_index: Option<usize>,
     sheet: u16,
     animation: usize,
     world: [f32; 2],
@@ -1144,6 +1145,7 @@ fn prepare_building(
     let world = pose_world(x, y, model.width, model.height)?;
     Some(Placement {
         site: Site::new(model_index, model, x, y),
+        model_index: Some(model_index),
         sheet: id,
         animation,
         world,
@@ -1346,6 +1348,7 @@ impl Projection {
                     market_visible: false,
                     production_ms: 0,
                     site: None,
+                    model_index: None,
                 },
             );
         }
@@ -1787,6 +1790,65 @@ impl Projection {
     #[cfg(test)]
     pub(super) fn center_on_village(&mut self) {
         self.pan.set(Some(Pan::new(Vec2::from(CENTER))));
+    }
+
+    fn task_placement(&self, task: &reborn_formats::quests::TaskDef) -> Option<&Placement> {
+        self.objects.iter().find(|placement| {
+            let Some(model) = placement
+                .model_index
+                .and_then(|index| self.models.get(index))
+            else {
+                return false;
+            };
+            match task.f0 {
+                0 => model.type_ == task.d,
+                1 => model.type_ == task.d && model.subtype == task.e as u16,
+                2 => model.name == task.entity,
+                _ => false,
+            }
+        })
+    }
+
+    pub(super) fn go_context(&self, task: &reborn_formats::quests::TaskDef) -> quest::GoContext {
+        let target_type = self
+            .models
+            .iter()
+            .find(|model| model.name == task.entity)
+            .map(|model| model.type_);
+        let target_exists = if matches!(task.kind, 4 | 10 | 11 | 12 | 29 | 30 | 48) {
+            self.task_placement(task).is_some()
+        } else {
+            target_type.is_some()
+        };
+        quest::GoContext {
+            target_exists,
+            target_type,
+        }
+    }
+
+    /// `0050bf6c → 008697e0(x, y−160/zoom, zoom, 50, 0.4, camera)`.
+    pub(super) fn focus_task(
+        &self,
+        task: &reborn_formats::quests::TaskDef,
+        now: u64,
+    ) -> Option<()> {
+        let world = self.task_placement(task)?.world;
+        let (_, zoom, _) = self.passage.sample(now)?;
+        let target = Self::focus_anchor(world, Some(zoom))?;
+        let mut pan = self
+            .pan
+            .get()
+            .unwrap_or_else(|| Pan::new(Vec2::from(CENTER)));
+        pan.sample(now, Some((target, 50.)));
+        self.focus_world.set(None);
+        self.focus_glide.set(false);
+        self.pan.set(Some(pan));
+        Some(())
+    }
+
+    #[cfg(test)]
+    pub(super) fn camera_center_for_test(&self) -> Option<Vec2> {
+        self.pan.get().map(|pan| pan.center)
     }
 
     pub(super) fn update_camera(&self, now: u64, stage: Stage, framing: bool) -> Option<()> {
@@ -3115,6 +3177,7 @@ mod tests {
             market_visible: false,
             production_ms: 0,
             site: None,
+            model_index: None,
         };
         let mut keys = vec![100];
         let mut ordered = vec![place(0, 0, [0., 0.], None)];
@@ -3184,6 +3247,7 @@ mod tests {
             market_visible: false,
             production_ms: 0,
             site: None,
+            model_index: None,
         }];
         insert_sorted(
             &mut keys,
@@ -3201,6 +3265,7 @@ mod tests {
                 market_visible: false,
                 production_ms: 0,
                 site: None,
+                model_index: None,
             },
         );
         insert_sorted(
@@ -3219,6 +3284,7 @@ mod tests {
                 market_visible: false,
                 production_ms: 0,
                 site: None,
+                model_index: None,
             },
         );
         assert_eq!(
@@ -3292,6 +3358,7 @@ mod tests {
             market_visible: false,
             production_ms: 0,
             site: None,
+            model_index: None,
         }];
         insert_sorted(
             &mut keys,
@@ -3309,6 +3376,7 @@ mod tests {
                 market_visible: false,
                 production_ms: 0,
                 site: None,
+                model_index: None,
             },
         );
         assert_eq!(keys, vec![0x0308_4001, 0x030b_4000]);
