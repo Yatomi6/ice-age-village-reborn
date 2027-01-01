@@ -275,9 +275,21 @@ impl Projection {
         compute_deco_bonus_pct(r.x, r.y, r.height as i32, r.width as i32, &auras, 0)
     }
 
+    pub(in crate::loading) fn join_selected_pair(&self, now: u64) {
+        if let Edit::Selected(index) = self.edit {
+            self.join_pair(index, now);
+        }
+    }
+
+    pub(in crate::loading) fn join_pair(&self, index: usize, now: u64) {
+        if let Some(family) = self.families.get(&index) {
+            family.arrival.set(Some((7, now)));
+        }
+    }
+
     pub(in crate::loading) fn selected_habitat(&self) -> Option<bool> {
         match self.edit {
-            Edit::Selected(i) => Some(self.objects[i].residents),
+            Edit::Selected(i) => Some(self.objects[i].site?.kind == 0),
             _ => None,
         }
     }
@@ -340,6 +352,11 @@ impl Projection {
     }
 
     pub(in crate::loading) fn habitat_start(&self) -> Option<u64> {
+        if let Edit::Selected(i) = self.edit {
+            if !self.objects[i].residents {
+                return self.production_starts[i];
+            }
+        }
         let i = self.objects.iter().position(|o| o.residents)?;
         self.production_starts[i].or_else(p6_clock::placement_start)
     }
@@ -366,6 +383,9 @@ impl Projection {
         pivot: [f32; 2],
         zoom: f32,
     ) -> Option<(usize, [f32; 2])> {
+        if let Some(badge) = self.egg_badge(index, pivot, zoom) {
+            return Some(badge);
+        }
         let (frame, offset) = badge_pose(
             &self.sheets.get(&quest::SHEET_KEY)?.header,
             remaining?,
@@ -478,7 +498,7 @@ impl Projection {
             use intro::hud::Production;
             let action = if item.feeding {
                 Production::Feed
-            } else if item.residents {
+            } else if site.kind == 0 {
                 Production::Collect
             } else {
                 Production::Attraction
@@ -541,7 +561,17 @@ impl Projection {
             return None;
         };
         self.edit = Edit::Idle;
-        let members = self.members();
+        let members = self
+            .families
+            .get(&index)
+            .or(self.residents.as_ref())
+            .map_or(1, |r| {
+                if matches!(r.arrival.get(), Some((7, _))) {
+                    2 + r.babies.iter().filter(|b| b.get().is_some()).count() as i32
+                } else {
+                    1
+                }
+            });
         let done = put_away_object(
             &mut self.objects,
             &mut self.production_starts,
@@ -551,6 +581,12 @@ impl Projection {
             index,
             members,
         )?;
+        // objects.remove décale aussi les indices des familles suivantes.
+        self.families = std::mem::take(&mut self.families)
+            .into_iter()
+            .filter(|(i, _)| *i != index)
+            .map(|(i, family)| (if i > index { i - 1 } else { i }, family))
+            .collect();
         if done.residents {
             // `00714304` disparaît avec l'habitat, `self.residents` garde la
             // configuration de ses occupants : `498d84` la restitue quand
@@ -592,7 +628,7 @@ impl Projection {
             }
             left
         };
-        if habitat {
+        if habitat && self.family().is_some_and(|f| f.species() == name) {
             if let Some(residents) = &self.residents {
                 let effect = if members >= 2 { 7 } else { 1 };
                 residents.arrival.set(Some((effect, now)));
@@ -600,15 +636,6 @@ impl Projection {
         }
         eprintln!("Poser {name} depuis l'inventaire : il en reste {left}.");
         Some(left)
-    }
-
-    /// Occupants de l'habitat (`+0xec`) : `0070a524` en compte deux quand
-    /// l'effet d'arrivée est le 7 (recherches 82 et 85), un sinon.
-    fn members(&self) -> i32 {
-        match self.residents.as_ref().and_then(|r| r.arrival.get()) {
-            Some((7, _)) => 2,
-            _ => 1,
-        }
     }
 
     fn replace_site(&mut self, index: usize, obj: Placement) -> Option<()> {
@@ -655,8 +682,9 @@ impl Projection {
         let roads = self.road_cells();
         let mut obj = prepare_building(cache, &self.models, &mut self.sheets, &roads, name, x, y)?
             .preview(&self.walkers.get_mut().grid()?, [x, y], true)?;
-        // Un habitat repose avec ses occupants (`498d84`), pas comme un décor.
-        if self.models.iter().any(|m| m.name == name && m.type_ == 0) {
+        // Seule la famille initiale utilise le champ residents. Les achats
+        // P19 reçoivent leur propre entrée dans families (0070bdd0).
+        if self.inventory.contains_key(name) && self.family().is_some_and(|f| f.species() == name) {
             obj.residents = true;
         }
         self.pan
@@ -1142,6 +1170,15 @@ mod tests {
 
 #[cfg(test)]
 impl Projection {
+    pub(in crate::loading) fn select_initial_for_test(&mut self, now: u64) {
+        self.passage.begin(0);
+        self.update_camera(now, Stage::Exhausted, false).unwrap();
+        self.begin_arrival(7, 0);
+        let index = self.objects.iter().position(|o| o.residents).unwrap();
+        self.edit = Edit::Selected(index);
+        self.production_starts[index] = Some(p6_clock::now_ms());
+    }
+
     pub(in crate::loading) fn ready_for_test(&mut self, now: u64, width: i32) -> Vec2 {
         let i = self.objects.iter().position(|o| o.residents).unwrap();
         let item = self.objects[i];

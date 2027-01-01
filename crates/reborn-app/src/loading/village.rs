@@ -13,6 +13,8 @@ use std::collections::BTreeMap;
 // fichier.
 #[path = "birds.rs"]
 mod birds;
+#[path = "eggs.rs"]
+mod eggs;
 #[path = "movement.rs"]
 mod movement;
 #[path = "panorama.rs"]
@@ -67,6 +69,7 @@ const AFTER: u64 = 1500; // 00504e98, nœud suivant le callback
 #[derive(Default)]
 pub(super) struct Passage {
     start: Option<u64>,
+    birth_zoom: std::cell::Cell<Option<(u64, f32)>>,
     last_zoom: std::cell::Cell<Option<f32>>,
 }
 
@@ -85,6 +88,15 @@ impl Passage {
         if step < MOVE {
             let t = (step as f64 / MOVE as f64) as f32;
             self.last_zoom.set(Some(2.2 * t + (1. - t)));
+        }
+        if let Some((start, from)) = self.birth_zoom.get() {
+            let age = now.saturating_sub(start);
+            if age < MOVE {
+                let t = age as f32 / MOVE as f32;
+                self.last_zoom.set(Some(2.2 * t + from * (1. - t)));
+            } else {
+                self.birth_zoom.set(None);
+            }
         }
         let hud = elapsed.checked_sub(WAIT + MOVE);
         Some((elapsed, self.last_zoom.get()?, hud))
@@ -417,9 +429,13 @@ fn shown(herd: &walkers::Herd, rank: Option<usize>, fixed: ([f32; 2], usize)) ->
 }
 
 struct Residents {
+    species: String,
     sheet: u16,
-    idle: usize,
-    arrival_ms: u64,
+    base: usize,
+    alternate: Option<usize>,
+    egg: std::cell::Cell<Option<eggs::Egg>>,
+    birth: std::cell::Cell<bool>,
+    babies: [std::cell::Cell<Option<u64>>; 2],
     arrival: std::cell::Cell<Option<(usize, u64)>>,
     second_offset_ms: u64,
 }
@@ -726,6 +742,8 @@ impl Pan {
 }
 
 pub(super) struct Projection {
+    egg_pause: Option<u64>,
+    egg_badges: Option<[usize; 2]>,
     pan: std::cell::Cell<Option<Pan>>,
     residents: Option<Residents>,
     /// Familles des habitats achetés en boutique, par rang dans `objects`.
@@ -978,11 +996,18 @@ fn residents_of(
     cache: &Path,
     model: &reborn_formats::tables::ElementDef,
 ) -> Option<(Residents, Sheet)> {
-    // Profil sans animation alternative.
-    if model.v134 as i16 >= 0 {
-        return None;
-    }
-    let sheet = Sheet::load(cache, model.v12c)?;
+    // 006e21f8, profil 01986044 = 1. Planches complètes, recherche 267.
+    let factor = match model.v12c {
+        100 => 1.,
+        101..=114 | 400..=415 | 500..=503 | 505 | 506 | 508 | 509 => 1.33,
+        _ => return None,
+    };
+    let sprite = intro::Sprite::animal(cache, model.v12c)?;
+    let sheet = Sheet {
+        header: sprite.header,
+        texture: sprite.texture,
+        factor,
+    };
     let h = &sheet.header;
     let idle = usize::from(model.v12e) + 2;
     let duration = |i: usize| {
@@ -1015,9 +1040,13 @@ fn residents_of(
         .sum();
     Some((
         Residents {
+            species: model.name.clone(),
             sheet: model.v12c,
-            idle,
-            arrival_ms: duration(idle + 1)?,
+            base: usize::from(model.v12e),
+            alternate: (model.v134 as i16 >= 0).then_some(model.v134 as usize),
+            egg: Default::default(),
+            birth: Default::default(),
+            babies: Default::default(),
             arrival: Default::default(),
             second_offset_ms,
         },
@@ -1200,6 +1229,7 @@ impl Projection {
             });
             sheets.insert(model.v12c, sheet);
             sheets.insert(0, Sheet::load(cache, 0)?);
+            sheets.insert(8, Sheet::load(cache, 8)?);
             Some((
                 building,
                 GRID.project([x as f32, y as f32]).map(|v| v as f32),
@@ -1307,6 +1337,17 @@ impl Projection {
             actifs
         );
         Some(Self {
+            egg_pause: std::fs::read(cache.join("tables/21_000.bin"))
+                .ok()
+                .and_then(|d| reborn_formats::tables::parse_indexed_floats(&d))
+                .and_then(|v| {
+                    v.into_iter()
+                        .find(|setting| setting.index == 0x53 && setting.value > 0.)
+                })
+                .map(|setting| setting.value as u64),
+            egg_badges: std::fs::read(cache.join("tables/21_030.bin"))
+                .ok()
+                .and_then(|d| eggs::badge_animations(&d)),
             pan: Default::default(),
             residents,
             families: BTreeMap::new(),
@@ -1417,7 +1458,6 @@ impl Projection {
         }
     }
 
-    // 0070c830, 0070b34c. Repères du premier AFrame de l'habitat, research/87.
     fn draw_residents<'a>(
         &'a self,
         items: &mut Vec<Item<'a>>,
@@ -1440,7 +1480,16 @@ impl Projection {
         let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
         let sheet = self.sheets.get(&r.sheet)?;
         let pair = effect == 7;
-        for rank in 0..if pair { 2 } else { 1 } {
+        let count = if pair {
+            2 + r.babies.iter().filter(|b| b.get().is_some()).count()
+        } else {
+            1
+        };
+        let egg = r
+            .egg
+            .get()
+            .filter(|e| pair && count < 4 && matches!(e.state, 2 | 3));
+        for rank in 0..count + usize::from(egg.is_some()) {
             if rank >= frame.fmodule_count as usize {
                 return None;
             }
@@ -1450,15 +1499,33 @@ impl Projection {
             let dx = offset(marker.x);
             let dx = if obj.mirrored() { -1. - dx } else { dx };
             let origin = [pivot[0] + dx, pivot[1] + offset(marker.y)];
-            let age = if rank == 1 {
-                age + r.second_offset_ms
-            } else {
-                age
+            let mirror = ((marker.flags | (marker.flags >> 5)) & 1) ^ u8::from(obj.mirrored());
+            if rank == count {
+                self.draw_egg(items, egg?, origin, scale, mirror, now)?;
+                continue;
+            }
+            let age = match rank {
+                0 => age,
+                1 => age + r.second_offset_ms,
+                _ => now.saturating_sub(r.babies[rank - 2].get()?),
             };
-            let (index, elapsed_ms, plays) = if age < r.arrival_ms {
-                (r.idle + 1, age, 1)
+            let base = match (mirror, r.alternate) {
+                (1, Some(alt)) => alt,
+                _ => r.base,
+            };
+            // 0070b9b0, 0070a214 : deux adultes puis deux petits.
+            let idle = base + if rank < 2 { 2 } else { 0 };
+            let duration = Timeline::new(
+                *sheet.header.anims.get(idle + 1)?,
+                &sheet.header.aframes,
+                sheet.header.frames.len(),
+                DEFAULT_TICK_MS,
+            )?
+            .cycle_ms();
+            let (index, elapsed_ms, plays) = if age < duration {
+                (idle + 1, age, 1)
             } else {
-                (r.idle, age - r.arrival_ms, 0)
+                (idle, age - duration, 0)
             };
             let mut item = Item::new(
                 Content::Animation {
@@ -1475,13 +1542,18 @@ impl Projection {
             );
             item.scale = [scale * sheet.factor; 2];
             // 0078a0a4–0078a0ac normalise le bit 5 avant la lecture par 00709fd4.
-            let mirror = ((marker.flags | (marker.flags >> 5)) & 1) ^ u8::from(obj.mirrored());
             item.flags = reborn_core::anim::transform_flags(mirror * 2)?;
             items.push(item);
         }
-        if playing {
+        let birth = r.birth.get() && count > 2;
+        if birth || (playing && obj.residents) {
+            let (effect, age) = if birth {
+                (2, now.saturating_sub(r.babies[count - 3].get()?))
+            } else {
+                (effect, age)
+            };
             // 0070cc38–0070cd28 : le dessin recalcule la position du lecteur +118.
-            let origin = if pair {
+            let origin = if effect == 7 {
                 let rect = Self::first_rect(building, obj.animation)?;
                 [
                     pivot[0].trunc(),
@@ -2110,12 +2182,7 @@ impl Projection {
             // suivent sa propre entrée dans la liste triée, donc un marcheur
             // placé devant lui passe par-dessus.
             if let Some(obj) = self.objects.get(index) {
-                let family = if obj.residents {
-                    self.residents.as_ref()
-                } else {
-                    self.families.get(&index)
-                };
-                if let Some(family) = family {
+                if let Some(family) = self.occupants(index) {
                     self.draw_residents(&mut items, family, obj, pivot, zoom * 0.5, now, playing)?;
                 }
             }

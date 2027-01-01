@@ -72,6 +72,7 @@ pub(super) struct Market {
     layers: BTreeMap<i16, Sprite>,
     press: Cell<Option<Vec2>>,
     cards: Vec<Card>,
+    complete: BTreeSet<String>,
     level: Option<u16>,
     section: i32,
     tabs: Vec<(usize, i32)>,
@@ -148,6 +149,23 @@ pub(super) fn load_sheet(cache: &Path, id: i16, indices: &[usize]) -> Option<Spr
     })
 }
 
+// 005733a4, 0078b9a0 : première pose de l’âge offert, dans la planche du modèle.
+fn animal_picture(archive: u16, animation: u16, baby: bool) -> (u16, usize, usize) {
+    (
+        archive,
+        usize::from(animation) + if baby { 0 } else { 2 },
+        0,
+    )
+}
+
+#[test]
+fn card_preserves_species_and_selects_age() {
+    assert_eq!(animal_picture(100, 0, false), (100, 2, 0));
+    assert_eq!(animal_picture(100, 0, true), (100, 0, 0));
+    assert_eq!(animal_picture(101, 4, false), (101, 6, 0));
+    assert_eq!(animal_picture(101, 4, true), (101, 4, 0));
+}
+
 impl Market {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn open(
@@ -159,10 +177,15 @@ impl Market {
         section: i32,
         price: Option<i64>,
         unlocked_bonus: &[String],
+        complete: BTreeSet<String>,
     ) -> Option<()> {
         let breeding = section == 9;
         let section = if breeding { 0 } else { section };
-        if self.level != Some(level) || self.section != section {
+        if self.complete != complete
+            || self.level != Some(level)
+            || self.section != section
+            || self.baby_price.is_some() != price.is_some()
+        {
             let models = reborn_formats::tables::parse_elements(
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
@@ -190,17 +213,15 @@ impl Market {
                 &font,
                 &header,
                 initial,
-                Some((level, section)),
+                Some((level, section, price)),
                 unlocked_bonus,
+                complete,
             )?;
         }
-        if section == 0 {
-            let amount = price.unwrap_or_else(|| initial.prices()[0]);
+        if let Some(amount) = price {
+            // Seule l’offre de reproduction change de prix à niveau constant.
             let card = self.cards.first_mut()?;
             card.price = CoinPrice::load(cache, lang, amount, 22, false)?;
-            // Le prix du bébé n'est fourni que si l'habitat peut l'accueillir
-            // (0066feac, research/258) : sans lui la carte reste l'animal.
-            card.baby = price.is_some();
         }
         self.breeding = breeding;
         self.baby_price = price;
@@ -251,11 +272,12 @@ impl Market {
         font: &Font,
         font_header: &BspriteHeader,
         initial: FirstFamily,
-        free: Option<(u16, i32)>,
+        free: Option<(u16, i32, Option<i64>)>,
         unlocked_bonus: &[String],
+        complete: BTreeSet<String>,
     ) -> Option<Self> {
-        let free_level = free.map(|(l, _)| l);
-        let (level, section) = free.unwrap_or((FRESH_LEVEL, 0));
+        let free_level = free.map(|(l, _, _)| l);
+        let (level, section, baby_price) = free.unwrap_or((FRESH_LEVEL, 0, None));
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
         let offers = reborn_formats::tables::parse_shop_entries(
             &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
@@ -275,7 +297,8 @@ impl Market {
             .map(|d| d.bonus.as_str())
             .collect();
         let allow_model = |name: &str| {
-            !bonus_models.contains(name) || unlocked_bonus.iter().any(|u| u == name)
+            !complete.contains(name)
+                && (!bonus_models.contains(name) || unlocked_bonus.iter().any(|u| u == name))
         };
         let catalog = if free.is_some() {
             reborn_core::shop::market_catalog(
@@ -287,16 +310,10 @@ impl Market {
                 &allow_model,
             )?
         } else {
-            reborn_core::shop::initial_animals(
-                models,
-                &offers,
-                &settings,
-                level,
-                &allow_model,
-            )?
+            reborn_core::shop::initial_animals(models, &offers, &settings, level, &allow_model)?
         };
-        let model = catalog.first()?.0;
-        if section == 0 && (model.name != "ani_sloth" || model.type_ != 0 || model.v12c != 100) {
+        if (free.is_none() || baby_price.is_some()) && catalog.first()?.0.name != initial.species()
+        {
             return None;
         }
         let mut frames = BTreeMap::<i16, Vec<usize>>::new();
@@ -339,7 +356,7 @@ impl Market {
         let marker = free_level.is_none() && initial.market_marker(level, true);
         if marker {
             let r = rows.get(113)?;
-            if model.flag143 != 0 || r.len() != 30 || r[0] != 1 || r[27] != base[1] {
+            if catalog.first()?.0.flag143 != 0 || r.len() != 30 || r[0] != 1 || r[27] != base[1] {
                 return None;
             }
             frames
@@ -507,6 +524,7 @@ impl Market {
         let info_icons = market_info::Info::assets(cache, frames.get_mut(&201)?)?;
         let mut cards = Vec::new();
         let mut textures = BTreeMap::new();
+        let mut animals = BTreeMap::new();
         // 005f1edc, première page sous le filtre de défilement du tutoriel.
         let anchors = [32, 37, 42, 51, 56, 61];
         let count = if free_level.is_some() {
@@ -540,7 +558,7 @@ impl Market {
             let title = lang.get(&model.loc_key)?.to_owned();
             validate(&title, font, font_header)?;
             let title = wrap(&title, f32::from(rows[96][5]), &card_font)?;
-            let value = if section == 0 && index == 0 {
+            let value = if section == 0 && model.name == initial.species() {
                 initial.prices()[0]
             } else {
                 i64::from(offer.price)
@@ -556,8 +574,9 @@ impl Market {
             let price = CoinPrice::with_icon(icons.clone(), lang, value, icon, false)?;
             validate(&price.number, font, font_header)?;
             let info = market_info::Info::load(info_icons.clone(), model, lang)?;
+            let baby = baby_price.is_some() && section == 0 && model.name == initial.species();
             let (id, anim_index, pose) = if animal {
-                (model.v12c, usize::from(model.v12e) + 2, 0)
+                animal_picture(model.v12c, model.v12e, baby)
             } else {
                 (
                     model.sprite_id,
@@ -565,21 +584,32 @@ impl Market {
                     usize::from(model.v136),
                 )
             };
-            let file = reborn_formats::tables::sprite_archive(id)?;
-            let stem = file.strip_suffix(".bin")?;
-            let packed = stem.replacen('_', ".pak_", 1);
-            let name = if cache.join("meta").join(&file).is_file() {
-                stem
+            let (mut header, picture) = if animal {
+                let sprite = match animals.entry(id) {
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        e.insert(Sprite::animal(cache, id)?)
+                    }
+                    std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                };
+                (sprite.header.clone(), sprite.texture.clone())
             } else {
-                packed.as_str()
-            };
-            let mut header = load_header(cache, name)?;
-            let picture = if let Some(t) = textures.get(name) {
-                Texture2D::clone(t)
-            } else {
-                let t = load_texture(&cache.join(format!("textures/{name}.png")))?;
-                textures.insert(name.to_owned(), t.clone());
-                t
+                let file = reborn_formats::tables::sprite_archive(id)?;
+                let stem = file.strip_suffix(".bin")?;
+                let packed = stem.replacen('_', ".pak_", 1);
+                let name = if cache.join("meta").join(&file).is_file() {
+                    stem
+                } else {
+                    packed.as_str()
+                };
+                let header = load_header(cache, name)?;
+                let picture = if let Some(t) = textures.get(name) {
+                    Texture2D::clone(t)
+                } else {
+                    let t = load_texture(&cache.join(format!("textures/{name}.png")))?;
+                    textures.insert(name.to_owned(), t.clone());
+                    t
+                };
+                (header, picture)
             };
             let anim = header.anims.get(anim_index)?;
             if pose >= usize::from(anim.aframe_count) {
@@ -669,7 +699,7 @@ impl Market {
                 } else {
                     None
                 },
-                baby: false,
+                baby,
                 lock,
                 animal,
                 info,
@@ -702,6 +732,7 @@ impl Market {
         Some(Self {
             rows,
             cards,
+            complete,
             level: free_level,
             section,
             tabs,
@@ -1399,6 +1430,38 @@ fn market_tabs_capture() {
             hud.draw(&screen, size, 100000, None);
             get_screen_data().export_png(&format!("{root}/{name}.png"));
         };
+        // Une famille complète disparaît sans transmettre son prix à sa voisine.
+        hud.open_catalog(0, 1000).unwrap();
+        let cards = &hud.market.as_ref().unwrap().cards;
+        assert!(cards[0].baby && !cards[1].baby);
+        let total = cards.len();
+        let neighbor = (
+            cards[1].title.clone(),
+            cards[1].frame,
+            cards[1].price.number.clone(),
+        );
+        let second = cards[1].animal_order.as_ref().unwrap().name.clone();
+        hud.members.set(4);
+        hud.open_catalog(0, 1000).unwrap();
+        let cards = &hud.market.as_ref().unwrap().cards;
+        assert_eq!(cards.len(), total - 1);
+        assert!(!cards[0].baby);
+        assert_eq!(
+            (
+                cards[0].title.clone(),
+                cards[0].frame,
+                cards[0].price.number.clone()
+            ),
+            neighbor
+        );
+        snapshot(&hud, "p19-famille-complete");
+        // Même niveau, même onglet et aucune offre de bébé dans les deux cas.
+        hud.other_members.borrow_mut().insert(second.clone(), 4);
+        hud.open_catalog(0, 1000).unwrap();
+        assert_eq!(hud.market.as_ref().unwrap().cards.len(), total - 2);
+        hud.other_members.borrow_mut().remove(&second);
+        hud.members.set(2);
+        next_frame().await;
         for id in [0, 1, 2, 7, 10] {
             hud.open_catalog(id, 1000).expect("catégorie");
             snapshot(&hud, &format!("onglet-{id}"));
@@ -1636,31 +1699,22 @@ mod tests {
             )
             .unwrap();
             let allow = |name: &str| !bonuses.iter().any(|b| b == name);
-            let filtered = reborn_core::shop::market_catalog(
-                &models, &offers, &settings, 1, 0, &allow,
-            )
-            .unwrap();
+            let filtered =
+                reborn_core::shop::market_catalog(&models, &offers, &settings, 1, 0, &allow)
+                    .unwrap();
             assert!(filtered
                 .iter()
                 .all(|(m, _)| !bonuses.iter().any(|b| b == &m.name)));
-            let unfiltered = reborn_core::shop::market_catalog(
-                &models,
-                &offers,
-                &settings,
-                1,
-                0,
-                &|_| true,
-            )
-            .unwrap();
+            let unfiltered =
+                reborn_core::shop::market_catalog(&models, &offers, &settings, 1, 0, &|_| true)
+                    .unwrap();
             assert!(unfiltered
                 .iter()
                 .any(|(m, _)| bonuses.iter().any(|b| b == &m.name)));
             let market = hud.market.as_mut().unwrap();
-            assert!(
-                market
-                    .open(&cache, &lang, family, 1, 2, None, &[])
-                    .is_some()
-            );
+            assert!(market
+                .open(&cache, &lang, family, 1, 2, None, &[], BTreeSet::new())
+                .is_some());
             let locked = market
                 .cards
                 .iter()

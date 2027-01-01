@@ -776,6 +776,7 @@ impl LoadingScreen {
                             .to_owned(),
                     ));
                     hud.update(ms);
+                    scene.sync_births(hud, now);
                     scene.update_camera(now, hud.step(), hud.framing_purchase());
                     if let Some((effect, age)) = hud.effect(ms) {
                         playing = true;
@@ -918,6 +919,14 @@ impl LoadingScreen {
                 // 005e0850 cas 6 et 7 : déplacement (004ddc94), rangement
                 // (004de6e0) ou fermeture (0049e844) de la fiche de l'objet.
                 match hud.selection_action(habitat, p, w) {
+                    Some(intro::hud::ObjectAction::Buy) => {
+                        if hud.buy_selected(hud_elapsed) {
+                            if hud.can_edit() {
+                                scene.join_selected_pair(now);
+                            }
+                            scene.select_action(false);
+                        }
+                    }
                     Some(intro::hud::ObjectAction::Move) => {
                         scene.select_action(true);
                     }
@@ -959,7 +968,20 @@ impl LoadingScreen {
                 return true;
             }
             if !advanced && free && !placing {
+                if let Some(index) = scene.egg_hit(p, w, now) {
+                    hud.press_egg(index, hud_elapsed);
+                    return true;
+                }
                 let picked = scene.pick(p, w, now, hud, hud_elapsed).is_some();
+                if scene.selected_habitat() == Some(true)
+                    && scene
+                        .selected_element()
+                        .and_then(|model| hud.select_family(model))
+                        .is_none()
+                {
+                    scene.select_action(false);
+                    return false;
+                }
                 if scene.selected_habitat() == Some(false) && !hud.has_other_panel() {
                     scene.select_action(false);
                     return false;
