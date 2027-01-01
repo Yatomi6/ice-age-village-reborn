@@ -1141,8 +1141,15 @@ impl Panel {
             }
         }
         for i in [6, 8, 9] {
-            hud.buttons
-                .draw(if i == 9 { 93 } else { frame(i) }, pos(i) * unit, unit);
+            hud.buttons.draw(
+                if i == 9 {
+                    paw_frame(self.selection_state.get())
+                } else {
+                    frame(i)
+                },
+                pos(i) * unit,
+                unit,
+            );
         }
         let font = Font::new(
             Atlas {
@@ -1294,6 +1301,16 @@ fn action_label<'a>(state: u16, buy: &'a str, species: &'a str) -> &'a str {
         2 | 3 => species,
         _ => buy,
     }
+}
+
+// 005e0850 cas 6 (ELF 0x4e0850, ``strh`` en 0x4e0b58) : la fiche 9 de
+// `19_006` reçoit la frame `+0xec + 0x5c`, soit 93 à 96 pour un à quatre
+// animaux dans l'habitat. Ces frames de `24_004` empilent 1 à 4 empreintes
+// pleines sur les quatre empreintes vides (research/226).
+const PAW_FRAME_BASE: usize = 92;
+
+fn paw_frame(state: u16) -> usize {
+    usize::from(state) + PAW_FRAME_BASE
 }
 
 fn picture_frame_and_rect(
@@ -2379,6 +2396,17 @@ mod tests {
         assert_eq!(picture_animation(3, 3), Some(3));
         assert_eq!(picture_animation(0, 0), None);
         assert_eq!(picture_animation(u16::MAX, 1), None);
+    }
+
+    // 005e0850 cas 6 : `+0xec + 0x5c` ; les frames 93..96 de `24_004`
+    // données par le cache portent 1 à 4 empreintes pleines.
+    #[test]
+    fn paw_frame_follows_the_habitat_animal_count() {
+        assert_eq!(paw_frame(1), 93);
+        assert_eq!(paw_frame(2), 94);
+        assert_eq!(paw_frame(3), 95);
+        assert_eq!(paw_frame(4), 96);
+        assert_eq!(PAW_FRAME_BASE, 0x5c);
     }
 
     #[test]
