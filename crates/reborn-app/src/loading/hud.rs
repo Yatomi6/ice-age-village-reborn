@@ -2,6 +2,13 @@
 //! Tiroir standard hors événement, branche de 004954b4.
 //! Barre supérieure de P0 sans VIP, voir research/249.
 use super::*;
+#[path = "book.rs"]
+mod book;
+enum DrawerPage {
+    Market,
+    Nursery,
+    Book(Box<book::Book>),
+}
 #[path = "companion.rs"]
 mod companion;
 #[path = "level_up.rs"]
@@ -366,6 +373,7 @@ pub(in crate::loading) struct Habitat {
     second_placed: Cell<bool>,
     focused_actor: Cell<Option<u32>>,
     step: Stage,
+    page: Option<DrawerPage>,
     menu: Option<menu::Menu>,
     drawer_open: bool,
     social_locked: bool,
@@ -443,7 +451,7 @@ fn position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
         // 005536bc : drapeau d'ancre nul pour les fiches 39 à 51 (tiroir
         // GOALS de 19_000 : bouton animé, six icônes et leurs libellés).
         39..=51 | 52 | 58 => 0,
-        78 | 79 | 82 | 87 | 91 | 90 | 86 | 84 | 100 | 98 | 101 | 102 => width - 960,
+        78 | 79 | 82..=87 | 90 | 91 | 98..=102 => width - 960,
         _ => x * width / 960 - x,
     };
     vec2(f32::from(row[2]) + dx as f32, f32::from(row[3]))
@@ -828,6 +836,7 @@ impl Habitat {
             second_placed: Cell::new(false),
             focused_actor: Cell::new(None),
             step: Stage::Tools,
+            page: None,
             menu: menu::Menu::load(cache, lang, mapping),
             drawer_open: false,
             social_locked,
@@ -966,6 +975,29 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if let Some(page) = &self.page {
+            match page {
+                DrawerPage::Market => {
+                    if let Some(market) = &self.market {
+                        market.draw(
+                            screen,
+                            self,
+                            unit,
+                            w as i32,
+                            elapsed.saturating_sub(self.step_started.get()),
+                            view,
+                        );
+                    }
+                }
+                DrawerPage::Nursery => {
+                    if let Some(panel) = &self.nursery_panel {
+                        panel.draw(self, screen, view, unit, w as i32);
+                    }
+                }
+                DrawerPage::Book(book) => book.draw(self, screen, view, w as i32, unit),
+            }
+            return;
+        }
         if let Some(menu) = self.menu.as_ref().filter(|m| m.open()) {
             menu.draw(screen, view, w as i32, unit, elapsed);
             return;
@@ -1715,14 +1747,19 @@ impl Habitat {
     }
 
     pub(in crate::loading) fn menu_open(&self) -> bool {
-        self.menu.as_ref().is_some_and(menu::Menu::open)
+        self.page.is_some() || self.menu.as_ref().is_some_and(menu::Menu::open)
     }
     pub(in crate::loading) fn menu_drag(&mut self, p: Vec2, w: i32, pressed: bool) {
-        if let Some(menu) = &mut self.menu {
+        if let Some(DrawerPage::Book(book)) = &mut self.page {
+            book.drag(p, w, pressed);
+        } else if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
             menu.drag(p, w, pressed)
         }
     }
     pub(in crate::loading) fn menu_back(&mut self) -> bool {
+        if self.page.take().is_some() {
+            return true;
+        }
         if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
             menu.back();
             return true;
@@ -2100,27 +2137,61 @@ impl Habitat {
             menu.release(p, w, elapsed);
             return true;
         }
-        if self.can_edit() && self.menu.is_some() {
-            if self
-                .buttons
-                .bounds(self.rows[79][6] as usize, position(&self.rows, 79, w))
-                .is_some_and(|b| menu::hit(b, p))
-            {
+        if let Some(page) = &mut self.page {
+            let close = match page {
+                DrawerPage::Market => self.market.as_ref().is_some_and(|market| {
+                    let result =
+                        market.release(p, w, elapsed.saturating_sub(self.step_started.get()));
+                    matches!(result, market::Release::Close) || market.close_hit(p, w)
+                }),
+                DrawerPage::Nursery => self
+                    .nursery_panel
+                    .as_ref()
+                    .is_some_and(|panel| panel.fiche_at(p, w) == Some(3)),
+                DrawerPage::Book(book) => book.release(p, w),
+            };
+            if close {
+                self.page = None;
+            }
+            return true;
+        }
+        if self.can_edit() {
+            let hit = |i: usize| {
+                self.buttons
+                    .bounds(self.rows[i][6] as usize, position(&self.rows, i, w))
+                    .is_some_and(|b| menu::hit(b, p))
+            };
+            if hit(79) {
                 self.drawer_open = !self.drawer_open;
                 self.step_started.set(elapsed);
                 return true;
             }
-            if self.drawer_open
-                && self
-                    .buttons
-                    .bounds(self.rows[91][6] as usize, position(&self.rows, 91, w))
-                    .is_some_and(|b| menu::hit(b, p))
-            {
-                if let Some(menu) = &mut self.menu {
-                    menu.enter(elapsed);
+            // 005e0850, voir research/258. Consommer aussi le clic sur le cadenas.
+            if self.drawer_open {
+                if let Some(i) = [87, 85, 83, 99, 91].into_iter().find(|&i| hit(i)) {
+                    match i {
+                        87 if self.market.is_some() => self.page = Some(DrawerPage::Market),
+                        85 if self.nursery_panel.is_some() => self.page = Some(DrawerPage::Nursery),
+                        83 => {
+                            if let Some(book) = book::Book::load(&self.quest_cache) {
+                                self.page = Some(DrawerPage::Book(Box::new(book)));
+                            } else {
+                                return true;
+                            }
+                        }
+                        91 => {
+                            if let Some(menu) = &mut self.menu {
+                                menu.enter(elapsed)
+                            } else {
+                                return true;
+                            }
+                        }
+                        _ => return true,
+                    }
+                    self.step_started.set(elapsed);
                     self.drawer_open = false;
+                    return true;
                 }
-                return true;
             }
         }
         if self.guide6.get() == GUIDE6_REWARD {

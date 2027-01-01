@@ -795,7 +795,7 @@ impl Menu {
 }
 
 // 0053f910 variante 1, profil latin.
-fn paint_blue(
+pub(super) fn paint_blue(
     screen: &LoadingScreen,
     view: Viewport,
     labels: &Labels,
@@ -924,6 +924,56 @@ fn menu_capture() {
             screen_height() / REFERENCE_HEIGHT,
         );
         assert!(hud.menu.is_some(), "chargement menu");
+        let snapshot = |hud: &Habitat, id: usize| {
+            clear_background(BLACK);
+            hud.draw(&screen, size, 100000, None);
+            get_screen_data().export_png(&format!("{root}/tiroir-{id}.png"));
+        };
+        let click =
+            |hud: &mut Habitat, pos: Vec2| assert!(hud.release_at(size, pos * unit, 1000, None));
+        let button = |hud: &mut Habitat, i: usize| {
+            let mut pos = position(&hud.rows, i, width);
+            if hud.rows[i][0] == 7 {
+                pos += vec2((hud.rows[i][5] >> 1) as f32, (hud.rows[i][6] >> 1) as f32)
+            }
+            click(hud, pos);
+        };
+        button(&mut hud, 79);
+        button(&mut hud, 100);
+        assert!(hud.drawer_open && !hud.menu_open() && hud.social_locked);
+        for (i, p) in [(90, 19), (86, 30), (84, 13)] {
+            if !hud.drawer_open {
+                button(&mut hud, 79)
+            }
+            button(&mut hud, i);
+            assert!(hud.menu_open() && !hud.drawer_open, "fiche {i}");
+            snapshot(&hud, p);
+            let pos = |id: usize, i: usize| {
+                let rows =
+                    records(&std::fs::read(cache.join(format!("blobs/19_{id:03}.bin"))).unwrap())
+                        .unwrap();
+                quest::origin(&rows, i, width).unwrap()
+            };
+            match p {
+                19 => click(&mut hud, pos(19, 5)),
+                30 => click(&mut hud, pos(30, 3)),
+                13 => {
+                    click(&mut hud, pos(13, 52));
+                    snapshot(&hud, 21);
+                    let start = pos(21, 38) + vec2(800., 100.);
+                    hud.menu_drag(start, width, true);
+                    for j in 1..=5 {
+                        hud.menu_drag(start - vec2(100. * j as f32, 0.), width, false);
+                    }
+                    click(&mut hud, start - vec2(500., 0.));
+                    snapshot(&hud, 2101);
+                    click(&mut hud, pos(21, 32));
+                    click(&mut hud, pos(13, 48));
+                }
+                _ => unreachable!(),
+            }
+            assert!(hud.can_edit(), "fermeture {p}");
+        }
         for i in [79, 98] {
             let mut pos = position(&hud.rows, i, width);
             if i == 98 {

@@ -29,3 +29,23 @@ emplacements. 00831a68 et 00831a60 donnent les deux montants
 le filtre des modèles de 21_012. Les fiches 5 à 23 sont hors écran,
 recentrage du gabarit 5 sur le rectangle 40 et des textes 21 sur
 les cartes 6 à 9 déduit des coordonnées relatives, à confirmer.
+
+Vérification ELF du gabarit. Table de sauts 0165abac, 00574de0 à
+00574e30 → 005436e0 sur 39/40/41, clip 42 et déplacement relatif
+à 5. 00543834 et 00543a7c lisent le nom (1_002) et la description
+(1_000). 00543b40 → 0053fd04, décalage −75 si trois membres, pas
+X7 − X6, rangs 0,1,2,−1 et permutation des deux derniers membres de
+collect_05. Nom du modèle sur 21, slot 0x520, image sur 23, animation
++12e augmentée de 2, première pose et rectangle 1 par 00543434.
+0057487c et 00575374 dessinent les frames 84 et 0 à demi-échelle
+aux fiches 52 et 51. P30 croix confirmée par 00518bbc.
+
+[117](117-p6-croix.md), 006e1844, indices
+1,4,6 de /36, donc 606 à 1,33. P13 fiche 58 et P21 fiche 45
+prennent la frame 1 par 005e0850. Les onglets 00560978, 00574bdc,
+005806ac et les titres des modèles (0053fd04, slot 0x520) utilisent
+la palette 1 standard (0053f910). Les boutons 83,85,99 suivent le
+même ancrage droit que leurs légendes sur 19_000 (parent 80).
+Les récompenses (00574a2c, 005752a4, 005756c8) utilisent aussi la
+palette 1, slot 0x51c. Le titre sur la bande orange est blanc après
+son ombre (00543998).

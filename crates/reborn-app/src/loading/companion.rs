@@ -155,10 +155,14 @@ impl NurseryPanel {
             hud.line_height,
         );
 
+        let free = hud.nursery.borrow().slots()[0].is_free();
         let ready = hud.nursery.borrow().slots()[0].state == NEST_READY;
         let mut images = self.images.iter().peekable();
         for (i, r) in self.rows.iter().enumerate() {
             if let Some((_, sprite, frame)) = images.next_if(|(index, _, _)| *index == i) {
+                if free && i == 8 {
+                    continue;
+                }
                 // 0066f1c8 : masque 11 pour le premier nid déverrouillé
                 // et 47..49 hors de la branche des nids libres.
                 if !matches!(i, 11 | 14..=16 | 19 | 20 | 47..=49) {
@@ -175,7 +179,7 @@ impl NurseryPanel {
                 }
                 continue;
             }
-            if r[0] != 7 {
+            if r[0] != 7 || (free && matches!(i, 31 | 34 | 37)) {
                 continue;
             }
             let pos = self.pos(i, w);
@@ -286,7 +290,7 @@ impl NurseryPanel {
                 40..=42 => {
                     let frame = match (i, ready) {
                         (40, true) => 3,
-                        (40, false) => 2,
+                        (40, false) if !free => 2,
                         _ => 1,
                     };
                     if let Some(rect) = self.egg.header.frames[frame].bounds {

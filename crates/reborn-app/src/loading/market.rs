@@ -459,7 +459,7 @@ impl Market {
         d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
     }
     /// La cible inclut le bord blanc, au-delà du disque rouge.
-    fn close_hit(&self, p: Vec2, w: i32) -> bool {
+    pub(super) fn close_hit(&self, p: Vec2, w: i32) -> bool {
         // Bounds de l'anneau blanc (fiche 82, 63x65) : c'est le bouton visible.
         let ring = &self.rows[CLOSE_RING];
         let Some(b) = self.layers[&ring[5]].header.frames[ring[6] as usize].bounds else {
@@ -567,6 +567,18 @@ impl Market {
 
         if let Some(face) = self.balances.font() {
             for (i, text) in (150..=152).zip(&self.balances.texts) {
+                let current;
+                let text = if let Some(family) = hud.family.get().filter(|_| hud.page.is_some()) {
+                    let Some(amount) =
+                        coin_price::amount(&hud.quest_lang, hud.wallet(family)[i - 150])
+                    else {
+                        continue;
+                    };
+                    current = amount;
+                    &current
+                } else {
+                    text
+                };
                 let row = &self.rows[i];
                 let scale = (f32::from(row[5]) / face.line_width(text)).min(1.);
                 let center = self.pos(i, w)
@@ -722,14 +734,17 @@ impl Market {
                 screen.paint(&compose(view, &[label]), tint, &self.heading.texture);
             }
         }
-        let buttons = &hud.buttons;
-        let h = &buttons.header;
-        if let Some(t) = Timeline::new(h.anims[51], &h.aframes, h.frames.len(), DEFAULT_TICK_MS) {
-            let pose = t.sample(ms, 0);
-            let source = self.pos(32, w) - vec2(0., INITIAL_SCROLL) + vec2(15., 100.);
-            let (origin, flags) = pose.placement(source.to_array(), [1.; 2], 1., 0);
-            if let Some(frame) = pose.frame {
-                buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+        if hud.page.is_none() {
+            let buttons = &hud.buttons;
+            let h = &buttons.header;
+            if let Some(t) = Timeline::new(h.anims[51], &h.aframes, h.frames.len(), DEFAULT_TICK_MS)
+            {
+                let pose = t.sample(ms, 0);
+                let source = self.pos(32, w) - vec2(0., INITIAL_SCROLL) + vec2(15., 100.);
+                let (origin, flags) = pose.placement(source.to_array(), [1.; 2], 1., 0);
+                if let Some(frame) = pose.frame {
+                    buttons.draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
+                }
             }
         }
         // Dernier passage de P19 (research/240 §8) : découper la fiche 5
@@ -795,7 +810,7 @@ fn disc_hit(offset: Vec2, size: Vec2, p: Vec2) -> bool {
 }
 
 // 00543434, recentrage du rectangle sélectionné.
-fn axis_shift(origin: i32, extent: i32) -> f32 {
+pub(super) fn axis_shift(origin: i32, extent: i32) -> f32 {
     let half = extent >> 1;
     (if origin < 0 {
         -origin - half
