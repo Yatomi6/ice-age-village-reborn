@@ -24,6 +24,14 @@ mod profile;
 #[path = "loading/village.rs"]
 mod village;
 
+fn village_point(size: [u32; 2], point: Vec2) -> (Vec2, i32) {
+    let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as i32;
+    (
+        point / vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT),
+        w,
+    )
+}
+
 pub struct LoadingScreen {
     intro: Option<intro::Dialogue>,
     dialogue_open: bool,
@@ -418,10 +426,40 @@ impl LoadingScreen {
     }
 
     /// Une image : saisie du nom du village, puis la scène, puis le panneau.
-    pub fn draw(&self) {
+    pub fn draw(&mut self) {
         self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
+        let size = [screen_width() as u32, screen_height() as u32];
+        let mut gesture = None;
+        if !self.dialogue_open && !self.naming.borrow().open {
+            if let (Some(hud), Some(scene)) = (&self.preview, &mut self.projection) {
+                let placing = hud.can_place() || scene.moving();
+                if (placing || hud.can_edit())
+                    && scene.selected_habitat().is_none()
+                    && !scene.zoom_input(size)
+                    && (is_mouse_button_down(MouseButton::Left)
+                        || is_mouse_button_pressed(MouseButton::Left))
+                {
+                    gesture = Some(placing);
+                }
+            }
+        }
         self.draw_scene();
         self.naming_draw();
+        if let (Some(placing), Some(hud), Some(scene)) =
+            (gesture, &self.preview, &mut self.projection)
+        {
+            if !placing || hud.placement_button().is_none() {
+                let (p, w) = village_point(size, mouse_position().into());
+                scene.gesture(
+                    p,
+                    w,
+                    (get_time() * 1000.) as u64,
+                    is_mouse_button_pressed(MouseButton::Left),
+                    false,
+                    placing,
+                );
+            }
+        }
     }
 
     /// Saisie du nom (`0x33`). Le clavier de la machine remplace le clavier
@@ -569,13 +607,25 @@ impl LoadingScreen {
                         hud.press_animal(p, scene.hit_animal(p, w, now) == Some(true));
                     }
                 }
-                if let Some((age, arrow)) = scene.draw(screen, now, hud.step(), playing) {
+                if let Some((age, arrow)) = scene.draw(
+                    screen,
+                    now,
+                    hud.step(),
+                    playing,
+                    hud.can_place(),
+                    hud.habitat_panel_open(),
+                ) {
                     if let Some(ms) = age {
-                        if hud.showing_candidate() {
+                        if hud.showing_candidate() || scene.moving() {
                             let width =
                                 (screen[0] as f32 * (REFERENCE_HEIGHT / screen[1] as f32)) as i32;
                             if let Some(top) = scene.placement_top(width, now) {
-                                hud.draw_placement(screen, top);
+                                hud.draw_placement(
+                                    screen,
+                                    top,
+                                    scene.moving(),
+                                    scene.moving_road(),
+                                );
                             }
                         } else {
                             hud.draw(self, screen, ms, arrow);
@@ -651,13 +701,50 @@ impl LoadingScreen {
             }
             return advanced;
         }
-        if let (Some(hud), Some(scene)) = (&mut self.preview, &self.projection) {
+        if let (Some(hud), Some(scene)) = (&mut self.preview, &mut self.projection) {
             let now = (get_time() * 1000.) as u64;
             let Some(hud_elapsed) = scene.passage.sample(now).and_then(|(_, _, hud)| hud) else {
                 return false;
             };
+            let (p, w) = village_point(size, point);
+            if scene.pinching() {
+                return true;
+            }
+            if let Some(habitat) = scene.selected_habitat() {
+                if let Some(take) = hud.selection_action(habitat, p, w) {
+                    scene.select_action(take);
+                }
+                return true;
+            }
+            let placing = hud.can_place() || scene.moving();
+            let free = hud.can_edit();
+            if let Some((button, inside)) = hud.take_placement_button().filter(|_| placing) {
+                if !inside {
+                    return true;
+                }
+                if button == 1 {
+                    scene.rotate();
+                    return true;
+                }
+                if scene.moving() {
+                    scene.finish_move(button == 0);
+                    return true;
+                }
+            } else if (placing || free)
+                && scene.gesture(p, w, now, false, true, placing) == Some(true)
+            {
+                return true;
+            }
             let before = hud.step();
             let advanced = hud.release_at(size, point, hud_elapsed, scene.family());
+            if !advanced && free && !placing {
+                let picked = scene.pick(p, w, now, hud, hud_elapsed).is_some();
+                if scene.selected_habitat() == Some(false) && !hud.has_other_panel() {
+                    scene.select_action(false);
+                    return false;
+                }
+                return picked;
+            }
             if advanced && before == reborn_core::tutorial::Stage::Placement {
                 // 004dcfd0 → 0073d19c : le placement fixe l'origine du temps.
                 p6_clock::note_placement_start(p6_clock::now_ms());

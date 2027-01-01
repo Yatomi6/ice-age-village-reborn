@@ -12,7 +12,7 @@ use reborn_formats::tables::{vip_adjust_percent, IndexedFloat};
 use reborn_formats::vip::{VipBenefitDef, VipBenefitKind};
 
 // FUN_008085cc, research/24 §2 (high).
-const WALLET_MAX: u64 = 0x7ff89ec0;
+pub const WALLET_MAX: u64 = 0x7ff89ec0;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Cost {
@@ -49,6 +49,29 @@ pub struct Vip {
 }
 
 impl Vip {
+    /// Pièces et XP d'une production arrivée à terme, avant plafonnement du solde.
+    pub fn harvest_reward(
+        &self,
+        e: &reborn_formats::tables::ElementDef,
+        bonus_pct: i32,
+        stage: Stage,
+    ) -> (u64, u64) {
+        // FUN_00710a04 and FUN_0070d9e0, research/24 §3.4.
+        let base = i64::from(e.ints[4]);
+        let decorated = base + base * i64::from(bonus_pct) / 100;
+        let coins = adjust(decorated, self.coins);
+        let xp = i64::from(e.ints[5]);
+        let xp = match stage {
+            Stage::Base => xp,
+            Stage::Two => xp * 5 / 4,
+            Stage::Three => xp * 3 / 2,
+            Stage::Four { bonus } => (xp + i64::from(bonus)) * 2,
+        };
+        let enhanced = (i128::from(xp) + i128::from(xp) * i128::from(self.enhanced) / 100)
+            .clamp(0, i64::MAX.into()) as i64;
+        (coins, adjust(enhanced, self.xp))
+    }
+
     /// Exact level keys, not a sum over all lower levels. ENHANCEMENT
     /// shares kind 1 with MysteryBox (research/24 §3.2).
     pub fn for_level(rows: &[VipBenefitDef], level: &str, enhanced: bool) -> Self {
@@ -683,20 +706,10 @@ impl<'a> Simulation<'a> {
             .checked_add(duration)
             .ok_or(CollectError::TimeOverflow)?;
         let e = &self.catalog.elements[&obj.name];
-        // FUN_00710a04 and FUN_0070d9e0, research/24 §3.4.
-        let base = i64::from(e.ints[4]);
-        let decorated = base + base * i64::from(self.deco_bonus_pct(index).unwrap()) / 100;
-        let coins = adjust(decorated, c.vip.coins);
-        let xp = i64::from(e.ints[5]);
-        let xp = match stage {
-            Stage::Base => xp,
-            Stage::Two => xp * 5 / 4,
-            Stage::Three => xp * 3 / 2,
-            Stage::Four { bonus } => (xp + i64::from(bonus)) * 2,
-        };
-        let enhanced = (i128::from(xp) + i128::from(xp) * i128::from(c.vip.enhanced) / 100)
-            .clamp(0, i64::MAX.into()) as i64;
-        self.game.add_xp(adjust(enhanced, c.vip.xp));
+        let (coins, xp) = c
+            .vip
+            .harvest_reward(e, self.deco_bonus_pct(index).unwrap(), stage);
+        self.game.add_xp(xp);
         self.game.coins = self.game.coins.saturating_add(coins).min(WALLET_MAX);
         self.game.objects[index].next_ready_ms = deadline;
         Ok(coins)

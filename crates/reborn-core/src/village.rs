@@ -164,7 +164,12 @@ impl Grid {
     /// 004da8c4 (borne, 00531dc4 puis 0065d4f0), appelée par 004d68c0 et
     /// 00498d84, suivie du second 0065d4f0 de limite 100. Voir research/81
     /// et research/97.
-    pub fn market_anchor(&self, mut rect: Rect, mask: Mask) -> Option<(i32, i32)> {
+    pub fn market_anchor(&self, rect: Rect, mask: Mask) -> Option<(i32, i32)> {
+        self.first_free(self.placement_anchor(rect, mask)?, mask, 100)
+    }
+
+    /// 004ad490 et 004ad5b8 ne relancent pas la seconde recherche du marché.
+    pub fn placement_anchor(&self, mut rect: Rect, mask: Mask) -> Option<Rect> {
         let xmax = self.width.checked_sub(i32::try_from(rect.width).ok()?)?;
         let ymax = self.height.checked_sub(i32::try_from(rect.height).ok()?)?;
         if xmax < 0 || ymax < 0 || rect.width == 0 || rect.height == 0 {
@@ -193,7 +198,13 @@ impl Grid {
             rect.x = x;
             rect.y = y;
         }
-        self.first_free(rect, mask, 100)
+        Some(rect)
+    }
+
+    /// 0073b570(modèle, 1) puis 0065d178.
+    pub fn can_place(&self, rect: Rect, bits: u32) -> bool {
+        let strict = if bits & 4 != 0 { bits | 0x10 } else { bits };
+        !self.blocked(rect, Mask::Object(strict), Bounds::Strict)
     }
 }
 

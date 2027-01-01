@@ -21,7 +21,7 @@ const ICON_TINT: [f32; 3] = [1.; 3];
 // 0055e500 : les fiches d'un panneau sont dessinées dans l'ordre de leur
 // indice. La croix (fiche 0) passe donc avant le fond (fiche 1).
 const FICHE_ORDER: [usize; 5] = [0, 1, 3, 4, 7];
-// Fiches cliquables : le bouton « déplacer » (fiche 3) et la croix (fiche 0).
+// Fiches du guidage : achat (3) et croix (0). Le déplacement libre utilise la fiche 7.
 const BUTTON_FICHES: [usize; 2] = [3, 0];
 
 // 0049ab18 : clé de réglage (FUN_0067cd78 sur FUN_00643000) remise par
@@ -501,6 +501,8 @@ impl InstantDialog {
 }
 
 pub(super) struct Panel {
+    held: std::cell::Cell<Option<usize>>,
+    other: Option<Vec<Vec<i16>>>,
     pub(super) captions: [String; 2],
     rows: Vec<Vec<i16>>,
     background: Sprite,
@@ -532,6 +534,32 @@ pub(super) struct Panel {
     ready: Option<String>,
     second_singular: Option<String>,
     second_plural: Option<String>,
+}
+
+// P6/10 (00581ce8) et P7/7 (0057aa08), police 0x520.
+fn panel_title(
+    screen: &LoadingScreen,
+    view: Viewport,
+    font: &Font<'_>,
+    title: &str,
+    r: &[i16],
+    pos: Vec2,
+) {
+    let scale = (f32::from(r[5]) / font.line_width(title)).min(1.);
+    let center = pos
+        + vec2(
+            (r[5] >> 1) as f32,
+            (r[6] >> 1) as f32 + baseline(&screen.font_header, scale),
+        );
+    text_layer(screen, view, &screen.font_atlas, font, title, center, scale);
+}
+
+fn edit_pos(rows: &[Vec<i16>], i: usize, w: i32) -> Vec2 {
+    let x = i32::from(rows[1][2]);
+    vec2(
+        f32::from(rows[i][2]) + (x * w / 960 - x) as f32,
+        f32::from(rows[i][3]),
+    )
 }
 
 impl Panel {
@@ -567,8 +595,10 @@ impl Panel {
             return None;
         }
         let frames = [0, 3, 4, 7].map(|i| rows[i][6] as usize);
+        let mut required = frames.to_vec();
+        required.extend([0, 3, 4, 7].map(|i| rows[i][20] as usize));
         let background = Sprite::load(cache, base[5], &[base[6] as usize])?;
-        let controls = Sprite::load(cache, rows[3][5], &frames)?;
+        let controls = Sprite::load(cache, rows[3][5], &required)?;
         controls.header.frames[frames[1]].bounds?;
         let picture_name = {
             let file = reborn_formats::tables::sprite_archive(model.v12c)?;
@@ -597,6 +627,35 @@ impl Panel {
         let separators = number_separators(lang);
         let yield_value = reborn_core::breeding::habitat_yield(yield_base, 0);
         Some(Self {
+            other: std::fs::read(cache.join("blobs/19_007.bin"))
+                .ok()
+                .and_then(|b| records(&b))
+                .filter(|p7| {
+                    // Les commandes et icônes de P7 utilisent les frames déjà
+                    // validées de P6. Le fond diffère (005e0850 cas 7).
+                    [(0, 0), (2, 4), (4, 6), (5, 7), (6, 8)]
+                        .iter()
+                        .all(|&(i, j)| {
+                            p7.get(i).is_some_and(|r| {
+                                r.len() == 30
+                                    && r[5..8] == rows[j][5..8]
+                                    && (r[5] != 200 || r[20] == rows[j][20])
+                            })
+                        })
+                        && p7.get(1).is_some_and(|r| {
+                            r.len() == 30
+                                && r[5] == base[5]
+                                && r[6] == 0x49
+                                && background
+                                    .header
+                                    .frames
+                                    .get(r[6] as usize)
+                                    .is_some_and(|f| f.bounds.is_some())
+                        })
+                        && [7, 12, 13]
+                            .iter()
+                            .all(|&i| p7.get(i).is_some_and(|r| r.len() == 16))
+                }),
             price,
             title: lang.get(&model.loc_key)?.to_owned(),
             captions: [
@@ -614,6 +673,7 @@ impl Panel {
             // via `getLangString`. La planche `21_001` donne `ElementName_Ani_Sloth`
             // pour le modèle `ani_sloth` (lang/22.pak_000.bin, research/225).
             species: species_label(lang, &model.loc_key)?,
+            held: Default::default(),
             selection_state: std::cell::Cell::new(FRESH_SELECTION_STATE),
             picture,
             picture_frame,
@@ -636,41 +696,134 @@ impl Panel {
         [self.rows[6][6] as usize, self.rows[8][6] as usize, 93]
     }
     fn pos(&self, i: usize, w: i32) -> Vec2 {
-        let x = i32::from(self.rows[1][2]);
-        vec2(
-            f32::from(self.rows[i][2]) + (x * w / 960 - x) as f32,
-            f32::from(self.rows[i][3]),
-        )
+        edit_pos(&self.rows, i, w)
     }
     pub(super) fn hit(&self, p: Vec2, w: i32) -> bool {
         self.fiche_at(p, w).is_some()
     }
-    /// Fiche bouton sous le point : 3 (déplacer) ou 0 (croix).
+    /// Fiche bouton sous le point pendant le guidage : 3 (achat) ou 0 (croix).
     pub(super) fn fiche_at(&self, p: Vec2, w: i32) -> Option<i32> {
         BUTTON_FICHES
             .into_iter()
-            .find(|&i| {
-                let frame = self.rows[i][6] as usize;
-                let Some(f) = self.controls.header.frames.get(frame) else {
-                    return false;
-                };
-                let Some(bounds) = f.bounds else {
-                    return false;
-                };
-                // 0078bbfc : nombre de sous-rectangles de la frame.
-                let rect = (f.rect_count != 0)
-                    .then(|| {
-                        let start: usize = self.controls.header.frames[..frame]
-                            .iter()
-                            .map(|f| usize::from(f.rect_count))
-                            .sum();
-                        self.controls.header.rects.get(start).copied()
-                    })
-                    .flatten();
-                fiche_hit(self.pos(i, w), bounds, rect, p)
-            })
+            .find(|&i| self.button_hit(&self.rows, i, p, w) == Some(true))
             .map(|i| i as i32)
     }
+
+    fn button_hit(&self, rows: &[Vec<i16>], i: usize, p: Vec2, w: i32) -> Option<bool> {
+        let frame = rows[i][6] as usize;
+        let h = &self.controls.header;
+        let f = h.frames.get(frame)?;
+        let rect = if f.rect_count == 0 {
+            None
+        } else {
+            let start = h.frames[..frame]
+                .iter()
+                .map(|f| usize::from(f.rect_count))
+                .sum::<usize>();
+            Some(*h.rects.get(start)?)
+        };
+        Some(fiche_hit(edit_pos(rows, i, w), f.bounds?, rect, p))
+    }
+
+    // La croix visible de P6/P7 est centrée sur la fiche (research/117).
+    fn edit_hit(&self, rows: &[Vec<i16>], i: usize, p: Vec2, w: i32) -> bool {
+        if i == 0 {
+            let frame = &self.controls.header.frames[rows[i][6] as usize];
+            if frame
+                .bounds
+                .is_some_and(|b| fiche_hit(edit_pos(rows, i, w), b, Some(b), p))
+            {
+                return true;
+            }
+        }
+        self.button_hit(rows, i, p, w) == Some(true)
+    }
+
+    fn pressed(&self, rows: &[Vec<i16>], buttons: &[usize], unit: Vec2, w: i32) -> Option<usize> {
+        let p = Vec2::from(mouse_position()) / unit;
+        if is_mouse_button_pressed(MouseButton::Left) {
+            self.held.set(
+                buttons
+                    .iter()
+                    .copied()
+                    .find(|&i| self.edit_hit(rows, i, p, w)),
+            );
+        } else if !is_mouse_button_down(MouseButton::Left) {
+            self.held.set(None);
+        }
+        self.held
+            .get()
+            .filter(|&i| buttons.contains(&i) && self.edit_hit(rows, i, p, w))
+    }
+
+    pub(super) fn other_available(&self) -> bool {
+        self.other.is_some()
+    }
+
+    // 005e0850 : 004ddc94 est lié à P6/7 et P7/5.
+    pub(super) fn edit_action(&self, habitat: bool, p: Vec2, w: i32) -> Option<bool> {
+        let (rows, index) = if habitat {
+            (&self.rows, 7)
+        } else {
+            (self.other.as_ref()?, 5)
+        };
+        [index, 0]
+            .into_iter()
+            .find(|&i| self.edit_hit(rows, i, p, w))
+            .map(|i| i == index)
+    }
+
+    pub(super) fn draw_other(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        unit: Vec2,
+        w: i32,
+        view: Viewport,
+    ) {
+        let Some(rows) = &self.other else { return };
+        let pos = |i| edit_pos(rows, i, w);
+        let pressed = self.pressed(rows, &[0, 2, 5], unit, w);
+        let frame = |i: usize| rows[i][if pressed == Some(i) { 20 } else { 6 }] as usize;
+        self.controls.draw(frame(0), pos(0) * unit, unit);
+        self.background.draw(frame(1), pos(1) * unit, unit * HD);
+        for i in [2, 5] {
+            self.controls.draw(frame(i), pos(i) * unit, unit);
+        }
+        for i in [4, 6] {
+            hud.buttons.draw(frame(i), pos(i) * unit, unit);
+        }
+        if let Some(title) = screen
+            .projection
+            .as_ref()
+            .and_then(|s| s.selected_label())
+            .and_then(|key| hud.quest_lang.get(key))
+        {
+            let font = Font::new(
+                Atlas {
+                    id: 2,
+                    header: &screen.font_header,
+                },
+                screen.mapping.as_deref(),
+                &screen.advances,
+                hud.space,
+                hud.line_height,
+            );
+            panel_title(screen, view, &font, title, &rows[7], pos(7));
+        }
+        if let Some(labels) = hud.labels.font_with_map(screen.mapping.as_deref()) {
+            for (i, text) in [12, 13].into_iter().zip(&self.captions) {
+                let row = &rows[i];
+                let center = pos(i)
+                    + vec2(
+                        (row[5] >> 1) as f32,
+                        (row[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
+                    );
+                text_layer(screen, view, &hud.labels.texture, &labels, text, center, 1.);
+            }
+        }
+    }
+
     pub(super) fn set_selection_state(&self, state: u16) {
         self.selection_state.set(state);
     }
@@ -704,7 +857,8 @@ impl Panel {
         view: Viewport,
     ) {
         let pos = |i| self.pos(i, w);
-        let frame = |i: usize| self.rows[i][6] as usize;
+        let pressed = self.pressed(&self.rows, &[0, 3, 4, 7], unit, w);
+        let frame = |i: usize| self.rows[i][if pressed == Some(i) { 20 } else { 6 }] as usize;
         for i in FICHE_ORDER {
             if i == 1 {
                 // Le fond est à l'échelle du groupe /28 (006e1844, indice 2).
@@ -728,22 +882,7 @@ impl Panel {
             hud.line_height,
         );
         // 005657ec → 00581ce8, titre du modèle sélectionné.
-        let r = &self.rows[10];
-        let scale = (f32::from(r[5]) / font.line_width(&self.title)).min(1.);
-        let center = pos(10)
-            + vec2(
-                (r[5] >> 1) as f32,
-                (r[6] >> 1) as f32 + baseline(&screen.font_header, scale),
-            );
-        text_layer(
-            screen,
-            view,
-            &screen.font_atlas,
-            &font,
-            &self.title,
-            center,
-            scale,
-        );
+        panel_title(screen, view, &font, &self.title, &self.rows[10], pos(10));
         let r = &self.rows[12];
         let center = pos(12)
             + vec2(
@@ -793,7 +932,10 @@ impl Panel {
                     (r[5] >> 1) as f32,
                     (r[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
                 );
-            let start = p6_clock::placement_start().unwrap_or(0) as i64;
+            let Some(start) = screen.projection.as_ref().and_then(|s| s.habitat_start()) else {
+                return;
+            };
+            let start = start as i64;
             let remaining = reborn_core::breeding::production_remaining_ms(
                 self.timer_duration_ms,
                 start,
@@ -866,6 +1008,9 @@ impl Panel {
                 text_layer(screen, view, &hud.labels.texture, &labels, text, center, 1.);
             }
         }
+        if hud.can_edit() {
+            return;
+        } // La flèche de P6/3 appartient au guidage.
         let h = &hud.buttons.header;
         if let Some(t) = Timeline::new(h.anims[51], &h.aframes, h.frames.len(), DEFAULT_TICK_MS) {
             let pose = t.sample(ms, 0);

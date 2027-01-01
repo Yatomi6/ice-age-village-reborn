@@ -250,6 +250,17 @@ fn bar_paint_scale(row: &[i16], unit: Vec2, width: i32) -> Vec2 {
     )
 }
 
+// Capturer le bouton dès l’appui, même si la levée arrive dans la même image.
+// Sortir du bouton ne transforme jamais cet appui en glissement du terrain.
+fn placement_input(
+    previous: Option<(usize, bool)>,
+    pressed: bool,
+    hit: Option<usize>,
+) -> Option<(usize, bool)> {
+    let start = if pressed { hit? } else { previous?.0 };
+    Some((start, hit == Some(start)))
+}
+
 pub(in crate::loading) struct Habitat {
     rows: Vec<Vec<i16>>,
     buttons: Sprite,
@@ -262,6 +273,7 @@ pub(in crate::loading) struct Habitat {
     panel: Option<companion::Panel>,
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
+    placement_press: Cell<Option<(usize, bool)>>,
     /// Sortie du tutoriel : profil local niveau 1, XP 0, seuils 21_011.
     game: std::cell::RefCell<reborn_core::Game>,
     /// 006f6aac → 004cc21c → 004aca24 → 00526f88 → 004bcc38(0xb).
@@ -292,6 +304,7 @@ pub(in crate::loading) struct Habitat {
     nursery_spent: Cell<i64>,
     acorns_spent: Cell<i64>,
     level_prize: [i64; 2],
+    collected: Cell<i64>,
     hatch_coins: Cell<i64>,
     reunion: Option<companion::Reunion>,
     members: Cell<u16>,
@@ -638,7 +651,7 @@ impl Habitat {
             validate(&panel.buy, &font, header)?;
             validate(&panel.complete, &font, header)?;
             frames.extend(panel.icons());
-            frames.extend([58, 59, 60, 61, 321]);
+            frames.extend([58, 59, 60, 61, 321, 322, 323, 398]);
             let market = market::Market::load(cache, &models, lang, &font, header, initial?)?;
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
@@ -772,6 +785,7 @@ impl Habitat {
             nursery_spent: Cell::new(0),
             acorns_spent: Cell::new(0),
             level_prize: level_two_prize(setting)?,
+            collected: Cell::new(0),
             hatch_coins: Cell::new(0),
             arrival: Cell::new(None),
             reunion,
@@ -782,6 +796,7 @@ impl Habitat {
             instant_cap: setting(0x25).map(|v| v as i64),
             family: Cell::new(None),
             confirm_press: Cell::new(None),
+            placement_press: Cell::new(None),
             game: std::cell::RefCell::new(game),
             quests: std::cell::RefCell::new(quests),
             habitat_entity,
@@ -947,6 +962,21 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if let Some(habitat) = screen
+            .projection
+            .as_ref()
+            .and_then(|s| s.selected_habitat())
+        {
+            if let Some(panel) = &self.panel {
+                if habitat {
+                    panel.set_selection_state(self.members.get());
+                    panel.draw(self, screen, unit, w as i32, elapsed, view);
+                } else {
+                    panel.draw_other(self, screen, unit, w as i32, view);
+                }
+            }
+            return;
+        }
         if self.guide6.get() == GUIDE6_TARGET {
             if let Some(scene) = &screen.projection {
                 let now = (get_time() * 1000.) as u64;
@@ -1649,12 +1679,62 @@ impl Habitat {
         self.confirm_press.set(inside.then_some(point));
     }
 
-    // 006f0d04 and 006f0604, standard profile, unchanged proposal.
-    pub(in crate::loading) fn draw_placement(&self, size: [u32; 2], top: Vec2) {
-        let Some(family) = self.family.get() else {
-            return;
-        };
-        if family.busy() || family.stage != Stage::Placement {
+    pub(in crate::loading) fn can_edit(&self) -> bool {
+        self.tutorial_over()
+            && self.step() == Stage::Exhausted
+            && !self.level_up_open()
+            && self.guide6.get() == 0
+            && self.quest_panel.borrow().is_none()
+            && !self.quest_reply_open()
+            && self
+                .second
+                .borrow()
+                .as_ref()
+                .is_none_or(|s| !s.shows_lines())
+    }
+
+    pub(in crate::loading) fn habitat_panel_open(&self) -> bool {
+        self.step() == Stage::AnimalPanel || self.guide6.get() == GUIDE6_PANEL
+    }
+
+    pub(in crate::loading) fn can_place(&self) -> bool {
+        self.family
+            .get()
+            .is_some_and(|f| f.stage == Stage::Placement && !f.busy())
+    }
+
+    pub(in crate::loading) fn has_other_panel(&self) -> bool {
+        self.panel
+            .as_ref()
+            .is_some_and(companion::Panel::other_available)
+    }
+
+    pub(in crate::loading) fn selection_action(
+        &self,
+        habitat: bool,
+        p: Vec2,
+        w: i32,
+    ) -> Option<bool> {
+        self.panel.as_ref()?.edit_action(habitat, p, w)
+    }
+
+    pub(in crate::loading) fn placement_button(&self) -> Option<(usize, bool)> {
+        self.placement_press.get()
+    }
+
+    pub(in crate::loading) fn take_placement_button(&self) -> Option<(usize, bool)> {
+        self.placement_press.take()
+    }
+
+    // 006f0d04 et 006f0604.
+    pub(in crate::loading) fn draw_placement(
+        &self,
+        size: [u32; 2],
+        top: Vec2,
+        moving: bool,
+        road: bool,
+    ) {
+        if !moving && !self.can_place() {
             return;
         }
         let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as i32;
@@ -1666,10 +1746,19 @@ impl Habitat {
         let (Some(a), Some(b), Some(c)) = (bounds(59), bounds(60), bounds(61)) else {
             return;
         };
-        let left = vec2(
+        let mut left = vec2(
             ((top.x - f32::from(a.w)).trunc() - f32::from(b.w) * 0.5).trunc(),
             (top.y - 1.5 * f32::from(a.h)).trunc(),
         );
+        // 006f0d04, 006f13d4 : hauteur maximale du groupe au repos.
+        let height = f32::from(a.h.max(b.h).max(c.h));
+        if (-1000.0..0.0).contains(&left.y) && left.y > -2. * height {
+            left.y = 0.;
+        }
+        let group = f32::from(a.w) + f32::from(b.w) + f32::from(c.w) + 2. * 10.;
+        if left.x >= -1000. && left.x + group <= width as f32 + 1000. {
+            left.x = left.x.max(0.).min(width as f32 - group);
+        }
         let middle = left + vec2(f32::from(a.w) + 10., 0.);
         let right = middle + vec2(f32::from(b.w) + 10., 0.);
         if left.x < 0. || left.y < 0. || right.x + f32::from(c.w) > width as f32 {
@@ -1677,39 +1766,45 @@ impl Habitat {
             return;
         }
         let point = Vec2::from(mouse_position()) / unit;
-        // 00664324/00664344 truncate the half-size before 00663d7c.
-        let delta = point - left + vec2(f32::from(a.w >> 1), f32::from(a.h >> 1));
-        let inside = (-2.0..=f32::from(a.w) + 2.).contains(&delta.x)
-            && (-2.0..=f32::from(a.h) + 2.).contains(&delta.y);
-        // 0049cca0 : la croix grisée garde sa zone (mêmes bornes) mais le
-        // filtre 006f7e3c refuse l'annulation pendant le tutoriel.
-        let cancel = reborn_core::tutorial::placement_cancel_frame(false, false);
-        let cancel_enabled = cancel == reborn_core::tutorial::PLACEMENT_CROSS_FRAME;
-        let on_cross = reborn_core::tutorial::placement_button_hit(
-            [right.x, right.y],
-            [f32::from(c.w), f32::from(c.h)],
-            [point.x, point.y],
+        let cancel = reborn_core::tutorial::placement_cancel_frame(moving, false);
+        let hit = [(left, a), (middle, b), (right, c)]
+            .into_iter()
+            .position(|(origin, r)| {
+                reborn_core::tutorial::placement_button_hit(
+                    origin.to_array(),
+                    [r.w as f32, r.h as f32],
+                    point.to_array(),
+                )
+            });
+        let input = placement_input(
+            self.placement_press.get(),
+            is_mouse_button_pressed(MouseButton::Left),
+            hit,
         );
-        if is_mouse_button_pressed(MouseButton::Left) {
-            if on_cross {
-                if !cancel_enabled {
-                    self.confirm_press.set(None);
-                }
-            } else {
-                self.confirm_press.set(inside.then_some(point));
-            }
-        } else if self.confirm_press.get() != Some(point) || !inside {
-            self.confirm_press.set(None);
-        }
-        let check = if self.confirm_press.get().is_some() && is_mouse_button_down(MouseButton::Left)
-        {
-            321
-        } else {
-            59
+        self.placement_press.set(input);
+        let active = input.and_then(|(i, inside)| inside.then_some(i));
+        self.confirm_press
+            .set((!moving && active == Some(0)).then_some(point));
+        let pressed = |i| {
+            active == Some(i)
+                && (is_mouse_button_down(MouseButton::Left)
+                    || is_mouse_button_pressed(MouseButton::Left))
         };
-        // 004d5a1c : pose guidée (UI+a30 == 0, pas LiveOps) → option 2,
-        // croix grisée 399 ; la pose libre garde la frame 61.
-        for (frame, origin) in [(58, middle), (cancel, right), (check, left), (60, middle)] {
+        let check = if pressed(0) { 321 } else { 59 };
+        let cancel = if moving && pressed(2) { 323 } else { cancel };
+        let rotate = if road {
+            398
+        } else if pressed(1) {
+            322
+        } else {
+            60
+        };
+        for (frame, origin) in [
+            (58, middle),
+            (cancel, right),
+            (check, left),
+            (rotate, middle),
+        ] {
             self.buttons.draw(frame, origin * unit, unit);
         }
     }
@@ -1781,8 +1876,36 @@ impl Habitat {
             wallet[1] += reward.nuts;
         }
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
+        wallet[0] =
+            (wallet[0] + self.collected.get()).min(reborn_core::simulation::WALLET_MAX as i64);
         wallet[1] -= self.acorns_spent.get();
         wallet
+    }
+
+    pub(in crate::loading) fn harvest(
+        &self,
+        model: &reborn_formats::tables::ElementDef,
+        bonus: i32,
+        habitat: bool,
+        elapsed: u64,
+    ) -> Option<()> {
+        use reborn_core::simulation::{Stage as FamilyStage, Vip};
+        let stage = match (habitat, self.members.get()) {
+            (false, _) | (true, 1) => FamilyStage::Base,
+            (true, 2) => FamilyStage::Two,
+            (true, 3) => FamilyStage::Three,
+            _ => return None,
+        };
+        let (coins, xp) = Vip::default().harvest_reward(model, bonus, stage);
+        let balance = self.wallet(self.family.get()?)[0];
+        let room = reborn_core::simulation::WALLET_MAX as i64 - balance;
+        self.collected
+            .set(self.collected.get() + room.min(i64::try_from(coins).ok()?));
+        self.game.borrow_mut().add_xp(xp);
+        self.quests
+            .borrow_mut()
+            .harvest(&model.name, coins, elapsed);
+        Some(())
     }
 
     fn adopt_baby(&self, elapsed: u64) -> bool {
@@ -2354,7 +2477,7 @@ fn guide6_step(state: u8, target_hit: bool, panel_fiche: Option<i32>) -> Option<
 
 // 0073c548 → 007399fc : comptage par parité des intersections vers la
 // droite, Y minimum exclu et maximum inclus (même règle que hit_animal).
-fn guide6_target_hit(polygon: [[f32; 2]; 4], p: Vec2) -> bool {
+pub(in crate::loading) fn guide6_target_hit(polygon: [[f32; 2]; 4], p: Vec2) -> bool {
     let p = p.trunc();
     let mut inside = false;
     for i in 0..4 {
@@ -2426,6 +2549,21 @@ fn clicked_panel_phase(bubble_hit: bool, story_actor: Option<u32>) -> Option<que
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn short_click_stays_on_the_original_placement_control() {
+        for i in 0..3 {
+            let press = super::placement_input(None, true, Some(i));
+            assert_eq!(press, Some((i, true)));
+            assert_eq!(super::placement_input(press, false, Some(i)), press);
+            assert_eq!(super::placement_input(press, false, None), Some((i, false)));
+            assert_eq!(
+                super::placement_input(press, false, Some((i + 1) % 3)),
+                Some((i, false))
+            );
+            assert_eq!(super::placement_input(None, false, Some(i)), None);
+        }
+    }
+
     use super::*;
 
     #[test]
