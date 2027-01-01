@@ -1625,6 +1625,159 @@ fn amount_with(separators: &(String, String), value: i64) -> Option<String> {
     Some(result)
 }
 
+// Police d'un panneau depuis une planche de texte (`1_000`...).
+fn load_labels(cache: &Path, name: &str) -> Option<Labels> {
+    let header = load_header(cache, name)?;
+    let texture = load_font_texture(&cache.join(format!("textures/{name}.png")), &header)?;
+    Some(Labels {
+        advances: font_metrics(&header).0,
+        texture,
+        header,
+        texts: vec![],
+    })
+}
+
+/// Ligne de bonus de la famille réunie : fiche **9** de `19_002`.
+#[derive(PartialEq, Eq, Debug)]
+struct BonusLine {
+    icon: usize,
+    prefix: String,
+    text: String,
+}
+
+/// Découpe un gabarit `.LANG` du type `+\[nn]reste` : texte avant l'icône,
+/// numéro de frame inline, puis reste à composer.
+fn inline_icon_frame(raw: &str) -> Option<(&str, usize, &str)> {
+    let (prefix, rest) = raw.split_once("\\[")?;
+    let (number, tail) = rest.split_once(']')?;
+    Some((prefix, number.parse().ok()?, tail))
+}
+
+// 0070d970 : montant de pièces d'un modèle, palier `tier` (2 → ×1,25 ;
+// 3 → ×1,5 ; 4 → ×2) puis bonus de conception `Coin_AnimalsAndBuildings`
+// (`0049af88`, pourcentage VIP). `tier` vaut 4 dans la fiche 9 (famille
+// réunie) ; le profil ne porte pas de niveau VIP (`vip_pct` = 0).
+fn bonus_amount(base: i64, tier: u8, vip_pct: i64) -> i64 {
+    let scaled = match tier {
+        4 => base * 2,
+        3 => base * 3 / 2,
+        2 => base * 5 / 4,
+        _ => base,
+    };
+    scaled + scaled * vip_pct / 100
+}
+
+// 0072cb8c(out, lang, ms, 1, 1, 1, 1, 1) : durée localisée. Les cinq drapeaux
+// valent 1 dans la fiche 9 : arrondi des secondes, heures ramenées à moins de
+// 24 par jour, libellés longs, secondes montrées, secondes seules étiquetées.
+fn game_time_text(lang: &LoadedLang, ms: i64) -> Option<String> {
+    if ms < 0 {
+        return Some(String::new());
+    }
+    let seconds = ms / 1000;
+    let minutes = (seconds / 60) % 60;
+    let remainder = seconds % 60;
+    let hours_mod = (seconds / 3600) % 24;
+    // Drapeau 1 : les secondes ne s'affichent que si aucune minute n'est
+    // comptée ; au-delà de 30 elles arrondissent la minute.
+    let (seconds_out, minutes) = if remainder > 29 {
+        let counted = minutes != 0;
+        let shown = if remainder <= 30 || !counted {
+            remainder
+        } else {
+            0
+        };
+        let rounded = minutes + i64::from(remainder > 30 && counted);
+        (shown, rounded)
+    } else if minutes == 0 {
+        (remainder, minutes)
+    } else {
+        (0, minutes)
+    };
+    // Drapeau 2 : une durée d'un à deux jours avec moins de treize heures
+    // reste en heures (24 à 36) ; au-delà, les heures de plus de midi
+    // arrondissent le jour et sont retirées.
+    let (days, hours) = if (86400..172800).contains(&seconds) && hours_mod < 13 {
+        (0, hours_mod + 24)
+    } else {
+        let bump = i64::from(seconds > 86399 && hours_mod > 12);
+        (
+            seconds / 86400 + bump,
+            if bump == 0 { hours_mod } else { 0 },
+        )
+    };
+    if days != 0 {
+        let key = if days < 2 {
+            "GameTimeDay"
+        } else {
+            "GameTimeDays"
+        };
+        return Some(format!("{days} {}", lang.get(key)?));
+    }
+    if hours >= 1 {
+        let key = if hours < 2 {
+            "GameTimeHour"
+        } else {
+            "GameTimeHours"
+        };
+        return Some(format!("{hours} {}", lang.get(key)?));
+    }
+    if minutes != 0 {
+        let key = if minutes < 2 {
+            "GameTimeMinute"
+        } else {
+            "GameTimeMinutes"
+        };
+        return Some(format!("{minutes} {}", lang.get(key)?));
+    }
+    // Drapeau 4 : la seconde seule porte son libellé court, complété d'un
+    // zéro quand elle n'a qu'un chiffre ; drapeau 5 : libellé de secondes.
+    let key = if seconds_out < 2 {
+        "GameTimeShortSecond"
+    } else {
+        "GameTimeShortSeconds"
+    };
+    let pad = if seconds_out < 10 { "0" } else { "" };
+    Some(format!("{pad}{seconds_out} {}", lang.get(key)?))
+}
+
+/// `0072ea74` : ligne de bonus de la fiche 9 (`MessageFamilyComplete_Info` =
+/// `+\[22]%d/%s`), montant `0070d970(modèle, 4)` puis durée `0072cb8c` de
+/// `ints[0]`. La comparaison au littéral anglais « 1 day » (constantes
+/// `01660096` / `01660098`) est celle du binaire.
+fn family_bonus(
+    lang: &LoadedLang,
+    model: &reborn_formats::tables::ElementDef,
+) -> Option<BonusLine> {
+    let raw = lang.get("MessageFamilyComplete_Info")?;
+    let (prefix, icon, template) = inline_icon_frame(raw)?;
+    if template != "%d/%s" {
+        return None;
+    }
+    // Le `%d` est écrit tel quel par le formateur (`007337a0`) : la capture de
+    // l'original montre « 10500 » avec le séparateur anglais « , » actif, donc
+    // aucun séparateur de milliers ici.
+    let coins = bonus_amount(i64::from(model.ints[4]), 4, 0);
+    if coins < 0 {
+        return None;
+    }
+    let value = coins.to_string();
+    let period = game_time_text(lang, i64::from(model.ints[0]))?;
+    if period.is_empty() {
+        return None;
+    }
+    let period = if period == "1 day" {
+        "day".to_string()
+    } else {
+        period
+    };
+    Some(BonusLine {
+        icon,
+        prefix: prefix.to_string(),
+        text: format!("{value}/{period}"),
+    })
+}
+
 // MessageContextButtonTimer : \[nn]%s.
 fn timer_icon_frame(lang: &LoadedLang) -> Option<usize> {
     let raw = lang.get("MessageContextButtonTimer")?;
@@ -1723,6 +1876,57 @@ fn icon_text(
         let mut number = Item::new(
             Content::Text(font, text, Align::Left),
             (pos + vec2(advance, 0.)).to_array(),
+        );
+        number.effect.alpha = alpha;
+        screen.paint(&compose(view, &[number]), tint, text_texture);
+    }
+}
+
+/// `\[nn]` précédé d'un texte (`+`) : même composition que `icon_text`, le
+/// préfixe du gabarit est peint avant l'icône.
+#[allow(clippy::too_many_arguments)]
+fn inline_icon_text(
+    screen: &LoadingScreen,
+    view: Viewport,
+    icons: &Sprite,
+    icon_frame: usize,
+    advance: f32,
+    font: &Font<'_>,
+    text_texture: &Texture2D,
+    prefix: &str,
+    text: &str,
+    center: Vec2,
+    color: [f32; 3],
+) {
+    let lead = if prefix.is_empty() {
+        0.
+    } else {
+        font.line_width(prefix)
+    };
+    let width = lead + advance + font.line_width(text);
+    let origin = center + vec2(-(width / 2.), 0.);
+    for (delta, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., color, 1.)] {
+        let pos = origin + Vec2::splat(delta);
+        if !prefix.is_empty() {
+            let mut item = Item::new(Content::Text(font, prefix, Align::Left), pos.to_array());
+            item.effect.alpha = alpha;
+            screen.paint(&compose(view, &[item]), tint, text_texture);
+        }
+        let mut icon = Item::new(
+            Content::Frame(
+                Atlas {
+                    id: 2,
+                    header: &icons.header,
+                },
+                icon_frame,
+            ),
+            (pos + vec2(lead, 0.)).to_array(),
+        );
+        icon.effect.alpha = alpha;
+        screen.paint(&compose(view, &[icon]), ICON_TINT, &icons.texture);
+        let mut number = Item::new(
+            Content::Text(font, text, Align::Left),
+            (pos + vec2(lead + advance, 0.)).to_array(),
         );
         number.effect.alpha = alpha;
         screen.paint(&compose(view, &[number]), tint, text_texture);
@@ -2430,6 +2634,16 @@ pub(super) struct Reunion {
     rows: Vec<Vec<i16>>,
     layers: Vec<(usize, Sprite)>,
     texts: [String; 3],
+    /// Fiche 8 : libellé `MarketCollectionReward_Reward` (« Récompense »).
+    reward: Option<String>,
+    /// Fiche 9 : ligne de bonus `MessageFamilyComplete_Info` (recherche 268).
+    bonus: Option<String>,
+    /// Texte du gabarit placé avant l'icône inline (`+`).
+    bonus_prefix: String,
+    /// Icône inline `\[nn]` de la ligne de bonus (atlas `/24`, `006e1844`).
+    bonus_icon: Option<(Sprite, usize, f32)>,
+    /// Police `0x51a` = `1_000` (`0053f910`), commune aux fiches 8 et 9.
+    bonus_face: Option<Labels>,
     pub(super) effect_ms: u64,
 }
 impl Reunion {
@@ -2455,6 +2669,12 @@ impl Reunion {
             DEFAULT_TICK_MS,
         )?
         .cycle_ms();
+        let bonus = family_bonus(lang, model);
+        let bonus_icon = bonus.as_ref().and_then(|line| {
+            let sprite = Sprite::load(cache, 0, &[line.icon])?;
+            let advance = frame_advance(&sprite, line.icon)?;
+            Some((sprite, line.icon, advance))
+        });
         Some(Self {
             portrait: Portrait::load(cache, model, &rows[5]),
             rows,
@@ -2465,6 +2685,11 @@ impl Reunion {
                 lang.get("MessageFamilyComplete_Desc")?.replace("%s", title),
                 lang.get("MainContinue")?.to_owned(),
             ],
+            reward: lang.get("MarketCollectionReward_Reward").map(str::to_owned),
+            bonus_prefix: bonus.as_ref().map(|l| l.prefix.clone()).unwrap_or_default(),
+            bonus: bonus.map(|line| line.text),
+            bonus_icon,
+            bonus_face: load_labels(cache, "1_000"),
         })
     }
     fn pos(&self, i: usize, w: i32) -> Vec2 {
@@ -2564,6 +2789,52 @@ impl Reunion {
                 item.scale = [scale; 2];
                 screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);
             }
+        }
+        // Fiches 8 et 9 : libellé `MarketCollectionReward_Reward` (`0053f500`)
+        // et ligne de bonus `MessageFamilyComplete_Info` (`00791230`), police
+        // `0x51a` = `1_000`, palette 1, alignement 3 (recherche 268).
+        let Some(face) = &self.bonus_face else {
+            return;
+        };
+        let Some(labels) = face.font_with_map(screen.mapping.as_deref()) else {
+            return;
+        };
+        for (i, text) in [(8usize, &self.reward), (9, &self.bonus)] {
+            let Some(text) = text.as_ref() else {
+                continue;
+            };
+            let r = &self.rows[i];
+            let center = self.pos(i, w)
+                + vec2(r[5] as f32, r[6] as f32) / 2.
+                + vec2(0., baseline(&face.header, 1.));
+            if let Some((icons, frame, advance)) = &self.bonus_icon {
+                if i == 9 {
+                    inline_icon_text(
+                        screen,
+                        view,
+                        icons,
+                        *frame,
+                        *advance,
+                        &labels,
+                        &face.texture,
+                        &self.bonus_prefix,
+                        text,
+                        center,
+                        LABEL_TINT,
+                    );
+                    continue;
+                }
+            }
+            text_layer_tinted(
+                screen,
+                view,
+                &face.texture,
+                &labels,
+                text,
+                center,
+                1.,
+                LABEL_TINT,
+            );
         }
     }
 }
@@ -2814,6 +3085,95 @@ mod tests {
         // Seule la décoration (type 2) porte la ligne.
         let habitat = herite(0, [0, 0, 0, 5, 0, 0, 0, 30]);
         assert_eq!(decoration_bonus(&lang, &habitat), None);
+    }
+
+    // 0070d970 : le montant de la fiche 9 est `ints[4]` multiplié par le
+    // palier (4 → ×2, famille réunie), puis majoré du bonus de conception.
+    #[test]
+    fn family_bonus_amount_follows_the_tier_multiplier() {
+        assert_eq!(bonus_amount(50, 4, 0), 100);
+        assert_eq!(bonus_amount(50, 3, 0), 75);
+        assert_eq!(bonus_amount(50, 2, 0), 62);
+        assert_eq!(bonus_amount(50, 1, 0), 50);
+        assert_eq!(bonus_amount(50, 4, 25), 125);
+    }
+
+    // 0072cb8c(out, lang, ms, 1, 1, 1, 1, 1) : durée localisée.
+    #[test]
+    fn game_time_text_keeps_the_two_day_window_in_hours() {
+        let mut lang = LoadedLang { entries: vec![] };
+        for (key, value) in [
+            ("GameTimeDay", "jour"),
+            ("GameTimeDays", "jours"),
+            ("GameTimeHour", "heure"),
+            ("GameTimeHours", "heures"),
+            ("GameTimeMinute", "minute"),
+            ("GameTimeMinutes", "minutes"),
+            ("GameTimeShortSecond", "s"),
+            ("GameTimeShortSeconds", "s"),
+        ] {
+            lang.entries.push((key.into(), value.into()));
+        }
+        // Une journée pile reste en heures (24 à 36 h), comme le binaire.
+        assert_eq!(
+            game_time_text(&lang, 86_400_000).as_deref(),
+            Some("24 heures")
+        );
+        assert_eq!(
+            game_time_text(&lang, 43_200_000).as_deref(),
+            Some("12 heures")
+        );
+        assert_eq!(game_time_text(&lang, 3_600_000).as_deref(), Some("1 heure"));
+        assert_eq!(
+            game_time_text(&lang, 600_000).as_deref(),
+            Some("10 minutes")
+        );
+        // Au-delà de deux jours, les heures de plus de midi arrondissent.
+        assert_eq!(
+            game_time_text(&lang, 172_800_000).as_deref(),
+            Some("2 jours")
+        );
+        assert_eq!(
+            game_time_text(&lang, 226_800_000).as_deref(),
+            Some("3 jours")
+        );
+        // Secondes seules : libellé court, zéro de tête sous dix.
+        assert_eq!(game_time_text(&lang, 30_239).as_deref(), Some("30 s"));
+        assert_eq!(game_time_text(&lang, 5_000).as_deref(), Some("05 s"));
+        assert_eq!(game_time_text(&lang, -1).as_deref(), Some(""));
+    }
+
+    // 0072ea74 : `MessageFamilyComplete_Info` (`+\[22]%d/%s`) sur la fiche 9.
+    #[test]
+    fn family_bonus_line_uses_the_lang_template() {
+        let mut lang = LoadedLang { entries: vec![] };
+        // `ani_sloth` de `21_001` : `ints[0] = 30239`, `ints[4] = 50`.
+        let sloth = herite(0, [30_239, 29_999, 129_600_000, 50, 50, 1, 1, 0]);
+        assert_eq!(family_bonus(&lang, &sloth), None);
+        lang.entries
+            .push(("MessageFamilyComplete_Info".into(), "+\\[22]%d/%s".into()));
+        // Sans les libellés de durée, pas de ligne : aucun repli.
+        assert_eq!(family_bonus(&lang, &sloth), None);
+        lang.entries
+            .push(("GameTimeShortSeconds".into(), "s".into()));
+        let line = family_bonus(&lang, &sloth).unwrap();
+        assert_eq!(line.icon, 22);
+        assert_eq!(line.prefix, "+");
+        // 0070d970(sloth, 4) = 100 ; 0072cb8c(30239 ms) = « 30 s ».
+        assert_eq!(line.text, "100/30 s");
+        // Version anglaise de `22.pak_000.bin` : une journée donne « 1 day ».
+        lang.entries.clear();
+        for (key, value) in [
+            ("MessageFamilyComplete_Info", "+\\[22]%d/%s"),
+            ("GameTimeHour", "hour"),
+            ("GameTimeHours", "hours"),
+            ("GameTimeDay", "day"),
+            ("GameTimeDays", "days"),
+        ] {
+            lang.entries.push((key.into(), value.into()));
+        }
+        let parent = herite(0, [86_400_000, 3_600_000, 129_600_000, 50, 50, 1, 1, 0]);
+        assert_eq!(family_bonus(&lang, &parent).unwrap().text, "100/24 hours");
     }
 
     #[test]

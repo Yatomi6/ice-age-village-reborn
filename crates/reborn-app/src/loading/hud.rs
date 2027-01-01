@@ -2414,8 +2414,7 @@ impl Habitat {
                     self.open_quests();
                     if exit.after_level_panel_close(t, EXIT_SKIP_B34, EXIT_UI_17F2) {
                         if let Some(dialogue) = self.second_dialogue.borrow_mut().take() {
-                            if let Some(mut second) =
-                                super::SecondScreen::open(*exit, dialogue, t)
+                            if let Some(mut second) = super::SecondScreen::open(*exit, dialogue, t)
                             {
                                 second.update(t + 1_000);
                                 for _ in 0..reborn_core::tutorial::SECOND_STORY_LINES.len() {
@@ -4446,6 +4445,39 @@ fn debug_skip_tutorial_reaches_the_post_tutorial_village() {
             scene.habitat_start().is_some(),
             "origine du temps de l'habitat notée par 0073d19c"
         );
+    });
+}
+
+/// Panneau « famille réunie » (P2) avec la ligne de bonus de la fiche 9
+/// (`MessageFamilyComplete_Info`, recherche 268).
+///
+/// ```bash
+/// REBORN_TEST_CACHE=~/iav-cache REBORN_TEST_CAPTURE=/tmp/reunion \
+///   cargo test --locked -p reborn-app reunion_bonus_capture -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn reunion_bonus_capture() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let out = std::env::var("REBORN_TEST_CAPTURE").ok();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        let mut scene = screen.projection.take().unwrap();
+        let now = 10_000;
+        scene.passage.begin(now);
+        scene.update_camera(now, Stage::Tools, false);
+        assert!(hud.debug_play_tutorial(&mut scene, now));
+        screen.projection = Some(scene);
+        assert!(hud.reunion.is_some());
+        hud.guide6.set(GUIDE6_REUNION);
+        let size = [screen_width() as u32, screen_height() as u32];
+        clear_background(BLACK);
+        hud.draw(&screen, size, now, None);
+        if let Some(root) = &out {
+            get_screen_data().export_png(&format!("{root}/reunion.png"));
+        }
+        next_frame().await;
     });
 }
 
