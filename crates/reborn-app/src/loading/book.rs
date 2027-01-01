@@ -131,9 +131,20 @@ fn slot_origin(rows: &[Vec<i16>], index: usize) -> Option<Vec2> {
     (r[0] == 7).then(|| vec2(f32::from(r[2]), f32::from(r[3])))
 }
 
-/// Quantité imprimée sur la carte : `x%i` seulement si elle dépasse 1 et que
-/// le modèle n'est pas un habitat (`61cda4` teste `UI+0x1068[slot] > 1` puis
-/// `item+0x30 != 0`, le type).
+/// Décalage des 12 slots de l'inventaire : celui du panneau lui-même.
+///
+/// `005536bc` étire le panneau avec `x·W/960 − x` sur l'ancre de la fiche 0
+/// de `19_013` (`x = 482`). La grille de `19_013` suit ce décalage : la
+/// capture de référence montre le bouton « Place » de la première carte
+/// centré en 230,8 unités logiques, soit `145 + 88`, et la première case
+/// vide à 341 (`341 + 88 − 88`). À 1280 × 720 le décalage vaut 88.
+fn slot_shift(rows: &[Vec<i16>], w: i32) -> f32 {
+    let Some(anchor) = rows.first().map(|r| f32::from(r[2])) else {
+        return 0.;
+    };
+    anchor * w as f32 / 960. - anchor
+}
+
 fn quantity_label(count: i32, kind: Option<u16>) -> Option<String> {
     (count > 1 && kind.is_some_and(|k| k != 0)).then(|| format!("x{count}"))
 }
@@ -363,7 +374,7 @@ impl Book {
             return BookAction::Close;
         }
         if self.current.is_none() {
-            if let Some(name) = self.card_at(p) {
+            if let Some(name) = self.card_at(p, w) {
                 return BookAction::Place(name);
             }
         }
@@ -376,15 +387,16 @@ impl Book {
     /// Carte de l'inventaire sous le point : bouton `12 + 3k`, recentré sur
     /// `(X + 1, Y + 89)` (`664760`/`664778`, fiche 5 − fiche 4) sur la frame
     /// 58 de `28_000`.
-    fn card_at(&self, p: Vec2) -> Option<String> {
+    fn card_at(&self, p: Vec2, w: i32) -> Option<String> {
         let keys = self.inventory_keys.borrow();
         for k in 0..SLOT_COUNT {
             let Some(name) = k.checked_sub(SLOT_START).and_then(|i| keys.get(i)) else {
                 continue;
             };
-            let Some(at) = slot_origin(&self.inventory, SLOT_LABELS + 3 * k) else {
+            let Some(mut at) = slot_origin(&self.inventory, SLOT_LABELS + 3 * k) else {
                 continue;
             };
+            at.x += slot_shift(&self.inventory, w);
             let Some(plate) = self
                 .sheets
                 .get(&200)
@@ -439,23 +451,47 @@ impl Book {
                 }
             }
         };
-        let static_rows = if album {
-            &[1, 2, 3, 4, 32, 35, 36, 45, 46, 57][..]
+        // `55e500` parcourt les fiches par indice croissant : les fonds
+        // (fiches 1 à 4) passent avant la grille, les baguettes et les onglets
+        // (48…58 de `19_013`, 32…57 de `19_021`) après elle et recouvrent ses
+        // débordements latéraux.
+        // L'onglet Collections garde son ordre : ses baguettes (45/46/57)
+        // passent sous la ligne « Récompense ». L'onglet Inventaire, lui,
+        // dessine ses baguettes après la grille : elles masquent les deux
+        // colonnes hors écran qui dépassaient à gauche.
+        let (behind, tabs, baguettes) = if album {
+            (&[1, 2, 3, 4, 32, 35, 36, 45, 46, 57][..], &[][..], &[][..])
         } else {
-            &[1, 2, 48, 49, 50, 51, 52, 56, 57, 58][..]
+            (&[1, 2][..], &[48, 49, 50, 51, 52][..], &[56, 57, 58][..])
         };
-        for &i in static_rows {
+        for &i in behind {
             if let Some(at) = quest::origin(rows, i, w) {
                 paint(i, at)
             }
         }
-        for (i, key) in [
-            (if album { 34 } else { 53 }, "MessageInventory_Title"),
-            (if album { 44 } else { 54 }, "MessageCollection_Title"),
-        ] {
-            if let (Some(at), Some(text)) = (quest::origin(rows, i, w), lang.get(key)) {
-                label(3, text, at + size(&rows[i]) * 0.5, size(&rows[i]).x, true)
-            }
+        // Ordre de la table : onglets (51/52 ou 32/35/36), titres (53/54 ou
+        // 34/44), puis baguettes (56/57/58 ou 45/46/57).
+        macro_rules! titres_et_baguettes {
+            () => {
+                for &i in tabs {
+                    if let Some(at) = quest::origin(rows, i, w) {
+                        paint(i, at)
+                    }
+                }
+                for (i, key) in [
+                    (if album { 34 } else { 53 }, "MessageInventory_Title"),
+                    (if album { 44 } else { 54 }, "MessageCollection_Title"),
+                ] {
+                    if let (Some(at), Some(text)) = (quest::origin(rows, i, w), lang.get(key)) {
+                        label(3, text, at + size(&rows[i]) * 0.5, size(&rows[i]).x, true)
+                    }
+                }
+                for &i in baguettes {
+                    if let Some(at) = quest::origin(rows, i, w) {
+                        paint(i, at)
+                    }
+                }
+            };
         }
         if self.current.is_none() {
             // Onglet Inventaire : `00494a90` remplit les clés `UI+0x1050` et
@@ -473,10 +509,23 @@ impl Book {
                 })
                 .unwrap_or_default();
             *self.inventory_keys.borrow_mut() = items.iter().map(|(k, _)| k.clone()).collect();
+            // Fiche 3 de `19_013` : la grille est découpée au cadre du panneau
+            // (`73f004`), sinon les deux colonnes hors écran débordent.
+            let clip = quest::origin(rows, 3, w);
+            if let Some(clip) = clip {
+                let span = size(&rows[3]) * unit;
+                market::set_clip(Some((
+                    (clip.x * unit.x) as i32,
+                    (clip.y * unit.y) as i32,
+                    span.x as i32,
+                    span.y as i32,
+                )));
+            }
             for k in 0..SLOT_COUNT {
-                let Some(at) = slot_origin(rows, SLOT_LABELS + 3 * k) else {
+                let Some(mut at) = slot_origin(rows, SLOT_LABELS + 3 * k) else {
                     continue;
                 };
+                at.x += slot_shift(rows, w);
                 let Some((name, count)) = k.checked_sub(SLOT_START).and_then(|i| items.get(i))
                 else {
                     // 61cda4 sans article : carte vide, frame 8 de `28_001`.
@@ -529,15 +578,17 @@ impl Book {
                     label(0, text, at + CARD_PLACE, CARD_PLACE_WIDTH, false)
                 }
             }
+            market::set_clip(None);
+            titres_et_baguettes!();
             return;
         }
         let Some(index) = self.current else { return };
         let d = &self.entries[index];
-        // 5436e0 : la découpe de la grille est posée aux coordonnées de la
-        // fiche 42 elle-même, sans le décalage de panneau (`73f004(gfx,
-        // fiche42.x, 4db290(0x15, 42, 3), fiche42.w, fiche42.h)`), soit
-        // (19, 131, 910, 312) — et non (107, 131) comme la fiche dessinée.
-        let clip = xy(&rows[42]);
+        // Découpe de la grille : la fiche 42 (19, 131, 910, 312) suit le
+        // décalage du panneau comme le reste de `19_021`.
+        let Some(clip) = quest::origin(rows, 42, w) else {
+            return;
+        };
         let span = size(&rows[42]) * unit;
         market::set_clip(Some((
             (clip.x * unit.x) as i32,
@@ -627,6 +678,7 @@ impl Book {
                 self.sheets[&id].draw(frame, at * unit, unit * 0.5)
             }
         }
+        titres_et_baguettes!();
     }
 }
 #[test]
@@ -685,4 +737,18 @@ fn les_douze_slots_de_l_inventaire_suivent_la_table() {
     // Aucune fiche de slot ne porte de drapeau d'ancrage `005536bc`.
     assert_eq!(rows[SLOT_LABELS][10], 0);
     assert_eq!(rows[SLOT_LABELS + 33][10], 0);
+}
+
+/// La grille suit le panneau : décalage `x·W/960 − x` de l'ancre 482.
+#[test]
+fn le_decalage_de_la_grille_suit_le_cadre() {
+    let rows: Vec<Vec<i16>> = (0..60i16).map(|i| vec![1, i, 482, 0, 25, 0, 0]).collect();
+    // 1280 × 720, 1920 × 1080 : largeur logique 1137, décalage 88.
+    for w in [1137, 1024] {
+        let expected = 482. * w as f32 / 960. - 482.;
+        assert!((slot_shift(&rows, w) - expected).abs() < 0.01);
+    }
+    assert!((slot_shift(&rows, 1137) - 88.9).abs() < 0.1);
+    // Fenêtre plus étroite que 960 : décalage négatif, la grille recule.
+    assert!(slot_shift(&rows, 853) < 0.);
 }

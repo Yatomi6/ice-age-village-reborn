@@ -2169,7 +2169,7 @@ impl Habitat {
             if let Some(order) = self.order.take().filter(|_| confirm) {
 if self.from_inventory {
                     // L'objet quitte l'inventaire quand la pose est validée.
-                    scene.take_inventory(&order.name);
+                    scene.take_inventory(&order.name, now);
                 } else {
                     self.purchases[order.slot] += order.cost;
                     // 0070bdd0 : l'habitat acheté reçoit sa famille.

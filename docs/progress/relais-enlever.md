@@ -129,6 +129,41 @@ REBORN_SAVE_ON=0 REBORN_P55_LANG=1 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpRE
   -- --ignored --nocapture
 ```
 
+## Famille de l'habitat reposé
+
+`004de6e0` écrit la quantité `*(short *)(objet + 0xec)` : pour un habitat,
+c'est son nombre d'occupants. `498d84` le repose donc avec sa famille. Le
+client garde `Projection::residents` pendant le rangement, marque l'habitat
+dans `preview_order`, et `take_inventory(name, now)` rend l'effet d'arrivée 7
+(deux membres) ou 1 à la pose ; la quantité entière d'un habitat quitte
+l'inventaire.
+
+Parcours `enlever_habitat_journey` : habitat à deux occupants retiré
+(inventaire = 2), carte cliquée, pose confirmée → l'habitat revient avec ses
+deux paresseux (`/tmp/habitat-repose.png`) et l'inventaire est vide.
+
+## Alignement du panneau P13
+
+La première capture du propriétaire (carte à 54..228) n'était pas la cible.
+La bonne référence, en anglais sur 1920 x 1080, donne le bouton « Place » de
+la première carte centré en 230,8 unités logiques, soit `145 + 88`, la
+première case vide à 341, et la sixième colonne coupée à 1015 : **la grille
+suit le décalage du panneau** (`x·W/960 − x` de `005536bc`, x = 482 de la
+fiche 0, soit 88 à 1280 x 720 et 1920 x 1080) **et se découpe au cadre**
+(fiche 3 de `19_013`, 106..1016). Vérifié après correction : bords 319,1 /
+342,2 / 515,6 / 538,7 / 711,1 / 734,2 / 907,6 / 930,7 contre 318,2 / 340,7 /
+515,0 / 536,9 / 710,5 / 733,0 / 906,7 / 928,6, bouton 143,1..320,0 contre
+142,8..318,8. La découpe de l'onglet Collections reprend elle aussi le
+décalage du panneau.
+
+Reste un débordement à gauche : la colonne hors écran (slot 1) dépasse de
+~23 unités sous la baguette du panneau. `55e500` parcourt les fiches par
+indice croissant, donc les baguettes 56 à 58 de `19_013` sont peintes **après**
+la grille : `book.rs` dessine désormais les fonds (1, 2), puis la grille, puis
+les onglets 48…52, les titres 53/54 et enfin les baguettes 56…58. L'onglet
+Collections garde son ordre (ses baguettes 45/46/57 passent sous la ligne
+« Récompense »).
+
 ## Lancer depuis le worktree
 
 ```bash
