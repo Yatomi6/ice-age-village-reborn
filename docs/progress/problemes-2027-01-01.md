@@ -81,8 +81,20 @@ Quand on **clique sur une décoration** posée, son interface doit afficher son
 À rapprocher du problème **E** (zone d'influence et bonus pendant le
 déplacement) : même source (le bonus de la décoration), deux affichages.
 
+### K. Sélectionner en touchant l'entité visible, pas un point précis
+
+Pour **sélectionner une entité** (habitat, décoration, animal…), il ne faut pas
+avoir à cliquer **juste en un point précis** : un clic **sur ce qui est visible
+d'elle** — son **contour** — doit la sélectionner.
+
+Aujourd'hui la sélection se fait sur une zone ou un point trop étroit
+(`hit_animal`, `guide_target_polygon`, `disc_hit`). À rapprocher de **U002**
+(picking : comment un clic ouvre la fiche de l'objet) : le test doit suivre
+l'**empreinte visible** de l'entité (polygone du sprite, cadre de la ficelle,
+ou zone de collision au sol selon la source) et non un point.
+
 ## État des lots en cours / à lancer
 
 - Restent sur la tranche 1 : **dialogue de Sid** (fenêtre + Sid en bas),
   **Manny et Sid du mauvais côté / pas assez gros**.
-- À proposer : A, B, C, D, E, F, G, H, I, J.
+- À proposer : A, B, C, D, E, F, G, H, I, J, K.
