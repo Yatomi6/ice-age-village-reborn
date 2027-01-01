@@ -10,31 +10,53 @@ manque.
 
 ## Ouverts
 
-### C. Monticules de neige
+Aucun point de la liste du propriétaire n'est ouvert au 2 janvier 2027 : les
+cinq derniers signalements sont corrigés et attendent l'essai du propriétaire.
 
-Les **monticules de neige** du village ne sont pas là (manquent à l'image).
+## Corrigés — essai propriétaire en attente (2 janvier 2027)
 
-### E. Déplacement des décorations : zone et bonus
+### C. Monticules de neige — MVP livré
 
-Pendant le **déplacement d'une décoration**, il faut afficher :
-- sa **zone d'influence** ;
-- les **bonus** qu'elle octroie, au global, pour chaque bâtiment de sa zone.
+Les **amas de neige** interactifs sont implémentés : spawn sur les parcelles
+ouvertes (plafond 10, intervalles et croissance lus dans `21_000`, gate niveau
+joueur ≥ 3, hors pause/panneau/tutoriel), dessin `46_001` (tailles 1–3,
+dissipation), tap avec pièces/gland, incrément de la quête type 20 et retrait.
+L'entrée QA « Amas de neige » du menu debug (`F1`, onglet Progression) permet
+de les poser pour l'essai. Limites : U101, U102. Note :
+[relais-monticules-neige](relais-monticules-neige.md).
 
-### 13. Fenêtre de dialogue de Sid trop basse
+### E. Déplacement des décorations : zone et bonus — corrigé
 
-La fenêtre de dialogue de Sid (« Viens qu'on connecte nos cerveaux… ») est
-**mal positionnée** : elle doit être plus **haut**.
+Pendant le **déplacement d'une décoration**, la **zone d'influence** (empreinte
++ 3 tuiles, `#29adff` alpha 0,2 en 5 passes) et les **bulles de bonus**
+`MessageBuilding_Bonus` (police `1_001`, ombre) s'affichent au-dessus de chaque
+bâtiment receveur, avec le bonus cumulé à la position proposée ; la pose depuis
+boutique/inventaire suit le même chemin. La transposition de `bonus_for` sur
+les décors non carrés est corrigée. Limites : U100. Note :
+[relais-deco-zone-bonus](relais-deco-zone-bonus.md).
 
-### 15. Fenêtre bleue « vie de famille »
+### 13. Fenêtre de dialogue de Sid — corrigée
 
-Elle n'est **pas assez grande**, et le fond doit être **un peu grisé** à ce
-moment-là.
+La bulle P55 `QuestGiver` utilise la règle de hauteur de `00619f8c` (ligne
+comptée en plus, marge 30), garde le centre mesuré 227/640, rattache sa queue et
+ne mord plus la flèche orange (plafond −75 u). Le texte anglais retrouve ses
+3 lignes. Limites : U104. Note :
+[relais-sid-dialogue-haut](relais-sid-dialogue-haut.md).
 
-### O. Renommage du village après le tutoriel : interface
+### 15. Fenêtre bleue « vie de famille » — corrigée
 
-L'**interface de changement de nom du village** (panneau `0x33`, `19_051`) qui
-s'ouvre **après le tutoriel** n'est **pas bien faite** : rendu et ergonomie à
-reprendre (cadre, champs, textes, boutons), d'après l'original.
+La taille de P24 (`19_024`, `28_002` au profil HD 1,33) est vérifiée par test ;
+le **voile plein écran blanc alpha `0x66`** de `005f68d0`/`FUN_00740224` est
+posé avant les fiches de P24 et P8. Limites : U103. Note :
+[relais-fenetre-famille](relais-fenetre-famille.md).
+
+### O. Renommage du village après le tutoriel — corrigé
+
+Le panneau `0x33` est repeint au profil HD (cadre `28_002`, champ), avec la
+croix disque `f70`/`f71` dans l'anneau, le titre `1_000` et le bouton
+`MainContinue` en `1_003`, un champ aligné à gauche avec curseur et sélection,
+la répétition clavier, Ctrl+C/V/X, et Échap qui annule. Limites : U099. Note :
+[relais-renommage-ui](relais-renommage-ui.md).
 
 ## Fermés (validés par le propriétaire)
 
@@ -62,7 +84,7 @@ reprendre (cadre, champs, textes, boutons), d'après l'original.
 
 | Chantier | État |
 |---|---|
-| **Boutons GO** des quêtes + affichage de la quête du tutoriel | prompt `codex-quetes-go` |
+| **Boutons GO** des quêtes + affichage de la quête du tutoriel | intégré le 2 janvier (`7a784c0`) |
 | **Kung Fu Scrat** : jetons, interfaces, mini-jeu | prompt `codex-kung-fu-scrat` |
 | **Grands contenus** : bateau pirate, onglet Amis, Dino World | prompt `codex-grands-contenus` |
 | **Dino World** U091–U094 : scène, bascule, sauvegarde, Buck, quêtes | prompt `codex-dino-world-3` |
@@ -72,4 +94,5 @@ reprendre (cadre, champs, textes, boutons), d'après l'original.
 
 **U085** (boutique d'événement), **U091–U094** (Dino World), **U095–U097**
 (cinématiques), **U081/U082** (DLC, schéma 3.4.0), **U084** (3ᵉ solde), **U077 /
-U078** (vignette, prix), **U080**.
+U078** (vignette, prix), **U080**. Inconnues des correctifs du 2 janvier :
+**U099–U104**.

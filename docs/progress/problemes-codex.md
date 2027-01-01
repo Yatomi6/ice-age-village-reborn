@@ -206,7 +206,7 @@ Référence (hors dépôt) :
 
 ---
 
-## 5. Renommage du village — panneau 0x33 (lot `codex-renommage` intégré le 31 décembre : saisie complète, limite 15 unités, Entrée/fiche 6 pour valider, fiche 1 pour annuler, persistance dans `IceAgePlayerVO` v38 quand `REBORN_SAVE_ON=1`). **Retours du propriétaire à venir.**
+## 5. Renommage du village — panneau 0x33 (lots `codex-renommage` et `renommage-ui` ; **refonte UI le 2 janvier 2027**, essai propriétaire en attente)
 
 **Constat du propriétaire** : « il manque l'événement de **renommage du
 village** » (après la nurserie et les répliques pièces/glands). Le lot
@@ -223,11 +223,15 @@ village** » (après la nurserie et les répliques pièces/glands). Le lot
 - `research/243-renommage-village.md` (118 lignes) documente le cadre et les
   fiches.
 
-### Ce qui reste
+### Fait le 2 janvier 2027 (lot `renommage-ui`)
 
-- la **saisie** complète (validation, effacement, longueur max), l'écriture
-  définitive dans le profil et la relecture quand `REBORN_SAVE_ON=1` ;
-- vérifier par capture que le panneau 0x33 ressemble à l'original.
+- cadre `28_002` (fiche 2) et fond du champ (fiche 5) au profil HD 1,33 ;
+  croix disque `28_000` `f70`/`f71` peinte dans l'anneau, hit-test sur `f12` ;
+  bouton `f4`/`f5`, titre `1_000`, libellé `MainContinue` en `1_003` ;
+- champ aligné à gauche avec curseur clignotant, sélection (souris, Maj+flèches,
+  Ctrl+A), curseur déplaçable, répétition clavier, Ctrl+C/V/X ;
+- Échap annule le panneau (hook `main.rs`), croix et bouton avec états appuyés ;
+- tests : géométrie HD, éditeur, capture `naming_capture` ; reste U099.
 
 **Fichiers** : `crates/reborn-app/src/loading/hud.rs`, `loading.rs`,
 `crates/reborn-core/src/progression.rs`.

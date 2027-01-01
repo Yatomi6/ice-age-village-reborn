@@ -1,5 +1,39 @@
 # État d'avancement
 
+## 2 janvier 2027 — cinq correctifs (C, E, 13, 15, O)
+
+Cinq lots intégrés au-dessus de `codex-quetes-go` (`7a784c0`) et de la base du
+1er janvier : notes de relais [`monticules-neige`](docs/progress/relais-monticules-neige.md),
+[`deco-zone-bonus`](docs/progress/relais-deco-zone-bonus.md),
+[`sid-dialogue-haut`](docs/progress/relais-sid-dialogue-haut.md),
+[`fenetre-famille`](docs/progress/relais-fenetre-famille.md) et
+[`renommage-ui`](docs/progress/relais-renommage-ui.md). Essai propriétaire en
+attente ; inconnues reportées en U099–U104.
+
+- **C — Monticules de neige** : MVP des amas interactifs (`46_001`, spawn sur
+  parcelles ouvertes, gate niveau ≥ 3, croissance 30 s, plafond 10, tap avec
+  pièces/gland, quête kind 20) et entrée QA « Amas de neige » du menu debug.
+- **E — Déplacement de décoration** : zone d'influence `#29adff` (5 passes
+  alpha 0,2) et bulles `MessageBuilding_Bonus` (police `1_001`, ombre) par
+  bâtiment receveur ; transposition de `bonus_for` corrigée.
+- **13 — Dialogue de Sid** : hauteur P55 selon `00619f8c` (ligne comptée en
+  plus, marge 30), centre 227/640, queue rattachée, plafond −75, wrap EN à
+  3 lignes.
+- **15 — Fenêtre « vie de famille »** : voile blanc alpha `0x66` de `005f68d0`
+  avant les fiches de P24 et P8 ; taille HD 1,33 de `28_002` vérifiée par test.
+- **O — Renommage `0x33`** : cadre et champ HD, croix disque `f70`/`f71` dans
+  l'anneau, titre `1_000` et bouton `1_003`, champ éditable (curseur, sélection,
+  répétition, Ctrl+C/V/X), Échap annule via le hook `main.rs`.
+
+`cargo test --locked -p reborn-app` : 342 réussis, 0 échec, 36 ignorés ;
+`./dev check` complet (build, tests workspace, clippy, garde-fous, 88 tests
+Python) : OK. Captures de contrôle hors dépôt (`target/`).
+
+```bash
+cd /home/yatomi/code/perso/ice-age-village-reborn
+REBORN_P55_LANG=1 REBORN_DEBUG_MENU=1 ./dev run /var/tmp/reborn-p55.qVWSpREh
+```
+
 ## 1er janvier — menu de debug (outil de développement)
 
 [Menu de triche/débogage](docs/progress/relais-menu-debug.md) : panneau de
