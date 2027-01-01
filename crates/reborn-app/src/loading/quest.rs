@@ -355,14 +355,72 @@ impl Style {
     }
 }
 
-// 006cddc0 (mode 2), 006cd734 : branche spécifique de la première famille.
-// Le type 11 de cette espèce n'a pas de commande de déplacement.
-fn go_to_available(quest: &str, task: &TaskDef, count: u32, habitat: Option<&str>) -> bool {
-    quest == "Breeding1"
-        && task.kind == 10
-        && task.f0 == 2
-        && count < u32::from(task.c)
-        && habitat == Some(task.entity.as_str())
+#[derive(Clone, Copy, Default)]
+pub(in crate::loading) struct GoContext {
+    pub target_exists: bool,
+    pub target_type: Option<u16>,
+}
+
+// 006cddc0, consulted by 006cd734 and 006ce860. Unknown quest state is not
+// promoted to a positive result for the collection and Sid Diving cases.
+fn go_to_available(task: &TaskDef, count: u32, context: GoContext) -> bool {
+    if count >= u32::from(task.c) {
+        return false;
+    }
+    match task.kind {
+        1 => context.target_type != Some(4),
+        2 | 6 | 8 | 13..=17 | 25 | 27 | 30..=33 | 44 | 45 | 48 | 49 | 51 => true,
+        4 | 10 | 11 | 12 | 29 => {
+            if task.kind == 12 {
+                return task.c <= 1 && task.d == 0;
+            }
+            if task.kind == 11 && task.entity == "ani_sloth" && task.f0 == 2 {
+                return false;
+            }
+            context.target_exists || task.name == "Expansion1_Task1"
+        }
+        7 => task.name == "Expansion1_Task1",
+        21 | 50 => false,
+        _ => false,
+    }
+}
+
+fn task_text_row(count: u32, target: u32, skippable: bool) -> usize {
+    if count >= target {
+        16
+    } else if skippable {
+        15
+    } else {
+        17
+    }
+}
+
+pub(super) fn market_section(task: &TaskDef, target_type: Option<u16>) -> Option<i32> {
+    if matches!(
+        task.name.as_str(),
+        "UP8_HomeTree1_Task1" | "Decoration2_Task1" | "UP1Decoration2_Task1"
+    ) {
+        return None;
+    }
+    let section = |value| match value {
+        0 => Some(0),
+        1 => Some(1),
+        2 => Some(2),
+        3 => Some(7),
+        _ => None,
+    };
+    match task.f0 {
+        0 => Some(match task.d {
+            0 => 0,
+            2 => 2,
+            3 => 7,
+            _ => 1,
+        }),
+        1 if task.d == 1 && task.e as u16 != 0 => None,
+        1 => section(task.d),
+        2 => target_type.and_then(section),
+        _ => None,
+    }
 }
 
 struct GoTo {
@@ -387,15 +445,19 @@ fn go_to_hit(point: Vec2, center: Vec2, half: Vec2) -> bool {
 struct Objective {
     go_to: Option<GoTo>,
     icon: Option<Picture>,
+    raw_description: String,
     description: Caption,
     counter: Caption,
     count: u32,
+    target: u32,
+    text_row: usize,
 }
 
 struct TaskList {
     quest: String,
     mapping: Vec<Option<u32>>,
     frame: Picture,
+    completed: Picture,
     objectives: Vec<Objective>,
 }
 
@@ -537,7 +599,7 @@ impl Panel {
         def: &QuestDef,
         log: &QuestLog,
         phase: Phase,
-        habitat: Option<&str>,
+        scene: Option<&super::super::village::Projection>,
     ) -> Option<Self> {
         // 005e0850, 0165b5b0 : trois porteurs du village standard.
         let portrait = match carrier(def)? {
@@ -633,7 +695,7 @@ impl Panel {
                 }
                 captions.push((10, title));
                 list = Some(TaskList::load(
-                    cache, lang, def, log, &rows, &mapping, habitat,
+                    cache, lang, def, log, &rows, &mapping, scene,
                 )?);
             }
         }
@@ -662,62 +724,93 @@ impl Panel {
         for (objective, key) in list.objectives.iter_mut().zip(&def.tasks) {
             let task = log.tasks.get(key)?;
             let count = objective_count(log, def, task);
-            if count >= u32::from(task.c) {
+            let target = u32::from(task.c);
+            let text_row = task_text_row(count, target, task.f1 > 0);
+            if count >= target {
                 objective.go_to = None;
             }
-            if count != objective.count {
+            if count != objective.count || text_row != objective.text_row {
                 objective.counter = Caption::load(
                     cache,
                     "1_000",
                     &format!("{} / {}", count, task.c),
-                    self.rows[17][5],
+                    self.rows[text_row][5],
+                    &list.mapping,
+                )?;
+                objective.description = Caption::load(
+                    cache,
+                    "1_000",
+                    &objective.raw_description,
+                    self.rows[text_row][5],
                     &list.mapping,
                 )?;
                 objective.count = count;
+                objective.text_row = text_row;
             }
         }
         Some(())
     }
 
-    // Profil neuf seulement (recherche 186) : le bouton est construit par
-    // go_to_available pour la tâche 10 de l’habitat déjà placé.
-    pub(super) fn guides_first_family(&self, log: &QuestLog) -> bool {
-        let Some(list) = &self.list else { return false };
-        let Some(def) = log.active_def().filter(|d| d.name == list.quest) else {
-            return false;
-        };
-        list.objectives
-            .iter()
-            .zip(&def.tasks)
-            .any(|(obj, key)| obj.go_to.is_some() && !log.is_task_done(&list.quest, key))
+    pub(super) fn guides_first_family(&self, task: &TaskDef) -> bool {
+        self.phase == Phase::Tasks
+            && self
+                .list
+                .as_ref()
+                .is_some_and(|list| list.quest == "Breeding1")
+            && task.kind == 10
+            && task.name == "Breeding1_Task1"
     }
 
-    pub(super) fn go_to_habitat(&self, point: Vec2, width: i32, log: &QuestLog) -> bool {
-        let Some(list) = &self.list else { return false };
+    pub(super) fn go_closes_without_route(&self, task: &TaskDef) -> bool {
+        self.guides_first_family(task)
+            || matches!(
+                task.name.as_str(),
+                "VisitFriend1_Task1"
+                    | "UP3_AddRandom1_Task1"
+                    | "UP2_TutorialSC2_Task1"
+                    | "Inventory1_Task1"
+                    | "Expansion1_Task1"
+            )
+            || self.list.as_ref().is_some_and(|list| {
+                matches!(
+                    list.quest.as_str(),
+                    "SocialCurrency2" | "UP2TutorialSC2" | "UP2TutorialSC1"
+                )
+            })
+    }
+
+    pub(super) fn go_to_task_at(&self, point: Vec2, width: i32, log: &QuestLog) -> Option<TaskDef> {
+        let Some(list) = &self.list else { return None };
         let Some(def) = log.active_def().filter(|d| d.name == list.quest) else {
-            return false;
+            return None;
         };
         let (Some(start), Some(half)) = (origin(&self.rows, 11, width), list.frame.half_size())
         else {
-            return false;
+            return None;
         };
         list.objectives
             .iter()
             .zip(&def.tasks)
             .enumerate()
-            .any(|(i, (obj, key))| {
+            .find_map(|(i, (obj, key))| {
                 let Some(button) = &obj.go_to else {
-                    return false;
+                    return None;
                 };
                 if log.is_task_done(&list.quest, key) {
-                    return false;
+                    return None;
                 }
                 let center = row_pivot(&self.rows, start, half, i) + row_offset(&self.rows, 19);
                 button
                     .image
                     .half_size()
-                    .is_some_and(|size| go_to_hit(point, center, size))
+                    .filter(|size| go_to_hit(point, center, *size))
+                    .and_then(|_| log.tasks.get(key).cloned())
             })
+    }
+
+    #[cfg(test)]
+    pub(super) fn go_to_habitat(&self, point: Vec2, width: i32, log: &QuestLog) -> bool {
+        self.go_to_task_at(point, width, log).is_some()
     }
 
     // 0055e1c8 → 006642c0, T1 active. Alignement 3 sur la frame
@@ -852,10 +945,11 @@ impl TaskList {
         log: &QuestLog,
         rows: &[Vec<i16>],
         mapping: &[Option<u32>],
-        habitat: Option<&str>,
+        scene: Option<&super::super::village::Projection>,
     ) -> Option<Self> {
         let frame = Picture::load(cache, &rows[13])?;
         frame.half_size()?;
+        let completed = Picture::load(cache, &rows[14])?;
         let mut objectives = Vec::new();
         for key in &def.tasks {
             let task = log.tasks.get(key)?;
@@ -865,17 +959,21 @@ impl TaskList {
             if icon.is_none() {
                 eprintln!("U038 : icône indisponible pour {}", task.name);
             }
-            let raw = lang.get(&task.loc_key)?;
-            let description = Caption::load(cache, "1_000", raw, rows[17][5], mapping)?;
+            let raw_description = lang.get(&task.loc_key)?.to_owned();
             let count = objective_count(log, def, task);
+            let target = u32::from(task.c);
+            let text_row = task_text_row(count, target, task.f1 > 0);
+            let description =
+                Caption::load(cache, "1_000", &raw_description, rows[text_row][5], mapping)?;
             let counter = Caption::load(
                 cache,
                 "1_000",
                 &format!("{} / {}", count, task.c),
-                rows[17][5],
+                rows[text_row][5],
                 mapping,
             )?;
-            let go_to = if go_to_available(&def.name, task, count, habitat) {
+            let context = scene.map_or_else(GoContext::default, |scene| scene.go_context(task));
+            let go_to = if go_to_available(task, count, context) {
                 // 006ce860, profil standard : frame au repos de la fiche 19.
                 let image = Picture::load(cache, &rows[19])?;
                 image.half_size()?;
@@ -893,15 +991,19 @@ impl TaskList {
             objectives.push(Objective {
                 go_to,
                 icon,
+                raw_description,
                 description,
                 counter,
                 count,
+                target,
+                text_row,
             });
         }
         Some(Self {
             quest: def.name.clone(),
             mapping: mapping.to_vec(),
             frame,
+            completed,
             objectives,
         })
     }
@@ -922,6 +1024,9 @@ impl TaskList {
         for (i, obj) in self.objectives.iter().enumerate() {
             let relative = row_pivot(rows, start, half, i);
             self.frame.draw(relative + offset(13), unit);
+            if obj.count >= obj.target {
+                self.completed.draw(relative + row_offset(rows, 14), unit);
+            }
             if let Some(button) = &obj.go_to {
                 button.image.draw(relative + offset(19), unit);
                 button
@@ -932,7 +1037,7 @@ impl TaskList {
             if let Some(icon) = &obj.icon {
                 icon.draw_icon(relative + middle(18), &rows[18], unit);
             }
-            let center = relative + middle(17);
+            let center = relative + middle(obj.text_row);
             // 006cfa08 : local_170 (compteur), puis local_110 (libellé).
             let y = center.y - ((obj.counter.block() + obj.description.block() + 9) >> 1) as f32;
             obj.counter.paint(
@@ -1153,23 +1258,22 @@ mod tests {
         let mut log = build(vec![first.clone(), unrelated, next.clone()]);
         assert!(accept_offer(&mut log, Some(0), 100));
         assert!(go_to_available(
-            &first.name,
             &log.tasks["buy"],
             0,
-            Some("test")
+            GoContext {
+                target_exists: true,
+                target_type: Some(3),
+            }
         ));
-        assert!(!go_to_available(&first.name, &log.tasks["buy"], 0, None));
-        assert!(!go_to_available(
-            &first.name,
-            &log.tasks["buy"],
-            1,
-            Some("test")
-        ));
-        assert!(!go_to_available(
-            &first.name,
+        assert!(!go_to_available(&log.tasks["buy"], 0, GoContext::default()));
+        assert!(!go_to_available(&log.tasks["buy"], 1, GoContext::default()));
+        assert!(go_to_available(
             &log.tasks["install"],
             0,
-            Some("test")
+            GoContext {
+                target_exists: true,
+                target_type: Some(3),
+            }
         ));
         use reborn_core::breeding::{AdoptionError, Baby, Nursery};
         use reborn_formats::breeding::{BreedingFile, NurserySlot};
@@ -1327,15 +1431,8 @@ mod tests {
             assert!(log.is_completed("CompleteFamily1"));
             for name in ["CollectFamily1", "Coins1", "KungFuScrat1"] {
                 let def = log.def(name).unwrap();
-                let panel = Panel::load(
-                    &cache,
-                    &hud.quest_lang,
-                    def,
-                    &log,
-                    Phase::Tasks,
-                    hud.habitat_entity.as_deref(),
-                )
-                .unwrap_or_else(|| panic!("{name}"));
+                let panel = Panel::load(&cache, &hud.quest_lang, def, &log, Phase::Tasks, None)
+                    .unwrap_or_else(|| panic!("{name}"));
                 let list = panel.list.unwrap();
                 assert_eq!(list.objectives.len(), def.tasks.len());
                 assert!(list.objectives.iter().all(|obj| obj.icon.is_some()));
@@ -1445,6 +1542,180 @@ mod tests {
     }
 
     #[test]
+    fn go_to_is_available_for_an_unfinished_non_tutorial_target_task() {
+        let task = TaskDef {
+            name: "Placement1_Task1".to_owned(),
+            a: 0,
+            kind: 4,
+            c: 1,
+            d: 0,
+            e: 0,
+            loc_key: "Quest_Task_Placement1_Task1".to_owned(),
+            f0: 2,
+            f1: 0,
+            pack: String::new(),
+            entity: "ani_sloth".to_owned(),
+            entities: Vec::new(),
+        };
+        let context = GoContext {
+            target_exists: true,
+            target_type: Some(3),
+        };
+
+        assert!(go_to_available(&task, 0, context));
+        assert!(!go_to_available(&task, 1, context));
+    }
+
+    #[test]
+    fn go_to_presence_matches_the_sourced_task_kinds_and_guards() {
+        let task = |name: &str, kind, f0, entity: &str| TaskDef {
+            name: name.into(),
+            a: 0,
+            kind,
+            c: 1,
+            d: 0,
+            e: 0,
+            loc_key: String::new(),
+            f0,
+            f1: 0,
+            pack: String::new(),
+            entity: entity.into(),
+            entities: Vec::new(),
+        };
+        let no_target = GoContext::default();
+        let target = GoContext {
+            target_exists: true,
+            target_type: Some(3),
+        };
+        for kind in [
+            2, 6, 8, 13, 14, 15, 16, 17, 25, 27, 30, 31, 32, 33, 44, 45, 48, 49, 51,
+        ] {
+            assert!(go_to_available(&task("task", kind, 0, ""), 0, no_target));
+        }
+        assert!(go_to_available(
+            &task("task", 1, 0, "ani_sloth"),
+            0,
+            no_target
+        ));
+        assert!(go_to_available(
+            &task("task", 1, 0, "ani_sloth"),
+            0,
+            GoContext {
+                target_type: Some(3),
+                ..no_target
+            }
+        ));
+        assert!(!go_to_available(
+            &task("task", 1, 0, "ani_sloth"),
+            0,
+            GoContext {
+                target_type: Some(4),
+                ..no_target
+            }
+        ));
+        assert!(go_to_available(&task("task", 4, 2, "ani_sloth"), 0, target));
+        assert!(!go_to_available(
+            &task("task", 4, 2, "ani_sloth"),
+            0,
+            no_target
+        ));
+        assert!(go_to_available(
+            &task("task", 10, 2, "ani_sloth"),
+            0,
+            target
+        ));
+        assert!(!go_to_available(
+            &task("task", 10, 2, "ani_sloth"),
+            0,
+            no_target
+        ));
+        assert!(!go_to_available(
+            &task("task", 11, 2, "ani_sloth"),
+            0,
+            target
+        ));
+        assert!(go_to_available(
+            &task("task", 29, 2, "ani_sloth"),
+            0,
+            target
+        ));
+        assert!(!go_to_available(
+            &task("task", 29, 2, "ani_sloth"),
+            0,
+            no_target
+        ));
+        assert!(go_to_available(&task("task", 12, 2, ""), 0, no_target));
+        let mut too_many = task("task", 12, 0, "");
+        too_many.c = 2;
+        assert!(!go_to_available(&too_many, 0, no_target));
+        assert!(go_to_available(
+            &task("Expansion1_Task1", 7, 0, ""),
+            0,
+            no_target
+        ));
+        assert!(!go_to_available(&task("task", 4, 3, ""), 0, no_target));
+        assert!(go_to_available(
+            &task("Expansion1_Task1", 4, 3, ""),
+            0,
+            no_target
+        ));
+        assert!(!go_to_available(&task("task", 21, 0, ""), 0, no_target));
+        assert!(!go_to_available(&task("task", 50, 0, ""), 0, no_target));
+    }
+
+    #[test]
+    fn task_text_uses_the_in_progress_complete_and_skippable_rows() {
+        assert_eq!(task_text_row(0, 1, false), 17);
+        assert_eq!(task_text_row(1, 1, false), 16);
+        assert_eq!(task_text_row(0, 1, true), 15);
+        assert_eq!(task_text_row(1, 1, true), 16);
+    }
+
+    #[test]
+    fn market_section_uses_only_the_sourced_task_fields() {
+        let mut task = TaskDef {
+            name: "task".into(),
+            a: 0,
+            kind: 1,
+            c: 1,
+            d: 0,
+            e: 0,
+            loc_key: String::new(),
+            f0: 0,
+            f1: 0,
+            pack: String::new(),
+            entity: "ani_sloth".into(),
+            entities: Vec::new(),
+        };
+
+        assert_eq!(market_section(&task, None), Some(0));
+        task.d = 2;
+        assert_eq!(market_section(&task, None), Some(2));
+        task.d = 3;
+        assert_eq!(market_section(&task, None), Some(7));
+        task.d = 1;
+        assert_eq!(market_section(&task, None), Some(1));
+        task.f0 = 1;
+        assert_eq!(market_section(&task, None), Some(1));
+        task.e = 0x1_0000;
+        assert_eq!(market_section(&task, None), Some(1));
+        task.e = 1;
+        assert_eq!(market_section(&task, None), None);
+        task.f0 = 2;
+        task.e = 0;
+        assert_eq!(market_section(&task, Some(3)), Some(7));
+        assert_eq!(market_section(&task, Some(4)), None);
+        for name in [
+            "UP8_HomeTree1_Task1",
+            "Decoration2_Task1",
+            "UP1Decoration2_Task1",
+        ] {
+            task.name = name.into();
+            assert_eq!(market_section(&task, Some(3)), None);
+        }
+    }
+
+    #[test]
     #[ignore = "cache privé et affichage graphique requis"]
     fn go_to_private_cache() {
         let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
@@ -1453,12 +1724,20 @@ mod tests {
             assert!(log.accept("Breeding1", 100));
             let def = log.active_def().unwrap();
             let mut screen = LoadingScreen::load(&cache).unwrap();
-            let habitat = Some("ani_sloth");
+            screen.projection.as_mut().unwrap().passage.begin(0);
+            screen
+                .projection
+                .as_ref()
+                .unwrap()
+                .update_camera(3000, reborn_core::tutorial::Stage::Exhausted, false)
+                .unwrap();
             for index in [0, 1] {
+                let scene = screen.projection.as_ref().unwrap();
                 let lang =
                     LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin"))).unwrap();
                 assert!(!lang.get("Quest_GoToBTN").unwrap().is_empty());
-                let panel = Panel::load(&cache, &lang, def, &log, Phase::Tasks, habitat).unwrap();
+                let panel =
+                    Panel::load(&cache, &lang, def, &log, Phase::Tasks, Some(scene)).unwrap();
                 let size = [
                     macroquad::prelude::screen_width() as u32,
                     macroquad::prelude::screen_height() as u32,
@@ -1466,6 +1745,17 @@ mod tests {
                 let width = size[0] * 640 / size[1];
                 let view = Viewport::new([width, 640], size).unwrap();
                 macroquad::prelude::clear_background(macroquad::prelude::BLACK);
+                scene
+                    .draw(
+                        size,
+                        3000,
+                        reborn_core::tutorial::Stage::Exhausted,
+                        false,
+                        false,
+                        false,
+                        None,
+                    )
+                    .unwrap();
                 panel.draw(
                     &screen,
                     view,
@@ -1473,6 +1763,52 @@ mod tests {
                     width as i32,
                     0,
                 );
+                if index == 1 {
+                    if let Ok(path) = std::env::var("REBORN_TEST_CAPTURE") {
+                        get_screen_data().export_png(&path);
+                    }
+                    if let Ok(path) = std::env::var("REBORN_TEST_CAPTURE_DONE") {
+                        let mut completed = QuestLog::load(&cache).unwrap();
+                        assert!(completed.accept("Breeding1", 100));
+                        completed.on_village_entity_event(10, "ani_sloth", 1, 101);
+                        let completed_panel = Panel::load(
+                            &cache,
+                            &lang,
+                            def,
+                            &completed,
+                            Phase::Tasks,
+                            Some(screen.projection.as_ref().unwrap()),
+                        )
+                        .unwrap();
+                        assert_eq!(
+                            completed_panel.list.as_ref().unwrap().objectives[0].text_row,
+                            16
+                        );
+                        macroquad::prelude::clear_background(macroquad::prelude::BLACK);
+                        screen
+                            .projection
+                            .as_ref()
+                            .unwrap()
+                            .draw(
+                                size,
+                                3000,
+                                reborn_core::tutorial::Stage::Exhausted,
+                                false,
+                                false,
+                                false,
+                                None,
+                            )
+                            .unwrap();
+                        completed_panel.draw(
+                            &screen,
+                            view,
+                            vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.),
+                            width as i32,
+                            0,
+                        );
+                        get_screen_data().export_png(&path);
+                    }
+                }
                 let hint = panel.hint.as_ref().unwrap();
                 assert!(!hint.text.labels.texts[0].is_empty());
                 let header = &panel.images[0].1.sprite.header;
@@ -1507,22 +1843,213 @@ mod tests {
                 assert!(!panel.go_to_habitat(close, width as i32, &log));
                 let hud = screen.preview.as_mut().unwrap();
                 assert!(hud.quests.get_mut().accept(&def.name, 100));
-                let scene = screen.projection.as_mut().unwrap();
-                scene.passage.begin(0);
-                scene
+                screen.projection.as_mut().unwrap().passage.begin(0);
+                screen
+                    .projection
+                    .as_ref()
+                    .unwrap()
                     .update_camera(3000, reborn_core::tutorial::Stage::Exhausted, false)
                     .unwrap();
-                let reopened =
-                    Panel::load(&cache, &lang, def, &log, Phase::Tasks, habitat).unwrap();
-                for (panel, point) in [(panel, button), (reopened, close)] {
+                let reopened = Panel::load(
+                    &cache,
+                    &lang,
+                    def,
+                    &log,
+                    Phase::Tasks,
+                    Some(screen.projection.as_ref().unwrap()),
+                )
+                .unwrap();
+                for (panel, point, guide) in [(panel, button, true), (reopened, close, false)] {
                     hud.quest_panel.replace(Some(panel));
                     assert!(hud.release_at(size, point * unit, 101, None));
                     assert!(hud.quest_panel.borrow().is_none());
-                    assert!(hud.guide_habitat.replace(false));
-                    scene.guide_to_habitat(3000).unwrap();
+                    assert_eq!(hud.guide_habitat.replace(false), guide);
+                    if guide {
+                        screen
+                            .projection
+                            .as_mut()
+                            .unwrap()
+                            .guide_to_habitat(3000)
+                            .unwrap();
+                    }
                     assert_eq!(hud.quests.get_mut().remaining_tasks(&def.name), 2);
                 }
             }
+        });
+    }
+
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn go_to_placement_private_cache() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let mut log = QuestLog::load(&cache).unwrap();
+            let def = log.def("Placement1").unwrap().clone();
+            assert!(log.accept(&def.name, 100));
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            screen.projection.as_mut().unwrap().passage.begin(0);
+            screen
+                .projection
+                .as_ref()
+                .unwrap()
+                .update_camera(1000, reborn_core::tutorial::Stage::Exhausted, false)
+                .unwrap();
+            let scene = screen.projection.as_ref().unwrap();
+            let (task_index, task) = def
+                .tasks
+                .iter()
+                .enumerate()
+                .filter_map(|(index, key)| log.tasks.get(key).map(|task| (index, task.clone())))
+                .find(|(_, task)| {
+                    matches!(task.kind, 4 | 29)
+                        && task.f0 == 2
+                        && task.c == 1
+                        && task.d == 0
+                        && task.e == 0
+                        && go_to_available(task, 0, scene.go_context(task))
+                })
+                .expect("Placement1 has no sourced GO target in the private village");
+            let lang = LoadedLang::load(&cache.join("lang/22.pak_001.bin")).unwrap();
+            let panel = Panel::load(&cache, &lang, &def, &log, Phase::Tasks, Some(scene)).unwrap();
+            let mut refreshed_panel =
+                Panel::load(&cache, &lang, &def, &log, Phase::Tasks, Some(scene)).unwrap();
+            let size = [
+                macroquad::prelude::screen_width() as u32,
+                macroquad::prelude::screen_height() as u32,
+            ];
+            let width = size[0] * 640 / size[1];
+            let view = Viewport::new([width, 640], size).unwrap();
+            let start = origin(&panel.rows, 11, width as i32).unwrap();
+            let list = panel.list.as_ref().unwrap();
+            for (index, key) in def.tasks.iter().enumerate() {
+                let task = &log.tasks[key];
+                if matches!(task.kind, 4 | 29) && scene.go_context(task).target_exists {
+                    assert!(list.objectives[index].go_to.is_some());
+                    let at = row_pivot(&panel.rows, start, list.frame.half_size().unwrap(), index)
+                        + row_offset(&panel.rows, 19);
+                    assert_eq!(
+                        panel.go_to_task_at(at, width as i32, &log).unwrap().name,
+                        task.name
+                    );
+                }
+            }
+            assert!(list.objectives[task_index].go_to.is_some());
+            let button = row_pivot(
+                &panel.rows,
+                start,
+                list.frame.half_size().unwrap(),
+                task_index,
+            ) + row_offset(&panel.rows, 19);
+            assert_eq!(
+                panel
+                    .go_to_task_at(button, width as i32, &log)
+                    .unwrap()
+                    .name,
+                task.name
+            );
+            macroquad::prelude::clear_background(macroquad::prelude::BLACK);
+            scene
+                .draw(
+                    size,
+                    1000,
+                    reborn_core::tutorial::Stage::Exhausted,
+                    false,
+                    false,
+                    false,
+                    None,
+                )
+                .unwrap();
+            panel.draw(
+                &screen,
+                view,
+                vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.),
+                width as i32,
+                1000,
+            );
+            if let Ok(path) = std::env::var("REBORN_TEST_CAPTURE_GO") {
+                get_screen_data().export_png(&path);
+            }
+            let unit = vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.);
+            let mut hud = screen.preview.take().unwrap();
+            let arrow_before = scene
+                .go_target_arrow(
+                    width,
+                    &task,
+                    1000,
+                    hud.pointer_frame_height(GO_POINTER, 1000).unwrap(),
+                )
+                .unwrap();
+            assert!(hud.quests.get_mut().accept(&def.name, 100));
+            let scene = screen.projection.as_mut().unwrap();
+            let before = scene.camera_center_for_test().unwrap();
+            hud.quest_panel.replace(Some(panel));
+            assert!(hud.release_at_with_scene(
+                size,
+                button * unit,
+                1000,
+                None,
+                Some(&mut *scene),
+                1000,
+            ));
+            assert!(hud.quest_panel.borrow().is_none());
+            assert!(!hud.guide_habitat.get());
+            assert_eq!(
+                hud.go_pointer_task
+                    .borrow()
+                    .as_ref()
+                    .map(|(quest, target)| (quest.as_str(), target.name.as_str())),
+                Some((def.name.as_str(), task.name.as_str()))
+            );
+            assert_eq!(
+                hud.active_go_pointer_task()
+                    .as_ref()
+                    .map(|target| target.name.as_str()),
+                Some(task.name.as_str())
+            );
+            scene
+                .update_camera(1500, reborn_core::tutorial::Stage::Exhausted, false)
+                .unwrap();
+            assert_ne!(before, scene.camera_center_for_test().unwrap());
+            let arrow = scene
+                .go_target_arrow(
+                    width,
+                    &task,
+                    1500,
+                    hud.pointer_frame_height(GO_POINTER, 1500).unwrap(),
+                )
+                .unwrap();
+            assert!(arrow.x.is_finite() && arrow.y.is_finite());
+            assert_ne!(arrow_before, arrow);
+            let scene = screen.projection.as_ref().unwrap();
+            macroquad::prelude::clear_background(macroquad::prelude::BLACK);
+            scene
+                .draw(
+                    size,
+                    1500,
+                    reborn_core::tutorial::Stage::Exhausted,
+                    false,
+                    false,
+                    false,
+                    None,
+                )
+                .unwrap();
+            hud.draw_pointer(GO_POINTER, arrow, 1500, unit);
+            if let Ok(path) = std::env::var("REBORN_TEST_CAPTURE_GO") {
+                get_screen_data().export_png(&path);
+            }
+            {
+                let quest_log = hud.quests.get_mut();
+                quest_log.on_village_entity_event(task.kind, &task.entity, 1, 1501);
+                quest_log.on_village_objective(task.kind, &task.entity, 1501);
+                assert!(quest_log.is_task_done(&def.name, &task.name));
+                refreshed_panel.refresh_counts(quest_log, &cache).unwrap();
+                let objective = &refreshed_panel.list.as_ref().unwrap().objectives[task_index];
+                assert_eq!(objective.count, u32::from(task.c));
+                assert_eq!(objective.text_row, 16);
+                assert!(objective.go_to.is_none());
+            }
+            assert!(hud.active_go_pointer_task().is_none());
+            assert!(hud.go_pointer_task.borrow().is_none());
         });
     }
 }

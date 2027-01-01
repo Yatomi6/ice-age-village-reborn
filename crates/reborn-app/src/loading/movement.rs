@@ -1147,6 +1147,7 @@ mod tests {
                 rotated: false,
                 alternate: None,
             }),
+            model_index: Some(0),
         }
         .at(r)
         .unwrap()

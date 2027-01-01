@@ -259,6 +259,8 @@ pub struct TaskDef {
     pub e: u32,
     pub loc_key: String,
     pub f0: u16,
+    /// Raw auxiliary task value; the P8 skip/display guard reads task `+0x80`
+    /// in `006ce860` (runtime mapping still has medium confidence).
     pub f1: u32,
     pub pack: String,
     pub entity: String,
