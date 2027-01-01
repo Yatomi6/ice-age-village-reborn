@@ -15,6 +15,20 @@ porte-monnaie et gain d'XP vérifiés sur le HUD.
 
 `REBORN_DEBUG_MENU=open REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
 
+## 1er janvier 2027 — Dino World, sources et limites
+
+[Note 277](research/277-dino-world.md). Confirmés : seuils `21_018` (accès
+anticipé au niveau 25, gratuit au niveau 35), dialogues de monde et sélection
+des deux ressources de carte. Ajout du filtre `list_a` par `World` au catalogue
+et du chemin de parcelles `IceAgeMap` / `IceAgeDinoMap`; tests synthétiques
+vérifiant les catalogues croisés et l'isolation de sauvegarde.
+
+Le cache local contient `start_dino.data`, mais le client n'a toujours qu'une
+projection de `start.data`. Le dispatch complet de bascule, la scène jungle et
+les sauvegardes Dino autres que les parcelles restent ouverts (U091–U094).
+Aucune capture Dino n'est produite : le client ne peut pas afficher ce monde
+sans inventer un écran ou un chemin d'entrée.
+
 ## 30 décembre — boutique, profil neuf
 
 [Soldes](research/98-soldes.md), [marqueur](research/98-marqueur.md)

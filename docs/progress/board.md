@@ -32,6 +32,7 @@ Légende d'état : `à décoder`, `spec prête`, `implémenté`, `vérifié visu
 | 9 | **VIP, offres et événements** | à décoder | U012 |
 | 10 | **Paramètres et langues** | à décoder | U013 |
 | 11 | **Boucle de jeu** : économie, production, timers, sauvegarde (une fois les écrans précédents sourcés) | à décoder | U016–U020 |
+| 12 | **Dino World** : entrée/sortie, scène jungle, catalogue et état par monde | à décoder | U091–U094 |
 
 Pour les exports Ghidra, voir le [guide des appels, arguments et écritures de champs](tranche-1-sonde.md).
 
