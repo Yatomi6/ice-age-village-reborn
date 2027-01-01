@@ -21,6 +21,8 @@
 //! Nouveautés, Animaux, Attractions, Décorations, Amis et Spécial, dans cet
 //! ordre. Aucune valeur n'est déduite d'une capture ou d'un portefeuille modifié.
 
+use crate::collections::World;
+
 /// Entrée de la liste active `UI+0x10b0` : `(index visuel, catégorie)`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ShopCategory {
@@ -110,12 +112,43 @@ pub fn market_catalog<'a>(
         &'a reborn_formats::tables::ShopEntry,
     )>,
 > {
+    market_catalog_for_world(
+        models,
+        offers,
+        settings,
+        level,
+        section,
+        World::Ice,
+        allow_model,
+    )
+}
+
+/// `00621a90` catalogue filtré par le drapeau monde `list_a` de `21_001` /
+/// `21_002` : 0 pour la glace, 1 pour Dino World.
+pub fn market_catalog_for_world<'a>(
+    models: &'a [reborn_formats::tables::ElementDef],
+    offers: &'a [reborn_formats::tables::ShopEntry],
+    settings: &[reborn_formats::tables::IndexedFloat],
+    level: u16,
+    section: i32,
+    world: World,
+    allow_model: &dyn Fn(&str) -> bool,
+) -> Option<
+    Vec<(
+        &'a reborn_formats::tables::ElementDef,
+        &'a reborn_formats::tables::ShopEntry,
+    )>,
+> {
     let get = |id| {
         settings
             .iter()
             .find(|s| s.index == id)
             .map(|s| s.value)
             .filter(|v| v.is_finite())
+    };
+    let world_flag = match world {
+        World::Ice => 0,
+        World::Dino => 1,
     };
     let rank = f32::from(level);
     let limited = rank < get(823)?;
@@ -178,7 +211,7 @@ pub fn market_catalog<'a>(
             || m.flags_a[2] != 0
             || m.flags_a[3] != 0
             || m.v138 & 6 != 6
-            || !m.list_a.contains(&0)
+            || !m.list_a.contains(&world_flag)
         {
             continue;
         }
@@ -214,8 +247,25 @@ pub fn initial_animals<'a>(
         &'a reborn_formats::tables::ShopEntry,
     )>,
 > {
+    initial_animals_for_world(models, offers, settings, level, World::Ice, allow_model)
+}
+
+/// Animaux accessibles du catalogue pour le monde demandé.
+pub fn initial_animals_for_world<'a>(
+    models: &'a [reborn_formats::tables::ElementDef],
+    offers: &'a [reborn_formats::tables::ShopEntry],
+    settings: &[reborn_formats::tables::IndexedFloat],
+    level: u16,
+    world: World,
+    allow_model: &dyn Fn(&str) -> bool,
+) -> Option<
+    Vec<(
+        &'a reborn_formats::tables::ElementDef,
+        &'a reborn_formats::tables::ShopEntry,
+    )>,
+> {
     Some(
-        market_catalog(models, offers, settings, level, 0, allow_model)?
+        market_catalog_for_world(models, offers, settings, level, 0, world, allow_model)?
             .into_iter()
             .take_while(|(_, o)| i32::from(o.category as i16) <= i32::from(level))
             .collect(),
@@ -393,6 +443,38 @@ mod tests {
             Some((2, 3))
         );
         assert_eq!(format_unlocked_counter(2, 3, "Unlocked"), "2/3 Unlocked");
+    }
+
+    #[test]
+    fn initial_animal_catalog_is_filtered_by_world_list_a() {
+        let settings = test_settings();
+        let mut ice = test_model("ice_only");
+        ice.list_a = vec![0];
+        let mut dino = test_model("dino_only");
+        dino.list_a = vec![1];
+        let models = vec![ice, dino];
+        let offers = vec![test_offer("ice_only", 0, 1), test_offer("dino_only", 0, 2)];
+        let allow = |_: &str| true;
+
+        let ice_catalog =
+            initial_animals_for_world(&models, &offers, &settings, 1, World::Ice, &allow).unwrap();
+        let dino_catalog =
+            initial_animals_for_world(&models, &offers, &settings, 1, World::Dino, &allow).unwrap();
+
+        assert_eq!(
+            ice_catalog
+                .iter()
+                .map(|(model, _)| model.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["ice_only"]
+        );
+        assert_eq!(
+            dino_catalog
+                .iter()
+                .map(|(model, _)| model.name.as_str())
+                .collect::<Vec<_>>(),
+            vec!["dino_only"]
+        );
     }
 
     #[test]
