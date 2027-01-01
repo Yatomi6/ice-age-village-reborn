@@ -30,12 +30,11 @@ La fenêtre de dialogue de Sid (« Viens qu'on connecte nos cerveaux… ») est
 Elle n'est **pas assez grande**, et le fond doit être **un peu grisé** à ce
 moment-là.
 
-### I. Éclosion : cœurs et pièces
+### O. Renommage du village après le tutoriel : interface
 
-- En **frottant les œufs** pendant l'éclosion, il n'y a **pas de cœurs**.
-- Les **pièces ne sont pas en face de leur nombre** (décalage).
-
-*(lot `codex-achats-bebes` intégré, **essai propriétaire à confirmer**)*
+L'**interface de changement de nom du village** (panneau `0x33`, `19_051`) qui
+s'ouvre **après le tutoriel** n'est **pas bien faite** : rendu et ergonomie à
+reprendre (cadre, champs, textes, boutons), d'après l'original.
 
 ## Fermés (validés par le propriétaire)
 
@@ -53,6 +52,7 @@ moment-là.
 - **M** — interface « famille réunie » : libellé « Récompense » et ligne
   `MessageFamilyComplete_Info`.
 - **N** — pourcentage de la décoration : teinte et police (`0x51a`, `LABEL_TINT`).
+- **I** — éclosion : cœurs en frottant les œufs, alignement pièces / nombre.
 - Points d'origine : flèches vertes/orange, police des catégories, barre du haut
   (V5), visibilité du HUD, montée de niveau, nom du bébé, nurserie, Manny et
   Sid, onglet de quête « 1 » et indice glissant, clic sur la bulle pendant le
