@@ -2266,6 +2266,10 @@ impl Habitat {
         // Effet 7 (`0070b34c`) : la famille entière — deux adultes plus les
         // petits — et non l'effet 2 du seul compagnon de la pose initiale.
         scene.begin_arrival(7, t);
+        // 004dcfd0 → 0073d19c : la pose validée note l'origine du temps de
+        // l'habitat, que la fiche 15 de P6 lit par `habitat_start` (relevé
+        // fait dans `release_at`, que le rejeu ne traverse pas).
+        p6_clock::note_placement_start(p6_clock::now_ms());
         t += 1_000;
         // La quête de nurserie est acceptée avant l'adoption
         // (`quest::accept_offer`, 006c89b0) : `QuestLog::adopt` ne compte
@@ -4386,6 +4390,12 @@ fn debug_skip_tutorial_reaches_the_post_tutorial_village() {
         assert!(hud.hatch_coins.get() > 0);
         let wallet = hud.wallet(family);
         assert!(wallet[0] > 0, "solde de pièces après le tutoriel");
+        // 004dcfd0 : la pose validée note l'origine du temps de l'habitat ;
+        // sans elle la fiche 15 de P6 reste vide (ni minuterie, ni butin).
+        assert!(
+            scene.habitat_start().is_some(),
+            "origine du temps de l'habitat notée par 0073d19c"
+        );
     });
 }
 

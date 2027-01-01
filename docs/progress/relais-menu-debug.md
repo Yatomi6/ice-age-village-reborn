@@ -304,8 +304,35 @@ chaque étape :
 - `Sauter le tuto` : « Tutoriel : Terminé », niveau 2, 3 255 pièces et
   22 glands dans le panneau et dans la barre du haut, panneau du nom du
   village (`19_051`) puis panneau de montée de niveau, P6 « Paresseux » avec
-  trois pattes remplies.
+  trois pattes remplies, minuterie « 09 s », butin « +54 », légendes
+  `Déplacer` / `Enlever`, puis badge de pièce au-dessus de l'habitat et
+  récolte au clic (3 255 pièces).
 - `[ capture PNG ]` écrit bien `/tmp/reborn-debug-1.png`.
+
+## Correctif : l'habitat du paresseux après « Sauter le tuto »
+
+Symptôme signalé par le propriétaire : après `Sauter le tuto`, la fiche P6 de
+l'habitat était **incomplète** (ni minuterie, ni butin, ni légendes
+`Déplacer` / `Enlever`) et son interface **ne marchait pas** (aucun badge de
+production au-dessus de l'habitat, donc aucune récolte possible).
+
+Cause : l'origine du temps de l'habitat (`p6_clock::note_placement_start`,
+`004dcfd0` → `0073d19c`) n'était notée que dans `release_at`, le relâchement
+de souris du tutoriel. Le rejeu appelait `scene.begin_arrival(7, t)` sans
+passer par là : `habitat_start()` rendait `None`, la fiche 15 de P6 sortait
+avant de dessiner la minuterie et les légendes, et `production_remaining`
+n'avait pas d'origine (pas de badge, pas de récolte).
+
+Correctif : `debug_play_tutorial` note l'origine au moment de la pose, comme
+le chemin normal (`hud.rs`, une ligne après `begin_arrival`). Vérifié à
+l'écran : minuterie « 09 s », « Prêt » à l'échéance, badge de pièce sur
+l'habitat, récolte au clic, pièces 2 255 → 3 255.
+
+Le test ignoré `debug_skip_tutorial_reaches_the_post_tutorial_village` porte
+l'assertion `scene.habitat_start().is_some()`. **Attention** : ce test ignoré
+ne démarre plus dans ce worktree — `LoadingScreen::load` rend `None` sous
+`cargo test` depuis `main` (vérifié en remisant le lot), ce n'est pas une
+régression de ce lot. La vérification ci-dessus est manuelle.
 
 ## Limites
 
