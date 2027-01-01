@@ -333,8 +333,9 @@ impl LoadingScreen {
             Err(_) => language_index()?,
         };
         let lang = LoadedLang::load(&cache.join(format!("lang/22.pak_{index:03}.bin")))?;
-        // Options de lancement : **deux seulement** — la langue
-        // (`REBORN_P55_LANG`, plus haut) et la sauvegarde on/off. Sans
+        // Variables de lancement pour la langue
+        // (`REBORN_P55_LANG`, plus haut) et la sauvegarde on/off. Le facteur de test
+        // --xp est lu dans village_levels. Sans
         // sauvegarde (défaut), chaque lancement est une première ouverture :
         // rien n'est lu ni écrit.
         let save_on = std::env::var("REBORN_SAVE_ON")

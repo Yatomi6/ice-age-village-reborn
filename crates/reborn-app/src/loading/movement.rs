@@ -200,6 +200,21 @@ impl Projection {
         }
     }
 
+    // 0056ecf0 et 0056ee2c, fiches 9 et 10 de P7. Même origine que la pastille.
+    pub(in crate::loading) fn attraction_production(&self, now: u64) -> Option<(i64, i64)> {
+        let Edit::Selected(i) = self.edit else {
+            return None;
+        };
+        let site = self.objects.get(i)?.site?;
+        if site.kind != 1 {
+            return None;
+        }
+        let remaining = self.production_remaining(i, now)?;
+        let base = i64::from(self.models.get(site.model_index)?.ints[4]);
+        let bonus = i64::from(self.bonus_for(site.footprint.rect));
+        Some((remaining, reborn_core::breeding::habitat_yield(base, bonus)))
+    }
+
     pub(in crate::loading) fn selected_label(&self) -> Option<&str> {
         let Edit::Selected(i) = self.edit else {
             return None;
@@ -731,4 +746,70 @@ impl Projection {
         let r = marker_rect(p, bounds);
         vec2(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
     }
+}
+
+#[test]
+#[ignore = "cache privé et écran virtuel"]
+fn attraction_panel_journey() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let hud = screen.preview.take().unwrap();
+        let scene = screen.projection.as_mut().unwrap();
+        let size = [screen_width() as u32, screen_height() as u32];
+        let now = 10000;
+        scene.passage.begin(0);
+        scene.update_camera(now, Stage::Exhausted, false).unwrap();
+        assert!(hud.has_other_panel());
+        let index = scene
+            .objects
+            .iter()
+            .position(|o| o.site.is_some_and(|s| s.kind == 1) && o.production_ms > 0)
+            .unwrap();
+        let item = scene.objects[index];
+        let site = item.site.unwrap();
+        let model = &scene.models[site.model_index];
+        let (coins, _) = reborn_core::simulation::Vip::default().harvest_reward(
+            model,
+            scene.bonus_for(site.footprint.rect),
+            reborn_core::simulation::Stage::Base,
+        );
+        let start = scene.production_starts[index].unwrap();
+        scene.edit = Edit::Selected(index);
+        assert!(coins > 0);
+        assert_eq!(
+            scene.attraction_production(start),
+            Some((item.production_ms, coins as i64))
+        );
+        assert_eq!(
+            scene.attraction_production(start + 1),
+            Some((item.production_ms - 1, coins as i64))
+        );
+        assert_eq!(
+            scene.attraction_production(start + item.production_ms as u64),
+            Some((0, coins as i64))
+        );
+        for (name, elapsed) in [("cours", 0), ("fin", item.production_ms as u64)] {
+            let scene = screen.projection.as_mut().unwrap();
+            scene.production_starts[index] = Some(p6_clock::now_ms() - elapsed);
+            clear_background(BLACK);
+            scene
+                .draw(size, now, Stage::Exhausted, false, false, false)
+                .unwrap();
+            hud.draw(&screen, size, now, None);
+            get_screen_data().export_png(&format!("{root}/attraction-{name}.png"));
+            next_frame().await;
+        }
+        let scene = screen.projection.as_mut().unwrap();
+        scene.select_action(false).unwrap();
+        assert!(scene.attraction_production(start).is_none());
+        let deco = scene
+            .objects
+            .iter()
+            .position(|o| o.site.is_some_and(|s| s.kind == 2))
+            .unwrap();
+        scene.edit = Edit::Selected(deco);
+        assert!(scene.attraction_production(start).is_none());
+    })
 }

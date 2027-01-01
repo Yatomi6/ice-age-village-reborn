@@ -126,3 +126,30 @@ conserve le passage par la quête. Amis reste verrouillé.
   Voir U069 et U070. Les cases dont le cache ne permet pas de résoudre
   la frame restent sans image. Aucun tutoriel conditionné à un service
   non vérifié n'est forcé par le seul niveau.
+
+## Attractions et accélération des tests
+
+[Sources du panneau P7](../../research/261-production-attractions.md).
+Cliquer sur une attraction en cours de production. Vérifier en bas du
+panneau les pièces par cycle avec le bonus des décorations et le temps
+restant, puis le passage à l’état prêt. Les deux valeurs sont propres à
+l'objet sélectionné. Une décoration ne reçoit pas cette ligne.
+
+`REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh --xp 10`
+multiplie les gains d'XP crédités par dix pour cette session. Remplacer
+10 par un entier strictement positif. Sans option, les gains restent
+inchangés. Cette option de test ne change pas les données des fiches,
+les pièces, les seuils ou la sortie guidée vers le niveau 2. Comme dans
+[260](../../research/260-recolte-niveaux.md), le compteur repart à zéro
+au franchissement du seuil, sans report du surplus.
+
+- `cargo test --locked -p reborn-app` donne 223 succès et 12 ignorés.
+- `python3 -m unittest discover -s tools -p 'test_infra_game_args.py'`
+  donne trois succès. Lancement vérifié avec et sans option sur écran
+  virtuel, refus de zéro contrôlé avant le démarrage.
+- Les cinq parcours privés passent séparément. Aux quatre précédents
+  s'ajoute `attraction_panel_journey`, avec vérification du rendement
+  par rapport à la récolte, décompte, échéance, fermeture et décoration.
+  `level_journey` vérifie aussi le gain multiplié et le passage au niveau
+  3. Captures dans /tmp/cmenu, attraction-cours, attraction-fin, xp1 et
+  xp10. Comparaison avec l'original et essai propriétaire encore attendus.
