@@ -106,7 +106,7 @@ Aujourd'hui la sélection se fait sur une zone ou un point trop étroit
 l'**empreinte visible** de l'entité (polygone du sprite, cadre de la ficelle,
 ou zone de collision au sol selon la source) et non un point.
 
-### L. Interface complète de tous les animaux — **lot `deco-selection-animaux` intégré (432b9d0), essai propriétaire à venir**
+### L. Interface complète de tous les animaux — **retiré (1er janvier : l'achat d'un bébé et d'un ami cassé ; le lot L est annulé)**
 
 Le **paresseux** semble être le **seul animal** à avoir son **interface
 complète** : il faut que **tous les animaux** aient la leur (nom localisé,

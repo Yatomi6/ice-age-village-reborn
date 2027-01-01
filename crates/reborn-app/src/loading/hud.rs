@@ -82,31 +82,6 @@ const EXIT_SKIP_B34: bool = false;
 const EXIT_UI_17F2: bool = false;
 
 // FUN_00492a4c.
-/// Fiche 13 de P6 : prix d'un membre de la famille d'une espèce. Même
-/// formule que `FirstFamily::prices()[1]` — `21_002`
-/// (`effective_shop_price`) puis `family_member_price` avec les remises
-/// famille de `21_000` (798..800) — pour n'importe quel animal de `21_001`.
-/// Aucune offre : pas de prix, la fiche reste vide (research/264).
-fn species_price(
-    cache: &Path,
-    species: &str,
-    discounts: Option<[f32; 3]>,
-    lang: &LoadedLang,
-) -> Option<CoinPrice> {
-    use reborn_formats::shop::{effective_shop_price, family_member_price};
-    let discounts = discounts?;
-    let shop = reborn_formats::tables::parse_shop_entries(
-        &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
-    )?;
-    let offer = shop.iter().find(|o| o.name == species)?;
-    if offer.flags != 0 {
-        return None;
-    }
-    let base = effective_shop_price(offer.price, offer.price2, 100.);
-    let companion = family_member_price(base, 1, &discounts, 0);
-    CoinPrice::load(cache, lang, companion.max(0), 182, true)
-}
-
 fn exit_clock_add(clock_ms: u32, delta_ms: u64) -> u32 {
     clock_ms.wrapping_add(delta_ms.min(CD0_MAX_DELTA_MS) as u32)
 }
@@ -318,9 +293,6 @@ pub(in crate::loading) struct Habitat {
     messages: Vec<(String, usize)>,
     market: Option<market::Market>,
     panel: Option<companion::Panel>,
-    /// Espèce de la fiche P6 chargée dans `panel` : chaque animal de `21_001`
-    /// a la sienne (research/264).
-    panel_species: Option<String>,
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
     placement_press: Cell<Option<(usize, bool)>>,
@@ -724,21 +696,15 @@ impl Habitat {
             let models = reborn_formats::tables::parse_elements(
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
-            // L'espèce du tutoriel est celle de l'offre `21_002` retenue par
-            // `FirstFamily` (le paresseux) ; la fiche P6 se charge pour
-            // n'importe quel animal de `21_001` (research/264).
-            let first = initial?;
-            let model = models.iter().find(|m| m.name == first.species())?;
-            let [_, second] = first.prices();
+            let model = models.iter().find(|m| m.name == "ani_sloth")?;
+            let [_, second] = initial?.prices();
             let panel = companion::Panel::load(
                 cache,
                 lang,
                 model,
-                Some(CoinPrice::load(cache, lang, second, 182, true)?),
+                CoinPrice::load(cache, lang, second, 182, true)?,
             )?;
-            if let Some(price) = &panel.price {
-                validate(&price.number, &font, header)?;
-            }
+            validate(&panel.price.number, &font, header)?;
             validate(&panel.title, &font, header)?;
             validate(&panel.buy, &font, header)?;
             validate(&panel.complete, &font, header)?;
@@ -746,8 +712,16 @@ impl Habitat {
             frames.extend([58, 59, 60, 61, 321, 322, 323, 398]);
             // Aucune progression de collection n'est encore suivie par le
             // client : aucun bonus d'animal de collection n'est débloqué.
-            let market =
-                market::Market::load(cache, &models, lang, &font, header, initial?, None, &[])?;
+            let market = market::Market::load(
+                cache,
+                &models,
+                lang,
+                &font,
+                header,
+                initial?,
+                None,
+                &[],
+            )?;
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
             }
@@ -871,7 +845,6 @@ impl Habitat {
             labels,
             messages,
             market,
-            panel_species: habitat_entity.clone(),
             panel,
             hatch: nursery_panel
                 .as_ref()
@@ -2011,33 +1984,6 @@ impl Habitat {
             .is_some_and(companion::Panel::other_available)
     }
 
-    /// Interface P6 de l'habitat sélectionné : la fiche est chargée pour
-    /// l'espèce de cet habitat (`21_001`, `loc_key` = `ElementName_Ani_*`), pas
-    /// seulement pour le paresseux du tutoriel (research/264). Le prix de la
-    /// fiche 13 est celui d'un membre de la famille (`21_002` et les remises
-    /// `21_000` 798..800), la formule de `FirstFamily::prices()[1]`. Un animal
-    /// sans offre au marché garde la fiche sans prix.
-    pub(in crate::loading) fn set_panel_species(&mut self, species: &str) -> Option<()> {
-        if self.panel_species.as_deref() == Some(species) || species.is_empty() {
-            return Some(());
-        }
-        let cache = &self.quest_cache;
-        let models = reborn_formats::tables::parse_elements(
-            &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
-        )?;
-        let model = models.iter().find(|m| m.name == species)?;
-        let price = species_price(
-            cache,
-            species,
-            self.family_discounts.as_ref().copied(),
-            &self.quest_lang,
-        );
-        let panel = companion::Panel::load(cache, &self.quest_lang, model, price)?;
-        self.panel = Some(panel);
-        self.panel_species = Some(species.to_owned());
-        Some(())
-    }
-
     pub(in crate::loading) fn selection_action(
         &self,
         habitat: bool,
@@ -2235,7 +2181,7 @@ impl Habitat {
         }
         if let Some(index) = scene.finish_move(confirm) {
             if let Some(order) = self.order.take().filter(|_| confirm) {
-                if self.from_inventory {
+if self.from_inventory {
                     // L'objet quitte l'inventaire quand la pose est validée.
                     scene.take_inventory(&order.name, now);
                 } else {
