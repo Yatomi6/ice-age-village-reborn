@@ -95,17 +95,14 @@ pub fn tutorial_categories() -> Vec<ShopCategory> {
     active_categories(true)
 }
 
-/// Liste des animaux de `006aea64` / `00621a90` jusqu'au plafond `settings[824]`
-/// pour le premier village (sans habitant, promotion ni déblocage anticipé).
-///
-/// Lorsque `unlocked_only` vaut `true`, écarte aussi les offres dont le seuil
-/// de niveau (`offer.category as i16`) dépasse `level`.
-fn filtered_animals<'a>(
+/// 00621a90 et 006aea64, monde initial hors événements. Les seuils de
+/// niveau restent dans la liste jusqu'au plafond de 006ae7b0 (research/259).
+pub fn market_catalog<'a>(
     models: &'a [reborn_formats::tables::ElementDef],
     offers: &'a [reborn_formats::tables::ShopEntry],
     settings: &[reborn_formats::tables::IndexedFloat],
     level: u16,
-    unlocked_only: bool,
+    section: i32,
 ) -> Option<
     Vec<(
         &'a reborn_formats::tables::ElementDef,
@@ -120,25 +117,49 @@ fn filtered_animals<'a>(
             .filter(|v| v.is_finite())
     };
     let rank = f32::from(level);
-    if rank >= get(823)? || rank > get(817)? || rank > get(831)? || rank >= get(838)? {
-        return None;
+    let limited = rank < get(823)?;
+    let mut ceiling = None;
+    if limited {
+        let mut band = 0;
+        while band < 6 && rank > get(817 + band)? {
+            band += 1;
+        }
+        ceiling = Some(get(824 + band)? as i32);
     }
-    let ceiling = get(824)? as i32;
-    let coins = get(834)?;
-    let premium = get(841)?;
+    let coins = if !limited {
+        None
+    } else if rank <= get(831)? {
+        Some(get(834)?)
+    } else if rank <= get(832)? {
+        Some(get(835)?)
+    } else {
+        None
+    };
+    let premium = if !limited {
+        None
+    } else if rank < get(838)? {
+        Some(get(841)?)
+    } else if rank < get(839)? {
+        Some(get(842)?)
+    } else {
+        None
+    };
     let mut list = Vec::new();
     for offer in offers {
         let threshold = offer.category as i16;
-        if i32::from(threshold) > ceiling
-            || (unlocked_only && i32::from(threshold) > i32::from(level))
-            || !matches!(offer.flags, 0 | 1)
-        {
+        if ceiling.is_some_and(|c| i32::from(threshold) > c) || !matches!(offer.flags, 0 | 1) {
             continue;
         }
         let Some(m) = models.iter().find(|m| m.name == offer.name) else {
             continue;
         };
-        if m.type_ != 0
+        let visible = match section {
+            0..=2 => i32::from(m.type_) == section,
+            7 => m.type_ == 3 && m.subtype != 10,
+            8 => m.type_ <= 3 && offer.flags == 0 && i32::from(threshold) <= i32::from(level),
+            _ => false,
+        };
+        if !visible
             || m.flag143 != 0
             || m.b60 != 0
             || m.flags_a[2] != 0
@@ -150,14 +171,19 @@ fn filtered_animals<'a>(
         }
         if threshold == 0
             && m.flags_a[0] == 0
-            && ((offer.flags == 0 && offer.price as f32 > coins)
-                || (offer.flags == 1 && offer.field_48 as f32 >= premium))
+            && ((offer.flags == 0 && coins.is_some_and(|c| offer.price as f32 > c))
+                || (offer.flags == 1 && premium.is_some_and(|c| offer.field_48 as f32 >= c)))
         {
             continue;
         }
         list.push((m, offer));
     }
-    list.sort_by_key(|(_, offer)| offer.tag as i32);
+    list.sort_by_key(|(_, offer)| {
+        (
+            i32::from(offer.category as i16) > i32::from(level),
+            offer.tag as i32,
+        )
+    });
     Some(list)
 }
 
@@ -174,7 +200,12 @@ pub fn initial_animals<'a>(
         &'a reborn_formats::tables::ShopEntry,
     )>,
 > {
-    filtered_animals(models, offers, settings, level, true)
+    Some(
+        market_catalog(models, offers, settings, level, 0)?
+            .into_iter()
+            .take_while(|(_, o)| i32::from(o.category as i16) <= i32::from(level))
+            .collect(),
+    )
 }
 
 /// Compteur `(unlocked, total)` de la fiche 175 de P19 (`00621a90` + `006ae098`).
@@ -193,7 +224,7 @@ pub fn animal_unlock_counts(
     settings: &[reborn_formats::tables::IndexedFloat],
     level: u16,
 ) -> Option<(usize, usize)> {
-    let list = filtered_animals(models, offers, settings, level, false)?;
+    let list = market_catalog(models, offers, settings, level, 0)?;
     let total = list.len();
     let locked = list
         .iter()
@@ -322,6 +353,38 @@ mod tests {
             Some((2, 3))
         );
         assert_eq!(format_unlocked_counter(2, 3, "Unlocked"), "2/3 Unlocked");
+    }
+
+    #[test]
+    fn le_marche_separe_les_types_et_conserve_les_verrous() {
+        let mut models = [
+            test_model("a"),
+            test_model("b"),
+            test_model("c"),
+            test_model("d"),
+        ];
+        models[0].type_ = 1;
+        models[1].type_ = 1;
+        models[2].type_ = 2;
+        models[3].type_ = 3;
+        let offers = [
+            test_offer("a", 4, 1),
+            test_offer("b", 2, 3),
+            test_offer("c", 1, 2),
+            test_offer("d", 5, 0),
+        ];
+        let names = |section, level| {
+            market_catalog(&models, &offers, &test_settings(), level, section)
+                .unwrap()
+                .into_iter()
+                .map(|(m, _)| m.name.as_str())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(names(1, 2), ["b", "a"]);
+        assert_eq!(names(1, 4), ["a", "b"]);
+        assert_eq!(names(2, 2), ["c"]);
+        assert_eq!(names(7, 2), ["d"]);
+        assert!(names(10, 2).is_empty());
     }
 
     #[test]
