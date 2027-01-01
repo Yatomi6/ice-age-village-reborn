@@ -3301,6 +3301,9 @@ fn nest_remaining(slot: &reborn_formats::breeding::NurserySlot, elapsed: u64) ->
     (end - elapsed as i64).max(0)
 }
 
+// 0066f1c8 : état 2 avant la première durée (incubation, 006704f8),
+// 3 après (prêt, 00670618), 4 au-delà des deux durées (expiré, 00670738).
+const NEST_INCUBATION: u32 = 2;
 const NEST_READY: u32 = 3; // 0066f1c8 après recalage de l’état 5
 const NEST_EXPIRED: u32 = 4;
 

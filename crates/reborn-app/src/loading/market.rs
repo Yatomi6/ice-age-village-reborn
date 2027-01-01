@@ -1803,10 +1803,88 @@ fn market_repurchase_with_three_members() {
         capture(&hud, &scene, "village-apres");
         // Une ancienne carte ne peut ni redébiter ni remplacer le nid.
         let eggs = hud.nursery.borrow().to_plaintext();
-        hud.buy_animal(order, currency, times, now);
+        hud.buy_animal(order.clone(), currency, times, now);
         assert_eq!(hud.nursery.borrow().to_plaintext(), eggs);
         assert_eq!(hud.wallet(family), after);
         assert!(hud.order.is_none());
+        hud.nest_dialog = None;
+        // 004e1838 → 004e2368 : l'œuf en incubation (006704f8) refuse le second
+        // achat depuis la fiche 3 de P6, ouvre P30 (004cc148) et y pose la
+        // demande d'accélération (00671f6c) sur le nid de l'espèce.
+        hud.page = None;
+        let models = reborn_formats::tables::parse_elements(
+            &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
+        )
+        .unwrap();
+        let model = models.iter().find(|m| m.name == name).unwrap();
+        assert!(hud.select_family(model).is_some());
+        assert_eq!(hud.village_egg(name).map(|(_, state)| state), Some(2));
+        let eggs = hud.nursery.borrow().to_plaintext();
+        let before_click = hud.wallet(family);
+        let nest = hud.village_egg(name).unwrap().0;
+        assert!(hud.buy_selected(now));
+        assert_eq!(hud.wallet(family), before_click);
+        assert_eq!(hud.nursery.borrow().to_plaintext(), eggs);
+        assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
+        assert_eq!(hud.nest_index.get(), nest);
+        assert!(matches!(
+            hud.nest_dialog,
+            Some(free_nursery::Dialog::Instant)
+        ));
+        // L'appelant retire la sélection de l'habitat comme après un achat :
+        // en revenant au village, la fiche de l'habitat n'est plus ouverte.
+        scene.select_action(false);
+        assert_eq!(scene.selected_habitat(), None);
+        hud.page = None;
+        capture(&hud, &scene, "village-sans-fiche");
+        hud.page = Some(DrawerPage::Nursery);
+        hud.nest_dialog = None;
+        // Capture de contrôle : fiche 3 de P6 pendant l'incubation.
+        if let Ok(root) = std::env::var("REBORN_TEST_CAPTURE") {
+            clear_background(BLACK);
+            scene.select_initial_for_test(now);
+            scene.sync_births(&hud, now);
+            scene.update_camera(now, Stage::Exhausted, false).unwrap();
+            scene
+                .draw(size, now, Stage::Exhausted, false, false, false)
+                .unwrap();
+            // P6 de l'habitat sélectionné (`screen.projection` est vidé ici).
+            let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+            let view = Viewport::new([w, 640], size).unwrap();
+            let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+            hud.selected_family
+                .as_ref()
+                .unwrap()
+                .panel
+                .draw(&hud, &screen, unit, w as i32, now, view);
+            get_screen_data().export_png(&format!("{root}/p6-oeuf.png"));
+        }
+        // Après l'éclosion (place_egg, 0067172c), le nid est libre et l'achat
+        // redevient possible.
+        let mut file = reborn_formats::breeding::BreedingFile::parse(&eggs).unwrap();
+        let freed = file.slots.iter_mut().find(|s| s.species == name).unwrap();
+        freed.species.clear();
+        freed.baby_id = -1;
+        freed.parent_a = -1;
+        freed.parent_b = -1;
+        freed.state = 1;
+        *hud.nursery.borrow_mut() = reborn_core::breeding::Nursery::new(file);
+        assert!(hud.buy_selected(now + 1));
+        let after_hatch = hud.wallet(family);
+        assert_eq!(
+            after_hatch[order.slot],
+            before_click[order.slot] - order.cost
+        );
+        assert_eq!(
+            hud.nursery
+                .borrow()
+                .slots()
+                .iter()
+                .filter(|s| s.species == name)
+                .count(),
+            1
+        );
+        hud.page = None;
         hud.nest_dialog = None;
         hud.open_catalog(0, now).unwrap();
         assert!(hud

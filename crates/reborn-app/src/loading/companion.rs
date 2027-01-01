@@ -832,7 +832,16 @@ pub(super) struct Panel {
     pub(super) title: String,
     pub(super) buy: String,
     pub(super) complete: String,
+    /// 00573104 (ELF 0x473104, branche 0x489bd4) : les trois autres libellés de
+    /// la fiche 12 quand l'espèce a un œuf au nid — prêt (00670618),
+    /// incubation (006704f8), expiré (00670738).
+    baby_ready: String,
+    breed_in_progress: String,
+    baby_recover: String,
     change: String,
+    /// Nom de modèle (`21_001`) : clé de recherche de l'œuf dans les nids
+    /// (`006704f8`, `00670618`, `00670738`).
+    species: String,
     selection_state: std::cell::Cell<u16>,
     picture: Sprite,
     picture_frame: usize,
@@ -994,7 +1003,11 @@ impl Panel {
             controls,
             buy: lang.get("MessageContextButtonBuy")?.to_owned(),
             complete: lang.get("MessageContextButtonComplete")?.to_owned(),
+            baby_ready: lang.get("MessageContextButtonBabyReady")?.to_owned(),
+            breed_in_progress: lang.get("MessageContextButtonBabyBreedInProg")?.to_owned(),
+            baby_recover: lang.get("MessageContextButtonBabyRecover")?.to_owned(),
             change: lang.get("MessageContextButtonChangeHabitat")?.to_owned(),
+            species: model.name.clone(),
             // Le libellé de l'état 2/3 (fiches 8/9) n'est pas le nom brut du
             // modèle (`ani_sloth`) : `21_001` porte pour chaque élément une clé
             // localisée `loc_key` (tables.rs, ligne 300) ; le binaire l'affiche
@@ -1246,11 +1259,21 @@ impl Panel {
     pub(super) fn set_selection_state(&self, state: u16) {
         self.selection_state.set(state);
     }
-    fn label(&self) -> &str {
+    fn label(&self, nest: Option<u32>) -> &str {
         if self.selection_state.get() == 4 {
             return &self.change;
         }
-        action_label(self.selection_state.get(), &self.buy, &self.complete)
+        action_label(
+            self.selection_state.get(),
+            nest,
+            &ButtonLabels {
+                buy: &self.buy,
+                ready: &self.baby_ready,
+                breeding: &self.breed_in_progress,
+                recover: &self.baby_recover,
+                complete: &self.complete,
+            },
+        )
     }
     /// Fiche 16 : `FUN_00572dbc` avec le bonus de décoration cumulé de
     /// l'habitat placé (`objet+0x27c`, `FUN_00499c54`). Bonus nul : texte
@@ -1326,6 +1349,9 @@ impl Panel {
         );
         // 005657ec → 00581ce8, titre du modèle sélectionné.
         panel_title(screen, view, &font, &self.title, &self.rows[10], pos(10));
+        // 00573104 lit l'état du nid de l'espèce sélectionnée : 00670618 (prêt),
+        // 006704f8 (incubation), 00670738 (expiré).
+        let nest = hud.village_egg(&self.species);
         let r = &self.rows[12];
         let center = pos(12)
             + vec2(
@@ -1337,25 +1363,49 @@ impl Panel {
             view,
             &screen.font_atlas,
             &font,
-            self.label(),
+            self.label(nest.map(|(_, state)| state)),
             center,
             1.,
         );
-        // 005c824c–005c8280, fiche 13.
+        // 005c824c–005c8280 puis 00581e10, fiche 13 : un œuf en incubation
+        // remplace le prix par le temps restant du nid.
         let r = &self.rows[13];
-        if let Some(price) = self
+        let price_center = pos(13) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1));
+        if let Some((index, NEST_INCUBATION)) = nest {
+            // 006704f8 vrai → 006717d8 rend la durée restante (état 2 seulement,
+            // sinon -1) et 0072cb8c la formate avec les unités de 22.pak_000.
+            let clock = {
+                let nursery = hud.nursery.borrow();
+                nursery
+                    .slot(index)
+                    .map(|slot| nest_remaining(slot, nursery.now_ms()))
+                    .and_then(|ms| {
+                        format_timer(
+                            ms,
+                            self.second_singular.as_deref(),
+                            self.second_plural.as_deref(),
+                        )
+                    })
+            };
+            if let Some(clock) = clock {
+                // 00543028 en 0x4c8280 : police 0x51a (`UI+0x1cf8` + 0x28d0,
+                // atlas `1_000`), la même que le prix et le libellé de P6.
+                text_layer(
+                    screen,
+                    view,
+                    &screen.font_atlas,
+                    &font,
+                    &clock,
+                    price_center + vec2(0., baseline(&screen.font_header, 1.)),
+                    1.,
+                );
+            }
+        } else if let Some(price) = self
             .price
             .as_ref()
             .filter(|_| self.selection_state.get() < 4)
         {
-            price.draw(
-                screen,
-                view,
-                &font,
-                pos(13) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1)),
-                hud.space,
-                None,
-            );
+            price.draw(screen, view, &font, price_center, hud.space, None);
         }
         // 005733a4, fiche 14 : vignette du modèle sélectionné.
         let r = &self.rows[14];
@@ -1465,14 +1515,27 @@ fn species_label(lang: &LoadedLang, loc_key: &str) -> Option<String> {
     lang.get(loc_key).map(str::to_owned)
 }
 
-// 00573104 : état 1 → `MessageContextButtonBuy` (« Trouver amie ») ;
-// états 2/3 → `MessageContextButtonComplete` (« Bébé : ») quand aucun nid
-// n'est prêt, en cours ou à récupérer (`00670618`, `00670738`) ; état 4 →
-// `MessageContextButtonChangeHabitat` + ` \[%i]`.
-fn action_label<'a>(state: u16, buy: &'a str, baby: &'a str) -> &'a str {
-    match state {
-        2 | 3 => baby,
-        _ => buy,
+/// Libellés de la fiche 12 de P6 : achat, prêt, incubation, expiré, neutre.
+pub(super) struct ButtonLabels<'a> {
+    pub(super) buy: &'a str,
+    pub(super) ready: &'a str,
+    pub(super) breeding: &'a str,
+    pub(super) recover: &'a str,
+    pub(super) complete: &'a str,
+}
+
+// 00573104 : état 1 → `MessageContextButtonBuy` (« Trouver amie »). Été 2/3 :
+// `00670618` (nid prêt) → `MessageContextButtonBabyReady`, `006704f8`
+// (incubation) → `MessageContextButtonBabyBreedInProg`, `00670738` (expiré)
+// → `MessageContextButtonBabyRecover`, sinon `MessageContextButtonComplete`
+// (« Bébé : »). État 4 → `MessageContextButtonChangeHabitat` + ` \[%i]`.
+fn action_label<'a>(state: u16, nest: Option<u32>, text: &ButtonLabels<'a>) -> &'a str {
+    match (state, nest) {
+        (2 | 3, Some(NEST_READY)) => text.ready,
+        (2 | 3, Some(NEST_INCUBATION)) => text.breeding,
+        (2 | 3, Some(NEST_EXPIRED)) => text.recover,
+        (2 | 3, _) => text.complete,
+        _ => text.buy,
     }
 }
 
@@ -3186,12 +3249,64 @@ mod tests {
         assert_eq!(label, "Sloth");
     }
 
+    // 00572d74 → 006717d8 → 0072cb8c : pendant l'incubation, la fiche 13
+    // affiche le temps restant du nid, dans le format du minuteur de P30.
+    #[test]
+    fn incubation_shows_the_remaining_nest_time() {
+        use reborn_formats::breeding::NurserySlot;
+        let slot = NurserySlot {
+            species: "ani_sloth".into(),
+            baby_id: 4_000,
+            parent_a: 60_000,
+            parent_b: 36_000,
+            flag: 0,
+            timer_or_value: 0,
+            kind: 1,
+            state: NEST_INCUBATION,
+        };
+        // 006717d8 : (début − maintenant) + première durée, état 2 seulement.
+        let remaining = nest_remaining(&slot, 4_000);
+        assert_eq!(remaining, 60_000);
+        assert_eq!(
+            format_timer(remaining, Some("s"), Some("secs")).as_deref(),
+            Some("1:00")
+        );
+        assert_eq!(
+            format_timer(nest_remaining(&slot, 63_000), Some("s"), Some("secs")).as_deref(),
+            Some("01 s")
+        );
+        // Un nid prêt (état 3) ajoute la seconde durée de 21_001.
+        let ready = NurserySlot {
+            state: NEST_READY,
+            ..slot.clone()
+        };
+        assert_eq!(nest_remaining(&ready, 4_000), 96_000);
+    }
+
     #[test]
     fn action_label_follows_habitat_state() {
-        assert_eq!(action_label(1, "Trouver amie", "Bébé :"), "Trouver amie");
-        assert_eq!(action_label(2, "Trouver amie", "Bébé :"), "Bébé :");
-        assert_eq!(action_label(3, "Trouver amie", "Bébé :"), "Bébé :");
-        assert_eq!(action_label(4, "Trouver amie", "Bébé :"), "Trouver amie");
+        let text = ButtonLabels {
+            buy: "Trouver amie",
+            ready: "Bébé prêt",
+            breeding: "Élevage en cours",
+            recover: "Récupérer bébé",
+            complete: "Bébé :",
+        };
+        assert_eq!(action_label(1, None, &text), "Trouver amie");
+        assert_eq!(action_label(2, None, &text), "Bébé :");
+        assert_eq!(action_label(3, None, &text), "Bébé :");
+        assert_eq!(action_label(4, None, &text), "Trouver amie");
+        assert_eq!(action_label(2, Some(NEST_READY), &text), "Bébé prêt");
+        assert_eq!(
+            action_label(3, Some(NEST_INCUBATION), &text),
+            "Élevage en cours"
+        );
+        assert_eq!(action_label(2, Some(NEST_EXPIRED), &text), "Récupérer bébé");
+        // État 1 : la fiche 12 garde l'achat même si un œuf est au nid.
+        assert_eq!(
+            action_label(1, Some(NEST_INCUBATION), &text),
+            "Trouver amie"
+        );
         assert_eq!(GUIDE6_SELECTION_STATE, 2);
     }
 

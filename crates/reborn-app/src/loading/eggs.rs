@@ -153,6 +153,13 @@ impl Projection {
         ))
     }
 
+    // 0070dbb8 : nid de la pastille d'œuf de l'objet (états 3 et 4 seulement,
+    // les seuls où `egg_badge` la dessine).
+    pub(super) fn egg_slot(&self, index: usize) -> Option<usize> {
+        let egg = self.occupants(index)?.egg.get()?;
+        matches!(egg.state, 3 | 4).then_some(egg.slot)
+    }
+
     pub(in crate::loading) fn egg_hit(&self, p: Vec2, width: i32, now: u64) -> Option<usize> {
         let center = self.pan.get()?.center.to_array();
         let zoom = self.passage.sample(now)?.1;
@@ -230,6 +237,23 @@ impl Projection {
 
 #[cfg(test)]
 impl Projection {
+    // Test : centre du corps de l'habitat, sous la pastille.
+    pub(in crate::loading) fn habitat_body_for_test(&self, width: i32, now: u64) -> Option<Vec2> {
+        let index = self.objects.iter().position(|o| o.residents)?;
+        let obj = self.objects[index];
+        let zoom = self.passage.sample(now)?.1;
+        let pivot = screen(
+            obj.world,
+            self.pan.get()?.center.to_array(),
+            zoom,
+            [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+        );
+        let sheet = self.sheets.get(&obj.sheet)?;
+        let b = Projection::first_rect(sheet, obj.animation)?;
+        let r = element_rect(pivot, *b, zoom * obj.scale * sheet.factor);
+        Some(vec2(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5))
+    }
+
     pub(in crate::loading) fn egg_center_for_test(&self, width: i32, now: u64) -> Option<Vec2> {
         let index = self.objects.iter().position(|o| o.residents)?;
         let zoom = self.passage.sample(now)?.1;
