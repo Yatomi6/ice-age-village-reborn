@@ -249,6 +249,24 @@ impl Projection {
         Some((frame, badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom)))
     }
 
+    pub(in crate::loading) fn draw_drops(
+        &self,
+        hud: &intro::hud::Habitat,
+        size: [u32; 2],
+        elapsed: u64,
+    ) {
+        if let (Some(pan), Some(zoom)) = (self.pan.get(), self.passage.last_zoom.get()) {
+            let w = (size[0] as f32 * REFERENCE_HEIGHT / size[1] as f32) as i32;
+            hud.draw_drops(
+                elapsed,
+                pan.center,
+                zoom,
+                w,
+                vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT),
+            )
+        }
+    }
+
     pub(in crate::loading) fn pick(
         &mut self,
         p: Vec2,
@@ -261,6 +279,9 @@ impl Projection {
         let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
         let center = self.pan.get()?.center.to_array();
         let zoom = self.passage.sample(now)?.1;
+        if hud.pickup(p, center.into(), zoom, anchor.into(), elapsed) {
+            return Some(());
+        }
         let grid = self.walkers.borrow().grid()?;
         let mut picked = None;
         for (i, obj) in self.objects.iter().enumerate() {
@@ -320,7 +341,19 @@ impl Projection {
             } else {
                 0
             };
-            hud.harvest(model, bonus, item.residents, elapsed)?;
+            // 0073dc98 : centre de l'empreinte, y compris après rotation.
+            let r = site.footprint.rect;
+            let world = GRID.project([
+                r.x as f32 + r.width as f32 * 0.5,
+                r.y as f32 + r.height as f32 * 0.5,
+            ]);
+            hud.harvest(
+                model,
+                bonus,
+                item.residents,
+                elapsed,
+                vec2(world[0] as f32, world[1] as f32),
+            )?;
             self.production_starts[index] = Some(stamp);
             return Some(());
         }
@@ -646,5 +679,33 @@ mod tests {
         let locked = Grid::new(14, 14, vec![0x401; 196]).unwrap();
         assert!(old.preview(&locked, cell, false).is_none());
         assert!(old.preview(&locked, cell, true).is_none());
+    }
+}
+
+#[cfg(test)]
+impl Projection {
+    pub(in crate::loading) fn ready_for_test(&mut self, now: u64, width: i32) -> Vec2 {
+        let i = self.objects.iter().position(|o| o.residents).unwrap();
+        let item = self.objects[i];
+        self.production_starts[i] = Some(p6_clock::now_ms() - item.production_ms as u64);
+        let zoom = self.passage.sample(now).unwrap().1;
+        let pivot = screen(
+            item.world,
+            self.pan.get().unwrap().center.to_array(),
+            zoom,
+            [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+        );
+        let (frame, p) = self
+            .production_badge(
+                self.production_remaining(i, p6_clock::now_ms()),
+                pivot,
+                zoom,
+            )
+            .unwrap();
+        let bounds = self.sheets[&quest::SHEET_KEY].header.frames[frame]
+            .bounds
+            .unwrap();
+        let r = marker_rect(p, bounds);
+        vec2(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
     }
 }

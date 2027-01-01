@@ -134,6 +134,9 @@ impl Sprite {
     }
 
     fn draw_flags(&self, index: usize, pos: Vec2, scale: Vec2, flags: u8) {
+        self.draw_flags_alpha(index, pos, scale, flags, 1.)
+    }
+    fn draw_flags_alpha(&self, index: usize, pos: Vec2, scale: Vec2, flags: u8, alpha: f32) {
         let frame = &self.header.frames[index];
         let start = frame.first_fmodule as usize;
         for fm in &self.header.fmodules[start..start + frame.fmodule_count as usize] {
@@ -164,7 +167,7 @@ impl Sprite {
                         &self.texture,
                         p.x,
                         p.y,
-                        WHITE,
+                        Color { a: alpha, ..WHITE },
                         DrawTextureParams {
                             source: Some(Rect::new(x as f32, y as f32, w as f32, h as f32)),
                             dest_size: Some(scale * vec2(w as f32, h as f32)),
@@ -188,7 +191,7 @@ impl Sprite {
                         p.y,
                         scale.x * w as f32,
                         scale.y * h as f32,
-                        Color::from_rgba(r, g, b, a),
+                        Color::from_rgba(r, g, b, (a as f32 * alpha) as u8),
                     );
                 }
                 Module::Marker { .. } => {}

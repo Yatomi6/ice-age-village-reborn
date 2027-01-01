@@ -628,6 +628,7 @@ impl LoadingScreen {
                     hud.habitat_panel_open(),
                 ) {
                     if let Some(ms) = age {
+                        scene.draw_drops(hud, screen, ms);
                         if hud.showing_candidate() || scene.moving() {
                             let width =
                                 (screen[0] as f32 * (REFERENCE_HEIGHT / screen[1] as f32)) as i32;

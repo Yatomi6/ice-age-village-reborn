@@ -13,6 +13,8 @@ enum DrawerPage {
 mod companion;
 #[path = "free_nursery.rs"]
 mod free_nursery;
+#[path = "harvest.rs"]
+mod harvest;
 #[path = "level_up.rs"]
 mod level_up;
 #[path = "market.rs"]
@@ -319,6 +321,7 @@ pub(in crate::loading) struct Habitat {
     level_prize: [i64; 2],
     levels: village_levels::Levels,
     collected: Cell<i64>,
+    drops: harvest::Drops,
     order: Option<market::Order>,
     purchases: [i64; 2],
     hatch_coins: Cell<i64>,
@@ -809,6 +812,7 @@ impl Habitat {
             },
             levels,
             collected: Cell::new(0),
+            drops: harvest::Drops::load(cache, setting)?,
             order: None,
             purchases: [0; 2],
             hatch_coins: Cell::new(0),
@@ -2077,20 +2081,20 @@ impl Habitat {
         bonus: i32,
         habitat: bool,
         elapsed: u64,
+        world: Vec2,
     ) -> Option<()> {
         use reborn_core::simulation::{Stage as FamilyStage, Vip};
         let stage = match (habitat, self.members.get()) {
             (false, _) | (true, 1) => FamilyStage::Base,
             (true, 2) => FamilyStage::Two,
             (true, 3) => FamilyStage::Three,
+            // 007f7ed4, 007f8f88 : aucune amélioration au profil neuf.
+            (true, 4) => FamilyStage::Four { bonus: 0 },
             _ => return None,
         };
         let (coins, xp) = Vip::default().harvest_reward(model, bonus, stage);
-        let balance = self.wallet(self.family.get()?)[0];
-        let room = reborn_core::simulation::WALLET_MAX as i64 - balance;
-        self.collected
-            .set(self.collected.get() + room.min(i64::try_from(coins).ok()?));
-        self.gain_xp(xp, elapsed);
+        self.family.get()?;
+        self.drops.spawn(world, coins, xp, elapsed, !habitat);
         self.quests
             .borrow_mut()
             .harvest(&model.name, coins, elapsed);

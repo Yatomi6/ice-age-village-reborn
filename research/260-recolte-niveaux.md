@@ -51,3 +51,39 @@ que le niveau (notamment 21_000 clé 801 et état du profil).
 005c4894–b8 appelle 0054313c pour la fiche 8 dans ce découpage,
 puis 005c48e0 restaure le plein écran. 005c4910 exclut le texte de
 progression au niveau 1 et 005c4918 au niveau 2 sans XP.
+
+## Production et ramassage
+
+0073dba0 et 0073d19c, [235](235-collecte-attraction.md) pour le temps.
+00710a04 applique le bonus de décoration aux pièces et passe le type
+0 à 004e15ac. 0070d9e0 lit le rendement d'XP et le stade de famille,
+007f8318 → 007f7ed4 → 007f8f88 donne un supplément nul en absence
+d'entrée d'amélioration. 0070df88 passe le type 2 à 004e15ac.
+La demande associe les deux à la récolte. L'appel isolé du type 2
+est également observable au nourrissage. Le rapprochement des deux
+déclencheurs sur le profil du propriétaire reste à comparer.
+
+004e15ac → 0073dc98 centre monde de l'empreinte, 00531c2c et
+006d726c créent un objet par montant positif, avec ramassage immédiat
+des pièces des attractions. 0071f370 lit dans 21_000 les clés 185 à
+191 et 194. 0071f730 tire un angle (0072ac1c, 007297b8) et un signe
+(0072ac14, 007297f4), puis 00720640 intègre les vitesses en secondes,
+cumule les vitesses verticales de montée et de descente et applique
+dispersion et amortissement au rebond. Facteur 019860d0 en profil
+standard, voir [152](152-b4-fond-zoom-3.md). 00720374 états 0, 2 et
+1, attente jusqu'au dépassement de cinq secondes, ou ramassage manuel.
+007207f4 appelle le slot +110 avant le trajet. 00720bb4, table
+016746f8, type 2 → 00720cc4 → 00510318 avec montée active.
+00720934 interpole en écran vers 0071f5a0 (P0 fiches 59 et 16,
+mots 2 et 3) avec excursion horizontale 200 sin(πt), traînée
+animation 15, dix emplacements, seuil 0,05 par image.
+0071fd20 et table 016746c0 sélectionnent /24 entrée 0, animations
+7/13/14 pour les pièces, 4/5/6 pour l'XP selon les seuils
+195 à 198. 00720240 → 008565e4 pose deux fois UI+11e50 sur le
+corps, les effets de traînée gardent leur échelle propre.
+
+00720374 diminue l'opacité durant les deux dernières secondes
+d'attente, compteur par image divisé par 80, jusqu'à 40 pour cent.
+Le rappel +118 (01934d90 → 0072107c → 007207f4) rétablit l'opacité
+à 100 au démarrage du trajet. 00720240 convertit le pourcentage
+vers un octet pour le dessin.
