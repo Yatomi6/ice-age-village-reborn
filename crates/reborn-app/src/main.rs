@@ -252,7 +252,10 @@ async fn main() {
             }
             // `Échap` est d'abord au panneau de debug : il annule une saisie
             // ou le ferme, sans quitter le client.
-            if is_key_pressed(KeyCode::Escape) && !debug_menu::took_escape() {
+            if is_key_pressed(KeyCode::Escape)
+                && !debug_menu::took_escape()
+                && !loading.as_mut().is_some_and(|screen| screen.took_escape())
+            {
                 break;
             }
             next_frame().await;
