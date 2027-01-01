@@ -349,6 +349,10 @@ pub(super) struct Panel {
     parcel: (i32, i32),
     acorns_price: i64,
     coins_price: i64,
+    /// Montants formatés par `00730534` (`coin_price::amount`, séparateur de
+    /// milliers localisé).
+    acorns_text: String,
+    coins_text: String,
 }
 
 impl Panel {
@@ -389,11 +393,14 @@ impl Panel {
             parcel: (0, 0),
             acorns_price: 0,
             coins_price: 0,
+            acorns_text: String::new(),
+            coins_text: String::new(),
         })
     }
 
     pub(super) fn prepare(
         &mut self,
+        lang: &LoadedLang,
         parcel: (i32, i32),
         acorns_price: i64,
         coins_price: i64,
@@ -401,6 +408,10 @@ impl Panel {
         self.parcel = parcel;
         self.acorns_price = acorns_price;
         self.coins_price = coins_price;
+        // `00730534` : les montants de P14 passent par le même séparateur de
+        // milliers localisé que les prix de P19 (`MainNumberSeperator1000`).
+        self.acorns_text = coin_price::amount(lang, acorns_price)?;
+        self.coins_text = coin_price::amount(lang, coins_price)?;
         Some(())
     }
 
@@ -416,15 +427,55 @@ impl Panel {
         self.coins_price
     }
 
-    /// Les abscisses de `19_020` sont en unités de 960 de large : elles sont
-    /// étirées à la largeur de l'écran (`x × w / 960`), les ordonnées restent
-    /// en unités de 640 de haut.
+    /// Position d'une fiche : `x` de la table plus le décalage d'ancre du
+    /// panneau, `y` tel quel ; les sprites `30_003` et `28_002` au profil HD.
+    fn place(&self, i: usize, w: i32) -> (Vec2, Vec2) {
+        layout(&self.rows[i], w, panel_root(&self.rows))
+    }
+
+    /// Abscisse du modèle, sans debordement hors de la zone logique.
     fn pos(&self, i: usize, w: i32) -> Vec2 {
-        let r = &self.rows[i];
-        vec2(
-            (f32::from(r[2]) * w as f32 / 960.).round(),
-            f32::from(r[3]),
-        )
+        self.place(i, w).0
+    }
+
+    /// `00516210` : variante 3 quand la première extension est offerte
+    /// (`005f7218` : prix en glands nul), sinon variante 0.
+    fn variant(&self) -> i32 {
+        if self.acorns_price == 0 {
+            3
+        } else {
+            0
+        }
+    }
+
+    /// `00516210` déplace les cartes : variante 0, `record 24 x + w/2` = 447
+    /// et `record 25 x + w/2` = 738 ; variante 3, une seule carte à
+    /// l'abscisse de la fiche 12 (595), la carte pièces (fiches 12..17) et la
+    /// troisième (fiche 18) sont retirées.
+    fn card_centers(&self, w: i32) -> [Option<i32>; 2] {
+        let v = self.variant();
+        let root = panel_root(&self.rows);
+        let dx = w.max(1) * root / 960 - root;
+        [0, 1].map(|slot| card_x(&self.rows, v, slot).map(|x| x + dx))
+    }
+
+    /// Rectangle de la carte `which` (0 glands, 1 pièces) à l'écran logique.
+    fn card_rect(&self, which: usize, w: i32) -> Option<(f32, f32, f32, f32)> {
+        let row = if which == 0 { 6 } else { 12 };
+        let cx = self.card_centers(w)[which]? as f32;
+        let bounds = self
+            .cards
+            .header
+            .frames
+            .get(self.rows[row][6] as usize)?
+            .bounds?;
+        let y = self.place(row, w).0.y;
+        Some((
+            cx + f32::from(bounds.x),
+            y + f32::from(bounds.y),
+            f32::from(bounds.w),
+            f32::from(bounds.h),
+        ))
     }
 
     fn rect(&self, i: usize, frame: usize, sheet: &Sprite, w: i32) -> Option<(f32, f32, f32, f32)> {
@@ -449,16 +500,10 @@ impl Panel {
         {
             return PanelClick::Close;
         }
-        if self
-            .rect(6, self.rows[6][6] as usize, &self.cards, w)
-            .is_some_and(|r| self.inside(r, p))
-        {
+        if self.card_rect(0, w).is_some_and(|r| self.inside(r, p)) {
             return PanelClick::Acorns;
         }
-        if self
-            .rect(12, self.rows[12][6] as usize, &self.cards, w)
-            .is_some_and(|r| self.inside(r, p))
-        {
+        if self.card_rect(1, w).is_some_and(|r| self.inside(r, p)) {
             return PanelClick::Coins;
         }
         PanelClick::Close
@@ -483,51 +528,75 @@ impl Panel {
             hud.space,
             hud.line_height,
         );
-        // Décor et panneau sont agrandis par le facteur HD (4/3) comme le
-        // fond de P3 (`unit * HD`) ; le personnage (fiche 2) est peint devant
-        // le décor, à l'échelle 1 : sa boîte fait 562 × 572 et son corps
-        // occupe 298 × 444, la taille de la capture de référence.
-        self.background
-            .draw(self.rows[0][6] as usize, self.pos(0, w) * unit, unit * HD);
-        self.hero
-            .draw(self.rows[2][6] as usize, self.pos(2, w) * unit, unit);
-        self.inner
-            .draw(self.rows[3][6] as usize, self.pos(3, w) * unit, unit * HD);
-        self.ui
-            .draw(self.rows[1][6] as usize, self.pos(1, w) * unit, unit);
-        for (bg, bar, art) in [(6usize, 8usize, 10usize), (12, 14, 16)] {
-            self.cards
-                .draw(self.rows[bg][6] as usize, self.pos(bg, w) * unit, unit);
-            self.ui
-                .draw(self.rows[bar][6] as usize, self.pos(bar, w) * unit, unit);
-            self.art
-                .draw(self.rows[art][6] as usize, self.pos(art, w) * unit, unit);
+        // Chaque fiche est peinte à sa position du modèle plus le décalage
+        // d'alignement (`005536bc`), avec le facteur d'échelle de ses
+        // drapeaux (`0054313c`) : aucune autre échelle (le facteur HD 4/3
+        // des fiches 0 et 3 n'a aucune source).
+        let sprite = |i: usize| {
+            let (pos, scale) = self.place(i, w);
+            (pos * unit, unit * scale)
+        };
+        let (at, scale) = sprite(0);
+        self.background.draw(self.rows[0][6] as usize, at, scale);
+        let (at, scale) = sprite(2);
+        self.hero.draw(self.rows[2][6] as usize, at, scale);
+        let (at, scale) = sprite(3);
+        self.inner.draw(self.rows[3][6] as usize, at, scale);
+        let (at, scale) = sprite(1);
+        self.ui.draw(self.rows[1][6] as usize, at, scale);
+        // Cartes : leur abscisse vient de `00516210` (`card_centers`), leur
+        // ordonnée de la fiche.
+        for (slot, bg, bar, art) in [(0usize, 6usize, 8usize, 10usize), (1, 12, 14, 16)] {
+            let Some(cx) = self.card_centers(w)[slot] else {
+                continue;
+            };
+            for (i, sheet, frames) in [
+                (bg, &self.cards, self.rows[bg][6] as usize),
+                (bar, &self.ui, self.rows[bar][6] as usize),
+                (art, &self.art, self.rows[art][6] as usize),
+            ] {
+                let (pos, scale) = self.place(i, w);
+                sheet.draw(frames, vec2(cx as f32, pos.y) * unit, unit * scale);
+            }
         }
         let center = |i: usize| {
             let r = &self.rows[i];
             self.pos(i, w) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1))
         };
-        for (i, text, tint) in [
-            (5, self.title.as_str(), [1.; 3]),
-            (4, self.message.as_str(), [1.; 3]),
+        // Libellé et prix sont centrés sur leur carte (`00516210` prend les
+        // fiches 24 et 25, zones de 213 × 250 centrées sur les cartes).
+        let on_card = |i: usize, slot: usize| {
+            let r = &self.rows[i];
+            let vy = self.pos(i, w).y + f32::from(r[6] >> 1);
+            self.card_centers(w)[slot].map_or(center(i), |cx| vec2(cx as f32, vy))
+        };
+        for (i, slot, text, tint) in [
+            (5usize, None, self.title.as_str(), [1.; 3]),
+            (4, None, self.message.as_str(), [1.; 3]),
             // Libellés des cartes : bleu foncé sur le fond clair (LABEL_TINT).
-            (7, self.acorn_label.as_str(), LABEL_TINT),
-            (13, self.coin_label.as_str(), LABEL_TINT),
+            (7, Some(0), self.acorn_label.as_str(), LABEL_TINT),
+            (13, Some(1), self.coin_label.as_str(), LABEL_TINT),
         ] {
+            if slot.is_some_and(|s| self.card_centers(w)[s].is_none()) {
+                continue;
+            }
             let scale = (f32::from(self.rows[i][5]) / font.line_width(text)).min(1.);
+            let at = slot.map_or_else(|| center(i), |s| on_card(i, s));
             let mut item = loading_text(
                 &font,
                 text,
-                (center(i) + vec2(0., baseline(&screen.font_header, scale))).to_array(),
+                (at + vec2(0., baseline(&screen.font_header, scale))).to_array(),
             );
             item.scale = [scale; 2];
             screen.paint(&compose(view, &[item]), tint, &screen.font_atlas);
         }
-        for (i, price, frame) in [
-            (9usize, self.acorns_price, 29usize),
-            (15, self.coins_price, 182),
+        for (i, slot, text, frame) in [
+            (9usize, 0usize, self.acorns_text.as_str(), 29usize),
+            (15, 1, self.coins_text.as_str(), 182),
         ] {
-            let text = price.to_string();
+            if self.card_centers(w)[slot].is_none() {
+                continue;
+            }
             let advance = self
                 .icon
                 .header
@@ -535,16 +604,141 @@ impl Panel {
                 .get(frame)
                 .and_then(|f| f.bounds)
                 .map_or(0., |b| f32::from(b.w));
-            let width = font.line_width(&text) + advance;
+            let width = font.line_width(text) + advance;
             let scale = (f32::from(self.rows[i][5]) / width).min(1.);
             let mut at =
-                center(i) + vec2(-width * scale / 2., baseline(&screen.font_header, scale));
+                on_card(i, slot) + vec2(-width * scale / 2., baseline(&screen.font_header, scale));
             // L'icône précède le montant dans la zone de prix.
             self.icon.draw(frame, at * unit, unit * scale);
             at.x += advance * scale;
-            let mut item = Item::new(Content::Text(&font, &text, Align::Left), at.to_array());
+            let mut item = Item::new(Content::Text(&font, text, Align::Left), at.to_array());
             item.scale = [scale; 2];
             screen.paint(&compose(view, &[item]), [1.; 3], &screen.font_atlas);
         }
+    }
+}
+
+/// Ancre horizontale du panneau : la fiche `28_002` (identifiant 202), comme
+/// le fond de P3 (`Dialog::pos`, fiche 3), la barre du HUD (`bar_position`,
+/// fiche 95) et P19 (`market::Panel::pos`, fiche 0 ou 134). Le décalage
+/// appliqué à tout le panneau est `(largeur logique × ancre) / 960 − ancre`.
+fn panel_root(rows: &[Vec<i16>]) -> i32 {
+    rows.iter()
+        .find(|row| row.first() == Some(&1) && row.get(5) == Some(&202))
+        .map_or(0, |row| i32::from(row[2]))
+}
+
+/// Position d'une fiche de panneau (`005536bc`) et son échelle (`0054313c`).
+///
+/// Le fond `30_003` (identifiant 303) et le panneau interne `28_002` (202)
+/// sont peints au profil HD (`const HD`, `006e1c60` / `006e1ebc`), comme le
+/// fond de P3 et les panneaux de `companion.rs` ; les autres fiches gardent
+/// l'échelle 1. Vérifié sur la capture de l'original (1920 × 1080) : croix
+/// 1014 unités (modèle 1016), cartes 549 et 841 (modèle 554 et 845),
+/// personnage +106, panneau bleu 663 unités de large (modèle 669).
+fn layout(row: &[i16], w: i32, root: i32) -> (Vec2, Vec2) {
+    let w = w.max(1);
+    let dx = w * root / 960 - root;
+    let scale = if row.first() == Some(&1) && matches!(row.get(5), Some(303) | Some(202)) {
+        HD
+    } else {
+        1.
+    };
+    (
+        vec2((i32::from(row[2]) + dx) as f32, f32::from(row[3])),
+        vec2(scale, scale),
+    )
+}
+
+/// `00516210` : abscisse d'une carte de P14. Variante 0 (glands et pièces) :
+/// `record 24 x + w/2` = 447 pour la carte glands, `record 25 x + w/2` = 738
+/// pour la carte pièces. Variante 3 (première extension offerte) : une seule
+/// carte, à l'abscisse de la fiche 12 (595). `None` : carte retirée.
+fn card_x(rows: &[Vec<i16>], variant: i32, slot: usize) -> Option<i32> {
+    if variant == 3 {
+        if slot != 0 {
+            return None;
+        }
+        return rows.get(12).map(|row| i32::from(row[2]));
+    }
+    let row = rows.get(if slot == 0 { 24 } else { 25 })?;
+    Some(i32::from(row[2]) + (i32::from(row[5]) >> 1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Fiche d'image de `19_020` : type 1, abscisse, ordonnée, drapeaux au
+    /// mot 28, alignement au mot 26 (relevé sur la table du cache local).
+    fn sprite(x: i16, y: i16, align: i16, flags: i16) -> Vec<i16> {
+        let mut row = vec![0i16; 30];
+        row[0] = 1;
+        row[2] = x;
+        row[3] = y;
+        row[26] = align;
+        row[28] = flags;
+        row
+    }
+
+    #[test]
+    fn p14_layout_matches_the_measured_positions() {
+        // 1280 × 720 : largeur logique `DAT_01986960` = 1138 (640 de haut).
+        let w = 1138;
+        // Ancre : la fiche `28_002` de `19_020`, en (580, 328) → +107.
+        let mut rows = vec![vec![0i16; 30]; 26];
+        for (i, x, y, id) in [
+            (0usize, 484i16, 356i16, 303i16),
+            (1, 909, 92, 200),
+            (2, 470, 332, 600),
+            (3, 580, 328, 202),
+        ] {
+            rows[i][0] = 1;
+            rows[i][2] = x;
+            rows[i][3] = y;
+            rows[i][5] = id;
+        }
+        let root = panel_root(&rows);
+        assert_eq!(root, 580);
+        // Croix `28_000` f12 : 909 → 1016 unités (capture : 1014), échelle 1.
+        assert_eq!(layout(&rows[1], w, root), (vec2(1016., 92.), vec2(1., 1.)));
+        // Personnage `36_000` f2 : aucun décalage de fiche.
+        assert_eq!(layout(&rows[2], w, root), (vec2(577., 332.), vec2(1., 1.)));
+        // Cadre `30_003` f0 et panneau `28_002` f16 : profil HD.
+        assert_eq!(layout(&rows[0], w, root), (vec2(591., 356.), vec2(HD, HD)));
+        assert_eq!(layout(&rows[3], w, root), (vec2(687., 328.), vec2(HD, HD)));
+        // Cartes déplacées par `00516210` : (447, 440) → 554.
+        assert_eq!(layout(&sprite(447, 440, 0, 0), w, root).0, vec2(554., 440.));
+        assert_eq!(layout(&sprite(738, 440, 0, 0), w, root).0, vec2(845., 440.));
+        let mut text = vec![0i16; 16];
+        text[0] = 7;
+        text[2] = 266;
+        text[3] = 140;
+        assert_eq!(layout(&text, w, root), (vec2(373., 140.), vec2(1., 1.)));
+    }
+
+    #[test]
+    fn card_positions_follow_the_variant_of_00516210() {
+        // Zones 24 et 25 de `19_020` : 213 × 250 en (341, 312) et (632, 312).
+        let mut rows = vec![vec![0i16; 16]; 26];
+        rows[12][2] = 595;
+        for (i, x) in [(24usize, 341i16), (25, 632)] {
+            rows[i][5] = 213;
+            rows[i][2] = x;
+        }
+        assert_eq!(card_x(&rows, 0, 0), Some(447));
+        assert_eq!(card_x(&rows, 0, 1), Some(738));
+        assert_eq!(card_x(&rows, 3, 0), Some(595));
+        assert_eq!(card_x(&rows, 3, 1), None);
+    }
+
+    #[test]
+    fn text_rows_keep_their_table_position() {
+        // Texte type 7 : meme decalage d'ancre que les images, echelle 1.
+        let mut row = vec![0i16; 16];
+        row[0] = 7;
+        row[2] = 266;
+        row[3] = 140;
+        assert_eq!(layout(&row, 1138, 580), (vec2(373., 140.), vec2(1., 1.)));
     }
 }

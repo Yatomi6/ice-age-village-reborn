@@ -258,6 +258,36 @@ fn bar_scale(width: i32) -> f32 {
     }
 }
 
+/// Parcelle verrouillée sélectionnée du monde : `P14` ouverte
+/// (`00516210`), sinon sa confirmation (`006f36cc`), sinon l'objet
+/// sélectionné par le doigt (`UI + 0x1e08`, `00621598`). `005f68d0` (cas
+/// `0x4e`) et `005f7218` peignent le contour bleu `0x28adff` pour cette
+/// parcelle.
+fn land_selection(
+    panel_open: bool,
+    panel: Option<(i32, i32)>,
+    dialog_open: bool,
+    dialog: Option<(i32, i32)>,
+    pick: Option<(i32, i32)>,
+) -> Option<(i32, i32)> {
+    if panel_open {
+        panel
+    } else if dialog_open {
+        dialog
+    } else {
+        pick
+    }
+}
+
+/// `005f7218` : décrémente le décompte `UI + 0x1778` de `elapsed` ms.
+fn land_wait_step(wait: i64, elapsed: i64) -> i64 {
+    if wait <= 0 {
+        0
+    } else {
+        (wait - elapsed.max(0)).max(0)
+    }
+}
+
 fn bar_position(rows: &[Vec<i16>], i: usize, width: i32) -> Vec2 {
     let row = &rows[i];
     // 0055332c → 00553678 → 005536bc. L'anneau (identifiant 103)
@@ -381,6 +411,13 @@ pub(in crate::loading) struct Habitat {
     land_active: bool,
     /// Vrai quand le panneau P14 occupe l'écran.
     land_panel_active: bool,
+    /// Parcelle verrouillée sélectionnée par le doigt (`UI + 0x1e08`,
+    /// `005f68d0` cas `0x4e` → `0065c36c`) : elle porte le contour bleu dès
+    /// le tap, avant l'ouverture de P14 comme pendant.
+    land_pick: Option<(i32, i32)>,
+    /// Décompte `00621598` (`UI + 0x1778 = 300` ms) avant l'ouverture de P14,
+    /// décompté par `005f7218` (`- *(int *)(UI + 0xcc0)`).
+    land_wait: i64,
     /// Glands débités par les extensions achetées.
     land_spent: Cell<i64>,
     /// Pièces débitées par les extensions achetées (`00517870`).
@@ -966,6 +1003,8 @@ impl Habitat {
             land_panel: land_dialog::Panel::load(cache, lang),
             land_active: false,
             land_panel_active: false,
+            land_pick: None,
+            land_wait: 0,
             land_spent: Cell::new(0),
             land_coins_spent: Cell::new(0),
             family_discounts: (|| Some([setting(798)?, setting(799)?, setting(800)?]))(),
@@ -2555,16 +2594,72 @@ impl Habitat {
         self.land_panel_active
     }
 
-    /// Parcelle verrouillée sélectionnée : P14 (`00516210`) ou sa confirmation
-    /// (`006f36cc`) ouverte. Elle porte le contour bleu `0065c36c`.
+    /// Parcelle verrouillée sélectionnée : objet sélectionné du monde
+    /// (`UI + 0x1e08`) dès le tap, puis la parcelle de P14 (`00516210`) ou de
+    /// sa confirmation (`006f36cc`). `005f68d0` (cas `0x4e`) et `005f7218`
+    /// peignent le contour bleu `0x28adff` tant que cette parcelle est
+    /// sélectionnée.
     pub(in crate::loading) fn land_selected(&self) -> Option<(i32, i32)> {
-        if self.land_panel_active {
-            self.land_panel.as_ref().map(land_dialog::Panel::parcel)
-        } else if self.land_active {
-            self.land.as_ref().map(land_dialog::Dialog::parcel)
-        } else {
-            None
+        land_selection(
+            self.land_panel_active,
+            self.land_panel.as_ref().map(land_dialog::Panel::parcel),
+            self.land_active,
+            self.land.as_ref().map(land_dialog::Dialog::parcel),
+            self.land_pick,
+        )
+    }
+
+    /// Délai `00621598` avant l'ouverture de P14, en millisecondes.
+    pub(in crate::loading) const LAND_TAP_DELAY_MS: i64 = 300;
+
+    /// `00621598` : un tap sur une parcelle verrouillée la sélectionne
+    /// (`UI + 0x1e08`) et arme le décompte de 300 ms (`UI + 0x1778`). Le
+    /// contour bleu est peint dès cette image, P14 n'arrive qu'après.
+    pub(in crate::loading) fn begin_land_select(
+        &mut self,
+        parcel: (i32, i32),
+        count: i64,
+    ) -> Option<()> {
+        let acorns_price = self.land_setting(count, true)?;
+        let coins_price = self.land_setting(count, false)?;
+        self.land_panel
+            .as_mut()?
+            .prepare(&self.quest_lang, parcel, acorns_price, coins_price)?;
+        self.land_pick = Some(parcel);
+        self.land_wait = Self::LAND_TAP_DELAY_MS;
+        Some(())
+    }
+
+    /// `005f7218` : décompte du délai avant P14. Retourne la parcelle quand
+    /// le délai expire et que `00516210` ouvre le panneau.
+    pub(in crate::loading) fn step_land_select(&mut self, elapsed_ms: i64) -> Option<(i32, i32)> {
+        if self.land_wait <= 0 {
+            return None;
         }
+        self.land_wait = land_wait_step(self.land_wait, elapsed_ms);
+        if self.land_wait > 0 {
+            return None;
+        }
+        let parcel = self.land_pick?;
+        let panel = self.land_panel.as_ref()?;
+        if panel.parcel() != parcel {
+            return None;
+        }
+        self.land_panel_active = true;
+        eprintln!(
+            "Extension de territoire : panneau P14, parcelle ({}, {}), {} glands / {} pièces (00516210).",
+            parcel.0,
+            parcel.1,
+            panel.acorns_price(),
+            panel.coins_price()
+        );
+        Some(parcel)
+    }
+
+    /// Retire la sélection du monde (fermeture sans achat, ou achat fini).
+    fn land_release(&mut self) {
+        self.land_pick = None;
+        self.land_wait = 0;
     }
 
     /// Prix affiché par la confirmation en cours (0 pour un refus).
@@ -2582,10 +2677,7 @@ impl Habitat {
 
     fn land_balance(&self, acorns: bool) -> i64 {
         let slot = usize::from(acorns);
-        self.family
-            .get()
-            .map(|f| self.wallet(f)[slot])
-            .unwrap_or(0)
+        self.family.get().map(|f| self.wallet(f)[slot]).unwrap_or(0)
     }
 
     /// `005f7218` → `00516210` : tap sur une parcelle verrouillée, ouverture
@@ -2597,8 +2689,12 @@ impl Habitat {
     ) -> Option<()> {
         let acorns_price = self.land_setting(count, true)?;
         let coins_price = self.land_setting(count, false)?;
-        self.land_panel.as_mut()?.prepare(parcel, acorns_price, coins_price)?;
+        self.land_panel
+            .as_mut()?
+            .prepare(&self.quest_lang, parcel, acorns_price, coins_price)?;
         self.land_panel_active = true;
+        self.land_pick = Some(parcel);
+        self.land_wait = 0;
         eprintln!(
             "Extension de territoire : panneau P14, parcelle ({}, {}), {} glands / {} pièces (00516210).",
             parcel.0, parcel.1, acorns_price, coins_price
@@ -2606,11 +2702,7 @@ impl Habitat {
         Some(())
     }
 
-    pub(in crate::loading) fn land_panel_click(
-        &mut self,
-        p: Vec2,
-        w: i32,
-    ) -> LandPanelClick {
+    pub(in crate::loading) fn land_panel_click(&mut self, p: Vec2, w: i32) -> LandPanelClick {
         if !self.land_panel_active {
             return LandPanelClick::None;
         }
@@ -2621,6 +2713,7 @@ impl Habitat {
             land_dialog::PanelClick::None => LandPanelClick::None,
             land_dialog::PanelClick::Close => {
                 self.land_panel_active = false;
+                self.land_release();
                 LandPanelClick::Close
             }
             land_dialog::PanelClick::Acorns => LandPanelClick::Acorns {
@@ -2675,6 +2768,7 @@ impl Habitat {
             land_dialog::Click::None => LandClick::None,
             land_dialog::Click::Close => {
                 self.land_active = false;
+                self.land_release();
                 LandClick::Close
             }
             land_dialog::Click::Accept => {
@@ -2691,13 +2785,17 @@ impl Habitat {
     }
 
     /// Débit confirmé : le prix est retenu sur le solde de la monnaie.
+    /// `00517218` : la confirmation se ferme et la parcelle n'est plus
+    /// sélectionnée (elle s'ouvre à la fin de `58_004`).
     pub(in crate::loading) fn land_paid(&mut self, price: i64, acorns: bool) {
         if acorns {
             self.land_spent.set(self.land_spent.get() + price);
         } else {
-            self.land_coins_spent.set(self.land_coins_spent.get() + price);
+            self.land_coins_spent
+                .set(self.land_coins_spent.get() + price);
         }
         self.land_active = false;
+        self.land_release();
     }
 
     pub(in crate::loading) fn draw_land_dialog(&self, screen: &LoadingScreen, size: [u32; 2]) {
@@ -4773,4 +4871,50 @@ fn hud_barre_capture() {
         hud.draw(&screen, size, 1000, None);
         get_screen_data().export_png(&path);
     });
+}
+
+#[cfg(test)]
+mod tests_land {
+    use super::*;
+
+    /// Le contour bleu suit la parcelle dès le tap (`00621598`) : `P14` ou sa
+    /// confirmation ouverte, la sélection du monde pointe la même parcelle.
+    #[test]
+    fn land_selection_follows_the_click_then_clears() {
+        let parcel = (14, 0);
+        // Tap : ni panneau ni confirmation encore, mais l'objet est choisi.
+        assert_eq!(
+            land_selection(false, None, false, None, Some(parcel)),
+            Some(parcel)
+        );
+        // P14 ouvert (`00516210`).
+        assert_eq!(
+            land_selection(true, Some(parcel), false, None, Some(parcel)),
+            Some(parcel)
+        );
+        // Confirmation ouverte (`006f36cc`).
+        assert_eq!(
+            land_selection(false, Some(parcel), true, Some(parcel), Some(parcel)),
+            Some(parcel)
+        );
+        // Fermeture sans achat : plus rien.
+        assert_eq!(land_selection(false, None, false, None, None), None);
+        // La confirmation d'une autre parcelle prime sur la sélection du monde.
+        assert_eq!(
+            land_selection(false, None, true, Some((7, 14)), Some(parcel)),
+            Some((7, 14))
+        );
+    }
+
+    /// `005f7218` : 300 ms (`00621598`) avant l'ouverture de P14, jamais moins.
+    #[test]
+    fn land_wait_counts_down_three_hundred_milliseconds() {
+        let mut wait = Habitat::LAND_TAP_DELAY_MS;
+        assert_eq!(wait, 300);
+        wait = land_wait_step(wait, 16);
+        assert_eq!(wait, 284);
+        wait = land_wait_step(wait, 284);
+        assert_eq!(wait, 0);
+        assert_eq!(land_wait_step(0, 16), 0);
+    }
 }
