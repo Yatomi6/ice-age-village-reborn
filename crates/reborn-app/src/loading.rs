@@ -778,6 +778,13 @@ impl LoadingScreen {
             }
             if !advanced && free && !placing {
                 let picked = scene.pick(p, w, now, hud, hud_elapsed).is_some();
+                // La fiche P6 suit l'espèce de l'habitat touché : chaque animal
+                // de `21_001` a la sienne, pas seulement le paresseux.
+                if picked {
+                    if let Some(species) = scene.selected_species() {
+                        hud.set_panel_species(&species);
+                    }
+                }
                 if scene.selected_habitat() == Some(false) && !hud.has_other_panel() {
                     scene.select_action(false);
                     return false;

@@ -740,15 +740,21 @@ pub(super) struct Panel {
     rows: Vec<Vec<i16>>,
     background: Sprite,
     controls: Sprite,
-    pub(super) price: CoinPrice,
+    /// Prix de la fiche 13 (`21_002` + remises `21_000` 798..800) : absent
+    /// pour un animal sans offre au marché, la fiche reste alors vide.
+    pub(super) price: Option<CoinPrice>,
+    /// Modèle `21_001` de l'espèce de cette fiche (`loc_key` = nom localisé).
+    pub(super) species: String,
     pub(super) title: String,
     pub(super) buy: String,
     pub(super) complete: String,
     selection_state: std::cell::Cell<u16>,
-    picture: Sprite,
-    picture_frame: usize,
-    picture_rect: Rect,
-    guide_picture: (usize, Rect),
+    /// Vignette de la fiche 14 (`005733a4`) : image de l'animation `v12e` de
+    /// l'archive `v12c` et son rectangle. Absente quand ces frames ne sont pas
+    /// résolues ; la fiche garde alors texte et boutons.
+    picture: Option<(Sprite, (usize, Rect))>,
+    /// Même vignette pour l'état 2/3 (`guide_picture`).
+    guide_picture: Option<(usize, Rect)>,
     icons: Sprite,
     yield_advance: f32,
     yield_text: Option<String>,
@@ -805,7 +811,7 @@ impl Panel {
         cache: &Path,
         lang: &LoadedLang,
         model: &reborn_formats::tables::ElementDef,
-        price: CoinPrice,
+        price: Option<CoinPrice>,
     ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_006.bin")).ok()?)?;
         let base = rows.get(1)?;
@@ -847,10 +853,18 @@ impl Panel {
                 stem.replacen('_', ".pak_", 1)
             }
         };
-        let picture = load_named_sprite(cache, &picture_name)?;
-        let (picture_frame, picture_rect) =
-            picture_frame_and_rect(&picture.header, model, FRESH_SELECTION_STATE)?;
-        let guide_picture = picture_frame_and_rect(&picture.header, model, GUIDE6_SELECTION_STATE)?;
+        // Vignette de la fiche 14 (`005733a4`) : son archive (`v12c`) et son
+        // animation (`v12e`) suivent l'espèce. Quand le lecteur ne résout pas
+        // ces frames, la fiche garde son nom, son rendement et ses boutons
+        // plutôt que de disparaître (UNKNOWNS U-VIGNETTE-ESPECE).
+        let picture = load_named_sprite(cache, &picture_name);
+        let picture_rect = picture
+            .as_ref()
+            .and_then(|p| picture_frame_and_rect(&p.header, model, FRESH_SELECTION_STATE));
+        let guide_picture = picture
+            .as_ref()
+            .and_then(|p| picture_frame_and_rect(&p.header, model, GUIDE6_SELECTION_STATE));
+        let picture = picture.zip(picture_rect);
         let timer_icon = timer_icon_frame(lang);
         let mut icon_frames = vec![YIELD_TEMPLATE_ICON];
         if let Some(frame) = timer_icon {
@@ -895,6 +909,7 @@ impl Panel {
                             .all(|&i| p7.get(i).is_some_and(|r| r.len() == 16))
                 }),
             price,
+            species: model.name.clone(),
             title: species_label(lang, &model.loc_key)?,
             captions: [
                 lang.get("MessageContextButtonMove")?.to_owned(),
@@ -913,8 +928,6 @@ impl Panel {
             held: Default::default(),
             selection_state: std::cell::Cell::new(FRESH_SELECTION_STATE),
             picture,
-            picture_frame,
-            picture_rect,
             guide_picture,
             icons,
             yield_advance,
@@ -1126,6 +1139,30 @@ impl Panel {
                     );
                 text_layer(screen, view, &hud.labels.texture, &labels, text, center, 1.);
             }
+            // 005f28ec, type 2 : la fiche 11 de `19_007` porte le bonus de la
+            // décoration, même police que les fiches 9/10 et les légendes.
+            if let Some(text) = screen
+                .projection
+                .as_ref()
+                .and_then(|scene| scene.selected_element())
+                .and_then(|element| decoration_bonus(&hud.quest_lang, element))
+            {
+                let row = &rows[DECO_BONUS_ROW];
+                let center = pos(DECO_BONUS_ROW)
+                    + vec2(
+                        (row[5] >> 1) as f32,
+                        (row[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
+                    );
+                text_layer(
+                    screen,
+                    view,
+                    &hud.labels.texture,
+                    &labels,
+                    &text,
+                    center,
+                    1.,
+                );
+            }
         }
     }
 
@@ -1146,10 +1183,10 @@ impl Panel {
         let formatted = amount_with(self.separators.as_ref()?, value)?;
         Some(format!("+{formatted}"))
     }
-    fn picture_bounds(&self) -> (usize, Rect) {
+    fn picture_bounds(&self) -> Option<(usize, Rect)> {
         match self.selection_state.get() {
             2 | 3 => self.guide_picture,
-            _ => (self.picture_frame, self.picture_rect),
+            _ => self.picture.as_ref().map(|(_, bounds)| *bounds),
         }
     }
     pub(super) fn draw(
@@ -1212,31 +1249,36 @@ impl Panel {
         );
         // 005c824c–005c8280, fiche 13.
         let r = &self.rows[13];
-        self.price.draw(
-            screen,
-            view,
-            &font,
-            pos(13) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1)),
-            hud.space,
-            None,
-        );
+        if let Some(price) = &self.price {
+            price.draw(
+                screen,
+                view,
+                &font,
+                pos(13) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1)),
+                hud.space,
+                None,
+            );
+        }
         // 005733a4, fiche 14 : vignette du modèle sélectionné.
         let r = &self.rows[14];
         let center = pos(14) + vec2((r[5] >> 1) as f32, (r[6] >> 1) as f32);
-        let (picture_frame, rect) = self.picture_bounds();
-        let scale = (f32::from(r[5]) / f32::from(rect.w))
-            .min(f32::from(r[6]) / f32::from(rect.h))
-            .min(1.);
-        let shift = vec2(
-            axis_shift(rect.x.into(), rect.w.into()),
-            axis_shift(rect.y.into(), rect.h.into()),
-        );
-        self.picture.draw_flags(
-            picture_frame,
-            (center + shift * scale) * unit,
-            unit * scale,
-            0,
-        );
+        if let (Some((picture, _)), Some((picture_frame, rect))) =
+            (self.picture.as_ref(), self.picture_bounds())
+        {
+            let scale = (f32::from(r[5]) / f32::from(rect.w))
+                .min(f32::from(r[6]) / f32::from(rect.h))
+                .min(1.);
+            let shift = vec2(
+                axis_shift(rect.x.into(), rect.w.into()),
+                axis_shift(rect.y.into(), rect.h.into()),
+            );
+            picture.draw_flags(
+                picture_frame,
+                (center + shift * scale) * unit,
+                unit * scale,
+                0,
+            );
+        }
         // 005733e4 et 00572dbc, fiches 15 et 16, police 0x51f.
         if let Some(labels) = hud.labels.font_with_map(screen.mapping.as_deref()) {
             let Some(start) = screen.projection.as_ref().and_then(|s| s.habitat_start()) else {
@@ -1337,6 +1379,32 @@ fn action_label<'a>(state: u16, buy: &'a str, baby: &'a str) -> &'a str {
         2 | 3 => baby,
         _ => buy,
     }
+}
+
+// 005f28ec, branche `sVar4 == 2` : la ligne de bonus d'une décoration est
+// portée par la fiche 11 de `19_007` (`+0x2e8` du widget, 336 × 600, 270 × 26,
+// style 9 comme les fiches 9 et 10 — voir research/264).
+const DECO_BONUS_ROW: usize = 11;
+
+/// 005f28ec : clé `.LANG` du bonus d'une décoration, `BONUS +%s%%` en anglais
+/// (`lang/22.pak_000.bin`). Le `%s` reçoit le bonus de la décoration,
+/// `21_001` `ints[7]` (`+0x104`).
+///
+/// Le binaire passe par `FUN_00730200(..., (float)ints[7] / 10.0, lang,
+/// "%1.1f")`, ce qui donnerait « 0.1 » pour `env_road` ; la capture de
+/// l'original (`Dirt Path`, `ints[7] = 1`) affiche « BONUS +1% » : le bonus
+/// est repris tel quel, comme dans `compute_deco_bonus_pct`.
+fn decoration_bonus(
+    lang: &LoadedLang,
+    element: &reborn_formats::tables::ElementDef,
+) -> Option<String> {
+    if element.type_ != 2 {
+        return None;
+    }
+    let template = lang.get("MarketDecoration_Desc_Line2")?;
+    // `%%` est l'échappement de `%` du gabarit printf.
+    let text = template.replacen("%%", "%", usize::MAX);
+    Some(text.replacen("%s", &element.ints[7].to_string(), 1))
 }
 
 // 005e0850 cas 6 (ELF 0x4e0850, ``strh`` en 0x4e0b58) : la fiche 9 de
@@ -2473,6 +2541,73 @@ mod tests {
         assert_eq!(PAW_FRAME_BASE, 0x5c);
     }
 
+    /// `21_001` réduit à son type et à ses huit entiers.
+    fn herite(type_: u16, ints: [u32; 8]) -> reborn_formats::tables::ElementDef {
+        reborn_formats::tables::ElementDef {
+            name: String::new(),
+            type_,
+            subtype: 0,
+            loc_key: String::new(),
+            sprite_id: 0,
+            anim: 0,
+            v12c: 0,
+            v12e: 0,
+            v130: 0,
+            v132: 0,
+            v134: 0,
+            v136: 0,
+            a0: String::new(),
+            ints,
+            width: 1,
+            height: 1,
+            v144: 0,
+            v110: 0,
+            flags_a: [0; 4],
+            b64: 0,
+            list_a: Vec::new(),
+            flag142: 0,
+            list_strings: Vec::new(),
+            v108: 0,
+            v10c: 0,
+            b60: 0,
+            holiday: String::new(),
+            v138: 0,
+            flag143: 0,
+            v114: 0,
+            v118: 0,
+            extra: [0; 2],
+            v128: 0,
+        }
+    }
+
+    // 005f28ec : `MarketDecoration_Desc_Line2` avec `ints[7]` (+0x104) sur la
+    // fiche 11 de 19_007. La capture de l'original montre « BONUS +1% » pour
+    // `env_road` (`ints[7] = 1`), sans division par dix.
+    #[test]
+    fn decoration_bonus_is_the_localized_percentage_line() {
+        let mut lang = LoadedLang { entries: vec![] };
+        let road = herite(2, [0, 0, 0, 5, 0, 0, 0, 1]);
+        assert_eq!(decoration_bonus(&lang, &road), None);
+        lang.entries
+            .push(("MarketDecoration_Desc_Line2".into(), "BONUS +%s%%".into()));
+        assert_eq!(decoration_bonus(&lang, &road).as_deref(), Some("BONUS +1%"));
+        let hive = herite(2, [0, 0, 0, 5, 0, 0, 0, 30]);
+        assert_eq!(
+            decoration_bonus(&lang, &hive).as_deref(),
+            Some("BONUS +30%")
+        );
+        // Version française (`lang/22.pak_001.bin`) : les espaces du gabarit
+        // sont conservés.
+        lang.entries[0].1 = "BONUS + %s %%".into();
+        assert_eq!(
+            decoration_bonus(&lang, &hive).as_deref(),
+            Some("BONUS + 30 %")
+        );
+        // Seule la décoration (type 2) porte la ligne.
+        let habitat = herite(0, [0, 0, 0, 5, 0, 0, 0, 30]);
+        assert_eq!(decoration_bonus(&lang, &habitat), None);
+    }
+
     #[test]
     fn species_label_is_the_localized_element_name() {
         let mut lang = LoadedLang { entries: vec![] };
@@ -2563,5 +2698,52 @@ mod tests {
         assert_eq!(at(start + 15_239).1.as_deref(), Some("15 s"));
         assert_eq!(at(start + duration).0, 0);
         lang.entries.clear();
+    }
+
+    /// Interface P6 complète pour une espèce de base, une DLC et une UP :
+    /// `21_001` porte le `loc_key` de chaque animal, la fiche se charge pour
+    /// toutes (research/264).
+    ///
+    /// `REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
+    ///  cargo test --locked -p reborn-app -- --ignored p6_se_charge_pour`
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn p6_se_charge_pour_une_base_une_dlc_et_une_up() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let lang = LoadedLang::load(&cache.join("lang/22.pak_000.bin")).unwrap();
+            let models = reborn_formats::tables::parse_elements(
+                &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
+            )
+            .unwrap();
+            // Une espèce de base, une DLC et une UP : nom localisé, rendement
+            // et fiche P7 propres à chacune.
+            for name in [
+                "ani_sloth",
+                "ani_dlc11tiger_orange",
+                "ani_up10archaeopteryx_blue",
+            ] {
+                let model = models.iter().find(|m| m.name == name).unwrap();
+                let price = CoinPrice::load(&cache, &lang, 100, 182, true);
+                let panel = Panel::load(&cache, &lang, model, price)
+                    .unwrap_or_else(|| panic!("fiche P6 indisponible pour {name}"));
+                assert_eq!(panel.species, name);
+                assert_eq!(panel.title, lang.get(&model.loc_key).unwrap());
+                assert_ne!(panel.title, name, "nom localisé, pas le nom du modèle");
+                assert!(panel.yield_text.is_some(), "rendement de {name}");
+                assert!(panel.other_available(), "fiche P7 de {name}");
+            }
+            // Les 217 animaux de `21_001` ont tous leur interface.
+            let animals: Vec<_> = models.iter().filter(|m| m.type_ == 0).collect();
+            assert_eq!(animals.len(), 217);
+            for model in animals {
+                let price = CoinPrice::load(&cache, &lang, 100, 182, true);
+                let panel = Panel::load(&cache, &lang, model, price)
+                    .unwrap_or_else(|| panic!("fiche P6 indisponible pour {}", model.name));
+                assert_eq!(panel.species, model.name);
+                assert_eq!(panel.title, lang.get(&model.loc_key).unwrap());
+            }
+        });
     }
 }

@@ -402,6 +402,11 @@ impl FirstFamily {
             pending: None,
         })
     }
+    /// Modèle `21_001` de la famille du tutoriel : `from_market` n'accepte que
+    /// l'offre `ani_sloth` de `21_002`.
+    pub fn species(&self) -> &'static str {
+        "ani_sloth"
+    }
     /// 006022d4 and 005bea58, the prices used by this first-family profile.
     pub fn prices(&self) -> [i64; 2] {
         [self.habitat, self.companion]
