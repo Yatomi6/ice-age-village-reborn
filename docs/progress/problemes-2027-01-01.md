@@ -20,14 +20,14 @@ Le bouton **Enlever** (retirer un objet placé) **ne fonctionne pas** et ne
 **met rien dans l'inventaire**. L'objet retiré doit partir dans l'inventaire
 (onglet de collections / P13).
 
-#### A1. Alignement de l'interface de l'inventaire
+#### A1. Alignement de l'interface de l'inventaire — **RÉSOLU** (lot `enlever-objet` 2, `9dff028` : grille décalée comme le panneau, découpée au cadre, baguettes peintes après la grille ; validé « c'est tout bon »)
 
 « L'UI pour l'interface de l'inventaire est **mal alignée** : les items sont dans
 leur case mais **les cases ne sont pas dans l'UI de l'inventaire**. »
 Les cartes (images, noms, prix) sont dessinées aux bonnes positions, mais le
 **cadre / les cases** de P13 sont décalés par rapport à l'interface.
 
-#### A2. Un animal replacé conserve ses animaux
+#### A2. Un animal replacé conserve ses animaux — **RÉSOLU** (même lot, `9dff028`)
 
 Quand un **animal (habitat) est sorti de l'inventaire pour être replacé** dans
 le village, il faut qu'il **ait préservé ses animaux** (sa famille) — l'habitat
