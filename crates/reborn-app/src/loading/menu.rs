@@ -1145,5 +1145,8 @@ fn menu_capture() {
         assert_eq!(hud.members.get(), 4);
         assert_eq!(hud.guide6.get(), GUIDE6_REUNION);
         snapshot(&hud, 3004);
+        let rows = records(&std::fs::read(cache.join("blobs/19_002.bin")).unwrap()).unwrap();
+        click(&mut hud, quest::origin(&rows, 11, width).unwrap());
+        assert!(hud.can_edit());
     });
 }

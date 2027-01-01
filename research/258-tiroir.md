@@ -100,3 +100,20 @@ Précision après contrôle du dessin ELF 00576124–00576174. La fiche
 17 fournit l'ancre, la 20 l'abscisse de la flèche +1758. Le dessin
 effectif est 00619f8c comme pour [P55](78-dialogue-p55.md), images
 58 à 60 de 28_002, flèche animée et 00543028 en 0x51a palette 0.
+
+## Sortie de la réunion P2
+
+Correction de [229](229-nurserie-fin.md) pour le profil hors ligne.
+005e0850 cas 2 désactive 10 et 12, active 11 et 14, masque 13 et 15.
+Le rappel 0049cae8 ferme P2. 0165ac88[14−5] → 00570470, MainContinue,
+005e0050 slot 51c palette 0 centré, sans largeur imposée. 00570388
+titre 51d palette 0, 00570660 description 51a palette 1 standard.
+La vignette 5 en 00562058 consulte 00665f6c et 006660c8 sur +4f0.
+
+Pour le modèle du premier habitat sans variante, [10](10-ghidra-element-tables.md)
+et 0057f180–0057f288 donnent la pose 0 de l'animation du bâtiment,
+rectangle 1 centré en bas de 5. 00580034–0058019c, rapport minimal
+multiplié par 0,9 (01658734), ce modèle ne figure pas parmi les six
+exceptions. 005801b4–00580330 parcourt quatre modules dans l'ordre,
+ajoute leurs décalages mis à l'échelle et tronqués au bas de la zone.
+Planche +12c, pose 0, indices +12e augmentés de 2, 2, 0, 0.

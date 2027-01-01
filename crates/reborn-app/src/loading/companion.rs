@@ -2015,21 +2015,105 @@ impl QuestReward {
     }
 }
 
+struct Portrait {
+    habitat: Sprite,
+    family: Sprite,
+    base: usize,
+    members: [(usize, Vec2); 4],
+    shift: Vec2,
+    scale: f32,
+}
+
+impl Portrait {
+    // 00562058, 0057f180 et 00580034, variante standard du premier habitat.
+    fn load(cache: &Path, model: &reborn_formats::tables::ElementDef, row: &[i16]) -> Option<Self> {
+        let sheet = |id: u16| {
+            let file = reborn_formats::tables::sprite_archive(id)?;
+            let name = file.strip_suffix(".bin")?;
+            Some(Sprite {
+                header: load_header(cache, name)?,
+                texture: load_texture(&cache.join(format!("textures/{name}.png")))?,
+                extra_flags: reborn_formats::bsprite::parse_bsprite_extra_flags(
+                    &std::fs::read(cache.join(format!("meta/{name}.bin"))).ok()?,
+                )?,
+            })
+        };
+        let habitat = sheet(model.sprite_id)?;
+        let family = sheet(model.v12c)?;
+        let pose = |s: &Sprite, i: usize| {
+            let anim = s.header.anims.get(i)?;
+            if anim.aframe_count == 0 {
+                return None;
+            }
+            let frame = aframe_index(s.header.aframes.get(anim.first_aframe as usize)?);
+            s.header.frames.get(frame)?;
+            Some(frame)
+        };
+        let base = pose(&habitat, model.anim.into())?;
+        let h = &habitat.header;
+        let f = h.frames.get(base)?;
+        if f.rect_count < 2 || f.fmodule_count < 4 {
+            return None;
+        }
+        let start: usize = h.frames[..base]
+            .iter()
+            .map(|f| usize::from(f.rect_count))
+            .sum();
+        let r = h.rects.get(start + 1)?;
+        if r.w == 0 || r.h == 0 {
+            return None;
+        }
+        let scale = 0.9 * (row[5] as f32 / r.w as f32).min(row[6] as f32 / r.h as f32);
+        let shift = vec2(r.x as f32 + (r.w >> 1) as f32, r.y as f32 + r.h as f32) * scale;
+        let mut members = Vec::new();
+        for (i, offset) in [2, 2, 0, 0].into_iter().enumerate() {
+            let marker = h.fmodules.get(f.first_fmodule as usize + i)?;
+            let at = vec2(marker.x as f32, marker.y as f32) * scale;
+            members.push((
+                pose(&family, model.v12e as usize + offset)?,
+                vec2(at.x.trunc(), at.y.trunc()),
+            ));
+        }
+        Some(Self {
+            habitat,
+            family,
+            base,
+            members: members.try_into().ok()?,
+            shift,
+            scale,
+        })
+    }
+    fn draw(&self, bottom: Vec2, unit: Vec2) {
+        self.habitat
+            .draw(self.base, (bottom - self.shift) * unit, unit * self.scale);
+        for (frame, offset) in self.members {
+            self.family
+                .draw(frame, (bottom + offset) * unit, unit * self.scale);
+        }
+    }
+}
+
 // 00709fec, 0056201c, table relative 0165ac88.
 pub(super) struct Reunion {
+    portrait: Option<Portrait>,
     rows: Vec<Vec<i16>>,
     layers: Vec<(usize, Sprite)>,
     texts: [String; 3],
     pub(super) effect_ms: u64,
 }
 impl Reunion {
-    pub(super) fn load(cache: &Path, lang: &LoadedLang, title: &str) -> Option<Self> {
+    pub(super) fn load(
+        cache: &Path,
+        lang: &LoadedLang,
+        title: &str,
+        model: &reborn_formats::tables::ElementDef,
+    ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_002.bin")).ok()?)?;
         if rows.len() != 17 {
             return None;
         }
         let mut layers = Vec::new();
-        for i in [0, 1, 2, 3, 4, 10] {
+        for i in [0, 1, 2, 3, 4, 11] {
             layers.push((i, Sprite::load(cache, rows[i][5], &[])?));
         }
         let fx = load_header(cache, "46_000")?;
@@ -2041,6 +2125,7 @@ impl Reunion {
         )?
         .cycle_ms();
         Some(Self {
+            portrait: Portrait::load(cache, model, &rows[5]),
             rows,
             layers,
             effect_ms,
@@ -2064,9 +2149,9 @@ impl Reunion {
         let Some((_, sprite)) = self.layers.last() else {
             return false;
         };
-        let f = &sprite.header.frames[self.rows[10][6] as usize];
+        let f = &sprite.header.frames[self.rows[11][6] as usize];
         f.bounds
-            .is_some_and(|b| fiche_hit(self.pos(10, w), b, Some(b), p))
+            .is_some_and(|b| fiche_hit(self.pos(11, w), b, Some(b), p))
     }
     pub(super) fn draw(
         &self,
@@ -2086,6 +2171,13 @@ impl Reunion {
                 unit * scale * vec2(stretch, 1.),
             );
         }
+        if let Some(portrait) = &self.portrait {
+            let row = &self.rows[5];
+            portrait.draw(
+                self.pos(5, w) + vec2((row[5] >> 1) as f32, row[6] as f32),
+                unit,
+            );
+        }
         let font = Font::new(
             Atlas {
                 id: 2,
@@ -2096,9 +2188,39 @@ impl Reunion {
             hud.space,
             hud.line_height,
         );
-        for (i, raw) in [6, 7, 13].into_iter().zip(&self.texts) {
+        for (i, raw) in [6, 7, 14].into_iter().zip(&self.texts) {
             let r = &self.rows[i];
             let center = self.pos(i, w) + vec2(r[5] as f32, r[6] as f32) / 2.;
+            if i != 7 {
+                let Some(panel) = &hud.nursery_panel else {
+                    continue;
+                };
+                let Some(face) = (if i == 6 {
+                    Some(&panel.heading)
+                } else {
+                    panel.count.as_ref()
+                }) else {
+                    continue;
+                };
+                let Some(f) = face.font_with_map(screen.mapping.as_deref()) else {
+                    continue;
+                };
+                let scale = if i == 6 {
+                    (r[5] as f32 / f.line_width(raw)).min(1.)
+                } else {
+                    1.
+                };
+                text_layer(
+                    screen,
+                    view,
+                    &face.texture,
+                    &f,
+                    raw,
+                    center + vec2(0., baseline(&face.header, scale)),
+                    scale,
+                );
+                continue;
+            }
             let Some(text) = wrap(raw, r[5] as f32, &font) else {
                 continue;
             };
@@ -2106,15 +2228,10 @@ impl Reunion {
             let scale = (r[6] as f32 / (hud.line_height * lines)).min(1.);
             for (n, line) in text.lines().enumerate() {
                 let y = (n as f32 - (lines - 1.) / 2.) * hud.line_height * scale;
-                text_layer(
-                    screen,
-                    view,
-                    &screen.font_atlas,
-                    &font,
-                    line,
-                    center + vec2(0., y + baseline(&screen.font_header, scale)),
-                    scale,
-                );
+                let origin = center + vec2(0., y + baseline(&screen.font_header, scale));
+                let mut item = loading_text(&font, line, origin.to_array());
+                item.scale = [scale; 2];
+                screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);
             }
         }
     }

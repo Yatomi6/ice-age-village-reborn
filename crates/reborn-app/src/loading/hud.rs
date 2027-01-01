@@ -650,7 +650,7 @@ impl Habitat {
         let hud = load_header(cache, "24_004")?;
         let mut frames = Vec::new();
         // Profil neuf : panneau d'achat, marché et nurserie toujours chargés.
-        let (panel, market, habitat_entity, nest_times) = {
+        let (panel, market, habitat_entity, nest_times, reunion) = {
             let models = reborn_formats::tables::parse_elements(
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
@@ -672,19 +672,18 @@ impl Habitat {
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
             }
+            let reunion = companion::Reunion::load(cache, lang, &panel.title, model);
             (
                 Some(panel),
                 Some(market),
                 Some(model.name.clone()),
                 Some([model.ints[1].into(), model.ints[2].into()]),
+                reunion,
             )
         };
         let breeding_reward = quests
             .def("Breeding1")
             .and_then(|def| companion::QuestReward::load(cache, lang, def));
-        let reunion = panel
-            .as_ref()
-            .and_then(|p| companion::Reunion::load(cache, lang, &p.title));
         let nursery_panel = companion::NurseryPanel::load(cache, lang, &panel.as_ref()?.title);
         {
             eprintln!(
