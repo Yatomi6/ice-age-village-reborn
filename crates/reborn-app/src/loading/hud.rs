@@ -452,6 +452,8 @@ pub(in crate::loading) struct Habitat {
     guide6: Cell<u8>,
     /// Empreinte écran de l'habitat cible, relevée au dessin (0073c548).
     guide_polygon: Cell<Option<[[f32; 2]; 4]>>,
+    /// Cible de `UI+0x1750`, posée par `004d1404` après un GO d'entité.
+    go_pointer_task: std::cell::RefCell<Option<reborn_formats::quests::TaskDef>>,
     quest_cache: std::path::PathBuf,
     quest_lang: LoadedLang,
     /// `0050b734` : paliers de la relance « notez le jeu » (`21_000`).
@@ -1032,6 +1034,7 @@ impl Habitat {
             guide_habitat: Cell::new(false),
             guide6: Cell::new(0),
             guide_polygon: Cell::new(None),
+            go_pointer_task: std::cell::RefCell::new(None),
             quest_cache: cache.to_owned(),
             quest_lang: lang.clone(),
             rate,
@@ -1304,6 +1307,15 @@ impl Habitat {
                 if let Some(source) = guide_arrow_source(self.guide6.get(), anchor) {
                     self.draw_guide_pointer(unit, elapsed, source);
                 }
+            }
+        } else if let (Some(task), Some(scene)) = (
+            self.go_pointer_task.borrow().as_ref(),
+            screen.projection.as_ref(),
+        ) {
+            let now = (get_time() * 1000.) as u64;
+            let arrow_height = self.pointer_frame_height(GO_POINTER, elapsed).unwrap_or(0.);
+            if let Some(source) = scene.go_target_arrow(w, task, now, arrow_height) {
+                self.draw_pointer(GO_POINTER, source, elapsed, unit);
             }
         }
         {
@@ -1766,6 +1778,29 @@ impl Habitat {
                 self.buttons
                     .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
+        }
+    }
+
+    /// `0078baac(sprite, frame, 0, &rect)` lit la hauteur du premier module.
+    fn pointer_frame_height(&self, pointer: usize, elapsed: u64) -> Option<f32> {
+        use reborn_formats::bsprite::{fmodule_index, Module};
+        let header = &self.buttons.header;
+        let animation = *header.anims.get(pointer)?;
+        let timeline = Timeline::new(
+            animation,
+            &header.aframes,
+            header.frames.len(),
+            DEFAULT_TICK_MS,
+        )?;
+        let frame = header.frames.get(
+            timeline
+                .sample(elapsed.saturating_sub(self.step_started.get()), 0)
+                .frame?,
+        )?;
+        let fmodule = header.fmodules.get(usize::from(frame.first_fmodule))?;
+        match header.modules.get(fmodule_index(fmodule))? {
+            Module::Image { h, .. } => Some(f32::from(*h)),
+            _ => None,
         }
     }
 
@@ -3580,6 +3615,9 @@ impl Habitat {
                     }
                 };
                 if routed {
+                    if matches!(task.kind, 4 | 11 | 12 | 29 | 30 | 48) {
+                        self.go_pointer_task.replace(Some(task.clone()));
+                    }
                     *self.quest_panel.borrow_mut() = None;
                     self.guide_habitat.set(guide);
                     self.guide6.set(if guide { GUIDE6_TARGET } else { 0 });
@@ -3791,6 +3829,9 @@ impl Habitat {
 /// direction — `[49, 52, 51, 50]`. Direction 1, celle du pas 1 du tutoriel 6
 /// (`006f6d24(UI+0x3b8, cible +0x68, 1, 0, 0, 0, 0)`), vaut 52.
 const GUIDE_POINTER: usize = 52;
+/// `01658620[1] = 52` (`004d1404`); même pointeur orange que le tutoriel
+/// (`01673110[1]`, research/223).
+const GO_POINTER: usize = GUIDE_POINTER;
 
 /// La flèche du guidage n'existe qu'au pas 1 (`guide6 == 1`) et seulement
 /// lorsque la cible a une empreinte écran (`00869888`).

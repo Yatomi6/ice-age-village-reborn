@@ -11,6 +11,13 @@ partagés. Comparaison avec l'original et essai propriétaire en attente.
 - `quest.rs` choisit les fiches 15/16/17, dessine la coche de la fiche 14,
   calcule le hit-test GO par tâche et ouvre le catalogue ou le cadrage caméra
   seulement à partir des données `21_001` / `21_004` et du village chargé.
+- Après GO kind 4/11/12/29/30/48, `004d1404` installe le pointeur orange 52
+  suivi de la cible; le test privé vérifie l'ancre après le pan et exporte
+  `/tmp/quest-go-arrow-after.png` (capture isolée du marqueur). La propagation
+  complète de l'invalidation `UI+0x188a` et les kinds spéciaux 44/45/50/51
+  restent hors de cette tranche.
+- Le garde initial `DAT_019b2b90` est zéro en `.bss` de l'ELF ARM64, sans
+  écriture dans le dump; le chemin standard autorise donc le marqueur au boot.
 - Le test privé `go_to_placement_private_cache` vérifie les GO kind 4/29,
   le hit-test, le déplacement de caméra et l'événement de complétion.
   Captures privées : `/tmp/quest-go-placement-fr.png`,
@@ -64,7 +71,8 @@ partagés. Comparaison avec l'original et essai propriétaire en attente.
   de la branche g_preferSDFolder, hors village standard.
 - U038 — la sous-tranche P8/GO est implémentée pour les routes P19 simples et
   les cibles kind 4/29. Restent le Skip et son coût, P19 catégorie 10, P21,
-  collections, services sociaux, récompenses et la chaîne `Quest_NewQuest`.
+  collections, services sociaux, récompenses, l'invalidation complète du
+  pointeur `UI+0x188a`, les kinds spéciaux 44/45/50/51 et `Quest_NewQuest`.
 
 ## Lancement depuis la racine du worktree
 

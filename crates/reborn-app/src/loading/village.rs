@@ -1846,6 +1846,27 @@ impl Projection {
         Some(())
     }
 
+    /// `0050bf6c → 004d1404 → 005f73c0`: le marqueur suit `cible+0x264/+0x268`
+    /// moins la hauteur de sa frame courante, multipliée par le zoom monde.
+    pub(super) fn go_target_arrow(
+        &self,
+        width: u32,
+        task: &reborn_formats::quests::TaskDef,
+        now: u64,
+        arrow_height: f32,
+    ) -> Option<Vec2> {
+        let placement = self.task_placement(task)?;
+        let (_, zoom, _) = self.passage.sample(now)?;
+        let center = self.pan.get()?.center.to_array();
+        let anchor = screen(
+            placement.world,
+            center,
+            zoom,
+            [width as f32 / 2., REFERENCE_HEIGHT / 2.],
+        );
+        Some(vec2(anchor[0], anchor[1] - arrow_height * zoom))
+    }
+
     #[cfg(test)]
     pub(super) fn camera_center_for_test(&self) -> Option<Vec2> {
         self.pan.get().map(|pan| pan.center)
@@ -1963,8 +1984,7 @@ impl Projection {
         let Module::Image { h: height, .. } = h.modules.get(fmodule_index(part))? else {
             return None;
         };
-        let height = (f32::from(*height) * sheet.factor).floor();
-        Some(height)
+        Some((f32::from(*height) * sheet.factor).floor())
     }
 
     /// 0071eae8 : la bulle de quête est portée par l'acteur dont le numéro

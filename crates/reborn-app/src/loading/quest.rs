@@ -1970,7 +1970,15 @@ mod tests {
                 get_screen_data().export_png(&path);
             }
             let unit = vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.);
-            let hud = screen.preview.as_mut().unwrap();
+            let mut hud = screen.preview.take().unwrap();
+            let arrow_before = scene
+                .go_target_arrow(
+                    width,
+                    &task,
+                    1000,
+                    hud.pointer_frame_height(GO_POINTER, 1000).unwrap(),
+                )
+                .unwrap();
             assert!(hud.quests.get_mut().accept(&def.name, 100));
             let scene = screen.projection.as_mut().unwrap();
             let before = scene.camera_center_for_test().unwrap();
@@ -1985,10 +1993,44 @@ mod tests {
             ));
             assert!(hud.quest_panel.borrow().is_none());
             assert!(!hud.guide_habitat.get());
+            assert_eq!(
+                hud.go_pointer_task
+                    .borrow()
+                    .as_ref()
+                    .map(|task| task.name.as_str()),
+                Some(task.name.as_str())
+            );
             scene
                 .update_camera(1500, reborn_core::tutorial::Stage::Exhausted, false)
                 .unwrap();
             assert_ne!(before, scene.camera_center_for_test().unwrap());
+            let arrow = scene
+                .go_target_arrow(
+                    width,
+                    &task,
+                    1500,
+                    hud.pointer_frame_height(GO_POINTER, 1500).unwrap(),
+                )
+                .unwrap();
+            assert!(arrow.x.is_finite() && arrow.y.is_finite());
+            assert_ne!(arrow_before, arrow);
+            let scene = screen.projection.as_ref().unwrap();
+            macroquad::prelude::clear_background(macroquad::prelude::BLACK);
+            scene
+                .draw(
+                    size,
+                    1500,
+                    reborn_core::tutorial::Stage::Exhausted,
+                    false,
+                    false,
+                    false,
+                    None,
+                )
+                .unwrap();
+            hud.draw_pointer(GO_POINTER, arrow, 1500, unit);
+            if let Ok(path) = std::env::var("REBORN_TEST_CAPTURE_GO") {
+                get_screen_data().export_png(&path);
+            }
             let quest_log = hud.quests.get_mut();
             quest_log.on_village_entity_event(task.kind, &task.entity, 1, 1501);
             quest_log.on_village_objective(task.kind, &task.entity, 1501);

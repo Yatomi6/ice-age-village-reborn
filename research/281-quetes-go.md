@@ -56,6 +56,34 @@ spéciaux absents du client ne sont pas simulés.
   sociales ou spéciales. Leurs destinations ne sont pas toutes disponibles
   dans le client ; aucune destination de remplacement n'est autorisée.
 
+## Flèche orange après GO
+
+- `0050bf6c` appelle `004d1404(UI, cible, 1, ..., 0, 0)` pour les kinds 4,
+  11, 12, 29, 30 et 48. `004d1404` utilise l'index directionnel 1, charge le
+  sprite de marqueur dans `UI+0x1750`, l'anime et l'ancre sur `cible+0x264`,
+  `cible+0x268` moins la hauteur courante de la **flèche** (`0078baac` lit sa
+  frame, pas celle de la cible), multipliée par l'échelle monde et le zoom.
+  L'entrée directionnelle 1 de `01658620` vaut 52 (vérifiée dans l'ELF privé;
+  le tableau brut reste hors dépôt), identique au pointeur orange du tutoriel
+  (`01673110[1]`, [223](223-quete-clic-bulle-fleche.md)).
+- Le garde `DAT_019b2b90 == 0` de `0050bf6c` est satisfait au démarrage ARM64 :
+  l'adresse Ghidra moins `0x100000` (`0x018b2b90`) tombe dans `.bss` de
+  `lib/arm64-v8a/libiceage.so` (`0x018ab1b0`, taille `0x03c960`), et les
+  20 233 fonctions du dump n'en montrent aucune écriture (quatre lecteurs).
+  La valeur est donc zéro à l'initialisation ELF; une mutation externe au dump
+  n'est pas couverte.
+- `005f73c0` avance cette animation à chaque image (`UI+0xcc0`) et recalcule
+  son ancre depuis la cible, la hauteur, le zoom et l'échelle de projection.
+  `Projection::go_target_arrow` reprend ce placement et le HUD rend l'animation
+  52 après la fermeture de P8; le test privé vérifie que l'ancre suit le pan.
+- `004d1404` remet `UI+0x188a` à zéro. `0049437c` et `00497640` peuvent le
+  remettre à un; `005f68d0` détruit alors le marqueur. L'invalidation complète
+  par transitions UI n'est pas encore reliée au client (U038). Les autres
+  appels de `004d1404` pour les kinds 44/45/50/51 restent hors des routes GO
+  implémentées et n'affichent pas de destination inventée.
+- Capture privée isolant la flèche après GO (scène/cache réels, HUD superposé
+  omis pour le contrôle visuel) : `/tmp/quest-go-arrow-after.png` (hors Git).
+
 ## Événements et P8
 
 - `research/12-quests.md` relie le kind 1 à l'achat/pose (`00709fec`,
