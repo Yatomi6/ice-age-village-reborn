@@ -3561,6 +3561,54 @@ mod tests {
         assert_eq!(nursery.slots()[0], NurserySlot::empty());
     }
 
+    /// Une avance (ou une accélération) de l'horloge de jeu amène l'œuf à
+    /// l'état « prêt » : les minuteurs de la nurserie suivent la même horloge.
+    #[test]
+    fn an_egg_becomes_ready_as_the_debug_clock_advances() {
+        use reborn_formats::breeding::{BreedingFile, NurserySlot};
+        let pour = || {
+            let mut file = BreedingFile {
+                slots: std::array::from_fn(|_| NurserySlot::empty()),
+                padding: vec![0, 0, 0],
+            };
+            // Incubation `parent_a`, disponibilité `parent_b`, origine `baby_id`.
+            file.slots[0].species = "test".into();
+            file.slots[0].state = 2;
+            file.slots[0].flag = 0;
+            file.slots[0].baby_id = 0;
+            file.slots[0].parent_a = 60_000;
+            file.slots[0].parent_b = 3_600_000;
+            reborn_core::breeding::Nursery::new(file)
+        };
+        let mut nursery = pour();
+        crate::debug_menu::reset();
+        // Au repos : 30 s réelles laissent l'œuf en incubation.
+        nursery.refresh_eggs(crate::debug_menu::game_time(30_000));
+        assert_eq!(nursery.slots()[0].state, 2);
+        assert_eq!(
+            nest_remaining(&nursery.slots()[0], nursery.now_ms()),
+            30_000,
+            "il reste 30 s d'incubation"
+        );
+        // Une avance de 15 minutes le rend prêt.
+        crate::debug_menu::advance_at(30_000, 900_000);
+        nursery.refresh_eggs(crate::debug_menu::game_time(30_000));
+        assert_eq!(nursery.slots()[0].state, NEST_READY);
+        // ×10 : 6 s réelles valent 60 s de jeu, l'incubation est écoulée.
+        let mut nursery = pour();
+        crate::debug_menu::reset();
+        crate::debug_menu::set_speed_at(0, 10);
+        nursery.refresh_eggs(crate::debug_menu::game_time(6_000));
+        assert_eq!(nursery.slots()[0].state, NEST_READY);
+        // Gelé : le temps réel ne fait plus vieillir l'œuf.
+        let mut nursery = pour();
+        crate::debug_menu::reset();
+        crate::debug_menu::freeze_at(0);
+        nursery.refresh_eggs(crate::debug_menu::game_time(600_000));
+        assert_eq!(nursery.slots()[0].state, 2);
+        crate::debug_menu::reset();
+    }
+
     #[test]
     fn guided_confirmation_changes_only_the_first_egg_once() {
         use reborn_formats::breeding::{BreedingFile, NurserySlot};

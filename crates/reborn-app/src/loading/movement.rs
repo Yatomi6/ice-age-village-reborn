@@ -1013,6 +1013,39 @@ mod tests {
         );
     }
 
+    /// Accélérer l'horloge de jeu (×10) fait vieillir une production dix fois
+    /// plus vite : le minuteur tombe à zéro en conséquence.
+    #[test]
+    fn accelerated_clock_empties_the_production_timer() {
+        use crate::debug_menu;
+        debug_menu::reset();
+        debug_menu::set_speed_at(0, 10);
+        let duration = 300_000;
+        let start = Some(debug_menu::game_time(0));
+        // 20 s réelles valent 200 s de jeu : il reste 100 s.
+        assert_eq!(
+            remaining(duration, start, debug_menu::game_time(20_000)),
+            Some(100_000)
+        );
+        // 30 s réelles valent 300 s de jeu : le minuteur est à zéro.
+        assert_eq!(
+            remaining(duration, start, debug_menu::game_time(30_000)),
+            Some(0)
+        );
+        // Gelé, le minuteur ne bouge plus du tout.
+        debug_menu::freeze_at(30_000);
+        assert_eq!(
+            remaining(duration, start, debug_menu::game_time(600_000)),
+            Some(0)
+        );
+        // Au repos (×1, sans gel), 20 s réelles ne retirent que 20 s.
+        debug_menu::reset();
+        assert_eq!(
+            remaining(duration, Some(0), debug_menu::game_time(20_000)),
+            Some(280_000)
+        );
+    }
+
     #[test]
     fn production_kind_follows_the_object_type() {
         use crate::debug_menu::Kind;

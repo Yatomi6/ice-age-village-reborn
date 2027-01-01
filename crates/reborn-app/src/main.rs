@@ -250,7 +250,9 @@ async fn main() {
             if monitor.frame(None, None, 0.0, Vec2::ZERO) {
                 break;
             }
-            if is_key_pressed(KeyCode::Escape) {
+            // `Échap` est d'abord au panneau de debug : il annule une saisie
+            // ou le ferme, sans quitter le client.
+            if is_key_pressed(KeyCode::Escape) && !debug_menu::took_escape() {
                 break;
             }
             next_frame().await;
