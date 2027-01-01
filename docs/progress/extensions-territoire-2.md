@@ -31,10 +31,18 @@ Note complète : [research/274-extensions-placement-contour.md](../../research/2
   `land_dialog::tests` (positions, cartes des deux variantes, alignement des
   textes) et `hud::tests_land` (sélection du contour, décompte de 300 ms).
 
+## Deuxième passe : placement aligné sur l'original
+
+Le décalage observé sur la capture de l'original (+107 unités) est l'**ancre du
+panneau** : `(largeur logique × ancre) / 960 − ancre`, l'ancre étant la fiche
+`28_002` (identifiant 202) — la convention déjà appliquée à P3, à la barre du
+HUD et à P19. Le cadre `30_003` et le panneau `28_002` sont peints au profil HD
+(`const HD = 1,33`) comme dans P3 et `companion.rs`. Superposition avec la
+capture de l'original : cadre, panneau bleu, cartes, libellés, prix, croix et
+personnage se recouvrent ; U089 est tranchée.
+
 ## Ce qui reste ouvert
 
-- U089 : décalage horizontal de +103 unités et redimensionnement du cadre
-  observés sur l'original (`005e0850`, passe propre aux panneaux, non décodée).
 - U088 : `MainLand_Expansion_Confirmation` citée par aucune fonction du dump ;
   son `sfx_scrat_expand` ; la remise VIP `LandExpansionPrice_Discount`.
 
@@ -43,14 +51,14 @@ Note complète : [research/274-extensions-placement-contour.md](../../research/2
 ```bash
 cargo test --locked -p reborn-app
 REBORN_P55_LANG=1 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
-  REBORN_TEST_CAPTURE=/tmp/land-v4 \
+  REBORN_TEST_CAPTURE=/tmp/land-v6 \
   cargo test --locked -p reborn-app land_expansion_capture -- --ignored --nocapture
 ./dev check
 ```
 
-Captures hors dépôt : `/tmp/land-v4-contour.png` (parcelle encadrée en bleu au
-tap), `/tmp/land-v4-panel.png` et `/tmp/land-v4-panel-2.png` (P14, variantes 3
-et 0), `/tmp/land-v4-confirmation.png` (confirmation, contour encore peint).
+Captures hors dépôt : `/tmp/land-v6-contour.png` (parcelle encadrée en bleu au
+tap), `/tmp/land-v6-panel.png` et `/tmp/land-v6-panel-2.png` (P14, variantes 3
+et 0), `/tmp/land-v6-confirmation.png` (confirmation, contour encore peint).
 
 ## Lancement propriétaire
 

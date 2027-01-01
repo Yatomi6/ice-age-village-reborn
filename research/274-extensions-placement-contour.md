@@ -10,10 +10,10 @@ Sources : dump local `~/tmp/reborn-exports/all.txt` (hors dépôt), table
 
 | Défaut | Ce que faisait le client | Ce que fait l'original |
 |---|---|---|
+| Ancre horizontale | chaque fiche décalée pour elle-même (`x × écran / 960`), donc un panneau dont les fiches ne bougeaient pas ensemble | un **décalage d'ancre unique** pour tout le panneau : `(largeur logique × ancre) / 960 − ancre`, l'ancre étant la fiche `28_002` (identifiant 202) — la règle déjà appliquée à P3 (`Dialog::pos`, fiche 3), à la barre du HUD (`bar_position`, fiche 95) et à P19 (`market::Panel::pos`, fiche 0 ou 134) |
 | Abscisse des deux cartes | `x` de la table : 382 et 595, soit 213 unités d'écart pour des cartes de 214 de large : **elles se touchaient** | `00516210` les déplace : 447 et 738 (291 d'écart), laissant un jour entre elles |
 | Libellés et prix | centrés sur les zones 7/9 et 13/15 de la table (285 et 498) | centrés sur les cartes (`00516210` lit les fiches 24 et 25, zones de 213 × 250 centrées sur les cartes) |
-| Échelle du décor | facteur « HD » 4/3 inventé au lot précédent sur les fiches 0 et 3 | `0054313c` : échelle 1, sauf bit 0/1 des drapeaux (`word[28]`) → `largeur logique / 960`, `hauteur logique / 640` |
-| Étalement en X | `x × écran / 960` sur toutes les fiches | `005536bc` : décalage seulement sous drapeau (`word[28]` ou mot d'alignement `word[26]`), bord droit sous bit 1 (`largeur − 960`) |
+| Échelle du décor | facteur « HD » 4/3 retiré par erreur au premier essai | profil HD (`const HD`, `006e1c60` / `006e1ebc`) pour les sprites `30_003` (fond) et `28_002` (panneau interne), comme le fond de P3 et les panneaux de `companion.rs` ; échelle 1 pour le reste |
 | Montants | `price.to_string()` (« 10000 ») | `00730534` : séparateur de milliers localisé (`MainNumberSeperator10000` → « 10 000 », « 50,000 » en anglais, visible sur la capture) |
 | Troisième carte | toujours peinte | variante 3 (première extension offerte) : une seule carte, à l'abscisse de la fiche 12 (595), fiches 12..17 retirées |
 
@@ -49,26 +49,42 @@ Deux constats :
    de 564) ne suivent en revanche ni l'un ni l'autre : leurs deux centres
    tombent sur la même abscisse (697) et le panneau bleu remplit le cadre.
 
-Ce que le client applique : `005536bc` (décalage d'alignement) et `0054313c`
-(échelle) tels quels, plus les déplacements de `00516210`. Ce modèle est celui
-de la barre du HUD, validée par le propriétaire : la position du montant de
-glands (`word 60` de `19_000`, `x = 745` → 0,779 de la largeur) tombe à 0,7786
-sur la même capture de l'original : l'étalement en X est donc bien la règle de
-l'interface. **L'écart résiduel de P14** (décalage de +103 unités, cadre et
-panneau interne redimensionnés) vient d'une passe propre aux panneaux
-(`005e0850`, 66 Ko, non décodée) et reste ouvert : voir U089.
+D'où vient le décalage : ce n'est pas une constante, c'est **l'ancre du
+panneau**. `005536bc` calcule, pour chaque fiche, un décalage à partir de
+l'abscisse d'une fiche de référence ; dans notre copie, P3, la barre du HUD et
+P19 prennent tous cette référence dans leur propre table (fiche 3 pour P3,
+fiche 95 pour la barre, fiche 0 ou 134 pour P19). Pour `19_020`, la fiche de
+référence est le panneau interne `28_002` en (580, 328) :
+
+```
+ancre = 580  (fiche 3, sprite 202)
+décalage = largeur_logique × ancre / 960 − ancre = 1137 × 580 / 960 − 580 = 107
+```
+
+soit +107 unités, exactement le décalage mesuré (+105 croix, +106
+personnage, +103 cartes). Le cadre `30_003` et le panneau `28_002` sont en
+plus peints au profil HD de la copie (`HD = 1,33`) : `768 × 1,33 = 1022`
+unités, dont la partie gauche (80..356) passe **derrière le personnage**
+`36_000`, ce qui explique le bord blanc vu à 356 unités sur la capture.
+
+Vérification par superposition (capture de l'original ramenée à 1280 × 720,
+moyennée avec le rendu du client, `/tmp/blend2.png`) : cadre, panneau bleu,
+cartes, libellés, prix, croix et personnage se recouvrent ; les seuls écarts
+restants sont les textes (langue) et les montants (état de jeu différent). Le
+bord supérieur du cadre tombe aux mêmes unités dans les deux images
+(101,3 .. 120,9), le bord droit à 1039 unités, le panneau bleu à 371 .. 1028.
 
 ## 3. Règle des fiches de `19_020`
 
-- Mot 28 (image) / mot 12 (texte) = drapeaux : bit 0 → `(largeur × x) / 960 − x`
-  et échelle `largeur / 960` ; bit 1 → idem en Y sur 640 (`005536bc`,
-  `0054313c` ; `DAT_019860d0` vaut 1 pour un écran ni minuscule ni géant).
-- Mot 26 (image) / mot 10 (texte) = alignement : bit 0 et bit 2 → même
-  étirement ; bit 1 → bord droit `largeur − 960` ; bit 3 → bord bas
-  `hauteur − 640`.
-- `19_020` : fiche 0 `word[28] = 3` (étirée en X), fiches 1, 3, 6, 8, 12, 14
-  `align = 5` (étirées en X), fiche 2 (personnage) sans drapeau, textes 4/5
-  sans drapeau.
+- **Ancre** : la fiche 3 (`28_002`, identifiant 202) donne l'abscisse de
+  référence ; le décalage `largeur logique × ancre / 960 − ancre` s'ajoute à
+  l'abscisse de toutes les fiches (images et textes), l'ordonnée reste celle
+  de la table.
+- **Échelle** : profil HD (`HD = 1,33`) pour les sprites `30_003` (fiche 0) et
+  `28_002` (fiche 3) ; 1 pour les autres (croix `28_000`, personnage `36_000`,
+  cartes `28_001`, illustration `24_004`, barres `28_000`).
+- **Textes** : centrés dans leur zone (largeur mot 5), la mise à l'échelle ne
+  réduit le texte que s'il déborde de la zone.
 
 ## 4. `00516210` — variantes et déplacement des cartes
 
@@ -119,42 +135,43 @@ garde donc. Voir U088.
 
 ## 7. Implémentation
 
-- `crates/reborn-app/src/loading/land_dialog.rs` : `layout()` (`005536bc` +
-  `0054313c`), `card_x()` (`00516210`), suppression du facteur HD 4/3 et de
-  l'étalement généralisé, libellés et prix centrés sur les cartes, montants
-  formatés par `coin_price::amount` (`00730534`), carte unique de la variante 3.
+- `crates/reborn-app/src/loading/land_dialog.rs` : `panel_root()` (ancre =
+  fiche `28_002`, même convention que P3, la barre du HUD et P19), `layout()`
+  (décalage d'ancre + profil HD), `card_x()` (`00516210`), libellés et prix
+  centrés sur les cartes, montants formatés par `coin_price::amount`
+  (`00730534`), carte unique de la variante 3.
 - `crates/reborn-app/src/loading/hud.rs` : `land_pick` / `land_wait`
   (`UI + 0x1e08`, `UI + 0x1778`), `begin_land_select`, `step_land_select`,
   `land_selection`, `land_wait_step`, `LAND_TAP_DELAY_MS = 300`, libération
   du contour à la fermeture et à l'achat.
 - `crates/reborn-app/src/loading.rs` : clic libre → `begin_land_select`,
   décompte dans `finish_land_reveal`.
-- Tests : `land_dialog::tests` (3 : positions des fiches, cartes des deux
-  variantes, alignement des textes), `hud::tests_land` (2 : sélection du
+- Tests : `land_dialog::tests` (3 : positions des fiches contre la mesure,
+  cartes des deux variantes, textes), `hud::tests_land` (2 : sélection du
   contour, décompte de 300 ms).
 
 ## 8. Captures (hors dépôt)
 
 ```bash
 REBORN_P55_LANG=1 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
-  REBORN_TEST_CAPTURE=/tmp/land-v4 \
+  REBORN_TEST_CAPTURE=/tmp/land-v6 \
   cargo test --locked -p reborn-app land_expansion_capture -- --ignored --nocapture
 ```
 
-- `/tmp/land-v4-contour.png` : parcelle (14, 0) encadrée en bleu au moment du
+- `/tmp/land-v6-contour.png` : parcelle (14, 0) encadrée en bleu au moment du
   tap, P14 pas encore ouvert.
-- `/tmp/land-v4-panel.png` : P14 variante 3 (première extension offerte).
-- `/tmp/land-v4-panel-2.png` : P14 variante 0, deux cartes à 447 et 738, prix
+- `/tmp/land-v6-panel.png` : P14 variante 3 (première extension offerte).
+- `/tmp/land-v6-panel-2.png` : P14 variante 0, deux cartes à 447 et 738, prix
   « 10 » et « 10 000 ».
-- `/tmp/land-v4-confirmation.png`, `-confirmation-2.png` : confirmation P3,
+- `/tmp/land-v6-confirmation.png`, `-confirmation-2.png` : confirmation P3,
   contour encore peint.
 - `-animation.png`, `-achetee.png` : animation `58_004` puis parcelle achetée.
 
 ## 9. Limites
 
-- Le décalage horizontal de +103 unités et le redimensionnement du cadre et du
-  panneau interne de l'original ne sont pas reproduits (U089).
-- Le son `sfx_scrat_expand` n'est pas joué (aucune sortie audio du client) et
-  la remise VIP reste à 0 % (U088).
 - La largeur de carte forcée à 212 par `00516210` (`213 & ~1`) n'est pas
   appliquée : 2 unités d'écart (1 %).
+- Le son `sfx_scrat_expand` n'est pas joué (aucune sortie audio du client) et
+  la remise VIP reste à 0 % (U088).
+- La passe `005e0850` (66 Ko) reste non décodée : l'ancre et le profil HD sont
+  vérifiés sur la capture, pas sur son code.
