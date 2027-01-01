@@ -75,7 +75,7 @@ pub(super) struct Sprite {
 
 impl Sprite {
     // 006e1f58 : les archives de base sont incomplètes pour de nombreuses
-    // poses de bébé. Utiliser l’entrée AuroraX du même modèle (recherche 266).
+    // poses de bébé. Utiliser l’entrée AuroraX du même modèle (recherche 267).
     pub(super) fn animal(cache: &Path, id: u16) -> Option<Self> {
         let file = reborn_formats::tables::sprite_archive(id)?;
         let (archive, _) = file.split_once('_')?;

@@ -1,4 +1,4 @@
-# 266 — De l’habitat à l’éclosion
+# 267 — De l’habitat à l’éclosion
 
 Relecture du dump local all.txt, image ARM64. Les adresses incluent la base Ghidra.
 
@@ -66,8 +66,8 @@ L’entrée 1 de /48 concaténé dans amz possède 642 modules et donne 25
 et 20 aux mêmes positions. Écarter la première référence ne suffit pas.
 Le numéro d’archive est donné par sprite_archive(v12c), l’entrée par
 v12c modulo 100 (006e1f58). Contrôle des 217 modèles du cache, sur les
-26 planches distinctes des archives 48, 54 et 56 : les deux premières
-poses de chaque âge (rang 0 de v12e et de v12e + 2) ont un rectangle
+26 planches distinctes des archives 48, 54 et 56 : la première
+pose de chaque âge (rang 0 de v12e et de v12e + 2) ont un rectangle
 et des références dans la table. Aucune substitution entre espèces.
 
 0068367c peint un rectangle blanc plein écran avec l’alpha +1c8.

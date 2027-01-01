@@ -980,7 +980,7 @@ fn residents_of(
     cache: &Path,
     model: &reborn_formats::tables::ElementDef,
 ) -> Option<(Residents, Sheet)> {
-    // 006e21f8, profil 01986044 = 1. Planches complètes, recherche 266.
+    // 006e21f8, profil 01986044 = 1. Planches complètes, recherche 267.
     let factor = match model.v12c {
         100 => 1.,
         101..=114 | 400..=415 | 500..=503 | 505 | 506 | 508 | 509 => 1.33,

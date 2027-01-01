@@ -39,7 +39,7 @@ impl Habitat {
         let lang = &self.quest_lang;
         // U078 : garder la fiche sans prix ni transaction en l’absence d’offre.
         let price = if let Some((price, currency)) = offer {
-            // 005bead4 / 005c1fe8 / 005c2284, recherche 266.
+            // 005bead4 / 005c1fe8 / 005c2284, recherche 267.
             let icon = match currency {
                 0 => 182,
                 1 => 29,
