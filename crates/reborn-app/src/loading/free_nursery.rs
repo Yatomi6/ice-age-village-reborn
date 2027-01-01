@@ -219,7 +219,9 @@ impl Habitat {
                 self.step_started.set(elapsed);
                 self.page = Some(DrawerPage::Nursery);
                 self.nest_dialog = (state == NEST_INCUBATION).then_some(Dialog::Instant);
-                return false;
+                // Vrai comme un achat : l'appelant retire la sélection de
+                // l'habitat, donc P6 ne réapparaît pas en revenant au village.
+                return true;
             }
         }
         // Un nid existant est consulté ou ouvert sans racheter le bébé.

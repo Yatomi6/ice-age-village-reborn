@@ -1822,7 +1822,7 @@ fn market_repurchase_with_three_members() {
         let eggs = hud.nursery.borrow().to_plaintext();
         let before_click = hud.wallet(family);
         let nest = hud.village_egg(name).unwrap().0;
-        assert!(!hud.buy_selected(now));
+        assert!(hud.buy_selected(now));
         assert_eq!(hud.wallet(family), before_click);
         assert_eq!(hud.nursery.borrow().to_plaintext(), eggs);
         assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
@@ -1831,6 +1831,14 @@ fn market_repurchase_with_three_members() {
             hud.nest_dialog,
             Some(free_nursery::Dialog::Instant)
         ));
+        // L'appelant retire la sélection de l'habitat comme après un achat :
+        // en revenant au village, la fiche de l'habitat n'est plus ouverte.
+        scene.select_action(false);
+        assert_eq!(scene.selected_habitat(), None);
+        hud.page = None;
+        capture(&hud, &scene, "village-sans-fiche");
+        hud.page = Some(DrawerPage::Nursery);
+        hud.nest_dialog = None;
         // Capture de contrôle : fiche 3 de P6 pendant l'incubation.
         if let Ok(root) = std::env::var("REBORN_TEST_CAPTURE") {
             clear_background(BLACK);
