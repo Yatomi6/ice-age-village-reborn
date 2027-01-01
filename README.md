@@ -94,6 +94,17 @@ Lire [`AGENTS.md`](AGENTS.md) et [`docs/prompts/worker.md`](docs/prompts/worker.
 Les contributions humaines et assistées par agents sont bienvenues, à
 condition de respecter la règle d'or et le rythme d'une tranche à la fois.
 
+## Crédits et remerciements
+
+- **GooglyBlox** ([archive.notaspider.dev](https://archive.notaspider.dev)) — pour
+  l'archive du **CDN d'Ice Age Village** (les données que le jeu téléchargeait
+  depuis les serveurs Gameloft, capturées avant leur fermeture), pour le
+  correctif « offline » du jeu, et pour avoir relevé dans `iris-config` la
+  liste d'objets du serveur d'août 2015 qui a permis de retrouver les animaux
+  d'événement.
+- Le **wiki Fandom Ice Age Village** — pour les noms et les images de
+  référence des espèces absentes des tables.
+
 ## Note sur les assets et la propriété intellectuelle
 
 Ce dépôt ne contient **aucun** asset du jeu original (textures, sons, polices,
