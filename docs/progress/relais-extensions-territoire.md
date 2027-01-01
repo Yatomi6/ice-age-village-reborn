@@ -17,10 +17,15 @@ Problème **B** des problèmes du 1er janvier 2027. Note complète :
   (`0050f44c`), aucune diagonale ; parcelle dans la grille 98 × 98.
 - **Prix** (`0051713c`, table `21_000`) : première extension offerte (clé 0),
   puis 10, 20, …, 99 glands, 105 puis +5 jusqu'à 170, plafond 170.
-- **État** : grille (`0x400` libéré sur 7 × 14), sol redessiné (une parcelle
-  couvre deux blocs de neige 7 × 7, `plot_layers`) ; carte locale
-  `IceAgeMap` (`land_lock` premier mot i16 à 1) relue au chargement avec
+- **État** : grille (`0x400` libéré sur 7 × 14), sol redessiné par
+  `plot_layers` sur la grille **14 × 7 parcelles** de `0052ba68` (pas de
+  colonne 7 cases X, pas de ligne 14 cases Y : deux parcelles de `(0, 0)` au
+  démarrage, plus de territoire blanc en trop) ; carte locale `IceAgeMap`
+  (`land_lock` premier mot i16 à 1) relue au chargement avec
   `REBORN_SAVE_ON=1`.
+- **Panneau P14** : table `19_020` (26 fiches) ; fond `30_003`, personnage
+  `36_000` et panneau interne `28_002` dessinés à `unit × 4/3` (facteur HD
+  comme le fond de P3), cartes/barres/illustrations à `unit`.
 - **Tests** : `reborn-core::land` (5 tests : adjacence, limites, clés de
   prix, croissance/plafond, débit/refus) ; `profile::` (écriture et relecture
   `land_lock`) ; capture ignorée `land_expansion_capture` (confirmation,

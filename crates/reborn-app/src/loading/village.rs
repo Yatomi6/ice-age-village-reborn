@@ -905,16 +905,13 @@ fn plot_layers(plots: &[(i32, i32)]) -> Vec<([f32; 2], usize)> {
     let Some(&(x, y)) = plots.first() else {
         return layers;
     };
-    let mut open = [[false; 16]; 9]; // 14 × 7 blocs de 7 × 7, bord vide
+    // Grille de 14 × 7 parcelles : colonnes de 7, lignes de 14
+    // (`0052ba68` : pas de colonne (168, 84) = 7 cases X, pas de ligne
+    // (−336, 168) = 14 cases Y, branches standard 0x11fe8 nul).
+    let mut open = [[false; 16]; 9]; // bord extérieur vide
     for (row, line) in open[1..=7].iter_mut().enumerate() {
         for (col, cell) in line[1..=14].iter_mut().enumerate() {
-            // Une parcelle `land_lock` mesure 7 × 14 tuiles : elle couvre
-            // deux blocs 7 × 7 superposés (`0068455c`, +0x13c / +0x13a).
-            let bx = x + 7 * col as i32;
-            let by = y + 7 * row as i32;
-            *cell = plots.iter().any(|&(px, py)| {
-                bx >= px && bx < px + 7 && by >= py && by < py + 14
-            });
+            *cell = plots.contains(&(x + 7 * col as i32, y + 14 * row as i32));
         }
     }
     for row in 1..=7 {
@@ -923,7 +920,7 @@ fn plot_layers(plots: &[(i32, i32)]) -> Vec<([f32; 2], usize)> {
                 continue;
             }
             // 004bd1a8 → 0068455c → 0073d0ec : modèle standard 7 × 14.
-            let origin = [x + 7 * (col as i32 - 1), y + 7 * (row as i32 - 1)];
+            let origin = [x + 7 * (col as i32 - 1), y + 14 * (row as i32 - 1)];
             let pivot = GRID
                 .project([(origin[0] + 7) as f32, (origin[1] + 14) as f32])
                 .map(|v| v as f32);
@@ -3259,10 +3256,7 @@ mod tests {
             .iter()
             .filter_map(|&(pivot, frame)| matches!(frame, 39 | 40).then_some(pivot))
             .collect();
-        assert_eq!(
-            pivots,
-            [[-168., 252.], [0., 336.], [-336., 336.], [-168., 420.]]
-        );
+        assert_eq!(pivots, [[-168., 252.], [0., 336.]]);
     }
 
     #[test]
@@ -3274,24 +3268,16 @@ mod tests {
                 .map(|(_, f)| f)
                 .collect::<Vec<_>>()
         };
-        // Une parcelle 7 × 14 couvre deux blocs 7 × 7 superposés.
-        assert_eq!(
-            frames(&[(0, 0)]),
-            [39, 41, 43, 46, 49, 53, 39, 42, 43, 46, 49, 51, 53]
-        );
+        assert_eq!(frames(&[(0, 0)]), [39, 41, 43, 46, 49, 51, 53]);
         assert_eq!(
             frames(&[(0, 0), (7, 0)]),
-            [
-                39, 41, 43, 45, 40, 41, 44, 47, 49, 53, 39, 42, 43, 45, 51, 40, 42, 44, 47, 49,
-                51, 53
-            ]
+            [39, 41, 43, 45, 51, 40, 41, 44, 47, 49, 51, 53]
         );
+        // La grille des parcelles avance de 14 en Y : les voisines du bas
+        // (0, 14) joignent leurs bords comme les voisines de droite.
         assert_eq!(
             frames(&[(0, 0), (0, 14)]),
-            [
-                39, 41, 43, 46, 49, 53, 39, 42, 43, 46, 49, 53, 39, 42, 43, 46, 49, 53, 39, 42,
-                43, 46, 49, 51, 53
-            ]
+            [39, 41, 43, 46, 49, 53, 39, 42, 43, 46, 49, 51, 53]
         );
     }
 

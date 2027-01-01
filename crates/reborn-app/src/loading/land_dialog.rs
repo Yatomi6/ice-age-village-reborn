@@ -319,7 +319,6 @@ impl Dialog {
     }
 }
 
-
 /// Panneau d'achat d'une extension (P14, table `19_020`, `00516210`).
 ///
 /// Fiches : 0 fond (30_003 f0), 1 croix (28_000 f12), 2 personnage
@@ -479,13 +478,14 @@ impl Panel {
             hud.space,
             hud.line_height,
         );
-        // Personnage à gauche, derrière le panneau.
+        // Décor, personnage et panneau sont agrandis par le facteur HD
+        // (4/3) comme le fond de P3 (`unit * HD`).
         self.hero
-            .draw(self.rows[2][6] as usize, self.pos(2, w) * unit, unit);
+            .draw(self.rows[2][6] as usize, self.pos(2, w) * unit, unit * HD);
         self.background
-            .draw(self.rows[0][6] as usize, self.pos(0, w) * unit, unit);
+            .draw(self.rows[0][6] as usize, self.pos(0, w) * unit, unit * HD);
         self.inner
-            .draw(self.rows[3][6] as usize, self.pos(3, w) * unit, unit);
+            .draw(self.rows[3][6] as usize, self.pos(3, w) * unit, unit * HD);
         self.ui
             .draw(self.rows[1][6] as usize, self.pos(1, w) * unit, unit);
         for (bg, bar, art) in [(6usize, 8usize, 10usize), (12, 14, 16)] {
@@ -517,8 +517,10 @@ impl Panel {
                 scale,
             );
         }
-        for (i, price, frame) in [(9usize, self.acorns_price, 29usize), (15, self.coins_price, 182)]
-        {
+        for (i, price, frame) in [
+            (9usize, self.acorns_price, 29usize),
+            (15, self.coins_price, 182),
+        ] {
             let text = price.to_string();
             let advance = self
                 .icon

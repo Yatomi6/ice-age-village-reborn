@@ -113,13 +113,30 @@ impaires (0, 10 000, 50 000, …, 2 000 000 au compteur 16).
 
 ### Sol des parcelles ouvertes (`0052ba68`, `00551b38`)
 
-La passe `plot_layers` balaie 14 colonnes et 7 lignes de blocs 7 × 7 depuis
-le premier pivot ouvert (`0052ba68`). Une parcelle `land_lock` mesure
-7 × 14 tuiles (`0068455c`, +0x13c / +0x13a), donc **deux blocs superposés** :
-un bloc (bx, by) est ouvert s'il existe une parcelle (px, py) telle que
-`px ≤ bx < px + 7` et `py ≤ by < py + 14`. Avant correction, seul le bloc du
-haut était marqué et la parcelle achetée laissait un rectangle de neige en
-biais avec une couture visible.
+`0052ba68` balaie une grille de **14 × 7 parcelles** depuis le pivot de la
+première parcelle ouverte (`DAT_019ac5d0`). Les pas de balayage sont ceux des
+parcelles elles-mêmes : colonne `0x10>>1` (`(168, 84)` = 7 cases en X) et
+ligne `0x10` complet (`(−336, 168)` = 14 cases en Y) dans la branche standard
+(`*(char*)(param_1 + 0x11fe8) == 0`) ; la branche dino (`!= 0`) divise aussi la
+ligne par deux (`iVar24 >> 1`, `iVar16 >> 1`). Chaque case marque donc **une
+parcelle 7 × 14** (`land_lock`, +0x13c / +0x13a) et `00551b38` choisit ses
+frames d'après ses 4 voisines orthogonales (`±1` colonne = `x ± 7`, `±1` ligne
+= `y ± 14`).
+
+Marquer des blocs 7 × 7 (deux par parcelle) faisait prendre la moitié basse
+d'une parcelle pour une parcelle voisine : au démarrage la parcelle `(0, 0)`
+peignait un territoire blanc de plus que le débloqué, et une parcelle achetée
+en Y ne joignait pas ses bords. La grille est donc indexée sur les parcelles
+(`x + 7·col`, `y + 14·row`).
+
+### Échelle HD du panneau (P14)
+
+Comme le fond de P3 (`unit * HD`), les sprites de décor de `19_020` — fond
+`30_003` f0, personnage `36_000` f2 et panneau interne `28_002` f16 — sont
+dessinés à `unit × 4/3`. Sans ce facteur le panneau bleu s'arrêtait 4 unités
+sous la zone du titre (fiche 5, y 140..203) et le titre sortait à moitié.
+Les cartes `28_001` et leurs barres gardent `unit` : leurs positions de table
+correspondent au pixel près à la capture de référence.
 
 ### Animation d'ouverture (`0051744c`, `004e590c`)
 
