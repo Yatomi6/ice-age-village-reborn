@@ -129,14 +129,31 @@ impl Sprite {
         self.draw_oriented(index, pos, scale, false);
     }
 
+    /// Dessine la frame avec une couleur multiplicatrice (voile bleu des
+    /// articles verrouillés de P19).
+    pub(super) fn draw_tinted(&self, index: usize, pos: Vec2, scale: Vec2, tint: Color) {
+        self.draw_flags_tint(index, pos, scale, 0, 1., tint);
+    }
+
     fn draw_oriented(&self, index: usize, pos: Vec2, scale: Vec2, mirror: bool) {
         self.draw_flags(index, pos, scale, u8::from(mirror));
     }
 
     fn draw_flags(&self, index: usize, pos: Vec2, scale: Vec2, flags: u8) {
-        self.draw_flags_alpha(index, pos, scale, flags, 1.)
+        self.draw_flags_tint(index, pos, scale, flags, 1., WHITE);
     }
     fn draw_flags_alpha(&self, index: usize, pos: Vec2, scale: Vec2, flags: u8, alpha: f32) {
+        self.draw_flags_tint(index, pos, scale, flags, alpha, WHITE);
+    }
+    fn draw_flags_tint(
+        &self,
+        index: usize,
+        pos: Vec2,
+        scale: Vec2,
+        flags: u8,
+        alpha: f32,
+        tint: Color,
+    ) {
         let frame = &self.header.frames[index];
         let start = frame.first_fmodule as usize;
         for fm in &self.header.fmodules[start..start + frame.fmodule_count as usize] {
@@ -167,7 +184,12 @@ impl Sprite {
                         &self.texture,
                         p.x,
                         p.y,
-                        Color { a: alpha, ..WHITE },
+                        Color {
+                            a: alpha,
+                            r: tint.r,
+                            g: tint.g,
+                            b: tint.b,
+                        },
                         DrawTextureParams {
                             source: Some(Rect::new(x as f32, y as f32, w as f32, h as f32)),
                             dest_size: Some(scale * vec2(w as f32, h as f32)),

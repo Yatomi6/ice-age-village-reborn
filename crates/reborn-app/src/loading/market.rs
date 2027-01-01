@@ -20,6 +20,22 @@ const CLOSE_ROW: usize = 5;
 const CLOSE_SHEET: i16 = 200;
 const CLOSE_FRAME: usize = 12;
 const CLOSE_PRESSED: usize = 32;
+// Cadenas d'un article verrouillé : fiche 102 de 19_000 (research/93), même
+// cadenas que le tiroir P0. Le tiroir utilise la planche 4 (24_004) frame 280 :
+// module 263, image 70x80 @1133:439. La capture de référence de la boutique
+// (/tmp/ref-serre-boutique.png) le montre à l'échelle 0,5, centré sur X du
+// libellé de verrou et 52 unités au-dessus. La position exacte du code
+// d'origine reste à confirmer (UNKNOWNS U071).
+const LOCK_SHEET: i16 = 4;
+const LOCK_FRAME: usize = 280;
+const LOCK_SCALE: f32 = 0.5;
+const LOCK_DX: f32 = -7.;
+const LOCK_DY: f32 = 52.;
+// Voile bleu : la planche 201 (28_001) est un masque gris/blanc. Sur la
+// capture de référence, le fond de la carte verrouillée est uniformément
+// RVB (35, 150, 200) = #2396C8, plein (aucune transparence mesurée).
+// La constante exacte du code d'origine reste à confirmer (UNKNOWNS U071).
+const LOCK_VEIL: [f32; 3] = [35. / 255., 150. / 255., 200. / 255.];
 // Masque rond du bouton : fiche 82 de 19_019 (id 214, x 918, y 54), planche
 // 28_002, frame 102 = un seul module Image d'atlas 63x65 a (79, 288) : un
 // anneau blanc percé au centre (research/240 §6–8).
@@ -567,6 +583,9 @@ impl Market {
                 price,
             });
         }
+        if cards.iter().any(|c| c.lock.is_some()) {
+            frames.entry(LOCK_SHEET).or_default().push(LOCK_FRAME);
+        }
         let mut layers = BTreeMap::new();
         for (id, indices) in frames {
             layers.insert(id, load_sheet(cache, id, &indices)?);
@@ -924,7 +943,17 @@ impl Market {
             }
             for i in [card.row, card.row + 2] {
                 let row = &self.rows[i];
-                self.layers[&row[5]].draw(row[6] as usize, (self.pos(i, w) + extra) * unit, unit);
+                let at = (self.pos(i, w) + extra) * unit;
+                if i == card.row && card.lock.is_some() {
+                    self.layers[&row[5]].draw_tinted(
+                        row[6] as usize,
+                        at,
+                        unit,
+                        Color::new(LOCK_VEIL[0], LOCK_VEIL[1], LOCK_VEIL[2], 1.),
+                    );
+                } else {
+                    self.layers[&row[5]].draw(row[6] as usize, at, unit);
+                }
             }
             let back = card.info.back();
             if back {
@@ -958,6 +987,13 @@ impl Market {
             let y = f32::from(markers[0].y);
             let height = f32::from(markers[1].y) - y;
             let leading = f32::from(markers[2].y) - f32::from(markers[1].y);
+            // Titre bleu sur carte blanche ; blanc sur le voile bleu d'un
+            // article verrouillé (capture de référence : pixels 255,255,255).
+            let title_tint = if card.lock.is_some() {
+                [1.; 3]
+            } else {
+                [34. / 255., 150. / 255., 201. / 255.]
+            };
             for (line, text) in card.title.lines().enumerate() {
                 let pen = top
                     + vec2(
@@ -968,12 +1004,18 @@ impl Market {
                 let title = Item::new(Content::Text(&font, text, Align::Left), pen.to_array());
                 screen.paint(
                     &compose(view, &[title]),
-                    [34. / 255., 150. / 255., 201. / 255.],
+                    title_tint,
                     &self.category_face.texture,
                 );
             }
             // 00603e90, la référence X inclut le décalage de 005fb8fc.
             if let Some(lock) = &card.lock {
+                let badge = self.pos(card.row, w) + extra + vec2(LOCK_DX, LOCK_DY);
+                if let Some((sheet, frame)) = lock_badge(Some(lock)) {
+                    if let Some(layer) = self.layers.get(&sheet) {
+                        layer.draw(frame, badge * unit, unit * LOCK_SCALE);
+                    }
+                }
                 let scale = (self.rows[112][5] as f32 / font.line_width(lock)).min(1.);
                 let center = anchor + self.pos(99, w) - reference - vec2(3., 0.);
                 text_layer(
@@ -1120,6 +1162,11 @@ impl Market {
     }
 }
 
+/// Fiche et frame du cadenas, présentes seulement sur un article verrouillé.
+fn lock_badge(lock: Option<&str>) -> Option<(i16, usize)> {
+    lock.map(|_| (LOCK_SHEET, LOCK_FRAME))
+}
+
 // Test au centre des pixels, après mise à l'échelle indépendante des deux axes.
 fn disc_span(center: Vec2, radius: Vec2, y: i32) -> Option<(i32, i32, i32, i32)> {
     let dy = (y as f32 + 0.5 - center.y) / radius.y;
@@ -1243,6 +1290,16 @@ mod tests {
     }
 
     #[test]
+    fn le_cadenas_ne_marque_que_les_articles_verrouilles() {
+        assert_eq!(lock_badge(Some("Niveau 9")), Some((4, 280)));
+        assert_eq!(lock_badge(None), None);
+        // Planche 4 = 24_004, frame 280 = module 263 (cadenas 70x80).
+        assert_eq!(LOCK_SHEET, 4);
+        assert_eq!(LOCK_FRAME, 280);
+        assert!((LOCK_SCALE - 0.5).abs() < f32::EPSILON);
+    }
+
+    #[test]
     fn la_croix_reste_hors_du_panneau_et_au_dessus() {
         // Fiche 5 : x 919, y 52, parent 95 ; la racine 134..=137 ne
         // s'applique pas, et le panneau s'arrête avant la croix.
@@ -1251,5 +1308,46 @@ mod tests {
         assert_eq!(CLOSE_FRAME, 12);
         assert!(!STATIC_ROWS.contains(&CLOSE_ROW));
         assert!(!STATIC_ROWS.contains(&CLOSE_RING));
+    }
+
+    /// Capture de contrôle du catalogue libre au niveau 1 (section 2,
+    /// décorations) : les articles verrouillés portent le cadenas.
+    ///
+    /// REBORN_TEST_CACHE=<cache> REBORN_TEST_CAPTURE=/tmp/market-locked.png \
+    ///   cargo test --locked -p reborn-app market_locked_capture -- --ignored
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn market_locked_capture() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        let mut conf = crate::window_conf();
+        conf.window_width = 1280;
+        conf.window_height = 720;
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            let mut hud = screen.preview.take().unwrap();
+            let family = screen.projection.as_ref().unwrap().family().unwrap();
+            let lang = hud.quest_lang.clone();
+            hud.family.set(Some(family));
+            hud.page = Some(DrawerPage::Market);
+            let market = hud.market.as_mut().unwrap();
+            assert!(market.open(&cache, &lang, family, 1, 2, None).is_some());
+            let locked = market
+                .cards
+                .iter()
+                .position(|c| c.lock.is_some())
+                .expect("au moins un article verrouillé");
+            assert!(market.cards.iter().any(|c| c.lock.is_none()));
+            let anchors = [32usize, 37, 42, 51, 56, 61];
+            let anchor = anchors[locked % anchors.len()];
+            let dy = market.cards[locked].dy;
+            market.scroll = 300. - (market.pos(anchor, 960).y + dy);
+            clear_background(BLACK);
+            let size = [screen_width() as u32, screen_height() as u32];
+            hud.draw(&screen, size, 1000, None);
+            get_screen_data().export_png(&path);
+        });
     }
 }
