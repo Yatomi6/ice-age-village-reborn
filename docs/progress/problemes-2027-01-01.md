@@ -53,7 +53,7 @@ Pendant le **déplacement d'une décoration**, il faut afficher :
 4. L'**image** est celle de l'**adulte** au lieu du **bébé** — dans l'interface
    **et** dans la boutique.
 
-### G. Objets non débloqués dans la boutique
+### G. Objets non débloqués dans la boutique — **RÉSOLU** (lot `boutique-verrous`, `5d42b0a` : voile bleu, cadenas, titre blanc, bouton vert retiré, animaux bonus de collection masqués ; validé par le propriétaire « a parfaitement réussi »)
 
 Les bâtiments, décorations, etc. **non débloqués** n'ont pas la même interface
 que dans l'original : il y a un **voile bleu avec un cadenas** sur leur vignette.
@@ -108,4 +108,4 @@ câblage actuel du client qui ne traite que la première espèce.
 
 - Restent sur la tranche 1 : **dialogue de Sid** (fenêtre + Sid en bas),
   **Manny et Sid du mauvais côté / pas assez gros**.
-- À proposer : A, B, C, E, F, G, H, I, J, K, L.
+- À proposer : A, B, C, E, F, H, I, J, K, L.
