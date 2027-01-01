@@ -154,7 +154,7 @@ impl NurseryPanel {
                 })
             })(),
             // 0056df28 : archive /36, ressource 3, état 2 (incubation).
-            egg: Sprite::load(cache, 603, &[1, 2, 3])?,
+            egg: Sprite::load(cache, 603, &[1, 2, 3, 4])?,
             confirm: InstantDialog::load(cache, lang)?,
             place: lang.get("MessageBreedingMenu_Button_Place")?.to_owned(),
             description: lang.get("MessageBreedingMenu_Desc")?.to_owned(),
@@ -364,7 +364,7 @@ impl NurseryPanel {
             // 00561fbc, premier nid : les deux durées ont la même origine.
             if (31..=33).contains(&i) {
                 let slot = &slots.slots()[i - 31];
-                if slot.species.is_empty() {
+                if slot.species.is_empty() || slot.state == NEST_EXPIRED {
                     continue;
                 }
                 let ready = slot.state == NEST_READY;
@@ -424,6 +424,12 @@ impl NurseryPanel {
                     };
                     text
                 }
+                37..=39 if slots.slots()[i - 37].state == NEST_EXPIRED => {
+                    let Some(text) = hud.quest_lang.get("MessageBreedingMenu_Button_Heal") else {
+                        continue;
+                    };
+                    text
+                }
                 37..=39 if slots.slots()[i - 37].state == NEST_READY => &self.place,
                 37..=39 if slots.slots()[i - 37].flag != 0 => &self.unlock,
                 37..=39 => &self.instant,
@@ -432,6 +438,7 @@ impl NurseryPanel {
                     let slot = &slots.slots()[i - 40];
                     let frame = match slot.state {
                         NEST_READY => 3,
+                        NEST_EXPIRED => 4,
                         _ if !slot.species.is_empty() => 2,
                         _ => 1,
                     };

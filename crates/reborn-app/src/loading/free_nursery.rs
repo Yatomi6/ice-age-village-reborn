@@ -204,6 +204,23 @@ impl Habitat {
             self.page = Some(DrawerPage::Nursery);
         }
     }
+    pub(in crate::loading) fn start_hatch(&mut self, index: usize, elapsed: u64) -> Option<()> {
+        self.tick_nest(elapsed);
+        let nursery = self.nursery.borrow();
+        let slot = nursery.slot(index)?;
+        if slot.state != NEST_READY || slot.species.is_empty() || self.arrival.get().is_some() {
+            return None;
+        }
+        let panel = self.nursery_panel.as_ref()?;
+        let reunion = panel.reunion(&self.quest_cache, &self.quest_lang, &slot.species)?;
+        self.hatch.as_ref()?.start(elapsed);
+        self.reunion = Some(reunion);
+        self.nest_index.set(index);
+        self.page = None;
+        self.guide6.set(GUIDE6_HATCH);
+        Some(())
+    }
+
     fn unlock_price(&self, index: usize) -> Option<i64> {
         let nursery = self.nursery.borrow();
         let slots = nursery.slots();
@@ -277,6 +294,7 @@ impl Habitat {
             }
             return;
         }
+        self.tick_nest(elapsed);
         let Some(i) = panel.fiche_at(p, w) else {
             return;
         };
@@ -317,16 +335,10 @@ impl Habitat {
             }
             NEST_READY if !species.is_empty() => {
                 if elapsed.saturating_sub(self.step_started.get()) > 0x1c1 {
-                    if let Some(panel) = &self.nursery_panel {
-                        self.reunion = panel.reunion(&self.quest_cache, &self.quest_lang, &species);
-                    }
-                    if let Some(hatch) = &self.hatch {
-                        hatch.start(elapsed);
-                        self.page = None;
-                        self.guide6.set(GUIDE6_HATCH);
-                    }
+                    self.start_hatch(slot, elapsed);
                 }
             }
+            NEST_EXPIRED => {}
             _ if !species.is_empty() && self.instant_price().is_some_and(|v| v > 0) => {
                 self.nest_dialog = Some(Dialog::Instant)
             }

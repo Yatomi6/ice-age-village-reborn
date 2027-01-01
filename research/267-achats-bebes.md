@@ -112,3 +112,31 @@ retrait de la famille complète du catalogue ordinaire. Appliquer ce
 retrait avant le comptage et la disposition des cartes, y compris si
 l’espèce retirée était la première. Le test précédent qui attendait
 une nouvelle offre adulte à quatre occupants contredisait ce retour.
+
+## Œufs en jeu libre
+
+0066f1c8 recalcule chaque nid déverrouillé. L’état 5 de 00672b88
+recale le départ à maintenant moins la première durée. Avant cette
+durée, état 2. À partir de cette durée, état 3. L’état 4 exige un
+âge **strictement supérieur** à la somme des deux durées. Les valeurs
+sont copiées de 21_001, ints[1] et ints[2], par 00670858. Les 36 h
+sont donc comptées depuis la disponibilité, sans constante dans le code.
+00561fbc ne dessine alors plus le compte à rebours. 0056df28 choisit
+36_003 frames 2, 3 et 4, et 0056dfc0 donne la clé de soin (recherche 73).
+
+00670858 crée le lecteur par 0070b50c, archive /46 entrée 8,
+animation 11. 0070ade8 et 0070b9b0 jouent 12 en incubation avec
+l’effet 14 de 0070c490, 13 à disponibilité. 00709fec reprend 11 à
+la fin de 12 ou 13. 0070c830 n’affiche le rang effectif + 1 que
+pour 006704f8 ou 00670618, donc états 2 et 3. En état 4 la coquille
+fendue est visible dans P30, aucun occupant supplémentaire au village.
+
+0070e2fc renvoie 4 pour 00670618 et 5 pour 00670738. Le désassemblage
+0070dbb8, absent du dump, complète 0070fd9c. 0070ddf0 et 0070de80
+lisent +58 et +60 dans la ligne de 007f9c68 pour le profil standard.
+004c44dc–004c44fc charge l’entrée 30 par 007f9aec. 0082e2e8 lit un
+identifiant, une chaîne, 22 mots de 32 bits, trois mots de 64 bits
+et six mots de 32 bits. Les colonnes +58 et +60 sont invariantes sur
+les cinq lignes du cache. Elles indexent 24_004. Si elles divergent,
+le rang animal de 007f8bbc sera nécessaire. Clic sur la pastille prête
+confirmé par le propriétaire, ouverture de P54 par 006807c0.

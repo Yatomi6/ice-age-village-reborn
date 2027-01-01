@@ -93,6 +93,37 @@ impl Nursery {
         self.now_ms = now_ms;
     }
 
+    /// 0066f1c8, recherche 267. L’état 5 recale d’abord le départ.
+    /// La durée après disponibilité est indépendante de l’incubation.
+    pub fn refresh_eggs(&mut self, now_ms: u64) {
+        self.tick(now_ms);
+        for slot in &mut self.file.slots {
+            if slot.flag != 0
+                || slot.species.is_empty()
+                || slot.parent_a < 0
+                || slot.parent_b < 0
+                || !matches!(slot.state, 0 | 2 | 3 | 5)
+            {
+                continue;
+            }
+            if slot.state == 5 {
+                let Ok(now) = i64::try_from(now_ms) else {
+                    continue;
+                };
+                slot.baby_id = now - slot.parent_a;
+            }
+            let age = i128::from(now_ms) - i128::from(slot.baby_id);
+            let incubation = i128::from(slot.parent_a);
+            slot.state = if age > incubation + i128::from(slot.parent_b) {
+                4
+            } else if age >= incubation {
+                3
+            } else {
+                2
+            };
+        }
+    }
+
     pub fn now_ms(&self) -> u64 {
         self.now_ms
     }
@@ -377,4 +408,30 @@ mod tests {
         assert_eq!(nursery.now_ms(), 10);
         assert!(nursery.slot(0).unwrap().is_free());
     }
+}
+
+#[test]
+fn egg_deadlines_follow_the_two_model_durations() {
+    let mut file = BreedingFile {
+        slots: std::array::from_fn(|_| NurserySlot::empty()),
+        padding: vec![0; 3],
+    };
+    let slot = &mut file.slots[1];
+    slot.flag = 0;
+    slot.species = "test".into();
+    slot.state = 0;
+    slot.baby_id = 100;
+    slot.parent_a = 20;
+    slot.parent_b = 45;
+    let mut n = Nursery::new(file);
+    for (time, state) in [(119, 2), (120, 3), (165, 3), (166, 4)] {
+        n.refresh_eggs(time);
+        assert!(n.has_species_state("test", state));
+        assert_eq!(n.slots()[0], NurserySlot::empty());
+    }
+    n.file.slots[1].state = 5;
+    n.refresh_eggs(200);
+    assert_eq!(n.slots()[1].baby_id, 180);
+    n.refresh_eggs(246);
+    assert!(n.has_species_state("test", 4));
 }

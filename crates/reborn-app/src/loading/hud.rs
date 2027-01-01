@@ -2130,21 +2130,23 @@ impl Habitat {
             return;
         }
         let mut nursery = self.nursery.borrow_mut();
-        nursery.tick(elapsed);
-        for index in 0..nursery.slots().len() {
-            let slot = &nursery.slots()[index];
-            if slot.species.is_empty()
-                || slot.state == NEST_READY
-                || nest_remaining(slot, elapsed) > 0
-            {
-                continue;
-            }
-            let end = (slot.baby_id + slot.parent_a) as u64;
-            if confirm_egg(&mut nursery, index, true, end) && !self.tutorial_over() {
-                self.guide6.set(GUIDE6_READY);
-            }
+        if self.guide6.get() == GUIDE6_HATCH {
+            return;
         }
-        nursery.tick(elapsed);
+        nursery.refresh_eggs(elapsed);
+        if !self.tutorial_over() && nursery.slots()[self.nest_index.get()].state == NEST_READY {
+            self.guide6.set(GUIDE6_READY);
+        }
+    }
+
+    pub(in crate::loading) fn village_egg(&self, species: &str) -> Option<(usize, u32)> {
+        self.nursery
+            .borrow()
+            .slots()
+            .iter()
+            .enumerate()
+            .find(|(_, s)| s.species == species && matches!(s.state, 2..=4))
+            .map(|(i, s)| (i, s.state))
     }
 
     fn instant_price(&self) -> Option<i64> {
@@ -2334,6 +2336,7 @@ impl Habitat {
         if let Some(quest) = quest {
             eprintln!("Quête {quest} terminée (événement 10).");
         }
+        self.nursery.borrow_mut().refresh_eggs(elapsed);
         self.step_started.set(elapsed);
         if !self.tutorial_over() {
             self.guide6.set(GUIDE6_P30);
@@ -2898,7 +2901,8 @@ fn nest_remaining(slot: &reborn_formats::breeding::NurserySlot, elapsed: u64) ->
     (end - elapsed as i64).max(0)
 }
 
-const NEST_READY: u32 = 5;
+const NEST_READY: u32 = 3; // 0066f1c8 après recalage de l’état 5
+const NEST_EXPIRED: u32 = 4;
 
 // 005190d8 → 00672b88. Le moteur expose les nids en lecture seule.
 // On conserve aussi les octets de remplissage du profil.
@@ -2917,7 +2921,7 @@ fn confirm_egg(
     elapsed: u64,
 ) -> bool {
     let first = &nursery.slots()[index];
-    if !yes || first.species.is_empty() || first.state == NEST_READY {
+    if !yes || first.species.is_empty() || matches!(first.state, NEST_READY | NEST_EXPIRED | 5) {
         return false;
     }
     let Some(mut file) = reborn_formats::breeding::BreedingFile::parse(&nursery.to_plaintext())
@@ -3226,7 +3230,7 @@ mod tests {
         assert!(!confirm_first_egg(&mut nursery, false, 1000));
         assert_eq!(nursery.slots(), &file.slots);
         assert!(confirm_first_egg(&mut nursery, true, 2000));
-        file.slots[0].state = 5;
+        file.slots[0].state = NEST_READY;
         file.slots[0].baby_id = -3000;
         assert!(!confirm_first_egg(&mut nursery, true, 3000));
         assert_eq!(nursery.slots(), &file.slots);
@@ -3285,7 +3289,7 @@ mod tests {
             assert_eq!(hud.guide6.get(), GUIDE6_CONFIRM);
             assert!(hud.release_at([960, 640], vec2(612., 312.), 28000, Some(family)));
             assert_eq!(hud.guide6.get(), GUIDE6_READY);
-            assert_eq!(hud.nursery.borrow().slots()[0].state, 5);
+            assert_eq!(hud.nursery.borrow().slots()[0].state, NEST_READY);
             assert!(hud.release_at([960, 640], vec2(612., 312.), 29000, Some(family)));
             assert_eq!(hud.acorns_spent.get(), 1);
             assert_eq!(hud.wallet(family)[1], 20);
@@ -3434,7 +3438,7 @@ mod tests {
                 hud.nursery.borrow().slots()[0].species,
                 hud.habitat_entity.clone().unwrap()
             );
-            assert_eq!(hud.nursery.borrow().slots()[0].state, 0);
+            assert_eq!(hud.nursery.borrow().slots()[0].state, 2);
             assert!(hud.nursery_spent.get() > avant);
             // Trois nids pris : le clic n'encaisse plus et affiche le message.
             hud.page = None;
