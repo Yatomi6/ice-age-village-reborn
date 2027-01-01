@@ -888,6 +888,10 @@ pub(super) fn sheet_factor(id: u16) -> Option<f32> {
         // décor mis à jour) restent à l'échelle native.
         300 | 301 => 1.,
         302..=307 => 1.33,
+        // 500 → archive `56_000` (`sprite_archive` : 46 + 2*(500/100)). La
+        // branche `/56` de 006e21f8 ne rejette pas l'indice 0 (`param_4|9 == 9`)
+        // et retombe sur `0x3faa3d71`, soit 1.33.
+        500..=515 => 1.33,
         607 => 1.,
         700 | 710 | 712 | 713 => 2.,
         707 | 711 => 1.33,

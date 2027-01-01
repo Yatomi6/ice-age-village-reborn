@@ -2007,6 +2007,35 @@ mod tests {
         assert!(!base.objects.iter().any(|o| o.name == "spe_pirate"));
     }
 
+    /// Cherche des packs dans tous les `.amz` d'un dossier.
+    #[test]
+    #[ignore = "packs prives requis"]
+    fn chercher_packs_dans_les_amz() {
+        let dir = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_AMZ").unwrap());
+        let names: Vec<String> = std::env::var("REBORN_TEST_NAMES")
+            .unwrap_or_else(|_| "52,58,60".into())
+            .split(',')
+            .map(str::to_owned)
+            .collect();
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "amz") {
+                continue;
+            }
+            let Ok(data) = std::fs::read(&path) else { continue };
+            for e in reborn_formats::amz::extract_amz(&data) {
+                if names.iter().any(|n| *n == e.name) && e.data.len() > 4096 {
+                    eprintln!(
+                        "TROUVE {} -> {} ({} o)",
+                        path.file_name().unwrap().to_string_lossy(),
+                        e.name,
+                        e.data.len()
+                    );
+                }
+            }
+        }
+    }
+
     /// Extrait les packs `52`, `58` et `60` d'un `.amz` telecharge vers un
     /// dossier (outil de travail, hors depot).
     #[test]
@@ -2016,8 +2045,13 @@ mod tests {
         let out = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_OUT").unwrap());
         std::fs::create_dir_all(&out).unwrap();
         let entries = reborn_formats::amz::extract_amz(&std::fs::read(&path).unwrap());
+        let names: Vec<String> = std::env::var("REBORN_TEST_NAMES")
+            .unwrap_or_else(|_| "52,58,60".into())
+            .split(',')
+            .map(str::to_owned)
+            .collect();
         for e in &entries {
-            if matches!(e.name.as_str(), "52" | "58" | "60") {
+            if names.iter().any(|n| *n == e.name) {
                 let file = out.join(&e.name);
                 std::fs::write(&file, &e.data).unwrap();
                 eprintln!("ECRIT {} {}", file.display(), e.data.len());

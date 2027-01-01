@@ -190,3 +190,14 @@ position monde `(-816, 48)` (case `(-19, 15)`), visible en déplaçant la camér
 vers l'ouest depuis le village.
 
 Capture de contrôle : test `carte2_capture` (`REBORN_TEST_MAP`, `REBORN_TEST_OBJ`).
+
+## 12. Décor du monde des dinosaures (`start_dino.data`)
+
+Même cause : `meta/56_000.bin` (et donc la planche 500, `deco_up7crystal_*`)
+était un stub de 75 o dans le cache. Le pack `56` du `.amz`
+`ETC_350i_003` (2 939 073 o → 10 planches) a été converti et copié dans le
+cache. `sprite_archive(500)` donne `56_000` (46 + 2 × 5), et la branche `/56`
+de `006e21f8` laisse l'indice 0 à `0x3faa3d71` = 1.33.
+
+`carte 6` (`start_dino.data`) charge alors ses **869 objets** et se peint :
+palmiers, rochers et crystal-`deco_up7crystal_*`.
