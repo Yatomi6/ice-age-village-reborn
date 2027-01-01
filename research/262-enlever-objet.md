@@ -77,3 +77,41 @@ décodé (U067, U072).
 Voir [64](64-ui-panneaux.md) pour la carte des panneaux, [254](254-deplacement-batiments.md)
 pour le bouton voisin et [261](261-production-attractions.md) pour les fiches
 9 et 10 de P7.
+
+## 4. L'affichage dans P13 (onglet Inventaire)
+
+`00494a90(UI, slot)` remplit les deux vecteurs de P13 depuis le gestionnaire
+d'inventaire (`00642f60` → `0069eaac`) : `UI+0x1050` porte 12 clés
+(`std::string`, 0x18 octets) et `UI+0x1068` 12 compteurs. L'entrée choisie
+vient de l'objet sélectionné dans le monde (`004945ec` cherche `ani_sloth` ou
+`deco_sign`) : le slot 2 reçoit la clé d'indice `uVar6`, les slots 3 à 11 les
+suivantes (bornées à `local_88`, sautées si la clé est vide), les slots 0 et 1
+les deux précédentes quand `uVar6 > 1`. Sans objet sélectionné (`uVar6 = 0`),
+le premier objet occupe donc le **slot 2** et les slots 0 et 1 restent vides.
+`0069dc4c` relit chaque clé pour écrire son compteur.
+
+`61cda4(UI, slot, item, X, Y, largeur, état, 0)` (dépouillé dans le dump,
+`FUN_0061cda4`, 518 lignes) dessine la carte, avec `(X, Y)` = centre du label
+de slot (fiche `10 + 3k` de `19_013`, coordonnées absolues : `word[10] = 0` et
+`word[11] = 1` n'y désigne aucun parent) :
+
+| # | Élément | Source | Position |
+|---|---|---|---|
+| 1 | carte vide (`item == 0`) : `28_001` frame **8** | `6e1844("/28", 1)` | `(X, Y)` |
+| 2 | fond de carte : `28_001` frame **5** | idem | `(X, Y)` |
+| 3 | plateau : `28_000` frame **58** (59 si état 3/4) | `6e17c8` sur la fiche 12 | `(X + 1, Y + 89)` |
+| 4 | image de l'objet | animal : `v12c`, anim `v12e + 2` ; sinon `sprite_id`, `anim`, pose `v136` | centre `(X, Y + iVar19)`, boîte 159 × 88 (fiche 8) |
+| 5 | nom localisé (`item+0x18`) | police `0x520` = `1_000`, palette 1 | centre `(X − 3, Y − 105)`, largeur 175 |
+| 6 | quantité `x%i` si compteur > 1 et `item+0x30 != 0` (hors habitat) | police `0x51a` = `1_000`, palette 1, alignement 10 | `(X + 21, Y + 46)` |
+| 7 | `MessagePlace` | police `0x520`, palette 0, ombre (`542f48`), centré | `(X, Y + 86)`, largeur 144 |
+
+`iVar19` vaut `max(0, hauteur mesurée du nom − 74)` (hauteur de la fiche 6) :
+il est nul pour un nom d'une ligne. `543434` cadre l'image dans la boîte et la
+centre (`param_12 & 1`).
+
+Points restés hors du client : le défilement horizontal `UI+0x864`, la
+sélection `uVar6` venue de l'objet du monde, la variante de palette 10 du monde
+dino, l'alignement 10 de la quantité et les variantes `665f6c`/`6660c8`/`666220`
+du mode HD (le client suit la règle de la boutique). Le clic sur une carte
+(`498d84`, pose de l'objet : `4bcc38(0xd)`, `4da8c4`, `65d4f0`, `497fc8`,
+`6f0a28`) est décodé mais pas encore relié.

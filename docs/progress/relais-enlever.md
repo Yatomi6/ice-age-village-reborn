@@ -37,13 +37,15 @@ Branche `agent/enlever-objet`, 1er janvier 2027. Problème **A** de
 
 ## Essais
 
-`cargo test --locked -p reborn-app` : 228 réussites, 13 ignorés. Les cinq
+`cargo test --locked -p reborn-app` : 230 réussites, 14 ignorés. Les sept
 essais ajoutés sont déterministes, sans cache :
 `enlever_libere_la_grille_et_remplit_l_inventaire`,
 `enlever_un_decor_rend_une_entree_et_garde_les_autres_objets`,
 `la_quantite_rendue_suit_le_type_de_l_element`,
-`enlever_une_route_relance_les_raccords`, plus
-`la_fiche_du_rangement_suit_le_panneau` (fiches 7/4 de P6 et 5/2 de P7).
+`enlever_une_route_relance_les_raccords`,
+`la_fiche_du_rangement_suit_le_panneau` (fiches 7/4 de P6 et 5/2 de P7),
+`la_quantite_n_apparait_qu_au_dela_d_un_objet_hors_habitat` et
+`les_douze_slots_de_l_inventaire_suivent_la_table`.
 
 Parcours hors écran sur Xvnc 1280 × 720, cache privé, langue 1, sans écriture
 de profil (commande ci-dessous, captures privées sous `/tmp`) :
@@ -70,6 +72,35 @@ REBORN_SAVE_ON=0 REBORN_P55_LANG=1 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpRE
   U072) et `IceAgeInventory` n'est pas écrit (DEP-SAVE).
 - Aucun son n'est joué : le client n'a pas de sortie audio branchée pour
   `sfx_put_away`.
+
+## L'inventaire affiché (onglet Inventaire de P13)
+
+`00494a90` remplit 12 clés et 12 compteurs depuis le gestionnaire ; le client
+les lit dans `Projection::inventory()` et `book.rs` dessine les 12 cartes de
+`19_013` comme `61cda4` : carte vide (`28_001` frame 8) ou carte pleine
+(fond frame 5, plateau `28_000` frame 58, image de l'objet dans la boîte
+159 × 88 de la fiche 8, nom localisé `1_000` palette 1, `x%i` quand le
+compteur dépasse 1 hors habitat, `MessagePlace` centré sous l'image). Le
+premier objet occupe le slot 2 : sans objet sélectionné dans le monde, les
+slots 0 et 1 restent vides.
+
+Essais ajoutés : `la_quantite_n_apparait_qu_au_dela_d_un_objet_hors_habitat`
+et `les_douze_slots_de_l_inventaire_suivent_la_table` (déterministes), plus le
+parcours `inventaire_journey` sous Xvnc : deux décors `env_road` retirés du
+village, ouverture du tiroir 83, capture `/tmp/inventaire.png` montrant la
+carte « Piste » avec son image, « x2 » et « Placer », les onze autres slots
+restant vides.
+
+```bash
+eval "$(bash tools/infra/ecran-virtuel.sh start 1280x720)"
+REBORN_SAVE_ON=0 REBORN_P55_LANG=1 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
+  REBORN_TEST_CAPTURE=/tmp cargo test --locked -p reborn-app inventaire_journey \
+  -- --ignored --nocapture
+```
+
+Reste à faire (U073) : le clic sur une carte (`498d84`) qui pose l'objet au
+centre de l'écran, le défilement horizontal `UI+0x864`, la sélection venue de
+l'objet du monde et les variantes HD des images.
 
 ## Lancer depuis le worktree
 
