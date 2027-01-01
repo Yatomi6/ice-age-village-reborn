@@ -91,3 +91,25 @@ entre les bords gauches. L’original ne montre que la variante à deux cartes.
 La position absolue de l’offre repose sur 00516210. La routine qui choisit
 le disque et son décalage reste à identifier. Aucun changement de P3,
 du contour de sélection ni des autres utilisateurs de la police.
+
+## Retour propriétaire · décor et boutons
+
+La première superposition ne contrôlait que le panneau. Le décor 30_003
+laissait voir le village sur les deux côtés. Sur les captures 2 et 3 fournies,
+appariement SIFT du module principal avec sa texture privée, puis ajustement
+affine RANSAC (tolérance 2 px). Échelle x 2,2455 → 2,6591, y 2,2419 →
+2,2443. Translation du module principal x=112 → −80, y=107 inchangé.
+Le rapport horizontal correspond à 1137/960. Fiche 0, mot 28 = 3.
+0054313c (dump lignes 292050–292057) lit les bits 0 et 1 de +0x38,
+voir [151](151-levelup-couverture.md) et [229](229-nurserie-fin.md).
+Le repère du fond s’étire avec son origine (484,356). Son facteur HD
+reste appliqué. Les autres fiches gardent leur ancre, sans étirement.
+
+0054313c, lignes 292012–292035, remplace le mot 6 par le mot 20
+(+0x28) sur appui. Dans 19_020, fiches 6/12 de 28_001, trames 0 → 1,
+barres 8/14 de 28_000, 53 → 54. Fiches 10/16 inchangées. Pour le disque
+identifié sur la référence, 19_034 associe 28_000 f70 à f71 au mot 20.
+Le couple 12/32 de 19_020 concerne la croix carrée. Le couple rond est
+retenu par correspondance d’asset, faute de capture originale enfoncée.
+Le geste suit le traitement de P19 (annulation à la sortie du bouton).
+Aucune durée ajoutée, les fiches portent −1 comme indice d’animation.

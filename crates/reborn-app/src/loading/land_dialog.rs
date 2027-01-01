@@ -685,12 +685,22 @@ fn panel_root(rows: &[Vec<i16>]) -> i32 {
 ///
 /// Le fond `30_003` (identifiant 303) et le panneau interne `28_002` (202)
 /// sont peints au profil HD (`const HD`, `006e1c60` / `006e1ebc`), comme le
-/// fond de P3 et les panneaux de `companion.rs` ; les autres fiches gardent
+/// fond de P3 et les panneaux de `companion.rs`. Le fond suit aussi les
+/// drapeaux du mot 28 (research/276). Les autres fiches gardent
 /// l'échelle 1. Vérifié sur la capture de l'original (1920 × 1080) : croix
 /// 1014 unités (modèle 1016), cartes 549 et 841 (modèle 554 et 845),
 /// personnage +106, panneau bleu 663 unités de large (modèle 669).
 fn layout(row: &[i16], w: i32, root: i32) -> (Vec2, Vec2) {
     let w = w.max(1);
+    // 0054313c : le fond 30_003 suit le canevas, pas l’ancre
+    // du panneau. Le second axe reste à 640/640 (research/276).
+    if row[0] == 1 && row[5] == 303 && row[28] & 1 != 0 {
+        let stretch = w as f32 / 960.;
+        return (
+            vec2(f32::from(row[2]) * stretch, f32::from(row[3])),
+            vec2(HD * stretch, HD),
+        );
+    }
     let dx = w * root / 960 - root;
     let scale = if row.first() == Some(&1) && matches!(row.get(5), Some(303) | Some(202)) {
         HD
@@ -758,7 +768,12 @@ mod tests {
         // Personnage `36_000` f2 : aucun décalage de fiche.
         assert_eq!(layout(&rows[2], w, root), (vec2(577., 332.), vec2(1., 1.)));
         // Cadre `30_003` f0 et panneau `28_002` f16 : profil HD.
-        assert_eq!(layout(&rows[0], w, root), (vec2(591., 356.), vec2(HD, HD)));
+        rows[0][28] = 3;
+        let (origin, scale) = layout(&rows[0], 1137, root);
+        let unit = 1920. / 1137.;
+        assert!((origin.x * unit - 968.).abs() < 0.001);
+        assert!((scale.x * unit - 2.66).abs() < 0.001);
+        assert_eq!((origin.y, scale.y), (356., HD));
         assert_eq!(layout(&rows[3], w, root), (vec2(687., 328.), vec2(HD, HD)));
         // Cartes déplacées par `00516210` : (447, 440) → 554.
         assert_eq!(layout(&sprite(447, 440, 0, 0), w, root).0, vec2(554., 440.));
