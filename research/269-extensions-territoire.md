@@ -86,6 +86,36 @@ applique le débit ensuite.
   au moment de l'achat (entrée existante mise à 1, sinon ajout d'une entrée
   recopiée du modèle `land_lock` de la carte ; aucune valeur inventée).
 
+## 4 bis. Interface d'achat (P14) et animation d'ouverture
+
+### Panneau P14 (`19_014`, `00516210`)
+
+Huit fiches : 2 fond `28_002` f37 (524 × 222), 3 boîte d'icône `28_002` f78
+(60 × 42), 4 bouton vert `28_000` f4 (310 × 72), 0 barre du bas `28_002`
+f42 (517 × 66), 6 titre (654 × 74), 7 message (651 × 67), 5 et 1 libellés
+des deux boutons (police 37). `00516210` choisit une variante selon le prix :
+3 (prix nul, première extension), 0 (glands, appel `0051713c(…,1,1)`) ou 2
+(autre monnaie) ; il joue `sfx_ui_select` et remplace la fiche de l'icône par
+la frame 105 de l'atlas `/24` (gland, `24_000`). Boutons :
+`MessageBuyExpansion1` (« Glands ») → `00517a30`, `MessageBuyExpansion2`
+(« Pièces ») → `00517870` ; titre `MessageBuyExpansionTitle`, message
+`MessageBuyExpansion`.
+
+Le prix de chaque monnaie vient de `0051713c` : `param_2 = 1` (glands) donne
+les clés paires de `21_000` (0, 10, 20, …) et `param_2 = 0` (pièces) les clés
+impaires (0, 10 000, 50 000, …, 2 000 000 au compteur 16).
+
+### Animation d'ouverture (`0051744c`, `004e590c`)
+
+`0051744c` crée un lecteur sur l'archive `/58` entrée 4 (`58_004`, 42 frames)
+et lance son animation 0 (35 aframes, somme des temps 126 → 4 158 ms à
+33 ms par unité) à la position du `land_lock` (`+0x240`), à l'échelle
+`zoom × 0,5 × 1,33` (facteur `006e21f8` pour `/58` entrée 4). Le son est
+`sfx_scrat_expand` (monde glace) ou `sfx_buck_expand` (dino, via `+0x958`).
+La parcelle n'est libérée (`0x400`, `0050f44c`) que lorsque l'animation est
+finie : `004e590c` teste `UI + 0xa41` posé par `0051744c`, ouvre la parcelle
+avec `0050f44c`, réécrit les verrous voisins et met à jour la quête.
+
 ## 5. Implémentation livrée
 
 - `crates/reborn-core/src/land.rs` : `parcel_at`, `neighbours`, `inside_grid`,
@@ -94,22 +124,29 @@ applique le débit ensuite.
   `start.data` puis les `land_lock` ouverts de la carte ; `land_click`
   (écran → case → parcelle), `buy_land` (0x400 libéré sur 7 × 14, sol
   redessiné), `land_count`.
-- `crates/reborn-app/src/loading/hud.rs` et `land_dialog.rs` : confirmation
-  P3 (`19_003`) avec `MainLand_Expansion_Confirmation` (`%d \[29]`), refus
-  `MessageIAP_Popup_ConnectionFailedCash` (`%s`), débit retenu sur le solde
-  de glands.
+- `crates/reborn-app/src/loading/hud.rs` et `land_dialog.rs` : panneau P14
+  (`19_014`) avec titre, message, bouton glands et bouton pièces portant le
+  prix et l'icône inline (`\[29]` / `\[22]`) ; puis confirmation P3
+  (`19_003`) avec `MessageLandExpansionConfirm`, refus
+  `MessageIAP_Popup_ConnectionFailedCash` (`%s`) ; débit retenu sur le solde
+  de glands (`land_spent`) ou de pièces (`land_coins_spent`).
+- `crates/reborn-app/src/loading/village.rs` : `start_land_reveal` joue
+  `58_004` animation 0 sur la parcelle (pivot `pose_world(x, y, 14, 7)`),
+  `land_reveal_done` laisse `0050f44c` ouvrir la parcelle à la fin.
 - `crates/reborn-app/src/loading.rs` : clic libre → `land_click` →
-  `begin_land_purchase` ; `Oui` → `buy_land` + `land_paid` + carte locale ;
-  `Plus tard` → fermeture.
+  `begin_land_panel` ; clic sur un bouton → `begin_land_purchase` ; `Oui` →
+  `start_land_reveal` + `land_paid` ; fin d'animation → `buy_land` + carte
+  locale.
 - `crates/reborn-app/src/loading/profile.rs` : `load_plots` et `store_plot`
   sur `IceAgeMap` (+ test).
 
 ## 6. Limites et points ouverts
 
-- Le panneau **P14** (`00516210`, prix et deux boutons pièces/glands) n'est
-  pas peint : le client ouvre directement la confirmation de `006f36cc`,
-  comme `00517a30` le fait pour la branche glands. La branche pièces
-  (`00517870`) n'est pas câblée.
+- Le placement exact des widgets par `00516210` (décalages des libellés et
+  de l'icône de prix) n'est pas reproduit : la boîte d'icône centrale n'est
+  pas peinte, les libellés affichent le prix avec l'icône inline à la place
+  des clés `MessageBuyExpansion1/2`. Le son `sfx_scrat_expand` n'est pas joué
+  (aucune sortie audio dans le client).
 - La remise VIP `LandExpansionPrice_Discount` n'est pas appliquée : le client
   n'a pas d'état VIP et le profil neuf est niveau VIP 0 (0 %).
 - Le déclencheur exact du tap dans l'interface d'origine (callback du

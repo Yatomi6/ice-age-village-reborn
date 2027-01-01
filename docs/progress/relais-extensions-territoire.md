@@ -6,10 +6,12 @@ Problème **B** des problèmes du 1er janvier 2027. Note complète :
 ## Ce qui est livré
 
 - **Geste** : clic sur une parcelle verrouillée adjacente (bord à bord) au
-  territoire, en jeu libre → confirmation P3 avec
-  `MainLand_Expansion_Confirmation` (`%d \[29]`), `Oui` débite les glands et
-  ouvre la parcelle, `Plus tard` ferme. Solde insuffisant : message
-  `MessageIAP_Popup_ConnectionFailedCash` (`%s`).
+  territoire, en jeu libre → panneau d'achat P14 (`19_014`) : titre, message,
+  bouton « Glands » avec le prix en glands, bouton « Pièces » avec le prix en
+  pièces. Un clic ouvre la confirmation P3 `MessageLandExpansionConfirm` ;
+  `Oui` débite la monnaie, lance l'animation `58_004` (Scrat qui fissure la
+  glace) sur la parcelle puis la libère à la fin ; `Plus tard` ferme.
+  Solde insuffisant : message `MessageIAP_Popup_ConnectionFailedCash` (`%s`).
 - **Adjacence** : quatre voisines `(x ± 7, y)` et `(x, y ± 14)`
   (`0050f44c`), aucune diagonale ; parcelle dans la grille 98 × 98.
 - **Prix** (`0051713c`, table `21_000`) : première extension offerte (clé 0),
@@ -24,7 +26,7 @@ Problème **B** des problèmes du 1er janvier 2027. Note complète :
 
 ## Ce qui reste ouvert
 
-Voir U086 : rappel exact de P14 vers `00517a30` (branche pièces non câblée),
+Voir U086 : placement exact des widgets de P14, son `sfx_scrat_expand`,
 remise VIP `LandExpansionPrice_Discount`, débit en mémoire hors carte locale.
 
 ## Commandes
