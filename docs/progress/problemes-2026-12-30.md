@@ -30,8 +30,9 @@ courante. À transformer en écarts + lots.
 
 9. ~~**Flèches vertes parasites** dans le dialogue de Sid~~ **fermé le 1er janvier 2027**.
 10. ~~**Flèche orange manquante** (flèche orange qui dit d'appuyer sur la bulle de quête)~~ **fermé le 1er janvier 2027**.
-11. **Sid immobile et debout** après le dialogue Manny ↔ Sid : il est immobile
-    mais garde son **animation de marche**.
+11. ~~**Sid immobile et debout** après le dialogue Manny ↔ Sid : il est immobile
+    mais garde son **animation de marche**.~~ **clos** (essai du propriétaire,
+    1er janvier 2027).
 12. **Onglet de quête** : il doit afficher **« 1 »** et non 0 à ce moment-là
     (une quête est disponible).
 13. **Fenêtre de dialogue de Sid** (« Viens qu'on connecte nos cerveaux… ») :
@@ -83,9 +84,10 @@ courante. À transformer en écarts + lots.
     à la taille de l'original.~~ **clos** (chargement (taille, police, logo)).
 ### Village
 
-26. **Pastille de récolte des animaux et des attractions trop basse** : la
+26. ~~**Pastille de récolte des animaux et des attractions trop basse** : la
     pastille (production prête) ne se pose pas à la bonne hauteur au-dessus de
-    l'animal ou de l'attraction.
+    l'animal ou de l'attraction.~~ **clos** (essai du propriétaire, 1er janvier
+    2027).
 
 ### Codex
 
