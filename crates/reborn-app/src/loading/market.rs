@@ -2,7 +2,10 @@
 use super::*;
 #[path = "market_info.rs"]
 mod market_info;
-use std::{cell::Cell, collections::BTreeMap};
+use std::{
+    cell::Cell,
+    collections::{BTreeMap, BTreeSet},
+};
 
 // 0055e500, 19_019 au repos. Les lecteurs dynamiques restent séparés.
 const STATIC_ROWS: &[usize] = &[
@@ -131,6 +134,7 @@ pub(super) fn load_sheet(cache: &Path, id: i16, indices: &[usize]) -> Option<Spr
 }
 
 impl Market {
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn open(
         &mut self,
         cache: &Path,
@@ -139,6 +143,7 @@ impl Market {
         level: u16,
         section: i32,
         price: Option<i64>,
+        unlocked_bonus: &[String],
     ) -> Option<()> {
         let breeding = section == 9;
         let section = if breeding { 0 } else { section };
@@ -171,6 +176,7 @@ impl Market {
                 &header,
                 initial,
                 Some((level, section)),
+                unlocked_bonus,
             )?;
         }
         if section == 0 {
@@ -218,6 +224,7 @@ impl Market {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn load(
         cache: &Path,
         models: &[reborn_formats::tables::ElementDef],
@@ -226,6 +233,7 @@ impl Market {
         font_header: &BspriteHeader,
         initial: FirstFamily,
         free: Option<(u16, i32)>,
+        unlocked_bonus: &[String],
     ) -> Option<Self> {
         let free_level = free.map(|(l, _)| l);
         let (level, section) = free.unwrap_or((FRESH_LEVEL, 0));
@@ -236,10 +244,37 @@ impl Market {
         let settings = reborn_formats::tables::parse_indexed_floats(
             &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
         )?;
+        // 006aea64 : un modèle élément d'une collection (bonus, 21_012) reste
+        // hors boutique tant qu'aucune collection qui le donne n'est débloquée
+        // (006c3e60 -> 006c40c4). Voir research/262.
+        let collections = reborn_formats::collections::parse_collections(
+            &std::fs::read(cache.join("tables/21_012.bin")).ok()?,
+        )?;
+        let bonus_models: BTreeSet<&str> = collections
+            .iter()
+            .filter(|d| !d.bonus.is_empty())
+            .map(|d| d.bonus.as_str())
+            .collect();
+        let allow_model = |name: &str| {
+            !bonus_models.contains(name) || unlocked_bonus.iter().any(|u| u == name)
+        };
         let catalog = if free.is_some() {
-            reborn_core::shop::market_catalog(models, &offers, &settings, level, section)?
+            reborn_core::shop::market_catalog(
+                models,
+                &offers,
+                &settings,
+                level,
+                section,
+                &allow_model,
+            )?
         } else {
-            reborn_core::shop::initial_animals(models, &offers, &settings, level)?
+            reborn_core::shop::initial_animals(
+                models,
+                &offers,
+                &settings,
+                level,
+                &allow_model,
+            )?
         };
         let model = catalog.first()?.0;
         if section == 0 && (model.name != "ani_sloth" || model.type_ != 0 || model.v12c != 100) {
@@ -341,8 +376,15 @@ impl Market {
         let mut tabs = Vec::new();
         let choices = reborn_core::shop::active_categories(
             free.is_none()
-                || !reborn_core::shop::market_catalog(models, &offers, &settings, level, 8)?
-                    .is_empty(),
+                || !reborn_core::shop::market_catalog(
+                    models,
+                    &offers,
+                    &settings,
+                    level,
+                    8,
+                    &allow_model,
+                )?
+                .is_empty(),
         );
         let current = choices.iter().position(|c| c.id == section)?;
         let mut rows = rows;
@@ -386,7 +428,13 @@ impl Market {
                 catalog.len(),
             )
         } else {
-            reborn_core::shop::animal_unlock_counts(models, &offers, &settings, level)?
+            reborn_core::shop::animal_unlock_counts(
+                models,
+                &offers,
+                &settings,
+                level,
+                &allow_model,
+            )?
         };
         let counter_text = reborn_core::shop::format_unlocked_counter(
             unlocked_count,
@@ -942,6 +990,11 @@ impl Market {
                 continue;
             }
             for i in [card.row, card.row + 2] {
+                // Le bouton vert de prix n'apparaît pas sur un article
+                // verrouillé : le libellé et le cadenas prennent sa place.
+                if i == card.row + 2 && !card_shows_price_button(card.lock.as_deref()) {
+                    continue;
+                }
                 let row = &self.rows[i];
                 let at = (self.pos(i, w) + extra) * unit;
                 if i == card.row && card.lock.is_some() {
@@ -1162,6 +1215,11 @@ impl Market {
     }
 }
 
+/// Le bouton vert de prix n'est dessiné que sur un article disponible.
+fn card_shows_price_button(lock: Option<&str>) -> bool {
+    lock.is_none()
+}
+
 /// Fiche et frame du cadenas, présentes seulement sur un article verrouillé.
 fn lock_badge(lock: Option<&str>) -> Option<(i16, usize)> {
     lock.map(|_| (LOCK_SHEET, LOCK_FRAME))
@@ -1293,6 +1351,9 @@ mod tests {
     fn le_cadenas_ne_marque_que_les_articles_verrouilles() {
         assert_eq!(lock_badge(Some("Niveau 9")), Some((4, 280)));
         assert_eq!(lock_badge(None), None);
+        // Le bouton vert de prix disparaît sur un article verrouillé.
+        assert!(!card_shows_price_button(Some("Niveau 9")));
+        assert!(card_shows_price_button(None));
         // Planche 4 = 24_004, frame 280 = module 263 (cadenas 70x80).
         assert_eq!(LOCK_SHEET, 4);
         assert_eq!(LOCK_FRAME, 280);
@@ -1332,8 +1393,56 @@ mod tests {
             let lang = hud.quest_lang.clone();
             hud.family.set(Some(family));
             hud.page = Some(DrawerPage::Market);
+            // Les animaux bonus de collection restent hors du catalogue
+            // libre au niveau 1 (006c3e60 -> 006c40c4).
+            let collections = reborn_formats::collections::parse_collections(
+                &std::fs::read(cache.join("tables/21_012.bin")).unwrap(),
+            )
+            .unwrap();
+            let bonuses: Vec<String> = collections
+                .iter()
+                .filter(|d| !d.bonus.is_empty())
+                .map(|d| d.bonus.clone())
+                .collect();
+            assert!(!bonuses.is_empty());
+            let models = reborn_formats::tables::parse_elements(
+                &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
+            )
+            .unwrap();
+            let offers = reborn_formats::tables::parse_shop_entries(
+                &std::fs::read(cache.join("tables/21_002.bin")).unwrap(),
+            )
+            .unwrap();
+            let settings = reborn_formats::tables::parse_indexed_floats(
+                &std::fs::read(cache.join("tables/21_000.bin")).unwrap(),
+            )
+            .unwrap();
+            let allow = |name: &str| !bonuses.iter().any(|b| b == name);
+            let filtered = reborn_core::shop::market_catalog(
+                &models, &offers, &settings, 1, 0, &allow,
+            )
+            .unwrap();
+            assert!(filtered
+                .iter()
+                .all(|(m, _)| !bonuses.iter().any(|b| b == &m.name)));
+            let unfiltered = reborn_core::shop::market_catalog(
+                &models,
+                &offers,
+                &settings,
+                1,
+                0,
+                &|_| true,
+            )
+            .unwrap();
+            assert!(unfiltered
+                .iter()
+                .any(|(m, _)| bonuses.iter().any(|b| b == &m.name)));
             let market = hud.market.as_mut().unwrap();
-            assert!(market.open(&cache, &lang, family, 1, 2, None).is_some());
+            assert!(
+                market
+                    .open(&cache, &lang, family, 1, 2, None, &[])
+                    .is_some()
+            );
             let locked = market
                 .cards
                 .iter()

@@ -692,7 +692,18 @@ impl Habitat {
             validate(&panel.complete, &font, header)?;
             frames.extend(panel.icons());
             frames.extend([58, 59, 60, 61, 321, 322, 323, 398]);
-            let market = market::Market::load(cache, &models, lang, &font, header, initial?, None)?;
+            // Aucune progression de collection n'est encore suivie par le
+            // client : aucun bonus d'animal de collection n'est débloqué.
+            let market = market::Market::load(
+                cache,
+                &models,
+                lang,
+                &font,
+                header,
+                initial?,
+                None,
+                &[],
+            )?;
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
             }
