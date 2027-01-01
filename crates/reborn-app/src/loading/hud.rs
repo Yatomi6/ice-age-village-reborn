@@ -2702,11 +2702,17 @@ impl Habitat {
         Some(())
     }
 
+    pub(in crate::loading) fn land_panel_drag(&mut self, p: Vec2, w: i32, start: bool) {
+        if let Some(panel) = self.land_panel.as_mut().filter(|_| self.land_panel_active) {
+            panel.drag(p, w, start);
+        }
+    }
+
     pub(in crate::loading) fn land_panel_click(&mut self, p: Vec2, w: i32) -> LandPanelClick {
         if !self.land_panel_active {
             return LandPanelClick::None;
         }
-        let Some(panel) = &self.land_panel else {
+        let Some(panel) = &mut self.land_panel else {
             return LandPanelClick::None;
         };
         match panel.click(p, w) {

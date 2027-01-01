@@ -326,6 +326,7 @@ impl Dialog {
 /// 6/12 cartes (28_001 f0) avec titre 7/13, barre verte et prix 8/9 et 14/15,
 /// illustration 10/16 (`24_004` f105). La troisième carte (18..23) n'est pas
 /// peinte : le monde glace n'a que deux monnaies (`00516210` variante 0).
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum PanelClick {
     None,
     Close,
@@ -340,6 +341,8 @@ pub(super) enum PanelClick {
 /// 62 × 61, mêmes modules d'X 44 et 43). Choix par mesure (`research/276`).
 /// La zone de clic reste celle de la fiche (frame 12).
 const CROSS_FRAME: usize = 70;
+/// Couple du disque de 28_000, mots 6 et 20 de 19_034 (research/276).
+const CROSS_DOWN: usize = 71;
 
 /// Police `0x520` du titre de P14 (`00542f48`, `mov w1, #0x520` à
 /// `005916e0`) : `research/76` §2.13 la donne pour `1_006` quand `w20` est
@@ -357,6 +360,7 @@ pub(super) struct Panel {
     hero: Sprite,
     icon: Sprite,
     title_face: Labels,
+    pressed: Option<PanelClick>,
     title: String,
     message: String,
     acorn_label: String,
@@ -382,9 +386,25 @@ impl Panel {
         let ui = Sprite::load(
             cache,
             rows[1][5],
-            &[CROSS_FRAME, rows[8][6] as usize, rows[14][6] as usize],
+            &[
+                CROSS_FRAME,
+                CROSS_DOWN,
+                rows[8][6] as usize,
+                rows[8][20] as usize,
+                rows[14][6] as usize,
+                rows[14][20] as usize,
+            ],
         )?;
-        let cards = Sprite::load(cache, rows[6][5], &[rows[6][6] as usize])?;
+        let cards = Sprite::load(
+            cache,
+            rows[6][5],
+            &[
+                rows[6][6] as usize,
+                rows[6][20] as usize,
+                rows[12][6] as usize,
+                rows[12][20] as usize,
+            ],
+        )?;
         let art = Sprite::load(cache, rows[10][5], &[rows[10][6] as usize])?;
         let hero = Sprite::load(cache, rows[2][5], &[rows[2][6] as usize])?;
         let icon = Sprite::load(cache, 0, &[29, 22])?;
@@ -399,6 +419,7 @@ impl Panel {
             hero,
             icon,
             title_face,
+            pressed: None,
             title: lang.get("MessageBuyExpansionTitle")?.to_owned(),
             message: lang.get("MessageBuyExpansion")?.to_owned(),
             acorn_label: lang.get("MessageBuyExpansion1")?.to_owned(),
@@ -419,6 +440,7 @@ impl Panel {
         coins_price: i64,
     ) -> Option<()> {
         self.parcel = parcel;
+        self.pressed = None;
         self.acorns_price = acorns_price;
         self.coins_price = coins_price;
         // `00730534` : les montants de P14 passent par le même séparateur de
@@ -506,7 +528,7 @@ impl Panel {
         (rect.0..=rect.0 + rect.2).contains(&p.x) && (rect.1..=rect.1 + rect.3).contains(&p.y)
     }
 
-    pub(super) fn click(&self, p: Vec2, w: i32) -> PanelClick {
+    fn target(&self, p: Vec2, w: i32) -> PanelClick {
         if self
             .rect(1, self.rows[1][6] as usize, &self.ui, w)
             .is_some_and(|r| self.inside(r, p))
@@ -519,7 +541,30 @@ impl Panel {
         if self.card_rect(1, w).is_some_and(|r| self.inside(r, p)) {
             return PanelClick::Coins;
         }
-        PanelClick::Close
+        PanelClick::None
+    }
+
+    pub(super) fn drag(&mut self, p: Vec2, w: i32, start: bool) {
+        let target = self.target(p, w);
+        if start {
+            self.pressed = Some(target);
+        } else if self.pressed != Some(target) {
+            // Comme P19, sortir annule l’appui, même en revenant.
+            self.pressed = None;
+        }
+    }
+
+    pub(super) fn click(&mut self, p: Vec2, w: i32) -> PanelClick {
+        let target = self.target(p, w);
+        if self.pressed.take() != Some(target) {
+            return PanelClick::None;
+        }
+        // Un clic commencé et terminé hors bouton ferme toujours P14.
+        if target == PanelClick::None {
+            PanelClick::Close
+        } else {
+            target
+        }
     }
 
     pub(super) fn draw(&self, hud: &Habitat, screen: &LoadingScreen, size: [u32; 2]) {
@@ -555,16 +600,25 @@ impl Panel {
         self.inner.draw(self.rows[3][6] as usize, at, scale);
         let (at, scale) = sprite(1);
         // Disque mesuré 3 px plus bas à 1080p (research/276).
-        self.ui.draw(CROSS_FRAME, at + vec2(0., 2. * unit.y), scale);
+        let cross = if self.pressed == Some(PanelClick::Close) {
+            CROSS_DOWN
+        } else {
+            CROSS_FRAME
+        };
+        self.ui.draw(cross, at + vec2(0., 2. * unit.y), scale);
         // Cartes : leur abscisse vient de `00516210` (`card_centers`), leur
         // ordonnée de la fiche.
         for (slot, bg, bar, art) in [(0usize, 6usize, 8usize, 10usize), (1, 12, 14, 16)] {
             let Some(cx) = self.card_centers(w)[slot] else {
                 continue;
             };
+            // 0054313c : le mot 20 remplace la trame au repos pendant
+            // l’appui. La barre accompagne la carte de la même monnaie.
+            let button = [PanelClick::Acorns, PanelClick::Coins][slot];
+            let column = if self.pressed == Some(button) { 20 } else { 6 };
             for (i, sheet, frames) in [
-                (bg, &self.cards, self.rows[bg][6] as usize),
-                (bar, &self.ui, self.rows[bar][6] as usize),
+                (bg, &self.cards, self.rows[bg][column] as usize),
+                (bar, &self.ui, self.rows[bar][column] as usize),
                 (art, &self.art, self.rows[art][6] as usize),
             ] {
                 let (pos, scale) = self.place(i, w);

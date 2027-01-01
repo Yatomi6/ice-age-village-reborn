@@ -669,7 +669,15 @@ impl LoadingScreen {
             return;
         }
         let mut gesture = None;
-        if !self.dialogue_open && !self.naming.borrow().open {
+        if let Some(hud) = self.preview.as_mut().filter(|h| h.land_panel_open()) {
+            let start = is_mouse_button_pressed(MouseButton::Left);
+            if start || is_mouse_button_down(MouseButton::Left) {
+                let (p, w) = village_point(size, mouse_position().into());
+                if !crate::debug_menu::retains(p) {
+                    hud.land_panel_drag(p, w, start);
+                }
+            }
+        } else if !self.dialogue_open && !self.naming.borrow().open {
             if let (Some(hud), Some(scene)) = (&self.preview, &mut self.projection) {
                 let placing = hud.can_place() || scene.moving();
                 let menu_under =
@@ -2068,6 +2076,14 @@ mod tests {
             clear_background(BLACK);
             paint!(10_000);
             get_screen_data().export_png(&format!("{path}-panel.png"));
+            screen
+                .preview
+                .as_mut()
+                .unwrap()
+                .land_panel_drag(vec2(701., 440.), logical, true);
+            clear_background(BLACK);
+            paint!(10_000);
+            get_screen_data().export_png(&format!("{path}-offerte-appui.png"));
             // La carte glands ouvre la confirmation (`00517a30`).
             {
                 let hud = screen.preview.as_mut().unwrap();
@@ -2120,11 +2136,50 @@ mod tests {
             hud.begin_land_panel(next, count + 1).unwrap();
             clear_background(BLACK);
             paint!(20_000);
-            get_screen_data().export_png(&format!("{path}-panel-3.png"));
+            let idle = get_screen_data();
+            idle.export_png(&format!("{path}-panel-3.png"));
+            // Vérifier les trames enfoncées et l’annulation par glissement.
+            for (name, p) in [
+                ("glands", vec2(553., 542.)),
+                ("pieces", vec2(844., 542.)),
+                ("croix", vec2(1015., 92.)),
+            ] {
+                screen
+                    .preview
+                    .as_mut()
+                    .unwrap()
+                    .land_panel_drag(p, logical, true);
+                clear_background(BLACK);
+                paint!(20_000);
+                let down = get_screen_data();
+                assert!(idle.bytes != down.bytes, "aucun changement pour {name}");
+                down.export_png(&format!("{path}-{name}-appui.png"));
+                let hud = screen.preview.as_mut().unwrap();
+                hud.land_panel_drag(Vec2::ZERO, logical, false);
+                assert!(matches!(
+                    hud.land_panel_click(p, logical),
+                    intro::hud::LandPanelClick::None
+                ));
+                assert!(hud.land_panel_open());
+                clear_background(BLACK);
+                paint!(20_000);
+                assert!(
+                    idle.bytes == get_screen_data().bytes,
+                    "appui persistant sur {name}"
+                );
+            }
             {
                 let hud = screen.preview.as_mut().unwrap();
+                let cross = vec2(1015., 92.);
+                hud.land_panel_drag(cross, logical, true);
+                assert!(matches!(
+                    hud.land_panel_click(cross, logical),
+                    intro::hud::LandPanelClick::Close
+                ));
+                assert!(!hud.land_panel_open());
                 hud.begin_land_panel(next, count).unwrap();
                 for (x, acorns) in [(553., true), (844., false)] {
+                    hud.land_panel_drag(vec2(x, 440.), logical, true);
                     let click = hud.land_panel_click(vec2(x, 440.), logical);
                     assert!(matches!(
                         (click, acorns),
