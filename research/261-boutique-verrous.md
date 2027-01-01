@@ -68,3 +68,39 @@ cliquable (retournement de carte), comme les cartes disponibles. Aucun nouvel
 - Capture comparée : `market-locked4.png` (hors dépôt) ; le fond de la carte
   verrouillée y vaut RVB (33, 142, 189), soit (35, 150, 200) × 241/255 — l'écart
   vient de la valeur 241 du masque ETC1 extrait, pas de la teinte.
+
+## Suite du 1er janvier : bouton vert et animaux de collection
+
+### Bouton vert de prix
+
+Sur un article verrouillé, le bouton vert de prix (fiche `34` de `19_019`,
+planche `200` frame `53`) n'est pas dessiné : seuls le voile, le cadenas et
+le libellé `MarketItemUnlockLevel` restent. La capture de contrôle
+`market-locked5.png` (hors dépôt) n'a plus aucun pixel vert dans la zone du
+bouton des cartes verrouillées. Test déterministe :
+`card_shows_price_button` (faux avec verrou, vrai sans).
+
+### Animaux bonus de collection exclus avant déblocage
+
+Dans le filtre `006aea64` de la liste boutique, pour chaque modèle :
+
+1. `006c3e60` cherche le nom du modèle dans la liste des éléments de
+   collection et remplit un vecteur d'identifiants de collection.
+2. Si le nom est trouvé, l'offre est masquée sauf si `006c40c4` retrouve
+   au moins un de ces identifiants dans le vecteur du profil
+   (`*(game+0x4c0)+0x118`).
+3. Les 8 animaux bonus de `21_012` sont donc masqués tant que leur collection
+   n'est pas débloquée : `ani_piranha`, `ani_littlebird3`, `ani_aardvark3`,
+   `ani_polarbear3`, `ani_sabertoothtiger`, `ani_ostrich3`, `ani_mammoth3`,
+   `ani_sloth3`. Ils sont présents dans `21_002` avec `category = 0` (donc
+   auparavant visibles dans le catalogue libre).
+
+Implémentation : `market_catalog` / `initial_animals` / `animal_unlock_counts`
+prennent une fermeture `allow_model`. `Market::load` lit `21_012` et masque
+tout nom de `bonus` absent de la liste des bonus débloqués. Le client ne suit
+pas encore la progression des collections : la liste passée est vide, ce qui
+correspond à un profil neuf (aucune collection complète). Le vecteur exact
+`+0x118` et son alimentation restent à confirmer (UNKNOWNS U072). Tests :
+`un_element_de_collection_reste_masque_tant_qu_il_n_est_pas_debloque`
+(unité) et le contrôle de capture vérifie sur le catalogue réel que les noms
+bonus sont absents avec filtre et présents sans filtre.
