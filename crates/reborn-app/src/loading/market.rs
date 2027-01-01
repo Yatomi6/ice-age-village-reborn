@@ -72,6 +72,7 @@ pub(super) struct Market {
     layers: BTreeMap<i16, Sprite>,
     press: Cell<Option<Vec2>>,
     cards: Vec<Card>,
+    complete: BTreeSet<String>,
     level: Option<u16>,
     section: i32,
     tabs: Vec<(usize, i32)>,
@@ -176,10 +177,12 @@ impl Market {
         section: i32,
         price: Option<i64>,
         unlocked_bonus: &[String],
+        complete: BTreeSet<String>,
     ) -> Option<()> {
         let breeding = section == 9;
         let section = if breeding { 0 } else { section };
-        if self.level != Some(level)
+        if self.complete != complete
+            || self.level != Some(level)
             || self.section != section
             || self.baby_price.is_some() != price.is_some()
         {
@@ -212,15 +215,13 @@ impl Market {
                 initial,
                 Some((level, section, price)),
                 unlocked_bonus,
+                complete,
             )?;
         }
-        if section == 0 {
-            let amount = price.unwrap_or_else(|| initial.prices()[0]);
+        if let Some(amount) = price {
+            // Seule l’offre de reproduction change de prix à niveau constant.
             let card = self.cards.first_mut()?;
             card.price = CoinPrice::load(cache, lang, amount, 22, false)?;
-            // Le prix du bébé n'est fourni que si l'habitat peut l'accueillir
-            // (0066feac, research/258) : sans lui la carte reste l'animal.
-            card.baby = price.is_some();
         }
         self.breeding = breeding;
         self.baby_price = price;
@@ -273,6 +274,7 @@ impl Market {
         initial: FirstFamily,
         free: Option<(u16, i32, Option<i64>)>,
         unlocked_bonus: &[String],
+        complete: BTreeSet<String>,
     ) -> Option<Self> {
         let free_level = free.map(|(l, _, _)| l);
         let (level, section, baby_price) = free.unwrap_or((FRESH_LEVEL, 0, None));
@@ -294,8 +296,10 @@ impl Market {
             .filter(|d| !d.bonus.is_empty())
             .map(|d| d.bonus.as_str())
             .collect();
-        let allow_model =
-            |name: &str| !bonus_models.contains(name) || unlocked_bonus.iter().any(|u| u == name);
+        let allow_model = |name: &str| {
+            !complete.contains(name)
+                && (!bonus_models.contains(name) || unlocked_bonus.iter().any(|u| u == name))
+        };
         let catalog = if free.is_some() {
             reborn_core::shop::market_catalog(
                 models,
@@ -308,8 +312,8 @@ impl Market {
         } else {
             reborn_core::shop::initial_animals(models, &offers, &settings, level, &allow_model)?
         };
-        let model = catalog.first()?.0;
-        if section == 0 && (model.name != initial.species() || model.type_ != 0) {
+        if (free.is_none() || baby_price.is_some()) && catalog.first()?.0.name != initial.species()
+        {
             return None;
         }
         let mut frames = BTreeMap::<i16, Vec<usize>>::new();
@@ -352,7 +356,7 @@ impl Market {
         let marker = free_level.is_none() && initial.market_marker(level, true);
         if marker {
             let r = rows.get(113)?;
-            if model.flag143 != 0 || r.len() != 30 || r[0] != 1 || r[27] != base[1] {
+            if catalog.first()?.0.flag143 != 0 || r.len() != 30 || r[0] != 1 || r[27] != base[1] {
                 return None;
             }
             frames
@@ -554,7 +558,7 @@ impl Market {
             let title = lang.get(&model.loc_key)?.to_owned();
             validate(&title, font, font_header)?;
             let title = wrap(&title, f32::from(rows[96][5]), &card_font)?;
-            let value = if section == 0 && index == 0 {
+            let value = if section == 0 && model.name == initial.species() {
                 initial.prices()[0]
             } else {
                 i64::from(offer.price)
@@ -695,7 +699,7 @@ impl Market {
                 } else {
                     None
                 },
-                baby: false,
+                baby,
                 lock,
                 animal,
                 info,
@@ -728,6 +732,7 @@ impl Market {
         Some(Self {
             rows,
             cards,
+            complete,
             level: free_level,
             section,
             tabs,
@@ -1425,20 +1430,36 @@ fn market_tabs_capture() {
             hud.draw(&screen, size, 100000, None);
             get_screen_data().export_png(&format!("{root}/{name}.png"));
         };
-        // Même catalogue et même niveau : le changement d’âge doit suffire
-        // à recalculer la première pose sans modifier la carte voisine.
+        // Une famille complète disparaît sans transmettre son prix à sa voisine.
         hud.open_catalog(0, 1000).unwrap();
         let cards = &hud.market.as_ref().unwrap().cards;
         assert!(cards[0].baby && !cards[1].baby);
-        let baby = cards[0].frame;
-        let neighbor = (cards[1].title.clone(), cards[1].frame);
+        let total = cards.len();
+        let neighbor = (
+            cards[1].title.clone(),
+            cards[1].frame,
+            cards[1].price.number.clone(),
+        );
+        let second = cards[1].animal_order.as_ref().unwrap().name.clone();
         hud.members.set(4);
         hud.open_catalog(0, 1000).unwrap();
         let cards = &hud.market.as_ref().unwrap().cards;
+        assert_eq!(cards.len(), total - 1);
         assert!(!cards[0].baby);
-        assert_ne!(cards[0].frame, baby);
-        assert_eq!((cards[1].title.clone(), cards[1].frame), neighbor);
-        snapshot(&hud, "p19-adulte");
+        assert_eq!(
+            (
+                cards[0].title.clone(),
+                cards[0].frame,
+                cards[0].price.number.clone()
+            ),
+            neighbor
+        );
+        snapshot(&hud, "p19-famille-complete");
+        // Même niveau, même onglet et aucune offre de bébé dans les deux cas.
+        hud.other_members.borrow_mut().insert(second.clone(), 4);
+        hud.open_catalog(0, 1000).unwrap();
+        assert_eq!(hud.market.as_ref().unwrap().cards.len(), total - 2);
+        hud.other_members.borrow_mut().remove(&second);
         hud.members.set(2);
         next_frame().await;
         for id in [0, 1, 2, 7, 10] {
@@ -1692,7 +1713,7 @@ mod tests {
                 .any(|(m, _)| bonuses.iter().any(|b| b == &m.name)));
             let market = hud.market.as_mut().unwrap();
             assert!(market
-                .open(&cache, &lang, family, 1, 2, None, &[])
+                .open(&cache, &lang, family, 1, 2, None, &[], BTreeSet::new())
                 .is_some());
             let locked = market
                 .cards

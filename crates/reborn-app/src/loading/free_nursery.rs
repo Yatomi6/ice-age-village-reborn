@@ -151,6 +151,17 @@ impl Habitat {
         }
         // Le client ne suit pas encore les collections : aucun bonus
         // d'animal de collection n'est débloqué.
+        // 0067032c et retour propriétaire, recherche 267.
+        let mut complete = self
+            .other_members
+            .borrow()
+            .iter()
+            .filter(|(_, count)| **count == 4)
+            .map(|(name, _)| name.clone())
+            .collect::<std::collections::BTreeSet<_>>();
+        if self.members.get() == 4 {
+            complete.insert(family.species().to_owned());
+        }
         self.market.as_mut()?.open(
             &self.quest_cache,
             &self.quest_lang,
@@ -159,6 +170,7 @@ impl Habitat {
             section,
             price,
             &[],
+            complete,
         )?;
         self.page = Some(DrawerPage::Market);
         self.step_started.set(elapsed);
