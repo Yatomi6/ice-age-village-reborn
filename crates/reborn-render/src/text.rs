@@ -14,6 +14,7 @@ pub struct Font<'a> {
     atlas: Atlas<'a>,
     mapping: Option<BTreeMap<char, usize>>,
     advances: &'a [f32],
+    space_frame: Option<usize>,
     gap: f32,
     line_height: f32,
 }
@@ -45,12 +46,22 @@ impl<'a> Font<'a> {
             atlas,
             mapping,
             advances,
+            space_frame: None,
             gap,
             line_height,
         }
     }
 
+    /// Use a specific advance marker for spaces in this font instance.
+    pub fn with_space_frame(mut self, frame: usize) -> Self {
+        self.space_frame = Some(frame);
+        self
+    }
+
     pub fn glyph(&self, c: char) -> Option<usize> {
+        if c == ' ' && self.space_frame.is_some() {
+            return self.space_frame;
+        }
         match &self.mapping {
             Some(map) => map.get(&c).or_else(|| map.get(&fold_char(c))).copied(),
             None => glyph_frame(c).filter(|&i| i < self.atlas.header.frames.len()),
@@ -174,6 +185,14 @@ mod tests {
 
     fn xs(draws: &[Draw]) -> Vec<f32> {
         draws.iter().map(|d| d.destination.origin[0]).collect()
+    }
+
+    #[test]
+    fn explicit_space_marker_applies_to_width_and_paint() {
+        let h = header(7);
+        let f = font(&h).with_space_frame(5);
+        assert_eq!(f.line_width("a b"), 6. + 5. + 8.);
+        assert_eq!(xs(&draws(&f, "a b", Align::Left)), vec![100., 111.]);
     }
 
     #[test]
