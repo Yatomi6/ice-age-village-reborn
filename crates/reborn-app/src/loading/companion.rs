@@ -772,7 +772,7 @@ pub(super) struct Panel {
     rows: Vec<Vec<i16>>,
     background: Sprite,
     controls: Sprite,
-    pub(super) price: CoinPrice,
+    pub(super) price: Option<CoinPrice>,
     pub(super) title: String,
     pub(super) buy: String,
     pub(super) complete: String,
@@ -839,6 +839,15 @@ impl Panel {
         lang: &LoadedLang,
         model: &reborn_formats::tables::ElementDef,
         price: CoinPrice,
+    ) -> Option<Self> {
+        Self::for_selection(cache, lang, model, Some(price))
+    }
+
+    pub(super) fn for_selection(
+        cache: &Path,
+        lang: &LoadedLang,
+        model: &reborn_formats::tables::ElementDef,
+        price: Option<CoinPrice>,
     ) -> Option<Self> {
         let rows = records(&std::fs::read(cache.join("blobs/19_006.bin")).ok()?)?;
         let base = rows.get(1)?;
@@ -1274,8 +1283,12 @@ impl Panel {
         );
         // 005c824c–005c8280, fiche 13.
         let r = &self.rows[13];
-        if self.selection_state.get() < 4 {
-            self.price.draw(
+        if let Some(price) = self
+            .price
+            .as_ref()
+            .filter(|_| self.selection_state.get() < 4)
+        {
+            price.draw(
                 screen,
                 view,
                 &font,

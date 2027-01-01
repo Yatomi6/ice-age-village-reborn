@@ -15,8 +15,7 @@ pub(super) struct Selection {
     pub(super) panel: companion::Panel,
     model: reborn_formats::tables::ElementDef,
     count: u16,
-    price: i64,
-    currency: u8,
+    offer: Option<(i64, u8)>,
 }
 
 impl Habitat {
@@ -35,29 +34,29 @@ impl Habitat {
     ) -> Option<()> {
         self.selected_family = None;
         let count = self.family_count(&model.name);
-        let (price, currency) = self.member_price(&model.name, count)?;
-        // 005bead4 / 005c1fe8 / 005c2284, recherche 266.
-        let icon = match currency {
-            0 => 182,
-            1 => 29,
-            3 => 50,
-            _ => return None,
-        };
+        let offer = self.member_price(&model.name, count);
         let cache = &self.quest_cache;
         let lang = &self.quest_lang;
-        let panel = companion::Panel::load(
-            cache,
-            lang,
-            model,
-            CoinPrice::load(cache, lang, price, icon, true)?,
-        )?;
+        // U078 : garder la fiche sans prix ni transaction en l’absence d’offre.
+        let price = if let Some((price, currency)) = offer {
+            // 005bead4 / 005c1fe8 / 005c2284, recherche 266.
+            let icon = match currency {
+                0 => 182,
+                1 => 29,
+                3 => 50,
+                _ => return None,
+            };
+            Some(CoinPrice::load(cache, lang, price, icon, true)?)
+        } else {
+            None
+        };
+        let panel = companion::Panel::for_selection(cache, lang, model, price)?;
         panel.set_selection_state(count);
         self.selected_family = Some(Selection {
             panel,
             model: model.clone(),
             count,
-            price,
-            currency,
+            offer,
         });
         Some(())
     }
@@ -70,10 +69,12 @@ impl Habitat {
         let Selection {
             model,
             count,
-            price,
-            currency,
+            offer: Some((price, currency)),
             ..
-        } = selection;
+        } = selection
+        else {
+            return false;
+        };
         if !habitat_buy_click(self.guide6.get(), self.step(), Some(3))
             || *count != self.family_count(&model.name)
             || *count >= 4
@@ -343,15 +344,20 @@ fn species_panels_and_second_nest() {
         )
         .unwrap();
         let mut missing = vec![];
-        for m in models
-            .iter()
-            .filter(|m| m.type_ == 0 && offers.iter().any(|o| o.name == m.name))
-        {
+        for m in models.iter().filter(|m| m.type_ == 0) {
             next_frame().await;
             if hud.select_family(m).is_none() {
                 missing.push((m.name.as_str(), m.v12c, m.v12e));
             } else {
                 let s = hud.selected_family.as_ref().unwrap();
+                assert_eq!(
+                    s.panel.price.is_some(),
+                    offers.iter().any(|o| o.name == m.name)
+                );
+                if s.offer.is_none() {
+                    assert!(!hud.buy_selected(1000));
+                    continue;
+                }
                 assert_eq!(s.panel.title, hud.quest_lang.get(&m.loc_key).unwrap());
             }
         }
@@ -359,7 +365,7 @@ fn species_panels_and_second_nest() {
         let m = models.iter().find(|m| m.name == "ani_sloth2").unwrap();
         hud.select_family(m).expect("P6 de la seconde espèce");
         let before = hud.wallet(family);
-        let price = hud.selected_family.as_ref().unwrap().price;
+        let price = hud.selected_family.as_ref().unwrap().offer.unwrap().0;
         assert!(hud.buy_selected(1000));
         assert_eq!(hud.family_count(&m.name), 2);
         assert_eq!(hud.wallet(family)[1], before[1] - price);
@@ -373,7 +379,7 @@ fn species_panels_and_second_nest() {
         assert!(hud.buy_selected(1500));
         hud.page = None;
         hud.select_family(m).unwrap();
-        let price = hud.selected_family.as_ref().unwrap().price;
+        let price = hud.selected_family.as_ref().unwrap().offer.unwrap().0;
         let before = hud.wallet(family);
         assert!(hud.buy_selected(2000));
         assert_eq!(hud.wallet(family)[1], before[1] - price);

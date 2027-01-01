@@ -710,7 +710,7 @@ impl Habitat {
                 model,
                 CoinPrice::load(cache, lang, second, 182, true)?,
             )?;
-            validate(&panel.price.number, &font, header)?;
+            validate(&panel.price.as_ref()?.number, &font, header)?;
             validate(&panel.title, &font, header)?;
             validate(&panel.buy, &font, header)?;
             validate(&panel.complete, &font, header)?;
