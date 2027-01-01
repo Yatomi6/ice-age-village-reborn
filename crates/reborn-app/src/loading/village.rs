@@ -798,11 +798,11 @@ pub(super) struct Projection {
     walkers: std::cell::RefCell<walkers::Herd>,
     /// 0071eae8 : la quête offerte (porteur et icône), posée par le HUD quand
     /// `006c9af0` ouvre une quête et que la définition trouve son acteur.
-    quest_marker: std::cell::Cell<Option<quest::Offer>>,
+    quests: std::cell::Cell<[Option<(quest::Offer, bool)>; walkers::ACTORS]>,
     /// 006cc798 → 006cd254 : porteur déjà réactivé par le passage de `+310`
     /// de nul à non nul. Tant que l'offre reste posée (bulle sur Sid),
     /// l'arrêt de `00499958` tient.
-    offer_posed: std::cell::Cell<Option<u32>>,
+    offer_posed: std::cell::Cell<[Option<u32>; walkers::ACTORS]>,
     /// Acteur tenu immobile pendant la réplique de Sid : `0071ee64` ne tourne
     /// pas pour lui tant qu'elle est ouverte (research/209).
     held: std::cell::Cell<Option<u32>>,
@@ -815,7 +815,7 @@ pub(super) struct Projection {
     /// autres ancrages sautent (`008699d4`).
     focus_glide: std::cell::Cell<bool>,
     /// 0073cb08 : rectangle écran de la bulle dessinée au dernier `draw`.
-    marker_rect: std::cell::Cell<Option<[f32; 4]>>,
+    marker_rect: std::cell::Cell<[Option<[f32; 4]>; walkers::ACTORS]>,
     /// Instant de naissance de l'objet d'un placement du fichier de départ
     /// (`[objet+8]`, écrit par `0073d19c` et lu par `0073dba0`) : posé au
     /// chargement du village, et reposé à la récolte.
@@ -1436,12 +1436,12 @@ impl Projection {
             pinch: Default::default(),
             candidate,
             walkers: std::cell::RefCell::new(herd),
-            quest_marker: std::cell::Cell::new(None),
-            offer_posed: std::cell::Cell::new(None),
+            quests: Default::default(),
+            offer_posed: Default::default(),
             held: std::cell::Cell::new(None),
             focus_world: std::cell::Cell::new(None),
             focus_glide: std::cell::Cell::new(false),
-            marker_rect: std::cell::Cell::new(None),
+            marker_rect: Default::default(),
 
             marker_frame,
             sky: std::cell::RefCell::new(birds::Sky::new(seed)),
@@ -1498,8 +1498,7 @@ impl Projection {
             sheet.header.frames.len(),
             DEFAULT_TICK_MS,
         )
-        .map(|t| t.cycle_ms())
-        else {
+        .map(|t| t.cycle_ms()) else {
             return false;
         };
         // Land lock 7 × 14 : pivot `project(x + 7, y + 14)` (`pose_world`).
@@ -1909,8 +1908,14 @@ impl Projection {
     /// 0071eae8 : la bulle de quête est portée par l'acteur dont le numéro
     /// (`+0x340`) vaut le champ `+0x104` de la définition ouverte. Le HUD pose
     /// ce numéro à l'ouverture (`006c9af0`) ; rien n'est dessiné sans lui.
-    pub(super) fn set_quest_marker(&self, offer: Option<quest::Offer>) {
-        self.quest_marker.set(offer);
+    pub(super) fn set_quests(&self, entries: impl Iterator<Item = (quest::Offer, bool)>) {
+        let mut slots = [None; walkers::ACTORS];
+        for (marker, pending) in entries {
+            if let Some(slot) = slots.get_mut(marker.actor as usize) {
+                *slot = Some((marker, pending));
+            }
+        }
+        self.quests.set(slots);
     }
 
     /// Acteur que la réplique de Sid désigne : tant qu'elle est ouverte, la
@@ -1959,8 +1964,12 @@ impl Projection {
 
     /// Rectangle écran de la bulle du dernier dessin, pour le test de clic
     /// `0073cb08` ; `None` quand aucune bulle n'a été dessinée.
-    pub(super) fn quest_marker_rect(&self) -> Option<[f32; 4]> {
-        self.marker_rect.get()
+    pub(super) fn quest_marker_rect(&self, marker: quest::Offer) -> Option<[f32; 4]> {
+        let i = marker.actor as usize;
+        if *self.quests.get().get(i)? != Some((marker, true)) {
+            return None;
+        }
+        self.marker_rect.get()[i]
     }
 
     /// 00499958, `bl 008699d4` à l'ELF `0x399a60` (Ghidra `0x499a60`) : l'ancre
@@ -2151,16 +2160,18 @@ impl Projection {
         // réactive le porteur. 0071ee64 reprend ensuite son horloge normale.
         // 006f611c → 00499958 arrête Sid pendant l'offre : le réactiver à
         // chaque image le faisait repartir au lieu de rester sous sa bulle.
-        let actor = self.quest_marker.get().map(|offer| offer.actor);
-        if let Some(actor) = resumed_actor(self.offer_posed.get(), actor) {
-            self.offer_posed.set(Some(actor));
-            let mut herd = self.walkers.borrow_mut();
-            if herd.list.iter().any(|w| w.actor == actor && !w.active) {
-                herd.activate(actor, now);
+        let quests = self.quests.get();
+        let actors = quests.map(|q| q.map(|(o, _)| o.actor));
+        let previous = self.offer_posed.replace(actors);
+        for (old, current) in previous.into_iter().zip(actors) {
+            if let Some(actor) = resumed_actor(old, current) {
+                let mut herd = self.walkers.borrow_mut();
+                if herd.list.iter().any(|w| w.actor == actor && !w.active) {
+                    herd.activate(actor, now);
+                }
+            } else if let (Some(actor), None) = (old, current) {
+                self.walkers.borrow_mut().retire_guest(actor);
             }
-        }
-        if actor.is_none() {
-            self.offer_posed.set(None);
         }
         // 00551770 puis 0071ee64 : la marche avance avant le dessin.
         self.walkers
@@ -2189,6 +2200,13 @@ impl Projection {
                 if (stage == Stage::Market && !obj.market_visible) || !drawn(stage, obj.residents) {
                     return None;
                 }
+                if obj
+                    .walker
+                    .and_then(|i| herd.list.get(i))
+                    .is_some_and(|w| !w.visible())
+                {
+                    return None;
+                }
                 let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
                 Some((index, obj.sheet, world, animation, obj.scale, elapsed, 1.))
             } else {
@@ -2208,7 +2226,7 @@ impl Projection {
                 ))
             }
         });
-        self.marker_rect.set(None);
+        self.marker_rect.set(Default::default());
         let production_now = p6_clock::now_ms();
         let mut footprint = None;
         for (index, id, world, animation, scale, age, alpha) in ordered {
@@ -2309,8 +2327,12 @@ impl Projection {
             // point projeté de l'acteur (+0x240/+0x244), offset nul, échelle
             // 1,0 : ce sont les bornes de la frame (−42, −100, 85 × 104) qui
             // l'ancrent cent pixels au-dessus du personnage.
-            let offer = self.quest_marker.get();
-            if carries_marker(offer, self.actor_of(index, &herd)) {
+            let actor = self.actor_of(index, &herd);
+            let offer = actor
+                .and_then(|id| quests[id as usize])
+                .filter(|(_, pending)| *pending)
+                .map(|(o, _)| o);
+            if carries_marker(offer, actor) {
                 // 0071e6bc : le point de la bulle est celui de l'acteur relevé de
                 // `rect.y × monde × zoom`, où `rect` est le rectangle 0 de
                 // l'image courante du **corps** (research/175). Sans ce lift la
@@ -2341,7 +2363,9 @@ impl Projection {
                     .get(self.marker_frame)
                     .and_then(|f| f.bounds);
                 if let Some(b) = bounds {
-                    self.marker_rect.set(Some(marker_rect(pivot, b)));
+                    let mut rects = self.marker_rect.get();
+                    rects[actor.unwrap() as usize] = Some(marker_rect(pivot, b));
+                    self.marker_rect.set(rects);
                 }
                 // 0071e6bc : l'icône de la quête, `/34` entrée 1, se blitte
                 // au-dessus de la bulle, au point `(x, y − trunc(0,5 × hauteur

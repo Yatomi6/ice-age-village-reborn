@@ -75,6 +75,12 @@ const ORIGINS: [[i32; 2]; ACTORS] = [[10, 7], [4, 13], [7, 9]];
 /// `+0x310 = 1` (avec `0071e350`, `0073cdfc`, `0071b24c`, `0073d254`,
 /// `0071ed8c`). Sans ce passage, 0071ee64 saute la machine d'état : l'acteur
 /// reste figé jusqu'à ce qu'une quête ouverte le désigne comme porteur.
+impl Walker {
+    pub(super) fn visible(&self) -> bool {
+        self.active || load_active(self.actor as usize)
+    }
+}
+
 fn load_active(acteur: usize) -> bool {
     SLOTS
         .get(acteur)
@@ -390,6 +396,7 @@ impl Herd {
     fn neighbour(&self, index: usize, now: u64, walking: bool) -> Option<usize> {
         (0..self.list.len()).find(|&other| {
             other != index
+                && self.list[other].visible()
                 && self.social_expired(other, now)
                 && (!walking || self.list[other].direction != 0)
                 && self.overlaps(index, other)
@@ -670,6 +677,14 @@ impl Herd {
     /// pour l'acteur 0 et `2` pour les autres, puis `0071ed8c`, qui remet la
     /// direction à zéro (`0071b45c(param, 0)`) : l'acteur réactivé est à
     /// l'arrêt sur sa case.
+    pub(super) fn retire_guest(&mut self, actor: u32) {
+        if !load_active(actor as usize) {
+            if let Some(w) = self.list.iter_mut().find(|w| w.actor == actor) {
+                w.active = false;
+            }
+        }
+    }
+
     pub(super) fn activate(&mut self, actor: u32, now: u64) {
         for index in 0..self.list.len() {
             if self.list[index].actor != actor {
@@ -944,10 +959,7 @@ pub(super) fn load(
         cells[(cell[0] + SIDE * cell[1]) as usize]
     };
     let mut list = Vec::new();
-    for (acteur, &(slot, enabled)) in SLOTS.iter().enumerate() {
-        if !enabled {
-            continue;
-        }
+    for (acteur, &(slot, _)) in SLOTS.iter().enumerate() {
         let Some([x, y]) = search(&cells, SIDE, SIDE, ORIGINS[acteur], SEARCH_MASK) else {
             continue;
         };

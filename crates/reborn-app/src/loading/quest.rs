@@ -391,38 +391,71 @@ pub(super) struct Panel {
     zone: usize,
 }
 
-// 006c9af0 : ne pas conserver le choix par ordre de table de pick_active.
-// Limiter la suite aux dépendances explicites de la quête qui vient de finir.
-pub(super) fn successor(
-    log: &mut QuestLog,
-    current: usize,
-    level: u32,
-    now: u64,
-) -> Option<(usize, Offer)> {
-    let done = log.defs.get(current)?.name.as_str();
-    if !log.is_completed(done) || log.remaining_tasks(done) != 0 {
-        return None;
-    }
-    log.active = None;
+// 006c9af0, branche ordinaire. Le rang dans le tiroir reste stable
+// jusqu'à la fin de la quête, même après acceptation (+52 effacé).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Entry {
+    pub index: usize,
+    pub marker: Offer,
+    pub accepted: bool,
+    pub rect: Option<[f32; 4]>,
+}
+
+pub(super) const LIMIT: usize = 6;
+
+pub(super) fn refresh(entries: &mut Vec<Entry>, log: &mut QuestLog, level: u32) {
+    entries.retain(|e| !log.is_completed(&log.defs[e.index].name));
     let completed: Vec<_> = log
         .statuses
         .iter()
         .filter(|s| log.is_completed(&s.name))
         .map(|s| s.name.as_str())
         .collect();
-    let mut candidates = log.defs.iter().enumerate().filter(|(_, def)| {
-        !log.is_completed(&def.name)
-            && def.prereqs.iter().any(|p| p.required_quest() == Some(done))
-            && reborn_core::tutorial::quest_prereqs_met(def, level, &completed)
+    let mut candidates = reborn_core::tutorial::unlocked_quests(&log.defs, level, &completed);
+    // 006c99a8, 008713d4 : niveau minimum puis nom.
+    candidates.sort_by_key(|q| {
+        (
+            q.prereqs
+                .iter()
+                .filter_map(|p| p.min_level())
+                .min()
+                .unwrap_or(1),
+            &q.name,
+        )
     });
-    let (index, def) = candidates.next()?;
-    if candidates.next().is_some() {
-        return None;
+    for def in candidates {
+        if entries.len() == LIMIT {
+            break;
+        }
+        let Some(marker) = offer(def) else { continue };
+        if marker.actor >= 3 || entries.iter().any(|e| e.marker.actor == marker.actor) {
+            continue;
+        }
+        let Some(index) = log.defs.iter().position(|q| std::ptr::eq(q, def)) else {
+            continue;
+        };
+        eprintln!(
+            "006ca48c Quest_NewQuest : {} (acteur {})",
+            def.name, marker.actor
+        );
+        entries.push(Entry {
+            index,
+            marker,
+            accepted: log.is_started(&def.name),
+            rect: None,
+        });
     }
-    let marker = offer(def)?;
-    log.active = Some(def.name.clone());
-    log.ensure_active_status(now);
-    Some((index, marker))
+    // pick_active peut désigner une définition non débloquée. Seules
+    // les quêtes acceptées reçoivent les événements du joueur.
+    if !entries
+        .iter()
+        .any(|e| e.accepted && log.active.as_ref() == Some(&log.defs[e.index].name))
+    {
+        log.active = entries
+            .iter()
+            .find(|e| e.accepted)
+            .map(|e| log.defs[e.index].name.clone());
+    }
 }
 
 pub(super) fn accept_offer(log: &mut QuestLog, index: Option<usize>, now: u64) -> bool {
@@ -450,11 +483,11 @@ impl Panel {
         phase: Phase,
         habitat: Option<&str>,
     ) -> Option<Self> {
-        // 005e0850 cas 24 et 8 : +b1c indexe 0165b5b0. Seul le profil
-        // initial (acteur 0, village standard) est couvert ici.
-        if def.intro_flag != 0 {
-            return None;
-        }
+        // 005e0850, 0165b5b0 : trois porteurs du village standard.
+        let portrait = match carrier(def)? {
+            id @ 0..=2 => id as i16,
+            _ => return None,
+        };
         let (file, count, zone) = match phase {
             Phase::Intro => ("19_024.bin", 5, 3),
             Phase::Tasks => ("19_008.bin", 23, 1),
@@ -470,8 +503,8 @@ impl Panel {
         let mut list = None;
         match phase {
             Phase::Intro => {
-                // 005e19a0 : 0165b5b0[0] dans la fiche 0, rappel de la 3.
-                rows[0][6] = 0;
+                // 005e19a0 : 0165b5b0[acteur] dans la fiche 0, rappel de la 3.
+                rows[0][6] = portrait;
                 for i in [0, 1, 3] {
                     images.push((i, Picture::load(cache, &rows[i])?));
                 }
@@ -516,7 +549,7 @@ impl Panel {
                     _ => return None,
                 };
                 rows[2][6] = 0x2a;
-                rows[0][6] = 0;
+                rows[0][6] = portrait;
                 for i in [0, 1, 2, base] {
                     images.push((i, Picture::load(cache, &rows[i])?));
                 }
@@ -727,7 +760,7 @@ impl TaskList {
         let mut objectives = Vec::new();
         for key in &def.tasks {
             let task = log.tasks.get(key)?;
-            if !matches!(task.kind, 10 | 11)
+            if !matches!(task.kind, 4 | 10 | 11 | 12 | 29)
                 || task.c == 0
                 || task.d != 0
                 || task.e != 0
@@ -740,9 +773,6 @@ impl TaskList {
             let icon = sprite_icon(cache, task.a)?;
             let raw = lang.get(&task.loc_key)?;
             let description = Caption::load(cache, "1_000", raw, rows[17][5], mapping)?;
-            if description.labels.texts[0].lines().count() != 1 {
-                return None;
-            }
             let count = objective_count(log, def, task);
             let counter = Caption::load(
                 cache,
@@ -1071,27 +1101,26 @@ mod tests {
         assert_eq!(objective_count(&log, active, &log.tasks["buy"]), 1);
         assert_eq!(objective_count(&log, active, &log.tasks["install"]), 0);
         assert_eq!(log.remaining_tasks(&active.name), 1);
-        assert_eq!(successor(&mut log, 0, 2, 102), None);
+        let mut entries = Vec::new();
         assert_eq!(
             log.on_entity_event(11, "test", 1, 103),
             Some(first.name.clone())
         );
-        assert_eq!(successor(&mut log, 0, 1, 104), None);
-        assert!(log.active_def().is_none());
-        assert_eq!(
-            successor(&mut log, 0, 2, 105),
-            Some((2, offer(&next).unwrap()))
-        );
-        assert!(log.is_started("next"));
-        assert_eq!(log.active_def().unwrap().name, "next");
+        refresh(&mut entries, &mut log, 1);
+        assert!(entries.iter().all(|e| e.index == 1));
+        refresh(&mut entries, &mut log, 2);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[1].marker, offer(&next).unwrap());
+        assert!(!log.is_started("next"));
         assert!(!accept_offer(&mut log, Some(0), 106));
-
         let mut other = next.clone();
         other.name = "other".into();
-        let mut ambiguous = build(vec![first, next, other])
+        let mut same_actor = build(vec![first, next, other])
             .with_statuses(vec![log.status(&log.defs[0].name).unwrap().clone()]);
-        assert_eq!(successor(&mut ambiguous, 0, 2, 107), None);
-        assert!(ambiguous.active_def().is_none());
+        entries.clear();
+        refresh(&mut entries, &mut same_actor, 2);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].index, 1);
     }
 
     #[test]

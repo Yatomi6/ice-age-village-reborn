@@ -53,10 +53,9 @@ pub(in crate::loading) mod quest;
 #[path = "village_levels.rs"]
 mod village_levels;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
-use reborn_core::tutorial::{
-    unlocked_quests, FirstFamily, RatePrompt, Stage, TutorialExit, LEVEL_UP_PANEL,
-};
+use reborn_core::tutorial::{FirstFamily, RatePrompt, Stage, TutorialExit, LEVEL_UP_PANEL};
 use reborn_formats::quests::QuestDef;
+
 use std::cell::Cell;
 
 // 01673110 = [49, 52, 51, 50] ; le pas 0 dirigé vers 0x4f utilise 1 → 52,
@@ -435,12 +434,8 @@ pub(in crate::loading) struct Habitat {
     /// `21_003`, pour `006c9af0` (quêtes offertes après la montée de niveau).
     quests: std::cell::RefCell<reborn_core::quests::QuestLog>,
     habitat_entity: Option<String>,
-    /// Quête offerte en attente d'acceptation (`+0x52`) : acteur QuestNPC qui
-    /// porte la bulle (`0071eae8`, champ `+0x104`) et animation de son icône
-    /// (`0071e6bc`, champ `+0xf0`).
-    quest_offer: Cell<Option<quest::Offer>>,
-    /// Rectangle écran de la bulle au dernier dessin de la scène (`0073cb08`).
-    quest_rect: Cell<Option<[f32; 4]>>,
+    quest_entries: std::cell::RefCell<Vec<quest::Entry>>,
+    goals_open: Cell<Option<u64>>,
     /// 006c89b0 : le rang est conservé dans UI+11f2c pour 004e5064.
     quest_def: Cell<Option<usize>>,
     quest_panel: std::cell::RefCell<Option<quest::Panel>>,
@@ -1017,8 +1012,8 @@ impl Habitat {
             game: std::cell::RefCell::new(game),
             quests: std::cell::RefCell::new(quests),
             habitat_entity,
-            quest_offer: Cell::new(None),
-            quest_rect: Cell::new(None),
+            quest_entries: Default::default(),
+            goals_open: Cell::new(None),
             quest_panel: std::cell::RefCell::new(None),
             quest_def: Cell::new(None),
             guide_habitat: Cell::new(false),
@@ -1078,8 +1073,11 @@ impl Habitat {
             if self.guide_habitat.replace(false) {
                 scene.guide_to_habitat((get_time() * 1000.) as u64);
             }
-            scene.set_quest_marker(self.quest_offer.get());
-            self.quest_rect.set(scene.quest_marker_rect());
+            let mut entries = self.quest_entries.borrow_mut();
+            for entry in entries.iter_mut() {
+                entry.rect = scene.quest_marker_rect(entry.marker);
+            }
+            scene.set_quests(entries.iter().map(|e| (e.marker, !e.accepted)));
         }
         // 004e7784 cas 2 : le second dialogue occupe l'écran dès la première
         // réplique ; pendant l'attente de 1000 ms, la scène reste visible.
@@ -1134,7 +1132,13 @@ impl Habitat {
         // avant les couches du tutoriel (panneau 0xb, marché, barre) qui
         // sortent de `draw` plus bas — c'étaient ces sorties qui la masquaient.
         let returned = self.sid_glide.get();
-        let armed = self.quest_offer.get().is_some();
+        let sid = self
+            .quest_entries
+            .borrow()
+            .iter()
+            .find(|e| e.marker.actor == 0 && !e.accepted)
+            .copied();
+        let armed = sid.is_some();
         let shown = self.quest_greeting.get();
         if quest_greeting_due(returned, armed, shown) {
             if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
@@ -1150,9 +1154,8 @@ impl Habitat {
                     // 63 unités de haut + 45 de jour, mesures de la capture
                     // de l'original ; research/223 §9), pour qu'il ne la
                     // recouvre jamais.
-                    let bas = self
-                        .quest_rect
-                        .get()
+                    let bas = sid
+                        .and_then(|e| e.rect)
                         .map_or(i32::MAX, |rect| rect[1] as i32 - 63 - 45);
                     dialogue.draw_quest_reply(screen, size, elapsed, bas);
                     // La flèche orange qui désigne la bulle de quête : c'est
@@ -1160,7 +1163,7 @@ impl Habitat {
                     // l'habitat à pourvoir d'un ami (`POINTERS`, animations
                     // 50/52 de la planche des boutons P0, `01673110`).
                     // research/223 §2.
-                    if let Some(rect) = self.quest_rect.get() {
+                    if let Some(rect) = sid.and_then(|e| e.rect) {
                         self.draw_quest_pointer(screen, size, elapsed, rect);
                     }
                 }
@@ -1172,7 +1175,7 @@ impl Habitat {
         // qu'elle désigne est gelé. research/209.
         let open = self.quest_reply_open();
         let held = if open {
-            self.quest_offer.get().map(|offer| offer.actor)
+            sid.map(|e| e.marker.actor)
         } else {
             None
         };
@@ -1752,21 +1755,15 @@ impl Habitat {
         if self.tutorial_over() {
             self.tick_nest(elapsed);
         }
-        // Suivre la définition affichée, même si le moteur a déjà changé active.
         if !matches!(self.guide6.get(), GUIDE6_REUNION | GUIDE6_REWARD)
             && currency_hint(self.guide6.get()).is_none()
             && self.quest_panel.borrow().is_none()
-            && self.quest_offer.get().is_none()
+            && self.quest_entries.borrow().iter().any(|e| {
+                let log = self.quests.borrow();
+                log.is_completed(&log.defs[e.index].name)
+            })
         {
-            if let Some(index) = self.quest_def.get() {
-                let mut log = self.quests.borrow_mut();
-                let level = self.game.borrow().level;
-                if let Some(next) = quest::successor(&mut log, index, level, elapsed) {
-                    self.quest_def.set(Some(next.0));
-                    self.quest_offer.set(Some(next.1));
-                    self.quest_rect.set(None);
-                }
-            }
+            self.open_quests();
         }
         let tail = self
             .second
@@ -1909,59 +1906,33 @@ impl Habitat {
         Some(true)
     }
 
-    /// 006c9af0 → 006ca0c0 → 006ca48c : la définition ouverte est l'unique
-    /// quête débloquée au niveau (aucune si le niveau en ouvre deux).
-    fn single_opened<'a>(opened: &[&'a QuestDef]) -> Option<&'a QuestDef> {
-        match opened {
-            [def] => Some(*def),
-            _ => None,
-        }
+    fn open_quests(&self) {
+        quest::refresh(
+            &mut self.quest_entries.borrow_mut(),
+            &mut self.quests.borrow_mut(),
+            self.game.borrow().level,
+        );
+        self.goals_open.set(None);
     }
 
-    /// 006c57b8 → 006c9af0 : la quête du niveau courant est ouverte. Appelée
-    /// au chargement (004c8b64 enchaîne 006cc45c puis 006c57b8) et à la
-    /// fermeture du panneau de niveau (004d1858) : 0071eae8 pose alors
-    /// `+0x344` sur son porteur, que 006cc798 active par 006cd254.
-    fn open_quests(&self) {
-        let level = self.game.borrow().level;
-        let log = self.quests.borrow();
-        let completed: Vec<_> = log
-            .defs
+    fn bubble_at(&self, p: Vec2) -> Option<quest::Entry> {
+        self.quest_entries
+            .borrow()
             .iter()
-            .filter(|q| log.is_completed(&q.name))
-            .map(|q| q.name.as_str())
-            .collect();
-        let opened = unlocked_quests(&log.defs, level, &completed);
-        for quest in &opened {
-            eprintln!(
-                "006c9af0 : quête « {} » ouverte au niveau {} (006ca48c, message Quest_NewQuest).",
-                quest.name, level
-            );
-        }
-        // 0071eae8 : la bulle est portée par l'acteur dont le numéro `+0x340`
-        // vaut le champ `+0x104` de la définition ouverte.
-        let selected = Self::single_opened(&opened);
-        let carrier = selected.and_then(quest::offer);
-        self.quest_offer.set(carrier);
-        // 006c89b0 : préserver la même définition pour 004e5064.
-        self.quest_def
-            .set(selected.and_then(|def| log.defs.iter().position(|q| std::ptr::eq(q, def))));
-        match (selected, carrier) {
-            (Some(def), Some(offer)) => eprintln!(
-                "Bulle de quête /24 entrée {} (24_{:03}) animation {} et icône /34 entrée {} animation {}, échelle {:.1}, sur l'acteur QuestNPC {} (0071e6bc, 0071eae8) pour « {} ».",
-                quest::SHEET,
-                quest::SHEET,
-                quest::ANIMATION,
-                quest::ICON_SHEET,
-                offer.icon,
-                quest::SCALE,
-                offer.actor,
-                def.name
-            ),
-            (Some(_), None) => eprintln!(
-                "Quête ouverte sans porteur QuestNPC (champ +0x104 hors des douze acteurs, 0071eae8)."
-            ),
-            (None, _) => eprintln!("U038 : aucune offre unique au niveau {level}."),
+            .find(|e| !e.accepted && e.rect.is_some_and(|r| quest::inside(r, p.x, p.y)))
+            .copied()
+    }
+
+    fn select_quest(&self, entry: quest::Entry) {
+        self.goals_open.set(None);
+        self.quest_def.set(Some(entry.index));
+        if entry.accepted {
+            let mut log = self.quests.borrow_mut();
+            log.active = Some(log.defs[entry.index].name.clone());
+            drop(log);
+            self.show_quest(quest::Phase::Tasks);
+        } else {
+            self.show_quest(quest::CLICK_PHASE);
         }
     }
 
@@ -1991,8 +1962,7 @@ impl Habitat {
             );
             return;
         };
-        self.quest_offer.set(None);
-        self.quest_rect.set(None);
+
         self.quest_panel.replace(Some(panel));
         eprintln!(
             "006c89b0 : {} → {:?}, acteur {}.",
@@ -2484,11 +2454,12 @@ impl Habitat {
         //  3. la réplique de Sid « clique sur la bulle » est marquée comme
         //     déjà lue, pour ne pas s'afficher au retour de la caméra.
         self.levels.opened.set(None);
+        // Le gain P9 peut déjà avoir ouvert le niveau hors TutorialExit.
+        self.open_quests();
         {
             let mut slot = self.exit.borrow_mut();
             if let Some(exit) = slot.as_mut() {
                 if exit.close_panel(LEVEL_UP_PANEL) {
-                    self.open_quests();
                     if exit.after_level_panel_close(t, EXIT_SKIP_B34, EXIT_UI_17F2) {
                         if let Some(dialogue) = self.second_dialogue.borrow_mut().take() {
                             if let Some(mut second) = super::SecondScreen::open(*exit, dialogue, t)
@@ -2889,7 +2860,17 @@ impl Habitat {
         if confirm && self.order.as_ref().is_some_and(|o| !self.affordable(o)) {
             return;
         }
+        let movement = scene.quest_move().filter(|_| confirm);
         if let Some(index) = scene.finish_move(confirm) {
+            if let Some((entity, rotated, moved)) = movement {
+                let mut log = self.quests.borrow_mut();
+                if rotated {
+                    log.on_village_objective(29, &entity, now);
+                }
+                if moved {
+                    log.on_village_objective(4, &entity, now);
+                }
+            }
             if let Some(order) = self.order.take().filter(|_| confirm) {
                 if self.from_inventory {
                     // L'objet quitte l'inventaire quand la pose est validée.
@@ -3136,7 +3117,7 @@ impl Habitat {
         }
         let done = log.on_entity_event(11, species, 1, elapsed);
         if count == 4 {
-            log.on_entity_event(12, species, 1, elapsed);
+            log.on_village_objective(12, species, elapsed);
             self.guide6.set(GUIDE6_REUNION);
         } else if done.as_deref() == Some("Breeding1") && !self.reward_earned.get() {
             if let Some(reward) = &self.breeding_reward {
@@ -3145,8 +3126,6 @@ impl Habitat {
                 self.guide6.set(GUIDE6_REWARD);
             }
         }
-        self.quest_offer.set(None);
-        self.quest_rect.set(None);
     }
 
     /// 005e0850 cas 0x0d et 498d84 : relâchement dans P13/P21. Une carte de
@@ -3294,32 +3273,15 @@ impl Habitat {
             self.step_started.set(elapsed);
             return true;
         }
-        // La réplique de Sid se ferme au premier clic, quel qu'il soit. Mais
-        // quand ce clic tombe **sur la bulle de quête**, il ouvre aussi P24
-        // (`0071f160` -> `006c89b0(+0x344, 1, 0)`), research/223 : la réplique
-        // se referme et le clic entre dans la présentation de la quête. Un
-        // clic ailleurs referme la réplique et rien d'autre.
-        if self.quest_greeting.get() {
-            let ouverte = self
-                .quest_dialogue
-                .borrow()
-                .as_ref()
-                .is_some_and(|dialogue| !dialogue.closed());
-            if ouverte {
-                let bulle = self
-                    .quest_offer
-                    .get()
-                    .zip(self.quest_rect.get())
-                    .is_some_and(|(_, rect)| quest::inside(rect, p.x, p.y));
-                // Un clic ailleurs que sur la bulle ne referme pas la
-                // réplique de Sid : elle attend le clic sur la bulle.
-                if !bulle {
-                    return true;
-                }
+        // 0071f160 : un seul relâchement sur Sid ferme P55 et ouvre P24.
+        if self.quest_reply_open() {
+            if let Some(entry) = self.bubble_at(p).filter(|e| e.marker.actor == 0) {
                 if let Some(dialogue) = self.quest_dialogue.borrow_mut().as_mut() {
                     dialogue.advance();
                 }
+                self.select_quest(entry);
             }
+            return true;
         }
         // 005e0850 cas 24 : seule la zone 3 commande 004dbf04.
         // 005e0850 cas 24 : bulle ou panneau ouvert : l'action est décidée
@@ -3366,6 +3328,15 @@ impl Habitat {
             }
             Some(QuestAction::AcceptIntro) => {
                 if quest::accept_offer(self.quests.get_mut(), self.quest_def.get(), elapsed) {
+                    if let Some(e) = self
+                        .quest_entries
+                        .borrow_mut()
+                        .iter_mut()
+                        .find(|e| Some(e.index) == self.quest_def.get())
+                    {
+                        e.accepted = true;
+                        e.rect = None;
+                    }
                     self.show_quest(quest::Phase::Tasks);
                 }
                 return true;
@@ -3488,14 +3459,11 @@ impl Habitat {
             .borrow()
             .as_ref()
             .and_then(|second| second.actor());
-        let bubble = self
-            .quest_offer
-            .get()
-            .zip(self.quest_rect.get())
-            .is_some_and(|(_, rect)| quest::inside(rect, p.x, p.y));
-        if let Some(phase) = clicked_panel_phase(bubble, story_actor) {
-            self.show_quest(phase);
-            return true;
+        if let Some(entry) = self.bubble_at(p) {
+            if clicked_panel_phase(true, story_actor).is_some() {
+                self.select_quest(entry);
+                return true;
+            }
         }
         // Sortie du tutoriel : panneau 0xb puis second dialogue.
         if let Some(done) = self.release_exit(elapsed, p, w) {
@@ -4520,7 +4488,7 @@ mod tests {
     }
 
     /// 006c57b8 au chargement : 006c9af0 ouvre la quête du niveau et
-    /// 0071eae8 en tire le porteur ; sans elle `quest_offer` reste nul et
+    /// 0071eae8 en tire le porteur ; sans elle la liste reste vide et
     /// `006cc798` n'active jamais le marcheur (+0x310 nul).
     #[test]
     fn the_opened_quest_gives_the_bubble_carrier() {
@@ -4551,14 +4519,14 @@ mod tests {
             tail: [0; 2],
         };
         let quests = vec![quest("First", "2", 0), quest("Second", "5", 1)];
-        // Niveau 2 : « First » seule est ouverte, porteur 0.
-        let opened = unlocked_quests(&quests, 2, &[]);
-        let def = Habitat::single_opened(&opened).expect("une seule quête");
-        assert_eq!(quest::offer(def).map(|o| o.actor), Some(0));
-        // Niveau 1 : rien d'ouvert, aucune bulle.
-        assert!(Habitat::single_opened(&unlocked_quests(&quests, 1, &[])).is_none());
-        // Niveau 5 : deux quêtes, aucune n'est ouverte seule.
-        assert!(Habitat::single_opened(&unlocked_quests(&quests, 5, &[])).is_none());
+        let mut log = reborn_core::quests::QuestLog::from_definitions(quests, vec![]);
+        let mut entries = Vec::new();
+        for (level, count) in [(1, 0), (2, 1), (5, 2), (5, 2)] {
+            quest::refresh(&mut entries, &mut log, level);
+            assert_eq!(entries.len(), count);
+        }
+        assert_eq!(entries[0].marker.actor, 0);
+        assert_eq!(entries[1].marker.actor, 1);
     }
 
     #[test]
@@ -4763,6 +4731,15 @@ fn debug_skip_tutorial_reaches_the_post_tutorial_village() {
         assert!(hud.quests.borrow().is_completed("Breeding1"));
         assert!(hud.reward_earned.get());
         assert!(hud.game.borrow().level >= 2);
+        let entries = hud.quest_entries.borrow();
+        let log = hud.quests.borrow();
+        assert_eq!(
+            entries
+                .iter()
+                .map(|e| (log.defs[e.index].name.as_str(), e.marker.actor))
+                .collect::<Vec<_>>(),
+            [("CompleteFamily1", 0), ("Placement1", 1)]
+        );
         assert!(hud.hatch_coins.get() > 0);
         let wallet = hud.wallet(family);
         assert!(wallet[0] > 0, "solde de pièces après le tutoriel");

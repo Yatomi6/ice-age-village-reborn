@@ -333,6 +333,30 @@ impl QuestLog {
             .or_else(|| self.on_entity_event(51, entity, 1, now_ms))
     }
 
+    /// Objectifs unitaires du village (21_004, recherche 277).
+    /// 006f1e9c compare la pose confirmée. Pour 12, l'appelant doit avoir
+    /// constaté la famille complète (004e56fc), jamais un simple incrément.
+    pub fn on_village_objective(&mut self, kind: u16, entity: &str, now: u64) {
+        if !matches!(kind, 4 | 12 | 29) { return; }
+        let started: Vec<_> = self.statuses.iter()
+            .filter(|s| status_started(s) && !status_completed(s))
+            .map(|s| s.name.clone()).collect();
+        for name in started {
+            let Some(def) = self.def(&name) else { continue };
+            let matching: Vec<_> = def.tasks.iter().filter(|key| {
+                !self.is_task_done(&name, key) && self.tasks.get(*key).is_some_and(|t|
+                    t.kind == kind && t.entity == entity && (t.f0,t.c,t.d,t.e)==(2,1,0,0))
+            }).cloned().collect();
+            for key in matching {
+                self.mark_done(&name, &key, now);
+                self.complete_if_finished(&name, now);
+            }
+        }
+        if self.active.as_deref().is_some_and(|q| !self.is_started(q)) {
+            self.active = None;
+        }
+    }
+
     /// Entity match + delta (`FUN_006c6428`): kinds 1, 4, 10, 11, 18, 29,
     /// 50, 51, 52 and special case 48. For 10/11, see research/178: f0 is the
     /// comparison mode and c the target. For other kinds, the existing string
@@ -689,6 +713,23 @@ pub(crate) mod tests {
         td.e = e;
         td.entities.clear();
         log
+    }
+
+    #[test]
+    fn village_objectives_require_acceptance_and_the_matching_entity() {
+        for kind in [4,12,29] {
+            let mut log=one_task(kind,1,"target",0);
+            let task=log.tasks.get_mut("Test1_Task1").unwrap();
+            task.f0=2;
+            task.d=0;
+            log.on_village_objective(kind,"target",1);
+            assert!(!log.is_completed("Test1"));
+            assert!(log.accept("Test1",2));
+            log.on_village_objective(kind,"other",3);
+            assert!(!log.is_completed("Test1"));
+            log.on_village_objective(kind,"target",4);
+            assert!(log.is_completed("Test1"));
+        }
     }
 
     #[test]
