@@ -60,8 +60,15 @@ tables du cache. Worktree : `.worktrees/monticules-neige` (branche
   319 passés, 32 ignorés.
 - Essai réel sous Xvnc + `import` : menu debug `Progression` affiche la ligne
   QA ; `Sauter le tuto` puis 1 + 5 amas : les 6 amas sont visibles (captures
-  privées `.freepi/screenshots/snow-qa.png`, `snow-grown.png`), croissance
-  visible après 30 s.
+  privées `.freepi/screenshots/snow-qa.png`, `snow-grown.png`).
+- **Tap vérifié à l'écran** (captures privées `v-grown.png` → `v-tap1.png`) :
+  un amas posé au niveau 2, cliqué en son centre, disparaît après son
+  nettoyage ; le compteur de pièces passe de **3 255 à 3 262** (+7 =
+  `floor(2 × 4 × 0,9)` pour le niveau 2, `FUN_006ed1a8`), glands inchangés.
+  Sur la carte de départ très dense, la croissance 1→2 n'a pas été observée
+  en jeu : les deux rectangles libres exigés par `00712080` (3×1 au-dessus ou
+  1×2 à gauche) sont presque toujours occupés ou hors grille ; le test
+  unitaire couvre la croissance quand la place existe.
 
 ## Limites / UNKNOWNS à ajouter
 
