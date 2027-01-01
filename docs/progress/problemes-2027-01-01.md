@@ -93,8 +93,19 @@ Aujourd'hui la sélection se fait sur une zone ou un point trop étroit
 l'**empreinte visible** de l'entité (polygone du sprite, cadre de la ficelle,
 ou zone de collision au sol selon la source) et non un point.
 
+### L. Tous les animaux doivent avoir leur interface complète
+
+Le **paresseux** semble être le **seul animal** à avoir son **interface
+complète** : il faut que **tous les animaux** aient la leur (nom localisé,
+image, statistiques, rendement, boutons, etc. — ce que P6/P7/P30 affichent pour
+le paresseux).
+
+À vérifier : les tables `21_001` (animaux) et leurs clés `.LANG`
+(`ElementName_Ani_*`), les fiches `19_0xx` du panneau de l'habitat, et le
+câblage actuel du client qui ne traite que la première espèce.
+
 ## État des lots en cours / à lancer
 
 - Restent sur la tranche 1 : **dialogue de Sid** (fenêtre + Sid en bas),
   **Manny et Sid du mauvais côté / pas assez gros**.
-- À proposer : A, B, C, D, E, F, G, H, I, J, K.
+- À proposer : A, B, C, D, E, F, G, H, I, J, K, L.
