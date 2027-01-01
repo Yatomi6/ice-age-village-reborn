@@ -239,6 +239,11 @@ fn village_point(size: [u32; 2], point: Vec2) -> (Vec2, i32) {
 }
 
 pub struct LoadingScreen {
+    /// Cache local, gardé pour reconstruire la scène après une cinématique
+    /// de transition (research/87).
+    cache: Option<std::path::PathBuf>,
+    /// Variante de carte actuellement peinte (`UI+0xa10`).
+    map_shown: u8,
     intro: Option<intro::Dialogue>,
     dialogue_open: bool,
     projection: Option<village::Projection>,
@@ -613,6 +618,8 @@ impl LoadingScreen {
             .as_deref()
             .and_then(naming_rows);
         Some(Self {
+            cache: Some(cache.to_path_buf()),
+            map_shown: 1,
             projection,
             preview,
             intro: Some(dialogue),
@@ -656,6 +663,7 @@ impl LoadingScreen {
     /// Une image : saisie du nom du village, puis la scène, puis le panneau.
     pub fn draw(&mut self) {
         self.finish_land_reveal();
+        self.reload_map_if_needed();
         self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
         let size = [screen_width() as u32, screen_height() as u32];
         if let Some(hud) = self.preview.as_mut().filter(|h| h.menu_open()) {
@@ -1531,6 +1539,42 @@ impl LoadingScreen {
         hud.step_land_select(elapsed);
     }
 
+    /// `0050b494` marque la clé de récit puis `004bb754` recharge la carte :
+    /// la sélection `UI+0xa10` passe de 1 à 2, 3 ou 4 (research/87 et 97). Le
+    /// décor change à la fin de la cinématique ; la scène est reconstruite
+    /// avec la variante demandée, sans toucher au HUD.
+    fn reload_map_if_needed(&mut self) {
+        let Some(hud) = &self.preview else {
+            return;
+        };
+        let want = hud.map_level();
+        if want == self.map_shown {
+            return;
+        }
+        let Some(cache) = self.cache.as_deref() else {
+            return;
+        };
+        let saved = self
+            .profile_path
+            .as_deref()
+            .map(|path| profile::load_plots_for_world(path, reborn_core::collections::World::Ice))
+            .unwrap_or_default();
+        match village::Projection::load_map(cache, true, &saved, want) {
+            Some(scene) => {
+                eprintln!("Carte {} : {}", want, village::Projection::map_file(want).unwrap_or("?"));
+                self.map_shown = want;
+                self.projection = Some(scene);
+            }
+            None => {
+                eprintln!(
+                    "Carte {} indisponible : décor précédent conservé (U105)",
+                    want
+                );
+                self.map_shown = want;
+            }
+        }
+    }
+
     pub fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
         if self.naming.borrow().open {
             let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
@@ -1938,6 +1982,31 @@ mod tests {
         );
         assert_eq!(village.displayed(default), "Sid-Tropolis");
     }
+    /// `0050b494` puis `004bb754` rechargent la carte après la cinématique de
+    /// transition : la variante 2 est `start_update.data`, qui porte le bateau
+    /// pirate `spe_pirate` absent de `start.data` (research/87 et 97).
+    #[test]
+    #[ignore = "cache privé requis"]
+    fn la_carte_mise_a_jour_porte_le_bateau_pirate() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        assert_eq!(
+            village::Projection::map_file(1),
+            Some("amz/start.data")
+        );
+        assert_eq!(
+            village::Projection::map_file(2),
+            Some("amz/start_update.data")
+        );
+        assert_eq!(village::Projection::map_file(6), Some("amz/start_dino.data"));
+        assert_eq!(village::Projection::map_file(0), None);
+        let text = std::fs::read_to_string(cache.join("amz/start_update.data")).unwrap();
+        let map = reborn_formats::village::parse_village(&text).unwrap();
+        assert!(map.objects.iter().any(|o| o.name == "spe_pirate"));
+        let base = std::fs::read_to_string(cache.join("amz/start.data")).unwrap();
+        let base = reborn_formats::village::parse_village(&base).unwrap();
+        assert!(!base.objects.iter().any(|o| o.name == "spe_pirate"));
+    }
+
     #[test]
     #[ignore = "cache privé et affichage graphique requis"]
     fn naming_capture() {

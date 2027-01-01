@@ -2541,6 +2541,12 @@ impl Habitat {
         self.drawer_open
     }
 
+    /// Variante de carte demandée par la dernière cinématique de transition
+    /// (`0050b494`, `UI+0xa10`). research/87.
+    pub(in crate::loading) fn map_level(&self) -> u8 {
+        self.levels.map_level()
+    }
+
     /// `004e590c` : le bit 0 du drapeau social (`*(byte*)(player+0x2b0)`) est
     /// le seule condition d'entrée de la carte des amis. `FUN_00526f88` pose
     /// ce drapeau au palier `SOCIAL` de `21_018` (niveau 6) ; le client suit

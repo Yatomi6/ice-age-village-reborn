@@ -40,11 +40,18 @@ pub(super) struct Levels {
     // Drapeaux de récit « déjà vu » (006869b0 lecture, 006869b4 écriture),
     // indexés par l'entier passé à 00834544/00834598. research/277.
     story_flags: RefCell<Vec<u32>>,
+    /// Variante de carte (`UI+0xa10`, table `003c8280`) : 1 au profil neuf,
+    /// 2 / 3 / 4 après les cinématiques de transition de décor, de
+    /// l'agrandissement du territoire et de la seconde extension
+    /// (`0050b494` marque la clé 19, 20 ou 21 puis recharge la carte).
+    map_level: Cell<u8>,
 }
 struct Story {
     dialogue: super::super::Dialogue,
     focus: Cell<Option<u32>>,
     start: u64,
+    /// Variante de carte à charger quand ce récit se termine.
+    map: Option<u8>,
 }
 
 /// Ce que `004e7784` met en file pour un niveau : série `.LANG`, couples
@@ -134,6 +141,18 @@ fn story_plan(level: u32, seen: impl Fn(u32) -> bool) -> Option<Plan> {
         })
 }
 
+/// `0050b494(ui, cas)` marque la clé de récit (19, 20 ou 21) à la fin de la
+/// cinématique puis rappelle `004bb754`, qui recharge la carte : la sélection
+/// `UI+0xa10` passe de 1 à 2, 3 ou 4 (research/87 et 97).
+fn map_after_series(series: u32) -> Option<u8> {
+    match series {
+        100 => Some(2),
+        101 => Some(3),
+        102 => Some(4),
+        _ => None,
+    }
+}
+
 fn fade(left: i32) -> [f32; 2] {
     [left, -left].map(|v| (255. * (v as f32 / 500.).clamp(0., 1.)).trunc() / 255.)
 }
@@ -162,8 +181,14 @@ impl Levels {
             opened: Cell::new(None),
             story: RefCell::new(None),
             story_flags: RefCell::new(Vec::new()),
+            map_level: Cell::new(1),
         })
     }
+    /// Variante de carte courante (`UI+0xa10`).
+    pub(super) fn map_level(&self) -> u8 {
+        self.map_level.get()
+    }
+
     /// 006869b0 : ce récit a-t-il déjà été mis en file ?
     fn story_flag(&self, id: u32) -> bool {
         self.story_flags.borrow().contains(&id)
@@ -257,6 +282,9 @@ impl Habitat {
         let mut story = self.levels.story.borrow_mut();
         if let Some(active) = story.as_mut() {
             if now >= active.start && active.dialogue.advance() && active.dialogue.closed() {
+                if let Some(map) = active.map {
+                    self.levels.map_level.set(map)
+                }
                 *story = None
             }
             return true;
@@ -296,6 +324,7 @@ impl Habitat {
             dialogue,
             start,
             focus: Cell::new(plan.actor),
+            map: map_after_series(plan.series),
         })
     }
 }

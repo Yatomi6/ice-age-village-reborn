@@ -1158,9 +1158,34 @@ fn prepare_building(
 }
 
 impl Projection {
+    /// Table statique de `003c8280` (0x19ab770, 0x18 octets par entrée),
+    /// indexée par `UI+0xa10` : research/97 §1. Les entrées 0 (`npc.data`) et
+    /// 5 (`custom.data`) ne sont pas des villages et ne sont jamais chargées.
+    pub(super) fn map_file(index: u8) -> Option<&'static str> {
+        match index {
+            1 => Some("amz/start.data"),
+            2 => Some("amz/start_update.data"),
+            3 => Some("amz/start_update2.data"),
+            4 => Some("amz/start_update3.data"),
+            6 => Some("amz/start_dino.data"),
+            _ => None,
+        }
+    }
+
     pub(super) fn load(cache: &Path, market: bool, saved: &[(i32, i32)]) -> Option<Self> {
-        let mut map =
-            parse_village(&std::fs::read_to_string(cache.join("amz/start.data")).ok()?).ok()?;
+        Self::load_map(cache, market, saved, 1)
+    }
+
+    /// Variante `UI+0xa10` : `006869b0(19..21)` fait passer la sélection de 1
+    /// à 2, 3 ou 4 après les cinématiques de transition (research/87).
+    pub(super) fn load_map(
+        cache: &Path,
+        market: bool,
+        saved: &[(i32, i32)],
+        index: u8,
+    ) -> Option<Self> {
+        let file = Self::map_file(index)?;
+        let mut map = parse_village(&std::fs::read_to_string(cache.join(file)).ok()?).ok()?;
         // 004bbe14, 004bbf48 et 004c9a54. Grille et dessin partagent la même origine.
         let [dx, dy, ..] = map.bounds;
         for (x, y) in &mut map.plots {
