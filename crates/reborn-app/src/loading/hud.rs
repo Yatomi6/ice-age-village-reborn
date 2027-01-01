@@ -21,6 +21,8 @@ mod market;
 mod menu;
 #[path = "quest.rs"]
 pub(in crate::loading) mod quest;
+#[path = "village_levels.rs"]
+mod village_levels;
 use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
 use reborn_core::tutorial::{
     unlocked_quests, FirstFamily, RatePrompt, Stage, TutorialExit, LEVEL_UP_PANEL,
@@ -285,7 +287,7 @@ pub(in crate::loading) struct Habitat {
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
     placement_press: Cell<Option<(usize, bool)>>,
-    /// Sortie du tutoriel : profil local niveau 1, XP 0, seuils 21_011.
+    /// Sortie du tutoriel : profil local niveau 1, XP 0, seuils de 21_000.
     game: std::cell::RefCell<reborn_core::Game>,
     /// 006f6aac → 004cc21c → 004aca24 → 00526f88 → 004bcc38(0xb).
     exit: std::cell::RefCell<Option<TutorialExit>>,
@@ -315,6 +317,7 @@ pub(in crate::loading) struct Habitat {
     nursery_spent: Cell<i64>,
     acorns_spent: Cell<i64>,
     level_prize: [i64; 2],
+    levels: village_levels::Levels,
     collected: Cell<i64>,
     order: Option<market::Order>,
     purchases: [i64; 2],
@@ -584,24 +587,21 @@ impl Habitat {
             let frame = if text.lines().count() < 2 { 99 } else { 98 };
             messages.push((text, frame));
         }
-        // 21_011 : seuils de niveau du profil neuf (niveau 1, XP 0).
-        let levels = reborn_formats::tables::parse_levels(
-            &std::fs::read(cache.join("tables/21_011.bin")).ok()?,
-        )?;
         let start = reborn_formats::village::parse_village(
             &std::fs::read_to_string(cache.join("amz/start.data")).ok()?,
         )
         .ok()?;
         let mut game = reborn_core::Game::new(&start);
-        if !game.set_level_steps(reborn_formats::tables::level_steps(&levels)?) {
-            return None;
-        }
         // 006c9af0 après la montée de niveau : conditions des quêtes 21_003.
         let quests = reborn_core::quests::QuestLog::load(cache).ok()?;
         // 0050b734 : réglages 0x142 (premier palier) et 0x143 (pas).
         let settings = reborn_formats::tables::parse_indexed_floats(
             &std::fs::read(cache.join("tables/21_000.bin")).ok()?,
         )?;
+        let levels = village_levels::Levels::load(settings.clone())?;
+        if !game.set_level_steps(levels.thresholds.clone()) {
+            return None;
+        }
         let setting = |key: u32| {
             settings
                 .iter()
@@ -628,6 +628,7 @@ impl Habitat {
         // absence ne prive pas le HUD du reste de P0.
         let bar_frames = BAR_ROWS
             .iter()
+            .chain([8].iter())
             .filter(|&&i| i != BAR_AVATAR_ROW)
             .filter_map(|&i| usize::try_from(rows.get(i)?[6]).ok())
             .collect::<Vec<_>>();
@@ -802,7 +803,11 @@ impl Habitat {
             nursery: std::cell::RefCell::new(nursery),
             nursery_spent: Cell::new(0),
             acorns_spent: Cell::new(0),
-            level_prize: level_two_prize(setting)?,
+            level_prize: {
+                let [nuts, coins] = level_up::prize(2, setting)?;
+                [coins.into(), nuts.into()]
+            },
+            levels,
             collected: Cell::new(0),
             order: None,
             purchases: [0; 2],
@@ -873,6 +878,9 @@ impl Habitat {
         animal_arrow: Option<Vec2>,
     ) {
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
+            return;
+        }
+        if self.levels.draw_story(screen, size, elapsed) {
             return;
         }
         // 0071eae8 puis 0073cb08 : la scène porte la bulle de quête de
@@ -1178,6 +1186,22 @@ impl Habitat {
                     } else {
                         (Vec2::ZERO, Vec2::ONE)
                     };
+                    if i == 11 {
+                        // 0059abb8 → 005c3d84 et 005c48b8 : fiche 8 sous le masque 9.
+                        let game = self.game.borrow();
+                        if game.xp > 0 {
+                            let ratio = game.xp as f32 / self.levels.threshold(game.level) as f32;
+                            let right = bar_position(&self.rows, 9, w as i32).x
+                                + (self.rows[9][5] as f32 * ratio).trunc();
+                            market::set_clip(Some((0, 0, (right * unit.x) as i32, size[1] as i32)));
+                            sprite.draw(
+                                frame(8),
+                                bar_position(&self.rows, 8, w as i32) * unit,
+                                unit * bar_paint_scale(&self.rows[8], unit, w as i32),
+                            );
+                            market::set_clip(None);
+                        }
+                    }
                     sprite.draw(
                         self.rows[i][6] as usize,
                         (pos + offset) * unit,
@@ -1280,7 +1304,9 @@ impl Habitat {
                     self.game.borrow().level,
                     self.space,
                     self.line_height,
-                    elapsed.saturating_sub(self.step_started.get()),
+                    elapsed.saturating_sub(
+                        self.levels.opened.get().unwrap_or(self.step_started.get()),
+                    ),
                 );
             }
             return;
@@ -1662,7 +1688,13 @@ impl Habitat {
     fn open_quests(&self) {
         let level = self.game.borrow().level;
         let log = self.quests.borrow();
-        let opened = unlocked_quests(&log.defs, level, &[]);
+        let completed: Vec<_> = log
+            .defs
+            .iter()
+            .filter(|q| log.is_completed(&q.name))
+            .map(|q| q.name.as_str())
+            .collect();
+        let opened = unlocked_quests(&log.defs, level, &completed);
         for quest in &opened {
             eprintln!(
                 "006c9af0 : quête « {} » ouverte au niveau {} (006ca48c, message Quest_NewQuest).",
@@ -1791,6 +1823,7 @@ impl Habitat {
     }
     pub(in crate::loading) fn can_edit(&self) -> bool {
         !self.menu_open()
+            && !self.levels.blocked()
             && self.order.is_none()
             && self.tutorial_over()
             && self.arrival.get().is_none()
@@ -1936,7 +1969,8 @@ impl Habitat {
     /// Panneau 0xb ouvert par `00526f88` (00497640) : il est alors au sommet
     /// de la pile `UI+0x240`, quelle que soit l'étape du tutoriel.
     fn level_up_open(&self) -> bool {
-        matches!(*self.exit.borrow(), Some(TutorialExit::LevelUpPanel))
+        self.levels.opened.get().is_some()
+            || matches!(*self.exit.borrow(), Some(TutorialExit::LevelUpPanel))
     }
 
     /// Relâchement d'un bouton P0. Filtre 006fb1b0 : pas 0 → (0, 0x4f) si
@@ -2017,6 +2051,7 @@ impl Habitat {
     }
     fn wallet(&self, family: FirstFamily) -> [i64; 3] {
         let mut wallet = family.market_balances();
+        self.levels.add_prizes(&mut wallet);
         if self.game.borrow().level >= 2 {
             wallet[0] += self.level_prize[0];
             wallet[1] += self.level_prize[1];
@@ -2055,7 +2090,7 @@ impl Habitat {
         let room = reborn_core::simulation::WALLET_MAX as i64 - balance;
         self.collected
             .set(self.collected.get() + room.min(i64::try_from(coins).ok()?));
-        self.game.borrow_mut().add_xp(xp);
+        self.gain_xp(xp, elapsed);
         self.quests
             .borrow_mut()
             .harvest(&model.name, coins, elapsed);
@@ -2182,7 +2217,7 @@ impl Habitat {
         } else if done.as_deref() == Some("Breeding1") && !self.reward_earned.get() {
             if let Some(reward) = &self.breeding_reward {
                 self.reward_earned.set(true);
-                self.game.borrow_mut().add_xp(reward.xp);
+                self.gain_xp(reward.xp, elapsed);
                 self.guide6.set(GUIDE6_REWARD);
             }
         }
@@ -2206,6 +2241,9 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
+        if self.release_level(p, w, elapsed) {
+            return true;
+        }
         if let Some(menu) = self.menu.as_mut().filter(|m| m.open()) {
             menu.release(p, w, elapsed);
             return true;
@@ -2589,15 +2627,6 @@ fn guide_arrow_source(guide6: u8, anchor: Option<Vec2>) -> Option<Vec2> {
 }
 
 // 00671f6c et 00672b88, branche payante de la prévisualisation market.
-fn level_two_prize(get: impl Fn(u32) -> Option<f32>) -> Option<[i64; 2]> {
-    // 00526f88, même branche que level_up::amounts pour le profil neuf.
-    if get(844)? as i32 <= 2 || get(1010)? <= 2. || get(1008)? <= 2. {
-        return None;
-    }
-    let coins = (2. / get(845)?).powf(1. / (1. - get(846)?));
-    Some([((coins / 10.).round() * 10.) as i64, get(1007)? as i64])
-}
-
 fn instant_cost(ms: i64, cap: i64) -> i64 {
     if ms <= 0 {
         return 0;

@@ -742,20 +742,35 @@ fn compose(rows: &[Vec<i16>]) -> (Vec<Piece>, Vec<usize>) {
     (pieces, zones)
 }
 
-// 00526f88, branche du tutoriel uniquement. Refuser les autres branches
-// du barème plutôt que leur appliquer la présentation du niveau 2.
-fn amounts(get: impl Fn(u32) -> Option<f32>) -> Option<[i32; 2]> {
-    let level = 2.;
-    if get(844)? as i32 <= 2 || get(1010)? <= level || get(1008)? <= level {
+// 00526f88 et arrondi positif de 00530b04, recherche 260.
+pub(super) fn prize(level: u32, get: impl Fn(u32) -> Option<f32>) -> Option<[i32; 2]> {
+    let every = get(844)? as u32;
+    let key = if every != 0 && level.is_multiple_of(every) {
+        843
+    } else if level as f32 >= get(1010)? {
+        1011
+    } else if level as f32 >= get(1008)? {
+        1009
+    } else {
+        1007
+    };
+    let raw =
+        (level.min(LAST_NUMBERED_LEVEL) as f32 / get(845)?).powf(1. / (1. - get(846)?)) as f64;
+    if !raw.is_finite() || raw < 0. {
         return None;
     }
-    let nuts = get(1007)?;
-    let coins = (level / get(845)?).powf(1. / (1. - get(846)?));
-    // 00530b04, argument -1. 005adac0 choisit 0x62 jusqu'à un gland.
-    if !(0. ..=100.).contains(&coins) || !(0. ..=1.).contains(&nuts) {
-        return None;
-    }
-    Some([nuts as i32, ((coins / 10.).round() * 10.) as i32])
+    let unit = if raw <= 100. {
+        10.
+    } else if raw <= 1000. {
+        100.
+    } else if raw <= 100000. {
+        1000.
+    } else if raw <= 1000000. {
+        10000.
+    } else {
+        100000.
+    };
+    Some([get(key)? as i32, ((raw / unit).round() * unit) as i32])
 }
 
 // 00543434, param_12 impair. Le décalage se calcule sur le rectangle
@@ -845,43 +860,38 @@ impl Icon {
 
 struct Rewards {
     borders: Sprite,
-    icons: [Icon; 5],
+    icons: Vec<Icon>,
     labels: [String; 3],
 }
 
 impl Rewards {
-    fn load(cache: &Path, lang: &LoadedLang, rows: &[Vec<i16>]) -> Option<Self> {
-        use reborn_formats::{tables, tables_extra};
+    fn load(cache: &Path, lang: &LoadedLang, rows: &[Vec<i16>], level: u32) -> Option<Self> {
+        use reborn_formats::tables;
         let read = |i: u8| std::fs::read(cache.join(format!("tables/21_{i:03}.bin"))).ok();
-        // 00526f88 : aucun palier de fonctionnalité (+b08) à ce niveau.
-        if tables_extra::parse_21_018(&read(18)?)?
-            .iter()
-            .any(|t| t.unlock_level() == 2)
-        {
-            return None;
-        }
         let values = tables::parse_indexed_floats(&read(0)?)?;
-        let get = |i| values.iter().find(|v| v.index == i).map(|v| v.value);
-        let [nuts, coins] = amounts(get)?;
-        if get(817)? < 2. || get(824)? < 2. {
-            return None;
-        }
+        let [nuts, coins] = prize(level, |i| {
+            values.iter().find(|v| v.index == i).map(|v| v.value)
+        })?;
         let models = tables::parse_elements(&read(1)?)?;
         let offers = tables::parse_shop_entries(&read(2)?)?;
-        // 006aea64, 006afb3c et 006b0210. Ce profil neuf n'a qu'une
-        // offre de chaque type. 006b0450 impose l'ordre 0,1,2.
-        let mut selected = [None; 3];
-        for offer in offers.iter().filter(|o| o.category == 2) {
-            let m = models.iter().find(|m| m.name == offer.name)?;
-            if offer.flags != 0
-                || offer.field_44 != 0
-                || m.flags_a != [0; 4]
-                || m.v138 & 6 != 6
-                || m.list_a != [0]
-                || m.flag143 != 0
-                || selected.get_mut(usize::from(m.type_))?.replace(m).is_some()
+        let rank = u16::try_from(level).ok()?;
+        let acorn = match nuts {
+            ..=1 => 0x62,
+            2..=5 => 0x8a,
+            _ => 0x8b,
+        };
+        let mut icons = vec![
+            Icon::new(Sprite::load(cache, 0, &[acorn])?, acorn, false)?,
+            Icon::new(Sprite::load(cache, 0, &[0xd])?, 0xd, false)?,
+        ];
+        // 006b0450, ordre des trois classes standard dans les fiches 53,55,57.
+        for section in 0..=2 {
+            for (model, offer) in
+                reborn_core::shop::market_catalog(&models, &offers, &values, rank, section)?
             {
-                return None;
+                if offer.category == rank && icons.len() < 5 {
+                    icons.push(Icon::model(cache, model)?);
+                }
             }
         }
         if rows[27..=31].iter().any(|r| r[0] != 1 || r[5] != 4)
@@ -892,13 +902,7 @@ impl Rewards {
         Some(Self {
             // 005eaf58 et 00553c5c : trois offres, monde 0 seul.
             borders: Sprite::load(cache, rows[27][5], &[0x207, 0x1f2])?,
-            icons: [
-                Icon::new(Sprite::load(cache, 0, &[0x62])?, 0x62, false)?, // 005adb54
-                Icon::new(Sprite::load(cache, 0, &[0xd])?, 0xd, false)?,   // 005b39c8
-                Icon::model(cache, selected[0]?)?,                         // 005b3790
-                Icon::model(cache, selected[1]?)?,                         // 005bed58
-                Icon::model(cache, selected[2]?)?,                         // 005bf7c0
-            ],
+            icons,
             // 005b4644, 005b25c0 (01660e6a) et 005ac3a4.
             labels: [
                 format!("x{nuts}"),
@@ -917,7 +921,7 @@ impl Rewards {
         label: impl Fn(&str, Vec2),
     ) {
         // 005e0850 cas 0xb, +1d60 − +1d58 = 0x18, +b08 nul.
-        for i in 27..=31 {
+        for i in 27..27 + self.icons.len() {
             draw_sprite_alpha(
                 &self.borders,
                 if i <= 28 { 0x207 } else { 0x1f2 },
@@ -932,7 +936,9 @@ impl Rewards {
             let center = origin(i) + (size * 0.5).trunc();
             match i {
                 49 | 51 | 53 | 55 | 57 => {
-                    let icon = &self.icons[(i - 49) / 2];
+                    let Some(icon) = self.icons.get((i - 49) / 2) else {
+                        continue;
+                    };
                     let scale = (size / icon.size).min_element().min(1.);
                     draw_sprite_alpha(
                         &icon.sprite,
@@ -944,7 +950,7 @@ impl Rewards {
                 }
                 50 => label(&self.labels[0], center),
                 52 => label(&self.labels[1], center),
-                61 => label(&self.labels[2], center),
+                61 if self.icons.len() > 2 => label(&self.labels[2], center),
                 _ => {}
             }
         }
@@ -953,7 +959,7 @@ impl Rewards {
 
 pub(in crate::loading) struct LevelUp {
     emitter: std::cell::RefCell<Emitter>,
-    rewards: Option<Rewards>,
+    rewards: std::cell::RefCell<Option<Rewards>>,
     number: Option<String>,
     rows: Vec<Vec<i16>>,
     sprites: Vec<Sprite>,
@@ -966,6 +972,12 @@ pub(in crate::loading) struct LevelUp {
 }
 
 impl LevelUp {
+    pub(super) fn refresh(&self, cache: &Path, lang: &LoadedLang, level: u32) {
+        self.rewards
+            .replace(Rewards::load(cache, lang, &self.rows, level));
+        let seed = self.emitter.borrow().seed;
+        self.emitter.replace(Emitter::new(seed));
+    }
     pub(in crate::loading) fn load(cache: &Path, language: u8, lang: &LoadedLang) -> Option<Self> {
         let mut rows = records(&std::fs::read(cache.join("blobs/19_011.bin")).ok()?)?;
         if rows.len() != ZONES
@@ -1091,10 +1103,7 @@ impl LevelUp {
                     .ok()?
                     .as_millis() as u32,
             )),
-            rewards: Rewards::load(cache, lang, &rows).or_else(|| {
-                eprintln!("Panneau 0xb : récompenses de niveau 2 indisponibles (U038).");
-                None
-            }),
+            rewards: std::cell::RefCell::new(Rewards::load(cache, lang, &rows, 2)),
             number: lang.get("MessageLevel_Number").map(str::to_owned),
             rows,
             sprites,
@@ -1185,6 +1194,7 @@ impl LevelUp {
                     let header = &self.sprites[*slot].header;
                     // La mesure prime sur le modèle (`research/208`).
                     if let Some((pos, scale)) = measured_box(*row, width, height)
+                        .filter(|_| level < 10 || !matches!(*row, 4..=7))
                         .and_then(|rect| fit_frame(header, drawn_frame, rect))
                     {
                         // La mesure est en pixels logiques (`width` × `height`) ;
@@ -1218,6 +1228,7 @@ impl LevelUp {
                     };
                     let header = &self.sprites[*slot].header;
                     if let Some((pos, scale)) = measured_box(*row, width, height)
+                        .filter(|_| level < 10 || !matches!(*row, 4..=7))
                         .and_then(|rect| fit_frame(header, frame, rect))
                     {
                         draw_sprite_alpha(
@@ -1307,7 +1318,7 @@ impl LevelUp {
                 }
             }
         }
-        if let (2, Some(rewards)) = (level, &self.rewards) {
+        if let Some(rewards) = self.rewards.borrow().as_ref() {
             rewards.draw(&self.rows, unit, alpha, origin, label);
         }
         for piece in &self.pieces[split..] {
@@ -1366,14 +1377,14 @@ mod tests {
             846 => Some(0.5),
             _ => None,
         };
-        assert_eq!(amounts(setting), Some([1, 60]));
-        assert_eq!(amounts(|i| if i == 845 { None } else { setting(i) }), None);
+        assert_eq!(prize(2, setting), Some([1, 60]));
+        assert_eq!(prize(2, |i| if i == 845 { None } else { setting(i) }), None);
         assert_eq!(
-            amounts(|i| if i == 1008 { Some(2.) } else { setting(i) }),
+            prize(2, |i| if i == 1008 { Some(2.) } else { setting(i) }),
             None
         );
         assert_eq!(
-            amounts(|i| if i == 845 { Some(0.24) } else { setting(i) }),
+            prize(2, |i| if i == 845 { Some(0.24) } else { setting(i) }),
             Some([1, 70])
         );
     }

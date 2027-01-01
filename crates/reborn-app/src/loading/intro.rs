@@ -235,12 +235,13 @@ impl Cursor {
 }
 
 struct DialogueLine {
+    portrait: usize,
     text: String,
     side: usize,
 }
 
 // 005e1844 cas 55, mots de 32 bits à 0165b5e0 et 0165b5e4.
-const PORTRAIT_FRAMES: [usize; 2] = [8, 9];
+const PORTRAIT_FRAMES: [usize; 5] = [8, 9, 10, 11, 12];
 
 const INTRO_LINES: [(&str, usize); 6] = [
     ("Dialog_NewStoryDialog_1_1", 0),
@@ -343,6 +344,40 @@ impl Dialogue {
         )
     }
 
+    pub(super) fn level_story(
+        cache: &Path,
+        lang: &LoadedLang,
+        series: u32,
+        actors: &[(usize, usize)],
+    ) -> Option<Self> {
+        let header = load_header(cache, "1_000")?;
+        let mapping = glyph_mapping(
+            &std::fs::read_to_string(cache.join("fonts/glyph-map.json")).ok()?,
+            "1_000",
+        )?;
+        let advances = font_metrics(&header).0;
+        let keys: Vec<_> = (1..=actors.len())
+            .map(|i| format!("Dialog_NewStoryDialog_{series}_{i}"))
+            .collect();
+        let lines: Vec<_> = keys
+            .iter()
+            .zip(actors)
+            .map(|(key, &(_, side))| (key.as_str(), side))
+            .collect();
+        let mut dialogue = Self::build(
+            cache,
+            lang,
+            &header,
+            &mapping,
+            &advances,
+            &lines,
+            "suite de niveau",
+        )?;
+        for (line, &(actor, _)) in dialogue.lines.iter_mut().zip(actors) {
+            line.portrait = actor
+        }
+        Some(dialogue)
+    }
     fn build(
         cache: &Path,
         lang: &LoadedLang,
@@ -435,6 +470,7 @@ impl Dialogue {
                 format!("texte trop large pour {} : {key}", text_row[5])
             );
             lines.push(DialogueLine {
+                portrait: side,
                 text: wrapped,
                 side,
             });
@@ -642,7 +678,7 @@ impl Dialogue {
         };
         let mut portrait_pos = vec2(pos(portrait_anchor).x, pos(&self.rows[1]).y);
         if quete {
-            let frame = PORTRAIT_FRAMES[current.side];
+            let frame = PORTRAIT_FRAMES[current.portrait];
             let b = self
                 .portrait
                 .header
@@ -659,7 +695,7 @@ impl Dialogue {
             );
         }
         self.portrait.draw_oriented(
-            PORTRAIT_FRAMES[current.side],
+            PORTRAIT_FRAMES[current.portrait],
             portrait_pos * unit,
             unit * scale,
             current.side == 1,
