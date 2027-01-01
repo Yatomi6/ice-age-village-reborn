@@ -1,59 +1,76 @@
-# Prompt Codex — l'onglet Menu et tous ses menus
+# Prompt Codex — l'onglet Menu et tous ses sous-menus, fonctionnels
 
-Travaille en français. Lis `AGENTS.md`, `research/79-hud-habitat.md` et
-`docs/archive/progress/panneau-ui-1.md` (pistes **non prouvées**, à revérifier :
-« Menu / `MessageHUD_Tools_Menu` (i=91, `49e3a4` → `497640(UI, 0x0c)`) »).
+Travaille en français. Lis `AGENTS.md`, `research/79-hud-habitat.md`,
+`research/249-hud-composition.md` et `docs/archive/progress/panneau-ui-1.md`
+(piste **non prouvée**, à revérifier : « Menu / `MessageHUD_Tools_Menu`
+(i=91, `49e3a4` → `497640(UI, 0x0c)`) »).
 
 ## L'objectif
 
 L'**onglet Menu** du HUD (bouton `MessageHUD_Tools_Menu`, fiche **98** de la
-colonne d'actions de P0) et **tous ses menus** doivent fonctionner : ouvrir le
-panneau correspondant, y naviguer (pages, catégories, boutons), en sortir
-proprement, et « Retour » ramène à l'écran précédent.
+colonne d'actions de P0) doit ouvrir **son menu**, et **tous ses sous-menus**
+doivent être **fonctionnels** : on y entre, on navigue d'une page à l'autre, on
+revient en arrière, on ferme, et chaque bouton fait ce que fait l'original.
 
-Dans le client actuel, les cinq boutons de la colonne d'actions existent
-(`const ACTIONS` dans `crates/reborn-app/src/loading/hud.rs` : Shop 90,
-Breeding 86, Collection 84, Social 100, Menu 98) et leurs textes sont chargés,
-mais **les panneaux du menu ne sont pas décodés ni rendus**.
+Ce n'est pas « dessiner un panneau » : c'est la **chaîne complète** du menu de
+l'original (panneau principal + chaque sous-panneau qu'il ouvre + la sortie),
+reproduite depuis les sources.
+
+État actuel : dans `crates/reborn-app/src/loading/hud.rs`, les cinq boutons de la
+colonne d'actions existent (`const ACTIONS` : Shop 90, Breeding 86, Collection 84,
+Social 100, Menu 98) et leurs textes sont chargés, **mais aucun écran de menu
+n'est décodé ni rendu** ; seul le tiroir (`drawer_open`) existe.
 
 ## Ce qu'il faut établir (sources Ghidra)
 
 Dump : `~/tmp/reborn-exports/all.txt` (`python3 tools/cases.py --addr 0x… --show
---lines N`, `python3 tools/resumes.py --query menu`). Binaire :
+--lines N`, `python3 tools/resumes.py --query menu`, `python3 tools/cases.py
+--dossier 0x86` pour les chaînes). Binaire :
 `~/apks/iav_work/lib/arm64-v8a/libiceage.so` (adresse Ghidra = ELF + `0x100000`).
 
-1. **Le panneau du menu** : quel identifiant (`0x0c` ? un autre ?) et quelle
-   table `19_xxx` porte ses fiches ; sa géométrie (fond, boutons, textes).
-2. **Le contenu** : quels boutons (options, aide, langue, réglages, à propos…),
-   leurs clés `.LANG`, leurs icônes (fiche, planche, frame).
-3. **La navigation** : sous-pages ou sous-panneaux (`0x55`, `0x6d`… ?),
-   ouverture/fermeture, bouton retour, empilement dans `UI+0x240`.
-4. **Les effets réels** : ce que chaque bouton fait (changer la langue, couper le
-   son, quitter, ouvrir la boutique…). Ne branche que ce qui est sourcé — un
-   bouton dont l'effet est inconnu reste **affiché mais inactif** et listé en
-   `UNKNOWNS`.
-5. **Le tiroir / menu de pause** : est-ce le même panneau ou deux ? (le code
-   client a un `drawer_open` ; la source dit-elle qu'ils sont liés ?)
+1. **Le panneau du menu** : identifiant exact (`0x0c` ? autre ?), **table
+   `19_xxx`** qui porte ses fiches, géométrie (fond, boutons, textes), variantes
+   (pause ? village ? même panneau ?).
+2. **Le contenu** : chaque bouton — fiche (planche + frame), position, clé
+   `.LANG`, état (actif, grisé, verrouillé).
+3. **Les sous-menus** : **tous** ceux que le menu ouvre (options, aide/langue,
+   réglages, à propos, amis, crédits…). Pour chacun : identifiant, table,
+   fiches, contenu, et **le bouton/la condition qui l'ouvre**.
+4. **La navigation** : empilement dans `UI+0x240`
+   (`00497640` ouvre, `004bcc38` ferme, `005f68d0` → `0055e500` peint,
+   `00553e64` → `005540c4` met à jour, `0049d4c8` transition), bouton retour,
+   fermeture par croix ou clic hors panneau, ce que « Retour » fait quand on est
+   au premier niveau.
+5. **Les effets réels** : ce que chaque bouton change (langue, son, mode,
+   quitter…). **Un bouton dont l'effet n'est pas sourcé reste affiché mais
+   inactif**, et son inconnue va dans `UNKNOWNS.md`. On n'invente pas d'effet.
+6. **L'état du jeu** : le menu met-il le jeu en pause (temps figé ? caméra
+   figée ? entrées bloquées ?), et que se passe-t-il au retour ?
 
 ## Ce qu'il faut livrer
 
-1. **Une note** (`research/` numéro libre) : panneau, table, fiches, navigation,
-   effets, avec adresses.
-2. **L'implémentation** : le menu s'ouvre depuis le bouton 98, se dessine selon
-   sa table, ses boutons répondent, « Retour »/croix ferme, et les sous-menus
-   s'empilent correctement — sans casser le reste de P0 (barre du haut, tiroir,
-   colonne d'actions, messages du tutoriel).
-3. **Tests déterministes** : ouverture depuis le bouton 98, navigation entre
-   pages, fermeture, et non-régression des autres boutons.
-4. Vérification par **capture** (écran virtuel ou `REBORN_TEST_CAPTURE`).
+1. **Une note** (`research/` numéro libre) : panneau, tables, sous-menus,
+   navigation, effets, pausing — avec les adresses.
+2. **L'implémentation** : le menu s'ouvre depuis le bouton 98 ; il se dessine
+   selon sa table (données, pas de géométrie en dur) ; **chaque sous-menu
+   s'ouvre et se referme** ; « Retour »/croix remonte l'empilement jusqu'à
+   l'écran de jeu ; les boutons actifs réagissent, les inactifs sont grisés.
+   Sans casser le reste de P0 (barre du haut, tiroir, colonne d'actions,
+   messages du tutoriel) ni les écrans validés.
+3. **Tests déterministes** : ouverture depuis le bouton 98, entrée et sortie de
+   **chaque** sous-menu, retour au village, non-régression des autres boutons.
+4. **Vérification par capture** (écran virtuel ou `REBORN_TEST_CAPTURE`) : une
+   capture du menu et une de chaque sous-menu, comparées au comportement de
+   l'original.
 
 ## Règles
 
 - **Aucune valeur inventée** : provenance pour chaque constante (adresse, table,
-  clé `.LANG`, asset) ; sinon `UNKNOWNS.md`.
+  clé `.LANG`, asset) ; sinon `UNKNOWNS.md`. Aucun écran « en attendant ».
 - Ne casse rien de validé : démarrage, HUD et barre du haut, P19 et son fond,
   croix de fermeture, réplique de Sid, P24/P8, guidage, P6/P30, adoption,
-  éclosion, renommage du village, acteurs, ombres des oiseaux.
+  éclosion, renommage du village, acteurs, ombres des oiseaux, déplacement des
+  bâtiments et décorations.
 - Lancement : `REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh`
   (+ `REBORN_SAVE_ON=1`). **Aucune autre variable.**
 - Captures **hors dépôt**, invisibles chez le propriétaire :
