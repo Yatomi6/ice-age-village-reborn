@@ -115,3 +115,51 @@ dino, l'alignement 10 de la quantité et les variantes `665f6c`/`6660c8`/`666220
 du mode HD (le client suit la règle de la boutique). Le clic sur une carte
 (`498d84`, pose de l'objet : `4bcc38(0xd)`, `4da8c4`, `65d4f0`, `497fc8`,
 `6f0a28`) est décodé mais pas encore relié.
+
+## 5. Le bouton « Placer » d'une carte (`498d84`)
+
+Le clic sur une carte de l'inventaire est lié par `005e0850` cas 0x0d aux
+délégués `646334`…`64638c` → `498d84(UI, slot)`. Corps relu (402 lignes) :
+
+1. parcourt l'arbre du gestionnaire (`0069dac4`) pour retrouver le rang de
+   `UI+0x1050[slot]` et l'écrit en `UI+0x1150` ;
+2. `0069e9c0` rend la clé ; clé vide → fin ;
+3. garde du tutoriel `006f7e3c(world, 0, 0xd, 0xb | (rang−1)*3+0xe)` ;
+4. entité sélectionnée `ani_sloth` ou définition absente → dialogue
+   `MessageCannotUseCraftable` ;
+5. sinon : `sfx_ui_confirm`, `004bcc38(0xd)` (ferme P13), point de pose au
+   centre de l'écran (`DAT_0198695c >> 1`, `DAT_01986960 >> 1`) passé par
+   `00497504`, objet créé par `00666b94` + `00714304`, case cherchée par
+   `004da8c4` puis `0065d4f0`, `0073c23c`, `00497fc8` (mode pose),
+   `0073b768`, `UI+0xa45 = 1`, `UI+0x468 = objet`, `0073e0a8` (nom),
+   `006f0a28` (plante l'objet), et pour `item+0x30 == 2` la remise à zéro des
+   `+0x27c` puis `00499c54`.
+
+Le client réutilise son flux de pose de la boutique : la carte pose
+`hud.order` (coût 0, `slot: 0`) et un drapeau `from_inventory` ;
+`begin_purchase` appelle `Projection::preview_order` (`00497fc8`) et la
+validation (`finish_placement`) fait `scene.take_inventory` — une unité
+sort de l'inventaire. Une annulation laisse l'objet dans l'inventaire, alors
+que le binaire a déjà planté l'objet (`006f0a28`) : c'est la seule différence
+de séquence.
+
+## 6. Onglet Collections (P21, `19_021`)
+
+`005e0850` cas 0x15 envoie les fiches 39, 40 et 41 vers `005436e0(UI, 0..2,
+X, Y, état)` ; `X, Y` sont le **centre** de la fiche (`fiche.x + fiche.w >> 1`)
+et non son coin. `005436e0` découpe ensuite la grille avec les coordonnées
+**brutes** de la fiche 42 (`73f004(gfx, 19, 131, 910, 312)`, sans le décalage
+de panneau), dessine le fond `606` fiche 5 à `(X, Y)`, écrit le nom de la
+collection centré en `X + (fiche19.x − fiche5.x) + fiche19.w/2` = `X − 5`… et
+sa description à la même abscisse, puis appelle `0053fd04` pour le contenu :
+
+- cases 6 à 9 : `X + fiche(6+j).x − fiche5.x` (soit +1, +184, +366, −183) et
+  `Y + fiche(6+j).y − fiche5.y` (−35), moins 75 quand la collection compte
+  trois animaux (`DAT_019860d0 × 75`) ;
+- noms d'animaux : `X + (colonne − fiche5.x) + fiche21.x + fiche21.w/2` avec
+  la colonne `0, 1, 2, −1` × `(fiche7.x − fiche6.x)` = 183 ;
+- textes tracés depuis le **bord supérieur** de leur fiche (`53f500`,
+  `542f48`), pas depuis son centre.
+
+Le client suit ces trois points ; la seule incertitude restante est la
+verticale exacte des textes, `53f500` n'ayant pas été dépouillé plus avant.

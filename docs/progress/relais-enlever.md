@@ -37,7 +37,7 @@ Branche `agent/enlever-objet`, 1er janvier 2027. Problème **A** de
 
 ## Essais
 
-`cargo test --locked -p reborn-app` : 230 réussites, 14 ignorés. Les sept
+`cargo test --locked -p reborn-app` : 230 réussites, 15 ignorés. Les sept
 essais ajoutés sont déterministes, sans cache :
 `enlever_libere_la_grille_et_remplit_l_inventaire`,
 `enlever_un_decor_rend_une_entree_et_garde_les_autres_objets`,
@@ -101,6 +101,33 @@ REBORN_SAVE_ON=0 REBORN_P55_LANG=1 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpRE
 Reste à faire (U073) : le clic sur une carte (`498d84`) qui pose l'objet au
 centre de l'écran, le défilement horizontal `UI+0x864`, la sélection venue de
 l'objet du monde et les variantes HD des images.
+
+## Bouton « Placer » et onglet Collections
+
+Le clic sur une carte de l'inventaire est relié : `book::BookAction::Place`
+nomme la clé de l'objet, `hud` pose un ordre à coût nul marqué
+`from_inventory`, `loading.rs` appelle `begin_purchase` (aperçu de pose,
+`00497fc8`) et `finish_placement` débite l'inventaire
+(`Projection::take_inventory`). Une annulation laisse l'objet dans
+l'inventaire (le binaire l'a déjà planté).
+
+Onglet Collections : les ancrages sont revérifiés sur `005436e0` et
+`0053fd04`. Le centre de la fiche porte-porte reste l'ancre ; la découpe de la
+grille prend les coordonnées brutes de la fiche 42 `(19, 131, 910, 312)` comme
+le binaire, et les textes partent du bord supérieur de leur fiche
+(`top_center`) au lieu de son centre.
+
+Essai : `inventaire_journey` clique la carte du slot 2, vérifie l'aperçu de
+pose, confirme, et contrôle que l'objet revient au village et que l'inventaire
+passe de 2 à 1 (`/tmp/inventaire-pose.png`). Capture de l'onglet Collections :
+`/tmp/collections.png` (`collections_journey`).
+
+```bash
+eval "$(bash tools/infra/ecran-virtuel.sh start 1280x720)"
+REBORN_SAVE_ON=0 REBORN_P55_LANG=1 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
+  REBORN_TEST_CAPTURE=/tmp cargo test --locked -p reborn-app collections_journey \
+  -- --ignored --nocapture
+```
 
 ## Lancer depuis le worktree
 
