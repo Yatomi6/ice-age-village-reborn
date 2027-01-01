@@ -1677,4 +1677,73 @@ mod tests {
             get_screen_data().export_png(&path);
         });
     }
+
+    /// Contrôle des 36 animaux d'événement fusionnés depuis le pack 2015
+    /// (`reborn-import --animaux-2015`, voir `research/267-animaux-2015.md`).
+    ///
+    /// REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
+    ///   cargo test --locked -p reborn-app animaux_2015_fusion -- --ignored --nocapture
+    #[test]
+    #[ignore = "cache privé requis"]
+    fn animaux_2015_fusion() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let models = reborn_formats::tables::parse_elements(
+            &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
+        )
+        .unwrap();
+        let offers = reborn_formats::tables::parse_shop_entries(
+            &std::fs::read(cache.join("tables/21_002.bin")).unwrap(),
+        )
+        .unwrap();
+        let settings = reborn_formats::tables::parse_indexed_floats(
+            &std::fs::read(cache.join("tables/21_000.bin")).unwrap(),
+        )
+        .unwrap();
+        // 253 familles animales : le maximum publié par la liste serveur du
+        // 24 août 2015 (iris-config, research/266 §2).
+        let animals: Vec<_> = models
+            .iter()
+            .filter(|m| m.name.starts_with("ani_"))
+            .collect();
+        assert_eq!(animals.len(), 253);
+        let evenement: Vec<_> = animals
+            .iter()
+            .filter(|m| m.b60 != 0 || m.flags_a[3] != 0)
+            .collect();
+        assert_eq!(evenement.len(), 137, "101 déjà là + 36 fusionnés");
+        // Chacun a son offre 21_002 : prix, monnaie, seuil 0.
+        let mut avec_offre = 0;
+        for animal in &evenement {
+            let Some(offer) = offers.iter().find(|o| o.name == animal.name) else {
+                // 8 animaux de 3.6.9a n'ont aucune offre (dont les 5 de
+                // collection) : ils restent hors boutique.
+                continue;
+            };
+            assert!(offer.price > 0, "{} sans prix", animal.name);
+            assert!(
+                offer.flags == 0 || offer.flags == 1,
+                "{} : monnaie",
+                animal.name
+            );
+            assert_eq!(offer.category, 0, "{} : niveau requis", animal.name);
+            avec_offre += 1;
+        }
+        assert_eq!(avec_offre, 129);
+        // Planche `46_008.bin` : les anims 8, 19, 21, 32, 33, 36, 37 et 38
+        // existent dans la planche du 3.6.9a (39 animations, indices 0 à 38).
+        let meta = std::fs::read(cache.join("meta/46_008.bin"));
+        if let Ok(meta) = meta {
+            let header = reborn_formats::parse_bsprite_header(&meta).unwrap();
+            for anim in [8usize, 19, 21, 32, 33, 36, 37, 38] {
+                let entry = header.anims.get(anim).expect("animation de la planche");
+                assert!(entry.aframe_count > 0, "anim {anim} vide");
+            }
+        }
+        // P19 hors événement : le filtre 006aea64 écarte ces animaux (+0x61
+        // saisonnier, +0x63 promotionnel), comme 56 animaux de 3.6.9a.
+        let visible =
+            reborn_core::shop::market_catalog(&models, &offers, &settings, 1, 0, &|_| true)
+                .unwrap();
+        assert!(!visible.iter().any(|(m, _)| m.b60 != 0 || m.flags_a[3] != 0));
+    }
 }
