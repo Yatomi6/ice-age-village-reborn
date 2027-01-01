@@ -14,11 +14,24 @@ Le **dialogue de Sid** garde donc deux points ouverts (voir
 
 ## Nouveaux problèmes
 
-### A. Bouton « Enlever »
+### A. Bouton « Enlever » — **lot intégré le 1er janvier** (lot `enlever-objet`, `0b45f73` : rappel `004de6e0`, grille libérée, objet ajouté à l'inventaire, cartes de P13, bouton Placer). **Restent deux défauts, signalés par le propriétaire :**
 
 Le bouton **Enlever** (retirer un objet placé) **ne fonctionne pas** et ne
 **met rien dans l'inventaire**. L'objet retiré doit partir dans l'inventaire
 (onglet de collections / P13).
+
+#### A1. Alignement de l'interface de l'inventaire
+
+« L'UI pour l'interface de l'inventaire est **mal alignée** : les items sont dans
+leur case mais **les cases ne sont pas dans l'UI de l'inventaire**. »
+Les cartes (images, noms, prix) sont dessinées aux bonnes positions, mais le
+**cadre / les cases** de P13 sont décalés par rapport à l'interface.
+
+#### A2. Un animal replacé conserve ses animaux
+
+Quand un **animal (habitat) est sorti de l'inventaire pour être replacé** dans
+le village, il faut qu'il **ait préservé ses animaux** (sa famille) — l'habitat
+replacé doit retrouver les occupants qu'il avait avant d'être enlevé.
 
 ### B. Extensions de territoire
 
