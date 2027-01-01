@@ -1425,6 +1425,22 @@ fn market_tabs_capture() {
             hud.draw(&screen, size, 100000, None);
             get_screen_data().export_png(&format!("{root}/{name}.png"));
         };
+        // Même catalogue et même niveau : le changement d’âge doit suffire
+        // à recalculer la première pose sans modifier la carte voisine.
+        hud.open_catalog(0, 1000).unwrap();
+        let cards = &hud.market.as_ref().unwrap().cards;
+        assert!(cards[0].baby && !cards[1].baby);
+        let baby = cards[0].frame;
+        let neighbor = (cards[1].title.clone(), cards[1].frame);
+        hud.members.set(4);
+        hud.open_catalog(0, 1000).unwrap();
+        let cards = &hud.market.as_ref().unwrap().cards;
+        assert!(!cards[0].baby);
+        assert_ne!(cards[0].frame, baby);
+        assert_eq!((cards[1].title.clone(), cards[1].frame), neighbor);
+        snapshot(&hud, "p19-adulte");
+        hud.members.set(2);
+        next_frame().await;
         for id in [0, 1, 2, 7, 10] {
             hud.open_catalog(id, 1000).expect("catégorie");
             snapshot(&hud, &format!("onglet-{id}"));

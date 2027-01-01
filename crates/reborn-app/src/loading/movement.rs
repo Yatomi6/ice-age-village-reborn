@@ -1116,6 +1116,15 @@ mod tests {
 
 #[cfg(test)]
 impl Projection {
+    pub(in crate::loading) fn select_initial_for_test(&mut self, now: u64) {
+        self.passage.begin(0);
+        self.update_camera(now, Stage::Exhausted, false).unwrap();
+        self.begin_arrival(7, 0);
+        let index = self.objects.iter().position(|o| o.residents).unwrap();
+        self.edit = Edit::Selected(index);
+        self.production_starts[index] = Some(p6_clock::now_ms());
+    }
+
     pub(in crate::loading) fn ready_for_test(&mut self, now: u64, width: i32) -> Vec2 {
         let i = self.objects.iter().position(|o| o.residents).unwrap();
         let item = self.objects[i];

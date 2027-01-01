@@ -3370,12 +3370,12 @@ mod tests {
                 })
                 .unwrap();
             let avant = hud.nursery_spent.get();
-            let models = reborn_formats::tables::parse_elements(
-                &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
-            )
-            .unwrap();
-            let model = models.iter().find(|m| m.name == family.species()).unwrap();
-            hud.select_family(model).unwrap();
+            let scene = screen.projection.as_mut().unwrap();
+            scene.select_initial_for_test(90000);
+            scene.sync_births(&hud, 70000);
+            assert_eq!(scene.selected_habitat(), Some(true));
+            hud.select_family(scene.selected_element().unwrap())
+                .unwrap();
             assert_eq!(
                 hud.selection_action(true, button, 960),
                 Some(ObjectAction::Buy)
@@ -3385,26 +3385,36 @@ mod tests {
             let capture = std::env::var("REBORN_TEST_CAPTURE").ok();
             let size = [screen_width() as u32, screen_height() as u32];
             if let Some(root) = &capture {
-                let w = (screen_width() * REFERENCE_HEIGHT / screen_height()) as u32;
-                let unit = vec2(
-                    screen_width() / w as f32,
-                    screen_height() / REFERENCE_HEIGHT,
-                );
                 clear_background(BLACK);
-                hud.selected_family.as_ref().unwrap().panel.draw(
-                    &hud,
-                    &screen,
-                    unit,
-                    w as i32,
-                    90000,
-                    Viewport::new([w, 640], size).unwrap(),
-                );
+                screen
+                    .projection
+                    .as_mut()
+                    .unwrap()
+                    .draw(size, 90000, Stage::Exhausted, false, false, false)
+                    .unwrap();
+                hud.draw(&screen, size, 90000, None);
                 get_screen_data().export_png(&format!("{root}/p6.png"));
                 next_frame().await;
             }
-            assert!(hud.buy_selected(90000));
+            // Le relâchement doit traverser le vrai branchement de loading.rs.
+            screen.dialogue_open = false;
+            screen.preview = Some(hud);
+            while screen
+                .projection
+                .as_ref()
+                .unwrap()
+                .passage
+                .sample((get_time() * 1000.) as u64)
+                .and_then(|(_, _, ms)| ms)
+                .is_none()
+            {
+                next_frame().await;
+            }
+            assert!(screen.release_at([960, 640], button));
+            assert_eq!(screen.projection.as_ref().unwrap().selected_habitat(), None);
+            let mut hud = screen.preview.take().unwrap();
             if let Some(root) = &capture {
-                hud.draw(&screen, size, 90000, None);
+                hud.draw(&screen, size, hud.step_started.get(), None);
                 get_screen_data().export_png(&format!("{root}/p30.png"));
                 next_frame().await;
             }
