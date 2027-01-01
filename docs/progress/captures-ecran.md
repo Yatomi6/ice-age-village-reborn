@@ -18,6 +18,20 @@ bash tools/infra/ecran-virtuel.sh stop     # à la fin
 (sans mot de passe, partagé) et exporte `DISPLAY`. Tout ce qui tourne dans ce
 `DISPLAY` — le client, `import`, `xdotool` — reste **invisible**.
 
+L'écran `:97` est **partagé entre agents** : un autre lot qui appelle
+`ecran-virtuel.sh stop` tue la connexion du client en cours (`X connection to
+:97 broken`, code de sortie 1). Relancer `ecran-virtuel.sh start` juste avant
+chaque action et refaire la séquence si elle tombe.
+
+Pour un panneau de surimpression comme le menu de debug :
+
+```bash
+REBORN_DEBUG_MENU=open REBORN_P55_LANG=1 ./dev run /var/tmp/reborn-p55.qVWSpREh &
+sleep 14
+xdotool mousemove 285 368 click 1     # bouton « Sauter » du panneau
+import -window root /tmp/menu-debug.png
+```
+
 Vérifié le 31 décembre 2026 : le client s'y lance, `import -window root` rend un
 PNG 1280 × 720 du jeu.
 
