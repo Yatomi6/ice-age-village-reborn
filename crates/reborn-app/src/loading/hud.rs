@@ -3752,6 +3752,19 @@ pub(in crate::loading) fn guide6_target_hit(polygon: [[f32; 2]; 4], p: Vec2) -> 
 }
 
 impl Labels {
+    /// Charge un atlas de glyphes du cache (`1_000`, `1_006`…) avec ses
+    /// avances ; aucun texte n'est pré-rendu.
+    fn load(cache: &Path, name: &str) -> Option<Self> {
+        let header = load_header(cache, name)?;
+        let texture = load_font_texture(&cache.join(format!("textures/{name}.png")), &header)?;
+        Some(Self {
+            advances: font_metrics(&header).0,
+            header,
+            texture,
+            texts: Vec::new(),
+        })
+    }
+
     fn font(&self) -> Option<Font<'_>> {
         self.font_with_map(None)
     }

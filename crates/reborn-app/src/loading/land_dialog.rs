@@ -322,7 +322,7 @@ impl Dialog {
 /// Panneau d'achat d'une extension (P14, table `19_020`, `00516210`).
 ///
 /// Fiches : 0 fond (30_003 f0), 1 croix (28_000 f12), 2 personnage
-/// (36_000 f2), 3 panneau interne (28_002 f16), 4 titre, 5 message,
+/// (36_000 f2), 3 panneau interne (28_002 f16), 4 message, 5 titre,
 /// 6/12 cartes (28_001 f0) avec titre 7/13, barre verte et prix 8/9 et 14/15,
 /// illustration 10/16 (`24_004` f105). La troisième carte (18..23) n'est pas
 /// peinte : le monde glace n'a que deux monnaies (`00516210` variante 0).
@@ -333,6 +333,20 @@ pub(super) enum PanelClick {
     Coins,
 }
 
+/// Croix de fermeture : la fiche 1 de `19_020` porte la frame 12 de `28_000`
+/// (rectangle rouge uni 54 × 54), mais la mesure de l'original à
+/// 1920 × 1080 montre un **disque** rouge de 53 unités : c'est la frame 70
+/// de la même planche (module 146, disque 53 × 53 centré dans une boîte
+/// 62 × 61, mêmes modules d'X 44 et 43). Choix par mesure (`research/276`).
+/// La zone de clic reste celle de la fiche (frame 12).
+const CROSS_FRAME: usize = 70;
+
+/// Police `0x520` du titre de P14 (`00542f48`, `mov w1, #0x520` à
+/// `005916e0`) : `research/76` §2.13 la donne pour `1_006` quand `w20` est
+/// vrai, sinon `1_000`. La mesure de l'original (capitales grasses de 31 px)
+/// tranche pour `1_006`.
+const TITLE_ATLAS: &str = "1_006";
+
 pub(super) struct Panel {
     rows: Vec<Vec<i16>>,
     background: Sprite,
@@ -342,6 +356,7 @@ pub(super) struct Panel {
     art: Sprite,
     hero: Sprite,
     icon: Sprite,
+    title_face: Labels,
     title: String,
     message: String,
     acorn_label: String,
@@ -367,16 +382,13 @@ impl Panel {
         let ui = Sprite::load(
             cache,
             rows[1][5],
-            &[
-                rows[1][6] as usize,
-                rows[8][6] as usize,
-                rows[14][6] as usize,
-            ],
+            &[CROSS_FRAME, rows[8][6] as usize, rows[14][6] as usize],
         )?;
         let cards = Sprite::load(cache, rows[6][5], &[rows[6][6] as usize])?;
         let art = Sprite::load(cache, rows[10][5], &[rows[10][6] as usize])?;
         let hero = Sprite::load(cache, rows[2][5], &[rows[2][6] as usize])?;
-        let icon = Sprite::load(cache, 0, &[29, 182])?;
+        let icon = Sprite::load(cache, 0, &[29, 22])?;
+        let title_face = Labels::load(cache, TITLE_ATLAS)?;
         Some(Self {
             rows,
             background,
@@ -386,6 +398,7 @@ impl Panel {
             art,
             hero,
             icon,
+            title_face,
             title: lang.get("MessageBuyExpansionTitle")?.to_owned(),
             message: lang.get("MessageBuyExpansion")?.to_owned(),
             acorn_label: lang.get("MessageBuyExpansion1")?.to_owned(),
@@ -527,11 +540,9 @@ impl Panel {
             &screen.advances,
             hud.space,
             hud.line_height,
-        );
-        // Chaque fiche est peinte à sa position du modèle plus le décalage
-        // d'alignement (`005536bc`), avec le facteur d'échelle de ses
-        // drapeaux (`0054313c`) : aucune autre échelle (le facteur HD 4/3
-        // des fiches 0 et 3 n'a aucune source).
+        )
+        .with_space_frame(1);
+        // Ancre et échelle HD du décor, voir research/274.
         let sprite = |i: usize| {
             let (pos, scale) = self.place(i, w);
             (pos * unit, unit * scale)
@@ -543,7 +554,8 @@ impl Panel {
         let (at, scale) = sprite(3);
         self.inner.draw(self.rows[3][6] as usize, at, scale);
         let (at, scale) = sprite(1);
-        self.ui.draw(self.rows[1][6] as usize, at, scale);
+        // Disque mesuré 3 px plus bas à 1080p (research/276).
+        self.ui.draw(CROSS_FRAME, at + vec2(0., 2. * unit.y), scale);
         // Cartes : leur abscisse vient de `00516210` (`card_centers`), leur
         // ordonnée de la fiche.
         for (slot, bg, bar, art) in [(0usize, 6usize, 8usize, 10usize), (1, 12, 14, 16)] {
@@ -556,7 +568,16 @@ impl Panel {
                 (art, &self.art, self.rows[art][6] as usize),
             ] {
                 let (pos, scale) = self.place(i, w);
-                sheet.draw(frames, vec2(cx as f32, pos.y) * unit, unit * scale);
+                let mut at = vec2(cx as f32, pos.y) * unit;
+                if i == bg {
+                    // Aligner le bord supérieur de la trame, sans déplacer
+                    // l’illustration ni la barre (mesure 1920 × 1080, note 276).
+                    let Some(bounds) = sheet.header.frames[frames].bounds else {
+                        continue;
+                    };
+                    at.y = card_origin_y(pos.y, bounds.y, unit.y * scale.y);
+                }
+                sheet.draw(frames, at, unit * scale);
             }
         }
         let center = |i: usize| {
@@ -570,9 +591,26 @@ impl Panel {
             let vy = self.pos(i, w).y + f32::from(r[6] >> 1);
             self.card_centers(w)[slot].map_or(center(i), |cx| vec2(cx as f32, vy))
         };
+        // Titre : `00542f48` — ombre noire à +1 et `alpha/3`, puis le texte en
+        // palette 0 (blanche), police `0x520` (voir `TITLE_ATLAS`).
+        if let Some(title_font) = self.title_face.font_with_map(screen.mapping.as_deref()) {
+            let title_font = title_font.with_space_frame(1);
+            let scale =
+                (f32::from(self.rows[5][5]) / title_font.line_width(self.title.as_str())).min(1.);
+            let at = center(5) + vec2(0., baseline(&self.title_face.header, scale));
+            for (delta, tint, alpha) in [(1., [0.; 3], 85. / 255.), (0., [1.; 3], 1.)] {
+                let mut item = loading_text(
+                    &title_font,
+                    self.title.as_str(),
+                    (at + Vec2::splat(delta)).to_array(),
+                );
+                item.scale = [scale; 2];
+                item.effect.alpha = alpha;
+                screen.paint(&compose(view, &[item]), tint, &self.title_face.texture);
+            }
+        }
         for (i, slot, text, tint) in [
-            (5usize, None, self.title.as_str(), [1.; 3]),
-            (4, None, self.message.as_str(), [1.; 3]),
+            (4usize, None, self.message.as_str(), [1.; 3]),
             // Libellés des cartes : bleu foncé sur le fond clair (LABEL_TINT).
             (7, Some(0), self.acorn_label.as_str(), LABEL_TINT),
             (13, Some(1), self.coin_label.as_str(), LABEL_TINT),
@@ -592,30 +630,45 @@ impl Panel {
         }
         for (i, slot, text, frame) in [
             (9usize, 0usize, self.acorns_text.as_str(), 29usize),
-            (15, 1, self.coins_text.as_str(), 182),
+            (15, 1, self.coins_text.as_str(), 22),
         ] {
             if self.card_centers(w)[slot].is_none() {
                 continue;
             }
-            let advance = self
-                .icon
-                .header
-                .frames
-                .get(frame)
-                .and_then(|f| f.bounds)
-                .map_or(0., |b| f32::from(b.w));
+            // Icônes de P14 (research/269). Comme CoinPrice, inclure
+            // le décalage du module dans l’avance avant de centrer.
+            let Some(bounds) = self.icon.header.frames[frame].bounds else {
+                continue;
+            };
+            let advance = f32::from(bounds.x) + f32::from(bounds.w);
             let width = font.line_width(text) + advance;
             let scale = (f32::from(self.rows[i][5]) / width).min(1.);
-            let mut at =
-                on_card(i, slot) + vec2(-width * scale / 2., baseline(&screen.font_header, scale));
+            let mut at = on_card(i, slot)
+                + vec2(
+                    -(width * scale / 2.).floor(),
+                    baseline(&screen.font_header, scale),
+                );
             // L'icône précède le montant dans la zone de prix.
             self.icon.draw(frame, at * unit, unit * scale);
             at.x += advance * scale;
-            let mut item = Item::new(Content::Text(&font, text, Align::Left), at.to_array());
-            item.scale = [scale; 2];
-            screen.paint(&compose(view, &[item]), [1.; 3], &screen.font_atlas);
+            // Ombre du montant comme le titre (00542f48).
+            for (offset, tint, alpha) in [(1., [0.; 3], 1. / 3.), (0., [1.; 3], 1.)] {
+                let mut item = Item::new(
+                    Content::Text(&font, text, Align::Left),
+                    (at + Vec2::splat(offset)).to_array(),
+                );
+                item.scale = [scale; 2];
+                item.effect.alpha = alpha;
+                screen.paint(&compose(view, &[item]), tint, &screen.font_atlas);
+            }
         }
     }
+}
+
+/// Le haut de 28_001 f0 tombe à 524 px pour 311 × 1080 / 640.
+fn card_origin_y(y: f32, top: i16, unit: f32) -> f32 {
+    let offset = f32::from(top) * unit;
+    (y * unit + offset).floor() - offset
 }
 
 /// Ancre horizontale du panneau : la fiche `28_002` (identifiant 202), comme
@@ -730,6 +783,15 @@ mod tests {
         assert_eq!(card_x(&rows, 0, 1), Some(738));
         assert_eq!(card_x(&rows, 3, 0), Some(595));
         assert_eq!(card_x(&rows, 3, 1), None);
+    }
+
+    #[test]
+    fn p14_card_top_matches_the_first_non_blue_scanline() {
+        // 19_020 fiches 6 et 12, 28_001 f0, research/276.
+        let unit = 1080. / REFERENCE_HEIGHT;
+        let y = card_origin_y(440., -129, unit);
+        assert_eq!(y - 129. * unit, 524.);
+        assert_eq!(y + 129. * unit, 524. + 258. * unit);
     }
 
     #[test]
