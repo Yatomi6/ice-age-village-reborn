@@ -8,14 +8,73 @@ les remplace.
 Règle d'or inchangée : aucune valeur inventée, `UNKNOWNS.md` quand la source
 manque.
 
-## Ouverts
+## Ouverts (signalés le 2 janvier 2027)
 
-Aucun point de la liste du propriétaire n'est ouvert au 2 janvier 2027 : les
-cinq derniers signalements sont corrigés et attendent l'essai du propriétaire.
+### P. Attractions et bâtiments affichés à 50 %
+
+Les **attractions et d'autres bâtiments** ont vu leur **affichage réduit de
+50 %** sans raison, alors que leur **hitbox de placement** dans le village est
+restée correcte.
+
+### Q. Achat de l'oiseau à gros bec
+
+L'**achat de l'oiseau à gros bec** (`ani_gastornis`, 3 000 pièces) **ne
+fonctionne pas** en boutique, alors que tous les autres animaux s'achètent
+correctement. Traces `P19 : …` en place (`fc35a19`) ; le log du dernier essai
+ne contient aucun clic en boutique.
+
+### R. Quêtes réalisables sans avoir vu leur bulle
+
+Les quêtes ne doivent **pas** être réalisables uniquement quand leur **bulle a
+été vue** : on peut ne pas avoir vu la quête et la réaliser. Aujourd'hui
+l'inverse se produit (la quête ne progresse/se termine qu'après la bulle).
+
+### S. Tuto : caméra et panneau de Sid au moment de la bulle
+
+Au moment où l'on doit **cliquer sur la bulle de quête**, l'affichage du
+**panneau de dialogue de Sid** n'est pas bon : la **caméra est trop haute** —
+la **bulle de quête** doit apparaître **en bas de la caméra** et le **panneau de
+dialogue plus au centre**.
+
+### T. Bulles de quête visibles seulement à partir d'un zoom
+
+Les **bulles de quête** ne doivent être visibles qu'**à partir d'un certain
+niveau de zoom**.
+
+### U. Monticules de neige trop gros et sans ressource
+
+Les **monticules de neige** sont **trop gros** et **ne donnent aucune
+ressource** (lot `monticules-neige` du 2 janvier : MVP livré, à reprendre).
+
+### V. Pastilles de récolte un peu trop hautes
+
+Les **pastilles de récolte** (œufs, etc.) sont un **tout petit peu trop
+hautes**.
+
+### W. Overlay de déplacement pendant l'appui
+
+Quand on **déplace une entité** et qu'on **reste appuyé** pendant le
+déplacement, l'**overlay** (flèche verte / pivotement / croix rouge) **ne doit
+pas être visible**.
+
+### X. Zone d'influence des décorations : contour, pas de remplissage
+
+La **zone d'influence** des décorations, visible pendant leur **déplacement**,
+doit être un **contour bleu**, **sans remplissage** (lot `relais-deco-zone-bonus`
+du 2 janvier : remplissage alpha 0,2 en 5 passes, à remplacer par un contour).
+
+### Y. Pourcentages du déplacement un peu plus bas
+
+Les **pourcentages** affichés pendant le **déplacement** d'une décoration
+doivent être **un peu plus bas**.
+
+### Z. Carte cassée au niveau des océans
+
+La **carte est complètement cassée** au niveau des **océans**.
 
 ## Corrigés — essai propriétaire en attente (2 janvier 2027)
 
-### C. Monticules de neige — MVP livré
+### C. Monticules de neige — MVP livré (voir **U** pour les retours)
 
 Les **amas de neige** interactifs sont implémentés : spawn sur les parcelles
 ouvertes (plafond 10, intervalles et croissance lus dans `21_000`, gate niveau
@@ -25,7 +84,7 @@ L'entrée QA « Amas de neige » du menu debug (`F1`, onglet Progression) permet
 de les poser pour l'essai. Limites : U101, U102. Note :
 [relais-monticules-neige](relais-monticules-neige.md).
 
-### E. Déplacement des décorations : zone et bonus — corrigé
+### E. Déplacement des décorations : zone et bonus — corrigé (voir **X**, **Y**)
 
 Pendant le **déplacement d'une décoration**, la **zone d'influence** (empreinte
 + 3 tuiles, `#29adff` alpha 0,2 en 5 passes) et les **bulles de bonus**
@@ -35,28 +94,13 @@ boutique/inventaire suit le même chemin. La transposition de `bonus_for` sur
 les décors non carrés est corrigée. Limites : U100. Note :
 [relais-deco-zone-bonus](relais-deco-zone-bonus.md).
 
-### 13. Fenêtre de dialogue de Sid — corrigée
+### 13. Fenêtre de dialogue de Sid — corrigée (voir **S** pour le tuto)
 
 La bulle P55 `QuestGiver` utilise la règle de hauteur de `00619f8c` (ligne
 comptée en plus, marge 30), garde le centre mesuré 227/640, rattache sa queue et
 ne mord plus la flèche orange (plafond −75 u). Le texte anglais retrouve ses
 3 lignes. Limites : U104. Note :
 [relais-sid-dialogue-haut](relais-sid-dialogue-haut.md).
-
-### 15. Fenêtre bleue « vie de famille » — corrigée
-
-La taille de P24 (`19_024`, `28_002` au profil HD 1,33) est vérifiée par test ;
-le **voile plein écran blanc alpha `0x66`** de `005f68d0`/`FUN_00740224` est
-posé avant les fiches de P24 et P8. Limites : U103. Note :
-[relais-fenetre-famille](relais-fenetre-famille.md).
-
-### O. Renommage du village après le tutoriel — corrigé
-
-Le panneau `0x33` est repeint au profil HD (cadre `28_002`, champ), avec la
-croix disque `f70`/`f71` dans l'anneau, le titre `1_000` et le bouton
-`MainContinue` en `1_003`, un champ aligné à gauche avec curseur et sélection,
-la répétition clavier, Ctrl+C/V/X, et Échap qui annule. Limites : U099. Note :
-[relais-renommage-ui](relais-renommage-ui.md).
 
 ## Fermés (validés par le propriétaire)
 
@@ -75,6 +119,9 @@ la répétition clavier, Ctrl+C/V/X, et Échap qui annule. Limites : U099. Note 
   `MessageFamilyComplete_Info`.
 - **N** — pourcentage de la décoration : teinte et police (`0x51a`, `LABEL_TINT`).
 - **I** — éclosion : cœurs en frottant les œufs, alignement pièces / nombre.
+- **15** — fenêtre bleue « vie de famille » : taille de P24 et voile plein écran.
+- **O** — renommage du village après le tutoriel : panneau `0x33` repeint au
+  profil HD (cadre, champ, croix, boutons).
 - Points d'origine : flèches vertes/orange, police des catégories, barre du haut
   (V5), visibilité du HUD, montée de niveau, nom du bébé, nurserie, Manny et
   Sid, onglet de quête « 1 » et indice glissant, clic sur la bulle pendant le
