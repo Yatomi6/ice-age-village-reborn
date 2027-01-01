@@ -115,6 +115,24 @@ affiché par P19 est lu sur les slots 0, 1 et 3
 - `hud.rs` traite cet ordre comme celui d'une attraction : solde
   vérifié (`008087d0`), aperçu de pose (`004d68c0`, `00531dc4`), puis
   débit à la confirmation (`004dcfd0`, `004dd20c`).
+
+### Bâtiments des onglets Spécial et Amis
+
+`0049814c` crée l'entité à poser selon `00665054(type, sous-type)` :
+
+| Type | Sous-type | Classe | Pose |
+|---|---|---|---|
+| 1 | 0 | `0070ee54` | priorité 3 (`00721160`) |
+| 2 | 1, 4 / 2, 3 / 2, 5 | `00713e80` | `map_priority` |
+| 3 | 0 | `007b2bb4` → `0072136c` → `0070ee54` | comme une attraction |
+| 3 | 1 | `0072136c` → `0070ee54` | comme une attraction |
+| 3 | 3, 4, 6, 7, 9 | `00715628`, `0071c2d8`… | entités d'événement, hors pose |
+| 4 | 0 | réutilise `param_1 + 0x378` | aucun objet créé (U071) |
+
+L'ordre de pose suit donc `placeholder` (types 1, 2 et 3 sous-types 0 et
+1) et le slot du portefeuille vient de `displayed_balance_index` : un
+article Amis (drapeau 3) arme un ordre sur la case 2, refusé tant que le
+solde de cœurs est nul.
 - `village.rs` : `finish_move` rend le rang de l'objet validé et
   `arrive_family` (0070bdd0) attache la famille de l'habitat acheté
   (effet 2 de `0070bd80`). `Sheet::load` accepte les planches `48_001`
@@ -124,8 +142,9 @@ affiché par P19 est lu sur les slots 0, 1 et 3
 
 - Le dialogue de fonds insuffisants par monnaie (table `01658fa8`) et
   son `sfx_ui_denied` ne sont pas décodés : le refus est muet.
-- L'effet d'achat des articles de type 3 (déblocage de mini-jeu, packs,
-  projets) n'est pas raccordé ; seule la carte et son prix sont rendus.
+- Les articles de type 3 hors sous-types 0 et 1 (déblocage de mini-jeu,
+  packs, projets) et les habitats de type 4 restent sans effet : la
+  classe de leur entité n'est pas décodée.
 - La famille de l'habitat acheté n'existe que pour les planches dont
   le facteur est sourcé (`48_000` à 1, `48_001`–`48_014` à 1,33) et
   sans animation alternative (`v134` négatif) : les autres espèces

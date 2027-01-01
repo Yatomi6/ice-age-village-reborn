@@ -95,6 +95,15 @@ impl Card {
     }
 }
 
+/// Modèles que la boutique pose dans le village (`0049814c`).
+///
+/// - types 1 et 2 : attractions et décorations ([map_priority]) ;
+/// - type 3 sous-types 0 et 1 : `007b2bb4` et `0072136c` héritent du
+///   classe d'attraction `0070ee54`, donc même pose.
+fn placeable(model: &reborn_formats::tables::ElementDef) -> bool {
+    matches!(model.type_, 1 | 2) || (model.type_ == 3 && matches!(model.subtype, 0 | 1))
+}
+
 // 0054313c : bit 0 de +0x38, UI+824. La hauteur de référence reste 640.
 fn static_scale(unit: Vec2, w: i32, flags: i16) -> Vec2 {
     if flags & 1 != 0 {
@@ -563,14 +572,20 @@ impl Market {
                 scale,
                 shift,
                 title,
-                order: if free_level.is_some() && lock.is_none() && matches!(model.type_, 1 | 2) {
-                    // 004dcfd0, 00668864, 01658630, hors promotions.
+                order: if free_level.is_some() && lock.is_none() && placeable(model) {
+                    // 004dcfd0, 00668864, 01658630, hors promotions. Le slot
+                    // de la monnaie vient de `+0x6c` : 0 pièces, 1 glands,
+                    // 3 cœurs (case 2 du portefeuille affiché).
                     let (slot, cost) = reborn_formats::shop::placement_cost(offer, 100.);
-                    (slot <= 1 && cost == value).then(|| Order {
-                        name: model.name.clone(),
-                        slot: usize::from(slot),
-                        cost,
-                    })
+                    (cost == value)
+                        .then(|| {
+                            reborn_core::shop::displayed_balance_index(slot).map(|slot| Order {
+                                name: model.name.clone(),
+                                slot,
+                                cost,
+                            })
+                        })
+                        .flatten()
                 } else {
                     None
                 },
@@ -1339,6 +1354,43 @@ fn market_tabs_capture() {
             .draw(size, 100000, Stage::Exhausted, false, false, false)
             .unwrap();
         get_screen_data().export_png(&format!("{root}/village-animal.png"));
+        // Spécial : un bâtiment (type 3, sous-type 0/1) suit la même pose.
+        hud.open_catalog(7, 1000).unwrap();
+        let special = {
+            let market = hud.market.as_ref().unwrap();
+            market
+                .cards
+                .iter()
+                .filter(|c| c.lock.is_none())
+                .filter_map(|c| {
+                    let o = c.order.as_ref()?;
+                    let p = market.pos(c.row + 2, width) + vec2(0., c.dy + market.scroll);
+                    market.in_row(143, p, width).then_some((o.clone(), p))
+                })
+                .find(|(o, _)| after[o.slot] >= o.cost)
+                .expect("bâtiment spécial achetable")
+        };
+        eprintln!(
+            "Bâtiment spécial essayé : {} ({}, case {})",
+            special.0.name, special.0.cost, special.0.slot
+        );
+        hud.market.as_mut().unwrap().drag(special.1, width, true);
+        assert!(hud.release_at(size, special.1 * unit, 3000, None));
+        assert!(hud.order.is_some(), "ordre de pose du bâtiment spécial");
+        hud.begin_purchase(&mut scene);
+        assert!(scene.moving(), "aperçu de pose du bâtiment spécial");
+        hud.finish_placement(&mut scene, true, 200000);
+        assert!(!scene.moving());
+        let final_wallet = hud.wallet(family);
+        assert_eq!(
+            final_wallet[special.0.slot],
+            after[special.0.slot] - special.0.cost
+        );
+        clear_background(BLACK);
+        scene
+            .draw(size, 200000, Stage::Exhausted, false, false, false)
+            .unwrap();
+        get_screen_data().export_png(&format!("{root}/village-special.png"));
         // Monnaie 3 (curseur Amis) : solde nul, l'achat est refusé.
         hud.open_catalog(10, 1000).unwrap();
         let celui = {
@@ -1362,7 +1414,7 @@ fn market_tabs_capture() {
             hud.market.as_mut().unwrap().drag(p, width, true);
             assert!(hud.release_at(size, p * unit, 2000, None));
             assert!(hud.order.is_none(), "fonds insuffisants");
-            assert_eq!(hud.wallet(family), after, "fonds insuffisants");
+            assert_eq!(hud.wallet(family), final_wallet, "fonds insuffisants");
         }
     });
 }

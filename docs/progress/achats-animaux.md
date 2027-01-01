@@ -37,6 +37,10 @@ lequel on ne peut même pas aller ». Décodage et mesures :
 - La carte du bébé garde son flux (`card.baby` → `Release::Purchase`,
   `004e2bd0`) ; seule la carte de l'habitat quand il peut accueillir un
   nouveau membre porte le prix de famille.
+- Les bâtiments des onglets Spécial et Amis se posent aussi : l'ordre
+  accepte les types 1, 2 et les sous-types 0 et 1 du type 3 (classe
+  d'attraction `0070ee54`) et prend le slot de la monnaie dans
+  `displayed_balance_index` (pièces, glands, cœurs).
 
 ## Vérifications
 
@@ -49,6 +53,8 @@ REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh REBORN_TEST_CAPTURE=/tmp/shots \
 - `ani_sloth2` (10 glands) acheté : solde `[5000, 20, 0]` →
   `[5000, 10, 0]`, `scene.moving()` vrai après `begin_purchase`,
   l'habitat posé porte sa famille (`has_family`) ;
+- `spe_kungfuscrat` (1 000 pièces, onglet Spécial) acheté : ordre armé,
+  aperçu de pose, débit à 4 000 pièces, bâtiment posé dans le village ;
 - captures (hors dépôt) : `/tmp/shots/onglet-{0,1,2,7,10}.png`,
   `pose-animal.png`, `village-animal.png` — l'onglet Amis montre le
   cœur de monnaie et `13/13 Unlocked`, l'onglet Spécial

@@ -19,7 +19,7 @@ impl Site {
     pub(super) fn new(model_index: usize, m: &ElementDef, x: i32, y: i32) -> Option<Self> {
         let priority = match m.type_ {
             0 => HABITAT_PRIORITY,
-            1 | 2 => map_priority(m.type_, m.subtype, m.v144, &m.name)?,
+            1 | 2 | 3 => map_priority(m.type_, m.subtype, m.v144, &m.name)?,
             _ => return None,
         };
         Some(Self {

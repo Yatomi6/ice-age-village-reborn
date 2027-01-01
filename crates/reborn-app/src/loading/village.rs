@@ -959,6 +959,9 @@ fn map_priority(kind: u16, subtype: u16, v144: u8, name: &str) -> Option<i32> {
         (2, 2 | 3) => Some(1),
         (2, 1 | 4) => Some(if v144 == 2 { 1 } else { 3 }),
         (1, 0) => Some(3),
+        // 007b2bb4 et 0072136c (type 3, sous-types 0 et 1) passent par
+        // 0070ee54, la classe d'attraction dont 00721160 donne 3.
+        (3, 0 | 1) => Some(3),
         _ => None,
     }
 }
