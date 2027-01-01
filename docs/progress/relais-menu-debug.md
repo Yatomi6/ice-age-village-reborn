@@ -73,6 +73,8 @@ vient de `lay()` (fonction pure, testée sans écran).
 | `?` | ouvre / ferme l'aide-mémoire |
 | `Ctrl+C` | copie `libellé : valeur` de la ligne sélectionnée sur la sortie d'erreurs |
 | `Retour arrière` | efface le dernier chiffre du champ |
+| `/` | ouvre le **filtre** des lignes de l'onglet (voir plus bas) |
+| `Maj+/` (soit `?`) | ouvre / ferme l'aide-mémoire |
 | molette | onglet précédent / suivant (jamais la caméra du village) |
 
 `Échap` est traité par le panneau **avant** le client : une ligne de `main.rs`
@@ -97,8 +99,14 @@ gardée par onglet (`State::selected[5]`).
   réglage affiché (`RowSpec::effect`, une ligne par réglage). Fermé par
   `?`/`Échap`/clic sur la croix.
 - **Déplacer** : la barre de titre se **glisse** à la souris (le panneau suit
-  le pointeur, borné à l'écran) ; la ligne *Panneau* donne la position en
+  le pointeur, borné à l'écran) ; un **double-clic** sur la barre (400 ms) le
+  recentre comme le fait `Recentrer` ; la ligne *Panneau* donne la position en
   unités de référence et `Recentrer` la remet à (16, 74).
+- **Filtrer** (`/`) : les lignes de l'onglet affiché sont filtrées par leur
+  libellé, sans tenir compte de la casse ni des accents ; les intertitres qui
+  ne gardent aucune ligne disparaissent. Le champ du filtre s'affiche dans la
+  bande d'état, `Entrée` referme la saisie (le filtre reste), `Échap` retire
+  le filtre avant de fermer le panneau. Un clic sur le champ le rouvre.
 - **Boutons tenus** : un appui maintenu sur `+`/`−` répète l'action après
   420 ms, puis toutes les 60 ms. Seul l'appui est journalisé (`apply`), la
   répétition passe par `apply_quiet` : une seule ligne par clic dans le journal.
@@ -196,46 +204,109 @@ la sauvegarde et la capture PNG. `p6_clock::note_placement_start` lit toujours
 `now_ms()` : gelé, l'origine du placement est la valeur gelée, ce qui reste
 cohérent puisque le minuteur lit la même horloge.
 
-## Habillage
+## Habillage — direction artistique (lot 4)
 
 Aucun asset du jeu n'est utilisé : le panneau est **dessiné** (rectangles
-arrondis, dégradés, reflets, liserés) par `debug_paint`, dans l'espace de
-référence du HUD, avec la police des dialogues (`1_000`,
-`intro::hud::metrics`) pour les textes.
+arrondis, ombres, liserés) par `debug_paint`, dans l'espace de référence du
+HUD. Les textes sortent de `debug_menu::texts(layout)` (fonction pure, testée)
+et sont peints dans une **police monospace système** — aucun fichier de police
+n'est dans le dépôt.
+
+### Palette (`debug_menu::palette`)
+
+| Rôle | Couleur |
+|---|---|
+| fond du panneau | `#0E1116` à 92 % (`BG`, `BG_SOLID` pour la fenêtre d'aide) |
+| surface (bande d'état, pied, onglets) | `#161B22` |
+| surface surélevée / survol | `#1C2430` |
+| séparateur | `#232B36` |
+| texte principal | `#E6EDF3` |
+| texte secondaire | `#8B98A9` |
+| accent (onglet affiché, focus, liseré) | `#4C8DFF` |
+| valeur modifiée | `#D29922` |
+| succès (avance d'horloge) | `#3FB950` |
+| erreur / désactivé | `#F85149` / `#5B6675` |
+| creux d'un champ / son bord | `#0B0E13` / `#2B3644` |
+| contour intérieur | 1 px blanc à 6 % (`INNER`) |
+
+Un test mesure les contrastes WCAG : `TEXT`, `TEXT_DIM`, `ACCENT`, `CHANGED`,
+`OK` et `ERROR` dépassent **4,5:1** sur le fond comme sur une surface (6,4:1
+pour le texte secondaire, 5,9:1 pour l'accent). `MUTED` (`#5B6675`, 3,2:1)
+est réservé aux contrôles **désactivés**, comme le veut la palette.
+
+### Formes, espacement, typographie
+
+- coins arrondis : rayon **10** pour le panneau et la fenêtre d'aide, **8**
+  pour les blocs intérieurs (bande d'état, pied, onglets, lignes) ;
+- **ombre douce en deux passes** (deux rectangles noirs translucides décalés
+  vers le bas), **contour intérieur** d'un pixel, aucune bordure extérieure
+  grasse ;
+- séparateurs d'un pixel `#232B36` ; les coins des contours sont des arcs
+  (`rounded_outline`, `draw_arc`) ;
+- grille de 4 : padding intérieur **16**, gouttière **12**, hauteur de ligne
+  **32**, bouton **22**, intertitre **24**, bande d'état **28** ;
+- trois niveaux typographiques nets : titre **19**, intertitre de section
+  **11** en capitales, corps **13,5** (unités de référence) — un test vérifie
+  l'ordre des trois niveaux et l'appartenance à la grille.
+
+### Contrôles
 
 | Élément | Dessin |
 |---|---|
-| Cadre | ombre en deux passes, contour `#3A4A62`, fond en **dégradé vertical** `#1E2837` → `#0D1117`, arête claire (1 px, blanc à 8 %) en haut |
-| Barre de titre | bandeau `#28354B` arrondi en haut, reflet sur la moitié haute, filet bas + ombre courte de 4 px, **liseré d'accent** vertical devant le nom |
-| Boutons `?` / `x` | carré arrondi bordé, reflet haut, éclairci au survol (`help_hovered` / `close_hovered`) |
-| Badges | pilules bordées (`#426A9A` / fond `#1E324E`), `+N` pour celles qui ne tiennent pas |
-| Onglets | pilule `#304564` avec reflet et soulignement `#60ACFF` pour l'onglet affiché, fond `#1F2939` au survol, point bleu si un réglage de l'onglet est actif, compteur `n/5` |
-| Ligne d'état | bande `#131922` encadrée de deux filets `#1E2735` |
-| Sections | filet + trait d'accent vertical devant le titre bleu `#94CFFF` |
-| Lignes | grille fixe ; sélection = fond `#253956` arrondi + arête claire + trait d'accent à gauche ; survol = `#19212E` ; filet `#202937` entre les lignes |
-| Champs | bordure `#303E52` (accent si la saisie est ouverte, bleu sourd si la valeur a changé), **creux** en dégradé `#070A0E` → `#111620` |
-| Boutons | trois couches : bord `edge`, corps `base`, reflet sur la moitié haute. Teintes : normal, survol, appuyé (creusé), actif (bleu `#2A5CA0`, texte accent), désactivé (sans reflet, texte grisé) |
-| Textes | quatre groupes de teinte composés ensemble : normal `#E3EBF5`, atténué `#9EAEBC`, accent `#94CFFF`, grisé `#5C6678` |
-| Pied | filet + aide contextuelle de la ligne survolée ou sélectionnée (`RowSpec::hint`), enveloppée à la largeur, puis le rappel des touches |
-| Aide-mémoire | une **fenêtre** par-dessus : même cadre arrondi, bandeau de titre, trait d'accent et croix de fermeture ; elle prend seule les clics (le panneau caché ne répond plus) |
+| Barre de titre | pas de bandeau : liseré d'accent de 3 px devant le nom, filet de séparation sous la barre, `?` et `x` en **boutons icône ronds** (fond transparent, pastille `#1C2430` au survol) |
+| Badges des réglages actifs | pastilles en accent très sombre (18 %), `+N` pour celles qui ne tiennent pas |
+| Onglets | **barre segmentée** (fond de surface) ; l'onglet affiché est une pilule d'accent à 20 % **soulignée** de 2 px ; survol éclairci ; pastille d'accent si l'onglet porte un réglage ; compteur `n/5` à droite |
+| Bande d'état | bande de surface avec l'horloge, le champ de filtre et des **pastilles colorées** : gel **bleu** (`ACCENT`), vitesse **orange** (`CHANGED`), avance **vert** (`OK`) |
+| Sections | filet au-dessus, titre **en capitales** (`SIZE_SECTION`), sans trait d'accent |
+| Lignes | filet de séparation ; sélection = surface surélevée arrondie + liseré d'accent de 3 px à gauche ; survol = surface |
+| Champs | **pilule** (fond `#0B0E13`, bord 1 px `#2B3644`), valeur alignée à droite, unité à côté en texte secondaire, bord orange si la valeur s'écarte du défaut, bord accent + **liseré de focus de 2 px** et **curseur qui clignote** (500 ms / 500 ms) pendant la saisie |
+| Boutons | un libellé d'un seul caractère (`+`, `-`, `0`, `?`, `x`) est un **bouton icône rond de 22** à fond transparent, éclairci au survol, accent à l'appui ; les autres sont des pilules de surface, accent quand l'option est retenue, grisées quand elles sont inactives |
+| Pied | encadré de surface arrondi avec une **puce** d'accent, l'aide de la ligne survolée ou sélectionnée, puis les raccourcis en **capsules de touches** (`Haut` `Bas` `Gauche` `Droite` `Entrée` `Échap` `/` `?` `Ctrl+C`) mêlées à leurs mots ; une touche ne se sépare jamais de son mot |
+| Aide-mémoire | fenêtre **opaque** posée par-dessus (même cadre, bandeau de titre, liseré, croix ronde) : peinte entre les deux couches de textes, elle prend seule les clics |
 
-Primitives ajoutées à `loading.rs` (aucune dépendance nouvelle) :
-`rounded_fill`, `rounded_top`, `rounded_gradient` (bandes horizontales dont
-les coins suivent l'arc du rayon), `lerp_color`, `rgba`.
+### Micro-animations
 
-- `layout()` mesure les textes avec la **police du jeu** (closure `measure`
-  passée par `loading.rs`) : les largeurs de boutons, de badges et de champs
-  sont donc celles rendues à l'écran, majorées de `LABEL_FIT` (12 %) car la
-  mesure de glyphe est plus étroite que le tracé.
-- La ligne de base des textes est posée à partir des métriques de la police
-  (`line_height`, `ascent` lus sur `meta/1_000.bin`) : `Metrics` est passé à
-  `layout`.
-- **Textes sans glyphe absent** : la police du jeu (`fonts/glyph-map.json`)
-  n'a ni `×` ni `÷` ni `·` ni `✓` ni `œ` ; ces caractères sont silencieusement
-  sautés. Les réglages s'écrivent donc `x10`, `/10`, `oeufs` et `|`. Un test
-  relit tous les textes du panneau et refuse un caractère hors police.
-- Aucun repli : si la police manque, `layout` rend `None` et le panneau ne
-  s'affiche pas (pas de rectangle nu présenté comme le panneau).
+- **Fondu de 80 ms** à l'ouverture et à la fermeture (`FADE_MS`) : l'opacité
+  courante (`Layout::alpha`) multiplie toutes les couleurs ; pendant le fondu
+  de fermeture, le panneau s'efface **sans garder aucun clic** ;
+- **survol lissé** sur 90 ms (`Layout::hover_mix`) : la couleur d'un bouton,
+  d'un onglet ou de la croix passe du repos au survol au lieu de sauter ;
+- **curseur de saisie clignotant** dans le champ en cours.
+
+### QoL
+
+- **Déplacer** le panneau par sa barre de titre ; un **double-clic** sur la
+  barre le recentre (`DOUBLE_CLICK_MS` = 400 ms), comme la ligne *Panneau* ;
+  la position reste en session ;
+- **filtre** (`/`) : les lignes de l'onglet affiché sont filtrées par leur
+  libellé, sans tenir compte de la casse ni des accents (`duree` trouve
+  `Durée animaux`) ; le champ du filtre s'affiche dans la bande d'état,
+  `Entrée` referme la saisie, `Échap` retire le filtre avant de fermer le
+  panneau ; l'`?` de l'aide est sur `Maj+/` ;
+- **pied contextuel** : puce + aide de la ligne survolée ou sélectionnée ;
+- **bandeau d'état** compact et pastilles de couleur.
+
+### Texte et police
+
+- La **police monospace système** est cherchée dans une petite liste de
+  chemins (`DEBUG_FONTS` : DejaVu Sans Mono, Liberation Mono, Noto Sans Mono,
+  Adwaita Mono), chargée par `macroquad::text::load_ttf_font_from_bytes` **si
+  et seulement si** `REBORN_DEBUG_MENU` est posé. Aucune police dans le dépôt.
+- Sans elle, le panneau **retombe sur la police des dialogues** (`1_000`,
+  tracée par `reborn_render`) : mêmes textes, mêmes rectangles, seule la
+  police change (`BODY` = 0,8 et `TITLE_SCALE` gardent l'échelle du repli).
+- Les largeurs sont mesurées avec la police réellement utilisée (closure
+  `measure`) et majorées de `LABEL_FIT` (12 %). La ligne de base de chaque
+  texte est posée à partir de `Metrics` (hauteur de ligne et montée **à la
+  taille du corps**, plus `title_scale` / `section_scale`).
+- **Textes sans glyphe absent** : un test relit tous les textes peints
+  (`texts`), les capsules, l'aide contextuelle et les effets, et refuse un
+  caractère hors police de jeu (ASCII, accents, `…`). Les textes du panneau
+  restent donc dans cet alphabet : `x10`, `/10`, `oeufs`, `|`, et les capsules
+  portent des mots (`Haut`, `Échap`) plutôt que des flèches.
+- Aucun repli silencieux : si la police du jeu manque, `layout` rend `None`
+  et le panneau ne s'affiche pas (pas de rectangle nu présenté comme le
+  panneau).
 - Les plaques du jeu (`19_051`) ont été retirées de ce panneau : la refonte
   n'en dépend plus, et `Sprite::plate` (`loading/intro.rs`) a été supprimée
   avec elles (plus aucun appelant).
@@ -244,15 +315,20 @@ les coins suivent l'arc du rayon), `lerp_color`, `rgba`.
 
 - `crates/reborn-app/src/debug_menu.rs` — état de session (`thread_local`),
   horloge de jeu (`clock`, `game_time`, `freeze_at`, `set_speed_at`,
-  `advance_at`), mise en page pure (`Tab`, `Layout`, `Row`, `Button`), journal,
-  tests.
+  `advance_at`), mise en page pure (`Tab`, `Layout`, `Row`, `Button`),
+  **palette** (`palette::*`), **textes peints** (`texts`, `TextRun`, `Tint`,
+  `Level`, `TextAlign`), filtre (`query`, `filtered`, `normalize`), fondu et
+  survol (`FADE_MS`, `hover_mix`, `alpha`), journal, tests.
 - `crates/reborn-app/src/loading/p6_clock.rs` — `now_ms()` passe par
   `debug_menu::clock()`.
-- `crates/reborn-app/src/loading.rs` — `LoadingScreen::debug_menu` (mesure avec
-  la police du jeu, `debug_metrics`) et `debug_paint` (le dessin : fond,
-  en-tête, onglets, ligne d'état, sections, lignes, champs, boutons, pied,
-  aide), appui, glissement, molette, commandes ; appelée par `main.rs` avant
-  `release_at`. Elle garde aussi la molette du village
+- `crates/reborn-app/src/loading.rs` — `LoadingScreen::debug_menu` (choix de la
+  police, mesure, `debug_metrics`) et `debug_paint` (le dessin : cadre, barre de
+  titre, onglets segmentés, bande d'état à pastilles, sections, lignes, champs
+  en pilule, boutons icône, pied et aide), appui, glissement, molette,
+  commandes ; appelée par `main.rs` avant `release_at`. Primitives ajoutées :
+  `rounded_fill`, `rounded_top`, `rounded_gradient`, `rounded_outline` (côtés
+  droits + `draw_arc`), `lerp_color`, `rgba` ; `debug_font()` charge la police
+  monospace système, `debug_sizes` / `level_size` donnent les trois tailles. Elle garde aussi la molette du village
   (`!debug_menu::retains(p)`) pour que le panneau ne fasse pas zoomer la scène.
 - `crates/reborn-app/src/main.rs` — une ligne : `Échap` ne quitte pas quand le
   panneau l'a consommé (`debug_menu::took_escape`).
@@ -351,6 +427,21 @@ REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
 - `loading::hud::tests` : **`an_egg_becomes_ready_as_the_debug_clock_advances`** :
   un œuf passe à `NEST_READY` après une avance de 15 min ou 6 s réelles à ×10,
   et reste en incubation gelé.
+- `debug_menu::tests` (**refonte visuelle, lot 4**) :
+  `the_palette_keeps_every_reading_text_above_4_5_to_1` (contrastes WCAG de la
+  palette, fond `#0E1116` à 92 %),
+  `the_typography_and_the_grid_are_the_ones_of_the_refonte` (trois niveaux,
+  grille de 4, bouton icône de 22, lignes de base des trois niveaux),
+  `the_status_band_marks_the_active_settings_with_dots` (pastilles gel /
+  vitesse / avance, dans la bande d'état),
+  `the_filter_keeps_only_the_matching_rows` (filtre sans casse ni accent,
+  intertitres gardés, champ de filtre, `normalize`),
+  `a_double_click_on_the_title_bar_recenters_the_panel` (double-clic dans les
+  400 ms, clic simple = glissement, deux clics espacés sans effet),
+  `every_drawn_text_stays_inside_the_panel` (aucun texte peint hors du
+  panneau, bouton d'un caractère = bouton icône),
+  `the_fields_are_pills_and_the_buttons_keep_the_grid` (pilule du champ,
+  colonnes libellé → champ → unité → boutons).
 - `debug_grant_reaches_the_wallet` (ignoré, cache + écran) : les trois
   ressources entrent dans `wallet` et en ressortent à zéro ; `gain_xp` applique
   ×10 puis ×1.
@@ -404,6 +495,31 @@ chaque étape :
 - Glissement de la barre de titre : le panneau suit le pointeur
   (`Panneau` → `16, 74` puis la nouvelle position).
 
+### Refonte visuelle (lot 4), vérifiée à l'écran
+
+Écran virtuel `:97`, captures hors dépôt (`/tmp/dbg4/r1280-*.png` et
+`/tmp/dbg4/r1920-*.png`), client relancé à chaque étape :
+
+- 1280×720, onglet *Ressources* : panneau sombre à coins arrondis (le village
+  reste visible derrière à ~8 %), barre de titre à liseré d'accent, `?` et `x`
+  en boutons icône ronds, barre d'onglets segmentée (`Ressources` en pilule
+  d'accent soulignée, compteur `1/5`), bande d'état, intertitre `PORTE-MONNAIE`
+  en capitales, trois lignes à champ pilule + unité + boutons icône `-` `+`
+  `0`, pied encadré avec puce et capsules de touches.
+- 1280×720, onglet *Temps* avec réglages actifs : `Espace` → gel, puis `x10` ;
+  badges `gelé` et `x10` dans la barre de titre, **deux pastilles** (bleue et
+  orange) dans la bande d'état, valeurs `gelé` et `x10` en orange, boutons
+  `Dégeler` et `x10` en accent, pastille sur l'onglet *Temps*.
+- 1920×1080 (fenêtre redimensionnée par `xdotool windowsize`) : mêmes deux
+  onglets, mêmes proportions, texte net.
+- Filtre : `/` puis `dure` → champ « Filtre : dure » dans la bande d'état,
+  seules les trois lignes `Durée …` et leur intertitre restent ; `Échap`
+  retire le filtre sans fermer le panneau (journal `Menu debug : filtre
+  annulé`).
+- Aide (`Maj+/`) : fenêtre opaque par-dessus le panneau, touches puis effets
+  des lignes de l'onglet affiché, croix ronde ; les textes du panneau ne
+  traversent plus la fenêtre.
+
 ## Correctif : l'habitat du paresseux après « Sauter le tuto »
 
 Symptôme signalé par le propriétaire : après `Sauter le tuto`, la fiche P6 de
@@ -442,8 +558,16 @@ régression de ce lot. La vérification ci-dessus est manuelle.
 - Le troisième solde du porte-monnaie n'a pas de source : voir U084.
 - Aucune ouverture directe de panneau (P6, P19, …), ni caméra, ni journal des
   événements : hors de ce lot.
-- Aucune entrée `UNKNOWNS.md` ajoutée : les réglages de ce panneau sont des
-  outils de session, aucune règle du jeu n'est modifiée ni inventée.
+- La police monospace est un **fichier système** : si aucune des polices de
+  `DEBUG_FONTS` n'est installée, le panneau reprend celle du jeu (mêmes
+  textes, largeurs recalculées) ; il n'y a donc pas de « police du panneau »
+  garantie à l'identique d'une machine à l'autre.
+- Les flèches `↑ ↓ ← → ⏎` ne sont pas utilisées dans les capsules : la police
+  du jeu ne les a pas, et un texte doit rester lisible dans le repli. Les
+  touches sont donc nommées (`Haut`, `Bas`, `Échap`, …).
+- Aucune entrée `UNKNOWNS.md` ajoutée : les réglages, la palette et la
+  typographie de ce panneau sont des choix d'outil de développement, aucune
+  valeur ni règle du jeu n'est modifiée ni inventée.
 
 ## Note pour l'intégrateur
 
