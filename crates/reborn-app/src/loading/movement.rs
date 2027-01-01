@@ -241,11 +241,16 @@ impl Projection {
 
     pub(super) fn production_badge(
         &self,
+        index: usize,
         remaining: Option<i64>,
         pivot: [f32; 2],
         zoom: f32,
     ) -> Option<(usize, [f32; 2])> {
-        let (frame, offset) = badge_pose(&self.sheets.get(&quest::SHEET_KEY)?.header, remaining?)?;
+        let (frame, offset) = badge_pose(
+            &self.sheets.get(&quest::SHEET_KEY)?.header,
+            remaining?,
+            self.objects.get(index)?.feeding,
+        )?;
         Some((frame, badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom)))
     }
 
@@ -279,9 +284,6 @@ impl Projection {
         let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
         let center = self.pan.get()?.center.to_array();
         let zoom = self.passage.sample(now)?.1;
-        if hud.pickup(p, center.into(), zoom, anchor.into(), elapsed) {
-            return Some(());
-        }
         let grid = self.walkers.borrow().grid()?;
         let mut picked = None;
         for (i, obj) in self.objects.iter().enumerate() {
@@ -305,7 +307,7 @@ impl Projection {
             let pivot = screen(obj.world, center, zoom, anchor);
             let remaining = self.production_remaining(i, stamp);
             let ready = remaining == Some(0);
-            let badge = self.production_badge(remaining, pivot, zoom);
+            let badge = self.production_badge(i, remaining, pivot, zoom);
             let on_badge = badge.is_some_and(|(frame, point)| {
                 self.sheets[&quest::SHEET_KEY]
                     .header
@@ -331,6 +333,12 @@ impl Projection {
                 picked = Some((key, i, ready));
             }
         }
+        // La pastille reste cliquable même si une pièce passe devant.
+        if !matches!(picked, Some(((true, _), _, _)))
+            && hud.pickup(p, center.into(), zoom, anchor.into(), elapsed)
+        {
+            return Some(());
+        }
         let (_, index, ready) = picked?;
         let item = self.objects[index];
         if ready {
@@ -347,14 +355,27 @@ impl Projection {
                 r.x as f32 + r.width as f32 * 0.5,
                 r.y as f32 + r.height as f32 * 0.5,
             ]);
+            use intro::hud::Production;
+            let action = if item.feeding {
+                Production::Feed
+            } else if item.residents {
+                Production::Collect
+            } else {
+                Production::Attraction
+            };
             hud.harvest(
                 model,
                 bonus,
-                item.residents,
+                action,
                 elapsed,
                 vec2(world[0] as f32, world[1] as f32),
+                item.scale,
             )?;
-            self.production_starts[index] = Some(stamp);
+            // 0070e2e0 puis 0070df88 → 0070e500.
+            self.objects[index].feeding = matches!(action, Production::Collect);
+            if !self.objects[index].feeding {
+                self.production_starts[index] = Some(stamp);
+            }
             return Some(());
         }
         // Sans rectangle de sprite, 006f0d04 ne peut pas positionner la barre.
@@ -565,6 +586,7 @@ mod tests {
             world: [0.; 2],
             key: 0,
             residents: true,
+            feeding: false,
             walker: None,
             market_visible: false,
             production_ms: 0,
@@ -697,6 +719,7 @@ impl Projection {
         );
         let (frame, p) = self
             .production_badge(
+                i,
                 self.production_remaining(i, p6_clock::now_ms()),
                 pivot,
                 zoom,

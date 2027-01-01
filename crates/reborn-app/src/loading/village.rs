@@ -116,6 +116,7 @@ struct Placement {
     /// occupants et l'effet sont dessinés juste après lui, dans la liste triée,
     /// comme le slot +0x60 du binaire.
     residents: bool,
+    feeding: bool, // +f0, 0070e2e0 et 0070df88
     market_visible: bool,
     /// Durée de production du modèle (`21_001` `ints[0]`, lue par `0073b5fc`
     /// → `+0xe8` dans `0073dba0`) : tout objet qui en porte une a son minuteur,
@@ -439,11 +440,14 @@ const BADGE_ANIMATION: usize = 0x2e;
 fn badge_pose(
     header: &reborn_formats::bsprite::BspriteHeader,
     remaining_ms: i64,
+    feeding: bool,
 ) -> Option<(usize, [f32; 2])> {
     if remaining_ms >= 1 {
         return None;
     }
-    let anim = *header.anims.get(BADGE_ANIMATION)?;
+    let anim = *header
+        .anims
+        .get(if feeding { 0x2f } else { BADGE_ANIMATION })?;
     let step = header.aframes.get(usize::from(anim.first_aframe))?;
     Some((
         reborn_core::anim::packed_index(step.frame, step.flags),
@@ -1012,6 +1016,7 @@ fn prepare_building(
         walker: None,
         key: 0,
         residents: false,
+        feeding: false,
         market_visible: market_object(name),
         production_ms: i64::from(model.ints[0]),
     })
@@ -1217,6 +1222,7 @@ impl Projection {
                     walker: Some(rang),
                     key: walker.key,
                     residents: false,
+                    feeding: false,
                     market_visible: false,
                     production_ms: 0,
                     site: None,
@@ -2045,7 +2051,7 @@ impl Projection {
             }
             // 0070d28c : même origine et même échéance au dessin et au clic.
             let remaining = self.production_remaining(index, production_now);
-            if let Some((frame, point)) = self.production_badge(remaining, pivot, zoom) {
+            if let Some((frame, point)) = self.production_badge(index, remaining, pivot, zoom) {
                 let atlas = Atlas {
                     id: quest::SHEET_KEY.into(),
                     header: &self.sheets[&quest::SHEET_KEY].header,
@@ -2189,17 +2195,19 @@ mod tests {
         // Au chargement la production court : rien de prêt, pas de pastille.
         assert!(remaining(load, load) > 0);
         assert_eq!(
-            super::badge_pose(&badge_header(), remaining(load, load)),
+            super::badge_pose(&badge_header(), remaining(load, load), false),
             None
         );
         // À l'échéance le restant est retombé à zéro : la pastille existe.
         assert!(remaining(load, load + duration) <= 0);
-        assert!(super::badge_pose(&badge_header(), remaining(load, load + duration)).is_some());
+        assert!(
+            super::badge_pose(&badge_header(), remaining(load, load + duration), false).is_some()
+        );
         // La récolte repose l'origine (`0073d19c`) : le minuteur repart.
         let harvest = load + duration;
         assert!(remaining(harvest, harvest + 1) > 0);
         assert_eq!(
-            super::badge_pose(&badge_header(), remaining(harvest, harvest + 1)),
+            super::badge_pose(&badge_header(), remaining(harvest, harvest + 1), false),
             None
         );
     }
@@ -2214,12 +2222,37 @@ mod tests {
         // Production en cours : rien, même une milliseconde avant la fin.
         let running = reborn_core::breeding::production_remaining_ms(5_000, 1_000, 5_999);
         assert_eq!(running, 1);
-        assert_eq!(super::badge_pose(&header, running), None);
+        assert_eq!(super::badge_pose(&header, running, false), None);
         // Terminée : la pastille est là, et le restant ne descend pas sous 0.
         let over = reborn_core::breeding::production_remaining_ms(5_000, 1_000, 6_000);
         assert_eq!(over, 0);
-        assert_eq!(super::badge_pose(&header, over), Some((185, [0., -34.])));
-        assert_eq!(super::badge_pose(&header, -1), Some((185, [0., -34.])));
+        assert_eq!(
+            super::badge_pose(&header, over, false),
+            Some((185, [0., -34.]))
+        );
+        assert_eq!(
+            super::badge_pose(&header, -1, false),
+            Some((185, [0., -34.]))
+        );
+    }
+
+    #[test]
+    fn apple_replaces_coin_at_the_same_anchor_until_feeding() {
+        let mut header = badge_header();
+        header.anims[0x2f].first_aframe = 1;
+        header.aframes.push(reborn_formats::bsprite::AFrame {
+            frame: 160,
+            time: 32,
+            x: 0,
+            y: -34,
+            flags: 0,
+        });
+        assert_eq!(
+            super::badge_pose(&header, 0, false),
+            Some((185, [0., -34.]))
+        );
+        assert_eq!(super::badge_pose(&header, 0, true), Some((160, [0., -34.])));
+        assert_eq!(super::badge_pose(&header, 1, true), None);
     }
 
     /// `24_004` réduite à ce que la pastille utilise : l'animation `0x2e`, son
@@ -2318,7 +2351,7 @@ mod tests {
     fn the_ready_badge_sits_above_the_habitat_pivot() {
         let header = badge_header();
         let pivot = [320., 480.];
-        let (frame, offset) = super::badge_pose(&header, 0).unwrap();
+        let (frame, offset) = super::badge_pose(&header, 0, false).unwrap();
         let point = super::badge_point(pivot, offset, 0.);
         assert_eq!(point, [320., 446.]);
         let atlas = reborn_render::Atlas {
@@ -2690,6 +2723,7 @@ mod tests {
             walker,
             key: 0,
             residents: false,
+            feeding: false,
             market_visible: false,
             production_ms: 0,
             site: None,
@@ -2758,6 +2792,7 @@ mod tests {
             walker: Some(0),
             key: behind,
             residents: false,
+            feeding: false,
             market_visible: false,
             production_ms: 0,
             site: None,
@@ -2774,6 +2809,7 @@ mod tests {
                 walker: Some(1),
                 key: front,
                 residents: false,
+                feeding: false,
                 market_visible: false,
                 production_ms: 0,
                 site: None,
@@ -2791,6 +2827,7 @@ mod tests {
                 walker: None,
                 key: habitat,
                 residents: true,
+                feeding: false,
                 market_visible: false,
                 production_ms: 0,
                 site: None,
@@ -2863,6 +2900,7 @@ mod tests {
             walker: Some(0),
             key: 0x0308_4001,
             residents: false,
+            feeding: false,
             market_visible: false,
             production_ms: 0,
             site: None,
@@ -2879,6 +2917,7 @@ mod tests {
                 walker: None,
                 key: 0x030b_4000,
                 residents: true,
+                feeding: false,
                 market_visible: false,
                 production_ms: 0,
                 site: None,

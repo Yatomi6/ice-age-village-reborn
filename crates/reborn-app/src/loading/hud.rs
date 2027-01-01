@@ -4,6 +4,12 @@
 use super::*;
 #[path = "book.rs"]
 mod book;
+#[derive(Clone, Copy)]
+pub(in crate::loading) enum Production {
+    Attraction,
+    Collect,
+    Feed,
+}
 enum DrawerPage {
     Market,
     Nursery,
@@ -2117,25 +2123,38 @@ impl Habitat {
         &self,
         model: &reborn_formats::tables::ElementDef,
         bonus: i32,
-        habitat: bool,
+        action: Production,
         elapsed: u64,
         world: Vec2,
+        scale: f32,
     ) -> Option<()> {
         use reborn_core::simulation::{Stage as FamilyStage, Vip};
-        let stage = match (habitat, self.members.get()) {
-            (false, _) | (true, 1) => FamilyStage::Base,
-            (true, 2) => FamilyStage::Two,
-            (true, 3) => FamilyStage::Three,
+        let stage = match (action, self.members.get()) {
+            (Production::Attraction, _) | (_, 1) => FamilyStage::Base,
+            (_, 2) => FamilyStage::Two,
+            (_, 3) => FamilyStage::Three,
             // 007f7ed4, 007f8f88 : aucune amélioration au profil neuf.
-            (true, 4) => FamilyStage::Four { bonus: 0 },
+            (_, 4) => FamilyStage::Four { bonus: 0 },
             _ => return None,
         };
         let (coins, xp) = Vip::default().harvest_reward(model, bonus, stage);
         self.family.get()?;
-        self.drops.spawn(world, coins, xp, elapsed, !habitat);
-        self.quests
-            .borrow_mut()
-            .harvest(&model.name, coins, elapsed);
+        let amount = match action {
+            Production::Feed => {
+                // 0070df88 : événement 18 et gain de type 2, au moins une unité.
+                self.quests
+                    .borrow_mut()
+                    .on_entity_event(18, &model.name, 1, elapsed);
+                xp.max(1)
+            }
+            Production::Collect | Production::Attraction => {
+                self.quests
+                    .borrow_mut()
+                    .harvest(&model.name, coins, elapsed);
+                coins
+            }
+        };
+        self.drops.spawn(world, scale, action, amount, elapsed);
         Some(())
     }
 

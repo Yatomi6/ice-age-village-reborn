@@ -15,6 +15,7 @@ struct Drop {
     automatic: bool,
     anim: usize,
     world: Vec2,
+    scale: f32,
     velocity: Vec2,
     ascent: f32,
     descent: f32,
@@ -70,6 +71,11 @@ impl Physics {
 }
 
 impl Drop {
+    // Même base que le producteur (004c78b8), voir recherche 260.
+    fn draw_scale(&self, zoom: f32) -> f32 {
+        self.scale * zoom
+    }
+
     // 00720640 : intégration semi-implicite et rebond après la descente.
     fn bounce(&mut self, dt: f32, cfg: &Physics, rng: &mut Random) {
         if self.bounces > cfg.bounces {
@@ -139,28 +145,38 @@ impl Drops {
             rng: RefCell::new(Random(crate::loading::p6_clock::now_ms() as u32)),
         })
     }
-    pub(super) fn spawn(&self, world: Vec2, coins: u64, xp: u64, elapsed: u64, attraction: bool) {
-        for (kind, amount) in [(Gain::Coins, coins), (Gain::Xp, xp)] {
-            if amount == 0 {
-                continue;
-            }
-            self.pending.borrow_mut().push(Drop {
-                world,
-                kind,
-                amount,
-                automatic: attraction && kind == Gain::Coins,
-                age: 0,
-                last: elapsed,
-                anim: self.cfg.anim(kind, amount),
-                velocity: self.cfg.launch(&mut self.rng.borrow_mut()),
-                ascent: 0.,
-                descent: 0.,
-                bounces: 0,
-                fade: 0,
-                flight: None,
-                trail: Default::default(),
-            });
+    pub(super) fn spawn(
+        &self,
+        world: Vec2,
+        scale: f32,
+        action: Production,
+        amount: u64,
+        elapsed: u64,
+    ) {
+        if amount == 0 {
+            return;
         }
+        let kind = match action {
+            Production::Feed => Gain::Xp,
+            Production::Attraction | Production::Collect => Gain::Coins,
+        };
+        self.pending.borrow_mut().push(Drop {
+            world,
+            scale,
+            kind,
+            amount,
+            automatic: matches!(action, Production::Attraction),
+            age: 0,
+            last: elapsed,
+            anim: self.cfg.anim(kind, amount),
+            velocity: self.cfg.launch(&mut self.rng.borrow_mut()),
+            ascent: 0.,
+            descent: 0.,
+            bounces: 0,
+            fade: 0,
+            flight: None,
+            trail: Default::default(),
+        });
     }
     fn paint(&self, anim: usize, age: u64, p: Vec2, scale: f32, unit: Vec2, alpha: f32) {
         let Some(t) = timeline(&self.sprite, anim) else {
@@ -224,7 +240,7 @@ impl Habitat {
                 .drops
                 .sprite
                 .bounds(frame, Vec2::ZERO)
-                .is_some_and(|b| b.contains((p - at) / 2.))
+                .is_some_and(|b| b.contains((p - at) / drop.draw_scale(zoom)))
             {
                 self.take_drop(drop, at, now);
                 return true;
@@ -268,7 +284,7 @@ impl Habitat {
                         d.fade += 1
                     }
                     let alpha = ((1. - d.fade as f32 / 80.) * 100.).trunc() / 100.;
-                    drops.paint(d.anim, d.age, p, 2., unit, alpha);
+                    drops.paint(d.anim, d.age, p, d.draw_scale(zoom), unit, alpha);
                     return true;
                 }
             }
@@ -284,7 +300,7 @@ impl Habitat {
                 );
                 let mut p = from.lerp(target, t);
                 p.x += 200. * (std::f32::consts::PI * t).sin();
-                drops.paint(d.anim, d.age, p, 2., unit, 1.);
+                drops.paint(d.anim, d.age, p, d.draw_scale(zoom), unit, 1.);
                 if dt as f32 / cfg.duration as f32 > 0.05 {
                     if d.trail.len() == 10 {
                         d.trail.pop_front();
@@ -326,36 +342,68 @@ fn harvest_journey() {
         let badge = scene.ready_for_test(now, width);
         assert!(hud.can_edit());
         let before = hud.wallet(family);
-        scene.pick(badge, width, now, &hud, now).unwrap();
-        let (coins, xp) = {
-            let items = hud.drops.pending.borrow();
-            assert_eq!(items.len(), 2);
-            (items[0].amount, items[1].amount)
-        };
-        assert!(coins > 0 && xp > 0);
-        assert_eq!(hud.wallet(family), before);
-        for i in 0..=180 {
-            let elapsed = now + 33 * i;
-            if [0, 8, 24, 90, 154, 158, 163, 180].contains(&i) {
-                clear_background(BLACK);
-                scene
-                    .draw(size, elapsed, Stage::Exhausted, false, false, false)
-                    .unwrap();
+        let origin = scene.habitat_start();
+        let mut coins = 0;
+        let mut xp = 0;
+        for (step, kind) in [(0, Gain::Coins), (1, Gain::Xp)] {
+            let at = now + step * 6000;
+            scene.pick(badge, width, at, &hud, at).unwrap();
+            {
+                let items = hud.drops.pending.borrow();
+                assert_eq!(items.len(), 1);
+                let d = &items[0];
+                assert!(d.kind == kind && d.amount > 0);
+                assert_eq!(d.draw_scale(2.), 2. * d.draw_scale(1.));
+                match kind {
+                    Gain::Coins => {
+                        coins = d.amount;
+                        assert_eq!(scene.habitat_start(), origin);
+                    }
+                    Gain::Xp => {
+                        xp = d.amount;
+                        assert_ne!(scene.habitat_start(), origin);
+                    }
+                }
             }
-            scene.draw_drops(&hud, size, elapsed);
-            if [0, 8, 24, 90, 154, 158, 163, 180].contains(&i) {
-                hud.draw(&screen, size, elapsed, None);
-                get_screen_data().export_png(&format!("{root}/gain-{i}.png"));
+            assert_eq!(hud.game.borrow().xp, 0);
+            for i in 0..=180 {
+                let elapsed = at + 33 * i;
+                let capture = [0, 8, 24, 90, 154, 158, 163, 180].contains(&i);
+                if capture {
+                    clear_background(BLACK);
+                    scene
+                        .draw(size, elapsed, Stage::Exhausted, false, false, false)
+                        .unwrap();
+                }
+                scene.draw_drops(&hud, size, elapsed);
+                if capture {
+                    hud.draw(&screen, size, elapsed, None);
+                    get_screen_data().export_png(&format!("{root}/gain-{step}-{i}.png"));
+                }
+                if i == 24 {
+                    // Même instant du rebond avec deux valeurs du zoom d'introduction.
+                    scene.passage.sample(1500).unwrap();
+                    clear_background(BLACK);
+                    scene
+                        .draw(size, elapsed, Stage::Exhausted, false, false, false)
+                        .unwrap();
+                    scene.draw_drops(&hud, size, elapsed);
+                    hud.draw(&screen, size, elapsed, None);
+                    get_screen_data().export_png(&format!("{root}/zoom-{step}.png"));
+                    scene.passage.sample(1000).unwrap();
+                }
             }
+            assert_eq!(hud.wallet(family)[0], before[0] + coins as i64);
+            assert_eq!(hud.game.borrow().xp, xp);
+            assert!(hud.drops.pending.borrow().is_empty());
         }
-        assert_eq!(hud.wallet(family)[0], before[0] + coins as i64);
-        assert_eq!(hud.game.borrow().xp, xp);
-        assert!(hud.drops.pending.borrow().is_empty());
-        assert!(scene.habitat_start().unwrap() >= crate::loading::p6_clock::now_ms() - 10000);
-        // Deuxième cycle. Ramasser les deux objets dès leur apparition.
-        let now = now + 6000;
+        // Deuxième cycle : deux clics immédiats puis ramassage manuel.
+        let now = now + 12000;
         let badge = scene.ready_for_test(now, width);
         scene.pick(badge, width, now, &hud, now).unwrap();
+        assert_eq!(hud.drops.pending.borrow().len(), 1);
+        scene.pick(badge, width, now, &hud, now).unwrap();
+        assert_eq!(hud.drops.pending.borrow().len(), 2);
         let world = hud.drops.pending.borrow()[0].world;
         let center = vec2(width as f32 / 2., REFERENCE_HEIGHT / 2.);
         let need = hud.levels.threshold(2);

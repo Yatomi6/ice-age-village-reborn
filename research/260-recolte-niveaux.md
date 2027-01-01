@@ -110,3 +110,26 @@ pour les deux fondus opposés autour de zéro. 005c45e0–005c4624
 formate le pourcentage entier tronqué (016604cf). 005c493c lit
 la police au décalage 28d8, soit 51b, et 005c4978 dessine en
 alignement 3 au centre de la fiche 9 décalé de (+5,+2).
+
+## Correction après essai du propriétaire — pièce puis pomme
+
+Le signalement du propriétaire et la relecture des appels lèvent
+l'ambiguïté sur le déclenchement simultané mentionné plus haut.
+Sur l'habitat arrivé, vtable 01933b30, le slot +108 (0070e2e0)
+pose l'octet +f0 et rappelle +d8. 0070e2fc passe de 2 à 3 pour
+une production prête avec +f0 non nul. 0070fd9c choisit alors
+24_004 animation 47 après 46. Chacune a une seule aframe.
+Le clic de nourrissage 0070df88 efface +f0, appelle +e8
+(0070e500 → 0073d170 → 0073d19c, nouvelle origine) et +d8,
+puis émet l'événement de quête 18. Le gain de type 2 est le
+résultat de +110 (0070d9e0) borné inférieurement à 1.
+Le clic sur la pièce conserve le type 0 et les événements de
+00710a04. Une attraction n'a pas cette deuxième étape.
+
+L'essai indique aussi que la taille doit suivre le village. La
+lecture isolée de 00720240 donnait une taille écran trop grande.
+Pour le corps des gains, on applique à la demande du propriétaire
+l'échelle de l'objet de scène (004c78b8) multipliée par le zoom
+courant, au dessin et au clic. Le facteur final de rendu de la
+planche de gains dans l'original reste à comparer (U069).
+La pastille de production garde sa taille propre (recherche 166).
