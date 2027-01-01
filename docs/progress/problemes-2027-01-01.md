@@ -44,7 +44,7 @@ Pendant le **déplacement d'une décoration**, il faut afficher :
 - sa **zone d'influence** ;
 - les **bonus** qu'elle octroie, au global, pour chaque bâtiment de sa zone.
 
-### F. Interface des animaux (empreintes, bébé paresseux)
+### F. Interface des animaux (empreintes, bébé paresseux) — **partiel** (lot `interface-animaux`, `1d8deee` intégré : empreintes qui suivent le nombre d'animaux, libellé et image du bébé, fiche 3 de P6 ; **reste : l'achat du bébé depuis l'interface de l'habitat ne marche pas**)
 
 1. Le **nombre d'empreintes** reste **bloqué à 1**, même après l'achat du bébé
    ou l'éclosion : il doit suivre le **nombre d'animaux présents dans l'habitat**.
