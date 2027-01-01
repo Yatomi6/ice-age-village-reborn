@@ -28,10 +28,8 @@ courante. À transformer en écarts + lots.
 
 ### Dialogue de Sid et suite du tutoriel
 
-9. **Flèches vertes parasites** dans le dialogue de Sid : elles n'ont rien à
-   faire là.
-10. **Flèche orange manquante** : il faut la flèche orange qui dit d'appuyer sur
-    la **bulle de quête**.
+9. ~~**Flèches vertes parasites** dans le dialogue de Sid~~ **fermé le 1er janvier 2027**.
+10. ~~**Flèche orange manquante** (flèche orange qui dit d'appuyer sur la bulle de quête)~~ **fermé le 1er janvier 2027**.
 11. **Sid immobile et debout** après le dialogue Manny ↔ Sid : il est immobile
     mais garde son **animation de marche**.
 12. **Onglet de quête** : il doit afficher **« 1 »** et non 0 à ce moment-là
@@ -62,8 +60,7 @@ courante. À transformer en écarts + lots.
 
 ### Boutique
 
-21. **Police des libellés de catégories** (Nouveautés, Animaux, Décorations…)
-    : ce n'est pas la bonne.
+21. ~~**Police des libellés de catégories** (Nouveautés, Animaux, Décorations…) : ce n'est pas la bonne.~~ **corrigé (1er janvier 2027).**
 22. ~~**43 animaux débloquables** dans l'APK Waydroid du propriétaire contre
     **41** chez nous.~~ **clos** (essai du 31 décembre : ce n'est plus un
     problème).

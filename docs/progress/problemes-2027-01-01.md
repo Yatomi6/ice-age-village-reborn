@@ -1,0 +1,78 @@
+# Problèmes signalés le 1er janvier 2027
+
+Retours du propriétaire après les lots `codex-menu` et `codex-deplacement-batiments`.
+Règle d'or inchangée : aucune valeur inventée, `UNKNOWNS` quand la source manque.
+
+## Fermés le 1er janvier
+
+- ~~Flèches vertes parasites dans le dialogue de Sid~~ → **plus là**.
+- ~~Flèche orange pointant sur la bulle de quête~~ → **plus là**.
+- ~~Police des libellés de catégories de la boutique~~ → **corrigée**.
+
+Le **dialogue de Sid** garde donc deux points ouverts (voir
+`problemes-codex.md` §1) : fenêtre trop basse, Sid pas en bas de l'écran.
+
+## Nouveaux problèmes
+
+### A. Bouton « Enlever »
+
+Le bouton **Enlever** (retirer un objet placé) **ne fonctionne pas** et ne
+**met rien dans l'inventaire**. L'objet retiré doit partir dans l'inventaire
+(onglet de collections / P13).
+
+### B. Extensions de territoire
+
+**Impossible d'acheter les extensions de territoire** (parcelles hors de la
+grille de départ). À décoder : le panneau/le bouton, le prix, la grille, les
+limites.
+
+### C. Monticules de neige
+
+Les **monticules de neige** du village **ne sont pas là** (manquent à l'image).
+
+### D. Acheter des animaux : spécial et ami
+
+Il n'est **pas possible d'acheter d'animaux** :
+- ni les animaux **spéciaux** ;
+- ni les animaux **amis** — et **l'onglet Amis n'est même pas accessible**.
+
+(La boutique libre n'a raccordé que la première famille disponible, cf. U065.)
+
+### E. Déplacement des décorations : zone et bonus
+
+Pendant le **déplacement d'une décoration**, il faut afficher :
+- sa **zone d'influence** ;
+- les **bonus** qu'elle octroie, au global, pour chaque bâtiment de sa zone.
+
+### F. Interface des animaux (empreintes, bébé paresseux)
+
+1. Le **nombre d'empreintes** reste **bloqué à 1**, même après l'achat du bébé
+   ou l'éclosion : il doit suivre le **nombre d'animaux présents dans l'habitat**.
+2. **L'achat du deuxième bébé paresseux** ne marche pas depuis l'interface.
+3. Le libellé affiche **« Paresseux »** au lieu de **« Bébé … »**.
+4. L'**image** est celle de l'**adulte** au lieu du **bébé** — dans l'interface
+   **et** dans la boutique.
+
+### G. Objets non débloqués dans la boutique
+
+Les bâtiments, décorations, etc. **non débloqués** n'ont pas la même interface
+que dans l'original : il y a un **voile bleu avec un cadenas** sur leur vignette.
+Capture de référence (hors dépôt) : `/tmp/ref-serre-boutique.png`
+(original : `/tmp/pi-clipboard-1c2592e9-1a33-4c2c-904c-b49bcc84b20f.png`).
+
+### H. Quêtes et PNJ après la fin du tutoriel
+
+- Les **nouvelles quêtes** ne sont **pas dévoilées** (la suivante n'apparaît pas
+  quand la précédente est finie).
+- Les **nouveaux animaux PNJ** n'**apparaissent pas** dans le village.
+
+### I. Éclosion : cœurs et pièces
+
+- En **frottant les œufs** pendant l'éclosion, il n'y a **pas de cœurs**.
+- Les **pièces ne sont pas en face de leur nombre** (décalage).
+
+## État des lots en cours / à lancer
+
+- Restent sur la tranche 1 : **dialogue de Sid** (fenêtre + Sid en bas),
+  **Manny et Sid du mauvais côté / pas assez gros**.
+- À proposer : A, B, C, D, E, F, G, H, I.

@@ -19,7 +19,7 @@ test ignoré avec `REBORN_TEST_CAPTURE`). Les captures restent **hors dépôt**.
 
 ---
 
-## 1. Dialogue de Sid (`TutorialsTutorial_Quest_QuestGiver`) — placement et flèche
+## 1. Dialogue de Sid (`TutorialsTutorial_Quest_QuestGiver`) — placement (flèches **fermé le 1er janvier 2027**)
 
 **Constat du propriétaire** (31 décembre, après `eb28632`) :
 
@@ -49,10 +49,7 @@ test ignoré avec `REBORN_TEST_CAPTURE`). Les captures restent **hors dépôt**.
    propriétaire ne voit toujours pas le résultat → vérifier l'ordre réel
    d'écriture de l'ancre vs le `draw` de la scène, et que la caméra ne
    réécrit pas le centre après (le pan de `00869bcc` glisse ensuite vers Sid).
-2. **Des flèches vertes parasites** restent affichées (le sprite `28_000`
-   anim 0 posé au centre de la bulle pendant un lot précédent ?). La flèche
-   attendue est **orange**, au-dessus de la bulle de quête, pointe sur son bord
-   haut (`POINTERS[0]`, anim 50 de `01673110`, voir `draw_quest_pointer`).
+2. ~~**Des flèches vertes parasites** restent affichées. La flèche attendue est **orange**, au-dessus de la bulle de quête.~~ **fermé le 1er janvier 2027 : plus de flèches vertes, flèche orange présente.**
 3. **Position de la fenêtre de dialogue** : trop basse ; la référence de
    l'original est `/home/yatomi/Pictures/Screenshots/screenshot-2026-12-30_21-10-22-waydroid.png`
    (1305 × 662) et les boîtes mesurées sont dans `research/216` (cadre
