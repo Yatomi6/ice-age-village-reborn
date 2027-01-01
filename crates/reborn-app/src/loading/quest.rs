@@ -55,6 +55,17 @@ pub(in crate::loading) const ANIMATION: usize = 0x30;
 /// `008565e4(0x3f800000, sprite)` : échelle fixe 1,0, sans le zoom du corps.
 pub(in crate::loading) const SCALE: f32 = 1.;
 
+/// `005f68d0` (groupe d'ids contenant `0x18` et `8`) + `FUN_00740224` : voile
+/// plein écran `0x66ffffff` posé avant `FUN_0055e500` pour P24 et P8.
+/// Octets mémoire = RGBA (255, 255, 255, 0x66) : blanc à alpha 102/255.
+/// Aucun voile foncé n'est sourcé pour ces deux panneaux.
+pub(super) const SCRIM: (u8, u8, u8, u8) = (255, 255, 255, 0x66);
+
+pub(super) fn scrim_color() -> Color {
+    let (r, g, b, a) = SCRIM;
+    Color::from_rgba(r, g, b, a)
+}
+
 /// `0071eae8` borne les numéros d'acteur à douze (`006cd5c8` : table
 /// `01671fe0` de douze entrées, repli `0x1f` au-delà).
 pub(in crate::loading) const ACTORS: u32 = 12;
@@ -166,13 +177,23 @@ impl Picture {
         }
         let frame = usize::try_from(row[6]).ok()?;
         let sprite = Sprite::load(cache, row[5], &[frame])?;
-        // 006e1844, branche /28 entrée 2 du profil HD.
-        let scale = if row[5] == 202 { HD } else { 1. };
+        let scale = Self::sheet_scale(row[5]);
         Some(Self {
             sprite,
             frame,
             scale,
         })
+    }
+
+    /// `006e1844`, branche `/28` entrée 2 du profil HD : la planche `28_002`
+    /// (id 202) reçoit 1,33 ; `36_000` (600) et `28_000` (200) restent à 1,0.
+    /// research/117, research/279.
+    fn sheet_scale(id: i16) -> f32 {
+        if id == 202 {
+            HD
+        } else {
+            1.
+        }
     }
 
     // 0078b830 et 0078b868, image de la fiche 13 de P8.
@@ -762,6 +783,10 @@ impl Panel {
         width: i32,
         now: u64,
     ) {
+        // 005f68d0, cas 0x18 (P24) et 8 (P8) : voile plein écran 0x66ffffff
+        // avant FUN_0055e500. Le monde est peint avant la pile des panneaux
+        // (0052adb0, puis 005f68d0), donc le voile couvre bien le village.
+        draw_rectangle(0., 0., screen_width(), screen_height(), scrim_color());
         // 0055e500 : ordre des fiches de la table, sans effacer le village.
         for i in 0..self.rows.len() {
             let Some(pos) = origin(&self.rows, i, width) else {
@@ -1008,6 +1033,103 @@ mod tests {
         assert_eq!(origin(&rows, 1, 1137), Some(vec2(716., 474.)));
         assert_eq!(origin(&rows, 2, 1137), Some(vec2(576., 0.)));
         assert_eq!(origin(&rows[1..], 0, 1137), None);
+    }
+
+    /// Fiches de `19_024` (P24 Intro) telles que lues dans le cache privé :
+    /// 0 portrait `36_000` f0, 1 fond `28_002` f48, 2 texte, 3 bouton
+    /// `28_000` f4, 4 libellé. Seuls `x`, `y`, drapeaux, parent, frame et
+    /// tailles de zone sont utiles ici.
+    fn p24_rows() -> Vec<Vec<i16>> {
+        vec![
+            vec![
+                1, 11, 480, 290, 25, 600, 0, -1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 100, 0, 1, 0, 0, 0, 0,
+                1, 0, 8, -1, 0, 0,
+            ],
+            vec![
+                1, 14, 580, 333, 25, 202, 48, -1, 0, 0, 1, 0, 0, 0, 0, 0, 0, 100, 0, 1, 0, 0, 0, 0,
+                1, 0, 5, -1, 0, 0,
+            ],
+            vec![7, 5, 330, 150, 11, 556, 275, 1, 0, 0, 5, 14, 0, 0, 1, 50],
+            vec![
+                1, 8, 610, 474, 25, 200, 4, -1, 0, 1, 1, 0, 0, 0, 0, 0, 0, 100, 0, 1, 5, 0, 0, 0,
+                1, 1, 5, 14, 0, 1,
+            ],
+            vec![7, 9, 470, 439, 11, 272, 63, 1, 0, 0, 5, 14, 0, 0, 1, 50],
+        ]
+    }
+
+    fn scaled_box(pos: Vec2, bounds: [f32; 4], scale: f32) -> [f32; 4] {
+        [
+            pos.x + bounds[0] * scale,
+            pos.y + bounds[1] * scale,
+            bounds[2] * scale,
+            bounds[3] * scale,
+        ]
+    }
+
+    /// `19_024` : `28_002` frame 48 (fiche 1) est à l'échelle HD 1,33
+    /// (`006e1844`, `/28` entrée 2) ; la boîte bleue `488×300` devient
+    /// `649×399` et le texte (556 de large) y est centré ; en 1,0 il déborde.
+    /// Géométrie identique en 1280×720 et 1920×1080 (16:9, `w = 1137`).
+    #[test]
+    fn p24_geometry_fits_hd_scale_on_1280x720_and_1920x1080() {
+        let rows = p24_rows();
+        assert_eq!(Picture::sheet_scale(202), HD);
+        assert_eq!(Picture::sheet_scale(600), 1.);
+        assert_eq!(Picture::sheet_scale(200), 1.);
+        // Bornes de `28_002` frame 48, module FillRect bleu et `28_000` f4.
+        const PANEL: [f32; 4] = [-271., -160., 543., 321.];
+        const BLUE: [f32; 4] = [-223., -150., 488., 300.];
+        const BUTTON: [f32; 4] = [-155., -36., 310., 72.];
+        assert_eq!(origin(&rows, 0, 1137), Some(vec2(480., 290.)));
+        assert_eq!(origin(&rows, 1, 960), Some(vec2(580., 333.)));
+        for (w_px, h_px) in [(1280u32, 720u32), (1920, 1080)] {
+            let width = (w_px as f32 * 640. / h_px as f32) as i32;
+            assert_eq!(width, 1137);
+            let unit = vec2(w_px as f32 / width as f32, h_px as f32 / 640.);
+            let anchor = origin(&rows, 1, width).unwrap();
+            assert_eq!(anchor, vec2(686., 333.));
+            let panel = scaled_box(anchor, PANEL, Picture::sheet_scale(202));
+            assert!((panel[0] - 325.57).abs() < 0.05);
+            assert!((panel[1] - 120.2).abs() < 0.05);
+            assert!((panel[2] - 722.19).abs() < 0.05);
+            assert!((panel[3] - 426.93).abs() < 0.05);
+            let share_x = panel[2] * unit.x / w_px as f32;
+            let share_y = panel[3] * unit.y / h_px as f32;
+            assert!((share_x - 0.635).abs() < 0.001, "largeur {share_x}");
+            assert!((share_y - 0.667).abs() < 0.001, "hauteur {share_y}");
+            let blue = scaled_box(anchor, BLUE, Picture::sheet_scale(202));
+            let blue_center = blue[0] + blue[2] / 2.;
+            let text_pos = origin(&rows, 2, width).unwrap();
+            let text = [text_pos.x, text_pos.y, rows[2][5] as f32, rows[2][6] as f32];
+            assert!((text[0] + text[2] / 2. - blue_center).abs() < 0.5);
+            let left = text[0] - blue[0];
+            let right = blue[0] + blue[2] - text[0] - text[2];
+            assert!(left > 46. && right > 46.);
+            assert!((left - right).abs() < 0.5);
+            assert!(text[1] > blue[1] && text[1] + text[3] < blue[1] + blue[3]);
+            let button = scaled_box(
+                origin(&rows, 3, width).unwrap(),
+                BUTTON,
+                Picture::sheet_scale(200),
+            );
+            assert!((button[0] + button[2] / 2. - blue_center).abs() < 2.5);
+            assert!(button[1] + button[3] < blue[1] + blue[3]);
+            // En 1,0 (état du 30 décembre), le texte (556) déborde du bleu (488).
+            let blue_10 = scaled_box(anchor, BLUE, 1.);
+            assert!(text[0] < blue_10[0] && text[0] + text[2] > blue_10[0] + blue_10[2]);
+        }
+    }
+
+    /// `005f68d0` cas `0x18` et `8` : voile plein écran `0x66ffffff` avant
+    /// `0055e500`, soit RGBA (255, 255, 255, 102) — blanc à 40 %, comme
+    /// `menu.rs` lit `0xaf110000` en (0, 0, 0x11, 0xaf). Aucun voile foncé.
+    #[test]
+    fn quest_panels_use_the_white_40_percent_scrim() {
+        assert_eq!(SCRIM, (255, 255, 255, 102));
+        let scrim = scrim_color();
+        assert_eq!((scrim.r, scrim.g, scrim.b), (1., 1., 1.));
+        assert!((scrim.a - 102. / 255.).abs() < 1e-6);
     }
 
     fn def(intro_flag: u32) -> QuestDef {
@@ -1523,6 +1645,102 @@ mod tests {
                     assert_eq!(hud.quests.get_mut().remaining_tasks(&def.name), 2);
                 }
             }
+        });
+    }
+
+    /// Voile et taille de P24 (Intro) puis P8 (Tasks) sur le cache privé.
+    /// `005f68d0` (cas `0x18` et `8`) peint `0x66ffffff` plein écran avant
+    /// `0055e500` : sur fond noir, le coin vaut (102, 102, 102) et le bleu
+    /// intérieur du panneau reste (41, 172, 255) (voile posé avant les fiches).
+    ///
+    /// ```bash
+    /// # Xvnc avec GLX : sans GLX, le framebuffer miniquad reste vide.
+    /// __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+    /// LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe Xvnc :96 -geometry 1280x720 \
+    ///   -depth 24 -SecurityTypes None -AlwaysShared -rfbport 5996 &
+    /// DISPLAY=:96 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
+    /// REBORN_TEST_CAPTURE=/tmp/fenetre-famille REBORN_TEST_W=1280 REBORN_TEST_H=720 \
+    ///   cargo test --locked -p reborn-app p24_scrim_capture -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn p24_scrim_capture() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let read =
+            |k: &str, d: i32| std::env::var(k).map_or(d, |v| v.parse().expect("entier attendu"));
+        let mut conf = crate::window_conf();
+        conf.window_width = read("REBORN_TEST_W", 1280);
+        conf.window_height = read("REBORN_TEST_H", 720);
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            fn rgb_of(image: &macroquad::texture::Image, x: u32, y: u32) -> [i32; 3] {
+                let c = image.get_pixel(x, y);
+                [
+                    (c.r * 255.).round() as i32,
+                    (c.g * 255.).round() as i32,
+                    (c.b * 255.).round() as i32,
+                ]
+            }
+            let screen = LoadingScreen::load(&cache).unwrap();
+            let lang = LoadedLang::load(&cache.join("lang/22.pak_001.bin")).unwrap();
+            let mut log = QuestLog::load(&cache).unwrap();
+            let def = log.def("Breeding1").unwrap().clone();
+            let size = [screen_width() as u32, screen_height() as u32];
+            let width = (size[0] * 640 / size[1]) as i32;
+            let view = Viewport::new([width as u32, 640], size).unwrap();
+            let unit = vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.);
+            let out = std::env::var("REBORN_TEST_CAPTURE").ok();
+            let blue_at = vec2(425., 460.) * unit;
+            // `Image::get_pixel` lit les lignes de bas en haut (le PNG est
+            // remis à l'endroit par `export_png`) : on repasse en coordonnées
+            // écran pour échantillonner ce qui est affiché.
+            let at = |image: &macroquad::texture::Image, p: Vec2| {
+                rgb_of(image, p.x.round() as u32, size[1] - 1 - p.y.round() as u32)
+            };
+
+            // P24 (Intro) : 28_002 frame 48 à 1,33 et voile 0x66ffffff.
+            let intro = Panel::load(&cache, &lang, &def, &log, Phase::Intro, None).unwrap();
+            assert_eq!(intro.phase, Phase::Intro);
+            let (_, panel) = intro.images.iter().find(|(i, _)| *i == 1).unwrap();
+            assert_eq!((panel.scale, panel.frame), (HD, 48));
+            assert_eq!(origin(&intro.rows, 1, width), Some(vec2(686., 333.)));
+            clear_background(BLACK);
+            intro.draw(&screen, view, unit, width, 0);
+            let image = get_screen_data();
+            if let Some(dir) = &out {
+                image.export_png(&format!("{dir}/p24-intro.png"));
+            }
+            let a = at(&image, vec2(2., 2.));
+            let b = at(&image, vec2(size[0] as f32 - 3., 2.));
+            assert!(
+                a.iter().chain(b.iter()).all(|c| (c - 102).abs() <= 3),
+                "voile P24 attendu ~102, coins {a:?} / {b:?}"
+            );
+            let blue = at(&image, blue_at);
+            assert!(
+                (blue[0] - 41).abs() <= 6
+                    && (blue[1] - 172).abs() <= 6
+                    && (blue[2] - 255).abs() <= 6,
+                "bleu P24 attendu (41,172,255), obtenu {blue:?}"
+            );
+
+            // P8 (Tasks) : même voile, avant les fiches.
+            assert!(log.accept("Breeding1", 100));
+            let tasks = Panel::load(&cache, &lang, &def, &log, Phase::Tasks, None).unwrap();
+            assert_eq!(tasks.phase, Phase::Tasks);
+            clear_background(BLACK);
+            tasks.draw(&screen, view, unit, width, 0);
+            let image = get_screen_data();
+            if let Some(dir) = &out {
+                image.export_png(&format!("{dir}/p8-tasks.png"));
+            }
+            let a = at(&image, vec2(2., 2.));
+            let b = at(&image, vec2(size[0] as f32 - 3., 2.));
+            assert!(
+                a.iter().chain(b.iter()).all(|c| (c - 102).abs() <= 3),
+                "voile P8 attendu ~102, coins {a:?} / {b:?}"
+            );
         });
     }
 }
