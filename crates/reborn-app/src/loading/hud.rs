@@ -327,6 +327,9 @@ pub(in crate::loading) struct Habitat {
     selected_family: Option<free_nursery::Selection>,
     other_members: std::cell::RefCell<std::collections::BTreeMap<String, u16>>,
     nest_index: Cell<usize>,
+    birth_camera: Cell<bool>,
+    // UI+a48, 00672b88. Indépendant du dernier changement de panneau.
+    accelerated_at: Cell<Option<u64>>,
     arriving_species: std::cell::RefCell<Option<String>>,
     acorns_spent: Cell<i64>,
     hearts_spent: Cell<i64>,
@@ -862,6 +865,8 @@ impl Habitat {
             selected_family: None,
             other_members: Default::default(),
             nest_index: Cell::new(0),
+            birth_camera: Cell::new(false),
+            accelerated_at: Cell::new(None),
             arriving_species: Default::default(),
             acorns_spent: Cell::new(0),
             hearts_spent: Cell::new(0),
@@ -2139,6 +2144,21 @@ impl Habitat {
         }
     }
 
+    pub(in crate::loading) fn press_egg(&mut self, index: usize, elapsed: u64) {
+        self.tick_nest(elapsed);
+        if self
+            .nursery
+            .borrow()
+            .slot(index)
+            .is_some_and(|slot| slot.state == NEST_EXPIRED)
+        {
+            self.page = Some(DrawerPage::Nursery);
+            self.step_started.set(elapsed);
+        } else {
+            self.start_hatch(index, elapsed);
+        }
+    }
+
     pub(in crate::loading) fn village_egg(&self, species: &str) -> Option<(usize, u32)> {
         self.nursery
             .borrow()
@@ -2373,11 +2393,22 @@ impl Habitat {
         )));
     }
 
-    pub(in crate::loading) fn visible_babies(&self, species: &str) -> usize {
-        let entering = matches!(
+    pub(in crate::loading) fn take_birth_camera(&self) -> Option<String> {
+        self.birth_camera
+            .replace(false)
+            .then(|| self.arriving_species.borrow().clone())
+            .flatten()
+    }
+
+    pub(in crate::loading) fn birth_playing(&self, species: &str) -> bool {
+        matches!(
             self.arrival.get(),
             Some((reborn_core::tutorial::PlacementClock::Playing, _))
-        ) && self.arriving_species.borrow().as_deref() == Some(species);
+        ) && self.arriving_species.borrow().as_deref() == Some(species)
+    }
+
+    pub(in crate::loading) fn visible_babies(&self, species: &str) -> usize {
+        let entering = self.birth_playing(species);
         usize::from(self.family_count(species).saturating_sub(2)) + usize::from(entering)
     }
 
@@ -2391,7 +2422,17 @@ impl Habitat {
         };
         if clock != PlacementClock::Playing {
             if let Ok(delta) = u32::try_from(age) {
-                self.arrival.set(Some((clock.advance(delta), elapsed)));
+                let next = clock.advance(delta);
+                if matches!(
+                    (clock, next),
+                    (
+                        PlacementClock::BeforeCamera(_),
+                        PlacementClock::BeforeEffect(_)
+                    )
+                ) {
+                    self.birth_camera.set(true);
+                }
+                self.arrival.set(Some((next, elapsed)));
             }
             return;
         }
@@ -2733,17 +2774,20 @@ impl Habitat {
                     {
                         self.acorns_spent.set(self.acorns_spent.get() + price);
                         self.step_started.set(elapsed);
+                        self.accelerated_at.set(Some(elapsed));
                         self.guide6.set(GUIDE6_READY);
                     }
                     return true;
                 }
                 if self.guide6.get() == GUIDE6_READY {
                     // 0066fee8 → 00670e74, premier nid de la famille en état 3.
-                    if place_ready(
-                        self.guide6.get(),
-                        panel.fiche_at(p, w),
-                        elapsed.saturating_sub(self.step_started.get()),
-                    ) {
+                    if self.nursery.borrow().slots()[0].state == NEST_READY
+                        && place_ready(
+                            self.guide6.get(),
+                            panel.fiche_at(p, w),
+                            elapsed.saturating_sub(self.step_started.get()),
+                        )
+                    {
                         if let Some(hatch) = &self.hatch {
                             hatch.start(elapsed);
                             self.guide6.set(GUIDE6_HATCH);

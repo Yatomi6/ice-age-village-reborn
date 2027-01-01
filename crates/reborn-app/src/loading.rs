@@ -748,7 +748,7 @@ impl LoadingScreen {
                 match hud.selection_action(habitat, p, w) {
                     Some(intro::hud::ObjectAction::Buy) => {
                         if hud.buy_selected(hud_elapsed) {
-                            if !hud.menu_open() {
+                            if hud.can_edit() {
                                 scene.join_selected_pair(now);
                             }
                             scene.select_action(false);
@@ -795,6 +795,10 @@ impl LoadingScreen {
                 return true;
             }
             if !advanced && free && !placing {
+                if let Some(index) = scene.egg_hit(p, w, now) {
+                    hud.press_egg(index, hud_elapsed);
+                    return true;
+                }
                 let picked = scene.pick(p, w, now, hud, hud_elapsed).is_some();
                 if scene.selected_habitat() == Some(true)
                     && scene

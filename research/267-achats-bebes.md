@@ -140,3 +140,15 @@ et six mots de 32 bits. Les colonnes +58 et +60 sont invariantes sur
 les cinq lignes du cache. Elles indexent 24_004. Si elles divergent,
 le rang animal de 007f8bbc sera nécessaire. Clic sur la pastille prête
 confirmé par le propriétaire, ouverture de P54 par 006807c0.
+
+00709928 copie 21_000[0x53] en +354. 00709fec décrémente +368 et
+le recharge à la fin de 12/13 quand il reprend 11 pour un passage.
+À échéance, 0070ade8 relance l’animation de l’œuf après son choix
+d’occupant. La simulation de l’œuf reprend ce délai hors interruptions
+par les autres lecteurs. Les colonnes de 21_030 correspondent à
+ids_c[0] et ids_c[2] du parseur existant (quatre ids_b dans le cache).
+
+004e250c recherche l’espèce dans les trois nids et appelle directement
+00670e74 en état 3. Sinon 004cc148 ouvre P30 et 004e2700 empêche
+une seconde adoption en état 4. 00670e74 impose le délai de 449 ms
+depuis la confirmation (UI+a48), également pour un clic dans le village.

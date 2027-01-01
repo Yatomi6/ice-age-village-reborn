@@ -368,6 +368,9 @@ impl Projection {
         pivot: [f32; 2],
         zoom: f32,
     ) -> Option<(usize, [f32; 2])> {
+        if let Some(badge) = self.egg_badge(index, pivot, zoom) {
+            return Some(badge);
+        }
         let (frame, offset) = badge_pose(
             &self.sheets.get(&quest::SHEET_KEY)?.header,
             remaining?,

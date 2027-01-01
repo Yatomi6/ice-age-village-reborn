@@ -101,6 +101,10 @@ impl Habitat {
         if self.nursery_panel.is_none() || self.arrival.get().is_some() {
             return false;
         }
+        self.tick_nest(elapsed);
+        if let Some((index, NEST_READY)) = self.village_egg(&model.name) {
+            return self.start_hatch(index, elapsed).is_some();
+        }
         let full = nursery_full(&self.nursery.borrow());
         let pending = self
             .nursery
@@ -208,7 +212,14 @@ impl Habitat {
         self.tick_nest(elapsed);
         let nursery = self.nursery.borrow();
         let slot = nursery.slot(index)?;
-        if slot.state != NEST_READY || slot.species.is_empty() || self.arrival.get().is_some() {
+        if self
+            .accelerated_at
+            .get()
+            .is_some_and(|start| elapsed.saturating_sub(start) <= 0x1c1)
+            || slot.state != NEST_READY
+            || slot.species.is_empty()
+            || self.arrival.get().is_some()
+        {
             return None;
         }
         let panel = self.nursery_panel.as_ref()?;
@@ -284,6 +295,7 @@ impl Habitat {
                                 elapsed,
                             ) {
                                 self.acorns_spent.set(self.acorns_spent.get() + price);
+                                self.accelerated_at.set(Some(elapsed));
                                 self.step_started.set(elapsed)
                             }
                         }
@@ -334,9 +346,7 @@ impl Habitat {
                 }
             }
             NEST_READY if !species.is_empty() => {
-                if elapsed.saturating_sub(self.step_started.get()) > 0x1c1 {
-                    self.start_hatch(slot, elapsed);
-                }
+                self.start_hatch(slot, elapsed);
             }
             NEST_EXPIRED => {}
             _ if !species.is_empty() && self.instant_price().is_some_and(|v| v > 0) => {
@@ -445,5 +455,107 @@ fn species_panels_and_second_nest() {
         assert_eq!(hud.family_count(&m.name), 3);
         assert_eq!(hud.members.get(), 2);
         assert!(missing.is_empty(), "{} fiches sans rendu", missing.len());
+    });
+}
+
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn village_egg_lifecycle() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        let mut scene = screen.projection.take().unwrap();
+        let mut family = scene.family().unwrap();
+        family.stage = Stage::Exhausted;
+        hud.step = Stage::Exhausted;
+        hud.tutorial_over.set(true);
+        hud.family.set(Some(family));
+        scene.select_initial_for_test(3000);
+        let model = scene.selected_element().unwrap().clone();
+        hud.select_family(&model).unwrap();
+        scene.select_action(false);
+        assert!(hud.buy_selected(3000));
+        hud.page = None;
+        let size = [screen_width() as u32, screen_height() as u32];
+        let width = (screen_width() * REFERENCE_HEIGHT / screen_height()) as i32;
+        let snapshot = |hud: &Habitat, now: u64, name: &str| {
+            scene.sync_births(hud, now);
+            scene.update_camera(now, Stage::Exhausted, false).unwrap();
+            scene
+                .draw(size, now, Stage::Exhausted, false, false, false)
+                .unwrap();
+            get_screen_data().export_png(&format!("{root}/{name}.png"));
+        };
+        let [a, b] = hud.nest_times.unwrap();
+        eprintln!("Durées 21_001 {a} puis {b} ms");
+        let ready = 3000 + a as u64;
+        let deadline = ready + b as u64;
+        snapshot(&hud, 3000, "incubation");
+        next_frame().await;
+        hud.tick_nest(ready);
+        snapshot(&hud, ready, "pret");
+        let point = scene.egg_center_for_test(width, ready).unwrap();
+        let index = scene.egg_hit(point, width, ready).unwrap();
+        let saved = hud.nursery.borrow().clone();
+        hud.tick_nest(deadline);
+        assert_eq!(hud.village_egg(family.species()), Some((index, NEST_READY)));
+        hud.tick_nest(deadline + 1);
+        assert!(hud.start_hatch(index, deadline + 1).is_none());
+        assert_eq!(hud.members.get(), 2);
+        next_frame().await;
+        snapshot(&hud, deadline + 1, "expire");
+        hud.page = Some(DrawerPage::Nursery);
+        hud.draw(&screen, size, deadline + 1, None);
+        get_screen_data().export_png(&format!("{root}/fendu.png"));
+        hud.page = None;
+        *hud.nursery.borrow_mut() = saved;
+        hud.press_egg(index, ready);
+        assert_eq!(hud.guide6.get(), GUIDE6_HATCH);
+        hud.place_egg(ready);
+        let mut captured = false;
+        for dt in (0..10000).step_by(50) {
+            let now = ready + dt;
+            hud.advance_arrival(now);
+            scene.sync_births(&hud, now);
+            scene.update_camera(now, Stage::Exhausted, false).unwrap();
+            if hud.birth_playing(family.species()) && dt % 200 == 0 {
+                assert!(scene.passage.sample(now).unwrap().1 > 2.);
+                next_frame().await;
+                snapshot(&hud, now, &format!("naissance-{dt}"));
+                captured = true;
+            }
+        }
+        assert!(captured);
+        assert_eq!(hud.members.get(), 3);
+        assert!(hud.nursery.borrow().slots()[index].is_free());
+
+        // Vérifier le routage complet sur le second œuf, accéléré.
+        while get_time() < 2.5 {
+            next_frame().await;
+        }
+        hud.select_family(&model).unwrap();
+        assert!(hud.buy_selected(0));
+        hud.page = None;
+        assert!(confirm_egg(hud.nursery.get_mut(), index, true, 0));
+        hud.accelerated_at.set(Some(0));
+        assert!(hud.start_hatch(index, 449).is_none());
+        let now = (get_time() * 1000.) as u64;
+        scene.sync_births(&hud, now);
+        let point = scene.egg_center_for_test(width, now).unwrap();
+        assert!(hud.can_edit());
+        screen.dialogue_open = false;
+        screen.projection = Some(scene);
+        screen.preview = Some(hud);
+        assert!(screen.release_at(
+            size,
+            point
+                * vec2(
+                    size[0] as f32 / width as f32,
+                    size[1] as f32 / REFERENCE_HEIGHT
+                )
+        ));
+        assert_eq!(screen.preview.as_ref().unwrap().guide6.get(), GUIDE6_HATCH);
     });
 }
