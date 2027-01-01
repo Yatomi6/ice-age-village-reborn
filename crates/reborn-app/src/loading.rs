@@ -50,6 +50,11 @@ pub struct LoadingScreen {
     profile_path: Option<std::path::PathBuf>,
     /// Panneau `0x33` : saisie du nom du village.
     naming: RefCell<Naming>,
+    /// Plaques du panneau `19_051` réutilisées par le menu de debug : le
+    /// corps bleu (fiche 2) et le bouton vert de validation (fiche 6). Ce
+    /// sont les plaques du panneau du nom, donc celles du jeu.
+    debug_panel: Option<(intro::Sprite, usize)>,
+    debug_button: Option<(intro::Sprite, usize)>,
 }
 
 /// Panneau `0x33` (`blobs/19_051.bin`, fiche de 10 lignes).
@@ -393,6 +398,13 @@ impl LoadingScreen {
             .ok()
             .as_deref()
             .and_then(naming_rows);
+        // Corps bleu (fiche 2) et bouton vert (fiche 6) du panneau du nom,
+        // réutilisés tels quels par le menu de debug.
+        let plate = |cache: &Path, rows: &[Vec<i16>], row: usize| {
+            let r = rows.get(row)?;
+            let frame = usize::try_from(r[6]).ok()?;
+            Some((intro::Sprite::load(cache, r[5], &[frame])?, frame))
+        };
         Some(Self {
             projection,
             preview,
@@ -423,6 +435,8 @@ impl LoadingScreen {
                     .and_then(|rows| rows.get(2))
                     .map_or(0, |root| root[2]),
             }),
+            debug_panel: rows.as_deref().and_then(|rows| plate(cache, rows, 2)),
+            debug_button: rows.as_deref().and_then(|rows| plate(cache, rows, 6)),
         })
     }
 
@@ -482,16 +496,38 @@ impl LoadingScreen {
         let Some(view) = self.preview.as_ref().map(|hud| hud.debug_view()) else {
             return false;
         };
-        crate::debug_menu::draw(&view);
+        let size = [
+            screen_width().max(1.0) as u32,
+            screen_height().max(1.0) as u32,
+        ];
+        // Le panneau vit dans l'espace de référence du HUD (960 × 640), comme
+        // les panneaux du jeu : même police, mêmes plaques, même échelle.
+        let (p, w) = village_point(size, point);
+        let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        let Some((line_height, space)) = intro::hud::metrics(&self.font_header) else {
+            return false;
+        };
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &self.font_header,
+            },
+            self.mapping.as_deref(),
+            &self.advances,
+            space,
+            line_height,
+        );
+        let Some(layout) = crate::debug_menu::layout(&view, &|text| font.line_width(text)) else {
+            return false;
+        };
+        self.debug_paint(&layout, unit, &font);
         // Le panneau garde les clics qu'il couvre ; seul un appui applique un
         // bouton, le simple survol ne change rien.
-        if !crate::debug_menu::retains(point) {
+        if !crate::debug_menu::retains(p) {
             return false;
         }
         if is_mouse_button_pressed(MouseButton::Left) {
-            if let crate::debug_menu::Click::Command(command) =
-                crate::debug_menu::press(point)
-            {
+            if let crate::debug_menu::Click::Command(command) = crate::debug_menu::press(p) {
                 let now = (get_time() * 1000.) as u64;
                 let elapsed = self
                     .projection
@@ -505,6 +541,84 @@ impl LoadingScreen {
             }
         }
         true
+    }
+
+    /// Peint le panneau de debug avec les plaques et la police du jeu : plaque
+    /// de la barre du haut (9-slice) pour le fond et les boutons, texte dans
+    /// la police `1_000`, comme les dialogues et le panneau du nom.
+    fn debug_paint(&self, layout: &crate::debug_menu::Layout, unit: Vec2, font: &Font<'_>) {
+        let rect = layout.rect;
+        let dest = Rect::new(
+            rect.x * unit.x,
+            rect.y * unit.y,
+            rect.w * unit.x,
+            rect.h * unit.y,
+        );
+        if let Some((sprite, frame)) = &self.debug_panel {
+            // Le haut de la plaque du panneau du nom est décoré de nuages :
+            // la zone bleue commence à 24,7 % de la hauteur de l'image et
+            // finit à 96 %. On étire la plaque pour que le bleu couvre
+            // exactement le cadre du menu.
+            const BLUE_TOP: f32 = 0.272;
+            const BLUE_BOTTOM: f32 = 0.96;
+            let height = dest.h / (BLUE_BOTTOM - BLUE_TOP);
+            sprite.plate(
+                *frame,
+                vec2(dest.x, dest.y - BLUE_TOP * height),
+                vec2(dest.w, height),
+                Color::new(1., 1., 1., 0.98),
+            );
+        } else {
+            draw_rectangle(
+                dest.x,
+                dest.y,
+                dest.w,
+                dest.h,
+                Color::from_rgba(12, 16, 24, 235),
+            );
+        }
+        if let Some((sprite, frame)) = &self.debug_button {
+            for row in &layout.rows {
+                for button in &row.buttons {
+                    let b = button.rect;
+                    sprite.plate(
+                        *frame,
+                        vec2(b.x * unit.x, b.y * unit.y),
+                        vec2(b.w * unit.x, b.h * unit.y),
+                        Color::new(1., 1., 1., 1.),
+                    );
+                }
+            }
+        }
+        // Textes : titre, lignes, libellés de boutons.
+        let mut texts: Vec<(String, [f32; 2])> = Vec::with_capacity(1 + layout.rows.len() * 3);
+        texts.push((layout.title.clone(), [rect.x + 16., rect.y + 26.]));
+        for row in &layout.rows {
+            texts.push((row.label.clone(), [rect.x + 14., row.y + 20.]));
+            for button in &row.buttons {
+                texts.push((
+                    button.label.clone(),
+                    [button.rect.x + 8., button.rect.y + 20.],
+                ));
+            }
+        }
+        let size = [
+            screen_width().max(1.0) as u32,
+            screen_height().max(1.0) as u32,
+        ];
+        let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
+        let Some(viewport) = Viewport::new([width, 640], size) else {
+            return;
+        };
+        let items: Vec<Item<'_>> = texts
+            .iter()
+            .map(|(text, at)| {
+                let mut item = Item::new(Content::Text(font, text, Align::Left), *at);
+                item.layer = 1;
+                item
+            })
+            .collect();
+        self.render(&compose(viewport, &items), [1.; 3]);
     }
 
     /// Saisie du nom (`0x33`). Le clavier de la machine remplace le clavier

@@ -736,16 +736,8 @@ impl Habitat {
             frames.extend([58, 59, 60, 61, 321, 322, 323, 398]);
             // Aucune progression de collection n'est encore suivie par le
             // client : aucun bonus d'animal de collection n'est débloqué.
-            let market = market::Market::load(
-                cache,
-                &models,
-                lang,
-                &font,
-                header,
-                initial?,
-                None,
-                &[],
-            )?;
+            let market =
+                market::Market::load(cache, &models, lang, &font, header, initial?, None, &[])?;
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
             }
@@ -2270,8 +2262,7 @@ impl Habitat {
             eprintln!("Menu debug : l'œuf n'a pas éclos (0070bd80).");
             return false;
         }
-        self.hatch_coins
-            .set(self.hatch_coins.get() + hatch.coins());
+        self.hatch_coins.set(self.hatch_coins.get() + hatch.coins());
         self.place_first_egg(t);
         // 0070bdd0 : la famille revient, l'événement 11 puis 12 de
         // `Breeding1`, la récompense P9 et l'XP.
@@ -2329,7 +2320,6 @@ impl Habitat {
         );
         true
     }
-
 
     pub(in crate::loading) fn drawer_open(&self) -> bool {
         self.drawer_open
@@ -2421,7 +2411,7 @@ impl Habitat {
         }
         if let Some(index) = scene.finish_move(confirm) {
             if let Some(order) = self.order.take().filter(|_| confirm) {
-if self.from_inventory {
+                if self.from_inventory {
                     // L'objet quitte l'inventaire quand la pose est validée.
                     scene.take_inventory(&order.name, now);
                 } else {

@@ -45,12 +45,34 @@ Deux garde-fous : une durée de production non nulle reste non nulle après
 division (le minuteur existe encore), et une durée nulle reste nulle (l'objet
 ne produit toujours pas).
 
+## Habillage
+
+Le panneau n'a pas d'assets propres : il réutilise ceux du panneau du nom
+(`19_051`, panneau `0x33`), donc l'aspect du jeu.
+
+| Élément | Source |
+|---|---|
+| Correction de `layout` dans l'espace de référence 640 de haut | `Viewport::new([w, 640], size)` de `loading.rs` |
+| Corps bleu du panneau | `19_051` fiche 2 (sprite 202, frame 6), étiré |
+| Bouton vert | `19_051` fiche 6 (sprite 200, frame 4), étiré |
+| Police | `font_header` et `intro::hud::metrics` : la police des dialogues |
+| Textes | `Item`/`Content::Text` + `compose`, `Align::Left` |
+
+- `Sprite::plate` (`loading/intro.rs`) étire une frame à la taille voulue en
+  compensant son cadre ; c'est le geste de la barre du haut (`0055e500`).
+- La plaque du panneau du nom commence par des nuages : `debug_paint` l'étire
+  (24,7 % à 96 % de sa hauteur) pour que le bleu couvre le cadre du menu.
+- Sans cache ou sans plaque, repli sur un rectangle sombre : le panneau reste
+  lisible et cliquable.
+
 ## Fichiers
 
 - `crates/reborn-app/src/debug_menu.rs` — état de session (`thread_local`),
-  panneau, journal, tests.
-- `crates/reborn-app/src/loading.rs` — `LoadingScreen::debug_menu` : dessin,
-  appui, commandes ; appelée par `main.rs` avant `release_at`.
+  mise en page pure (`Layout`, `Row`, `Button`), journal, tests.
+- `crates/reborn-app/src/loading.rs` — `LoadingScreen::debug_menu` (mesure avec
+  la police du jeu) et `debug_paint` (plaques + textes), appui, commandes ;
+  appelée par `main.rs` avant `release_at`.
+- `crates/reborn-app/src/loading/intro.rs` — `Sprite::plate`.
 - `crates/reborn-app/src/loading/hud.rs` — `debug_view`, `debug_command`,
   `stage_label`, addition des ressources dans `wallet`, multiplicateur des
   pièces dans `harvest`.

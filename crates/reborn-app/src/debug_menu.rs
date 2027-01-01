@@ -89,12 +89,6 @@ impl State {
             Resource::Hearts => &mut self.hearts,
         }
     }
-    fn mult(&self, gain: Gain) -> u32 {
-        match gain {
-            Gain::Xp => self.xp_mult,
-            Gain::Coins => self.coin_mult,
-        }
-    }
     fn mult_mut(&mut self, gain: Gain) -> &mut u32 {
         match gain {
             Gain::Xp => &mut self.xp_mult,
@@ -244,11 +238,40 @@ struct Hit {
     action: Action,
 }
 
-const X: f32 = 12.;
-const Y: f32 = 96.;
-const W: f32 = 470.;
-const ROW: f32 = 28.;
-const FONT: f32 = 18.;
+/// Espace de référence du HUD (960 × 640), comme les panneaux du jeu.
+const X: f32 = 16.;
+const Y: f32 = 74.;
+const W: f32 = 520.;
+const ROW: f32 = 30.;
+const PAD: f32 = 12.;
+/// Hauteur réservée au titre au-dessus de la première ligne.
+const TITLE: f32 = 26.;
+/// Colonne des boutons, à partir du bord gauche du panneau.
+const COLUMN: f32 = 282.;
+const BUTTON_H: f32 = 24.;
+const BUTTON_PAD: f32 = 8.;
+const BUTTON_GAP: f32 = 5.;
+
+/// Un bouton du panneau, dans l'espace de référence.
+pub struct Button {
+    pub label: String,
+    pub rect: Rect,
+}
+
+/// Une ligne du panneau : son texte et ses boutons.
+pub struct Row {
+    pub label: String,
+    pub y: f32,
+    pub buttons: Vec<Button>,
+}
+
+/// Mise en page complète, en unités de référence. Le client la peint avec
+/// les plaques et la police du jeu ; les rectangles servent aussi au clic.
+pub struct Layout {
+    pub rect: Rect,
+    pub title: String,
+    pub rows: Vec<Row>,
+}
 
 fn step_up(value: u32, steps: &[u32]) -> u32 {
     steps.iter().find(|&&v| v > value).copied().unwrap_or(value)
@@ -263,13 +286,204 @@ fn step_down(value: u32, steps: &[u32]) -> u32 {
         .unwrap_or(value)
 }
 
-/// Bascule `F1` puis peint le panneau. Sans autorisation, ne fait rien.
-pub fn draw(view: &View) {
+/// Range un bouton à droite du précédent et retient son rectangle.
+fn push_button(
+    row: &mut Row,
+    hits: &mut Vec<Hit>,
+    x: &mut f32,
+    label: &str,
+    action: Action,
+    measure: &dyn Fn(&str) -> f32,
+) {
+    let width = measure(label) + BUTTON_PAD * 2.;
+    let rect = Rect::new(*x, row.y, width, BUTTON_H);
+    row.buttons.push(Button {
+        label: label.to_owned(),
+        rect,
+    });
+    hits.push(Hit { rect, action });
+    *x += width + BUTTON_GAP;
+}
+
+/// Ajoute une ligne au panneau.
+fn push_row(rows: &mut Vec<Row>, label: String, y: f32) {
+    rows.push(Row {
+        label,
+        y,
+        buttons: Vec::new(),
+    });
+}
+
+/// Mise en page, sans fenêtre ni variable d'environnement : c'est elle que
+/// les tests vérifient.
+fn lay(view: &View, state: &State, measure: &dyn Fn(&str) -> f32) -> (Layout, Vec<Hit>) {
+    let mut rows = Vec::new();
+    let mut hits = Vec::new();
+    let mut y = Y + TITLE + ROW;
+    // Ressources : solde courant puis − / + / 0.
+    for (resource, label, value, step) in [
+        (Resource::Coins, "Pièces", view.coins, COINS_STEP),
+        (Resource::Acorns, "Glands", view.acorns, ACORNS_STEP),
+        (Resource::Hearts, "Coeurs", view.hearts, HEART_STEP),
+    ] {
+        push_row(&mut rows, format!("{label} {value}"), y);
+        let row = rows.last_mut().expect("ligne ajoutée");
+        let mut x = X + COLUMN;
+        push_button(
+            row,
+            &mut hits,
+            &mut x,
+            "-",
+            Action::Grant(resource, -step, false),
+            measure,
+        );
+        push_button(
+            row,
+            &mut hits,
+            &mut x,
+            "+",
+            Action::Grant(resource, step, false),
+            measure,
+        );
+        push_button(
+            row,
+            &mut hits,
+            &mut x,
+            "0",
+            Action::Grant(resource, 0, true),
+            measure,
+        );
+        y += ROW;
+    }
+    // Gains : multiplicateur des pièces de récolte et de l'XP.
+    for (gain, label, value) in [
+        (Gain::Xp, "XP gagnée", state.xp_mult),
+        (Gain::Coins, "Pièces récoltées", state.coin_mult),
+    ] {
+        push_row(&mut rows, format!("{label} ×{value}"), y);
+        let row = rows.last_mut().expect("ligne ajoutée");
+        let mut x = X + COLUMN;
+        push_button(
+            row,
+            &mut hits,
+            &mut x,
+            "-",
+            Action::Mult(gain, false),
+            measure,
+        );
+        push_button(
+            row,
+            &mut hits,
+            &mut x,
+            "+",
+            Action::Mult(gain, true),
+            measure,
+        );
+        y += ROW;
+    }
+    // Durées de production : diviseur par catégorie.
+    for (kind, label, value) in [
+        (Kind::Animal, "Durée animaux", state.animal_div),
+        (Kind::Attraction, "Durée attractions", state.attraction_div),
+        (Kind::Decoration, "Durée décors", state.deco_div),
+    ] {
+        push_row(&mut rows, format!("{label} ÷{value}"), y);
+        let row = rows.last_mut().expect("ligne ajoutée");
+        let mut x = X + COLUMN;
+        push_button(
+            row,
+            &mut hits,
+            &mut x,
+            "-",
+            Action::Div(kind, false),
+            measure,
+        );
+        push_button(
+            row,
+            &mut hits,
+            &mut x,
+            "+",
+            Action::Div(kind, true),
+            measure,
+        );
+        y += ROW;
+    }
+    // Tutoriel.
+    push_row(&mut rows, format!("Tutoriel : {}", view.stage), y);
+    let row = rows.last_mut().expect("ligne ajoutée");
+    let mut x = X + COLUMN;
+    push_button(
+        row,
+        &mut hits,
+        &mut x,
+        "Sauter le tuto",
+        Action::One(Command::SkipTutorial),
+        measure,
+    );
+    y += ROW;
+    // Niveau.
+    push_row(
+        &mut rows,
+        format!("Niveau {}  XP {}/{}", view.level, view.xp, view.threshold),
+        y,
+    );
+    let row = rows.last_mut().expect("ligne ajoutée");
+    let mut x = X + COLUMN;
+    push_button(
+        row,
+        &mut hits,
+        &mut x,
+        "+1",
+        Action::One(Command::LevelUp),
+        measure,
+    );
+    push_button(
+        row,
+        &mut hits,
+        &mut x,
+        "-1",
+        Action::One(Command::LevelDown),
+        measure,
+    );
+    push_button(
+        row,
+        &mut hits,
+        &mut x,
+        "XP plein",
+        Action::One(Command::FillXp),
+        measure,
+    );
+    y += ROW;
+    // Actions générales : pas de libellé, les boutons se suffisent.
+    push_row(&mut rows, String::new(), y);
+    let row = rows.last_mut().expect("ligne ajoutée");
+    let mut x = X + PAD;
+    push_button(row, &mut hits, &mut x, "capture", Action::Shot, measure);
+    push_button(
+        row,
+        &mut hits,
+        &mut x,
+        "réinitialiser",
+        Action::Zero,
+        measure,
+    );
+    let height = rows.last().map_or(ROW, |r| r.y + BUTTON_H) - Y + PAD;
+    (
+        Layout {
+            rect: Rect::new(X, Y, W, height),
+            title: "MENU DEBUG - outil de développement (F1)".to_owned(),
+            rows,
+        },
+        hits,
+    )
+}
+
+/// Bascule `F1` puis rend la mise en page. Sans autorisation ou panneau
+/// fermé, rend `None` : le client ne peint rien et ne garde aucun clic.
+pub fn layout(view: &View, measure: &dyn Fn(&str) -> f32) -> Option<Layout> {
     HITS.with(|hits| hits.borrow_mut().clear());
     PANEL.with(|panel| panel.set(Rect::new(0., 0., 0., 0.)));
-    let Some(start_open) = mode() else {
-        return;
-    };
+    let start_open = mode()?;
     if start_open {
         with(|s| s.open = true);
     }
@@ -278,120 +492,12 @@ pub fn draw(view: &View) {
     }
     let state = with(|s| s.clone());
     if !state.open {
-        return;
+        return None;
     }
-    let mut hits = Vec::new();
-    let height = ROW * 12. + 16.;
-    draw_rectangle(X, Y, W, height, Color::from_rgba(12, 16, 24, 240));
-    draw_rectangle_lines(X, Y, W, height, 1.5, Color::from_rgba(120, 150, 200, 255));
-    PANEL.with(|panel| panel.set(Rect::new(X, Y, W, height)));
-    let mut y = Y + 6.;
-    let mut at = y;
-    draw_text(
-        "MENU DEBUG - outil de développement (F1)",
-        X + 10.,
-        at + 20.,
-        FONT,
-        Color::from_rgba(255, 214, 102, 255),
-    );
-    y += ROW;
-    // Ressources : le solde courant puis − / + / 0.
-    for (resource, label, value, step) in [
-        (Resource::Coins, "Pièces", view.coins, COINS_STEP),
-        (Resource::Acorns, "Glands", view.acorns, ACORNS_STEP),
-        (Resource::Hearts, "Coeurs", view.hearts, HEART_STEP),
-    ] {
-        at = y;
-        y += ROW;
-        draw_text(&format!("{label} {value}"), X + 10., at + 20., FONT, WHITE);
-        let mut bx = X + 250.;
-        bx = button(
-            bx,
-            at,
-            "-",
-            Action::Grant(resource, -step, false),
-            &mut hits,
-        );
-        bx = button(bx, at, "+", Action::Grant(resource, step, false), &mut hits);
-        button(bx, at, "0", Action::Grant(resource, 0, true), &mut hits);
-    }
-    // Gains : multiplicateur des pièces de récolte et de l'XP.
-    for (gain, label, value) in [
-        (Gain::Xp, "XP gagnée", state.xp_mult),
-        (Gain::Coins, "Pièces récoltées", state.coin_mult),
-    ] {
-        at = y;
-        y += ROW;
-        draw_text(&format!("{label} ×{value}"), X + 10., at + 20., FONT, WHITE);
-        let mut bx = X + 250.;
-        bx = button(bx, at, "-", Action::Mult(gain, false), &mut hits);
-        button(bx, at, "+", Action::Mult(gain, true), &mut hits);
-    }
-    // Durées de production : diviseur par catégorie.
-    for (kind, label, value) in [
-        (Kind::Animal, "Durée animaux", state.animal_div),
-        (Kind::Attraction, "Durée attractions", state.attraction_div),
-        (Kind::Decoration, "Durée décors", state.deco_div),
-    ] {
-        at = y;
-        y += ROW;
-        draw_text(&format!("{label} ÷{value}"), X + 10., at + 20., FONT, WHITE);
-        let mut bx = X + 250.;
-        bx = button(bx, at, "-", Action::Div(kind, false), &mut hits);
-        button(bx, at, "+", Action::Div(kind, true), &mut hits);
-    }
-    // Tutoriel.
-    at = y;
-    y += ROW;
-    draw_text(
-        &format!("Tutoriel : {}", view.stage),
-        X + 10.,
-        at + 20.,
-        FONT,
-        WHITE,
-    );
-    button(
-        X + 250.,
-        at,
-        "Sauter le tuto",
-        Action::One(Command::SkipTutorial),
-        &mut hits,
-    );
-    // Niveau.
-    at = y;
-    y += ROW;
-    draw_text(
-        &format!("Niveau {}  XP {}/{}", view.level, view.xp, view.threshold),
-        X + 10.,
-        at + 20.,
-        16.,
-        WHITE,
-    );
-    let mut bx = X + 250.;
-    bx = button(bx, at, "+1", Action::One(Command::LevelUp), &mut hits);
-    bx = button(bx, at, "-1", Action::One(Command::LevelDown), &mut hits);
-    button(bx, at, "XP plein", Action::One(Command::FillXp), &mut hits);
-    // Actions générales.
-    at = y;
-    bx = X + 10.;
-    bx = button(bx, at, "[ capture PNG ]", Action::Shot, &mut hits);
-    button(bx, at, "[ réinitialiser ]", Action::Zero, &mut hits);
+    let (layout, hits) = lay(view, &state, measure);
+    PANEL.with(|panel| panel.set(layout.rect));
     HITS.with(|store| store.replace(hits));
-}
-
-fn button(x: f32, y: f32, label: &str, action: Action, hits: &mut Vec<Hit>) -> f32 {
-    let width = measure_text(label, None, FONT as u16, 1.).width + 14.;
-    let rect = Rect::new(x, y + 3., width, 22.);
-    draw_rectangle(
-        rect.x,
-        rect.y,
-        rect.w,
-        rect.h,
-        Color::from_rgba(52, 66, 92, 240),
-    );
-    draw_text(label, rect.x + 7., y + 20., FONT, WHITE);
-    hits.push(Hit { rect, action });
-    x + width + 6.
+    Some(layout)
 }
 
 /// Bouton sous le point, sans rien déclencher.
@@ -603,6 +709,44 @@ mod tests {
             assert_eq!(s.coins, 0);
             assert_eq!(s.xp_mult, 1);
         });
+    }
+
+    /// La mise en page tient dans le panneau et chaque bouton a son
+    /// rectangle : c'est ce que le client peint et ce que le clic teste.
+    #[test]
+    fn the_layout_keeps_every_button_inside_the_panel() {
+        set(|s| s.open = true);
+        let view = View {
+            coins: 1_500,
+            acorns: 22,
+            hearts: 0,
+            level: 2,
+            xp: 7,
+            threshold: 15,
+            stage: "Terminé",
+        };
+        let (layout, hits) = lay(&view, &with(|s| s.clone()), &|text| text.len() as f32 * 8.);
+        assert_eq!(layout.rows.len(), 11);
+        assert_eq!(
+            hits.len(),
+            layout.rows.iter().map(|r| r.buttons.len()).sum::<usize>()
+        );
+        assert!(layout.rows[0].label.starts_with("Pièces 1500"));
+        assert!(layout.rows[3].label.contains("×1"));
+        assert!(layout.rows[8].label.contains("Terminé"));
+        assert!(layout.rows[9].label.contains("Niveau 2"));
+        for hit in &hits {
+            let inside = |x: f32, y: f32| layout.rect.contains(Vec2::new(x, y));
+            assert!(
+                inside(hit.rect.x, hit.rect.y)
+                    && inside(hit.rect.x + hit.rect.w, hit.rect.y + hit.rect.h),
+                "bouton hors du panneau : {:?}",
+                hit.rect
+            );
+        }
+        for row in &layout.rows {
+            assert!(row.y > layout.rect.y && row.y < layout.rect.bottom());
+        }
     }
 
     /// Fermé, le panneau ne vole aucun clic et n'applique rien.
