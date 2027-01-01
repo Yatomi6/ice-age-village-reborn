@@ -14,6 +14,7 @@ pub mod etc1;
 pub mod lang;
 pub mod font;
 pub mod npcs;
+pub mod pack;
 pub mod prices;
 pub mod projects;
 pub mod quests;
