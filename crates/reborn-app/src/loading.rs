@@ -603,6 +603,7 @@ impl LoadingScreen {
                             .to_owned(),
                     ));
                     hud.update(ms);
+                    scene.sync_births(hud, now);
                     scene.update_camera(now, hud.step(), hud.framing_purchase());
                     if let Some((effect, age)) = hud.effect(ms) {
                         playing = true;

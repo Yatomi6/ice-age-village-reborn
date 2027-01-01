@@ -417,9 +417,11 @@ fn shown(herd: &walkers::Herd, rank: Option<usize>, fixed: ([f32; 2], usize)) ->
 }
 
 struct Residents {
+    species: String,
     sheet: u16,
-    idle: usize,
-    arrival_ms: u64,
+    base: usize,
+    alternate: Option<usize>,
+    babies: [std::cell::Cell<Option<u64>>; 2],
     arrival: std::cell::Cell<Option<(usize, u64)>>,
     second_offset_ms: u64,
 }
@@ -978,11 +980,18 @@ fn residents_of(
     cache: &Path,
     model: &reborn_formats::tables::ElementDef,
 ) -> Option<(Residents, Sheet)> {
-    // Profil sans animation alternative.
-    if model.v134 as i16 >= 0 {
-        return None;
-    }
-    let sheet = Sheet::load(cache, model.v12c)?;
+    // 006e21f8, profil 01986044 = 1. Planches complètes, recherche 266.
+    let factor = match model.v12c {
+        100 => 1.,
+        101..=114 | 400..=415 | 500..=503 | 505 | 506 | 508 | 509 => 1.33,
+        _ => return None,
+    };
+    let sprite = intro::Sprite::animal(cache, model.v12c)?;
+    let sheet = Sheet {
+        header: sprite.header,
+        texture: sprite.texture,
+        factor,
+    };
     let h = &sheet.header;
     let idle = usize::from(model.v12e) + 2;
     let duration = |i: usize| {
@@ -1015,9 +1024,11 @@ fn residents_of(
         .sum();
     Some((
         Residents {
+            species: model.name.clone(),
             sheet: model.v12c,
-            idle,
-            arrival_ms: duration(idle + 1)?,
+            base: usize::from(model.v12e),
+            alternate: (model.v134 as i16 >= 0).then_some(model.v134 as usize),
+            babies: Default::default(),
             arrival: Default::default(),
             second_offset_ms,
         },
@@ -1418,6 +1429,17 @@ impl Projection {
     }
 
     // 0070c830, 0070b34c. Repères du premier AFrame de l'habitat, research/87.
+    pub(super) fn sync_births(&self, hud: &intro::hud::Habitat, now: u64) {
+        for r in self.residents.iter().chain(self.families.values()) {
+            let count = hud.visible_babies(&r.species);
+            for start in r.babies.iter().take(count) {
+                if start.get().is_none() {
+                    start.set(Some(now));
+                }
+            }
+        }
+    }
+
     fn draw_residents<'a>(
         &'a self,
         items: &mut Vec<Item<'a>>,
@@ -1440,7 +1462,12 @@ impl Projection {
         let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
         let sheet = self.sheets.get(&r.sheet)?;
         let pair = effect == 7;
-        for rank in 0..if pair { 2 } else { 1 } {
+        let count = if pair {
+            2 + r.babies.iter().filter(|b| b.get().is_some()).count()
+        } else {
+            1
+        };
+        for rank in 0..count {
             if rank >= frame.fmodule_count as usize {
                 return None;
             }
@@ -1450,15 +1477,29 @@ impl Projection {
             let dx = offset(marker.x);
             let dx = if obj.mirrored() { -1. - dx } else { dx };
             let origin = [pivot[0] + dx, pivot[1] + offset(marker.y)];
-            let age = if rank == 1 {
-                age + r.second_offset_ms
-            } else {
-                age
+            let age = match rank {
+                0 => age,
+                1 => age + r.second_offset_ms,
+                _ => now.saturating_sub(r.babies[rank - 2].get()?),
             };
-            let (index, elapsed_ms, plays) = if age < r.arrival_ms {
-                (r.idle + 1, age, 1)
+            let mirror = ((marker.flags | (marker.flags >> 5)) & 1) ^ u8::from(obj.mirrored());
+            let base = match (mirror, r.alternate) {
+                (1, Some(alt)) => alt,
+                _ => r.base,
+            };
+            // 0070b9b0, 0070a214 : deux adultes puis deux petits.
+            let idle = base + if rank < 2 { 2 } else { 0 };
+            let duration = Timeline::new(
+                *sheet.header.anims.get(idle + 1)?,
+                &sheet.header.aframes,
+                sheet.header.frames.len(),
+                DEFAULT_TICK_MS,
+            )?
+            .cycle_ms();
+            let (index, elapsed_ms, plays) = if age < duration {
+                (idle + 1, age, 1)
             } else {
-                (r.idle, age - r.arrival_ms, 0)
+                (idle, age - duration, 0)
             };
             let mut item = Item::new(
                 Content::Animation {
@@ -1475,7 +1516,6 @@ impl Projection {
             );
             item.scale = [scale * sheet.factor; 2];
             // 0078a0a4–0078a0ac normalise le bit 5 avant la lecture par 00709fd4.
-            let mirror = ((marker.flags | (marker.flags >> 5)) & 1) ^ u8::from(obj.mirrored());
             item.flags = reborn_core::anim::transform_flags(mirror * 2)?;
             items.push(item);
         }

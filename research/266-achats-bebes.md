@@ -78,3 +78,16 @@ Famille complète : 00573144 donne MessageContextButtonChangeHabitat
 (recherche 204), 005e0850 cas 6 donne les frames 48 et 52 (recherche
 226). Il n’y a plus de prix de membre à afficher. Le changement
 d’habitat n’est pas une adoption.
+
+## Sortie dans le village
+
+0070b9b0, cas 3 et 4, utilise les lecteurs +338 et +340. La base
+est +12e (ou +134 si positif et sens du repère inversé par rapport
+au bâtiment). L’arrivée joue base + 1 une fois. Le retour au repos
+0070a214–0070a2f8 du troisième lecteur reprend la base. Les adultes
+ont le même choix de base et un décalage de deux animations.
+0070c830 et 0070b34c placent les quatre rangs sur les quatre premiers
+FModules de l’habitat, avec la même échelle (recherche 87). Déclencher
+le lecteur du petit au début de la phase Playing de 0070bd80.
+006e21f8, profil 01986044 = 1, donne 1,33 pour /54 entrées 0 à 15
+et /56 entrées 0, 1, 2, 3, 5, 6, 8 et 9, comme pour /48 entrées 1 à 14.

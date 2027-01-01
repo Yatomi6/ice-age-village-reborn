@@ -543,16 +543,17 @@ impl Projection {
             return None;
         };
         self.edit = Edit::Idle;
-        let members = self.families.get(&index).map_or_else(
-            || self.members(),
-            |r| {
+        let members = self
+            .families
+            .get(&index)
+            .or(self.residents.as_ref())
+            .map_or(1, |r| {
                 if matches!(r.arrival.get(), Some((7, _))) {
-                    2
+                    2 + r.babies.iter().filter(|b| b.get().is_some()).count() as i32
                 } else {
                     1
                 }
-            },
-        );
+            });
         let done = put_away_object(
             &mut self.objects,
             &mut self.production_starts,
@@ -617,15 +618,6 @@ impl Projection {
         }
         eprintln!("Poser {name} depuis l'inventaire : il en reste {left}.");
         Some(left)
-    }
-
-    /// Occupants de l'habitat (`+0xec`) : `0070a524` en compte deux quand
-    /// l'effet d'arrivée est le 7 (recherches 82 et 85), un sinon.
-    fn members(&self) -> i32 {
-        match self.residents.as_ref().and_then(|r| r.arrival.get()) {
-            Some((7, _)) => 2,
-            _ => 1,
-        }
     }
 
     fn replace_site(&mut self, index: usize, obj: Placement) -> Option<()> {

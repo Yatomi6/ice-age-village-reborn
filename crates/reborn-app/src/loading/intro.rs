@@ -68,8 +68,8 @@ fn records(mut bytes: &[u8]) -> Option<Vec<Vec<i16>>> {
 }
 
 pub(super) struct Sprite {
-    texture: Texture2D,
-    header: BspriteHeader,
+    pub(super) texture: Texture2D,
+    pub(super) header: BspriteHeader,
     extra_flags: u32,
 }
 

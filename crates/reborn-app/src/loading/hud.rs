@@ -2361,6 +2361,14 @@ impl Habitat {
         )));
     }
 
+    pub(in crate::loading) fn visible_babies(&self, species: &str) -> usize {
+        let entering = matches!(
+            self.arrival.get(),
+            Some((reborn_core::tutorial::PlacementClock::Playing, _))
+        ) && self.arriving_species.borrow().as_deref() == Some(species);
+        usize::from(self.family_count(species).saturating_sub(2)) + usize::from(entering)
+    }
+
     fn advance_arrival(&self, elapsed: u64) {
         use reborn_core::tutorial::PlacementClock;
         let Some((clock, start)) = self.arrival.get() else {
