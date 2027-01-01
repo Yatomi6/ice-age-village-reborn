@@ -30,9 +30,12 @@ Sources : `~/tmp/reborn-exports/all.txt` (hors dépôt), `tables/21_001.bin`,
 - La ligne est portée par la **fiche 11** de `19_007` : type 7 (texte),
   `x = 336, y = 600, w = 270, h = 26`, style `9` comme les fiches 9 et 10 et
   les légendes 12/13 (`research/261` : « la fiche 11 est réservée au type 2 »).
-- Elle est peinte avec la police des libellés (`hud.labels`, police `0x51f`),
-  centrée dans la fiche comme les légendes 12/13 de P7 et les fiches 15/16 de
-  P6 ; la capture la montre en bleu, sous les boutons.
+- Peinte par `0055e820` → `005627dc` → `0056ee60` (table `0165a560` index
+  fiche − 7) avec `00542f48(UI, 0x51a, 1, texte, centre, 3, 255)` : police
+  **`0x51a` = `1_000`** et palette **1** (`LABEL_TINT`), alignement 3,
+  opacité 255. Corrigé dans le lot `deco-pct-bleu` et détaillé dans
+  [275](275-bonus-decoration-teinte.md) (la première version peignait la ligne
+  en blanc avec `hud.labels`, police `0x51f`).
 
 ## Ce qui est implémenté
 
@@ -41,7 +44,8 @@ Sources : `~/tmp/reborn-exports/all.txt` (hors dépôt), `tables/21_001.bin`,
   `ints[7]` ; aucun repli si la clé manque.
 - `companion::Panel::draw_other` (P7) peint cette ligne à la fiche 11 quand
   l'élément sélectionné est une décoration, à partir de
-  `Projection::selected_element()` (nouveau, `movement.rs`).
+  `Projection::selected_element()` (nouveau, `movement.rs`), en police `1_000`
+  et palette `LABEL_TINT` ([275](275-bonus-decoration-teinte.md)).
 - Aucun autre écran n'affiche ce bonus : la fiche du marché (P19) garde son
   texte de description, hors de ce lot.
 

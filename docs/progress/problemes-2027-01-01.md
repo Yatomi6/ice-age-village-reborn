@@ -126,7 +126,7 @@ complète manque (clés `.LANG` `MessageFamilyComplete_Title`,
 présentes dans `22.pak_000`). À décoder : la source du bonus (rendement de la
 famille complète) et son affichage dans P30/P9 de la réunion.
 
-### N. Pourcentage de la décoration : couleur et police
+### N. Pourcentage de la décoration : couleur et police — **lot `deco-pct-bleu` livré (essai du propriétaire à venir)**
 
 Dans l'**interface d'une décoration** (fiche P7), le **pourcentage de bonus**
 n'est pas affiché avec la bonne police : il apparaît **blanc** au lieu d'être
