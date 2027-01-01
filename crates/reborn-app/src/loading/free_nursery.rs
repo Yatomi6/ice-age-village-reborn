@@ -351,6 +351,10 @@ impl Habitat {
     ) {
         use market::FamilyOffer;
         if !self.check_market_balance(&order) {
+            eprintln!(
+                "P19 : achat de {} refusé (solde, monnaie {}) — 008087d0.",
+                order.name, order.slot
+            );
             return;
         }
         let name = &order.name;
@@ -362,6 +366,11 @@ impl Habitat {
             return;
         }
         if self.market.as_ref().and_then(|m| m.family_offer(name)) != current {
+            eprintln!(
+                "P19 : achat de {name} abandonné — offre de famille périmée (boutique {:?}, état {:?}).",
+                self.market.as_ref().and_then(|m| m.family_offer(name)),
+                current
+            );
             return;
         }
         match current {

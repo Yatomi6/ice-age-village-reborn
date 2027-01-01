@@ -3336,6 +3336,10 @@ impl Habitat {
                             if self.open_catalog(section, elapsed).is_none() {
                                 eprintln!("P19 section {section} indisponible");
                             }
+                        } else if matches!(result, market::Release::Purchase) {
+                            eprintln!(
+                                "P19 : clic sur une carte sans commande (verrouillée ou sans prix) — Release::Purchase ignorée."
+                            );
                         }
                     }
                 }
