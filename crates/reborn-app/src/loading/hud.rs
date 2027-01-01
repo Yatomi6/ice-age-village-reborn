@@ -3449,6 +3449,10 @@ impl Habitat {
                                 self.order = Some(order)
                             }
                         } else if let market::Release::Animal(order, currency, times) = result {
+                            eprintln!(
+                                "P19 : clic carte animal {} (prix {} monnaie {}) — achat demandé.",
+                                order.name, order.cost, order.slot
+                            );
                             self.buy_animal(order, currency, times, elapsed);
                         } else if let market::Release::Section(section) = result {
                             if self.open_catalog(section, elapsed).is_none() {
