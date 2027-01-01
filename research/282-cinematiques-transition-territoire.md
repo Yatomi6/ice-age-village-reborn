@@ -124,3 +124,19 @@ Le client applique désormais la variante à la fermeture du récit
 après les sept répliques de la transition, le décor est celui de
 `start_update.data` (celui qui porte `spe_pirate`). Restent hors client le son
 et le bercement du bateau (`00533d54`/`00533f2c`, `0065bfd0`/`008697e0`).
+
+## 9. Chargement de `start_update.data` (U108)
+
+`Projection::load_map(…, 2)` échoue ; trois refus successifs, levés un par un :
+
+1. `spe_pirate` : type 3 **sous-type 3**, priorité de tri inconnue
+   (`map_priority` ne traitait que (3,0|1)). Prise sur la famille type 3 → 3.
+2. planche `52_000` (sprite 300) : `006e21f8` ne traite que les indices 2 à 7
+   de `/52` ; 300 et 301 restent à l'échelle native.
+3. `dino_iceportal_idle` : type 3 sous-type 5 (priorité prise sur la famille)
+   puis **animation 8 absente de `58.pak_007`** tel que le client la lit —
+   c'est ce dernier point qui bloque encore la carte.
+
+Conséquence : après la cinématique de transition, le décor reste celui de
+`start.data` et **le bateau n'apparaît pas**. Le reste (ordre des clés, bascule
+`UI+0xa10`, sons `sfx_large_iceberg_collision`, bercement `00533d54`) est prêt.

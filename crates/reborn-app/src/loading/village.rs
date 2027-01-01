@@ -883,6 +883,11 @@ pub(super) fn sheet_factor(id: u16) -> Option<f32> {
         // {7, 11} — et laisse les autres à l'échelle native, comme /58
         // entrée 2 (research/281). Le décor Dino de `amz/start_dino.data`
         // emploie 607 et 700..704, 706..708.
+        // 006e21f8, branche `/52` : masque `0xa8` sur `index | 1`, soit les
+        // seuls indices 2 à 7 → 1.33 ; les autres (dont 0, `spe_pirate` du
+        // décor mis à jour) restent à l'échelle native.
+        300 | 301 => 1.,
+        302..=307 => 1.33,
         607 => 1.,
         700 | 710 | 712 | 713 => 2.,
         707 | 711 => 1.33,
@@ -1038,6 +1043,11 @@ fn map_priority(kind: u16, subtype: u16, v144: u8, name: &str) -> Option<i32> {
         // 007b2bb4 et 0072136c (type 3, sous-types 0 et 1) passent par
         // 0070ee54, la classe d'attraction dont 00721160 donne 3.
         (3, 0 | 1) => Some(3),
+        // Bâtiment de mini-jeu (`spe_pirate`, type 3 sous-type 3 dans
+        // `amz/start_update.data`) : la priorité de sa classe n'est pas lue
+        // dans le dump ; elle est prise sur la famille type 3 (3), ce qui
+        // laisse le bateau dans le même plan que les attractions (U108).
+        (3, 3 | 5) => Some(3),
         _ => None,
     }
 }
@@ -1120,7 +1130,13 @@ fn prepare_building(
     let (model_index, model) = elements.iter().enumerate().find(|(_, e)| e.name == name)?;
     let id = model.sprite_id;
     let sheet = match sheets.entry(id) {
-        std::collections::btree_map::Entry::Vacant(slot) => slot.insert(Sheet::load(cache, id)?),
+        std::collections::btree_map::Entry::Vacant(slot) => slot.insert(match Sheet::load(cache, id) {
+            Some(sheet) => sheet,
+            None => {
+                eprintln!("planche {id} refusee pour {name}");
+                return None;
+            }
+        }),
         std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
     };
     let h = &sheet.header;
@@ -1129,8 +1145,15 @@ fn prepare_building(
     } else {
         usize::from(model.anim)
     };
-    let anim = *h.anims.get(animation)?;
-    Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)?;
+    let Some(anim) = h.anims.get(animation) else {
+        eprintln!("{name} : animation {animation} absente de la planche {id}");
+        return None;
+    };
+    let anim = *anim;
+    if Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS).is_none() {
+        eprintln!("{name} : animation {animation} de la planche {id} refusee");
+        return None;
+    }
     let start = usize::from(anim.first_aframe);
     for af in h
         .aframes
@@ -1218,12 +1241,19 @@ impl Projection {
         let elements = parse_elements(&std::fs::read(cache.join("tables/21_001.bin")).ok()?)?;
         let mut roads = std::collections::BTreeSet::new();
         for o in &map.objects {
-            let model = elements.iter().find(|m| m.name == o.name)?;
+            let Some(model) = elements.iter().find(|m| m.name == o.name) else {
+                eprintln!("carte {index} : modele {} absent de 21_001 (controle routes)", o.name);
+                return None;
+            };
             if (model.type_, model.subtype) == (2, 2)
                 && (model.name != "env_road"
                     || (model.width, model.height) != (1, 1)
                     || !roads.insert((o.x, o.y)))
             {
+                eprintln!(
+                    "carte {index} : route {} en ({}, {}) refusee ({}x{})",
+                    o.name, o.x, o.y, model.width, model.height
+                );
                 return None;
             }
         }
@@ -1232,22 +1262,46 @@ impl Projection {
         if let Some(sheet) = Sheet::with_factor(cache, 604, 1.33) {
             sheets.insert(604, sheet);
         }
+        eprintln!("carte {index} : {} objets dans le fichier", map.objects.len());
         let mut objects = Vec::new();
         let mut prepare =
             |name: &str, x, y| prepare_building(cache, &elements, &mut sheets, &roads, name, x, y);
         for o in &map.objects {
-            let model = elements.iter().find(|m| m.name == o.name)?;
+            let model = match elements.iter().find(|m| m.name == o.name) {
+                Some(model) => model,
+                None => {
+                    eprintln!("carte {index} : modele {} absent de 21_001", o.name);
+                    return None;
+                }
+            };
             if market && model.type_ == 0 {
                 eprintln!("U030 : sélection de la cible ambiguë dans start.data.");
                 return None;
             }
+            let Some(priority) = map_priority(model.type_, model.subtype, model.v144, &model.name)
+            else {
+                eprintln!(
+                    "carte {index} : priorite inconnue pour {} (type {} sous-type {} v144 {})",
+                    o.name, model.type_, model.subtype, model.v144
+                );
+                return None;
+            };
             let key = reborn_core::village::building_key(
-                map_priority(model.type_, model.subtype, model.v144, &model.name)?,
+                priority,
                 (o.x as i16, o.y as i16),
                 (f32::from(model.height) * 0.5, f32::from(model.width) * 0.5),
                 GRID.half.into(),
             );
-            let mut item = prepare(&o.name, o.x, o.y)?;
+            let mut item = match prepare(&o.name, o.x, o.y) {
+                Some(item) => item,
+                None => {
+                    eprintln!(
+                        "carte {index} : {} refuse (type {} sous-type {} sprite {})",
+                        o.name, model.type_, model.subtype, model.sprite_id
+                    );
+                    return None;
+                }
+            };
             item.key = key;
             objects.push((key, item));
         }
@@ -1321,6 +1375,7 @@ impl Projection {
         };
         // 006cc45c, 005328a4 puis 006cc798 : acteurs de la table 01934c40.
         let mut actifs = 0;
+        eprintln!("carte {index} : decor prepare ({} objets)", ordered.len());
         // 006e21f8 laisse /58 entrée 2 à son échelle native.
         let flight = Sheet::with_factor(cache, birds::SHEET, 1.)?;
         let h = &flight.header;
@@ -1334,6 +1389,7 @@ impl Projection {
             .ok()?
             .as_millis() as u32;
         let mut herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
+        eprintln!("carte {index} : {} marcheurs", herd.list.len());
         // Parcelles déjà achetées dans la carte locale : le sol et la
         // collision suivent la même règle que `0050f44c` (7 × 14, 0x400).
         let mut plots = map.plots.clone();

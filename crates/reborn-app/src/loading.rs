@@ -2007,6 +2007,25 @@ mod tests {
         assert!(!base.objects.iter().any(|o| o.name == "spe_pirate"));
     }
 
+    /// Charge la variante 2 (`start_update.data`, décor du bateau pirate)
+    /// dans une fenêtre macroquad : les planches exigent un contexte graphique.
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn carte_update_charge() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let mut conf = crate::window_conf();
+        conf.window_width = 640;
+        conf.window_height = 360;
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            next_frame().await;
+            let loaded = village::Projection::load_map(&cache, false, &[], 2);
+            eprintln!("carte 2 : {}", if loaded.is_some() { "chargee" } else { "refusee" });
+            assert!(loaded.is_some(), "start_update.data non chargeable");
+        });
+    }
+
     #[test]
     #[ignore = "cache privé et affichage graphique requis"]
     fn naming_capture() {
