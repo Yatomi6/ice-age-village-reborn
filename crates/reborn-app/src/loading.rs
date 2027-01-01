@@ -669,7 +669,15 @@ impl LoadingScreen {
             return;
         }
         let mut gesture = None;
-        if !self.dialogue_open && !self.naming.borrow().open {
+        if let Some(hud) = self.preview.as_mut().filter(|h| h.land_panel_open()) {
+            let start = is_mouse_button_pressed(MouseButton::Left);
+            if start || is_mouse_button_down(MouseButton::Left) {
+                let (p, w) = village_point(size, mouse_position().into());
+                if !crate::debug_menu::retains(p) {
+                    hud.land_panel_drag(p, w, start);
+                }
+            }
+        } else if !self.dialogue_open && !self.naming.borrow().open {
             if let (Some(hud), Some(scene)) = (&self.preview, &mut self.projection) {
                 let placing = hud.can_place() || scene.moving();
                 let menu_under =
@@ -1990,9 +1998,17 @@ mod tests {
         use macroquad::prelude::*;
         let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
         let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        // `REBORN_TEST_SIZE=1920x1080` pour comparer à la mesure de l'original.
+        let (width, height) = std::env::var("REBORN_TEST_SIZE")
+            .ok()
+            .and_then(|s| {
+                let (w, h) = s.split_once('x')?;
+                Some((w.parse().ok()?, h.parse().ok()?))
+            })
+            .unwrap_or((1280u32, 720u32));
         let mut conf = crate::window_conf();
-        conf.window_width = 1280;
-        conf.window_height = 720;
+        conf.window_width = width as i32;
+        conf.window_height = height as i32;
         conf.window_resizable = false;
         macroquad::Window::from_config(conf, async move {
             let mut screen = LoadingScreen::load(&cache).unwrap();
@@ -2008,6 +2024,8 @@ mod tests {
             screen.projection.as_mut().unwrap().passage.begin(0);
             screen.projection.as_mut().unwrap().center_on_village();
             let size = [screen_width() as u32, screen_height() as u32];
+            // Largeur logique (`DAT_01986960`) : 640 unités de haut.
+            let logical = (size[0] as f32 * 640. / size[1] as f32) as i32;
             let parcel = (14, 0);
             let count = screen.projection.as_ref().unwrap().land_count();
             {
@@ -2058,11 +2076,19 @@ mod tests {
             clear_background(BLACK);
             paint!(10_000);
             get_screen_data().export_png(&format!("{path}-panel.png"));
+            screen
+                .preview
+                .as_mut()
+                .unwrap()
+                .land_panel_drag(vec2(701., 440.), logical, true);
+            clear_background(BLACK);
+            paint!(10_000);
+            get_screen_data().export_png(&format!("{path}-offerte-appui.png"));
             // La carte glands ouvre la confirmation (`00517a30`).
             {
                 let hud = screen.preview.as_mut().unwrap();
                 assert!(matches!(
-                    hud.land_panel_click(vec2(595., 440.), 1138),
+                    hud.land_panel_click(vec2(701., 440.), logical),
                     intro::hud::LandPanelClick::Acorns {
                         parcel: p,
                         price: 0
@@ -2105,10 +2131,62 @@ mod tests {
             // Deuxième achat : le prix monte (compteur 2 → clé 2 = 10 glands).
             let next = (21, 0);
             let count = screen.projection.as_ref().unwrap().land_count();
+            // Même rang de prix que la référence Waydroid (21_000).
+            let hud = screen.preview.as_mut().unwrap();
+            hud.begin_land_panel(next, count + 1).unwrap();
+            clear_background(BLACK);
+            paint!(20_000);
+            let idle = get_screen_data();
+            idle.export_png(&format!("{path}-panel-3.png"));
+            // Vérifier les trames enfoncées et l’annulation par glissement.
+            for (name, p) in [
+                ("glands", vec2(553., 542.)),
+                ("pieces", vec2(844., 542.)),
+                ("croix", vec2(1015., 92.)),
+            ] {
+                screen
+                    .preview
+                    .as_mut()
+                    .unwrap()
+                    .land_panel_drag(p, logical, true);
+                clear_background(BLACK);
+                paint!(20_000);
+                let down = get_screen_data();
+                assert!(idle.bytes != down.bytes, "aucun changement pour {name}");
+                down.export_png(&format!("{path}-{name}-appui.png"));
+                let hud = screen.preview.as_mut().unwrap();
+                hud.land_panel_drag(Vec2::ZERO, logical, false);
+                assert!(matches!(
+                    hud.land_panel_click(p, logical),
+                    intro::hud::LandPanelClick::None
+                ));
+                assert!(hud.land_panel_open());
+                clear_background(BLACK);
+                paint!(20_000);
+                assert!(
+                    idle.bytes == get_screen_data().bytes,
+                    "appui persistant sur {name}"
+                );
+            }
             {
                 let hud = screen.preview.as_mut().unwrap();
+                let cross = vec2(1015., 92.);
+                hud.land_panel_drag(cross, logical, true);
+                assert!(matches!(
+                    hud.land_panel_click(cross, logical),
+                    intro::hud::LandPanelClick::Close
+                ));
+                assert!(!hud.land_panel_open());
                 hud.begin_land_panel(next, count).unwrap();
-                hud.land_panel_click(vec2(447., 440.), 1138);
+                for (x, acorns) in [(553., true), (844., false)] {
+                    hud.land_panel_drag(vec2(x, 440.), logical, true);
+                    let click = hud.land_panel_click(vec2(x, 440.), logical);
+                    assert!(matches!(
+                        (click, acorns),
+                        (intro::hud::LandPanelClick::Acorns { .. }, true)
+                            | (intro::hud::LandPanelClick::Coins { .. }, false)
+                    ));
+                }
             }
             // Variante 0 (`00516210`) : deux cartes, glands à 447 et pièces à 738.
             clear_background(BLACK);
@@ -2123,7 +2201,6 @@ mod tests {
             clear_background(BLACK);
             paint!(20_000);
             get_screen_data().export_png(&format!("{path}-confirmation-2.png"));
-            drop(size);
         });
     }
 }

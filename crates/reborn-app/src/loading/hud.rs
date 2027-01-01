@@ -2702,11 +2702,17 @@ impl Habitat {
         Some(())
     }
 
+    pub(in crate::loading) fn land_panel_drag(&mut self, p: Vec2, w: i32, start: bool) {
+        if let Some(panel) = self.land_panel.as_mut().filter(|_| self.land_panel_active) {
+            panel.drag(p, w, start);
+        }
+    }
+
     pub(in crate::loading) fn land_panel_click(&mut self, p: Vec2, w: i32) -> LandPanelClick {
         if !self.land_panel_active {
             return LandPanelClick::None;
         }
-        let Some(panel) = &self.land_panel else {
+        let Some(panel) = &mut self.land_panel else {
             return LandPanelClick::None;
         };
         match panel.click(p, w) {
@@ -3752,6 +3758,19 @@ pub(in crate::loading) fn guide6_target_hit(polygon: [[f32; 2]; 4], p: Vec2) -> 
 }
 
 impl Labels {
+    /// Charge un atlas de glyphes du cache (`1_000`, `1_006`…) avec ses
+    /// avances ; aucun texte n'est pré-rendu.
+    fn load(cache: &Path, name: &str) -> Option<Self> {
+        let header = load_header(cache, name)?;
+        let texture = load_font_texture(&cache.join(format!("textures/{name}.png")), &header)?;
+        Some(Self {
+            advances: font_metrics(&header).0,
+            header,
+            texture,
+            texts: Vec::new(),
+        })
+    }
+
     fn font(&self) -> Option<Font<'_>> {
         self.font_with_map(None)
     }
