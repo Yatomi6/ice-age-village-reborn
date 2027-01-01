@@ -1078,9 +1078,11 @@ impl Habitat {
             }
             let mut entries = self.quest_entries.borrow_mut();
             for entry in entries.iter_mut() {
-                entry.rect = scene.quest_marker_rect(entry.marker);
+                if !entry.seen {
+                    entry.rect = scene.quest_marker_rect(entry.marker);
+                }
             }
-            scene.set_quests(entries.iter().map(|e| (e.marker, !e.accepted)));
+            scene.set_quests(entries.iter().map(|e| (e.marker, !e.seen)));
         }
         // 004e7784 cas 2 : le second dialogue occupe l'écran dès la première
         // réplique ; pendant l'attente de 1000 ms, la scène reste visible.
@@ -1139,7 +1141,7 @@ impl Habitat {
             .quest_entries
             .borrow()
             .iter()
-            .find(|e| e.marker.actor == 0 && !e.accepted)
+            .find(|e| e.marker.actor == 0 && !e.seen)
             .copied();
         let armed = sid.is_some();
         let shown = self.quest_greeting.get();
@@ -1988,7 +1990,7 @@ impl Habitat {
         self.quest_entries
             .borrow()
             .iter()
-            .find(|e| !e.accepted && e.rect.is_some_and(|r| quest::inside(r, p.x, p.y)))
+            .find(|e| !e.seen && e.rect.is_some_and(|r| quest::inside(r, p.x, p.y)))
             .copied()
     }
 
@@ -2032,6 +2034,17 @@ impl Habitat {
             return;
         };
 
+        if phase == quest::Phase::Intro {
+            if let Some(entry) = self
+                .quest_entries
+                .borrow_mut()
+                .iter_mut()
+                .find(|e| Some(e.index) == self.quest_def.get())
+            {
+                entry.seen = true;
+                entry.rect = None;
+            }
+        }
         self.quest_panel.replace(Some(panel));
         eprintln!(
             "006c89b0 : {} → {:?}, acteur {}.",
@@ -3282,7 +3295,13 @@ impl Habitat {
                         .quest_entries
                         .borrow()
                         .iter()
-                        .map(|e| quest::sprite_icon(&self.quest_cache, e.marker.icon))
+                        .map(|e| {
+                            let log = self.quests.borrow();
+                            quest::sprite_icon(
+                                &self.quest_cache,
+                                quest::drawer_icon(&log.defs[e.index], e.seen)?,
+                            )
+                        })
                         .collect();
                     self.goals_open.set(Some(elapsed));
                 }
@@ -3901,7 +3920,7 @@ fn quest_greeting_due(returned: bool, armed: bool, shown: bool) -> bool {
 /// troisième argument n'est pas lu dans le corps de `006c89b0` : rien ne
 /// s'ouvre sans clic. Voir research/189.
 fn clicked_panel_phase(bubble_hit: bool, story_actor: Option<u32>) -> Option<quest::Phase> {
-    if bubble_hit && story_actor == Some(0) {
+    if bubble_hit && story_actor.is_none_or(|actor| actor == 0) {
         Some(quest::CLICK_PHASE)
     } else {
         None
@@ -4348,7 +4367,7 @@ mod tests {
         // Hors de la bulle, ou avant la fin de la file P55 : rien.
         assert_eq!(clicked_panel_phase(false, None), None);
         assert_eq!(clicked_panel_phase(true, Some(1)), None);
-        assert_eq!(clicked_panel_phase(true, None), None);
+        assert_eq!(clicked_panel_phase(true, None), Some(quest::Phase::Intro));
     }
 
     /// Glissement de la caméra vers Sid : la réplique est due une seule fois,

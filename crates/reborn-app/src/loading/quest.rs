@@ -379,7 +379,7 @@ fn go_to_hit(point: Vec2, center: Vec2, half: Vec2) -> bool {
 
 struct Objective {
     go_to: Option<GoTo>,
-    icon: Picture,
+    icon: Option<Picture>,
     description: Caption,
     counter: Caption,
     count: u32,
@@ -427,11 +427,21 @@ pub(super) struct Entry {
     pub index: usize,
     pub marker: Offer,
     pub accepted: bool,
+    pub seen: bool,
     pub rect: Option<[f32; 4]>,
 }
 
 pub(in crate::loading) const STANDARD_ACTORS: usize = 3;
 pub(super) const LIMIT: usize = 6;
+
+// 006cd5c8, 01671fe0. Le portrait annonce la première lecture.
+pub(super) fn drawer_icon(def: &QuestDef, seen: bool) -> Option<u32> {
+    if seen {
+        Some(if def.a == 0 { 0x31 } else { def.a })
+    } else {
+        [31, 32, 33].get(carrier(def)? as usize).copied()
+    }
+}
 
 pub(super) fn refresh(entries: &mut Vec<Entry>, log: &mut QuestLog, level: u32) {
     entries.retain(|e| !log.is_completed(&log.defs[e.index].name));
@@ -473,6 +483,7 @@ pub(super) fn refresh(entries: &mut Vec<Entry>, log: &mut QuestLog, level: u32) 
         entries.push(Entry {
             index,
             marker,
+            seen: log.is_started(&def.name),
             accepted: log.is_started(&def.name),
             rect: None,
         });
@@ -608,10 +619,9 @@ impl Panel {
                     return None;
                 }
                 captions.push((10, title));
-                list = TaskList::load(cache, lang, def, log, &rows, &mapping, habitat);
-                if list.is_none() {
-                    eprintln!("U038 : branche de tâches de 006ce860 non couverte.");
-                }
+                list = Some(TaskList::load(
+                    cache, lang, def, log, &rows, &mapping, habitat,
+                )?);
             }
         }
         Some(Self {
@@ -836,17 +846,12 @@ impl TaskList {
         let mut objectives = Vec::new();
         for key in &def.tasks {
             let task = log.tasks.get(key)?;
-            if !matches!(task.kind, 4 | 10 | 11 | 12 | 29)
-                || task.c == 0
-                || task.d != 0
-                || task.e != 0
-                || task.f0 != 2
-            {
-                return None;
-            }
             // 006ce860 : icône (+78) /34 entrée 1, animation à t=0,
             // centrée dans la zone 18 par 00543434.
-            let icon = sprite_icon(cache, task.a)?;
+            let icon = sprite_icon(cache, task.a);
+            if icon.is_none() {
+                eprintln!("U038 : icône indisponible pour {}", task.name);
+            }
             let raw = lang.get(&task.loc_key)?;
             let description = Caption::load(cache, "1_000", raw, rows[17][5], mapping)?;
             let count = objective_count(log, def, task);
@@ -911,7 +916,9 @@ impl TaskList {
                     .paint(screen, view, relative + middle(20), Style::Plain);
             }
             // 006ce860, fiche 18, pictogramme de tâche.
-            obj.icon.draw_icon(relative + middle(18), &rows[18], unit);
+            if let Some(icon) = &obj.icon {
+                icon.draw_icon(relative + middle(18), &rows[18], unit);
+            }
             let center = relative + middle(17);
             // 006cfa08 : local_170 (compteur), puis local_110 (libellé).
             let y = center.y - ((obj.counter.block() + obj.description.block() + 9) >> 1) as f32;
@@ -1016,6 +1023,15 @@ mod tests {
 
     /// `0071eae8` et `0071e6bc` : porteur = champ `+0x104`, icône = champ
     /// `+0xf0` de la définition, `0x42` quand il est nul.
+    #[test]
+    fn drawer_switches_from_carrier_to_quest_on_read() {
+        let mut q = def(1);
+        assert_eq!(drawer_icon(&q, false), Some(32));
+        assert_eq!(drawer_icon(&q, true), Some(q.a));
+        q.a = 0;
+        assert_eq!(drawer_icon(&q, true), Some(0x31));
+    }
+
     #[test]
     fn the_offer_carries_the_actor_and_the_icon_animation() {
         let breeding = def(0);
@@ -1241,11 +1257,19 @@ mod tests {
                 let t = 6000 + rank as u64 * 5000;
                 assert!(hud.release_at(size, tab, t, None));
                 draw(&hud, t + 1000);
-                if rank == 0 {
+                assert!(hud.goal_icons.iter().all(Option::is_some));
+                let at = if rank == 0 {
                     capture("onglet-test");
-                }
-                let at = hud.goal_center(rank, width, t + 1000).unwrap();
+                    assert!(hud.release_at(size, tab, t + 1000, None));
+                    let [x, y, w, h] = hud.quest_entries.borrow()[rank].rect.unwrap();
+                    vec2(x + w / 2., y + h / 2.)
+                } else {
+                    capture("onglet-mixte");
+                    hud.goal_center(rank, width, t + 1000).unwrap()
+                };
                 assert!(hud.release_at(size, at * unit, t + 1001, None));
+                assert!(hud.quest_entries.borrow()[rank].seen);
+                assert!(hud.quest_entries.borrow()[rank].rect.is_none());
                 draw(&hud, t + 1002);
                 capture(&format!("intro-{rank}"));
                 assert!(hud.release_at(size, button(&hud, Phase::Intro), t + 1003, None));
@@ -1264,6 +1288,21 @@ mod tests {
             draw(&hud, 17003);
             let log = hud.quests.borrow();
             assert!(log.is_completed("CompleteFamily1"));
+            for name in ["CollectFamily1", "Coins1", "KungFuScrat1"] {
+                let def = log.def(name).unwrap();
+                let panel = Panel::load(
+                    &cache,
+                    &hud.quest_lang,
+                    def,
+                    &log,
+                    Phase::Tasks,
+                    hud.habitat_entity.as_deref(),
+                )
+                .unwrap_or_else(|| panic!("{name}"));
+                let list = panel.list.unwrap();
+                assert_eq!(list.objectives.len(), def.tasks.len());
+                assert!(list.objectives.iter().all(|obj| obj.icon.is_some()));
+            }
             assert!(hud
                 .quest_entries
                 .borrow()
