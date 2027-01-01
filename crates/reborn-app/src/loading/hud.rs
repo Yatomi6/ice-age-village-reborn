@@ -1870,6 +1870,19 @@ impl Habitat {
         }
         false
     }
+    /// Bascule des captures : ouvre l'onglet Inventaire, comme le tiroir 83
+    /// (`004945ec` → `00497640(0x0d)`).
+    #[cfg(test)]
+    pub(in crate::loading) fn open_book(&mut self) -> bool {
+        match book::Book::load(&self.quest_cache) {
+            Some(book) => {
+                self.page = Some(DrawerPage::Book(Box::new(book)));
+                true
+            }
+            None => false,
+        }
+    }
+
     /// Bascule des captures : village libre sans tutoriel, mêmes champs que
     /// l'essai de la barre (`hud_barre_capture`).
     #[cfg(test)]

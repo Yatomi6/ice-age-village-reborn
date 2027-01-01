@@ -14,33 +14,56 @@ struct Picture {
     shift: Vec2,
     scale: f32,
 }
+/// Source de l'image d'un modèle : animal (type 0) pour `v12c` et l'animation
+/// `v12e + 2`, décor et attraction pour `sprite_id`, `anim` et la pose
+/// `v136` (même règle que la boutique, `0053fd04`, market.rs).
+fn picture_source(m: &ElementDef) -> (u16, usize, usize) {
+    if m.type_ == 0 {
+        (m.v12c, usize::from(m.v12e) + 2, 0)
+    } else {
+        (m.sprite_id, usize::from(m.anim), usize::from(m.v136))
+    }
+}
+
 impl Picture {
     fn load(cache: &Path, m: &ElementDef, size: Vec2) -> Option<Self> {
-        let file = sprite_archive(m.v12c)?;
-        let name = file.strip_suffix(".bin")?;
+        let (id, anim_index, pose) = picture_source(m);
+        let file = sprite_archive(id)?;
+        let stem = file.strip_suffix(".bin")?;
+        let packed = stem.replacen('_', ".pak_", 1);
+        let name = if cache.join("meta").join(&file).is_file() {
+            stem
+        } else {
+            packed.as_str()
+        };
         let header = load_header(cache, name)?;
-        let anim = header.anims.get(usize::from(m.v12e) + 2)?;
-        if anim.aframe_count == 0 {
+        let anim = header.anims.get(anim_index)?;
+        if pose >= usize::from(anim.aframe_count) {
             return None;
         }
-        let frame = aframe_index(header.aframes.get(anim.first_aframe as usize)?);
+        let frame = aframe_index(header.aframes.get(anim.first_aframe as usize + pose)?);
         let f = header.frames.get(frame)?;
-        if f.rect_count < 2 {
-            return None;
-        }
-        let start: usize = header.frames[..frame]
-            .iter()
-            .map(|f| usize::from(f.rect_count))
-            .sum();
-        let r = header.rects.get(start + 1)?;
+        let (r, centered) = if f.rect_count >= 2 {
+            let start: usize = header.frames[..frame]
+                .iter()
+                .map(|f| usize::from(f.rect_count))
+                .sum();
+            (*header.rects.get(start + 1)?, true)
+        } else {
+            (f.bounds?, false)
+        };
         if r.w == 0 || r.h == 0 {
             return None;
         }
         let scale = (size.x / r.w as f32).min(size.y / r.h as f32).min(1.);
-        let shift = vec2(
-            market::axis_shift(r.x.into(), r.w.into()),
-            market::axis_shift(r.y.into(), r.h.into()),
-        ) * scale;
+        let shift = if centered {
+            vec2(
+                market::axis_shift(r.x.into(), r.w.into()),
+                market::axis_shift(r.y.into(), r.h.into()),
+            ) * scale
+        } else {
+            Vec2::ZERO
+        };
         Some(Self {
             header,
             texture: load_texture(&cache.join(format!("textures/{name}.png")))?,
@@ -65,6 +88,43 @@ impl Picture {
     }
 }
 
+/// Carte d'un objet de l'inventaire (`61cda4`) : 12 slots de deux rangées de
+/// six colonnes, fiches `10 + 3k` (label), `11 + 3k` (ancre, `28_001` f5) et
+/// `12 + 3k` (bouton, `28_000` f58). L'onglet Inventaire est celui de
+/// `19_013` ; les collections restent sur `19_021`.
+const SLOT_COUNT: usize = 12;
+/// `00494a90` : le premier objet occupe le slot 2 ; sans objet sélectionné
+/// dans le monde, les slots 0 et 1 (hors écran à gauche) restent vides.
+const SLOT_START: usize = 2;
+/// Fiche 8 de `19_013` : boîte de l'image de l'objet (159 × 88).
+const CARD_PICTURE: Vec2 = vec2(159., 88.);
+/// Écart entre le libellé et le plateau de l'image, fiche 5 − fiche 4.
+const CARD_PLATE: Vec2 = vec2(1., 89.);
+/// Fiche 10 de `19_013` : premier label de slot, puis +3 par slot.
+const SLOT_LABELS: usize = 10;
+/// Fiche 6 de `19_013` (1240 × 244, 175 large) : nom centré, y = 244 − 349.
+const CARD_NAME_WIDTH: f32 = 175.;
+/// Quantité `x%i` : (fiche 7 x − fiche 4 x + 37, fiche 7 y − fiche 4 y + 30/2).
+const CARD_QUANTITY: Vec2 = vec2(21., 46.);
+/// Libellé `MessagePlace` (fiche 9, 1256 × 423, 144 × 25) centré.
+const CARD_PLACE: Vec2 = vec2(0., 86.);
+const CARD_PLACE_WIDTH: f32 = 144.;
+
+/// Position d'un label de slot : la fiche 10 + 3k de `19_013` porte
+/// `word[10] = 0` (aucun drapeau d'ancrage `005536bc`) et son parent
+/// `word[11] = 1` n'existe pas dans la table : ses coordonnées sont absolues.
+fn slot_origin(rows: &[Vec<i16>], index: usize) -> Option<Vec2> {
+    let r = rows.get(index)?;
+    (r[0] == 7).then(|| vec2(f32::from(r[2]), f32::from(r[3])))
+}
+
+/// Quantité imprimée sur la carte : `x%i` seulement si elle dépasse 1 et que
+/// le modèle n'est pas un habitat (`61cda4` teste `UI+0x1068[slot] > 1` puis
+/// `item+0x30 != 0`, le type).
+fn quantity_label(count: i32, kind: Option<u16>) -> Option<String> {
+    (count > 1 && kind.is_some_and(|k| k != 0)).then(|| format!("x{count}"))
+}
+
 pub(super) struct Book {
     inventory: Rows,
     album: Rows,
@@ -74,6 +134,9 @@ pub(super) struct Book {
     models: BTreeMap<String, ElementDef>,
     cache: std::path::PathBuf,
     pictures: BTreeMap<String, Picture>,
+    /// Images des objets de l'inventaire, chargées au premier dessin : la
+    /// liste vient de la scène (`Projection::inventory`), pas de `Book::load`.
+    inventory_pictures: std::cell::RefCell<BTreeMap<String, Option<Picture>>>,
     current: Option<usize>,
     last: Option<f32>,
     offset: f32,
@@ -126,6 +189,10 @@ impl Book {
         frames.entry(album[45][5]).or_default().push(1);
         frames.entry(4).or_default().push(84);
         frames.entry(0).or_default().push(0);
+        // Cartes de l'inventaire (`61cda4`) : fond fiche 5 et carte vide
+        // fiche 8 de `28_001`, plateau fiche 58 de `28_000`.
+        frames.entry(201).or_default().extend([5, 8]);
+        frames.entry(200).or_default().push(58);
         let mut sheets = BTreeMap::new();
         for (id, indices) in frames {
             let Some(sprite) = market::load_sheet(cache, id, &indices) else {
@@ -135,7 +202,9 @@ impl Book {
             sheets.insert(id, sprite);
         }
         let mut fonts = BTreeMap::new();
-        for slot in [2, 3, 6] {
+        // Slot 0 = `1_000` : police 0x520 (nom d'article, `MessagePlace`) et
+        // 0x51a (quantité), research/76 §2.13.
+        for slot in [0, 2, 3, 6] {
             let name = format!("1_{slot:03}");
             let header = load_header(cache, &name)?;
             let texture = load_font_texture(&cache.join(format!("textures/{name}.png")), &header)?;
@@ -176,6 +245,7 @@ impl Book {
             entries,
             cache: cache.to_owned(),
             pictures: BTreeMap::new(),
+            inventory_pictures: Default::default(),
             current: None,
             last: None,
             offset: 0.,
@@ -319,6 +389,79 @@ impl Book {
                 label(3, text, at + size(&rows[i]) * 0.5, size(&rows[i]).x, true)
             }
         }
+        if self.current.is_none() {
+            // Onglet Inventaire : `00494a90` remplit les clés `UI+0x1050` et
+            // les quantités `UI+0x1068` depuis le gestionnaire, `61cda4`
+            // dessine chaque carte sur les 12 slots de `19_013`.
+            let items: Vec<(String, i32)> = screen
+                .projection
+                .as_ref()
+                .map(|scene| {
+                    scene
+                        .inventory()
+                        .iter()
+                        .map(|(k, v)| (k.clone(), *v))
+                        .collect()
+                })
+                .unwrap_or_default();
+            for k in 0..SLOT_COUNT {
+                let Some(at) = slot_origin(rows, SLOT_LABELS + 3 * k) else {
+                    continue;
+                };
+                let Some((name, count)) = k.checked_sub(SLOT_START).and_then(|i| items.get(i))
+                else {
+                    // 61cda4 sans article : carte vide, frame 8 de `28_001`.
+                    if let Some(sheet) = self.sheets.get(&201) {
+                        sheet.draw(8, at * unit, unit)
+                    }
+                    continue;
+                };
+                if let Some(sheet) = self.sheets.get(&201) {
+                    sheet.draw(5, at * unit, unit)
+                }
+                if let Some(sheet) = self.sheets.get(&200) {
+                    sheet.draw(58, (at + CARD_PLATE) * unit, unit)
+                }
+                let model = self.models.get(name);
+                {
+                    let mut cache = self.inventory_pictures.borrow_mut();
+                    cache.entry(name.clone()).or_insert_with(|| {
+                        model.and_then(|m| Picture::load(&self.cache, m, CARD_PICTURE))
+                    });
+                }
+                // `543434` cadre l'image dans la boîte 159 × 88 et la centre
+                // sur (X, Y + iVar19) ; iVar19 est nul pour un nom d'une ligne
+                // (hauteur du texte < 74, fiche 6).
+                if let Some(Some(pic)) = self.inventory_pictures.borrow().get(name) {
+                    pic.draw(screen, view, at);
+                }
+                if let Some(key) = model.map(|m| m.loc_key.as_str()) {
+                    if let Some(text) = lang.get(key) {
+                        label(0, text, at + vec2(-3., -105.), CARD_NAME_WIDTH, true)
+                    }
+                }
+                if let Some(text) = quantity_label(*count, model.map(|m| m.type_)) {
+                    if let Some(face) = self.fonts.get(&0) {
+                        if let Some(font) = face.font_with_map(screen.mapping.as_deref()) {
+                            let mut item = Item::new(
+                                Content::Text(&font, &text, Align::Left),
+                                (at + CARD_QUANTITY).to_array(),
+                            );
+                            item.scale = [1.; 2];
+                            screen.paint(
+                                &compose(view, &[item]),
+                                [34. / 255., 150. / 255., 201. / 255.],
+                                &face.texture,
+                            );
+                        }
+                    }
+                }
+                if let Some(text) = lang.get("MessagePlace") {
+                    label(0, text, at + CARD_PLACE, CARD_PLACE_WIDTH, false)
+                }
+            }
+            return;
+        }
         let Some(index) = self.current else { return };
         let d = &self.entries[index];
         let Some(clip) = quest::origin(rows, 42, w) else {
@@ -411,4 +554,52 @@ fn seuil_et_bornes_du_defilement() {
     assert_eq!(target(1, 3, -379., 756.), 2);
     assert_eq!(target(1, 3, 378., 756.), 0);
     assert_eq!(target(2, 3, -500., 756.), 2);
+}
+
+/// `61cda4` : la quantité `x%i` n'est imprimée que pour plus d'un objet et
+/// hors habitat (test `UI+0x1068[slot] > 1` puis `item+0x30 != 0`).
+#[test]
+fn la_quantite_n_apparait_qu_au_dela_d_un_objet_hors_habitat() {
+    assert_eq!(quantity_label(1, Some(2)), None);
+    assert_eq!(quantity_label(0, Some(2)), None);
+    assert_eq!(quantity_label(2, Some(2)), Some("x2".to_owned()));
+    assert_eq!(quantity_label(12, Some(1)), Some("x12".to_owned()));
+    assert_eq!(quantity_label(2, Some(0)), None);
+    assert_eq!(quantity_label(2, None), None);
+}
+
+/// Les 12 slots de `19_013` : labels `10 + 3k`, ancres `11 + 3k`, boutons
+/// `12 + 3k`, sur deux rangées de six colonnes (research/71 §6).
+#[test]
+fn les_douze_slots_de_l_inventaire_suivent_la_table() {
+    let mut rows = Vec::new();
+    for i in 0..60i16 {
+        // label (type 7), ancre et bouton (type 1) portent seuls l'indice.
+        rows.push(match i {
+            10..=45 => {
+                let k = (i - 10) / 3;
+                let column = k % 6;
+                let x = [-51, 145, 341, 537, 733, 929][column as usize];
+                let y = if k < 2 || k % 2 == 0 { 246 } else { 473 };
+                vec![7, i, x, y, 11, 1, 1, 1, 0, 0, 0, 1, 0, 0, 1, 50]
+            }
+            _ => vec![
+                1, i, 0, 0, 25, 200, 0, -1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 100, 0, 1, 0, 0, 0, 0, 1, 0,
+                0, 0, 0, 0,
+            ],
+        });
+    }
+    let one = vec![-51i16, 145, 341, 537, 733, 929];
+    for k in 0..SLOT_COUNT {
+        let at = slot_origin(&rows, SLOT_LABELS + 3 * k).unwrap();
+        assert_eq!(at.x, f32::from(one[k % 6]));
+        // Deux rangées : slots 0 et 1 à gauche, puis une colonne par slot.
+        let expected_y = if k < 2 || k % 2 == 0 { 246. } else { 473. };
+        assert_eq!(at.y, expected_y);
+    }
+    // Le slot 2 est bien le premier objet (`00494a90`).
+    assert_eq!(SLOT_START, 2);
+    // Aucune fiche de slot ne porte de drapeau d'ancrage `005536bc`.
+    assert_eq!(rows[SLOT_LABELS][10], 0);
+    assert_eq!(rows[SLOT_LABELS + 33][10], 0);
 }

@@ -1197,3 +1197,64 @@ fn put_away_journey() {
         assert!(scene.residents.is_none() && scene.habitat.is_none());
     })
 }
+
+/// Parcours de l'inventaire : deux décors de même nom retirés du village,
+/// puis ouverture de P13 (`19_013`) sur l'onglet Inventaire. Capture de la
+/// grille des cartes (`61cda4`).
+#[test]
+#[ignore = "cache privé et écran virtuel"]
+fn inventaire_journey() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        hud.free_village();
+        let size = [screen_width() as u32, screen_height() as u32];
+        let now = 10000;
+        {
+            let scene = screen.projection.as_mut().unwrap();
+            scene.passage.begin(0);
+            scene.update_camera(now, Stage::Exhausted, false).unwrap();
+            // Deux décors de start.data portant le même nom (hors `ld_*`,
+            // eau et relief) : la carte doit afficher « x2 ».
+            let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+            for o in &scene.objects {
+                if let Some(site) = o.site.filter(|s| s.kind == 2) {
+                    let name = &scene.models[site.model_index].name;
+                    if !name.starts_with("ld_") {
+                        *counts.entry(name.clone()).or_default() += 1;
+                    }
+                }
+            }
+            let name = counts
+                .iter()
+                .find(|(_, n)| **n >= 2)
+                .map(|(n, _)| n.clone())
+                .unwrap();
+            for _ in 0..2 {
+                let index = scene
+                    .objects
+                    .iter()
+                    .position(|o| {
+                        o.site.is_some_and(|s| {
+                            s.kind == 2 && scene.models[s.model_index].name == name
+                        })
+                    })
+                    .unwrap();
+                scene.edit = Edit::Selected(index);
+                scene.put_away().unwrap();
+            }
+            assert_eq!(scene.inventory.get(&name), Some(&2));
+        }
+        assert!(hud.open_book());
+        let scene = screen.projection.as_ref().unwrap();
+        clear_background(BLACK);
+        scene
+            .draw(size, now, Stage::Exhausted, false, false, false)
+            .unwrap();
+        hud.draw(&screen, size, now, None);
+        get_screen_data().export_png(&format!("{root}/inventaire.png"));
+        next_frame().await;
+    })
+}

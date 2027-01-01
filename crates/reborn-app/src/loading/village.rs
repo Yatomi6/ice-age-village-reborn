@@ -1331,6 +1331,12 @@ impl Projection {
         self.current_bonus()
     }
 
+    /// Objets retirés du village, nom du modèle et quantité. L'onglet
+    /// Inventaire de P13 les lit par `00494a90` → `0049dc4c`.
+    pub(in crate::loading) fn inventory(&self) -> &BTreeMap<String, i32> {
+        &self.inventory
+    }
+
     /// 004e7784 cas 2 (ELF 0x3e77c0 → 0x3e7850, research/187) : acteur 0 posé
     /// en (8, 7) par 0073cdfc(0065bfd0, 0065c000), puis 0071ed54 (marche de la
     /// direction : 3 pour Sid, 2 pour Manny), 0071b24c (cible relue de la
