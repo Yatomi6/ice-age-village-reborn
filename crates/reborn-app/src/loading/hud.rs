@@ -333,7 +333,7 @@ pub(in crate::loading) struct Habitat {
     /// L'ordre en cours vient d'une carte de l'inventaire (`498d84`), pas de
     /// la boutique : la pose débite l'inventaire au lieu du porte-monnaie.
     from_inventory: bool,
-    purchases: [i64; 2],
+    purchases: [i64; 3],
     hatch_coins: Cell<i64>,
     reunion: Option<companion::Reunion>,
     members: Cell<u16>,
@@ -862,7 +862,7 @@ impl Habitat {
             drops: harvest::Drops::load(cache, setting)?,
             order: None,
             from_inventory: false,
-            purchases: [0; 2],
+            purchases: [0; 3],
             hatch_coins: Cell::new(0),
             arrival: Cell::new(None),
             reunion,
@@ -2181,9 +2181,14 @@ impl Habitat {
         }
         if let Some(index) = scene.finish_move(confirm) {
             if let Some(order) = self.order.take().filter(|_| confirm) {
-if self.from_inventory {
+                if self.from_inventory {
                     // L'objet quitte l'inventaire quand la pose est validée.
+                    let count = scene.inventory().get(&order.name).copied();
                     scene.take_inventory(&order.name, now);
+                    if scene.arrive_family(&self.quest_cache, &order.name, index, now).is_some()
+                        && count.is_some_and(|n| n >= 2) {
+                        scene.join_pair(index, now);
+                    }
                 } else {
                     self.purchases[order.slot] += order.cost;
                     // 0070bdd0 : l'habitat acheté reçoit sa famille.
@@ -2215,6 +2220,7 @@ if self.from_inventory {
         wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0])
             .min(reborn_core::simulation::WALLET_MAX as i64);
         wallet[1] -= self.acorns_spent.get() + self.purchases[1];
+        wallet[2] -= self.purchases[2];
         wallet
     }
 

@@ -265,9 +265,15 @@ impl Projection {
         compute_deco_bonus_pct(r.x, r.y, r.height as i32, r.width as i32, &auras, 0)
     }
 
+    pub(in crate::loading) fn join_pair(&self, index: usize, now: u64) {
+        if let Some(family) = self.families.get(&index) {
+            family.arrival.set(Some((7, now)));
+        }
+    }
+
     pub(in crate::loading) fn selected_habitat(&self) -> Option<bool> {
         match self.edit {
-            Edit::Selected(i) => Some(self.objects[i].residents),
+            Edit::Selected(i) => Some(self.objects[i].residents || self.families.contains_key(&i)),
             _ => None,
         }
     }
@@ -463,7 +469,7 @@ impl Projection {
             use intro::hud::Production;
             let action = if item.feeding {
                 Production::Feed
-            } else if item.residents {
+            } else if item.residents || self.families.contains_key(&index) {
                 Production::Collect
             } else {
                 Production::Attraction
@@ -536,6 +542,12 @@ impl Projection {
             index,
             members,
         )?;
+        // objects.remove décale aussi les indices des familles suivantes.
+        self.families = std::mem::take(&mut self.families)
+            .into_iter()
+            .filter(|(i, _)| *i != index)
+            .map(|(i, family)| (if i > index { i - 1 } else { i }, family))
+            .collect();
         if done.residents {
             // `00714304` disparaît avec l'habitat, `self.residents` garde la
             // configuration de ses occupants : `498d84` la restitue quand
@@ -577,7 +589,7 @@ impl Projection {
             }
             left
         };
-        if habitat {
+        if habitat && self.family().is_some_and(|f| f.species() == name) {
             if let Some(residents) = &self.residents {
                 let effect = if members >= 2 { 7 } else { 1 };
                 residents.arrival.set(Some((effect, now)));
@@ -640,8 +652,9 @@ impl Projection {
         let roads = self.road_cells();
         let mut obj = prepare_building(cache, &self.models, &mut self.sheets, &roads, name, x, y)?
             .preview(&self.walkers.get_mut().grid()?, [x, y], true)?;
-        // Un habitat repose avec ses occupants (`498d84`), pas comme un décor.
-        if self.models.iter().any(|m| m.name == name && m.type_ == 0) {
+        // Seule la famille initiale utilise le champ residents. Les achats
+        // P19 reçoivent leur propre entrée dans families (0070bdd0).
+        if self.inventory.contains_key(name) && self.family().is_some_and(|f| f.species() == name) {
             obj.residents = true;
         }
         self.pan

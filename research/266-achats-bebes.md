@@ -49,3 +49,10 @@ l’archive de chaque modèle mais changeait uniquement le prix et le
 drapeau de la première carte à la réouverture. Il faut recalculer la
 pose et son rectangle lors d’un changement d’âge. Conserver le filtre
 006aea64, les sections 00621a90 et les prix 00502968 (recherches 261 et 262).
+
+Les branches ARM64 005bea8c, 005bead4, 005c1fe8 et 005c2284
+sélectionnent respectivement selon +6c les icônes de prix P6 182
+(pièces), 29 (glands), 50 (autre). 0070bdd0 et 0070bd80 introduisent
+le premier occupant d’un achat P19. Le drapeau Rust residents désigne
+la famille du tutoriel, tandis que families contient les autres par
+index. Marquer tous les achats avec ce drapeau empêchait arrive_family.
