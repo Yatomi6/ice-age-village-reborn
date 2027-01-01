@@ -30,7 +30,7 @@ limites.
 
 Les **monticules de neige** du village **ne sont pas là** (manquent à l'image).
 
-### D. Acheter des animaux : spécial et ami
+### D. Acheter des animaux : spécial et ami — **RÉSOLU** (lot `achats-animaux`, `0a4c706` : onglet Amis atteignable, achat famille/spécial/ami, pose des bâtiments, solde débité ; validé par le propriétaire)
 
 Il n'est **pas possible d'acheter d'animaux** :
 - ni les animaux **spéciaux** ;
@@ -108,4 +108,4 @@ câblage actuel du client qui ne traite que la première espèce.
 
 - Restent sur la tranche 1 : **dialogue de Sid** (fenêtre + Sid en bas),
   **Manny et Sid du mauvais côté / pas assez gros**.
-- À proposer : A, B, C, D, E, F, G, H, I, J, K, L.
+- À proposer : A, B, C, E, F, G, H, I, J, K, L.
