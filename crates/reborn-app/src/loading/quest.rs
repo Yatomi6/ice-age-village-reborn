@@ -153,6 +153,13 @@ pub(super) struct Picture {
 }
 
 impl Picture {
+    pub(super) fn reward_icon(cache: &Path, frame: usize) -> Option<Self> {
+        Some(Self {
+            sprite: Sprite::load(cache, 0, &[frame])?,
+            frame,
+            scale: 1.,
+        })
+    }
     fn load(cache: &Path, row: &[i16]) -> Option<Self> {
         if row.len() != 30 || row[0] != 1 || row[7] != -1 {
             return None;
@@ -1283,9 +1290,27 @@ mod tests {
             hud.quests
                 .borrow_mut()
                 .on_village_objective(12, target, 17000);
+            let before = hud.wallet(hud.family.get().unwrap());
             hud.update(17001);
             draw(&hud, 17002);
             draw(&hud, 17003);
+            capture("p9");
+            let ok = {
+                let reward = hud.quest_reward.borrow();
+                let reward = reward.as_ref().unwrap();
+                assert_eq!(
+                    hud.wallet(hud.family.get().unwrap())[0],
+                    before[0] + reward.coins
+                );
+                reward.pos(6, width) * unit
+            };
+            assert!(hud.release_at(size, Vec2::ZERO, 17004, None));
+            assert!(hud.quest_reward.borrow().is_some());
+            let paid = hud.wallet(hud.family.get().unwrap());
+            assert!(hud.release_at(size, ok, 17005, None));
+            hud.update(17006);
+            assert!(hud.quest_reward.borrow().is_none());
+            assert_eq!(hud.wallet(hud.family.get().unwrap()), paid);
             let log = hud.quests.borrow();
             assert!(log.is_completed("CompleteFamily1"));
             for name in ["CollectFamily1", "Coins1", "KungFuScrat1"] {

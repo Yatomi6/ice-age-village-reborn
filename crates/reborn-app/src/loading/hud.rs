@@ -398,6 +398,9 @@ pub(in crate::loading) struct Habitat {
     members: Cell<u16>,
     breeding_reward: Option<companion::QuestReward>,
     reward_earned: Cell<bool>,
+    pending_rewards: std::cell::RefCell<std::collections::VecDeque<usize>>,
+    quest_reward: std::cell::RefCell<Option<companion::QuestReward>>,
+    quest_gains: Cell<[i64; 2]>,
     arrival: Cell<Option<(reborn_core::tutorial::PlacementClock, u64)>>,
     nest_times: Option<[i64; 2]>,
     instant_cap: Option<i64>,
@@ -994,6 +997,9 @@ impl Habitat {
             members: Cell::new(companion::GUIDE6_SELECTION_STATE),
             breeding_reward,
             reward_earned: Cell::new(false),
+            pending_rewards: Default::default(),
+            quest_reward: Default::default(),
+            quest_gains: Default::default(),
             nest_times,
             nest_dialog: None,
             land: land_dialog::Dialog::load(cache, lang),
@@ -1192,6 +1198,10 @@ impl Habitat {
             return;
         };
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
+        if let Some(panel) = self.quest_reward.borrow().as_ref() {
+            panel.draw(self, screen, view, unit, w as i32);
+            return;
+        }
         if self.purchase_dialog().is_some() {
             if matches!(self.page, Some(DrawerPage::Market)) {
                 if let Some(market) = &self.market {
@@ -1782,7 +1792,7 @@ impl Habitat {
 
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
-        if self.levels.blocked() {
+        if self.levels.blocked() || self.quest_reward.borrow().is_some() {
             return;
         }
         self.advance_arrival(elapsed);
@@ -1798,6 +1808,9 @@ impl Habitat {
             })
         {
             self.open_quests();
+        }
+        if self.can_edit() && self.page.is_none() && self.show_next_reward(elapsed) {
+            return;
         }
         let tail = self
             .second
@@ -1977,13 +1990,46 @@ impl Habitat {
         (count > 0).then(|| count.to_string())
     }
 
+    // 005e0850 cas 9. Une entrée terminée quitte la liste au même
+    // rafraîchissement qui la met en attente, même lors d'un changement de niveau.
     fn open_quests(&self) {
+        {
+            let log = self.quests.borrow();
+            let mut queue = self.pending_rewards.borrow_mut();
+            for entry in self.quest_entries.borrow().iter() {
+                let name = &log.defs[entry.index].name;
+                if log.is_completed(name) && !(name == "Breeding1" && self.reward_earned.get()) {
+                    queue.push_back(entry.index);
+                }
+            }
+        }
         quest::refresh(
             &mut self.quest_entries.borrow_mut(),
             &mut self.quests.borrow_mut(),
             self.game.borrow().level,
         );
         self.goals_open.set(None);
+    }
+
+    fn show_next_reward(&self, elapsed: u64) -> bool {
+        let Some(index) = self.pending_rewards.borrow_mut().pop_front() else {
+            return false;
+        };
+        let log = self.quests.borrow();
+        let def = &log.defs[index];
+        let Some(panel) = companion::QuestReward::load(&self.quest_cache, &self.quest_lang, def)
+        else {
+            eprintln!("U038 : P9 indisponible pour {}", def.name);
+            return false;
+        };
+        let [coins, nuts] = self.quest_gains.get();
+        self.quest_gains
+            .set([coins + panel.coins, nuts + panel.nuts]);
+        if panel.xp > 0 {
+            self.gain_xp(panel.xp, elapsed);
+        }
+        self.quest_reward.replace(Some(panel));
+        true
     }
 
     fn bubble_at(&self, p: Vec2) -> Option<quest::Entry> {
@@ -2176,6 +2222,7 @@ impl Habitat {
             && !self.level_up_open()
             && self.guide6.get() == 0
             && self.quest_panel.borrow().is_none()
+            && self.quest_reward.borrow().is_none()
             && !self.quest_reply_open()
             && self
                 .second
@@ -2993,6 +3040,9 @@ impl Habitat {
             wallet[0] += reward.coins;
             wallet[1] += reward.nuts;
         }
+        let [coins, nuts] = self.quest_gains.get();
+        wallet[0] += coins;
+        wallet[1] += nuts;
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
         wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0] + grant[0])
             .min(reborn_core::simulation::WALLET_MAX as i64);
@@ -3249,6 +3299,12 @@ impl Habitat {
         }
         let unit = vec2(size[0] as f32 / w as f32, size[1] as f32 / REFERENCE_HEIGHT);
         let p = vec2(point.x / unit.x, point.y / unit.y);
+        if let Some(panel) = self.quest_reward.get_mut() {
+            if panel.hit(p, w) {
+                self.quest_reward.take();
+            }
+            return true;
+        }
         if self.dismiss_purchase(p, w) || self.release_level(p, w, elapsed) {
             return true;
         }
