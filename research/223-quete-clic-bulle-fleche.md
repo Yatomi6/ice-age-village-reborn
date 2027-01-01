@@ -126,3 +126,35 @@ Correctif (fichier autorisé, `hud.rs`) : l'ancre n'est posée qu'une fois le zo
 **établi** — `scene.passage.sample(now)` rend son `hud` quand `WAIT + MOVE` sont écoulés
 (échelle 2,2). L'ancre vaut alors `y − 160 / 2,2`, soit l'acteur à `y = 480 / 640` en bas de
 l'écran, comme sur la capture de l'original.
+
+## 11. Correction du 1er janvier 2027 (lot `sid-dialogue-haut`)
+
+- **Position** : la capture 1305 × 662 est un recadrage (décalage 79, 153) de
+  la capture complète 1914 × 1048 ; le centre mesuré est **227 u** (cadre
+  blanc 216..528 px), pas 239. Les boîtes §8/§9 sont à relire avec cette
+  unité : blanc `483..1354 × 216..528`, bleu `500..1336 × 230..514`, texte
+  `608..1232 × 313..427`, centre x 560,8 u = 0,480·w.
+- **Largeur** : le bleu mesuré (836 px = 510 u) est le remplissage
+  (`FillRect` 488 u de la frame 58/60) ; le cadre fait 511 u à k = 1,0435.
+  `k = 0,436·w / 511` rétrécissait la bulle de 4,7 % (795 px au lieu de
+  838 px) ; le client utilise `0,436·w / 488`.
+- **Hauteur** : `00619f8c` dimensionne la bulle à
+  `text_height = 10 + 23·L + 4·(L−1)` (L lignes comptées, marge 30). Pour le
+  texte anglais de 3 lignes, la valeur littérale (L = 4) donne 174 u, alors
+  que le cadre mesuré fait **190 u** (132..322 u) : l'écart de 16 u vaut
+  `4 × L`. En prenant la hauteur de ligne 27 (23 + 4) comme terme de hauteur,
+  la règle donne `10 + 27×4 + 4×3 = 130`, soit 190 u avec les 2 × 30 u de
+  marge. Le client retient cette valeur, vérifiée par capture (lignes de
+  texte 313..346 / 357..390 / 401..427 px identiques à la référence).
+- **Plafond bas** : la flèche orange (frame 71 de `24_004`, animation 52,
+  79 u de haut) a son sommet à `haut bulle − 30 u` (369 u pour 399 u) et son
+  bord inférieur dans la bulle ; le panneau s'arrête à 322 u, soit 45 u de
+  jour. Le plafond est donc `haut bulle − 75 u`, et non `− 63 − 45 = −108`
+  (qui remontait le panneau de ~23 u de trop).
+- **Queue** : frame 363 de `24_004` (57 × 40 u, x −57..0) attachée au bord
+  gauche du cadre (`anchor.x − 255`) et centrée ~50 u au-dessus du centre
+  (`center − 50`), et non à `rows[3]` (286, 550).
+- **Reste ouvert** : le disque vide (module 154 de la frame 60) est toujours
+  peint par le client alors que la référence n'en montre pas (§6, §7) ;
+  l'anneau/la pose du portrait diffèrent aussi de la référence (point
+  « Manny et Sid » hors de ce lot).
