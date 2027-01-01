@@ -1024,8 +1024,8 @@ fn menu_capture() {
                                     get_screen_data().export_png(&format!("{root}/pose-{id}.png"));
                                 }
                                 assert_eq!(hud.wallet(family), wallet);
-                                hud.finish_placement(&mut scene, confirm);
-                                hud.finish_placement(&mut scene, confirm);
+                                hud.finish_placement(&mut scene, confirm, 1000);
+                                hud.finish_placement(&mut scene, confirm, 1000);
                                 assert!(!scene.moving());
                                 if confirm {
                                     wallet[order.slot] -= order.cost

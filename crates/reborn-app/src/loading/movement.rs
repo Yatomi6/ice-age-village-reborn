@@ -519,8 +519,11 @@ impl Projection {
             members,
         )?;
         if done.residents {
+            // `00714304` disparaît avec l'habitat, `self.residents` garde la
+            // configuration de ses occupants : `498d84` la restitue quand
+            // l'habitat ressort de l'inventaire (`00494a90` compte `+0xec`
+            // entrées de plus, une par occupant).
             self.habitat = None;
-            self.residents = None;
             self.candidate = None;
             self.occupied.set(false);
         }
@@ -535,13 +538,32 @@ impl Projection {
     }
 
     /// Une unité de l'objet quitte l'inventaire quand sa pose est validée
-    /// (`498d84` : la carte passe en pose et l'objet est planté).
-    pub(in crate::loading) fn take_inventory(&mut self, name: &str) -> Option<i32> {
-        let count = self.inventory.get_mut(name)?;
-        *count -= 1;
-        let left = *count;
-        if left <= 0 {
+    /// (`498d84` : la carte passe en pose et l'objet est planté). Pour un
+    /// habitat, la quantité rendue par `004de6e0` est le nombre d'occupants
+    /// (`+0xec`) : la famille revient avec lui, effet 7 pour deux membres et
+    /// 1 pour un seul (`0070a524`, research/82 et 85).
+    pub(in crate::loading) fn take_inventory(&mut self, name: &str, now: u64) -> Option<i32> {
+        let members = *self.inventory.get(name)?;
+        let habitat = self.models.iter().any(|m| m.name == name && m.type_ == 0);
+        let left = if habitat {
+            // La quantité d'un habitat est son nombre d'occupants : toute la
+            // famille repart avec lui.
             self.inventory.remove(name);
+            0
+        } else {
+            let count = self.inventory.get_mut(name)?;
+            *count -= 1;
+            let left = *count;
+            if left <= 0 {
+                self.inventory.remove(name);
+            }
+            left
+        };
+        if habitat {
+            if let Some(residents) = &self.residents {
+                let effect = if members >= 2 { 7 } else { 1 };
+                residents.arrival.set(Some((effect, now)));
+            }
         }
         eprintln!("Poser {name} depuis l'inventaire : il en reste {left}.");
         Some(left)
@@ -598,8 +620,12 @@ impl Projection {
         }
         let [x, y] = GRID.cell(self.pan.get()?.center.to_array().map(|v| v as i32))?;
         let roads = self.road_cells();
-        let obj = prepare_building(cache, &self.models, &mut self.sheets, &roads, name, x, y)?
+        let mut obj = prepare_building(cache, &self.models, &mut self.sheets, &roads, name, x, y)?
             .preview(&self.walkers.get_mut().grid()?, [x, y], true)?;
+        // Un habitat repose avec ses occupants (`498d84`), pas comme un décor.
+        if self.models.iter().any(|m| m.name == name && m.type_ == 0) {
+            obj.residents = true;
+        }
         self.pan
             .set(Some(Pan::new(origin(obj.site?.footprint.rect).into())));
         self.edit = Edit::Moving {
@@ -1286,7 +1312,7 @@ fn inventaire_journey() {
         hud.begin_purchase(scene);
         assert!(scene.moving());
         // Confirmation de la pose : l'objet reste et l'inventaire est débité.
-        hud.finish_placement(scene, true);
+        hud.finish_placement(scene, true, now);
         let scene = screen.projection.as_mut().unwrap();
         assert!(!scene.moving());
         assert_eq!(scene.inventory.get(&name), Some(&1));
@@ -1391,9 +1417,12 @@ fn enlever_habitat_journey() {
             let scene = screen.projection.as_mut().unwrap();
             scene.passage.begin(0);
             scene.update_camera(now, Stage::Exhausted, false).unwrap();
+            // Deux occupants dans l'habitat : effet d'arrivée 7.
+            scene.residents.as_ref().unwrap().arrival.set(Some((7, 0)));
             let index = scene.objects.iter().position(|o| o.residents).unwrap();
             scene.edit = Edit::Selected(index);
             scene.put_away().unwrap();
+            assert_eq!(scene.inventory.get("ani_sloth"), Some(&2));
         }
         // Deux passes de dessin après le retrait.
         for step in 0..2 {
@@ -1425,5 +1454,35 @@ fn enlever_habitat_journey() {
             .unwrap();
         hud.draw(&screen, size, now, None);
         get_screen_data().export_png(&format!("{root}/inventaire-habitat.png"));
+        next_frame().await;
+
+        // Repose l'habitat depuis l'inventaire : la famille revient avec lui.
+        let width = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as i32;
+        hud.book_release_at(vec2(146., 335.), width);
+        assert!(hud.inventory_order());
+        let scene = screen.projection.as_mut().unwrap();
+        hud.begin_purchase(scene);
+        assert!(scene.moving());
+        hud.finish_placement(scene, true, now);
+        let scene = screen.projection.as_mut().unwrap();
+        let habitat = scene.objects.iter().position(|o| o.residents).unwrap();
+        assert!(scene.objects[habitat].site.is_some());
+        assert_eq!(
+            scene
+                .residents
+                .as_ref()
+                .unwrap()
+                .arrival
+                .get()
+                .map(|(e, _)| e),
+            Some(7)
+        );
+        assert!(scene.inventory.is_empty());
+        clear_background(BLACK);
+        scene
+            .draw(size, now, Stage::Exhausted, false, false, false)
+            .unwrap();
+        hud.draw(&screen, size, now, None);
+        get_screen_data().export_png(&format!("{root}/habitat-repose.png"));
     })
 }

@@ -2148,6 +2148,7 @@ impl Habitat {
         &mut self,
         scene: &mut crate::loading::village::Projection,
         confirm: bool,
+        now: u64,
     ) {
         // 004dcfd0 et 004dd20c. Une pose refusée conserve son aperçu.
         if confirm && self.order.as_ref().is_some_and(|o| !self.affordable(o)) {
@@ -2157,7 +2158,7 @@ impl Habitat {
             if let Some(order) = self.order.take().filter(|_| confirm) {
                 if self.from_inventory {
                     // L'objet quitte l'inventaire quand la pose est validée.
-                    scene.take_inventory(&order.name);
+                    scene.take_inventory(&order.name, now);
                 } else {
                     self.purchases[order.slot] += order.cost;
                 }
