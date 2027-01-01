@@ -74,6 +74,30 @@ pub(super) struct Sprite {
 }
 
 impl Sprite {
+    // 006e1f58 : les archives de base sont incomplètes pour de nombreuses
+    // poses de bébé. Utiliser l’entrée AuroraX du même modèle (recherche 266).
+    pub(super) fn animal(cache: &Path, id: u16) -> Option<Self> {
+        let file = reborn_formats::tables::sprite_archive(id)?;
+        let (archive, _) = file.split_once('_')?;
+        let root = cache.join("amz");
+        let mut parts = Vec::new();
+        if root.join(archive).is_file() {
+            parts.push(archive.to_owned());
+        } else {
+            for i in 1.. {
+                let name = format!("{archive}.split_{i:04}");
+                if !root.join(&name).is_file() { break; }
+                parts.push(name);
+            }
+        }
+        let names = parts.iter().map(String::as_str).collect::<Vec<_>>();
+        let (image, extra_flags) = crate::loading::village::panorama::amz_image(
+            cache, &names, usize::from(id % 100))?;
+        let texture = Texture2D::from_rgba8(image.header.width, image.header.height, &image.rgba);
+        Some(Self { texture, header: image.header, extra_flags })
+    }
+
+
     pub(super) fn load(cache: &Path, id: i16, frames: &[usize]) -> Option<Self> {
         let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
         let header = load_header(cache, &name)?;

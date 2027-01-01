@@ -520,6 +520,7 @@ impl Market {
         let info_icons = market_info::Info::assets(cache, frames.get_mut(&201)?)?;
         let mut cards = Vec::new();
         let mut textures = BTreeMap::new();
+        let mut animals = BTreeMap::new();
         // 005f1edc, première page sous le filtre de défilement du tutoriel.
         let anchors = [32, 37, 42, 51, 56, 61];
         let count = if free_level.is_some() {
@@ -579,6 +580,13 @@ impl Market {
                     usize::from(model.v136),
                 )
             };
+            let (mut header, picture) = if animal {
+                let sprite = match animals.entry(id) {
+                    std::collections::btree_map::Entry::Vacant(e) => e.insert(Sprite::animal(cache, id)?),
+                    std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
+                };
+                (sprite.header.clone(), sprite.texture.clone())
+            } else {
             let file = reborn_formats::tables::sprite_archive(id)?;
             let stem = file.strip_suffix(".bin")?;
             let packed = stem.replacen('_', ".pak_", 1);
@@ -587,13 +595,15 @@ impl Market {
             } else {
                 packed.as_str()
             };
-            let mut header = load_header(cache, name)?;
+            let header = load_header(cache, name)?;
             let picture = if let Some(t) = textures.get(name) {
                 Texture2D::clone(t)
             } else {
                 let t = load_texture(&cache.join(format!("textures/{name}.png")))?;
                 textures.insert(name.to_owned(), t.clone());
                 t
+            };
+                (header, picture)
             };
             let anim = header.anims.get(anim_index)?;
             if pose >= usize::from(anim.aframe_count) {

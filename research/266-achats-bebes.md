@@ -56,3 +56,25 @@ sélectionnent respectivement selon +6c les icônes de prix P6 182
 le premier occupant d’un achat P19. Le drapeau Rust residents désigne
 la famille du tutoriel, tandis que families contient les autres par
 index. Marquer tous les achats avec ce drapeau empêchait arrive_family.
+
+## Résolution des planches absentes de la recherche 264
+
+Comme pour le panorama (253), comparer le cache meta et les entrées
+AuroraX du cache amz. Dans 48_001, animation 8, les deux références
+compactes de la première frame valent 1023 dans meta (205 modules).
+L’entrée 1 de /48 concaténé dans amz possède 642 modules et donne 25
+et 20 aux mêmes positions. Écarter la première référence ne suffit pas.
+Le numéro d’archive est donné par sprite_archive(v12c), l’entrée par
+v12c modulo 100 (006e1f58). Contrôle des 217 modèles du cache, sur les
+26 planches distinctes des archives 48, 54 et 56 : les deux premières
+poses de chaque âge (rang 0 de v12e et de v12e + 2) ont un rectangle
+et des références dans la table. Aucune substitution entre espèces.
+
+0068367c peint un rectangle blanc plein écran avec l’alpha +1c8.
+00681904 l’incrémente après le passage à l’animation 6, par pas entiers
+plafonnés à 255. L’animation est lancée une fois (0085664c).
+
+Famille complète : 00573144 donne MessageContextButtonChangeHabitat
+(recherche 204), 005e0850 cas 6 donne les frames 48 et 52 (recherche
+226). Il n’y a plus de prix de membre à afficher. Le changement
+d’habitat n’est pas une adoption.
