@@ -64,6 +64,9 @@ inventée). Voir la décision
 | U062 | Menu et compte | Conditions réelles des profils P15/P17, variantes COPPA, consentement, suppression, QA et disponibilité des services web à vérifier sur appareil. Aucun service externe déclenché. | [257](research/257-menu.md) | ouvert |
 | U063 | Réglages | Restent à relier au système la persistance, la sortie audio et les notifications natives. Atlas des six autres langues et rechargement complet des panneaux déjà ouverts à vérifier. | [257](research/257-menu.md) | ouvert |
 | U064 | Menu et temps | Gel des horloges, clic extérieur, application de la transition aux couches et défilement exact des crédits à comparer à l'original. | [257](research/257-menu.md) | ouvert |
+| U065 | Boutique libre P19 | Restent à raccorder les autres catégories, les offres verrouillées, l’achat et le placement de nouveaux habitats, le dialogue de pièces manquantes et l’inertie en fin de liste. | [258](research/258-tiroir.md) | ouvert |
+| U066 | Nurserie libre P30 | Hors premier habitat, affectation des œufs aux nids supplémentaires, départ, reprise de sauvegarde et variantes saisonnières restent à vérifier. Déverrouillage solvable non testé sur profil réel. | [258](research/258-tiroir.md) | ouvert |
+| U067 | Inventaire P13 et collections P21 | Contenu des inventaires non vides, état des membres acquis, événements, attribution des récompenses et transition animée entre collections restent à établir. | [258](research/258-tiroir.md) | ouvert |
 
 ## Convention dans le code
 
