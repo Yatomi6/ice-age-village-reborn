@@ -82,7 +82,14 @@ FUN_00791230(couleur, atlas, ui+0xb60, texte, x, y, 3, 1, 0xff)
 `00791230(…, alignement 3, 1, 0xff)` est centré ; la couleur est blanche
 (`0x3f800000`) sauf langue 5, et la teinte de palette 1 est celle de P6
 (`LABEL_TINT` = 34/150/201). Les deux fiches sont peintes à leur centre
-(`x + w/2`, `y + h/2`) comme les autres textes du panneau.
+(`x + w/2`, `y + h/2`) **plus la ligne de base** `baseline(header, 1.)`, comme
+les légendes 15/16 de P6 (`production_center`) : sans elle la ligne débordait
+du cadre blanc de la fiche 9 et touchait celle de la fiche 8.
+
+Le montant est écrit **tel quel** (`10500`), sans séparateur de milliers : la
+capture de l'original (version anglaise, `MainNumberSeperator1000` = `,`)
+montre « Reward: + 10500/10 hours ». Le formateur `007337a0` substitue donc
+l'entier brut (piste de capture `/tmp/pi-clipboard-8ce6214e…png`, hors dépôt).
 
 ## Ce qui est implémenté
 
@@ -91,8 +98,8 @@ FUN_00791230(couleur, atlas, ui+0xb60, texte, x, y, 3, 1, 0xff)
   `1,1,1,1,1` (arrondi des secondes, fenêtre 1–2 jours en heures, libellés
   longs, secondes seules avec zéro de tête) ;
 - `companion::family_bonus(lang, modèle)` : icône `\[nn]`, préfixe du gabarit
-  (`+`), montant (`amount`, séparateurs localisés) et durée, sans repli si la
-  clé ou un libellé de durée manque ;
+  (`+`), montant brut (sans séparateur) et durée, sans repli si la clé ou un
+  libellé de durée manque ;
 - `Reunion` charge `1_000` (`0053f910`), l'atlas `/24` frame 22 et le libellé
   `MarketCollectionReward_Reward` ; `Reunion::draw` peint la fiche 8
   (`text_layer_tinted`) et la fiche 9 (`inline_icon_text`, préfixe + icône +

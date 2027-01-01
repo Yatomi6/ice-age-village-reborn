@@ -1701,8 +1701,14 @@ fn family_bonus(
     if template != "%d/%s" {
         return None;
     }
+    // Le `%d` est écrit tel quel par le formateur (`007337a0`) : la capture de
+    // l'original montre « 10500 » avec le séparateur anglais « , » actif, donc
+    // aucun séparateur de milliers ici.
     let coins = bonus_amount(i64::from(model.ints[4]), 4, 0);
-    let value = amount(lang, coins)?;
+    if coins < 0 {
+        return None;
+    }
+    let value = coins.to_string();
     let period = game_time_text(lang, i64::from(model.ints[0]))?;
     if period.is_empty() {
         return None;
@@ -2745,7 +2751,9 @@ impl Reunion {
                 continue;
             };
             let r = &self.rows[i];
-            let center = self.pos(i, w) + vec2(r[5] as f32, r[6] as f32) / 2.;
+            let center = self.pos(i, w)
+                + vec2(r[5] as f32, r[6] as f32) / 2.
+                + vec2(0., baseline(&face.header, 1.));
             if let Some((icons, frame, advance)) = &self.bonus_icon {
                 if i == 9 {
                     inline_icon_text(
