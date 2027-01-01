@@ -81,8 +81,25 @@ spéciaux absents du client ne sont pas simulés.
   par transitions UI n'est pas encore reliée au client (U038). Les autres
   appels de `004d1404` pour les kinds 44/45/50/51 restent hors des routes GO
   implémentées et n'affichent pas de destination inventée.
+- Le client conserve la quête propriétaire avec la tâche et ne peint plus le
+  marqueur quand `QuestLog::is_task_done` confirme sa fin. Le test privé
+  `go_to_placement_private_cache` échouait avant ce contrôle et passe après;
+  l'invalidation générale des autres transitions reste distincte (U038).
 - Capture privée isolant la flèche après GO (scène/cache réels, HUD superposé
   omis pour le contrôle visuel) : `/tmp/quest-go-arrow-after.png` (hors Git).
+
+## Taille de la paroi peinte
+
+- Le chemin GO (`0050bf6c` → `008697e0`) recadre la caméra avec le zoom
+  courant; `Projection::focus_task` n'affecte pas l'échelle de l'objet. Dans
+  le client, `prepare_building` donne actuellement `0.5` à `Placement.scale`
+  (annoté `004c78b8`), puis le rendu applique `zoom × scale × sheet.factor`.
+- Cette attribution n'explique pas à elle seule une différence perçue :
+  `004c78b8` n'est pas dans le dump et l'exécution exacte de l'échelle des
+  objets reste ouverte dans [107](107-v1-taille.md) §5. Aucune capture
+  originale comparable n'a été fournie; aucune correction numérique n'est
+  donc appliquée. La mesure/comparaison de la paroi est à inscrire au registre
+  partagé par l'intégrateur (entrée candidate U098).
 
 ## Événements et P8
 

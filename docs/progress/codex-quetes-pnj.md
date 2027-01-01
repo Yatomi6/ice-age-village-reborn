@@ -16,6 +16,13 @@ partagés. Comparaison avec l'original et essai propriétaire en attente.
   `/tmp/quest-go-arrow-after.png` (capture isolée du marqueur). La propagation
   complète de l'invalidation `UI+0x188a` et les kinds spéciaux 44/45/50/51
   restent hors de cette tranche.
+- Le pointeur mémorise maintenant sa quête et sa tâche; le HUD le retire dès
+  que `QuestLog::is_task_done` confirme l'objectif. Le test privé reproduit
+  l'ancien maintien de la flèche et passe avec cette invalidation ciblée.
+- La taille signalée pour la paroi peinte n'a pas été modifiée : GO ne
+  change que le cadrage, et l'échelle objet `004c78b8` reste à vérifier
+  ligne-à-ligne et contre une capture originale ([107] et [281]). Aucun facteur
+  n'est ajouté; une entrée U098 est à intégrer au registre partagé.
 - Le garde initial `DAT_019b2b90` est zéro en `.bss` de l'ELF ARM64, sans
   écriture dans le dump; le chemin standard autorise donc le marqueur au boot.
 - Le test privé `go_to_placement_private_cache` vérifie les GO kind 4/29,
