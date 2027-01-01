@@ -26,12 +26,14 @@ lequel on ne peut même pas aller ». Décodage et mesures :
   cartes au niveau 1, `13/13 débloqué(s)`, prix en cœurs (icône 50).
 - Compteur de la fiche 175 sur la section active (comme `00621a90`), au
   lieu de la catégorie 0 systématique.
-- Achat d'un animal : `Release::Animal` → `Habitat::buy_animal`.
-  `008087d0` est reproduit par `reborn_core::shop::can_afford` sur la
-  case du portefeuille affichée par P19 (0 pièces, 1 glands, 2 = slot
-  3, « cœurs »). Solde suffisant : débit du slot et occupant de
-  l'habitat ajouté (`00709b84`, plafond 4). Solde insuffisant : achat
-  refusé, solde intact, motif journalisé.
+- Achat d'un animal : `Release::Animal` suit la même chaîne qu'une
+  attraction. `008087d0` est reproduit par
+  `reborn_core::shop::can_afford` sur la case du portefeuille affichée
+  par P19 (0 pièces, 1 glands, 2 = slot 3, « cœurs ») ; le solde
+  suffisant arme `self.order`, `004d68c0`/`00531dc4` posent l'aperçu,
+  la confirmation débite le slot et `0070bdd0` fait entrer la famille
+  de l'habitat (`arrive_family`). Solde insuffisant : refus journalisé,
+  solde intact.
 - La carte du bébé garde son flux (`card.baby` → `Release::Purchase`,
   `004e2bd0`) ; seule la carte de l'habitat quand il peut accueillir un
   nouveau membre porte le prix de famille.
@@ -45,10 +47,12 @@ REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh REBORN_TEST_CAPTURE=/tmp/shots \
 
 - cartes par onglet : 0 → 41, 1 → 17, 2 → 46, 7 → 7, 10 → 13 ;
 - `ani_sloth2` (10 glands) acheté : solde `[5000, 20, 0]` →
-  `[5000, 10, 0]` ; compteur d'occupants inchangé (autre espèce) ;
+  `[5000, 10, 0]`, `scene.moving()` vrai après `begin_purchase`,
+  l'habitat posé porte sa famille (`has_family`) ;
 - captures (hors dépôt) : `/tmp/shots/onglet-{0,1,2,7,10}.png`,
-  `onglet-0-apres-achat.png` — l'onglet Amis montre le cœur de monnaie
-  et `13/13 Unlocked`, l'onglet Spécial `2/7 Unlocked`.
+  `pose-animal.png`, `village-animal.png` — l'onglet Amis montre le
+  cœur de monnaie et `13/13 Unlocked`, l'onglet Spécial
+  `2/7 Unlocked`.
 - `menu_capture` (parcours du tiroir, P19 et P30) repasse après
   adaptation de l'ordre de ses onglets et du clic de défilement, qui
   achetait un animal depuis que les cartes répondent.

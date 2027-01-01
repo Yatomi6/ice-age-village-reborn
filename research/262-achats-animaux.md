@@ -86,11 +86,15 @@ ordinaire `00668864` et prend la monnaie dans `offre + 0x6c`
 (dialogues non décodés, voir U071). Succès → `sfx_ui_place_building`,
 `008085cc` pour les types non nuls, création d'entité `0049814c`.
 
-Pour le type 0 (animal), `004dcfd0` **ne débite pas** : il appelle
-`0070bd80` sur l'entité créée, qui pose `+0x35c = 1`, `+0x318 = 300`,
-puis `006ba120`. L'entrée de l'animal dans l'habitat est `00709b84` :
-`+0xec` (occupants) augmenté jusqu'à 4, et à 4 exactement
-`00498a54`. Le solde affiché par P19 est lu sur les slots 0, 1 et 3
+Pour le type 0 (animal), `004dcfd0` crée l'entité comme pour un
+bâtiment (`0049814c`, position `0073c23c` au centre caméra), puis
+appelle `0070bd80` sur elle : `+0x35c = 1`, `+0x318 = 300`, puis
+`006ba120`. C'est `0070bdd0` qui fait entrer la famille (`0070be70`,
+`0070bef0`, `0070bbf8`) : planche `v12c`, repos `v12e + 2`, arrivée
+`v12e + 3`, tirage `00729820`. L'élément `ani_*` est donc l'habitat
+que l'on pose, pas l'animal seul ; `00709b84` ne compte que les
+occupants (`+0xec`, plafond 4) de l'habitat déjà en place. Le solde
+affiché par P19 est lu sur les slots 0, 1 et 3
 (fiches 150, 151 et 152 : `005a195c`, `005a19f4`, `005a1c40` →
 `00808580(3)`, [98](98-soldes.md)) : la troisième barre de P19 est le
 **slot 3**, celui des offres Amis. Elle vaut 0 sur le profil neuf
@@ -108,9 +112,13 @@ puis `006ba120`. L'entrée de l'animal dans l'habitat est `00709b84` :
 - `market.rs` charge l'icône 50, rend l'onglet Amis atteignable
   (`section_at` sans filtre 10) et émet `Release::Animal(Order)` pour
   une carte d'animal non verrouillée de la boutique libre.
-- `hud.rs` (`buy_animal`) vérifie le solde, refuse en le journalisant
-  quand il manque, débite le slot (`purchases`), et compte l'occupant
-  (`members`) quand l'animal est l'espèce de l'habitat courant.
+- `hud.rs` traite cet ordre comme celui d'une attraction : solde
+  vérifié (`008087d0`), aperçu de pose (`004d68c0`, `00531dc4`), puis
+  débit à la confirmation (`004dcfd0`, `004dd20c`).
+- `village.rs` : `finish_move` rend le rang de l'objet validé et
+  `arrive_family` (0070bdd0) attache la famille de l'habitat acheté
+  (effet 2 de `0070bd80`). `Sheet::load` accepte les planches `48_001`
+  à `48_014` au facteur 1,33 (`006e2388`, entrées 1 à 14 de /48).
 
 ## 5. Limites
 
@@ -118,7 +126,9 @@ puis `006ba120`. L'entrée de l'animal dans l'habitat est `00709b84` :
   son `sfx_ui_denied` ne sont pas décodés : le refus est muet.
 - L'effet d'achat des articles de type 3 (déblocage de mini-jeu, packs,
   projets) n'est pas raccordé ; seule la carte et son prix sont rendus.
-- L'affectation de l'animal à un habitat parmi `list_str` n'est pas
-  décodée : seul l'habitat de l'espèce courante est incrémenté.
+- La famille de l'habitat acheté n'existe que pour les planches dont
+  le facteur est sourcé (`48_000` à 1, `48_001`–`48_014` à 1,33) et
+  sans animation alternative (`v134` négatif) : les autres espèces
+  posent l'habitat sans occupants.
 - Aucune sauvegarde : le débit reste en mémoire, comme le reste du
   profil libre.

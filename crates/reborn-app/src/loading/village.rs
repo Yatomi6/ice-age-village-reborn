@@ -728,6 +728,8 @@ impl Pan {
 pub(super) struct Projection {
     pan: std::cell::Cell<Option<Pan>>,
     residents: Option<Residents>,
+    /// Familles des habitats achetés en boutique, par rang dans `objects`.
+    families: BTreeMap<usize, Residents>,
     snow: Sheet,
     panorama: Option<panorama::Panorama>,
     ground_frames: [[usize; 14]; 14],
@@ -785,7 +787,9 @@ impl Sheet {
         // 006e21f8, profil 01986044 = 1. Les autres groupes restent à vérifier.
         let factor = match id {
             0 | 2 | 100 => 1., // 006e2388, /48 entrée 0
-            8 | 200..=216 | 600 | 1000..=1006 => 1.33,
+            // 006e2388, 006e23dc, 006e24a0 : entrées 1 à 14 de /48, soit les
+            // planches de famille `48_001` à `48_014` (`v12c` des animaux).
+            8 | 101..=114 | 200..=216 | 600 | 1000..=1006 => 1.33,
             606 => 2.,
             _ => return None,
         };
@@ -959,6 +963,59 @@ fn map_priority(kind: u16, subtype: u16, v144: u8, name: &str) -> Option<i32> {
     }
 }
 
+/// 0070be70, 0070bef0, 0070bbf8, 00729820, 007297f4 et 0070bb70 : la famille
+/// d'un habitat (planche `v12c`, repos `v12e + 2`, arrivée `v12e + 3`).
+fn residents_of(
+    cache: &Path,
+    model: &reborn_formats::tables::ElementDef,
+) -> Option<(Residents, Sheet)> {
+    // Profil sans animation alternative.
+    if model.v134 as i16 >= 0 {
+        return None;
+    }
+    let sheet = Sheet::load(cache, model.v12c)?;
+    let h = &sheet.header;
+    let idle = usize::from(model.v12e) + 2;
+    let duration = |i: usize| {
+        Some(
+            Timeline::new(
+                *h.anims.get(i)?,
+                &h.aframes,
+                h.frames.len(),
+                DEFAULT_TICK_MS,
+            )?
+            .cycle_ms(),
+        )
+    };
+    duration(idle)?;
+    // 00729820, 007297f4 et 0070bb70. Tirage isolé de la scène.
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .ok()?
+        .as_millis() as u32;
+    let draw = seed.wrapping_mul(1664525).wrapping_add(1013904223) % 0x7fff_ffff;
+    let arrival = *h.anims.get(idle + 1)?;
+    let ranks = u32::from(arrival.aframe_count as u8);
+    let skip = (draw.checked_rem(ranks)? / 2) as usize;
+    let first = arrival.first_aframe as usize;
+    let second_offset_ms = h
+        .aframes
+        .get(first..first + skip)?
+        .iter()
+        .map(|af| u64::from(af.time) * u64::from(DEFAULT_TICK_MS))
+        .sum();
+    Some((
+        Residents {
+            sheet: model.v12c,
+            idle,
+            arrival_ms: duration(idle + 1)?,
+            arrival: Default::default(),
+            second_offset_ms,
+        },
+        sheet,
+    ))
+}
+
 fn prepare_building(
     cache: &Path,
     elements: &[reborn_formats::tables::ElementDef],
@@ -1120,44 +1177,8 @@ impl Projection {
             if model.v134 as i16 >= 0 || model.v12c != 100 {
                 return None;
             }
-            let sheet = Sheet::load(cache, model.v12c)?;
-            let h = &sheet.header;
-            let idle = usize::from(model.v12e) + 2;
-            let duration = |i: usize| {
-                Some(
-                    Timeline::new(
-                        *h.anims.get(i)?,
-                        &h.aframes,
-                        h.frames.len(),
-                        DEFAULT_TICK_MS,
-                    )?
-                    .cycle_ms(),
-                )
-            };
-            duration(idle)?;
-            // 00729820, 007297f4 et 0070bb70. Tirage isolé de la scène.
-            let seed = std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .ok()?
-                .as_millis() as u32;
-            let draw = seed.wrapping_mul(1664525).wrapping_add(1013904223) % 0x7fff_ffff;
-            let arrival = *h.anims.get(idle + 1)?;
-            let ranks = u32::from(arrival.aframe_count as u8);
-            let skip = (draw.checked_rem(ranks)? / 2) as usize;
-            let first = arrival.first_aframe as usize;
-            let second_offset_ms = h
-                .aframes
-                .get(first..first + skip)?
-                .iter()
-                .map(|af| u64::from(af.time) * u64::from(DEFAULT_TICK_MS))
-                .sum();
-            residents = Some(Residents {
-                sheet: model.v12c,
-                idle,
-                arrival_ms: duration(idle + 1)?,
-                arrival: Default::default(),
-                second_offset_ms,
-            });
+            let (family, sheet) = residents_of(cache, model)?;
+            residents = Some(family);
             // 0073b304 : masque de collision de l'habitat, 0x46 pour un type 0.
             habitat = Some(Footprint {
                 rect: reborn_core::village::Rect {
@@ -1279,6 +1300,7 @@ impl Projection {
         Some(Self {
             pan: Default::default(),
             residents,
+            families: BTreeMap::new(),
             snow,
             panorama: if market {
                 Some(panorama::Panorama::load(cache, &mut sheets)?)
@@ -1343,6 +1365,27 @@ impl Projection {
         }
     }
 
+    /// 0070bdd0 et 0070bd80 : un habitat acheté en boutique reçoit sa famille.
+    /// L'effet 2 (`0070bd80`, `+0x318 = 300`) fait entrer un occupant, puis la
+    /// pose revient sur l'animation de repos.
+    pub(in crate::loading) fn arrive_family(
+        &mut self,
+        cache: &Path,
+        name: &str,
+        index: usize,
+        now: u64,
+    ) -> Option<()> {
+        let model = self.models.iter().find(|m| m.name == name)?;
+        if model.type_ != 0 || self.objects.get(index)?.residents {
+            return None;
+        }
+        let (family, sheet) = residents_of(cache, model)?;
+        family.arrival.set(Some((2, now)));
+        self.sheets.insert(model.v12c, sheet);
+        self.families.insert(index, family);
+        Some(())
+    }
+
     /// 0070bdd0 : l'effet d'arrivée de l'habitat commence, puis 0070f130
     /// occupe la grille (0073bdf4 → 0065ced4) avec l'empreinte et le masque
     /// de l'habitat. Sans cela, les marcheurs traversent le bâtiment :
@@ -1362,13 +1405,13 @@ impl Projection {
     fn draw_residents<'a>(
         &'a self,
         items: &mut Vec<Item<'a>>,
+        r: &Residents,
         obj: &Placement,
         pivot: [f32; 2],
         scale: f32,
         now: u64,
         playing: bool,
     ) -> Option<()> {
-        let r = self.residents.as_ref()?;
         let Some((effect, start)) = r.arrival.get() else {
             return Some(());
         };
@@ -2046,8 +2089,15 @@ impl Projection {
             // 0070c830 et 0070b34c : les occupants et l'effet de l'habitat
             // suivent sa propre entrée dans la liste triée, donc un marcheur
             // placé devant lui passe par-dessus.
-            if let Some(obj) = self.objects.get(index).filter(|obj| obj.residents) {
-                self.draw_residents(&mut items, obj, pivot, zoom * 0.5, now, playing)?;
+            if let Some(obj) = self.objects.get(index) {
+                let family = if obj.residents {
+                    self.residents.as_ref()
+                } else {
+                    self.families.get(&index)
+                };
+                if let Some(family) = family {
+                    self.draw_residents(&mut items, family, obj, pivot, zoom * 0.5, now, playing)?;
+                }
             }
             // 0070d28c : même origine et même échéance au dessin et au clic.
             let remaining = self.production_remaining(index, production_now);

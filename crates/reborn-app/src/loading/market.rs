@@ -1307,21 +1307,38 @@ fn market_tabs_capture() {
         eprintln!("Achat essayé : {} ({})", cible.0.name, cible.0.cost);
         hud.market.as_mut().unwrap().drag(cible.1, width, true);
         assert!(hud.release_at(size, cible.1 * unit, 1000, None));
+        // 004dcfd0 : l'achat enchaîne sur la pose de l'habitat, comme une
+        // attraction.
+        let order = hud.order.clone().expect("commande d'animal");
+        hud.begin_purchase(&mut scene);
+        assert!(scene.moving(), "aperçu de pose de l'animal");
+        clear_background(BLACK);
+        scene
+            .draw(size, 100000, Stage::Exhausted, false, false, false)
+            .unwrap();
+        hud.draw_placement(
+            size,
+            scene.placement_top(width, 100000).unwrap(),
+            true,
+            scene.moving_road(),
+        );
+        get_screen_data().export_png(&format!("{root}/pose-animal.png"));
+        hud.finish_placement(&mut scene, true, 100000);
+        assert!(!scene.moving());
         let after = hud.wallet(family);
         eprintln!(
             "Soldes après achat : {after:?}, occupants {}",
             hud.members.get()
         );
-        assert_eq!(after[cible.0.slot], before[cible.0.slot] - cible.0.cost);
-        // 00709b84 : l'occupant supplémentaire n'est compté que pour
-        // l'espèce de l'habitat courant (le choix parmi `list_str` : U071).
-        let meme_espece = hud.habitat_entity.as_deref() == Some(cible.0.name.as_str());
-        assert_eq!(
-            hud.members.get(),
-            membres + u16::from(meme_espece),
-            "occupants de l'habitat"
-        );
-        snapshot(&hud, "onglet-0-apres-achat");
+        assert_eq!(after[order.slot], before[order.slot] - order.cost);
+        assert_eq!(hud.members.get(), membres, "l'habitat acheté a sa famille");
+        // 0070bdd0 : la famille de l'habitat acheté est dessinée.
+        assert!(scene.has_family(), "famille de l'habitat acheté");
+        clear_background(BLACK);
+        scene
+            .draw(size, 100000, Stage::Exhausted, false, false, false)
+            .unwrap();
+        get_screen_data().export_png(&format!("{root}/village-animal.png"));
         // Monnaie 3 (curseur Amis) : solde nul, l'achat est refusé.
         hud.open_catalog(10, 1000).unwrap();
         let celui = {
@@ -1344,6 +1361,7 @@ fn market_tabs_capture() {
             );
             hud.market.as_mut().unwrap().drag(p, width, true);
             assert!(hud.release_at(size, p * unit, 2000, None));
+            assert!(hud.order.is_none(), "fonds insuffisants");
             assert_eq!(hud.wallet(family), after, "fonds insuffisants");
         }
     });

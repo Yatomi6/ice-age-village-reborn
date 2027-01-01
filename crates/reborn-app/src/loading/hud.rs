@@ -2067,54 +2067,6 @@ impl Habitat {
             .get()
             .is_some_and(|f| self.wallet(f)[order.slot] >= order.cost)
     }
-    // 004dcfd0 branche type 0 : 008087d0 contrôle le solde du slot de la
-    // monnaie de l'offre, puis l'animal rejoint l'habitat (00709b84, +0xec).
-    fn buy_animal(&mut self, order: &market::Order, elapsed: u64) -> bool {
-        let Some(family) = self.family.get() else {
-            return false;
-        };
-        let balances = self.wallet(family);
-        let Some(balance) = balances.get(order.slot).copied() else {
-            eprintln!(
-                "P19 : monnaie {} hors du portefeuille affiché, achat de {} refusé (U071).",
-                order.slot, order.name
-            );
-            return false;
-        };
-        if balance < order.cost {
-            // 008087d0 faux : son `sfx_ui_denied` et le dialogue par monnaie
-            // (table 01658fa8) restent hors périmètre (U071).
-            eprintln!(
-                "P19 : achat de {} refusé, solde {balance} < prix {} (008087d0 ; U071).",
-                order.name, order.cost
-            );
-            return false;
-        }
-        let Some(paid) = self.purchases.get_mut(order.slot) else {
-            eprintln!(
-                "P19 : monnaie {} non débitable sur ce profil, achat de {} refusé (U071).",
-                order.slot, order.name
-            );
-            return false;
-        };
-        *paid += order.cost;
-        // 00709b84 : un occupant de plus dans l'habitat, plafond 4. Le choix
-        // de l'habitat parmi `list_str` n'est pas décodé (U071).
-        if self.habitat_entity.as_deref() == Some(order.name.as_str()) {
-            let count = self.members.get();
-            if count < 4 {
-                self.members.set(count + 1);
-            }
-        }
-        self.step_started.set(elapsed);
-        eprintln!(
-            "P19 : achat de {} validé, solde {}, occupants {}.",
-            order.name,
-            balance - order.cost,
-            self.members.get()
-        );
-        true
-    }
     pub(in crate::loading) fn begin_purchase(
         &mut self,
         scene: &mut crate::loading::village::Projection,
@@ -2134,14 +2086,17 @@ impl Habitat {
         &mut self,
         scene: &mut crate::loading::village::Projection,
         confirm: bool,
+        now: u64,
     ) {
         // 004dcfd0 et 004dd20c. Une pose refusée conserve son aperçu.
         if confirm && self.order.as_ref().is_some_and(|o| !self.affordable(o)) {
             return;
         }
-        if scene.finish_move(confirm).is_some() {
+        if let Some(index) = scene.finish_move(confirm) {
             if let Some(order) = self.order.take().filter(|_| confirm) {
                 self.purchases[order.slot] += order.cost;
+                // 0070bdd0 : l'habitat acheté reçoit sa famille.
+                scene.arrive_family(&self.quest_cache, &order.name, index, now);
             }
         }
     }
@@ -2372,7 +2327,17 @@ impl Habitat {
                                 self.order = Some(order)
                             }
                         } else if let market::Release::Animal(order) = result {
-                            self.buy_animal(&order, elapsed);
+                            // 004dcfd0 : l'animal acheté passe par la même pose
+                            // que les bâtiments ; sa famille arrive ensuite
+                            // (0070bdd0).
+                            if self.affordable(&order) {
+                                self.order = Some(order)
+                            } else {
+                                eprintln!(
+                                    "P19 : achat de {} refusé, fonds insuffisants (008087d0 ; U071).",
+                                    order.name
+                                );
+                            }
                         } else if let market::Release::Section(section) = result {
                             if self.open_catalog(section, elapsed).is_none() {
                                 eprintln!("P19 section {section} indisponible");
