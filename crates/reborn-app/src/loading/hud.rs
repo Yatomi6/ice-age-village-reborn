@@ -69,7 +69,12 @@ const DRAWER: usize = 0x8e;
 const PADLOCK_FRAME: usize = 280;
 const SOCIAL_LOCK_ROW: usize = 102;
 // Profil neuf : niveau 1, aucun emplacement de nurserie occupé (FUN_00675070).
+// Sert aussi de niveau par défaut au catalogue `market::Market`.
 const FRESH_LEVEL: u16 = 1;
+// Étape 4 de la file du tiroir : entrée `i = 99`, légende
+// `MessageHUD_Tools_Social` (`FRIENDS`). `00493de0` la filtre par le
+// tutoriel puis passe la main à `004e590c`. research/64 et 279.
+const SOCIAL_ROW: usize = 99;
 const ACTIONS: [(usize, &str); 5] = [
     (90, "MessageHUD_Tools_Shop"),
     (86, "MessageHUD_Tools_Breeding"),
@@ -100,6 +105,12 @@ const CD1_BIT1: u32 = 1 << 9;
 const EXIT_SKIP_B34: bool = false;
 // UI+0x17f2 : aucune écriture dans le dump, une seule lecture (FUN_004878e8).
 const EXIT_UI_17F2: bool = false;
+
+// 004e590c : le cadenas de l'entrée Amis tombe dès que le palier `SOCIAL`
+// de `21_018` est atteint (`FUN_00526f88` pose le drapeau).
+fn social_padlock(level: u32, unlock: u16) -> bool {
+    level < u32::from(unlock)
+}
 
 // FUN_00492a4c.
 fn exit_clock_add(clock_ms: u32, delta_ms: u64) -> u32 {
@@ -478,7 +489,10 @@ pub(in crate::loading) struct Habitat {
     page: Option<DrawerPage>,
     menu: Option<menu::Menu>,
     drawer_open: bool,
-    social_locked: bool,
+    /// Niveau de déblocage de l'entrée Amis, lu dans `21_018` (`SOCIAL`).
+    /// `FUN_00526f88` pose le drapeau social quand le palier est atteint :
+    /// le cadenas suit donc le niveau courant, pas un état de chargement.
+    social_unlock: u16,
     step_started: Cell<u64>,
     line_height: f32,
     space: f32,
@@ -881,7 +895,8 @@ impl Habitat {
         .into_iter()
         .find(|record| record.name == "SOCIAL")?
         .unlock_level();
-        let social_locked = FRESH_LEVEL < social_unlock;
+        // Le cadenas de la fiche 102 suit le niveau atteint (`FUN_00526f88`
+        // pose le drapeau social, `004e590c` le relit).
         for pointer in POINTERS
             .into_iter()
             .chain([DRAWER])
@@ -1045,7 +1060,7 @@ impl Habitat {
             page: None,
             menu: menu::Menu::load(cache, lang, mapping),
             drawer_open: false,
-            social_locked,
+            social_unlock,
             step_started: Cell::new(0),
             line_height,
             space,
@@ -1504,7 +1519,7 @@ impl Habitat {
                 self.buttons
                     .draw_flags(frame, Vec2::from_array(origin) * unit, unit, flags);
             }
-            if pose.finished && self.social_locked {
+            if pose.finished && self.social_locked() {
                 self.buttons
                     .draw(PADLOCK_FRAME, pos(SOCIAL_LOCK_ROW) * unit, unit);
             }
@@ -2526,6 +2541,14 @@ impl Habitat {
         self.drawer_open
     }
 
+    /// `004e590c` : le bit 0 du drapeau social (`*(byte*)(player+0x2b0)`) est
+    /// le seule condition d'entrée de la carte des amis. `FUN_00526f88` pose
+    /// ce drapeau au palier `SOCIAL` de `21_018` (niveau 6) ; le client suit
+    /// donc le niveau courant, comme la source.
+    pub(in crate::loading) fn social_locked(&self) -> bool {
+        social_padlock(self.game.borrow().level, self.social_unlock)
+    }
+
     /// Panneau 0xb ouvert par `00526f88` (00497640) : il est alors au sommet
     /// de la pile `UI+0x240`, quelle que soit l'étape du tutoriel.
     fn level_up_open(&self) -> bool {
@@ -3255,6 +3278,26 @@ impl Habitat {
                                 return true;
                             }
                         }
+                        // `004e590c` : sans le drapeau social, la source refuse
+                        // (son refusé puis message
+                        // `Android_Tutorial_Social_LockedInformation` par
+                        // `006f36cc`) ; avec le drapeau elle appelle
+                        // `004a5b58(ui, 10)`, soit le mode `0x0a` (Friends Map).
+                        // Ni le panneau des messages ni le widget du mode
+                        // `0x0a` ne sont décodés (U098, U099) : le clic reste
+                        // consommé et aucun panneau n'est inventé.
+                        i if i == SOCIAL_ROW => {
+                            if self.social_locked() {
+                                eprintln!(
+                                    "Amis : refus niveau {} < {} (21_018 SOCIAL, U098)",
+                                    self.game.borrow().level,
+                                    self.social_unlock
+                                );
+                            } else {
+                                eprintln!("Amis : mode 0x0a (Friends Map) non décodé (U098)");
+                            }
+                            return true;
+                        }
                         _ => return true,
                     }
                     self.step_started.set(elapsed);
@@ -3825,6 +3868,17 @@ fn clicked_panel_phase(bubble_hit: bool, story_actor: Option<u32>) -> Option<que
 
 #[cfg(test)]
 mod tests {
+    /// Le cadenas de l'entrée Amis (`SOCIAL`, niveau 6 de `21_018`) tombe au
+    /// niveau 6 et reste posé avant : `004e590c` ne teste que le drapeau que
+    /// `FUN_00526f88` pose à ce palier.
+    #[test]
+    fn le_cadenas_amis_tombe_au_niveau_du_palier_social() {
+        assert!(super::social_padlock(1, 6));
+        assert!(super::social_padlock(5, 6));
+        assert!(!super::social_padlock(6, 6));
+        assert!(!super::social_padlock(7, 6));
+    }
+
     #[test]
     fn short_click_stays_on_the_original_placement_control() {
         for i in 0..3 {

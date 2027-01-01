@@ -945,7 +945,7 @@ fn menu_capture() {
         button(&mut hud, 100);
         hud.game.borrow_mut().level = 2;
         hud.members.set(3);
-        assert!(hud.drawer_open && !hud.menu_open() && hud.social_locked);
+        assert!(hud.drawer_open && !hud.menu_open() && hud.social_locked());
         for (i, p) in [(90, 19), (86, 30), (84, 13)] {
             if !hud.drawer_open {
                 button(&mut hud, 79)
