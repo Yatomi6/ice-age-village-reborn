@@ -1648,7 +1648,7 @@ impl LoadingScreen {
             // habitat sélectionné (`selected_habitat`) avalait le clic et le
             // second dialogue du niveau 2 restait bloqué sur sa dernière
             // réplique.
-            if hud.dialogue_p55_open() {
+            if hud.dialogue_p55_open() || hud.quest_modal_open() {
                 hud.release_at(size, point, hud_elapsed, scene.family());
                 return true;
             }

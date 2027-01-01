@@ -12,7 +12,7 @@ use reborn_formats::tables::ElementDef;
 use reborn_formats::village::Village;
 
 /// 006cc45c : trois acteurs quand g_preferSDFolder est nul.
-pub(super) const ACTORS: usize = 3;
+pub(super) const ACTORS: usize = super::quest::STANDARD_ACTORS;
 /// 0071ee64 : 0xfa1 ms d'arrêt avant de repartir.
 const IDLE_MS: u64 = 0xfa1;
 /// 0071ee64 : 0x1389 ms entre deux tests de voisin en marche.
@@ -63,6 +63,12 @@ const SIDE: i32 = 98;
 const SLOTS: [(u16, bool); ACTORS] = [(5, true), (3, true), (4, false)];
 /// 006cc798 : origines de recherche par acteur, acteur +0x340.
 const ORIGINS: [[i32; 2]; ACTORS] = [[10, 7], [4, 13], [7, 9]];
+
+impl Walker {
+    pub(super) fn visible(&self) -> bool {
+        self.active || load_active(self.actor as usize)
+    }
+}
 
 /// 006cc45c puis 006cc798 : `+0x310` (`param[0x62]`) au chargement.
 ///
@@ -390,6 +396,7 @@ impl Herd {
     fn neighbour(&self, index: usize, now: u64, walking: bool) -> Option<usize> {
         (0..self.list.len()).find(|&other| {
             other != index
+                && self.list[other].visible()
                 && self.social_expired(other, now)
                 && (!walking || self.list[other].direction != 0)
                 && self.overlaps(index, other)
@@ -662,6 +669,14 @@ impl Herd {
             }
         }
         self.step(index, dt);
+    }
+
+    pub(super) fn retire_guest(&mut self, actor: u32) {
+        if !load_active(actor as usize) {
+            if let Some(w) = self.list.iter_mut().find(|w| w.actor == actor) {
+                w.active = false;
+            }
+        }
     }
 
     /// 006cc798 → 006cd254 : l'acteur inactif qui porte une quête
@@ -944,10 +959,7 @@ pub(super) fn load(
         cells[(cell[0] + SIDE * cell[1]) as usize]
     };
     let mut list = Vec::new();
-    for (acteur, &(slot, enabled)) in SLOTS.iter().enumerate() {
-        if !enabled {
-            continue;
-        }
+    for (acteur, &(slot, _)) in SLOTS.iter().enumerate() {
         let Some([x, y]) = search(&cells, SIDE, SIDE, ORIGINS[acteur], SEARCH_MASK) else {
             continue;
         };
@@ -1402,6 +1414,18 @@ mod tests {
             herd.update(30_050 + step * 50);
         }
         assert_ne!(herd.list[0].world, before, "l'acteur actif repart");
+    }
+
+    #[test]
+    fn only_a_guest_disappears_after_the_quest() {
+        let mut herd = herd(1, [3, 3], 7);
+        for id in 0..ACTORS as u32 {
+            herd.list[0].actor = id;
+            herd.activate(id, 1000);
+            assert!(herd.list[0].visible());
+            herd.retire_guest(id);
+            assert_eq!(herd.list[0].visible(), id < 2);
+        }
     }
 
     /// Grille de `W × H` cases et un acteur posé sur `cell`.

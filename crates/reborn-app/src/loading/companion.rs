@@ -2516,8 +2516,9 @@ impl Hatch {
     }
 }
 
-// 0056259c et 0165a4dc, branche sans publicité du premier bébé.
+// 0056259c et 0165a4dc, branche sans publicité (recherche 278).
 pub(super) struct QuestReward {
+    icons: Vec<(usize, quest::Picture)>,
     rows: Vec<Vec<i16>>,
     layers: Vec<(usize, Sprite)>,
     labels: Vec<(usize, String)>,
@@ -2528,38 +2529,55 @@ pub(super) struct QuestReward {
 
 impl QuestReward {
     pub(super) fn load(cache: &Path, lang: &LoadedLang, def: &QuestDef) -> Option<Self> {
-        let rows = records(&std::fs::read(cache.join("blobs/19_009.bin")).ok()?)?;
+        let mut rows = records(&std::fs::read(cache.join("blobs/19_009.bin")).ok()?)?;
         if rows.len() < 25 {
             return None;
         }
+        let actor = quest::carrier(def)?;
+        if actor as usize >= quest::STANDARD_ACTORS {
+            return None;
+        }
+        rows[1][6] = actor as i16;
+        let coins = i64::from(def.reward_coins());
+        let nuts = i64::from(def.reward_currency());
+        let xp = u64::from(def.reward_xp());
+        let mut labels = vec![
+            (3, lang.get(&def.loc_title)?.to_owned()),
+            (4, lang.get(&def.loc_end)?.to_owned()),
+            (5, lang.get("Quest_Reward")?.to_owned()),
+            (7, lang.get("MainOKLabel")?.to_owned()),
+        ];
+        let mut icons = Vec::new();
+        let mut indices = vec![0, 1, 2];
+        // 0165a4dc et 00577c60 / 0057820c / 00578330.
+        for (value, bg, zone, frame) in
+            [(coins, 10, 11, 0), (xp as i64, 8, 13, 4), (nuts, 9, 15, 10)]
+        {
+            if value > 0 {
+                indices.push(bg);
+                icons.push((zone, quest::Picture::reward_icon(cache, frame)?));
+                labels.push((zone + 1, amount(lang, value)?));
+            }
+        }
+        indices.push(6);
         let mut layers = Vec::new();
-        for i in [0, 1, 2, 8, 10, 6] {
+        for i in indices {
             let r = &rows[i];
             let sprite = Sprite::load(cache, r[5], &[])?;
             sprite.header.frames.get(usize::try_from(r[6]).ok()?)?;
             layers.push((i, sprite));
         }
-        let coins = i64::from(def.reward_coins());
-        let nuts = i64::from(def.reward_currency());
-        let xp = u64::from(def.reward_xp());
-        let labels = vec![
-            (3, lang.get(&def.loc_title)?.to_owned()),
-            (4, lang.get(&def.loc_end)?.to_owned()),
-            (5, lang.get("Quest_Reward")?.to_owned()),
-            (7, lang.get("MainOKLabel")?.to_owned()),
-            (12, amount(lang, coins)?),
-            (14, amount(lang, xp as i64)?),
-        ];
         Some(Self {
             rows,
             layers,
             labels,
+            icons,
             coins,
             nuts,
             xp,
         })
     }
-    fn pos(&self, i: usize, w: i32) -> Vec2 {
+    pub(super) fn pos(&self, i: usize, w: i32) -> Vec2 {
         let r = &self.rows[i];
         vec2(r[2] as f32 + (w - 960) as f32 / 2., r[3] as f32)
     }
@@ -2579,10 +2597,10 @@ impl QuestReward {
         unit: Vec2,
         w: i32,
     ) {
-        let offset = (self.rows[10][2] - self.rows[8][2]) as f32 / 2.;
+        let offset = ((self.rows[11][2] - self.rows[13][2]) >> 1) as f32;
         let pos = |i: usize| {
             self.pos(i, w)
-                + if matches!(i, 8 | 10 | 12 | 14) {
+                + if self.icons.len() == 2 && (8..=16).contains(&i) {
                     vec2(offset, 0.)
                 } else {
                     Vec2::ZERO
@@ -2608,6 +2626,10 @@ impl QuestReward {
             hud.space,
             hud.line_height,
         );
+        for (i, icon) in &self.icons {
+            let r = &self.rows[*i];
+            icon.draw_icon(pos(*i) + vec2(r[5] as f32, r[6] as f32) / 2., r, unit);
+        }
         for (i, raw) in &self.labels {
             let r = &self.rows[*i];
             let center = pos(*i) + vec2(r[5] as f32, r[6] as f32) / 2.;
@@ -2619,7 +2641,7 @@ impl QuestReward {
             for (n, line) in text.lines().enumerate() {
                 let y = (n as f32 - (lines - 1.) / 2.) * hud.line_height * scale;
                 let origin = center + vec2(0., y + baseline(&screen.font_header, scale));
-                if matches!(*i, 4 | 5 | 12 | 14) {
+                if matches!(*i, 4 | 5 | 12 | 14 | 16) {
                     let mut item = loading_text(&font, line, origin.to_array());
                     item.scale = [scale; 2];
                     screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);

@@ -736,6 +736,27 @@ impl Projection {
         self.drag = None;
         Some(())
     }
+    /// 006f1e9c : comparer la pose à l'original avant que finish_move
+    /// n'efface l'aperçu. Seule la validation émettra ces événements.
+    pub(in crate::loading) fn quest_move(&self) -> Option<(String, bool, bool)> {
+        let Edit::Moving {
+            index,
+            original: Some(old),
+        } = self.edit
+        else {
+            return None;
+        };
+        let before = old.site?;
+        let after = self.objects.get(index)?.site?;
+        let a = before.footprint.rect;
+        let b = after.footprint.rect;
+        Some((
+            self.models.get(after.model_index)?.name.clone(),
+            before.rotated != after.rotated,
+            (a.x, a.y) != (b.x, b.y),
+        ))
+    }
+
     /// Rend le rang de l'objet validé (0070bdd0 : la famille de l'habitat
     /// acheté entre ensuite dans la liste).
     pub(in crate::loading) fn finish_move(&mut self, confirm: bool) -> Option<usize> {
@@ -1620,7 +1641,15 @@ fn enlever_habitat_journey() {
                 let scene = screen.projection.as_mut().unwrap();
                 clear_background(BLACK);
                 scene
-                    .draw(size, now + step * 16, Stage::Exhausted, false, false, false, None)
+                    .draw(
+                        size,
+                        now + step * 16,
+                        Stage::Exhausted,
+                        false,
+                        false,
+                        false,
+                        None,
+                    )
                     .is_some()
             };
             assert!(drawn, "la scène reste peinte après le retrait");

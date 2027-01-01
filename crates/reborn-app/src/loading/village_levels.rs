@@ -260,9 +260,7 @@ impl Habitat {
         {
             self.levels.opened.set(None);
             let level = self.game.borrow().level;
-            if self.quest_def.get().is_none() {
-                self.open_quests()
-            }
+            self.open_quests();
             *story = self.story_for(level, now);
         }
         true

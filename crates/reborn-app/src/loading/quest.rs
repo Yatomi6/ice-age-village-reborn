@@ -146,25 +146,42 @@ pub(super) enum Phase {
 /// (`QuestAction::AcceptIntro`). Voir research/189.
 pub(super) const CLICK_PHASE: Phase = Phase::Intro;
 
-struct Picture {
+pub(super) struct Picture {
+    scale: f32,
     sprite: Sprite,
     frame: usize,
 }
 
 impl Picture {
+    pub(super) fn reward_icon(cache: &Path, frame: usize) -> Option<Self> {
+        Some(Self {
+            sprite: Sprite::load(cache, 0, &[frame])?,
+            frame,
+            scale: 1.,
+        })
+    }
     fn load(cache: &Path, row: &[i16]) -> Option<Self> {
         if row.len() != 30 || row[0] != 1 || row[7] != -1 {
             return None;
         }
         let frame = usize::try_from(row[6]).ok()?;
         let sprite = Sprite::load(cache, row[5], &[frame])?;
-        Some(Self { sprite, frame })
+        // 006e1844, branche /28 entrée 2 du profil HD.
+        let scale = if row[5] == 202 { HD } else { 1. };
+        Some(Self {
+            sprite,
+            frame,
+            scale,
+        })
     }
 
     // 0078b830 et 0078b868, image de la fiche 13 de P8.
     fn half_size(&self) -> Option<Vec2> {
         let b = self.sprite.header.frames[self.frame].bounds?;
-        Some(vec2(f32::from(b.w >> 1), f32::from(b.h >> 1)))
+        Some(vec2(
+            ((f32::from(b.w) * self.scale) as i32 >> 1) as f32,
+            ((f32::from(b.h) * self.scale) as i32 >> 1) as f32,
+        ))
     }
 
     // 0078baac, index de rectangle 0.
@@ -181,7 +198,7 @@ impl Picture {
     }
 
     // 00543434, module -1, centrage 1 et multiplicateur 1.
-    fn draw_icon(&self, center: Vec2, zone: &[i16], unit: Vec2) {
+    pub(super) fn draw_icon(&self, center: Vec2, zone: &[i16], unit: Vec2) {
         let Some(bounds) = self.sprite.header.frames[self.frame].bounds else {
             return;
         };
@@ -204,7 +221,7 @@ impl Picture {
     }
 
     fn draw(&self, pos: Vec2, unit: Vec2) {
-        self.sprite.draw(self.frame, pos * unit, unit);
+        self.sprite.draw(self.frame, pos * unit, unit * self.scale);
     }
 }
 
@@ -369,7 +386,7 @@ fn go_to_hit(point: Vec2, center: Vec2, half: Vec2) -> bool {
 
 struct Objective {
     go_to: Option<GoTo>,
-    icon: Picture,
+    icon: Option<Picture>,
     description: Caption,
     counter: Caption,
     count: u32,
@@ -382,7 +399,26 @@ struct TaskList {
     objectives: Vec<Objective>,
 }
 
+// P8, 00561d84 et 006ce2e4. La planche du portrait porte aussi
+// l'animation 0 dont seul le décalage horizontal est lu.
+struct Hint {
+    anchor: usize,
+    text: Caption,
+    opened: Cell<Option<u64>>,
+}
+
+fn hint_x(header: &BspriteHeader, age: u64) -> Option<f32> {
+    let t = Timeline::new(
+        *header.anims.first()?,
+        &header.aframes,
+        header.frames.len(),
+        DEFAULT_TICK_MS,
+    )?;
+    Some(f32::from(t.sample(age, 1).step.x))
+}
+
 pub(super) struct Panel {
+    hint: Option<Hint>,
     phase: Phase,
     rows: Vec<Vec<i16>>,
     images: Vec<(usize, Picture)>,
@@ -391,38 +427,85 @@ pub(super) struct Panel {
     zone: usize,
 }
 
-// 006c9af0 : ne pas conserver le choix par ordre de table de pick_active.
-// Limiter la suite aux dépendances explicites de la quête qui vient de finir.
-pub(super) fn successor(
-    log: &mut QuestLog,
-    current: usize,
-    level: u32,
-    now: u64,
-) -> Option<(usize, Offer)> {
-    let done = log.defs.get(current)?.name.as_str();
-    if !log.is_completed(done) || log.remaining_tasks(done) != 0 {
-        return None;
+// 006c9af0, branche ordinaire. Le rang dans le tiroir reste stable
+// jusqu'à la fin de la quête, même après acceptation (+52 effacé).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Entry {
+    pub index: usize,
+    pub marker: Offer,
+    pub accepted: bool,
+    pub seen: bool,
+    pub rect: Option<[f32; 4]>,
+}
+
+pub(in crate::loading) const STANDARD_ACTORS: usize = 3;
+pub(super) const LIMIT: usize = 6;
+
+// 006cd5c8, 01671fe0. Le portrait annonce la première lecture.
+pub(super) fn drawer_icon(def: &QuestDef, seen: bool) -> Option<u32> {
+    if seen {
+        Some(if def.a == 0 { 0x31 } else { def.a })
+    } else {
+        [31, 32, 33].get(carrier(def)? as usize).copied()
     }
-    log.active = None;
+}
+
+pub(super) fn refresh(entries: &mut Vec<Entry>, log: &mut QuestLog, level: u32) {
+    entries.retain(|e| !log.is_completed(&log.defs[e.index].name));
     let completed: Vec<_> = log
         .statuses
         .iter()
         .filter(|s| log.is_completed(&s.name))
         .map(|s| s.name.as_str())
         .collect();
-    let mut candidates = log.defs.iter().enumerate().filter(|(_, def)| {
-        !log.is_completed(&def.name)
-            && def.prereqs.iter().any(|p| p.required_quest() == Some(done))
-            && reborn_core::tutorial::quest_prereqs_met(def, level, &completed)
+    let mut candidates = reborn_core::tutorial::unlocked_quests(&log.defs, level, &completed);
+    // 006c99a8, 008713d4 : niveau minimum puis nom.
+    candidates.sort_by_key(|q| {
+        (
+            q.prereqs
+                .iter()
+                .filter_map(|p| p.min_level())
+                .min()
+                .unwrap_or(1),
+            &q.name,
+        )
     });
-    let (index, def) = candidates.next()?;
-    if candidates.next().is_some() {
-        return None;
+    for def in candidates {
+        if entries.len() == LIMIT {
+            break;
+        }
+        let Some(marker) = offer(def) else { continue };
+        if marker.actor as usize >= STANDARD_ACTORS
+            || entries.iter().any(|e| e.marker.actor == marker.actor)
+        {
+            continue;
+        }
+        let Some(index) = log.defs.iter().position(|q| std::ptr::eq(q, def)) else {
+            continue;
+        };
+        eprintln!(
+            "006ca48c Quest_NewQuest : {} (acteur {})",
+            def.name, marker.actor
+        );
+        entries.push(Entry {
+            index,
+            marker,
+            seen: log.is_started(&def.name),
+            accepted: log.is_started(&def.name),
+            rect: None,
+        });
     }
-    let marker = offer(def)?;
-    log.active = Some(def.name.clone());
-    log.ensure_active_status(now);
-    Some((index, marker))
+    // pick_active peut désigner une définition non débloquée. Seules
+    // les quêtes acceptées reçoivent les événements du joueur.
+    if !entries
+        .iter()
+        .any(|e| e.accepted && log.active.as_ref() == Some(&log.defs[e.index].name))
+    {
+        log.active = entries
+            .iter()
+            .find(|e| e.accepted)
+            .map(|e| log.defs[e.index].name.clone());
+    }
 }
 
 pub(super) fn accept_offer(log: &mut QuestLog, index: Option<usize>, now: u64) -> bool {
@@ -436,6 +519,12 @@ pub(super) fn accept_offer(log: &mut QuestLog, index: Option<usize>, now: u64) -
 fn objective_count(log: &QuestLog, def: &QuestDef, task: &TaskDef) -> u32 {
     if log.is_task_done(&def.name, &task.name) {
         u32::from(task.c)
+    } else if task.kind == 19 && task.f0 == 2 {
+        log.collected
+            .get(&def.name)
+            .copied()
+            .unwrap_or(0)
+            .min(u64::from(task.c)) as u32
     } else {
         log.progress.get(&task.name).copied().unwrap_or(0)
     }
@@ -450,11 +539,11 @@ impl Panel {
         phase: Phase,
         habitat: Option<&str>,
     ) -> Option<Self> {
-        // 005e0850 cas 24 et 8 : +b1c indexe 0165b5b0. Seul le profil
-        // initial (acteur 0, village standard) est couvert ici.
-        if def.intro_flag != 0 {
-            return None;
-        }
+        // 005e0850, 0165b5b0 : trois porteurs du village standard.
+        let portrait = match carrier(def)? {
+            id @ 0..=2 => id as i16,
+            _ => return None,
+        };
         let (file, count, zone) = match phase {
             Phase::Intro => ("19_024.bin", 5, 3),
             Phase::Tasks => ("19_008.bin", 23, 1),
@@ -468,10 +557,11 @@ impl Panel {
         let mut images = Vec::new();
         let mut captions = Vec::new();
         let mut list = None;
+        let mut hint = None;
         match phase {
             Phase::Intro => {
-                // 005e19a0 : 0165b5b0[0] dans la fiche 0, rappel de la 3.
-                rows[0][6] = 0;
+                // 005e19a0 : 0165b5b0[acteur] dans la fiche 0, rappel de la 3.
+                rows[0][6] = portrait;
                 for i in [0, 1, 3] {
                     images.push((i, Picture::load(cache, &rows[i])?));
                 }
@@ -516,7 +606,17 @@ impl Panel {
                     _ => return None,
                 };
                 rows[2][6] = 0x2a;
-                rows[0][6] = 0;
+                rows[0][6] = portrait;
+                // 0165a874 : seules les zones 7 et 9 appellent 00561d84.
+                if matches!(base, 6 | 8) {
+                    if let Some(raw) = lang.get(&def.loc_hint).filter(|s| !s.is_empty()) {
+                        hint = Some(Hint {
+                            anchor: base + 1,
+                            text: Caption::load(cache, "1_005", raw, rows[3][5], &mapping)?,
+                            opened: Cell::new(None),
+                        });
+                    }
+                }
                 for i in [0, 1, 2, base] {
                     images.push((i, Picture::load(cache, &rows[i])?));
                 }
@@ -532,10 +632,9 @@ impl Panel {
                     return None;
                 }
                 captions.push((10, title));
-                list = TaskList::load(cache, lang, def, log, &rows, &mapping, habitat);
-                if list.is_none() {
-                    eprintln!("U038 : branche de tâches de 006ce860 non couverte.");
-                }
+                list = Some(TaskList::load(
+                    cache, lang, def, log, &rows, &mapping, habitat,
+                )?);
             }
         }
         Some(Self {
@@ -544,6 +643,7 @@ impl Panel {
             images,
             captions,
             zone,
+            hint,
             list,
         })
     }
@@ -654,14 +754,46 @@ impl Panel {
         })
     }
 
-    pub(super) fn draw(&self, screen: &LoadingScreen, view: Viewport, unit: Vec2, width: i32) {
+    pub(super) fn draw(
+        &self,
+        screen: &LoadingScreen,
+        view: Viewport,
+        unit: Vec2,
+        width: i32,
+        now: u64,
+    ) {
         // 0055e500 : ordre des fiches de la table, sans effacer le village.
         for i in 0..self.rows.len() {
             let Some(pos) = origin(&self.rows, i, width) else {
                 continue;
             };
             for (_, image) in self.images.iter().filter(|(index, _)| *index == i) {
-                image.draw(pos, unit);
+                if self.phase == Phase::Tasks && i == 2 {
+                    let Some(hint) = &self.hint else { continue };
+                    let start = hint.opened.get().unwrap_or(now);
+                    hint.opened.set(Some(start));
+                    let Some(dx) =
+                        hint_x(&self.images[0].1.sprite.header, now.saturating_sub(start))
+                    else {
+                        continue;
+                    };
+                    let Some(anchor) = origin(&self.rows, hint.anchor, width) else {
+                        continue;
+                    };
+                    let zone = &self.rows[hint.anchor];
+                    let pivot =
+                        anchor + vec2(f32::from(zone[5] >> 1) + dx, f32::from(zone[6] >> 1));
+                    image.draw(pivot, unit);
+                    let text = &self.rows[3];
+                    let center = pivot - pos
+                        + vec2(
+                            f32::from(text[2] + (text[5] >> 1)),
+                            f32::from(text[3] + (text[6] >> 1)),
+                        );
+                    hint.text.paint(screen, view, center, Style::Task);
+                } else {
+                    image.draw(pos, unit);
+                }
             }
             let row = &self.rows[i];
             if row[0] != 7 {
@@ -727,22 +859,14 @@ impl TaskList {
         let mut objectives = Vec::new();
         for key in &def.tasks {
             let task = log.tasks.get(key)?;
-            if !matches!(task.kind, 10 | 11)
-                || task.c == 0
-                || task.d != 0
-                || task.e != 0
-                || task.f0 != 2
-            {
-                return None;
-            }
             // 006ce860 : icône (+78) /34 entrée 1, animation à t=0,
             // centrée dans la zone 18 par 00543434.
-            let icon = sprite_icon(cache, task.a)?;
+            let icon = sprite_icon(cache, task.a);
+            if icon.is_none() {
+                eprintln!("U038 : icône indisponible pour {}", task.name);
+            }
             let raw = lang.get(&task.loc_key)?;
             let description = Caption::load(cache, "1_000", raw, rows[17][5], mapping)?;
-            if description.labels.texts[0].lines().count() != 1 {
-                return None;
-            }
             let count = objective_count(log, def, task);
             let counter = Caption::load(
                 cache,
@@ -805,7 +929,9 @@ impl TaskList {
                     .paint(screen, view, relative + middle(20), Style::Plain);
             }
             // 006ce860, fiche 18, pictogramme de tâche.
-            obj.icon.draw_icon(relative + middle(18), &rows[18], unit);
+            if let Some(icon) = &obj.icon {
+                icon.draw_icon(relative + middle(18), &rows[18], unit);
+            }
             let center = relative + middle(17);
             // 006cfa08 : local_170 (compteur), puis local_110 (libellé).
             let y = center.y - ((obj.counter.block() + obj.description.block() + 9) >> 1) as f32;
@@ -828,10 +954,10 @@ impl TaskList {
     }
 }
 
-fn sprite_icon(cache: &Path, index: u32) -> Option<Picture> {
+pub(super) fn sprite_icon(cache: &Path, index: u32) -> Option<Picture> {
     // 006ce860 : DAT_0165ceb0, entrée 1. 0078b9a0 renvoie la frame
     // de l'animation et 00543434 l'ajuste à la fiche 18.
-    let header = load_header(cache, "34_001")?;
+    let header = load_header(cache, &format!("34_{ICON_SHEET:03}"))?;
     let anim = header.anims.get(index as usize)?;
     if anim.aframe_count == 0 {
         return None;
@@ -847,6 +973,7 @@ fn sprite_icon(cache: &Path, index: u32) -> Option<Picture> {
         &std::fs::read(cache.join("meta/34_001.bin")).ok()?,
     )?;
     Some(Picture {
+        scale: 1.,
         sprite: Sprite {
             texture,
             header,
@@ -909,6 +1036,15 @@ mod tests {
 
     /// `0071eae8` et `0071e6bc` : porteur = champ `+0x104`, icône = champ
     /// `+0xf0` de la définition, `0x42` quand il est nul.
+    #[test]
+    fn drawer_switches_from_carrier_to_quest_on_read() {
+        let mut q = def(1);
+        assert_eq!(drawer_icon(&q, false), Some(32));
+        assert_eq!(drawer_icon(&q, true), Some(q.a));
+        q.a = 0;
+        assert_eq!(drawer_icon(&q, true), Some(0x31));
+    }
+
     #[test]
     fn the_offer_carries_the_actor_and_the_icon_animation() {
         let breeding = def(0);
@@ -1071,27 +1207,223 @@ mod tests {
         assert_eq!(objective_count(&log, active, &log.tasks["buy"]), 1);
         assert_eq!(objective_count(&log, active, &log.tasks["install"]), 0);
         assert_eq!(log.remaining_tasks(&active.name), 1);
-        assert_eq!(successor(&mut log, 0, 2, 102), None);
+        let mut entries = Vec::new();
         assert_eq!(
             log.on_entity_event(11, "test", 1, 103),
             Some(first.name.clone())
         );
-        assert_eq!(successor(&mut log, 0, 1, 104), None);
-        assert!(log.active_def().is_none());
-        assert_eq!(
-            successor(&mut log, 0, 2, 105),
-            Some((2, offer(&next).unwrap()))
-        );
-        assert!(log.is_started("next"));
-        assert_eq!(log.active_def().unwrap().name, "next");
+        refresh(&mut entries, &mut log, 1);
+        assert!(entries.iter().all(|e| e.index == 1));
+        refresh(&mut entries, &mut log, 2);
+        assert_eq!(entries.len(), 2);
+        assert_eq!(entries[1].marker, offer(&next).unwrap());
+        assert!(!log.is_started("next"));
         assert!(!accept_offer(&mut log, Some(0), 106));
-
         let mut other = next.clone();
         other.name = "other".into();
-        let mut ambiguous = build(vec![first, next, other])
+        let mut same_actor = build(vec![first, next, other])
             .with_statuses(vec![log.status(&log.defs[0].name).unwrap().clone()]);
-        assert_eq!(successor(&mut ambiguous, 0, 2, 107), None);
-        assert!(ambiguous.active_def().is_none());
+        entries.clear();
+        refresh(&mut entries, &mut same_actor, 2);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].index, 1);
+    }
+
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn goals_after_skip_open_both_quests_and_retire_completed_entries() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            let mut hud = screen.preview.take().unwrap();
+            let scene = screen.projection.as_mut().unwrap();
+            scene.passage.begin(0);
+            scene.update_camera(0, Stage::Tools, false);
+            assert!(hud.debug_play_tutorial(scene, 0));
+            let size = [screen_width() as u32, screen_height() as u32];
+            let width = (screen_width() * 640. / screen_height()) as i32;
+            let unit = vec2(screen_width() / width as f32, screen_height() / 640.);
+            let scene = screen.projection.as_ref().unwrap();
+            let draw = |hud: &Habitat, now| {
+                scene.update_camera(now, hud.step(), false).unwrap();
+                scene
+                    .draw(size, now, hud.step(), false, false, false, None)
+                    .unwrap();
+                hud.draw(&screen, size, now, None);
+            };
+            let capture = |name: &str| {
+                if let Ok(dir) = std::env::var("REBORN_TEST_CAPTURE") {
+                    get_screen_data().export_png(&format!("{dir}/{name}.png"));
+                }
+            };
+            let button = |hud: &Habitat, phase| {
+                let panel = hud.quest_panel.borrow();
+                let panel = panel.as_ref().unwrap();
+                assert_eq!(panel.phase, phase);
+                origin(&panel.rows, panel.zone, width).unwrap() * unit
+            };
+            draw(&hud, 4000);
+            draw(&hud, 5000);
+            assert_eq!(hud.quest_badge().as_deref(), Some("2"));
+            let tab = position(&hud.rows, 52, width) * unit;
+            for rank in [0, 1] {
+                let t = 6000 + rank as u64 * 5000;
+                assert!(hud.release_at(size, tab, t, None));
+                draw(&hud, t + 1000);
+                assert!(hud.goal_icons.iter().all(Option::is_some));
+                let at = if rank == 0 {
+                    capture("onglet-test");
+                    assert!(hud.release_at(size, tab, t + 1000, None));
+                    let [x, y, w, h] = hud.quest_entries.borrow()[rank].rect.unwrap();
+                    vec2(x + w / 2., y + h / 2.)
+                } else {
+                    capture("onglet-mixte");
+                    hud.goal_center(rank, width, t + 1000).unwrap()
+                };
+                assert!(hud.release_at(size, at * unit, t + 1001, None));
+                assert!(hud.quest_entries.borrow()[rank].seen);
+                assert!(hud.quest_entries.borrow()[rank].rect.is_none());
+                draw(&hud, t + 1002);
+                capture(&format!("intro-{rank}"));
+                assert!(hud.release_at(size, button(&hud, Phase::Intro), t + 1003, None));
+                draw(&hud, t + 1004);
+                draw(&hud, t + 3000);
+                capture(&format!("taches-{rank}"));
+                assert!(hud.release_at(size, button(&hud, Phase::Tasks), t + 3001, None));
+                assert!(hud.quest_entries.borrow()[rank].accepted);
+            }
+            // Le portrait a laissé place à l'icône. Relire saute P24.
+            assert!(hud.release_at(size, tab, 15000, None));
+            draw(&hud, 16000);
+            let at = hud.goal_center(1, width, 16000).unwrap();
+            assert!(hud.release_at(size, at * unit, 16001, None));
+            assert!(hud.release_at(size, button(&hud, Phase::Tasks), 16002, None));
+            let target = hud.habitat_entity.as_deref().unwrap();
+            hud.quests
+                .borrow_mut()
+                .on_village_objective(12, target, 17000);
+            let before = hud.wallet(hud.family.get().unwrap());
+            hud.update(17001);
+            draw(&hud, 17002);
+            draw(&hud, 17003);
+            capture("p9");
+            let ok = {
+                let reward = hud.quest_reward.borrow();
+                let reward = reward.as_ref().unwrap();
+                assert_eq!(
+                    hud.wallet(hud.family.get().unwrap())[0],
+                    before[0] + reward.coins
+                );
+                reward.pos(6, width) * unit
+            };
+            assert!(hud.release_at(size, Vec2::ZERO, 17004, None));
+            assert!(hud.quest_reward.borrow().is_some());
+            let paid = hud.wallet(hud.family.get().unwrap());
+            assert!(hud.release_at(size, ok, 17005, None));
+            hud.update(17006);
+            assert!(hud.quest_reward.borrow().is_none());
+            assert_eq!(hud.wallet(hud.family.get().unwrap()), paid);
+            let log = hud.quests.borrow();
+            assert!(log.is_completed("CompleteFamily1"));
+            for name in ["CollectFamily1", "Coins1", "KungFuScrat1"] {
+                let def = log.def(name).unwrap();
+                let panel = Panel::load(
+                    &cache,
+                    &hud.quest_lang,
+                    def,
+                    &log,
+                    Phase::Tasks,
+                    hud.habitat_entity.as_deref(),
+                )
+                .unwrap_or_else(|| panic!("{name}"));
+                let list = panel.list.unwrap();
+                assert_eq!(list.objectives.len(), def.tasks.len());
+                assert!(list.objectives.iter().all(|obj| obj.icon.is_some()));
+            }
+            assert!(hud
+                .quest_entries
+                .borrow()
+                .iter()
+                .all(|e| !log.is_completed(&log.defs[e.index].name)));
+            assert!(scene
+                .quest_marker_rect(offer(log.def("CompleteFamily1").unwrap()).unwrap())
+                .is_none());
+            let wall = log.tasks[&log.def("Placement1").unwrap().tasks[0]]
+                .entity
+                .clone();
+            drop(log);
+            for kind in [4, 29] {
+                hud.quests
+                    .borrow_mut()
+                    .on_village_objective(kind, &wall, 18000);
+            }
+            hud.update(18001);
+            draw(&hud, 18002);
+            capture("p9-manny");
+            assert!(hud.quest_reward.borrow().is_some());
+        });
+    }
+
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn sid_bubble_opens_intro_and_sliding_hint() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            let mut hud = screen.preview.take().unwrap();
+            hud.game.borrow_mut().level = 2;
+            hud.open_quests();
+            hud.free_village();
+            hud.quest_greeting.set(true);
+            hud.quest_dialogue.borrow_mut().as_mut().unwrap().reopen(0);
+            screen.projection.as_mut().unwrap().passage.begin(0);
+            let scene = screen.projection.as_ref().unwrap();
+            let size = [screen_width() as u32, screen_height() as u32];
+            let width = (screen_width() * 640. / screen_height()) as i32;
+            let unit = vec2(screen_width() / width as f32, screen_height() / 640.);
+            scene.update_camera(3000, Stage::Exhausted, false).unwrap();
+            scene.focus_story_actor(0);
+            let draw = |hud: &Habitat, now| {
+                scene.update_camera(now, Stage::Exhausted, false).unwrap();
+                scene
+                    .draw(size, now, Stage::Exhausted, false, false, false, None)
+                    .unwrap();
+                hud.draw(&screen, size, now, None);
+            };
+            let capture = |name: &str| {
+                if let Ok(dir) = std::env::var("REBORN_TEST_CAPTURE") {
+                    get_screen_data().export_png(&format!("{dir}/{name}.png"));
+                }
+            };
+            draw(&hud, 4000);
+            draw(&hud, 5000);
+            assert_eq!(hud.quest_entries.borrow().len(), 1);
+            assert_eq!(hud.quest_badge().as_deref(), Some("1"));
+            let [x, y, w, h] = hud.quest_entries.borrow()[0].rect.unwrap();
+            assert!(hud.quest_reply_open());
+            capture("sid");
+            assert!(hud.release_at(size, vec2(x + w / 2., y + h / 2.) * unit, 5001, None));
+            assert!(!hud.quest_reply_open());
+            let button = {
+                let panel = hud.quest_panel.borrow();
+                let panel = panel.as_ref().unwrap();
+                assert_eq!(panel.phase, Phase::Intro);
+                origin(&panel.rows, panel.zone, width).unwrap()
+            };
+            assert!(hud.release_at(size, button * unit, 5002, None));
+            draw(&hud, 5003);
+            capture("indice-debut");
+            draw(&hud, 8000);
+            capture("indice-fin");
+            let panel = hud.quest_panel.borrow();
+            let panel = panel.as_ref().unwrap();
+            assert_eq!(panel.phase, Phase::Tasks);
+            assert!(panel.hint.is_some());
+            let header = &panel.images[0].1.sprite.header;
+            assert!(hint_x(header, 0).unwrap() < hint_x(header, 2997).unwrap());
+            assert_eq!(hint_x(header, 2997), Some(0.));
+            assert!(hud.quest_entries.borrow()[0].accepted);
+        });
     }
 
     #[test]
@@ -1139,7 +1471,21 @@ mod tests {
                     view,
                     vec2(size[0] as f32 / width as f32, size[1] as f32 / 640.),
                     width as i32,
+                    0,
                 );
+                let hint = panel.hint.as_ref().unwrap();
+                assert!(!hint.text.labels.texts[0].is_empty());
+                let header = &panel.images[0].1.sprite.header;
+                let anim = Timeline::new(
+                    header.anims[0],
+                    &header.aframes,
+                    header.frames.len(),
+                    DEFAULT_TICK_MS,
+                )
+                .unwrap();
+                let end = anim.cycle_ms();
+                assert!(hint_x(header, 0).unwrap() < hint_x(header, end / 2).unwrap());
+                assert_eq!(hint_x(header, end), Some(0.));
                 let list = panel.list.as_ref().unwrap();
                 assert!(list.objectives[0].go_to.is_some());
                 assert!(list.objectives[1].go_to.is_none());
