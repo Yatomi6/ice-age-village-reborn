@@ -574,3 +574,9 @@ régression de ce lot. La vérification ci-dessus est manuelle.
 `crates/reborn-app/src/main.rs` porte **une seule ligne** de ce lot
 (`if is_key_pressed(KeyCode::Escape) && !debug_menu::took_escape()`), sans
 quoi `Échap` fermerait le client au lieu du panneau.
+
+## Lot v5 HUD néon : non intégré
+
+La branche `agent/codex-menu-debug-5` (`a94f4c4`, HUD néon v5) a été **rejetée**
+par le propriétaire (« j'aime pas ») et n'est pas fusionnée. Le panneau reste
+celui du lot 4 (`dcd0093`).

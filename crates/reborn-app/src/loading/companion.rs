@@ -824,6 +824,9 @@ impl InstantDialog {
 pub(super) struct Panel {
     held: std::cell::Cell<Option<usize>>,
     other: Option<Vec<Vec<i16>>>,
+    /// Police `0x51a` (`1_000`, `0056ee60`) de la fiche 11 de P7 : la ligne
+    /// de bonus d'une décoration, distincte de `hud.labels` (`0x51f`).
+    bonus_face: Option<Labels>,
     pub(super) captions: [String; 2],
     rows: Vec<Vec<i16>>,
     background: Sprite,
@@ -999,6 +1002,7 @@ impl Panel {
                 lang.get("MessageContextButtonPutAway")?.to_owned(),
             ],
             rows,
+            bonus_face: load_labels(cache, DECO_BONUS_FONT),
             background,
             controls,
             buy: lang.get("MessageContextButtonBuy")?.to_owned(),
@@ -1229,28 +1233,34 @@ impl Panel {
                     );
                 text_layer(screen, view, &hud.labels.texture, &labels, text, center, 1.);
             }
-            // 005f28ec, type 2 : la fiche 11 de `19_007` porte le bonus de la
-            // décoration, même police que les fiches 9/10 et les légendes.
-            if let Some(text) = screen
+        }
+        // 0056ee60 (ELF 0x46ee60, fiche 11 de P7) : bonus d'une décoration
+        // (type 2), peint par 00542f48 en police 0x51a (`1_000`) et palette 1
+        // (LABEL_TINT), alignement 3, opacité 255 — research/275.
+        if let (Some(face), Some(text)) = (
+            &self.bonus_face,
+            screen
                 .projection
                 .as_ref()
                 .and_then(|scene| scene.selected_element())
-                .and_then(|element| decoration_bonus(&hud.quest_lang, element))
-            {
+                .and_then(|element| decoration_bonus(&hud.quest_lang, element)),
+        ) {
+            if let Some(font) = face.font_with_map(screen.mapping.as_deref()) {
                 let row = &rows[DECO_BONUS_ROW];
                 let center = pos(DECO_BONUS_ROW)
                     + vec2(
                         (row[5] >> 1) as f32,
-                        (row[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
+                        (row[6] >> 1) as f32 + baseline(&face.header, 1.),
                     );
-                text_layer(
+                text_layer_tinted(
                     screen,
                     view,
-                    &hud.labels.texture,
-                    &labels,
+                    &face.texture,
+                    &font,
                     &text,
                     center,
                     1.,
+                    DECO_BONUS_TINT,
                 );
             }
         }
@@ -1543,6 +1553,14 @@ fn action_label<'a>(state: u16, nest: Option<u32>, text: &ButtonLabels<'a>) -> &
 // portée par la fiche 11 de `19_007` (`+0x2e8` du widget, 336 × 600, 270 × 26,
 // style 9 comme les fiches 9 et 10 — voir research/265).
 const DECO_BONUS_ROW: usize = 11;
+
+// 0056ee60 (ELF 0x46ee60, cible de la table `0165a560` index fiche − 7) :
+// `00542f48(UI, 0x51a, 1, texte, centre, 3, 255)`. La police est `0x51a`, soit
+// l'atlas `1_000` (`0053f910`), et non `0x51f` (`1_005`) des libellés ; la
+// palette vaut 1 (`csel w2, #10, #1` sur l'octet `UI+0x11fe8`, nul sur le
+// profil standard) — donc `LABEL_TINT`, la teinte bleue des fiches 9/10.
+const DECO_BONUS_FONT: &str = "1_000";
+const DECO_BONUS_TINT: [f32; 3] = LABEL_TINT;
 
 /// 005f28ec : clé `.LANG` du bonus d'une décoration, `BONUS +%s%%` en anglais
 /// (`lang/22.pak_000.bin`). Le `%s` reçoit le bonus de la décoration,
@@ -3148,6 +3166,19 @@ mod tests {
         // Seule la décoration (type 2) porte la ligne.
         let habitat = herite(0, [0, 0, 0, 5, 0, 0, 0, 30]);
         assert_eq!(decoration_bonus(&lang, &habitat), None);
+    }
+
+    // 0056ee60 : la fiche 11 de P7 peint la ligne de bonus par `00542f48`
+    // avec la palette 1 (`LABEL_TINT`, bleu) et la police `0x51a` (`1_000`),
+    // et non en blanc avec la police des libellés `0x51f` (`1_005`).
+    #[test]
+    fn decoration_bonus_uses_the_blue_palette_and_the_51a_face() {
+        assert_eq!(DECO_BONUS_TINT, LABEL_TINT);
+        assert_ne!(DECO_BONUS_TINT, [1.; 3]);
+        assert_eq!(DECO_BONUS_TINT, [34. / 255., 150. / 255., 201. / 255.]);
+        assert_eq!(DECO_BONUS_FONT, "1_000");
+        // Les libellés de P7 (fiches 12/13, `hud.labels`) gardent `1_005`.
+        assert_ne!(DECO_BONUS_FONT, "1_005");
     }
 
     // 0070d970 : le montant de la fiche 9 est `ints[4]` multiplié par le
