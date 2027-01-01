@@ -307,6 +307,28 @@ fn zone_bonus_targets(moving: usize, sites: &[Option<Site>]) -> Vec<(usize, i32)
         .collect()
 }
 
+/// Abaissement de la pastille de récolte, ajouté au terme de hauteur de
+/// `0070d28c` (`BADGE_LABEL_HEIGHT`, village.rs) avant l'échelle du zoom.
+///
+/// Provenance : retour du propriétaire, point 26 « trop basses » puis essai du
+/// lot `pastille-recolte` (`BADGE_LABEL_HEIGHT` `-90.5` → `-118`,
+/// `research/245-pastille-recolte.md` §7) : « les pastilles de récolte (œufs,
+/// etc.) sont un tout petit peu trop hautes ». Mesure retenue : **4 ± 1 px**
+/// dans le canevas de référence (`REFERENCE_HEIGHT` = 640), soit 8,8 px à
+/// `zoom = 2,2`, en gardant la même unité que la constante d'origine (terme
+/// monde × zoom, `fadd s1, s9, s0` sans négation : positif = descend).
+///
+/// S'applique à **toutes** les pastilles : production animale/attraction
+/// (`production_badge`) et nid (`egg_badge`), donc aussi le test de clic, qui
+/// relit le même point. Aucune constante de l'original n'est modifiée.
+pub(super) const BADGE_DROP: f32 = 4.;
+
+/// Terme de hauteur d'une pastille en px écran : `0070d28c` applique
+/// `[objet+0x350] × zoom` ; on y ajoute la correction mesurée `BADGE_DROP`.
+pub(super) fn badge_label_height(zoom: f32) -> f32 {
+    (BADGE_LABEL_HEIGHT + BADGE_DROP) * zoom
+}
+
 /// `.LANG` `MessageBuilding_Bonus` (`Bonus:\n+%i%%` en anglais,
 /// `Bonus :\n+ %i %%` en français) : `%i` reçoit le bonus cumulé, `%%` un `%`.
 pub(super) fn deco_bonus_text(template: &str, total: i32) -> String {
@@ -503,7 +525,7 @@ impl Projection {
             remaining?,
             self.objects.get(index)?.feeding,
         )?;
-        Some((frame, badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom)))
+        Some((frame, badge_point(pivot, offset, badge_label_height(zoom))))
     }
 
     pub(in crate::loading) fn draw_drops(
@@ -957,6 +979,25 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// La pastille est abaissée de `BADGE_DROP × zoom` par rapport au terme
+    /// `BADGE_LABEL_HEIGHT` seul (retour du propriétaire : « un tout petit peu
+    /// trop hautes »), à l'identique pour la production et pour le nid — les
+    /// deux passent par `badge_label_height`.
+    #[test]
+    fn the_badge_is_lowered_by_the_measured_drop() {
+        let pivot = [320., 480.];
+        let offset = [0., -34.];
+        for zoom in [1., 2.2] {
+            let before = badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom);
+            let after = badge_point(pivot, offset, badge_label_height(zoom));
+            assert_eq!(after[0], before[0]);
+            assert!((after[1] - before[1] - BADGE_DROP * zoom).abs() < 1e-4);
+            // Positif : la pastille descend (`y` écran croît vers le bas).
+            assert!(after[1] > before[1]);
+        }
+        assert!((badge_label_height(2.2) - (-118. + 4.) * 2.2).abs() < 1e-4);
+    }
 
     /// Élément de `21_001` réduit à son nom et à son type.
     fn modele(name: &str, type_: u16, subtype: u16) -> ElementDef {
