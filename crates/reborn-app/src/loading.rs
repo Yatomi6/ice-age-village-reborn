@@ -598,7 +598,13 @@ impl LoadingScreen {
                 profile::load_plots_for_world(path, reborn_core::collections::World::Ice)
             })
             .unwrap_or_default();
-        let projection = Some(village::Projection::load(cache, true, &saved_plots)?);
+        let projection = Some(village::Projection::load(
+            cache,
+            true,
+            &saved_plots,
+            lang.get("MessageBuilding_Bonus"),
+            mapping.as_deref(),
+        )?);
         let preview = Some(intro::hud::Habitat::load(
             cache,
             index,

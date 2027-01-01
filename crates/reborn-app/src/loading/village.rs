@@ -156,6 +156,21 @@ const HABITAT_PRIORITY: i32 = 3;
 /// dino_tree*, rocks* et river* (start.data n'en porte aucun).
 const SHOP_WORLD_SCALE: f32 = 0.7;
 
+// 00714a00 et 0065c36c : la zone d'influence d'une décoration est un
+// quadrilatère isométrique translucide, bleu 0x29adff, alpha 0,2, peint en
+// cinq passes décalées de 1 px en x (`param_8 = 5`, `mov w5,#0x290000 ;
+// movk w5,#0xadff`).
+const DECO_ZONE_COLOR: [u8; 4] = [0x29, 0xad, 0xff, 51];
+const DECO_ZONE_PASSES: i32 = 5;
+
+// 00714b4c : la bulle de bonus est peinte en police 0x51b = atlas 1_001,
+// blanc (palette 0) avec une ombre noire (palette 0xC) d'un pixel à alpha
+// 0x55 = 85. Le mapping des glyphes est celui de 1_000, comme pour la barre
+// du haut (`Habitat::bar_balance_font`).
+const DECO_BUBBLE_FONT: &str = "1_001";
+const DECO_BUBBLE_SHADOW_ALPHA: f32 = 85. / 255.;
+const DECO_BUBBLE_SHADOW_OFFSET: f32 = 1.;
+
 /// Échelle du monde à l'étape `stage`. Au repos, `zoom` seul (01658680).
 /// Passes de peinture du village. L'ombre des oiseaux est la **seconde** :
 /// peinte avant le monde elle passe derrière le sol et disparaît
@@ -839,6 +854,11 @@ pub(super) struct Projection {
     /// `IceAgeInventory`. La refonte du panneau P13 n'est pas décodée (U067) :
     /// la liste reste en mémoire, sans dessin.
     inventory: BTreeMap<String, i32>,
+    /// `00714b4c` : police `1_001`, mapping de `1_000` et gabarit `.LANG`
+    /// `MessageBuilding_Bonus`. Sans source, aucune bulle n'est peinte.
+    deco_bonus_face: Option<BonusFace>,
+    deco_bonus_mapping: Option<Vec<Option<u32>>>,
+    deco_bonus_template: Option<String>,
 }
 
 impl Sheet {
@@ -875,6 +895,33 @@ impl Sheet {
             factor,
         })
     }
+}
+
+/// Police `0x51b` = `1_001` des bulles `MessageBuilding_Bonus` (`00714b4c`).
+struct BonusFace {
+    header: BspriteHeader,
+    texture: Texture2D,
+    advances: Vec<f32>,
+    space: f32,
+    line_height: f32,
+}
+
+// 00714b4c peint la bulle en 0x51b ; 0x51b = atlas 1_001 (recherche 192).
+fn load_bonus_face(cache: &Path) -> Option<BonusFace> {
+    let header = load_header(cache, DECO_BUBBLE_FONT)?;
+    let texture = load_font_texture(
+        &cache.join(format!("textures/{DECO_BUBBLE_FONT}.png")),
+        &header,
+    )?;
+    let (advances, _) = font_metrics(&header);
+    let (line_height, space) = intro::hud::metrics(&header)?;
+    Some(BonusFace {
+        header,
+        texture,
+        advances,
+        space,
+        line_height,
+    })
 }
 
 // 00668864 / 00709fec / 0085664c: market row and one-shot effect timings.
@@ -1158,7 +1205,13 @@ fn prepare_building(
 }
 
 impl Projection {
-    pub(super) fn load(cache: &Path, market: bool, saved: &[(i32, i32)]) -> Option<Self> {
+    pub(super) fn load(
+        cache: &Path,
+        market: bool,
+        saved: &[(i32, i32)],
+        deco_bonus_template: Option<&str>,
+        glyph_mapping: Option<&[Option<u32>]>,
+    ) -> Option<Self> {
         let mut map =
             parse_village(&std::fs::read_to_string(cache.join("amz/start.data")).ok()?).ok()?;
         // 004bbe14, 004bbf48 et 004c9a54. Grille et dessin partagent la même origine.
@@ -1396,6 +1449,9 @@ impl Projection {
             ordered.len(),
             actifs
         );
+        let deco_bonus_face = load_bonus_face(cache);
+        let deco_bonus_template = deco_bonus_template.map(str::to_owned);
+        let deco_bonus_mapping = glyph_mapping.map(<[Option<u32>]>::to_vec);
         Some(Self {
             egg_pause: std::fs::read(cache.join("tables/21_000.bin"))
                 .ok()
@@ -1451,6 +1507,9 @@ impl Projection {
             passage: Passage::default(),
             family,
             inventory: BTreeMap::new(),
+            deco_bonus_face,
+            deco_bonus_mapping,
+            deco_bonus_template,
         })
     }
 
@@ -2014,6 +2073,142 @@ impl Projection {
         ))
     }
 
+    /// Coins écran du losange d'une aura de décoration, même projection que
+    /// l'empreinte et le contour de parcelle (`0065c36c`).
+    fn deco_zone_corners(
+        &self,
+        center: [f32; 2],
+        zoom: f32,
+        anchor: [f32; 2],
+        view: Viewport,
+    ) -> Option<[Vec2; 4]> {
+        let aura = self.moving_deco_aura()?;
+        let corner = |cell: [f32; 2]| -> Option<Vec2> {
+            let world = GRID.project(cell).map(|v| v as f32);
+            let origin = screen(world, center, zoom, anchor);
+            Some(Vec2::from(
+                view.project(reborn_render::Rect {
+                    origin,
+                    size: [0.; 2],
+                })
+                .origin,
+            ))
+        };
+        let (x, y) = (aura.x as f32, aura.y as f32);
+        let (w, h) = (aura.width as f32, aura.height as f32);
+        Some([
+            corner([x, y])?,
+            corner([x, y + h])?,
+            corner([x + w, y + h])?,
+            corner([x + w, y])?,
+        ])
+    }
+
+    /// `00714a00` + `0065c36c` : zone d'influence de la décoration déplacée,
+    /// cinq passes bleues alpha 0,2 décalées de 1 px en x.
+    fn draw_deco_zone(&self, center: [f32; 2], zoom: f32, anchor: [f32; 2], view: Viewport) {
+        if !self.moving_deco_valid() {
+            return;
+        }
+        let Some([a, b, c, d]) = self.deco_zone_corners(center, zoom, anchor, view) else {
+            return;
+        };
+        let color = Color::from_rgba(
+            DECO_ZONE_COLOR[0],
+            DECO_ZONE_COLOR[1],
+            DECO_ZONE_COLOR[2],
+            DECO_ZONE_COLOR[3],
+        );
+        for pass in 0..DECO_ZONE_PASSES {
+            let shift = pass as f32;
+            let corners = [a, b, c, d].map(|p| vec2(p.x + shift, p.y));
+            draw_triangle(corners[0], corners[1], corners[2], color);
+            draw_triangle(corners[0], corners[2], corners[3], color);
+        }
+    }
+
+    /// `00714b4c` : au-dessus de chaque bâtiment de la zone, `MessageBuilding_Bonus`
+    /// (police 1_001, blanc, ombre noire à +1 px), avec son bonus cumulé.
+    fn draw_deco_bubbles(
+        &self,
+        view: Viewport,
+        center: [f32; 2],
+        zoom: f32,
+        anchor: [f32; 2],
+        size: [u32; 2],
+    ) {
+        let (Some(face), Some(template)) = (&self.deco_bonus_face, &self.deco_bonus_template)
+        else {
+            return;
+        };
+        let targets = self.deco_zone_bonuses();
+        if targets.is_empty() {
+            return;
+        }
+        let font = Font::new(
+            Atlas {
+                id: 0,
+                header: &face.header,
+            },
+            self.deco_bonus_mapping.as_deref(),
+            &face.advances,
+            face.space,
+            face.line_height,
+        );
+        for (index, total) in targets {
+            let Some(obj) = self.objects.get(index) else {
+                continue;
+            };
+            let Some(sheet) = self.sheets.get(&obj.sheet) else {
+                continue;
+            };
+            let Some(rect) = Self::first_rect(sheet, obj.animation) else {
+                continue;
+            };
+            let pivot = screen(obj.world, center, zoom, anchor);
+            // 00714b4c : y = +0x268 + rect.y × facteur × DAT_019ac320 × UI+0x11e50
+            // − 2 × hauteur de police.
+            let top = pivot[1] + f32::from(rect.y) * sheet.factor * zoom - 2. * face.line_height;
+            let text = movement::deco_bonus_text(template, total);
+            for (delta, tint, alpha) in [
+                (DECO_BUBBLE_SHADOW_OFFSET, [0.; 3], DECO_BUBBLE_SHADOW_ALPHA),
+                (0., [1.; 3], 1.),
+            ] {
+                let mut item = Item::new(
+                    Content::Text(&font, &text, Align::Center),
+                    [pivot[0] + delta, top + delta],
+                );
+                item.scale = [1.; 2];
+                item.effect.alpha = alpha;
+                for d in compose(view, &[item]) {
+                    let [x, y] = d.destination.origin;
+                    let [w, h] = d.destination.size;
+                    if x + w < 0. || y + h < 0. || x >= size[0] as f32 || y >= size[1] as f32 {
+                        continue;
+                    }
+                    draw_texture_ex(
+                        &face.texture,
+                        x,
+                        y,
+                        Color::new(tint[0], tint[1], tint[2], d.alpha),
+                        DrawTextureParams {
+                            source: Some(Rect::new(
+                                d.source.origin[0],
+                                d.source.origin[1],
+                                d.source.size[0],
+                                d.source.size[1],
+                            )),
+                            dest_size: Some(vec2(w, h)),
+                            flip_x: d.flags & 1 != 0,
+                            flip_y: d.flags & 2 != 0,
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &self,
@@ -2423,6 +2618,9 @@ impl Projection {
             for d in draws {
                 if d.texture & ARROWS != 0 {
                     if let Some([a, b, c, e]) = footprint.take() {
+                        // 00714a00 : zone d'influence de la décoration déplacée,
+                        // peinte avec l'empreinte de l'aperçu.
+                        self.draw_deco_zone(center, zoom, anchor, view);
                         // 0071490c → 0065c1ac, pose valide uniquement.
                         let blue = Color::from_rgba(0x29, 0xad, 0xff, (0.5 * 255.) as u8);
                         draw_triangle(a, b, c, blue);
@@ -2500,6 +2698,8 @@ impl Projection {
                 }
             }
         }
+        // 00714b4c : bulles de bonus au-dessus des bâtiments de la zone.
+        self.draw_deco_bubbles(view, center, zoom, anchor, size);
         let arrow = if stage == Stage::Animal {
             let pivot = screen(extra?.world, center, zoom, anchor);
             // 006f6e34–006f6ef8, direction 1 and zero offsets.
