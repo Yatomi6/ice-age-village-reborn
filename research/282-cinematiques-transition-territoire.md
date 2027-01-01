@@ -107,3 +107,20 @@ Peaches ! Ca va ? » puis les sept répliques, portrait à gauche.
   d'interjections seule.
 - Les niveaux 43 et 50 n'ont pas été parcourus en jeu (seul le test unitaire
   couvre la chaîne).
+
+## 8. Bascule de carte après la cinématique (U105 levée en partie)
+
+`0050b494(ui, cas)` — atteinte par `LAB_0050b420` (cas 2), `LAB_0050b47c` (3),
+`LAB_0050b48c` (4), désassemblées dans l'ELF (`0x40b494`) — marque la clé de
+récit 19, 20 ou 21 (`00643b50` puis `006869b4`), puis appelle
+`004bb754(ui, 1, 0)` : la carte est rechargée. La table `003c8280` donne
+`UI+0xa10` → fichier (research/97 §1) : 1 `start.data`, 2 `start_update.data`,
+3 `start_update2.data`, 4 `start_update3.data`, 6 `start_dino.data`.
+`0050b5a0(ui, 3|4)` joue `sfx_large_iceberg_collision` (chaîne à `0x155df72`) :
+le son du continent qui heurte le village.
+
+Le client applique désormais la variante à la fermeture du récit
+(`Levels::map_level` → `LoadingScreen::reload_map_if_needed`). Vérifié en jeu :
+après les sept répliques de la transition, le décor est celui de
+`start_update.data` (celui qui porte `spe_pirate`). Restent hors client le son
+et le bercement du bateau (`00533d54`/`00533f2c`, `0065bfd0`/`008697e0`).
