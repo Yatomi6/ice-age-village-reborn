@@ -1070,7 +1070,7 @@ fn menu_capture() {
                     click(&mut hud, pos(30, 5));
                     assert!(matches!(hud.page, Some(DrawerPage::Market)));
                     snapshot(&hud, 1909);
-                    let price = hud.market.as_ref().unwrap().baby_price.unwrap();
+                    let price = hud.next_baby_price().unwrap();
                     let buy = pos(19, 34) + vec2(0., 50.);
                     hud.menu_drag(buy, width, true);
                     click(&mut hud, buy);

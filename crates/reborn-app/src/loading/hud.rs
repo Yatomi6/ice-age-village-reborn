@@ -338,6 +338,8 @@ pub(in crate::loading) struct Habitat {
     collected: Cell<i64>,
     drops: harvest::Drops,
     order: Option<market::Order>,
+    pending_pair: Option<market::Order>,
+    stored_animals: std::collections::BTreeSet<String>,
     /// L'ordre en cours vient d'une carte de l'inventaire (`498d84`), pas de
     /// la boutique : la pose débite l'inventaire au lieu du porte-monnaie.
     from_inventory: bool,
@@ -916,6 +918,8 @@ impl Habitat {
             collected: Cell::new(0),
             drops: harvest::Drops::load(cache, setting)?,
             order: None,
+            pending_pair: None,
+            stored_animals: Default::default(),
             from_inventory: false,
             purchases: [0; 3],
             hatch_coins: Cell::new(0),
@@ -2481,10 +2485,44 @@ impl Habitat {
             .get()
             .is_some_and(|f| self.wallet(f)[order.slot] >= order.cost)
     }
+    pub(in crate::loading) fn sync_animals(&mut self, scene: &crate::loading::village::Projection) {
+        // Une prévisualisation annulable ne compte pas comme un achat.
+        if scene.moving() {
+            return;
+        }
+        self.stored_animals.clear();
+        let mut members = self.other_members.borrow_mut();
+        for name in scene.animal_names() {
+            if Some(name) != self.habitat_entity.as_deref() && !members.contains_key(name) {
+                // 0070bdd0 : la pose confirmée apporte un premier occupant.
+                members.insert(name.to_owned(), 1);
+            }
+        }
+        for name in scene.inventory().keys() {
+            if Some(name.as_str()) == self.habitat_entity.as_deref() || members.contains_key(name) {
+                self.stored_animals.insert(name.clone());
+            }
+        }
+    }
+
     pub(in crate::loading) fn begin_purchase(
         &mut self,
         scene: &mut crate::loading::village::Projection,
     ) {
+        if let Some(order) = self.pending_pair.take() {
+            if self.affordable(&order)
+                && scene.join_market_pair(&order.name, (get_time() * 1000.) as u64)
+            {
+                self.purchases[order.slot] += order.cost;
+                if self.habitat_entity.as_deref() == Some(&order.name) {
+                    self.members.set(2);
+                } else {
+                    self.other_members.borrow_mut().insert(order.name, 2);
+                }
+                self.page = None;
+            }
+            return;
+        }
         if let Some(order) = &self.order {
             if scene
                 .preview_order(&self.quest_cache, &order.name)
@@ -2530,6 +2568,7 @@ impl Habitat {
                     // 0070bdd0 : l'habitat acheté reçoit sa famille.
                     scene.arrive_family(&self.quest_cache, &order.name, index, now);
                 }
+                self.sync_animals(scene);
             }
             if !confirm && self.from_inventory {
                 self.order = None;
@@ -2826,24 +2865,12 @@ impl Habitat {
                             market.release(p, w, elapsed.saturating_sub(self.step_started.get()));
                         if matches!(result, market::Release::Close) || market.close_hit(p, w) {
                             self.page = None
-                        } else if matches!(result, market::Release::Purchase) {
-                            self.buy_baby(elapsed)
                         } else if let market::Release::Place(order) = result {
                             if self.affordable(&order) {
                                 self.order = Some(order)
                             }
-                        } else if let market::Release::Animal(order) = result {
-                            // 004dcfd0 : l'animal acheté passe par la même pose
-                            // que les bâtiments ; sa famille arrive ensuite
-                            // (0070bdd0).
-                            if self.affordable(&order) {
-                                self.order = Some(order)
-                            } else {
-                                eprintln!(
-                                    "P19 : achat de {} refusé, fonds insuffisants (008087d0 ; U071).",
-                                    order.name
-                                );
-                            }
+                        } else if let market::Release::Animal(order, currency, times) = result {
+                            self.buy_animal(order, currency, times, elapsed);
                         } else if let market::Release::Section(section) = result {
                             if self.open_catalog(section, elapsed).is_none() {
                                 eprintln!("P19 section {section} indisponible");

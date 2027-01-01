@@ -912,6 +912,7 @@ impl LoadingScreen {
                 return false;
             };
             let (p, w) = village_point(size, point);
+            hud.sync_animals(scene);
             if hud.menu_open() {
                 hud.release_at(size, point, hud_elapsed, None);
                 hud.begin_purchase(scene);

@@ -275,6 +275,28 @@ impl Projection {
         compute_deco_bonus_pct(r.x, r.y, r.height as i32, r.width as i32, &auras, 0)
     }
 
+    pub(in crate::loading) fn animal_names(&self) -> impl Iterator<Item = &str> {
+        self.objects.iter().enumerate().filter_map(|(i, obj)| {
+            if let Some(residents) = self.occupants(i) {
+                return Some(residents.species.as_str());
+            }
+            // Une planche manquante ne rend pas le terrain à nouveau achetable.
+            let site = obj.site?;
+            (site.kind == 0).then(|| self.models[site.model_index].name.as_str())
+        })
+    }
+
+    pub(in crate::loading) fn join_market_pair(&self, name: &str, now: u64) -> bool {
+        let Some(family) = (0..self.objects.len())
+            .filter_map(|i| self.occupants(i))
+            .find(|r| r.species == name)
+        else {
+            return false;
+        };
+        family.arrival.set(Some((7, now)));
+        true
+    }
+
     pub(in crate::loading) fn join_selected_pair(&self, now: u64) {
         if let Edit::Selected(index) = self.edit {
             self.join_pair(index, now);
@@ -675,7 +697,7 @@ impl Projection {
     }
     // 004d68c0, 0065d4f0 et 008699d4. Pas d'occupation avant confirmation.
     pub(in crate::loading) fn preview_order(&mut self, cache: &Path, name: &str) -> Option<()> {
-        if !matches!(self.edit, Edit::Idle) {
+        if !matches!(self.edit, Edit::Idle) || self.animal_names().any(|species| species == name) {
             return None;
         }
         let [x, y] = GRID.cell(self.pan.get()?.center.to_array().map(|v| v as i32))?;

@@ -62,23 +62,50 @@ pub(super) enum Release {
     /// Bébé de l'habitat (fiche 34, P30 → P19).
     Purchase,
     /// Animal acheté en boutique libre (004dcfd0, type 0).
-    Animal(Order),
+    Animal(Order, u8, [i64; 2]),
     Section(i32),
     Close,
 }
+
+// 006adb84 et 006adef0 (recherche 269). L'absence de clé autorise la pose.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum FamilyOffer {
+    Hidden,
+    Companion,
+    Baby(u16),
+}
+
+impl FamilyOffer {
+    pub(super) fn for_count(count: u16) -> Self {
+        match count {
+            1 => Self::Companion,
+            2 | 3 => Self::Baby(count),
+            _ => Self::Hidden,
+        }
+    }
+
+    fn count(self) -> Option<u16> {
+        match self {
+            Self::Companion => Some(1),
+            Self::Baby(n) => Some(n),
+            Self::Hidden => None,
+        }
+    }
+}
+
+pub(super) type Families = BTreeMap<String, FamilyOffer>;
 
 pub(super) struct Market {
     rows: Vec<Vec<i16>>,
     layers: BTreeMap<i16, Sprite>,
     press: Cell<Option<Vec2>>,
     cards: Vec<Card>,
-    complete: BTreeSet<String>,
+    families: Families,
     level: Option<u16>,
     section: i32,
     tabs: Vec<(usize, i32)>,
     category_face: Labels,
     tab_start: Cell<Option<Vec2>>,
-    pub(super) baby_price: Option<i64>,
     breeding: bool,
     scroll: f32,
     last_y: Option<f32>,
@@ -103,7 +130,10 @@ struct Card {
     lock: Option<String>,
     order: Option<Order>,
     animal_order: Option<Order>,
+    currency: u8,
+    nest_times: [i64; 2],
     /// Première carte de la catégorie 0 quand le prix du bébé est appliqué.
+    #[cfg(test)]
     baby: bool,
     animal: bool,
     info: market_info::Info,
@@ -175,16 +205,15 @@ impl Market {
         initial: FirstFamily,
         level: u16,
         section: i32,
-        price: Option<i64>,
         unlocked_bonus: &[String],
-        complete: BTreeSet<String>,
+        families: Families,
     ) -> Option<()> {
         let breeding = section == 9;
         let section = if breeding { 0 } else { section };
-        if self.complete != complete
+        if self.families != families
             || self.level != Some(level)
             || self.section != section
-            || self.baby_price.is_some() != price.is_some()
+            || self.breeding != breeding
         {
             let models = reborn_formats::tables::parse_elements(
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
@@ -213,18 +242,12 @@ impl Market {
                 &font,
                 &header,
                 initial,
-                Some((level, section, price)),
+                Some((level, section, breeding)),
                 unlocked_bonus,
-                complete,
+                families,
             )?;
         }
-        if let Some(amount) = price {
-            // Seule l’offre de reproduction change de prix à niveau constant.
-            let card = self.cards.first_mut()?;
-            card.price = CoinPrice::load(cache, lang, amount, 22, false)?;
-        }
         self.breeding = breeding;
-        self.baby_price = price;
         self.tab_start.set(None);
         self.last_y = None;
         self.scroll = 0.;
@@ -272,12 +295,12 @@ impl Market {
         font: &Font,
         font_header: &BspriteHeader,
         initial: FirstFamily,
-        free: Option<(u16, i32, Option<i64>)>,
+        free: Option<(u16, i32, bool)>,
         unlocked_bonus: &[String],
-        complete: BTreeSet<String>,
+        families: Families,
     ) -> Option<Self> {
         let free_level = free.map(|(l, _, _)| l);
-        let (level, section, baby_price) = free.unwrap_or((FRESH_LEVEL, 0, None));
+        let (level, section, breeding) = free.unwrap_or((FRESH_LEVEL, 0, false));
         let rows = records(&std::fs::read(cache.join("blobs/19_019.bin")).ok()?)?;
         let offers = reborn_formats::tables::parse_shop_entries(
             &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
@@ -297,7 +320,7 @@ impl Market {
             .map(|d| d.bonus.as_str())
             .collect();
         let allow_model = |name: &str| {
-            !complete.contains(name)
+            families.get(name) != Some(&FamilyOffer::Hidden)
                 && (!bonus_models.contains(name) || unlocked_bonus.iter().any(|u| u == name))
         };
         let catalog = if free.is_some() {
@@ -312,8 +335,7 @@ impl Market {
         } else {
             reborn_core::shop::initial_animals(models, &offers, &settings, level, &allow_model)?
         };
-        if (free.is_none() || baby_price.is_some()) && catalog.first()?.0.name != initial.species()
-        {
+        if (free.is_none() || breeding) && catalog.first()?.0.name != initial.species() {
             return None;
         }
         let mut frames = BTreeMap::<i16, Vec<usize>>::new();
@@ -558,7 +580,15 @@ impl Market {
             let title = lang.get(&model.loc_key)?.to_owned();
             validate(&title, font, font_header)?;
             let title = wrap(&title, f32::from(rows[96][5]), &card_font)?;
-            let value = if section == 0 && model.name == initial.species() {
+            let member = families.get(&model.name).copied();
+            let value = if let Some(count) = member.and_then(FamilyOffer::count) {
+                let setting = |key| settings.iter().find(|r| r.index == key).map(|r| r.value);
+                free_nursery::member_cost(
+                    offer,
+                    count,
+                    &[setting(798)?, setting(799)?, setting(800)?],
+                )
+            } else if section == 0 && model.name == initial.species() {
                 initial.prices()[0]
             } else {
                 i64::from(offer.price)
@@ -574,7 +604,7 @@ impl Market {
             let price = CoinPrice::with_icon(icons.clone(), lang, value, icon, false)?;
             validate(&price.number, font, font_header)?;
             let info = market_info::Info::load(info_icons.clone(), model, lang)?;
-            let baby = baby_price.is_some() && section == 0 && model.name == initial.species();
+            let baby = matches!(member, Some(FamilyOffer::Baby(_)));
             let (id, anim_index, pose) = if animal {
                 animal_picture(model.v12c, model.v12e, baby)
             } else {
@@ -686,6 +716,8 @@ impl Market {
                 },
                 // 004dcfd0 branche type 0 : le prix ordinaire est débité du
                 // slot de la monnaie de l'offre (008087d0 / 008085cc).
+                currency: offer.flags,
+                nest_times: [model.ints[1].into(), model.ints[2].into()],
                 animal_order: if free_level.is_some()
                     && lock.is_none()
                     && model.type_ == 0
@@ -699,6 +731,7 @@ impl Market {
                 } else {
                     None
                 },
+                #[cfg(test)]
                 baby,
                 lock,
                 animal,
@@ -732,14 +765,13 @@ impl Market {
         Some(Self {
             rows,
             cards,
-            complete,
+            families,
             level: free_level,
             section,
             tabs,
             category_face,
             tab_start: Cell::new(None),
-            baby_price: None,
-            breeding: false,
+            breeding,
             scroll: 0.,
             last_y: None,
             categories,
@@ -927,6 +959,9 @@ impl Market {
     fn info_center(&self, card: &Card, w: i32) -> Vec2 {
         self.pos(card.info_row(), w) + vec2(3., INITIAL_SCROLL + card.dy + self.scroll)
     }
+    pub(super) fn family_offer(&self, name: &str) -> Option<FamilyOffer> {
+        self.families.get(name).copied()
+    }
     fn visible_cards(&self) -> &[Card] {
         if self.breeding {
             &self.cards[..1]
@@ -980,13 +1015,9 @@ impl Market {
         if let Some(order) = card.order.clone() {
             return Release::Place(order);
         }
-        // Carte du bébé (prix de 00670858) : l'achat passe par 004e2bd0.
-        if card.baby {
-            return Release::Purchase;
-        }
         if self.level.is_some() {
             if let Some(order) = card.animal_order.clone() {
-                return Release::Animal(order);
+                return Release::Animal(order, card.currency, card.nest_times);
             }
         }
         Release::Purchase
@@ -1713,7 +1744,7 @@ mod tests {
                 .any(|(m, _)| bonuses.iter().any(|b| b == &m.name)));
             let market = hud.market.as_mut().unwrap();
             assert!(market
-                .open(&cache, &lang, family, 1, 2, None, &[], BTreeSet::new())
+                .open(&cache, &lang, family, 1, 2, &[], Families::new())
                 .is_some());
             let locked = market
                 .cards
