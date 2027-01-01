@@ -830,6 +830,7 @@ impl LoadingScreen {
                     playing,
                     hud.can_place(),
                     hud.habitat_panel_open(),
+                    hud.land_selected(),
                 ) {
                     if let Some(ms) = age {
                         scene.draw_drops(hud, screen, ms);
@@ -1413,6 +1414,7 @@ mod tests {
                                 false,
                                 false,
                                 false,
+                                screen.preview.as_ref().and_then(|h| h.land_selected()),
                             )
                             .is_some());
                     }

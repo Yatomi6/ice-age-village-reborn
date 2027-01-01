@@ -23,9 +23,14 @@ Problème **B** des problèmes du 1er janvier 2027. Note complète :
   démarrage, plus de territoire blanc en trop) ; carte locale `IceAgeMap`
   (`land_lock` premier mot i16 à 1) relue au chargement avec
   `REBORN_SAVE_ON=1`.
-- **Panneau P14** : table `19_020` (26 fiches) ; fond `30_003`, personnage
-  `36_000` et panneau interne `28_002` dessinés à `unit × 4/3` (facteur HD
-  comme le fond de P3), cartes/barres/illustrations à `unit`.
+- **Panneau P14** : table `19_020` (26 fiches) ; fond `30_003` et panneau
+  interne `28_002` à `unit × 4/3` (HD comme le fond de P3) ; personnage
+  `36_000` devant le décor à `unit` ; cartes/barres/illustrations à `unit`,
+  abscisses étirées (`x × écran / 960`), libellés de carte bleus, icône avant
+  le montant.
+- **Contour bleu** (`0065c36c`) : la parcelle verrouillée sélectionnée est
+  entourée en `0x28adff` à 50 %, dix traits par côté, tant que P14 ou sa
+  confirmation est ouverte.
 - **Tests** : `reborn-core::land` (5 tests : adjacence, limites, clés de
   prix, croissance/plafond, débit/refus) ; `profile::` (écriture et relecture
   `land_lock`) ; capture ignorée `land_expansion_capture` (confirmation,

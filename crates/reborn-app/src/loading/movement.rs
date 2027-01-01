@@ -1253,7 +1253,7 @@ fn attraction_panel_journey() {
             scene.production_starts[index] = Some(p6_clock::now_ms() - elapsed);
             clear_background(BLACK);
             scene
-                .draw(size, now, Stage::Exhausted, false, false, false)
+                .draw(size, now, Stage::Exhausted, false, false, false, None)
                 .unwrap();
             hud.draw(&screen, size, now, None);
             get_screen_data().export_png(&format!("{root}/attraction-{name}.png"));
@@ -1306,7 +1306,7 @@ fn put_away_journey() {
         scene.edit = Edit::Selected(index);
         clear_background(BLACK);
         scene
-            .draw(size, now, Stage::Exhausted, false, false, false)
+            .draw(size, now, Stage::Exhausted, false, false, false, None)
             .unwrap();
         hud.draw(&screen, size, now, None);
         get_screen_data().export_png(&format!("{root}/enlever-avant.png"));
@@ -1323,7 +1323,7 @@ fn put_away_journey() {
         assert!(scene.selected_habitat().is_none());
         clear_background(BLACK);
         scene
-            .draw(size, now, Stage::Exhausted, false, false, false)
+            .draw(size, now, Stage::Exhausted, false, false, false, None)
             .unwrap();
         hud.draw(&screen, size, now, None);
         get_screen_data().export_png(&format!("{root}/enlever-apres.png"));
@@ -1401,7 +1401,7 @@ fn inventaire_journey() {
             let scene = screen.projection.as_ref().unwrap();
             clear_background(BLACK);
             scene
-                .draw(size, now, Stage::Exhausted, false, false, false)
+                .draw(size, now, Stage::Exhausted, false, false, false, None)
                 .unwrap();
             hud.draw(&screen, size, now, None);
         }
@@ -1426,7 +1426,7 @@ fn inventaire_journey() {
         assert_eq!(scene.inventory.get(&name), Some(&1));
         clear_background(BLACK);
         scene
-            .draw(size, now, Stage::Exhausted, false, false, false)
+            .draw(size, now, Stage::Exhausted, false, false, false, None)
             .unwrap();
         hud.draw(&screen, size, now, None);
         get_screen_data().export_png(&format!("{root}/inventaire-pose.png"));
@@ -1453,7 +1453,7 @@ fn collections_journey() {
         let scene = screen.projection.as_ref().unwrap();
         clear_background(BLACK);
         scene
-            .draw(size, now, Stage::Exhausted, false, false, false)
+            .draw(size, now, Stage::Exhausted, false, false, false, None)
             .unwrap();
         hud.draw(&screen, size, now, None);
         get_screen_data().export_png(&format!("{root}/collections.png"));
@@ -1500,7 +1500,7 @@ fn inventaire_multiple_journey() {
         let scene = screen.projection.as_ref().unwrap();
         clear_background(BLACK);
         scene
-            .draw(size, now, Stage::Exhausted, false, false, false)
+            .draw(size, now, Stage::Exhausted, false, false, false, None)
             .unwrap();
         hud.draw(&screen, size, now, None);
         get_screen_data().export_png(&format!("{root}/inventaire-multiple.png"));
@@ -1538,7 +1538,7 @@ fn enlever_habitat_journey() {
                 let scene = screen.projection.as_mut().unwrap();
                 clear_background(BLACK);
                 scene
-                    .draw(size, now + step * 16, Stage::Exhausted, false, false, false)
+                    .draw(size, now + step * 16, Stage::Exhausted, false, false, false, None)
                     .is_some()
             };
             assert!(drawn, "la scène reste peinte après le retrait");
@@ -1558,7 +1558,7 @@ fn enlever_habitat_journey() {
         let scene = screen.projection.as_ref().unwrap();
         clear_background(BLACK);
         scene
-            .draw(size, now, Stage::Exhausted, false, false, false)
+            .draw(size, now, Stage::Exhausted, false, false, false, None)
             .unwrap();
         hud.draw(&screen, size, now, None);
         get_screen_data().export_png(&format!("{root}/inventaire-habitat.png"));
@@ -1588,7 +1588,7 @@ fn enlever_habitat_journey() {
         assert!(scene.inventory.is_empty());
         clear_background(BLACK);
         scene
-            .draw(size, now, Stage::Exhausted, false, false, false)
+            .draw(size, now, Stage::Exhausted, false, false, false, None)
             .unwrap();
         hud.draw(&screen, size, now, None);
         get_screen_data().export_png(&format!("{root}/habitat-repose.png"));

@@ -2521,6 +2521,18 @@ impl Habitat {
         self.land_panel_active
     }
 
+    /// Parcelle verrouillée sélectionnée : P14 (`00516210`) ou sa confirmation
+    /// (`006f36cc`) ouverte. Elle porte le contour bleu `0065c36c`.
+    pub(in crate::loading) fn land_selected(&self) -> Option<(i32, i32)> {
+        if self.land_panel_active {
+            self.land_panel.as_ref().map(land_dialog::Panel::parcel)
+        } else if self.land_active {
+            self.land.as_ref().map(land_dialog::Dialog::parcel)
+        } else {
+            None
+        }
+    }
+
     /// Prix affiché par la confirmation en cours (0 pour un refus).
     pub(in crate::loading) fn land_price(&self) -> Option<i64> {
         self.land_active
@@ -3945,7 +3957,7 @@ mod tests {
                     .projection
                     .as_mut()
                     .unwrap()
-                    .draw(size, 90000, Stage::Exhausted, false, false, false)
+                    .draw(size, 90000, Stage::Exhausted, false, false, false, None)
                     .unwrap();
                 hud.draw(&screen, size, 90000, None);
                 get_screen_data().export_png(&format!("{root}/p6.png"));

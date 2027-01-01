@@ -1980,6 +1980,7 @@ impl Projection {
         ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &self,
         size: [u32; 2],
@@ -1988,6 +1989,7 @@ impl Projection {
         playing: bool,
         placing: bool,
         panel_open: bool,
+        land_selected: Option<(i32, i32)>,
     ) -> Option<(Option<u64>, Option<Vec2>)> {
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
         // P19 ouvert : 00552ddc a posé DAT_019ac320 = 0,7, que 0052adb0
@@ -2407,6 +2409,46 @@ impl Projection {
                         ..Default::default()
                     },
                 );
+            }
+        }
+        // 005f68d0 / 005f7218 → 0065c36c : contour bleu 0x28adff à 50 % de la
+        // parcelle sélectionnée, dix traits décalés d'un pixel chacun
+        // (`param_8 = 10`), sur les quatre côtés de la maille 7 × 14.
+        if let (Some((px, py)), true) = (land_selected, stage != Stage::Market) {
+            let rect = |cell: [f32; 2]| {
+                let world = GRID.project(cell).map(|v| v as f32);
+                let origin = screen(world, center, zoom, anchor);
+                Vec2::from(
+                    view.project(reborn_render::Rect {
+                        origin,
+                        size: [0.; 2],
+                    })
+                    .origin,
+                )
+            };
+            let [w, h] = [
+                reborn_core::land::PARCEL_WIDTH as f32,
+                reborn_core::land::PARCEL_HEIGHT as f32,
+            ];
+            let corners = [
+                rect([px as f32, py as f32]),
+                rect([px as f32, py as f32 + h]),
+                rect([px as f32 + w, py as f32 + h]),
+                rect([px as f32 + w, py as f32]),
+            ];
+            let blue = Color::from_rgba(0x28, 0xad, 0xff, (0.5 * 255.) as u8);
+            for i in 0..10 {
+                let d = i as f32;
+                for (a, b) in [(0usize, 1usize), (2, 3), (0, 3), (1, 2)] {
+                    draw_line(
+                        corners[a].x + d,
+                        corners[a].y,
+                        corners[b].x + d,
+                        corners[b].y,
+                        1.,
+                        blue,
+                    );
+                }
             }
         }
         let arrow = if stage == Stage::Animal {

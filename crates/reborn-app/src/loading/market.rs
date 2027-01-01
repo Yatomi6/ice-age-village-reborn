@@ -1498,7 +1498,7 @@ fn market_tabs_capture() {
         assert!(scene.moving(), "aperçu de pose de l'animal");
         clear_background(BLACK);
         scene
-            .draw(size, 100000, Stage::Exhausted, false, false, false)
+            .draw(size, 100000, Stage::Exhausted, false, false, false, None)
             .unwrap();
         hud.draw_placement(
             size,
@@ -1520,7 +1520,7 @@ fn market_tabs_capture() {
         assert!(scene.has_family(), "famille de l'habitat acheté");
         clear_background(BLACK);
         scene
-            .draw(size, 100000, Stage::Exhausted, false, false, false)
+            .draw(size, 100000, Stage::Exhausted, false, false, false, None)
             .unwrap();
         get_screen_data().export_png(&format!("{root}/village-animal.png"));
         // Spécial : un bâtiment (type 3, sous-type 0/1) suit la même pose.
@@ -1557,7 +1557,7 @@ fn market_tabs_capture() {
         );
         clear_background(BLACK);
         scene
-            .draw(size, 200000, Stage::Exhausted, false, false, false)
+            .draw(size, 200000, Stage::Exhausted, false, false, false, None)
             .unwrap();
         get_screen_data().export_png(&format!("{root}/village-special.png"));
         // Monnaie 3 (curseur Amis) : solde nul, l'achat est refusé.

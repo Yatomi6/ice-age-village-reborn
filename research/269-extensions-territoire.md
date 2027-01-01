@@ -129,14 +129,37 @@ peignait un territoire blanc de plus que le débloqué, et une parcelle achetée
 en Y ne joignait pas ses bords. La grille est donc indexée sur les parcelles
 (`x + 7·col`, `y + 14·row`).
 
+### Contour bleu de la parcelle sélectionnée (`0065c36c`)
+
+`005f68d0` (gestion du doigt) et `005f7218` (attente de la carte) appellent
+`0065c36c(0.5, 019ac2d8+0x390, x=UI+0x11f70, y=UI+0x11f6c, w, h, couleur, 10)`
+tant que la parcelle verrouillée est l'objet sélectionné (`uVar7 == 0x4e`) :
+`w`/`h` sont les dimensions du modèle `land_lock` (+0x13c/+0x13a = 7 × 14) et
+la couleur vaut `0x28adff` en monde glace (`0xd0e241` en monde dino).
+`0065c36c` projette les quatre coins `(x, y)`, `(x, y+h)`, `(x+w, y+h)`,
+`(x+w, y)` avec la grille iso (`DAT_01986850 * (x − y)`,
+`DAT_01986854 * (x + y)` — `GRID.half = [24, 12]`) puis peint chaque côté
+`param_8 = 10` fois, décalé d'un pixel en X, avec alpha `0x3f000000` (0,5).
+
+Le client le peint dans `village.rs` après le monde (`draw_line` ×10 par
+côté) pour la parcelle de P14 ou de sa confirmation (`hud.land_selected()`) ;
+le contour n'est pas conservé après la fermeture du panneau.
+
 ### Échelle HD du panneau (P14)
 
-Comme le fond de P3 (`unit * HD`), les sprites de décor de `19_020` — fond
-`30_003` f0, personnage `36_000` f2 et panneau interne `28_002` f16 — sont
-dessinés à `unit × 4/3`. Sans ce facteur le panneau bleu s'arrêtait 4 unités
-sous la zone du titre (fiche 5, y 140..203) et le titre sortait à moitié.
-Les cartes `28_001` et leurs barres gardent `unit` : leurs positions de table
-correspondent au pixel près à la capture de référence.
+Comme le fond de P3 (`unit * HD`), le fond `30_003` f0 et le panneau interne
+`28_002` f16 sont dessinés à `unit × 4/3`. Sans ce facteur le panneau bleu
+s'arrêtait 4 unités sous la zone du titre (fiche 5, y 140..203) et le titre
+sortait à moitié. Le personnage `36_000` f2 (562 × 572, corps 298 × 444) est
+peint **devant** le décor à l'échelle `unit` : sa boîte correspond alors à
+celle de la capture de référence. Les cartes `28_001` et leurs barres gardent
+`unit`.
+
+Les abscisses de `19_020` sont en unités de 960 de large : elles sont étirées
+à la largeur de l'écran (`x × w / 960`), les ordonnées restent en unités de
+640. Le titre tombe à 0,615 de la largeur (capture : 0,615) et les cartes à
+0,49 et 0,71 (capture : 0,48 et 0,74). Libellés de carte en `LABEL_TINT`
+(bleu foncé) et **icône avant le montant** dans la zone de prix.
 
 ### Animation d'ouverture (`0051744c`, `004e590c`)
 

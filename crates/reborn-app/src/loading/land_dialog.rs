@@ -416,10 +416,15 @@ impl Panel {
         self.coins_price
     }
 
+    /// Les abscisses de `19_020` sont en unités de 960 de large : elles sont
+    /// étirées à la largeur de l'écran (`x × w / 960`), les ordonnées restent
+    /// en unités de 640 de haut.
     fn pos(&self, i: usize, w: i32) -> Vec2 {
         let r = &self.rows[i];
-        let x = i32::from(self.rows[0][2]);
-        vec2(f32::from(r[2]) + (x * w / 960 - x) as f32, f32::from(r[3]))
+        vec2(
+            (f32::from(r[2]) * w as f32 / 960.).round(),
+            f32::from(r[3]),
+        )
     }
 
     fn rect(&self, i: usize, frame: usize, sheet: &Sprite, w: i32) -> Option<(f32, f32, f32, f32)> {
@@ -478,12 +483,14 @@ impl Panel {
             hud.space,
             hud.line_height,
         );
-        // Décor, personnage et panneau sont agrandis par le facteur HD
-        // (4/3) comme le fond de P3 (`unit * HD`).
-        self.hero
-            .draw(self.rows[2][6] as usize, self.pos(2, w) * unit, unit * HD);
+        // Décor et panneau sont agrandis par le facteur HD (4/3) comme le
+        // fond de P3 (`unit * HD`) ; le personnage (fiche 2) est peint devant
+        // le décor, à l'échelle 1 : sa boîte fait 562 × 572 et son corps
+        // occupe 298 × 444, la taille de la capture de référence.
         self.background
             .draw(self.rows[0][6] as usize, self.pos(0, w) * unit, unit * HD);
+        self.hero
+            .draw(self.rows[2][6] as usize, self.pos(2, w) * unit, unit);
         self.inner
             .draw(self.rows[3][6] as usize, self.pos(3, w) * unit, unit * HD);
         self.ui
@@ -500,22 +507,21 @@ impl Panel {
             let r = &self.rows[i];
             self.pos(i, w) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1))
         };
-        for (i, text) in [
-            (5, self.title.as_str()),
-            (4, self.message.as_str()),
-            (7, self.acorn_label.as_str()),
-            (13, self.coin_label.as_str()),
+        for (i, text, tint) in [
+            (5, self.title.as_str(), [1.; 3]),
+            (4, self.message.as_str(), [1.; 3]),
+            // Libellés des cartes : bleu foncé sur le fond clair (LABEL_TINT).
+            (7, self.acorn_label.as_str(), LABEL_TINT),
+            (13, self.coin_label.as_str(), LABEL_TINT),
         ] {
             let scale = (f32::from(self.rows[i][5]) / font.line_width(text)).min(1.);
-            text_layer(
-                screen,
-                view,
-                &screen.font_atlas,
+            let mut item = loading_text(
                 &font,
                 text,
-                center(i) + vec2(0., baseline(&screen.font_header, scale)),
-                scale,
+                (center(i) + vec2(0., baseline(&screen.font_header, scale))).to_array(),
             );
+            item.scale = [scale; 2];
+            screen.paint(&compose(view, &[item]), tint, &screen.font_atlas);
         }
         for (i, price, frame) in [
             (9usize, self.acorns_price, 29usize),
@@ -533,11 +539,12 @@ impl Panel {
             let scale = (f32::from(self.rows[i][5]) / width).min(1.);
             let mut at =
                 center(i) + vec2(-width * scale / 2., baseline(&screen.font_header, scale));
+            // L'icône précède le montant dans la zone de prix.
+            self.icon.draw(frame, at * unit, unit * scale);
+            at.x += advance * scale;
             let mut item = Item::new(Content::Text(&font, &text, Align::Left), at.to_array());
             item.scale = [scale; 2];
             screen.paint(&compose(view, &[item]), [1.; 3], &screen.font_atlas);
-            at.x += font.line_width(&text) * scale;
-            self.icon.draw(frame, at * unit, unit * scale);
         }
     }
 }

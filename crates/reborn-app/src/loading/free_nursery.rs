@@ -484,7 +484,7 @@ fn village_egg_lifecycle() {
             scene.sync_births(hud, now);
             scene.update_camera(now, Stage::Exhausted, false).unwrap();
             scene
-                .draw(size, now, Stage::Exhausted, false, false, false)
+                .draw(size, now, Stage::Exhausted, false, false, false, None)
                 .unwrap();
             get_screen_data().export_png(&format!("{root}/{name}.png"));
         };

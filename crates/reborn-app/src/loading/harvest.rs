@@ -393,7 +393,7 @@ fn harvest_journey() {
                 if capture {
                     clear_background(BLACK);
                     scene
-                        .draw(size, elapsed, Stage::Exhausted, false, false, false)
+                        .draw(size, elapsed, Stage::Exhausted, false, false, false, None)
                         .unwrap();
                 }
                 scene.draw_drops(&hud, size, elapsed);
@@ -406,7 +406,7 @@ fn harvest_journey() {
                     scene.passage.sample(1500).unwrap();
                     clear_background(BLACK);
                     scene
-                        .draw(size, elapsed, Stage::Exhausted, false, false, false)
+                        .draw(size, elapsed, Stage::Exhausted, false, false, false, None)
                         .unwrap();
                     scene.draw_drops(&hud, size, elapsed);
                     hud.draw(&screen, size, elapsed, None);
