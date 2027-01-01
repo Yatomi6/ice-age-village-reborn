@@ -294,8 +294,12 @@ struct DialogueLine {
     side: usize,
 }
 
-// 005e1844 cas 55, mots de 32 bits à 0165b5e0 et 0165b5e4.
-const PORTRAIT_FRAMES: [usize; 5] = [8, 9, 10, 11, 12];
+// 005e1844 cas 55 : table 0165b5e0 indexée par UI+0xb1c, garde `< 0xc`.
+// Les douze entrées sont 8, 9, 10, 11, 12, 17, 18, 19, 0, 0, 0, 20 ; seuls
+// les indices dont la frame existe dans 26_003 sont retenus ici (les indices
+// 8 à 10 rendent la frame 0, vide, et l'indice 11 la frame 20 n'est employé
+// que par `Dialog_DinoWorldDialog*`, non implémentés). research/277.
+const PORTRAIT_FRAMES: [usize; 8] = [8, 9, 10, 11, 12, 17, 18, 19];
 
 const INTRO_LINES: [(&str, usize); 6] = [
     ("Dialog_NewStoryDialog_1_1", 0),
@@ -358,6 +362,17 @@ mod quest_giver_tests {
     }
 }
 
+/// Clé `.LANG` d'une réplique de `Dialog_NewStoryDialog_<série>_<n>`.
+/// Les séries 18 et 19 numérotent sur deux chiffres (22.pak_000, appels
+/// `006f36cc` de 004fed2c et 005008a0). research/277.
+fn story_key(series: u32, index: usize) -> String {
+    if matches!(series, 18 | 19) {
+        format!("Dialog_NewStoryDialog_{series}_{index:02}")
+    } else {
+        format!("Dialog_NewStoryDialog_{series}_{index}")
+    }
+}
+
 impl Dialogue {
     pub(super) fn load(
         cache: &Path,
@@ -410,9 +425,7 @@ impl Dialogue {
             "1_000",
         )?;
         let advances = font_metrics(&header).0;
-        let keys: Vec<_> = (1..=actors.len())
-            .map(|i| format!("Dialog_NewStoryDialog_{series}_{i}"))
-            .collect();
+        let keys: Vec<_> = (1..=actors.len()).map(|i| story_key(series, i)).collect();
         let lines: Vec<_> = keys
             .iter()
             .zip(actors)
@@ -966,6 +979,23 @@ mod profile_tests {
         assert_eq!(script(true), &reborn_core::tutorial::SECOND_STORY_LINES[..]);
         assert_eq!(script(false), &INTRO_LINES[..]);
         assert_eq!(script(true).len(), 7);
+    }
+
+    /// 22.pak_000 : les séries 18 et 19 numérotent sur deux chiffres, les
+    /// autres sur un seul (relevé des clés `Dialog_NewStoryDialog_*`).
+    #[test]
+    fn les_series_18_et_19_ont_deux_chiffres() {
+        assert_eq!(story_key(15, 1), "Dialog_NewStoryDialog_15_1");
+        assert_eq!(story_key(5, 6), "Dialog_NewStoryDialog_5_6");
+        assert_eq!(story_key(18, 1), "Dialog_NewStoryDialog_18_01");
+        assert_eq!(story_key(19, 11), "Dialog_NewStoryDialog_19_11");
+    }
+
+    /// 005e1844 cas 55 : la table 0165b5e0 indexée par UI+0xb1c commence par
+    /// 8, 9, 10, 11, 12, 17, 18, 19 ; les indices 8 à 10 valent 0 et 11 vaut 20.
+    #[test]
+    fn la_table_des_portraits_suit_0165b5e0() {
+        assert_eq!(PORTRAIT_FRAMES, [8, 9, 10, 11, 12, 17, 18, 19]);
     }
 
     #[test]
