@@ -1,0 +1,70 @@
+# 226 — Empreintes du panneau 6 et achat du deuxième bébé
+
+Retour du propriétaire (1er janvier 2027, problème F) :
+« le nombre d'empreintes reste bloqué à 1 » et « l'achat du deuxième bébé
+paresseux ne marche pas depuis l'interface ».
+
+Sources : table `19_006` du cache privé, `24_004` (planche des empreintes),
+dump `~/tmp/reborn-exports/all.txt` (`FUN_005e0850`, `FUN_004e1838`) et
+`libiceage.so` (adresses image = Ghidra − 0x100000, hors dépôt).
+
+## 1. Les empreintes : fiche 9, frame `+0xec + 92`
+
+`FUN_0055e500` (rendu d'un panneau) dessine la fiche 9 de `19_006`
+(`(1, 11, 478, 365, 25, 4, 95, …)` : sprite 4 → `24_004`, frame 95 dans la
+table). La frame réelle n'est pas celle de la table : `FUN_005e0850`, cas 6
+(P6), l'écrase à l'ouverture du panneau, quand `UI+0x710` est l'objet
+sélectionné :
+
+| Ligne décompilée (`FUN_005e0850`) | Effet |
+|---|---|
+| `sVar12 = *(short *)(*(long *)(param_1 + 0x710) + 0xec);` | nombre d'animaux de l'habitat |
+| `*(short *)(… + 0x48) + 0xc) = sVar12 + 0x5c;` | fiche 9 (0x48 = 9 × 8) : frame = `+0xec` + 92 |
+| `if ((sVar12 < 4) \|\| …) uVar36 = 0x47;` puis `… + 8) + 0xc) = uVar36;` | fiche 1 (fond) : frame 71 tant que `+0xec < 4` (72 si `UI+0x11fe8`, monde dino) |
+| `if (sVar12 == 4) { … + 0x18) + 0xc) = 0x30; … + 0x28) = 0x34; }` | fiche 3 : frame 48 et contre-frame 52 pour une famille complète |
+
+Contenu des frames de `24_004` (déduit des modules, `24_004.bin`) :
+
+| Frame | Modules | Empreintes |
+|---|---|---|
+| 93 | 4 vides (m90–m93) + m83 | 1 |
+| 94 | + m87 | 2 |
+| 95 | + m88 | 3 |
+| 96 | + m89 | 4 |
+
+Le client dessinait `93` en dur : le compteur restait donc à une empreinte.
+`companion.rs` calcule maintenant `paw_frame(state) = state + 92` avec
+`state = self.selection_state` (déjà posé par `set_selection_state` depuis
+`self.members`, la valeur `+0xec`). Test `paw_frame_follows_the_habitat_animal_count`.
+
+## 2. L'achat du bébé hors tutoriel
+
+`FUN_004e1838` est le gestionnaire du clic sur la fiche 3 de P6 ; il est
+appelé depuis `FUN_005e0850` sans condition de tutoriel. Il lit `+0xec` :
+
+- `== 1` (`bVar3`) ou un nid libre (`00643ad8`, `+0xc0 == 1`) : continue,
+- `== 4` : autre branche (famille complète),
+- puis prix (`00668864`, `0049ab18` clé `+0xec`, `0049ac34`), solde, et
+  `004e2368` qui demande P30 (`004cc148`).
+
+Le client n'appelait cette suite que dans l'état de guidage
+(`guide6 == GUIDE6_PANEL`) : après la fin du tutoriel, le clic sur la fiche 3
+tombait dans le vide. `hud.rs` ajoute `habitat_buy_click` (guide6 nul, hors
+`Stage::AnimalPanel`, fiche 3) qui rejoue `adopt_baby` puis ouvre P30 dans le
+tiroir (`DrawerPage::Nursery`, 004cc148). Test
+`habitat_buy_click_opens_the_adoption_outside_the_tutorial`.
+
+## 3. Ce qui reste ouvert
+
+- **Libellé « Bébé … »** : la fiche 12 en état 2/3 lit le champe 1 de
+  l'objet modèle (`ldp x2, x1, [x0, #0x8]` en 0x49f124) et bifurque sur les clés
+  `MessageContextButtonBabyReady`, `MessageContextButtonBreedInProg`,
+  `MessageContextButtonRecover` ; l'état 4 compose `MessageContextButtonChangeHabitat`
+  + ` \[%i]`. Aucune clé `.LANG` ne donne « Bébé paresseux » (recherche dans
+  `22.pak_001` : `OpenGraph_Baby_Ani` = « Bébé » seule, `MessageBreedingMenu_Baby`
+  = `%s`). Le nom du bébé reste donc à établir → `UNKNOWNS`.
+- **Image du bébé** : `48_000` (planche de `ani_sloth`) n'a que 4 animations,
+  toutes l'adulte ; aucune animation « bébé » n'a été trouvée pour ce modèle.
+  → `UNKNOWNS`.
+- Frame du fond (fiche 1) quand `+0xec == 4` : `*(undefined4 *)(lVar31 + 0x3c)`
+  dépend d'un objet non résolu. → `UNKNOWNS`.
