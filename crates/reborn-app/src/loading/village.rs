@@ -905,10 +905,16 @@ fn plot_layers(plots: &[(i32, i32)]) -> Vec<([f32; 2], usize)> {
     let Some(&(x, y)) = plots.first() else {
         return layers;
     };
-    let mut open = [[false; 16]; 9]; // 14 × 7 avec bord extérieur vide
+    let mut open = [[false; 16]; 9]; // 14 × 7 blocs de 7 × 7, bord vide
     for (row, line) in open[1..=7].iter_mut().enumerate() {
         for (col, cell) in line[1..=14].iter_mut().enumerate() {
-            *cell = plots.contains(&(x + 7 * col as i32, y + 7 * row as i32));
+            // Une parcelle `land_lock` mesure 7 × 14 tuiles : elle couvre
+            // deux blocs 7 × 7 superposés (`0068455c`, +0x13c / +0x13a).
+            let bx = x + 7 * col as i32;
+            let by = y + 7 * row as i32;
+            *cell = plots.iter().any(|&(px, py)| {
+                bx >= px && bx < px + 7 && by >= py && by < py + 14
+            });
         }
     }
     for row in 1..=7 {
@@ -3253,7 +3259,10 @@ mod tests {
             .iter()
             .filter_map(|&(pivot, frame)| matches!(frame, 39 | 40).then_some(pivot))
             .collect();
-        assert_eq!(pivots, [[-168., 252.], [0., 336.]]);
+        assert_eq!(
+            pivots,
+            [[-168., 252.], [0., 336.], [-336., 336.], [-168., 420.]]
+        );
     }
 
     #[test]
@@ -3265,14 +3274,24 @@ mod tests {
                 .map(|(_, f)| f)
                 .collect::<Vec<_>>()
         };
-        assert_eq!(frames(&[(0, 0)]), [39, 41, 43, 46, 49, 51, 53]);
+        // Une parcelle 7 × 14 couvre deux blocs 7 × 7 superposés.
         assert_eq!(
-            frames(&[(0, 0), (7, 0)]),
-            [39, 41, 43, 45, 51, 40, 41, 44, 47, 49, 51, 53]
+            frames(&[(0, 0)]),
+            [39, 41, 43, 46, 49, 53, 39, 42, 43, 46, 49, 51, 53]
         );
         assert_eq!(
-            frames(&[(0, 0), (0, 7)]),
-            [39, 41, 43, 46, 49, 53, 39, 42, 43, 46, 49, 51, 53]
+            frames(&[(0, 0), (7, 0)]),
+            [
+                39, 41, 43, 45, 40, 41, 44, 47, 49, 53, 39, 42, 43, 45, 51, 40, 42, 44, 47, 49,
+                51, 53
+            ]
+        );
+        assert_eq!(
+            frames(&[(0, 0), (0, 14)]),
+            [
+                39, 41, 43, 46, 49, 53, 39, 42, 43, 46, 49, 53, 39, 42, 43, 46, 49, 53, 39, 42,
+                43, 46, 49, 51, 53
+            ]
         );
     }
 
