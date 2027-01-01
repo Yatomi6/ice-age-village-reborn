@@ -1424,10 +1424,16 @@ mod tests {
             clear_background(BLACK);
             paint!(10_000);
             get_screen_data().export_png(&format!("{path}-panel.png"));
-            // Le bouton glands ouvre la confirmation (`00517a30`).
+            // La carte glands ouvre la confirmation (`00517a30`).
             {
                 let hud = screen.preview.as_mut().unwrap();
-                hud.land_panel_click(vec2(469., 295.), 1138);
+                assert!(matches!(
+                    hud.land_panel_click(vec2(472., 440.), 1138),
+                    intro::hud::LandPanelClick::Acorns {
+                        parcel: p,
+                        price: 0
+                    } if p == parcel
+                ));
                 hud.begin_land_purchase(parcel, 0, true).unwrap();
             }
             let price = screen.preview.as_ref().unwrap().land_price().unwrap();

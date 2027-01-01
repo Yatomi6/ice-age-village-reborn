@@ -320,13 +320,13 @@ impl Dialog {
 }
 
 
-/// Panneau d'achat d'une extension (P14, table `19_014`, `00516210`).
+/// Panneau d'achat d'une extension (P14, table `19_020`, `00516210`).
 ///
-/// Fiches : 2 fond (28_002 f37), 3 boîte d'icône (f78), 4 bouton vert
-/// (28_000 f4), 0 barre du bas (28_002 f42), 6 titre, 7 message, 5/1
-/// libellés des deux boutons. Les clés `.LANG` sont `MessageBuyExpansionTitle`,
-/// `MessageBuyExpansion`, et les prix portent l'icône inline `\[29]` (glands)
-/// ou `\[22]` (pièces, `24_000` f182, research 98).
+/// Fiches : 0 fond (30_003 f0), 1 croix (28_000 f12), 2 personnage
+/// (36_000 f2), 3 panneau interne (28_002 f16), 4 titre, 5 message,
+/// 6/12 cartes (28_001 f0) avec titre 7/13, barre verte et prix 8/9 et 14/15,
+/// illustration 10/16 (`24_004` f105). La troisième carte (18..23) n'est pas
+/// peinte : le monde glace n'a que deux monnaies (`00516210` variante 0).
 pub(super) enum PanelClick {
     None,
     Close,
@@ -336,8 +336,12 @@ pub(super) enum PanelClick {
 
 pub(super) struct Panel {
     rows: Vec<Vec<i16>>,
-    frames: Sprite,
-    green: Sprite,
+    background: Sprite,
+    inner: Sprite,
+    ui: Sprite,
+    cards: Sprite,
+    art: Sprite,
+    hero: Sprite,
     icon: Sprite,
     title: String,
     message: String,
@@ -350,21 +354,34 @@ pub(super) struct Panel {
 
 impl Panel {
     pub(super) fn load(cache: &Path, lang: &LoadedLang) -> Option<Self> {
-        let rows = records(&std::fs::read(cache.join("blobs/19_014.bin")).ok()?)?;
-        if rows.len() != 8 || rows[2][0] != 1 || rows[4][0] != 1 {
+        let rows = records(&std::fs::read(cache.join("blobs/19_020.bin")).ok()?)?;
+        if rows.len() != 26 || rows[0][0] != 1 || rows[6][0] != 1 || rows[12][0] != 1 {
             return None;
         }
-        let frames = Sprite::load(
+        let background = Sprite::load(cache, rows[0][5], &[rows[0][6] as usize])?;
+        let inner = Sprite::load(cache, rows[3][5], &[rows[3][6] as usize])?;
+        // Croix (fiche 1) et barres vertes des deux cartes (fiches 8 et 14).
+        let ui = Sprite::load(
             cache,
-            rows[2][5],
-            &[rows[0][6] as usize, rows[2][6] as usize, rows[3][6] as usize],
+            rows[1][5],
+            &[
+                rows[1][6] as usize,
+                rows[8][6] as usize,
+                rows[14][6] as usize,
+            ],
         )?;
-        let green = Sprite::load(cache, rows[4][5], &[rows[4][6] as usize])?;
-        let icon = Sprite::load(cache, 0, &[29, 105, 182])?;
+        let cards = Sprite::load(cache, rows[6][5], &[rows[6][6] as usize])?;
+        let art = Sprite::load(cache, rows[10][5], &[rows[10][6] as usize])?;
+        let hero = Sprite::load(cache, rows[2][5], &[rows[2][6] as usize])?;
+        let icon = Sprite::load(cache, 0, &[29, 182])?;
         Some(Self {
             rows,
-            frames,
-            green,
+            background,
+            inner,
+            ui,
+            cards,
+            art,
+            hero,
             icon,
             title: lang.get("MessageBuyExpansionTitle")?.to_owned(),
             message: lang.get("MessageBuyExpansion")?.to_owned(),
@@ -402,31 +419,45 @@ impl Panel {
 
     fn pos(&self, i: usize, w: i32) -> Vec2 {
         let r = &self.rows[i];
-        let x = i32::from(self.rows[2][2]);
+        let x = i32::from(self.rows[0][2]);
         vec2(f32::from(r[2]) + (x * w / 960 - x) as f32, f32::from(r[3]))
     }
 
-    fn inside(&self, i: usize, frame: usize, sheet: &Sprite, p: Vec2, w: i32) -> bool {
-        let Some(bounds) = sheet.header.frames.get(frame).and_then(|f| f.bounds) else {
-            return false;
-        };
+    fn rect(&self, i: usize, frame: usize, sheet: &Sprite, w: i32) -> Option<(f32, f32, f32, f32)> {
+        let bounds = sheet.header.frames.get(frame)?.bounds?;
         let origin = self.pos(i, w);
-        let x0 = origin.x + f32::from(bounds.x);
-        let y0 = origin.y + f32::from(bounds.y);
-        (x0..=x0 + f32::from(bounds.w)).contains(&p.x)
-            && (y0..=y0 + f32::from(bounds.h)).contains(&p.y)
+        Some((
+            origin.x + f32::from(bounds.x),
+            origin.y + f32::from(bounds.y),
+            f32::from(bounds.w),
+            f32::from(bounds.h),
+        ))
+    }
+
+    fn inside(&self, rect: (f32, f32, f32, f32), p: Vec2) -> bool {
+        (rect.0..=rect.0 + rect.2).contains(&p.x) && (rect.1..=rect.1 + rect.3).contains(&p.y)
     }
 
     pub(super) fn click(&self, p: Vec2, w: i32) -> PanelClick {
-        if self.inside(4, self.rows[4][6] as usize, &self.green, p, w) {
-            PanelClick::Acorns
-        } else if self.inside(0, self.rows[0][6] as usize, &self.frames, p, w) {
-            PanelClick::Coins
-        } else if self.inside(2, self.rows[2][6] as usize, &self.frames, p, w) {
-            PanelClick::None
-        } else {
-            PanelClick::Close
+        if self
+            .rect(1, self.rows[1][6] as usize, &self.ui, w)
+            .is_some_and(|r| self.inside(r, p))
+        {
+            return PanelClick::Close;
         }
+        if self
+            .rect(6, self.rows[6][6] as usize, &self.cards, w)
+            .is_some_and(|r| self.inside(r, p))
+        {
+            return PanelClick::Acorns;
+        }
+        if self
+            .rect(12, self.rows[12][6] as usize, &self.cards, w)
+            .is_some_and(|r| self.inside(r, p))
+        {
+            return PanelClick::Coins;
+        }
+        PanelClick::Close
     }
 
     pub(super) fn draw(&self, hud: &Habitat, screen: &LoadingScreen, size: [u32; 2]) {
@@ -448,17 +479,33 @@ impl Panel {
             hud.space,
             hud.line_height,
         );
-        self.frames
+        // Personnage à gauche, derrière le panneau.
+        self.hero
             .draw(self.rows[2][6] as usize, self.pos(2, w) * unit, unit);
-        self.green
-            .draw(self.rows[4][6] as usize, self.pos(4, w) * unit, unit);
-        self.frames
+        self.background
             .draw(self.rows[0][6] as usize, self.pos(0, w) * unit, unit);
+        self.inner
+            .draw(self.rows[3][6] as usize, self.pos(3, w) * unit, unit);
+        self.ui
+            .draw(self.rows[1][6] as usize, self.pos(1, w) * unit, unit);
+        for (bg, bar, art) in [(6usize, 8usize, 10usize), (12, 14, 16)] {
+            self.cards
+                .draw(self.rows[bg][6] as usize, self.pos(bg, w) * unit, unit);
+            self.ui
+                .draw(self.rows[bar][6] as usize, self.pos(bar, w) * unit, unit);
+            self.art
+                .draw(self.rows[art][6] as usize, self.pos(art, w) * unit, unit);
+        }
         let center = |i: usize| {
             let r = &self.rows[i];
             self.pos(i, w) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1))
         };
-        for (i, text) in [(6, self.title.as_str()), (7, self.message.as_str())] {
+        for (i, text) in [
+            (5, self.title.as_str()),
+            (4, self.message.as_str()),
+            (7, self.acorn_label.as_str()),
+            (13, self.coin_label.as_str()),
+        ] {
             let scale = (f32::from(self.rows[i][5]) / font.line_width(text)).min(1.);
             text_layer(
                 screen,
@@ -470,11 +517,9 @@ impl Panel {
                 scale,
             );
         }
-        for (i, label, price, frame) in [
-            (5, self.acorn_label.as_str(), self.acorns_price, 29usize),
-            (1, self.coin_label.as_str(), self.coins_price, 182),
-        ] {
-            let text = format!("{} {}", label, price);
+        for (i, price, frame) in [(9usize, self.acorns_price, 29usize), (15, self.coins_price, 182)]
+        {
+            let text = price.to_string();
             let advance = self
                 .icon
                 .header
@@ -488,7 +533,7 @@ impl Panel {
                 center(i) + vec2(-width * scale / 2., baseline(&screen.font_header, scale));
             let mut item = Item::new(Content::Text(&font, &text, Align::Left), at.to_array());
             item.scale = [scale; 2];
-            screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);
+            screen.paint(&compose(view, &[item]), [1.; 3], &screen.font_atlas);
             at.x += font.line_width(&text) * scale;
             self.icon.draw(frame, at * unit, unit * scale);
         }
