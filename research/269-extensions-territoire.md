@@ -88,22 +88,38 @@ applique le débit ensuite.
 
 ## 4 bis. Interface d'achat (P14) et animation d'ouverture
 
-### Panneau P14 (`19_014`, `00516210`)
+### Panneau P14 (`19_020`, `00516210`)
 
-Huit fiches : 2 fond `28_002` f37 (524 × 222), 3 boîte d'icône `28_002` f78
-(60 × 42), 4 bouton vert `28_000` f4 (310 × 72), 0 barre du bas `28_002`
-f42 (517 × 66), 6 titre (654 × 74), 7 message (651 × 67), 5 et 1 libellés
-des deux boutons (police 37). `00516210` choisit une variante selon le prix :
-3 (prix nul, première extension), 0 (glands, appel `0051713c(…,1,1)`) ou 2
-(autre monnaie) ; il joue `sfx_ui_select` et remplace la fiche de l'icône par
-la frame 105 de l'atlas `/24` (gland, `24_000`). Boutons :
-`MessageBuyExpansion1` (« Glands ») → `00517a30`, `MessageBuyExpansion2`
-(« Pièces ») → `00517870` ; titre `MessageBuyExpansionTitle`, message
-`MessageBuyExpansion`.
+Vingt-six fiches dans `19_020` : 0 fond `30_003` f0 (768 × 577), 1 croix
+`28_000` f12 (54 × 54) à (909, 92), 2 personnage `36_000` f2 (562 × 572)
+derrière le panneau, 3 panneau interne `28_002` f16 (564 × 422), 5 titre
+(650 × 63 à 266, 140) et 4 message (650 × 70 à 268, 205). Deux cartes
+monnaie (la troisième, fiches 18..23, n'est pas peinte : le monde glace n'a
+que deux monnaies) :
+- carte glands : fond 6 `28_001` f0 (214 × 258) à (382, 440), titre 7
+  (188 × 30), illustration 10 `24_004` f105 (177 × 108), barre verte 8
+  `28_000` f53 (214 × 55), prix 9 (177 × 47) ;
+- carte pièces : mêmes fiches 12, 13, 16, 14, 15 à x = 595.
+`00516210` choisit une variante selon la monnaie : 0 (glands et pièces,
+`00517a30` et `00517870`), 2 (pièces seules) ou 3 (prix nul, première
+extension) ; il joue `sfx_ui_select`. Libellés : titre
+`MessageBuyExpansionTitle`, message `MessageBuyExpansion`, cartes
+`MessageBuyExpansion1` (« Glands ») et `MessageBuyExpansion2` (« Pièces »),
+prix avec l'icône inline (`\[29]` gland, `\[22]` pièce).
 
 Le prix de chaque monnaie vient de `0051713c` : `param_2 = 1` (glands) donne
 les clés paires de `21_000` (0, 10, 20, …) et `param_2 = 0` (pièces) les clés
 impaires (0, 10 000, 50 000, …, 2 000 000 au compteur 16).
+
+### Sol des parcelles ouvertes (`0052ba68`, `00551b38`)
+
+La passe `plot_layers` balaie 14 colonnes et 7 lignes de blocs 7 × 7 depuis
+le premier pivot ouvert (`0052ba68`). Une parcelle `land_lock` mesure
+7 × 14 tuiles (`0068455c`, +0x13c / +0x13a), donc **deux blocs superposés** :
+un bloc (bx, by) est ouvert s'il existe une parcelle (px, py) telle que
+`px ≤ bx < px + 7` et `py ≤ by < py + 14`. Avant correction, seul le bloc du
+haut était marqué et la parcelle achetée laissait un rectangle de neige en
+biais avec une couture visible.
 
 ### Animation d'ouverture (`0051744c`, `004e590c`)
 
@@ -125,8 +141,9 @@ avec `0050f44c`, réécrit les verrous voisins et met à jour la quête.
   (écran → case → parcelle), `buy_land` (0x400 libéré sur 7 × 14, sol
   redessiné), `land_count`.
 - `crates/reborn-app/src/loading/hud.rs` et `land_dialog.rs` : panneau P14
-  (`19_014`) avec titre, message, bouton glands et bouton pièces portant le
-  prix et l'icône inline (`\[29]` / `\[22]`) ; puis confirmation P3
+  (`19_020`) avec personnage, fond, panneau interne, croix, titre, message,
+  deux cartes `28_001` avec illustration `24_004`, barre verte et prix +
+  icône inline (`\[29]` / `\[22]`) ; puis confirmation P3
   (`19_003`) avec `MessageLandExpansionConfirm`, refus
   `MessageIAP_Popup_ConnectionFailedCash` (`%s`) ; débit retenu sur le solde
   de glands (`land_spent`) ou de pièces (`land_coins_spent`).
@@ -143,10 +160,10 @@ avec `0050f44c`, réécrit les verrous voisins et met à jour la quête.
 ## 6. Limites et points ouverts
 
 - Le placement exact des widgets par `00516210` (décalages des libellés et
-  de l'icône de prix) n'est pas reproduit : la boîte d'icône centrale n'est
-  pas peinte, les libellés affichent le prix avec l'icône inline à la place
-  des clés `MessageBuyExpansion1/2`. Le son `sfx_scrat_expand` n'est pas joué
-  (aucune sortie audio dans le client).
+  de l'icône de prix) n'est pas reproduit au pixel : les positions viennent
+  des fiches de `19_020`, le prix est centré dans sa zone et la troisième
+  carte (fiches 18..23) n'est pas peinte. Le son `sfx_scrat_expand` n'est pas
+  joué (aucune sortie audio dans le client).
 - La remise VIP `LandExpansionPrice_Discount` n'est pas appliquée : le client
   n'a pas d'état VIP et le profil neuf est niveau VIP 0 (0 %).
 - Le déclencheur exact du tap dans l'interface d'origine (callback du

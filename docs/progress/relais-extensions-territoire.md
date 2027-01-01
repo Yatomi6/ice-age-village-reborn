@@ -6,9 +6,10 @@ Problème **B** des problèmes du 1er janvier 2027. Note complète :
 ## Ce qui est livré
 
 - **Geste** : clic sur une parcelle verrouillée adjacente (bord à bord) au
-  territoire, en jeu libre → panneau d'achat P14 (`19_014`) : titre, message,
-  bouton « Glands » avec le prix en glands, bouton « Pièces » avec le prix en
-  pièces. Un clic ouvre la confirmation P3 `MessageLandExpansionConfirm` ;
+  territoire, en jeu libre → panneau d'achat P14 (`19_020`) : personnage,
+  panneau, titre, message, deux cartes « Glands » et « Pièces » avec
+  illustration, barre verte et prix (icône inline). Un clic sur une carte
+  ouvre la confirmation P3 `MessageLandExpansionConfirm` ;
   `Oui` débite la monnaie, lance l'animation `58_004` (Scrat qui fissure la
   glace) sur la parcelle puis la libère à la fin ; `Plus tard` ferme.
   Solde insuffisant : message `MessageIAP_Popup_ConnectionFailedCash` (`%s`).
@@ -16,7 +17,8 @@ Problème **B** des problèmes du 1er janvier 2027. Note complète :
   (`0050f44c`), aucune diagonale ; parcelle dans la grille 98 × 98.
 - **Prix** (`0051713c`, table `21_000`) : première extension offerte (clé 0),
   puis 10, 20, …, 99 glands, 105 puis +5 jusqu'à 170, plafond 170.
-- **État** : grille (`0x400` libéré sur 7 × 14), sol redessiné ; carte locale
+- **État** : grille (`0x400` libéré sur 7 × 14), sol redessiné (une parcelle
+  couvre deux blocs de neige 7 × 7, `plot_layers`) ; carte locale
   `IceAgeMap` (`land_lock` premier mot i16 à 1) relue au chargement avec
   `REBORN_SAVE_ON=1`.
 - **Tests** : `reborn-core::land` (5 tests : adjacence, limites, clés de
