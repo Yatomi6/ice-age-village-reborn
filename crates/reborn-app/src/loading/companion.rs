@@ -752,6 +752,13 @@ fn panel_title(
     text_layer(screen, view, &screen.font_atlas, font, title, center, scale);
 }
 
+fn production_center(row: &[i16], pos: Vec2, hud: &Habitat) -> Vec2 {
+    pos + vec2(
+        f32::from(row[5] >> 1),
+        f32::from(row[6] >> 1) + baseline(&hud.labels.header, 1.),
+    )
+}
+
 fn edit_pos(rows: &[Vec<i16>], i: usize, w: i32) -> Vec2 {
     let x = i32::from(rows[1][2]);
     vec2(
@@ -850,7 +857,7 @@ impl Panel {
                                     .get(r[6] as usize)
                                     .is_some_and(|f| f.bounds.is_some())
                         })
-                        && [7, 12, 13]
+                        && [7, 9, 10, 12, 13]
                             .iter()
                             .all(|&i| p7.get(i).is_some_and(|r| r.len() == 16))
                 }),
@@ -971,6 +978,65 @@ impl Panel {
             .map(|i| i == index)
     }
 
+    // P6 et P7 réutilisent 0061a748 et le gabarit 016607c6 (recherches 98, 261).
+    fn draw_production(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        view: Viewport,
+        labels: &Font<'_>,
+        [timer_center, yield_center]: [Vec2; 2],
+        (remaining, value): (i64, Option<String>),
+    ) {
+        if remaining < 1 {
+            if let Some(ready) = &self.ready {
+                text_layer_tinted(
+                    screen,
+                    view,
+                    &hud.labels.texture,
+                    labels,
+                    ready,
+                    timer_center,
+                    1.,
+                    LABEL_TINT,
+                );
+            }
+        } else if let (Some(frame), Some(advance)) = (self.timer_icon, self.timer_advance) {
+            if let Some(time) = format_timer(
+                remaining,
+                self.second_singular.as_deref(),
+                self.second_plural.as_deref(),
+            ) {
+                icon_text(
+                    screen,
+                    view,
+                    &self.icons,
+                    frame,
+                    advance,
+                    labels,
+                    &hud.labels.texture,
+                    &time,
+                    timer_center,
+                    LABEL_TINT,
+                );
+            }
+        }
+        if let Some(value) = value {
+            icon_text(
+                screen,
+                view,
+                &self.icons,
+                YIELD_TEMPLATE_ICON,
+                self.yield_advance,
+                labels,
+                &hud.labels.texture,
+                &value,
+                yield_center,
+                LABEL_TINT,
+            );
+        }
+    }
+
     pub(super) fn draw_other(
         &self,
         hud: &Habitat,
@@ -1010,6 +1076,15 @@ impl Panel {
             panel_title(screen, view, &font, title, &rows[7], pos(7));
         }
         if let Some(labels) = hud.labels.font_with_map(screen.mapping.as_deref()) {
+            if let Some((remaining, coins)) = screen
+                .projection
+                .as_ref()
+                .and_then(|scene| scene.attraction_production(p6_clock::now_ms()))
+            {
+                let centers = [10, 9].map(|i| production_center(&rows[i], pos(i), hud));
+                let value = amount(&hud.quest_lang, coins).map(|v| format!("+{v}"));
+                self.draw_production(hud, screen, view, &labels, centers, (remaining, value));
+            }
             for (i, text) in [12, 13].into_iter().zip(&self.captions) {
                 let row = &rows[i];
                 let center = pos(i)
@@ -1125,12 +1200,6 @@ impl Panel {
         );
         // 005733e4 et 00572dbc, fiches 15 et 16, police 0x51f.
         if let Some(labels) = hud.labels.font_with_map(screen.mapping.as_deref()) {
-            let r = &self.rows[15];
-            let timer_center = pos(15)
-                + vec2(
-                    (r[5] >> 1) as f32,
-                    (r[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
-                );
             let Some(start) = screen.projection.as_ref().and_then(|s| s.habitat_start()) else {
                 return;
             };
@@ -1140,63 +1209,19 @@ impl Panel {
                 start,
                 p6_clock::now_ms() as i64,
             );
-            if remaining < 1 {
-                if let Some(ready) = &self.ready {
-                    text_layer_tinted(
-                        screen,
-                        view,
-                        &hud.labels.texture,
-                        &labels,
-                        ready,
-                        timer_center,
-                        1.,
-                        LABEL_TINT,
-                    );
-                }
-            } else if let (Some(frame), Some(advance)) = (self.timer_icon, self.timer_advance) {
-                if let Some(time) = format_timer(
-                    remaining,
-                    self.second_singular.as_deref(),
-                    self.second_plural.as_deref(),
-                ) {
-                    icon_text(
-                        screen,
-                        view,
-                        &self.icons,
-                        frame,
-                        advance,
-                        &labels,
-                        &hud.labels.texture,
-                        &time,
-                        timer_center,
-                        LABEL_TINT,
-                    );
-                }
-            }
             let bonus_pct = screen
                 .projection
                 .as_ref()
                 .map_or(0, |scene| i64::from(scene.deco_bonus_pct()));
-            if let Some(value) = self.yield_text_with(bonus_pct) {
-                let r = &self.rows[16];
-                let yield_center = pos(16)
-                    + vec2(
-                        (r[5] >> 1) as f32,
-                        (r[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
-                    );
-                icon_text(
-                    screen,
-                    view,
-                    &self.icons,
-                    YIELD_TEMPLATE_ICON,
-                    self.yield_advance,
-                    &labels,
-                    &hud.labels.texture,
-                    &value,
-                    yield_center,
-                    LABEL_TINT,
-                );
-            }
+            let centers = [15, 16].map(|i| production_center(&self.rows[i], pos(i), hud));
+            self.draw_production(
+                hud,
+                screen,
+                view,
+                &labels,
+                centers,
+                (remaining, self.yield_text_with(bonus_pct)),
+            );
             for (i, text) in [17, 18].into_iter().zip(&self.captions) {
                 let row = &self.rows[i];
                 let center = pos(i)
