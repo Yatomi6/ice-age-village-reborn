@@ -131,30 +131,20 @@ fn slot_origin(rows: &[Vec<i16>], index: usize) -> Option<Vec2> {
     (r[0] == 7).then(|| vec2(f32::from(r[2]), f32::from(r[3])))
 }
 
-/// Largeur logique d'une fenêtre 16:9 : `W × 640/H` tronqué, 1137 pour
-/// 1280 × 720 comme pour 1920 × 1080, la capture de référence.
-const REFERENCE_WIDTH: f32 = 1137.;
-
-/// Décalage à donner aux 12 slots pour qu'ils suivent le cadre quand la
-/// fenêtre n'est plus en 16:9.
+/// Décalage des 12 slots de l'inventaire : celui du panneau lui-même.
 ///
 /// `005536bc` étire le panneau avec `x·W/960 − x` sur l'ancre de la fiche 0
-/// (`x = 482`), mais les slots gardent leurs coordonnées de table (`word[10]
-/// = 0`, aucun parent résolu). À 1280 × 720 les deux Rendus coïncident avec la
-/// capture de référence ; à un autre rapport le cadre se décale par rapport à
-/// la grille. On rapporte donc le décalage à celui du 16:9 : nul à cette
-/// largeur (la référence reste exacte), égal à la dérive du cadre ailleurs.
+/// de `19_013` (`x = 482`). La grille de `19_013` suit ce décalage : la
+/// capture de référence montre le bouton « Place » de la première carte
+/// centré en 230,8 unités logiques, soit `145 + 88`, et la première case
+/// vide à 341 (`341 + 88 − 88`). À 1280 × 720 le décalage vaut 88.
 fn slot_shift(rows: &[Vec<i16>], w: i32) -> f32 {
     let Some(anchor) = rows.first().map(|r| f32::from(r[2])) else {
         return 0.;
     };
-    let shift = |width: f32| anchor * width / 960. - anchor;
-    shift(w as f32) - shift(REFERENCE_WIDTH)
+    anchor * w as f32 / 960. - anchor
 }
 
-/// Quantité imprimée sur la carte : `x%i` seulement si elle dépasse 1 et que
-/// le modèle n'est pas un habitat (`61cda4` teste `UI+0x1068[slot] > 1` puis
-/// `item+0x30 != 0`, le type).
 fn quantity_label(count: i32, kind: Option<u16>) -> Option<String> {
     (count > 1 && kind.is_some_and(|k| k != 0)).then(|| format!("x{count}"))
 }
@@ -495,6 +485,18 @@ impl Book {
                 })
                 .unwrap_or_default();
             *self.inventory_keys.borrow_mut() = items.iter().map(|(k, _)| k.clone()).collect();
+            // Fiche 3 de `19_013` : la grille est découpée au cadre du panneau
+            // (`73f004`), sinon les deux colonnes hors écran débordent.
+            let clip = quest::origin(rows, 3, w);
+            if let Some(clip) = clip {
+                let span = size(&rows[3]) * unit;
+                market::set_clip(Some((
+                    (clip.x * unit.x) as i32,
+                    (clip.y * unit.y) as i32,
+                    span.x as i32,
+                    span.y as i32,
+                )));
+            }
             for k in 0..SLOT_COUNT {
                 let Some(mut at) = slot_origin(rows, SLOT_LABELS + 3 * k) else {
                     continue;
@@ -552,15 +554,16 @@ impl Book {
                     label(0, text, at + CARD_PLACE, CARD_PLACE_WIDTH, false)
                 }
             }
+            market::set_clip(None);
             return;
         }
         let Some(index) = self.current else { return };
         let d = &self.entries[index];
-        // 5436e0 : la découpe de la grille est posée aux coordonnées de la
-        // fiche 42 elle-même, sans le décalage de panneau (`73f004(gfx,
-        // fiche42.x, 4db290(0x15, 42, 3), fiche42.w, fiche42.h)`), soit
-        // (19, 131, 910, 312) — et non (107, 131) comme la fiche dessinée.
-        let clip = xy(&rows[42]);
+        // Découpe de la grille : la fiche 42 (19, 131, 910, 312) suit le
+        // décalage du panneau comme le reste de `19_021`.
+        let Some(clip) = quest::origin(rows, 42, w) else {
+            return;
+        };
         let span = size(&rows[42]) * unit;
         market::set_clip(Some((
             (clip.x * unit.x) as i32,
@@ -710,16 +713,16 @@ fn les_douze_slots_de_l_inventaire_suivent_la_table() {
     assert_eq!(rows[SLOT_LABELS + 33][10], 0);
 }
 
-/// Le décalage de la grille est nul au rapport 16:9 de la capture de
-/// référence et suit le cadre ailleurs (`005536bc`, ancre 482).
+/// La grille suit le panneau : décalage `x·W/960 − x` de l'ancre 482.
 #[test]
-fn le_decalage_de_la_grille_suit_le_cadre_hors_16_9() {
+fn le_decalage_de_la_grille_suit_le_cadre() {
     let rows: Vec<Vec<i16>> = (0..60i16).map(|i| vec![1, i, 482, 0, 25, 0, 0]).collect();
-    // 1280 × 720 : largeur logique 1137, la grille ne bouge pas.
-    assert_eq!(slot_shift(&rows, 1137), 0.);
-    // 1280 × 800 : largeur 1024, le cadre glisse de 32, la grille suit
-    // (décalage négatif : 1024 < 1137).
-    let expected = 482. * 1024. / 960. - 482. - (482. * REFERENCE_WIDTH / 960. - 482.);
-    assert!((slot_shift(&rows, 1024) - expected).abs() < 0.01);
-    assert!(slot_shift(&rows, 1024) < 0.);
+    // 1280 × 720, 1920 × 1080 : largeur logique 1137, décalage 88.
+    for w in [1137, 1024] {
+        let expected = 482. * w as f32 / 960. - 482.;
+        assert!((slot_shift(&rows, w) - expected).abs() < 0.01);
+    }
+    assert!((slot_shift(&rows, 1137) - 88.9).abs() < 0.1);
+    // Fenêtre plus étroite que 960 : décalage négatif, la grille recule.
+    assert!(slot_shift(&rows, 853) < 0.);
 }
