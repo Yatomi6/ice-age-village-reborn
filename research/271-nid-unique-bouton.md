@@ -111,6 +111,10 @@ la demande de finir l'éclosion plus vite**, sans débit et sans second œuf.
   expiré, aucun achat ; P30 s'ouvre (`page = Nursery`) et, pour
   l'incubation seule, `nest_dialog = Some(Dialog::Instant)` sur le nid de
   l'espèce (`00671f6c`).
+  La fonction rend `true` comme un achat : l'appelant
+  (`loading.rs`, bras `ObjectAction::Buy`) retire la sélection de l'habitat
+  (`select_action(false)`), donc P6 ne réapparaît pas en revenant au
+  village.
 
 ## 5. Limites
 

@@ -17,7 +17,9 @@ fiche 13 (00572d74 → 006717d8 → 0072cb8c) et le refus d'achat (004e1838 →
 - Clic de la fiche 3 : sur un œuf en incubation ou expiré, aucun achat ni
   débit ; P30 s'ouvre et, pour l'incubation, la demande d'accélération
   (`MessageBreedingMenu_AskInstant`, 00671f6c) est posée sur le nid de
-  l'espèce. La nurserie garde un seul œuf.
+  l'espèce. La nurserie garde un seul œuf. L'habitat est désélectionné au
+  clic (comme après un achat) : en revenant au village, la fiche P6 n'est
+  pas rouverte.
 
 ## Vérifications
 
