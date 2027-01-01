@@ -88,3 +88,27 @@ packs `.amz` téléchargés (`~/Downloads/IceAgeVillage_*_ETC_*.amz`). Les packs
   capture hors écran reproductible du décor et du bateau.
 - Repères ajoutés pour ces captures : `Projection::placement_world`,
   `Projection::center_on_world`, `Site::model_index`.
+
+## Écran noir après la bascule de carte (corrigé)
+
+La bascule de carte recharge la scène (`Projection::load_map`) mais laissait
+son `Passage` vierge : `Passage::sample` rend alors `None`, plus aucune scène
+n'est peinte et l'écran reste noir pendant la transition du niveau 11.
+`reload_map_if_needed` relance maintenant le passage sur la scène rechargée
+(`scene.passage.begin(…)`, même rôle que `004bb754`).
+
+Vérifié en jeu (écran virtuel, captures hors dépôt) : niveau 1 → menu `F1`,
+onglet *Progression*, ligne *Niveau* → dix fois `Droite` jusqu'au niveau 11,
+`CONTINUER`, répliques, puis niveau 14 → la transition `Dialog_BGTransition_*`
+se joue, le décor bascule sur `start_update.data` (`carte 2 : 454 objets`) et
+le village est affiché sans écran noir ; en glissant la carte vers l'ouest le
+bateau `spe_pirate` est là, peint sur l'eau.
+
+## Panoramiques de la transition (`00507fac`)
+
+`00507fac` déplace la caméra avant les sept répliques : `006f3e5c` vers la
+case `(-4, 7)` (la glace), attente `0x5dc` (1500 ms), puis vers `(-16, 21)`
+(la mer où arrive le bateau), attente 1000 ms. Le client fait glisser la vue
+sur ces deux cases (deux pas : 0–4000 ms, puis au-delà), via
+`Projection::glide_to_world` (`00869bcc`, `MOVE` ms). L'étape intermédiaire
+`006f3cec(…, "/58", …)` reste hors client : U110.

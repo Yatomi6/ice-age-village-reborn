@@ -50,6 +50,10 @@ struct Story {
     dialogue: super::super::Dialogue,
     focus: Cell<Option<u32>>,
     start: u64,
+    /// Série `.LANG` jouée : la transition de décor (100) déplace la caméra.
+    series: u32,
+    /// Étape de panoramique déjà posée (`00507fac` : deux cibles).
+    pan: Cell<Option<u8>>,
     /// Variante de carte à charger quand ce récit se termine.
     map: Option<u8>,
 }
@@ -229,6 +233,21 @@ impl Levels {
         if let (Some(actor), Some(scene)) = (story.focus.take(), &screen.projection) {
             scene.focus_story_actor(actor)
         }
+        // 00507fac : la caméra part sur la case (-4, 7) (la glace qui craque),
+        // tient 2500 + 1500 ms, puis part sur (-16, 21), la mer où le bateau
+        // arrive, avant les sept répliques.
+        if story.series == 100 {
+            let age = now.saturating_sub(story.start);
+            let step = u8::from(age >= 4000);
+            if story.pan.get() != Some(step) {
+                story.pan.set(Some(step));
+                if let Some(scene) = &screen.projection {
+                    let (row, col) = if step == 0 { (7, -4) } else { (21, -16) };
+                    let [x, y] = super::super::village::tile_world(row, col);
+                    scene.glide_to_world(x, y, now);
+                }
+            }
+        }
         if now >= story.start {
             story.dialogue.draw(screen, size, now)
         }
@@ -324,6 +343,8 @@ impl Habitat {
             dialogue,
             start,
             focus: Cell::new(plan.actor),
+            series: plan.series,
+            pan: Cell::new(None),
             map: map_after_series(plan.series),
         })
     }

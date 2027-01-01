@@ -1016,7 +1016,7 @@ fn outline_offsets(zoom: f32) -> [[f32; 2]; 8] {
 const GROUND: u32 = u16::MAX as u32 + 1; // identifiant interne hors des modèles
 
 // 00662980 et 0066338c, carte standard.
-fn tile_world(row: i32, col: i32) -> [f32; 2] {
+pub(super) fn tile_world(row: i32, col: i32) -> [f32; 2] {
     GRID.project([
         (-48 + 7 * (row + col)) as f32,
         (18 + 7 * (row - col)) as f32,
@@ -1136,13 +1136,15 @@ fn prepare_building(
     let (model_index, model) = elements.iter().enumerate().find(|(_, e)| e.name == name)?;
     let id = model.sprite_id;
     let sheet = match sheets.entry(id) {
-        std::collections::btree_map::Entry::Vacant(slot) => slot.insert(match Sheet::load(cache, id) {
-            Some(sheet) => sheet,
-            None => {
-                eprintln!("planche {id} refusee pour {name}");
-                return None;
-            }
-        }),
+        std::collections::btree_map::Entry::Vacant(slot) => {
+            slot.insert(match Sheet::load(cache, id) {
+                Some(sheet) => sheet,
+                None => {
+                    eprintln!("planche {id} refusee pour {name}");
+                    return None;
+                }
+            })
+        }
         std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
     };
     let h = &sheet.header;
@@ -1255,7 +1257,10 @@ impl Projection {
         let mut roads = std::collections::BTreeSet::new();
         for o in &map.objects {
             let Some(model) = elements.iter().find(|m| m.name == o.name) else {
-                eprintln!("carte {index} : modele {} absent de 21_001 (controle routes)", o.name);
+                eprintln!(
+                    "carte {index} : modele {} absent de 21_001 (controle routes)",
+                    o.name
+                );
                 return None;
             };
             if (model.type_, model.subtype) == (2, 2)
@@ -1275,7 +1280,10 @@ impl Projection {
         if let Some(sheet) = Sheet::with_factor(cache, 604, 1.33) {
             sheets.insert(604, sheet);
         }
-        eprintln!("carte {index} : {} objets dans le fichier", map.objects.len());
+        eprintln!(
+            "carte {index} : {} objets dans le fichier",
+            map.objects.len()
+        );
         let mut objects = Vec::new();
         let mut prepare =
             |name: &str, x, y| prepare_building(cache, &elements, &mut sheets, &roads, name, x, y);
@@ -1611,8 +1619,7 @@ impl Projection {
             sheet.header.frames.len(),
             DEFAULT_TICK_MS,
         )
-        .map(|t| t.cycle_ms())
-        else {
+        .map(|t| t.cycle_ms()) else {
             return false;
         };
         // Land lock 7 × 14 : pivot `project(x + 7, y + 14)` (`pose_world`).
@@ -1906,6 +1913,16 @@ impl Projection {
             .iter()
             .find(|p| p.site.as_ref().is_some_and(|s| s.model_index() == index))
             .map(|p| p.world)
+    }
+
+    /// 006f3e5c : panoramique de `00507fac` (transition de décor du niveau 11)
+    /// vers une position monde, en glissant depuis le centre courant
+    /// (`00869bcc`, `MOVE` ms). Le premier appel pose le centre.
+    pub(super) fn glide_to_world(&self, x: f32, y: f32, now: u64) {
+        let target = Vec2::new(x, y);
+        let mut pan = self.pan.get().unwrap_or_else(|| Pan::new(target));
+        pan.glide(target, now);
+        self.pan.set(Some(pan));
     }
 
     /// Outil de capture : centre la caméra sur une position monde.

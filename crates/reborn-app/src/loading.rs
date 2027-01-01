@@ -599,9 +599,7 @@ impl LoadingScreen {
         // `land_lock` à 1) : `004c743c` les rouvre au chargement.
         let saved_plots = profile_path
             .as_deref()
-            .map(|path| {
-                profile::load_plots_for_world(path, reborn_core::collections::World::Ice)
-            })
+            .map(|path| profile::load_plots_for_world(path, reborn_core::collections::World::Ice))
             .unwrap_or_default();
         let projection = Some(village::Projection::load(cache, true, &saved_plots)?);
         let preview = Some(intro::hud::Habitat::load(
@@ -1507,11 +1505,9 @@ impl LoadingScreen {
             return;
         }
         if let Some(path) = &profile_path {
-            if let Err(err) = profile::store_plot_for_world(
-                path,
-                reborn_core::collections::World::Ice,
-                parcel,
-            ) {
+            if let Err(err) =
+                profile::store_plot_for_world(path, reborn_core::collections::World::Ice, parcel)
+            {
                 eprintln!(
                     "Extension non enregistrée dans IceAgeMap ({}): {err}",
                     path.display()
@@ -1560,8 +1556,18 @@ impl LoadingScreen {
             .map(|path| profile::load_plots_for_world(path, reborn_core::collections::World::Ice))
             .unwrap_or_default();
         match village::Projection::load_map(cache, true, &saved, want) {
-            Some(scene) => {
-                eprintln!("Carte {} : {}", want, village::Projection::map_file(want).unwrap_or("?"));
+            Some(mut scene) => {
+                eprintln!(
+                    "Carte {} : {}",
+                    want,
+                    village::Projection::map_file(want).unwrap_or("?")
+                );
+                // `004bb754` relance le passage sur la scène rechargée :
+                // sans `begin`, `Passage::sample` rend `None` et l'écran
+                // restait noir (aucune scène peinte).
+                scene
+                    .passage
+                    .begin((macroquad::time::get_time() * 1000.) as u64);
                 self.map_shown = want;
                 self.projection = Some(scene);
             }
@@ -1989,15 +1995,15 @@ mod tests {
     #[ignore = "cache privé requis"]
     fn la_carte_mise_a_jour_porte_le_bateau_pirate() {
         let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
-        assert_eq!(
-            village::Projection::map_file(1),
-            Some("amz/start.data")
-        );
+        assert_eq!(village::Projection::map_file(1), Some("amz/start.data"));
         assert_eq!(
             village::Projection::map_file(2),
             Some("amz/start_update.data")
         );
-        assert_eq!(village::Projection::map_file(6), Some("amz/start_dino.data"));
+        assert_eq!(
+            village::Projection::map_file(6),
+            Some("amz/start_dino.data")
+        );
         assert_eq!(village::Projection::map_file(0), None);
         let text = std::fs::read_to_string(cache.join("amz/start_update.data")).unwrap();
         let map = reborn_formats::village::parse_village(&text).unwrap();
@@ -2022,7 +2028,9 @@ mod tests {
             if path.extension().is_none_or(|e| e != "amz") {
                 continue;
             }
-            let Ok(data) = std::fs::read(&path) else { continue };
+            let Ok(data) = std::fs::read(&path) else {
+                continue;
+            };
             for e in reborn_formats::amz::extract_amz(&data) {
                 if names.iter().any(|n| *n == e.name) && e.data.len() > 4096 {
                     eprintln!(
@@ -2081,7 +2089,11 @@ mod tests {
         }
         for name in ["58.pak_007", "60_007", "60_000"] {
             match load_header(&cache, name) {
-                Some(h) => eprintln!("{name} : {} anims, {} frames", h.anims.len(), h.frames.len()),
+                Some(h) => eprintln!(
+                    "{name} : {} anims, {} frames",
+                    h.anims.len(),
+                    h.frames.len()
+                ),
                 None => eprintln!("{name} : illisible"),
             }
         }
@@ -2101,7 +2113,14 @@ mod tests {
         macroquad::Window::from_config(conf, async move {
             next_frame().await;
             let loaded = village::Projection::load_map(&cache, false, &[], 2);
-            eprintln!("carte 2 : {}", if loaded.is_some() { "chargee" } else { "refusee" });
+            eprintln!(
+                "carte 2 : {}",
+                if loaded.is_some() {
+                    "chargee"
+                } else {
+                    "refusee"
+                }
+            );
             assert!(loaded.is_some(), "start_update.data non chargeable");
         });
     }
@@ -2187,13 +2206,10 @@ mod tests {
             screen.projection =
                 Some(village::Projection::load_map(&cache, false, &[], map).unwrap());
             screen.projection.as_mut().unwrap().passage.begin(0);
-            match std::env::var("REBORN_TEST_OBJ").ok().and_then(|name| {
-                screen
-                    .projection
-                    .as_ref()
-                    .unwrap()
-                    .placement_world(&name)
-            }) {
+            match std::env::var("REBORN_TEST_OBJ")
+                .ok()
+                .and_then(|name| screen.projection.as_ref().unwrap().placement_world(&name))
+            {
                 Some([x, y]) => screen.projection.as_mut().unwrap().center_on_world(x, y),
                 None => screen.projection.as_mut().unwrap().center_on_village(),
             }
