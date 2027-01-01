@@ -293,19 +293,24 @@ impl Projection {
         else {
             return false;
         };
-        family.arrival.set(Some((7, now)));
+        family.adult.set(Some(AdultArrival::new(7, now)));
         true
     }
 
     pub(in crate::loading) fn join_selected_pair(&self, now: u64) {
         if let Edit::Selected(index) = self.edit {
-            self.join_pair(index, now);
+            if let Some(r) = self.families.get(&index) {
+                r.adult.set(Some(AdultArrival::new(7, now)));
+            }
         }
     }
 
-    pub(in crate::loading) fn join_pair(&self, index: usize, now: u64) {
+    pub(in crate::loading) fn restore_family(&self, index: usize, members: i32, now: u64) {
         if let Some(family) = self.families.get(&index) {
-            family.arrival.set(Some((7, now)));
+            family.adult.set(None);
+            family
+                .arrival
+                .set(Some((if members >= 2 { 7 } else { 1 }, now)));
         }
     }
 
@@ -588,7 +593,9 @@ impl Projection {
             .get(&index)
             .or(self.residents.as_ref())
             .map_or(1, |r| {
-                if matches!(r.arrival.get(), Some((7, _))) {
+                if matches!(r.arrival.get(), Some((7, _)))
+                    || r.adult.get().is_some_and(|a| a.effect == 7)
+                {
                     2 + r.babies.iter().filter(|b| b.get().is_some()).count() as i32
                 } else {
                     1
@@ -1439,7 +1446,7 @@ fn inventaire_journey() {
         hud.book_release_at(at, width);
         assert!(hud.inventory_order());
         let scene = screen.projection.as_mut().unwrap();
-        hud.begin_purchase(scene);
+        hud.begin_purchase(scene, now);
         assert!(scene.moving());
         // Confirmation de la pose : l'objet reste et l'inventaire est débité.
         hud.finish_placement(scene, true, now);
@@ -1591,7 +1598,7 @@ fn enlever_habitat_journey() {
         hud.book_release_at(vec2(146., 335.), width);
         assert!(hud.inventory_order());
         let scene = screen.projection.as_mut().unwrap();
-        hud.begin_purchase(scene);
+        hud.begin_purchase(scene, now);
         assert!(scene.moving());
         hud.finish_placement(scene, true, now);
         let scene = screen.projection.as_mut().unwrap();

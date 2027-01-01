@@ -2508,10 +2508,11 @@ impl Habitat {
     pub(in crate::loading) fn begin_purchase(
         &mut self,
         scene: &mut crate::loading::village::Projection,
+        now: u64,
     ) {
         if let Some(order) = self.pending_pair.take() {
             if self.affordable(&order)
-                && scene.join_market_pair(&order.name, (get_time() * 1000.) as u64)
+                && scene.join_market_pair(&order.name, now)
             {
                 self.purchases[order.slot] += order.cost;
                 if self.habitat_entity.as_deref() == Some(&order.name) {
@@ -2556,12 +2557,9 @@ impl Habitat {
                     // L'objet quitte l'inventaire quand la pose est validée.
                     let count = scene.inventory().get(&order.name).copied();
                     scene.take_inventory(&order.name, now);
-                    if scene
-                        .arrive_family(&self.quest_cache, &order.name, index, now)
-                        .is_some()
-                        && count.is_some_and(|n| n >= 2)
-                    {
-                        scene.join_pair(index, now);
+                    if let Some(count) = count {
+                        scene.arrive_family(&self.quest_cache, &order.name, index, now);
+                        scene.restore_family(index, count, now);
                     }
                 } else {
                     self.purchases[order.slot] += order.cost;

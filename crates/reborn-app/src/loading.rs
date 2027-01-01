@@ -915,7 +915,7 @@ impl LoadingScreen {
             hud.sync_animals(scene);
             if hud.menu_open() {
                 hud.release_at(size, point, hud_elapsed, None);
-                hud.begin_purchase(scene);
+                hud.begin_purchase(scene, now);
                 if let Some(name) = hud.apply_menu_language() {
                     self.naming.borrow_mut().default_name = name;
                 }
@@ -982,7 +982,7 @@ impl LoadingScreen {
             if hud.inventory_order() {
                 // 498d84 : la carte de l'inventaire passe l'objet en pose
                 // (`00497fc8`) ; l'aperçu remplace la page du tiroir.
-                hud.begin_purchase(scene);
+                hud.begin_purchase(scene, now);
                 return true;
             }
             if !advanced && free && !placing {

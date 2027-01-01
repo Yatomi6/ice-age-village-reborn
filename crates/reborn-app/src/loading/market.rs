@@ -1525,7 +1525,7 @@ fn market_tabs_capture() {
         // 004dcfd0 : l'achat enchaîne sur la pose de l'habitat, comme une
         // attraction.
         let order = hud.order.clone().expect("commande d'animal");
-        hud.begin_purchase(&mut scene);
+        hud.begin_purchase(&mut scene, 100000);
         assert!(scene.moving(), "aperçu de pose de l'animal");
         clear_background(BLACK);
         scene
@@ -1549,11 +1549,37 @@ fn market_tabs_capture() {
         assert_eq!(hud.members.get(), membres, "l'habitat acheté a sa famille");
         // 0070bdd0 : la famille de l'habitat acheté est dessinée.
         assert!(scene.has_family(), "famille de l'habitat acheté");
-        clear_background(BLACK);
-        scene
-            .draw(size, 100000, Stage::Exhausted, false, false, false)
-            .unwrap();
-        get_screen_data().export_png(&format!("{root}/village-animal.png"));
+        let arrival = |scene: &crate::loading::village::Projection,
+                       hud: &Habitat,
+                       start: u64,
+                       effect,
+                       label: &str| {
+            assert_eq!(scene.playing_adult(&order.name), None);
+            let mut shown = false;
+            for now in (start..start + 10000).step_by(50) {
+                scene.sync_births(hud, now);
+                scene.update_camera(now, Stage::Exhausted, false).unwrap();
+                if let Some(active) = scene.playing_adult(&order.name) {
+                    assert_eq!(active, effect);
+                    if !shown {
+                        shown = true;
+                        clear_background(BLACK);
+                        scene
+                            .draw(size, now, Stage::Exhausted, false, false, false)
+                            .unwrap();
+                        get_screen_data().export_png(&format!("{root}/{label}-effet.png"));
+                    }
+                }
+            }
+            assert!(shown);
+            assert_eq!(scene.playing_adult(&order.name), None);
+            clear_background(BLACK);
+            scene
+                .draw(size, start + 10000, Stage::Exhausted, false, false, false)
+                .unwrap();
+            get_screen_data().export_png(&format!("{root}/{label}.png"));
+        };
+        arrival(&scene, &hud, 100000, 2, "village-animal");
         // Rachat sur le même onglet et au même niveau après la pose.
         let name = &order.name;
         assert_eq!(hud.other_members.borrow().get(name), Some(&1));
@@ -1574,17 +1600,14 @@ fn market_tabs_capture() {
         hud.menu_drag(cible.1, width, true);
         assert!(hud.release_at(size, cible.1 * unit, 2000, None));
         assert!(hud.order.is_none());
-        hud.begin_purchase(&mut scene);
+        hud.begin_purchase(&mut scene, 110000);
         assert!(!scene.moving());
         assert_eq!(scene.animal_names().filter(|n| *n == name).count(), 1);
         assert_eq!(hud.family_count(name), 2);
         assert_eq!(hud.members.get(), membres);
         assert_eq!(hud.wallet(family)[mate.slot], after[mate.slot] - mate.cost);
         let after = hud.wallet(family);
-        scene
-            .draw(size, 110000, Stage::Exhausted, false, false, false)
-            .unwrap();
-        get_screen_data().export_png(&format!("{root}/compagnon-village.png"));
+        arrival(&scene, &hud, 110000, 7, "compagnon-village");
         hud.open_catalog(0, 3000).unwrap();
         let market = hud.market.as_ref().unwrap();
         assert_eq!(market.family_offer(name), Some(FamilyOffer::Baby(2)));
@@ -1612,7 +1635,7 @@ fn market_tabs_capture() {
         hud.market.as_mut().unwrap().drag(special.1, width, true);
         assert!(hud.release_at(size, special.1 * unit, 3000, None));
         assert!(hud.order.is_some(), "ordre de pose du bâtiment spécial");
-        hud.begin_purchase(&mut scene);
+        hud.begin_purchase(&mut scene, 100000);
         assert!(scene.moving(), "aperçu de pose du bâtiment spécial");
         hud.finish_placement(&mut scene, true, 200000);
         assert!(!scene.moving());
@@ -1707,7 +1730,7 @@ fn market_repurchase_with_three_members() {
         let before = hud.wallet(family);
         hud.menu_drag(p, width, true);
         assert!(hud.release_at(size, p * unit, now, None));
-        hud.begin_purchase(&mut scene);
+        hud.begin_purchase(&mut scene, now);
         assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
         assert!(!scene.moving() && hud.order.is_none());
         let after = hud.wallet(family);

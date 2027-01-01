@@ -1009,7 +1009,7 @@ fn menu_capture() {
                                 hud.menu_drag(at, width, true);
                                 click(&mut hud, at);
                                 let order = hud.order.clone().expect("commande");
-                                hud.begin_purchase(&mut scene);
+                                hud.begin_purchase(&mut scene, 100000);
                                 assert!(scene.moving());
                                 if confirm {
                                     clear_background(BLACK);

@@ -428,6 +428,24 @@ fn shown(herd: &walkers::Herd, rank: Option<usize>, fixed: ([f32; 2], usize)) ->
     }
 }
 
+// 0070bd80 : lecteur indépendant par habitat, avant le démarrage de +118.
+#[derive(Clone, Copy)]
+struct AdultArrival {
+    clock: reborn_core::tutorial::PlacementClock,
+    last: u64,
+    effect: usize,
+}
+
+impl AdultArrival {
+    fn new(effect: usize, now: u64) -> Self {
+        Self {
+            clock: reborn_core::tutorial::PlacementClock::armed(),
+            last: now,
+            effect,
+        }
+    }
+}
+
 struct Residents {
     species: String,
     sheet: u16,
@@ -437,6 +455,8 @@ struct Residents {
     birth: std::cell::Cell<bool>,
     babies: [std::cell::Cell<Option<u64>>; 2],
     arrival: std::cell::Cell<Option<(usize, u64)>>,
+    adult: std::cell::Cell<Option<AdultArrival>>,
+    first_start: std::cell::Cell<Option<u64>>,
     second_offset_ms: u64,
 }
 
@@ -1048,6 +1068,8 @@ fn residents_of(
             birth: Default::default(),
             babies: Default::default(),
             arrival: Default::default(),
+            adult: Default::default(),
+            first_start: Default::default(),
             second_offset_ms,
         },
         sheet,
@@ -1437,7 +1459,7 @@ impl Projection {
             return None;
         }
         let (family, sheet) = residents_of(cache, model)?;
-        family.arrival.set(Some((2, now)));
+        family.adult.set(Some(AdultArrival::new(2, now)));
         self.sheets.insert(model.v12c, sheet);
         self.families.insert(index, family);
         Some(())
@@ -1505,7 +1527,7 @@ impl Projection {
                 continue;
             }
             let age = match rank {
-                0 => age,
+                0 => r.first_start.get().map_or(age, |t| now.saturating_sub(t)),
                 1 => age + r.second_offset_ms,
                 _ => now.saturating_sub(r.babies[rank - 2].get()?),
             };
@@ -1546,7 +1568,11 @@ impl Projection {
             items.push(item);
         }
         let birth = r.birth.get() && count > 2;
-        if birth || (playing && obj.residents) {
+        let adult = r
+            .adult
+            .get()
+            .is_some_and(|a| a.clock == reborn_core::tutorial::PlacementClock::Playing);
+        if birth || adult || (playing && obj.residents) {
             let (effect, age) = if birth {
                 (2, now.saturating_sub(r.babies[count - 3].get()?))
             } else {
@@ -1585,7 +1611,6 @@ impl Projection {
     pub(super) fn family(&self) -> Option<reborn_core::tutorial::FirstFamily> {
         self.family
     }
-
 
     fn first_rect(sheet: &Sheet, animation: usize) -> Option<&reborn_formats::bsprite::Rect> {
         let h = &sheet.header;
