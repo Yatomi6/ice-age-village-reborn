@@ -32,16 +32,19 @@ il le ré-ouvrait à chaque tour et `F1` semblait ne pas fermer.
 ## Onglets
 
 Le panneau est découpé en cinq onglets, pour tenir dans 1280×720 sans
-défilement (hauteur maximale mesurée : onglet *Temps*, 390 unités de
-référence sur 640) :
+défilement :
 
 | Onglet | Lignes |
 |---|---|
-| **Ressources** | Pièces, Glands, Coeurs (champ du solde visé, `−` `+` `0`) |
-| **Gains** | XP gagnée x, Pièces récoltées x (champ, `−` `+`) |
-| **Temps** | Gel, Vitesse, avances, puis les trois diviseurs de durée |
+| **Ressources** | Porte-monnaie : Pièces, Glands, Coeurs (champ du solde visé, `−` `+` `0`) |
+| **Gains** | Multiplicateurs : XP gagnée, Pièces récoltées (champ, `−` `+`) |
+| **Temps** | Horloge de jeu (Gel, Vitesse, avance, champ minutes) puis Durées de production (animaux, attractions, décors) |
 | **Progression** | Niveau (champ, `+1` `-1` `XP plein`), Tutoriel (`Sauter le tuto`) |
-| **Session** | `capture`, `réinitialiser` |
+| **Session** | Préréglages, capture, réinitialiser, panneau, aide |
+
+Chaque onglet porte son **compteur** (`1/5` … `5/5`, en haut à droite de la
+barre d'onglets) et un **badge** (un point bleu) quand l'un de ses réglages est
+actif : le propriétaire voit d'un coup d'œil ce qui est modifié.
 
 Sous la barre d'onglets, une **ligne d'état** toujours visible donne l'horloge
 de jeu et les réglages actifs, par exemple :
@@ -50,20 +53,27 @@ de jeu et les réglages actifs, par exemple :
 Horloge 2027-01-02 16:09 UTC | gelé | x2 | +1 j 1 h
 ```
 
-La plaque s'élargit pour contenir cette ligne (600 unités au minimum, 900 au
-plus, l'espace de référence du HUD) ; les onglets et les colonnes de boutons
-sont fixes, seule la plaque du fond suit.
+La **grille est la même pour tous les onglets** : libellé à gauche, valeur en
+champ, puis deux colonnes de boutons à des abscisses fixes (`COL_VALUE`,
+`COL_CTRL`). La largeur du panneau va de 560 à 800 unités de référence (900 au
+plus) et la hauteur suit l'onglet affiché ; rien n'est calculé à la main, tout
+vient de `lay()` (fonction pure, testée sans écran).
 
 ### Raccourcis clavier
 
 | Touche | Effet |
 |---|---|
-| `F1` | ouvre / ferme le panneau (déjà en place) |
+| `F1` | ouvre / ferme le panneau |
 | `1` … `5` | affiche l'onglet correspondant (dans l'ordre ci-dessus) |
-| `Tab` | onglet suivant ; **pendant une saisie**, valide la valeur et ouvre le champ suivant du même onglet |
+| `Haut` / `Bas` | ligne sélectionnée (`Tab` / `Maj+Tab` font la même chose) |
+| `Gauche` / `Droite` | ajuste la valeur de la ligne (pas précédent / suivant) |
+| `Entrée` | ouvre la saisie du champ, ou **active** la ligne |
+| `Espace` | bascule un réglage à deux états (`Gel`) |
 | `Échap` | annule la saisie en cours ; sinon **ferme le panneau** |
-| `Entrée` | valide la valeur saisie |
+| `?` | ouvre / ferme l'aide-mémoire |
+| `Ctrl+C` | copie `libellé : valeur` de la ligne sélectionnée sur la sortie d'erreurs |
 | `Retour arrière` | efface le dernier chiffre du champ |
+| molette | onglet précédent / suivant (jamais la caméra du village) |
 
 `Échap` est traité par le panneau **avant** le client : une ligne de `main.rs`
 (`!debug_menu::took_escape()`) empêche la fermeture de l'application quand le
@@ -71,6 +81,30 @@ panneau a consommé la touche. Panneau fermé, `Échap` quitte comme avant.
 
 Les touches `1`…`5` et `Tab` sont lues par `is_key_pressed`, sans vider la file
 de caractères : elles ne prennent rien au jeu quand aucun champ n'est ouvert.
+
+La **ligne sélectionnée** est peinte d'un fond bleuté et d'un liseré à gauche :
+c'est elle que `Haut`/`Bas`, `Entrée` et `Ctrl+C` visent. La sélection est
+gardée par onglet (`State::selected[5]`).
+
+### Préréglages, aide, déplacement
+
+- **Préréglages de session** (onglet *Session*) : `Profil jeu libre`
+  (niveau 10, 50 000 pièces, 1 000 glands, par les mêmes réglages que les
+  onglets), `Temps x10`, `Tout remettre à zéro`. Aucun n'écrit de valeur qui
+  ne soit un réglage de ce panneau.
+- **Aide-mémoire** (`?` en haut à droite, ou la ligne *Aide*, ou la touche `?`) :
+  un panneau opaque par-dessus, liste des touches puis l'effet de chaque
+  réglage affiché (`RowSpec::effect`, une ligne par réglage). Fermé par
+  `?`/`Échap`/clic sur la croix.
+- **Déplacer** : la barre de titre se **glisse** à la souris (le panneau suit
+  le pointeur, borné à l'écran) ; la ligne *Panneau* donne la position en
+  unités de référence et `Recentrer` la remet à (16, 74).
+- **Boutons tenus** : un appui maintenu sur `+`/`−` répète l'action après
+  420 ms, puis toutes les 60 ms. Seul l'appui est journalisé (`apply`), la
+  répétition passe par `apply_quiet` : une seule ligne par clic dans le journal.
+- **États** : survol, appui, actif (badge, onglet) et désactivé (bouton gris,
+  aucun effet : `0` quand le solde est déjà à zéro, `Recentrer` quand le
+  panneau est à sa place, `réinitialiser` quand rien n'est réglé).
 
 ## Saisie au clavier
 
@@ -115,6 +149,9 @@ la sortie d'erreurs (`Menu debug : …`).
 | Niveau | champ, `+1` `-1` `XP plein` | — | `Habitat::debug_command` : `game.level`/`game.xp` ; `+1` passe par le vrai chemin `gain_xp` (`00526f88`) |
 | `[ capture PNG ]` | — | — | `get_screen_data().export_png` dans `/tmp/reborn-debug-<n>.png` |
 | `[ réinitialiser ]` | — | — | remet tous les réglages de session à zéro, **horloge comprise** ; le panneau reste ouvert et l'onglet affiché ne change pas |
+| Préréglages | `Appliquer` sur `Profil jeu libre`, `Temps x10`, `Tout remettre à zéro` | — | compose les réglages ci-dessus (aucune autre écriture) |
+| Panneau | position en clair, `Recentrer` | (16, 74) | déplace le panneau dans l'espace de référence ; `Recentrer` rend faux quand il y est déjà |
+| Aide | `?` | — | ouvre l'aide-mémoire (touches + effet d'une ligne par réglage) |
 
 Deux garde-fous : une durée de production non nulle reste non nulle après
 division (le minuteur existe encore), et une durée nulle reste nulle (l'objet
@@ -161,28 +198,40 @@ cohérent puisque le minuteur lit la même horloge.
 
 ## Habillage
 
-Le panneau n'a pas d'assets propres : il réutilise ceux du panneau du nom
-(`19_051`, panneau `0x33`), donc l'aspect du jeu.
+Aucun asset du jeu n'est utilisé : le panneau est **dessiné** (rectangles
+arrondis, ombre, liserés) par `debug_paint`, dans l'espace de référence du HUD,
+avec la police des dialogues (`1_000`, `intro::hud::metrics`) pour les textes.
 
-| Élément | Source |
+| Élément | Dessin |
 |---|---|
-| Correction de `layout` dans l'espace de référence 640 de haut | `Viewport::new([w, 640], size)` de `loading.rs` |
-| Corps bleu du panneau | `19_051` fiche 2 (sprite 202, frame 6), étiré |
-| Bouton vert (boutons, champs, onglets) | `19_051` fiche 6 (sprite 200, frame 4), étiré |
-| Police | `font_header` et `intro::hud::metrics` : la police des dialogues |
-| Textes | `Item`/`Content::Text` + `compose`, `Align::Left` |
+| Fond | `#141A22` à 96 % + bordure `#2E3A48` + ombre portée, rectangle arrondi |
+| Barre de titre | bandeau plus sombre, nom `Menu debug`, version (`CARGO_PKG_VERSION` + SHA court), badges des réglages actifs, boutons `?` et `x` |
+| Badges | pastilles bleutées arrondies (`#1E3A5A`), et `+N` pour celles qui ne tiennent pas |
+| Onglets | texte seul ; l'onglet affiché est souligné `#4C9EE8` et porte son compteur `n/5` |
+| Ligne d'état | bandeau `#1A222C`, texte clair |
+| Sections | titre bleu `#7FB6F0` + filet `#2A3441` |
+| Lignes | grille fixe ; sélection = fond `#1B2735` + liseré `#4C9EE8` |
+| Champs | boîte `#0E141B`, bordure `#2E3A48` (nouvelle valeur = texte bleu) |
+| Boutons | quatre teintes d'un même dessin arrondi : normal `#243040`, survol `#2F4257`, appuyé `#3A5C86`, actif (l'onglet, le réglage armé) `#1E3A5A`, désactivé `#1A212A` texte grisé |
+| Textes | quatre groupes de teinte composés ensemble : normal `#D6DEE8`, atténué `#8DA0B4`, titre `#F2F6FA`, accent `#7FB6F0` |
+| Pied | aide contextuelle de la ligne sélectionnée (`RowSpec::hint`), enveloppée à la largeur + rappel des touches |
 
-- `Sprite::plate` (`loading/intro.rs`) étire une frame à la taille voulue en
-  compensant son cadre ; c'est le geste de la barre du haut (`0055e500`).
-- La plaque du panneau du nom commence par des nuages : `debug_paint` l'étire
-  (24,7 % à 96 % de sa hauteur) pour que le bleu couvre le cadre du menu.
-- Les onglets inactifs et les champs non saisis sont peints à 45 % / 55 %
-  d'opacité : l'onglet affiché et le champ en cours de saisie ressortent.
-- **Textes en ASCII seulement** : la police du jeu (`1_000`, `fonts/glyph-map.json`)
-  n'a ni `×` ni `÷` ni `·` ; ces caractères sont silencieusement sautés. Les
-  réglages s'écrivent donc `x10`, `/10` et `|`.
-- Sans cache ou sans plaque, repli sur un rectangle sombre : le panneau reste
-  lisible et cliquable.
+- `layout()` mesure les textes avec la **police du jeu** (closure `measure`
+  passée par `loading.rs`) : les largeurs de boutons, de badges et de champs
+  sont donc celles rendues à l'écran, majorées de `LABEL_FIT` (12 %) car la
+  mesure de glyphe est plus étroite que le tracé.
+- La ligne de base des textes est posée à partir des métriques de la police
+  (`line_height`, `ascent` lus sur `meta/1_000.bin`) : `Metrics` est passé à
+  `layout`.
+- **Textes sans glyphe absent** : la police du jeu (`fonts/glyph-map.json`)
+  n'a ni `×` ni `÷` ni `·` ni `✓` ni `œ` ; ces caractères sont silencieusement
+  sautés. Les réglages s'écrivent donc `x10`, `/10`, `oeufs` et `|`. Un test
+  relit tous les textes du panneau et refuse un caractère hors police.
+- Aucun repli : si la police manque, `layout` rend `None` et le panneau ne
+  s'affiche pas (pas de rectangle nu présenté comme le panneau).
+- Les plaques du jeu (`19_051`) ont été retirées de ce panneau : la refonte
+  n'en dépend plus, et `Sprite::plate` (`loading/intro.rs`) a été supprimée
+  avec elles (plus aucun appelant).
 
 ## Fichiers
 
@@ -193,12 +242,13 @@ Le panneau n'a pas d'assets propres : il réutilise ceux du panneau du nom
 - `crates/reborn-app/src/loading/p6_clock.rs` — `now_ms()` passe par
   `debug_menu::clock()`.
 - `crates/reborn-app/src/loading.rs` — `LoadingScreen::debug_menu` (mesure avec
-  la police du jeu) et `debug_paint` (plaques + textes des onglets, de la ligne
-  d'état et des lignes), appui, commandes ; appelée par `main.rs` avant
-  `release_at`.
+  la police du jeu, `debug_metrics`) et `debug_paint` (le dessin : fond,
+  en-tête, onglets, ligne d'état, sections, lignes, champs, boutons, pied,
+  aide), appui, glissement, molette, commandes ; appelée par `main.rs` avant
+  `release_at`. Elle garde aussi la molette du village
+  (`!debug_menu::retains(p)`) pour que le panneau ne fasse pas zoomer la scène.
 - `crates/reborn-app/src/main.rs` — une ligne : `Échap` ne quitte pas quand le
   panneau l'a consommé (`debug_menu::took_escape`).
-- `crates/reborn-app/src/loading/intro.rs` — `Sprite::plate`.
 - `crates/reborn-app/src/loading/hud.rs` — `debug_view`, `debug_command`,
   `stage_label`, addition des ressources dans `wallet`, multiplicateur des
   pièces dans `harvest`.
@@ -250,7 +300,7 @@ client sans `REBORN_SAVE_ON`.
 ## Tests
 
 ```bash
-cargo test --locked -p reborn-app                      # 266 tests, dont 21 du panneau
+cargo test --locked -p reborn-app                      # 281 tests, dont 31 du panneau
 REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
   cargo test --locked -p reborn-app debug_grant_reaches_the_wallet -- --ignored --nocapture
 ```
@@ -264,6 +314,22 @@ REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
   (×10 puis retour à ×1 sans saut), `an_advance_shifts_the_clock_and_keeps_running`,
   `reset_clears_freeze_speed_and_advances`, `the_clock_state_reads_as_a_date_and_a_setting`
   (date UTC et état affichés).
+- `debug_menu::tests` (**refonte du panneau, lot 3**) :
+  `the_grid_never_overlaps` (aucun chevauchement entre lignes, champs, boutons
+  et pied, sur tous les onglets), `the_title_bar_counts_the_badges_that_do_not_fit`
+  (11 badges actifs → un `+N`, aucun débordement, aucun badge sur la version ou
+  sur `?`), `the_help_button_lists_the_keys_and_the_settings` (aide ouverte,
+  une ligne par touche puis une par réglage, tout dans le panneau),
+  `the_keyboard_walks_rows_and_adjusts_values` (`Tab`/`Maj+Tab`, `Haut`/`Bas`,
+  `Gauche`/`Droite`, `Entrée`, `Espace`), `a_field_starts_from_the_current_value_and_keeps_digits`
+  et `a_typed_value_sets_the_exact_setting` (saisie chiffrée, bornes),
+  `the_presets_use_the_existing_settings_only` (les trois préréglages ne
+  touchent que des réglages du panneau), `reset_keeps_the_panel_state`
+  (onglet, sélection, aide et position conservés),
+  `the_wheel_changes_the_tab`, `a_held_button_repeats_its_action`,
+  `copying_a_row_writes_its_label_and_value`, `the_footer_describes_the_selected_row`,
+  `units_and_bounds_are_written_next_to_the_fields`,
+  `every_panel_text_uses_the_font_glyphs`.
 - `debug_menu::tests` (**onglets**) : `every_tab_keeps_its_rows_inside_the_panel`
   (cinq onglets, tout dans 960 × 640, un rectangle par bouton et par champ),
   `each_tab_shows_its_own_settings`, `tabs_and_fields_answer_the_click`
@@ -308,6 +374,26 @@ chaque étape :
   `Déplacer` / `Enlever`, puis badge de pièce au-dessus de l'habitat et
   récolte au clic (3 255 pièces).
 - `[ capture PNG ]` écrit bien `/tmp/reborn-debug-1.png`.
+
+### Refonte visuelle (lot 3), vérifiée à l'écran
+
+Écran virtuel `:97` en 1280×720, captures `/tmp/menu-*.png` (hors dépôt) :
+
+- Panneau sombre à barre de titre : `Menu debug`, `v0.2.0`, badges, `?` et `x`.
+- Onglets : compteur `1/5`, onglet affiché souligné, point bleu sur *Ressources*
+  après un ajout de pièces.
+- Ligne d'état mise à jour en direct (`Horloge 2027-01-01 17:09 UTC | en marche | x1`).
+- `?` (touche ou bouton) : aide-mémoire opaque, liste des touches puis l'effet
+  d'une ligne par réglage ; `Échap` la referme sans fermer le panneau.
+- Onglet *Session* : `Appliquer` sur `Profil jeu libre` → badges
+  `pièces +50 000` et `glands +1 000` dans la barre de titre, journal
+  `Menu debug : SetLevel(10).`, boutons `réinitialiser` et `Recentrer` qui
+  passent de gris à clairs.
+- Clavier : `3` → onglet *Temps*, `Espace` → `gelé` (badge et ligne d'état),
+  `Bas` puis `Droite` ×2 → vitesse x10 ; `Tab` passe d'une ligne à l'autre.
+- Bouton `+` tenu 1,6 s : 20 pas de +1 000, un seul journal par appui.
+- Glissement de la barre de titre : le panneau suit le pointeur
+  (`Panneau` → `16, 74` puis la nouvelle position).
 
 ## Correctif : l'habitat du paresseux après « Sauter le tuto »
 
