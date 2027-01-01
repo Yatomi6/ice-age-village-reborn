@@ -47,6 +47,7 @@ pub(super) struct NurseryPanel {
     rows: Vec<Vec<i16>>,
     images: Vec<(usize, Sprite, usize)>,
     heading: Labels,
+    count: Option<Labels>,
     egg: Sprite,
     confirm: InstantDialog,
     place: String,
@@ -94,6 +95,15 @@ impl NurseryPanel {
             rows,
             images,
             heading,
+            count: (|| {
+                let face = load_header(cache, "1_002")?;
+                Some(Labels {
+                    texture: load_font_texture(&cache.join("textures/1_002.png"), &face)?,
+                    advances: font_metrics(&face).0,
+                    header: face,
+                    texts: vec![],
+                })
+            })(),
             // 0056df28 : archive /36, ressource 3, état 2 (incubation).
             egg: Sprite::load(cache, 603, &[1, 2, 3])?,
             confirm: InstantDialog::load(cache, lang)?,
@@ -155,17 +165,28 @@ impl NurseryPanel {
             hud.line_height,
         );
 
-        let free = hud.nursery.borrow().slots()[0].is_free();
+        let slots = hud.nursery.borrow();
+        let free = slots.slots()[0].is_free();
+        let available = hud.tutorial_over() && hud.available_family();
         let ready = hud.nursery.borrow().slots()[0].state == NEST_READY;
         let mut images = self.images.iter().peekable();
         for (i, r) in self.rows.iter().enumerate() {
             if let Some((_, sprite, frame)) = images.next_if(|(index, _, _)| *index == i) {
-                if free && i == 8 {
+                if (11..=13).contains(&i) && slots.slots()[i - 11].flag == 0 {
+                    continue;
+                }
+                if (47..=49).contains(&i) && (!available || !slots.slots()[i - 47].is_free()) {
+                    continue;
+                }
+                if (6..=7).contains(&i) && slots.slots()[i - 5].is_free() {
+                    if let Some((_, image, frame)) = self.images.iter().find(|(j, _, _)| *j == 5) {
+                        image.draw(*frame, self.pos(i, w) * unit, unit);
+                    }
                     continue;
                 }
                 // 0066f1c8 : masque 11 pour le premier nid déverrouillé
                 // et 47..49 hors de la branche des nids libres.
-                if !matches!(i, 11 | 14..=16 | 19 | 20 | 47..=49) {
+                if !matches!(i, 14..=16 | 19 | 20) {
                     // 006e1844, profil standard (research/78).
                     let scale = if matches!(r[5], 303 | 202) { 1.33 } else { 1. };
                     // 0054313c, 004c135c : même étirement que le fond P55.
@@ -179,7 +200,7 @@ impl NurseryPanel {
                 }
                 continue;
             }
-            if r[0] != 7 || (free && matches!(i, 31 | 34 | 37)) {
+            if r[0] != 7 || (free && matches!(i, 31 | 34)) {
                 continue;
             }
             let pos = self.pos(i, w);
@@ -202,6 +223,63 @@ impl NurseryPanel {
                             1.,
                         );
                     }
+                }
+                continue;
+            }
+            // 00584b90 et 005845dc, compteurs de 0067032c.
+            if hud.tutorial_over() && matches!(i, 26 | 27) {
+                let (key, value) = if i == 26 {
+                    ("MessageBreedingMenu_Info1", hud.members.get() == 4)
+                } else {
+                    ("MessageBreedingMenu_Info2", available)
+                };
+                if let Some(text) = hud.quest_lang.get(key) {
+                    let scale = (r[5] as f32 / font.line_width(text)).min(1.);
+                    let mut item = loading_text(
+                        &font,
+                        text,
+                        (center
+                            + vec2(
+                                0.,
+                                baseline(&screen.font_header, scale) - hud.line_height * 0.5,
+                            ))
+                        .to_array(),
+                    );
+                    item.scale = [scale; 2];
+                    screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);
+                }
+                if let Some(face) = &self.count {
+                    if let Some(f) = face.font_with_map(screen.mapping.as_deref()) {
+                        menu::paint_blue(
+                            screen,
+                            view,
+                            face,
+                            &f,
+                            &u8::from(value).to_string(),
+                            center + vec2(0., baseline(&face.header, 1.) + hud.line_height * 0.5),
+                            1.,
+                        )
+                    }
+                }
+                continue;
+            }
+            if available && (28..=30).contains(&i) {
+                let key = match i {
+                    28 => "MarketHatch_OneMoreBaby",
+                    29 => "MarketHatch_OpenNestFill",
+                    _ => continue,
+                };
+                if let Some(text) = hud.quest_lang.get(key) {
+                    let scale = (r[5] as f32 / font.line_width(text)).min(1.);
+                    text_layer(
+                        screen,
+                        view,
+                        &screen.font_atlas,
+                        &font,
+                        text,
+                        center + vec2(0., baseline(&screen.font_header, scale)),
+                        scale,
+                    )
                 }
                 continue;
             }
@@ -283,6 +361,12 @@ impl NurseryPanel {
             // Nursery::adopt ne distingue pas un œuf d'un nid verrouillé.
             let text = match i {
                 34 => &self.baby,
+                37..=39 if slots.slots()[i - 37].is_free() => {
+                    let Some(text) = hud.quest_lang.get("MessageBreedingMenu_Button_Breed") else {
+                        continue;
+                    };
+                    text
+                }
                 37 if ready => &self.place,
                 37 => &self.instant,
                 38 | 39 => &self.unlock,
@@ -318,6 +402,13 @@ impl NurseryPanel {
                 text_layer(screen, view, &screen.font_atlas, &font, text, origin, scale);
             }
         }
+        if hud.nest_dialog.is_some() {
+            self.confirm.draw(hud, screen, view, unit, w);
+        }
+    }
+
+    pub(super) fn cancel_hit(&self, p: Vec2, w: i32) -> bool {
+        self.confirm.button_hit(6, p, w)
     }
 
     pub(super) fn confirmation_hit(&self, p: Vec2, w: i32) -> bool {
@@ -369,6 +460,7 @@ struct InstantDialog {
     background: Sprite,
     buttons: Sprite,
     acorn: Sprite,
+    notice: Option<(Sprite, Sprite, Sprite)>,
     message: String,
     cancel: String,
     yes: String,
@@ -383,7 +475,7 @@ impl InstantDialog {
         {
             return None;
         }
-        let background = Sprite::load(cache, rows[3][5], &[rows[3][6] as usize])?;
+        let background = Sprite::load(cache, rows[3][5], &[rows[3][6] as usize, 58, 59, 60])?;
         let buttons = Sprite::load(
             cache,
             rows[7][5],
@@ -391,6 +483,13 @@ impl InstantDialog {
         )?;
         let acorn = Sprite::load(cache, 0, &[29])?;
         Some(Self {
+            notice: (|| {
+                Some((
+                    Sprite::load(cache, rows[18][5], &[0])?,
+                    Sprite::load(cache, rows[19][5], &[rows[19][6] as usize])?,
+                    Sprite::load(cache, rows[20][5], &[rows[20][6] as usize])?,
+                ))
+            })(),
             rows,
             background,
             buttons,
@@ -409,7 +508,10 @@ impl InstantDialog {
 
     fn hit(&self, p: Vec2, w: i32) -> bool {
         // 006fad68, écran 3 fiche 7 uniquement.
-        let frame = self.rows[7][6] as usize;
+        self.button_hit(7, p, w)
+    }
+    fn button_hit(&self, i: usize, p: Vec2, w: i32) -> bool {
+        let frame = self.rows[i][6] as usize;
         let header = &self.buttons.header;
         let f = &header.frames[frame];
         let rect = (f.rect_count > 0)
@@ -422,7 +524,7 @@ impl InstantDialog {
             })
             .flatten();
         f.bounds
-            .is_some_and(|b| fiche_hit(self.pos(7, w), b, rect.or(Some(b)), p))
+            .is_some_and(|b| fiche_hit(self.pos(i, w), b, rect.or(Some(b)), p))
     }
 
     fn draw(
@@ -446,30 +548,122 @@ impl InstantDialog {
         let center = |i: usize| {
             self.pos(i, w) + vec2((self.rows[i][5] >> 1) as f32, (self.rows[i][6] >> 1) as f32)
         };
-        self.background
-            .draw(self.rows[3][6] as usize, self.pos(3, w) * unit, unit * 1.33);
-        for i in [6, 7] {
-            self.buttons
-                .draw(self.rows[i][6] as usize, self.pos(i, w) * unit, unit);
+        use free_nursery::Dialog;
+        let notice = matches!(hud.nest_dialog, Some(Dialog::Missing(_) | Dialog::NoFamily));
+        let zone = if notice { 21 } else { 4 };
+        if !notice {
+            self.background
+                .draw(self.rows[3][6] as usize, self.pos(3, w) * unit, unit * 1.33);
+            for i in [6, 7] {
+                self.buttons
+                    .draw(self.rows[i][6] as usize, self.pos(i, w) * unit, unit);
+            }
+            let cancel = if matches!(hud.nest_dialog, Some(Dialog::Unlock(..))) {
+                let Some(label) = hud.quest_lang.get("MessageCashConfirmCancel") else {
+                    return self.pos(6, w);
+                };
+                label
+            } else {
+                self.cancel.as_str()
+            };
+            for (i, text) in [(8, cancel), (9, self.yes.as_str())] {
+                let scale = (f32::from(self.rows[i][5]) / font.line_width(text)).min(1.);
+                text_layer(
+                    screen,
+                    view,
+                    &screen.font_atlas,
+                    &font,
+                    text,
+                    center(i) + vec2(0., baseline(&screen.font_header, scale)),
+                    scale,
+                );
+            }
         }
-        for (i, text) in [(8, &self.cancel), (9, &self.yes)] {
-            let scale = (f32::from(self.rows[i][5]) / font.line_width(text)).min(1.);
-            text_layer(
-                screen,
-                view,
-                &screen.font_atlas,
-                &font,
-                text,
-                center(i) + vec2(0., baseline(&screen.font_header, scale)),
-                scale,
-            );
-        }
-        // 0078bf88 : la balise de la chaîne localisée renvoie à /24.
-        let Some(price) = hud.instant_price() else {
+        let message = match hud.nest_dialog {
+            Some(Dialog::Missing(n)) => hud
+                .quest_lang
+                .get("MessageIAP_Popup_ConnectionFailedCash")
+                .map(|s| s.replace("%s", &n.to_string())),
+            Some(Dialog::NoFamily) => hud
+                .quest_lang
+                .get("MessageBreedingMenu_NoFamilies")
+                .map(str::to_owned),
+            Some(Dialog::Unlock(_, price)) => hud
+                .quest_lang
+                .get("MessageBreedingMenu_Unlock2")
+                .map(|s| s.replace("%d", &price.to_string())),
+            _ => hud
+                .instant_price()
+                .map(|price| self.message.replace("%d", &price.to_string())),
+        };
+        let Some(message) = message else {
             return self.pos(7, w);
         };
-        let message = self.message.replace("%d", &price.to_string());
+        let origin = if notice {
+            let Some(pos) = quest::origin(&self.rows, zone, w) else {
+                return self.pos(7, w);
+            };
+            pos + vec2(
+                (self.rows[zone][5] >> 1) as f32,
+                (self.rows[zone][6] >> 1) as f32,
+            )
+        } else {
+            center(zone)
+        };
         let lines = message.lines().count() as f32;
+        if notice {
+            // 00576174 → 00619f8c, bloc court sans titre (research/258).
+            let Some((speaker, tail, arrow)) = &self.notice else {
+                return origin;
+            };
+            let at = |i| quest::origin(&self.rows, i, w);
+            let (Some(anchor), Some(a), Some(b), Some(c)) = (at(17), at(18), at(19), at(20)) else {
+                return origin;
+            };
+            speaker.draw(0, a * unit, unit);
+            tail.draw(self.rows[19][6] as usize, b * unit, unit);
+            let height = |i: usize| {
+                self.background.header.frames[i]
+                    .bounds
+                    .map(|r| (r.h as f32 * HD) as i32)
+            };
+            let (Some(top), Some(mid), Some(bottom)) = (height(58), height(59), height(60)) else {
+                return origin;
+            };
+            let extra = ((lines * hud.line_height) as i32 + 2 * MARGIN - top - bottom).max(0);
+            let mut point = anchor - vec2(0., ((top + extra + bottom) / 2) as f32);
+            self.background.draw(58, point * unit, unit * HD);
+            point.y += top as f32;
+            if extra > 0 && mid > 0 {
+                self.background.draw(
+                    59,
+                    point * unit,
+                    unit * HD * vec2(1., extra as f32 / mid as f32),
+                );
+                point.y += extra as f32;
+            }
+            self.background.draw(60, point * unit, unit * HD);
+            if let Some(timeline) = arrow.header.anims.first().and_then(|&anim| {
+                Timeline::new(
+                    anim,
+                    &arrow.header.aframes,
+                    arrow.header.frames.len(),
+                    DEFAULT_TICK_MS,
+                )
+            }) {
+                let pose = timeline.sample(
+                    hud.nursery
+                        .borrow()
+                        .now_ms()
+                        .saturating_sub(hud.step_started.get()),
+                    0,
+                );
+                let (pos, flags) = pose.placement([c.x, point.y + 46.], [1.; 2], 1., 0);
+                if let Some(frame) = pose.frame {
+                    arrow.draw_flags(frame, Vec2::from_array(pos) * unit, unit, flags)
+                }
+            }
+        }
         for (i, line) in message.lines().enumerate() {
             let (left, right) = line
                 .split_once(r"\[29]")
@@ -481,8 +675,8 @@ impl InstantDialog {
                 0.
             };
             let width = font.line_width(left) + advance + right.map_or(0., |r| font.line_width(r));
-            let scale = (f32::from(self.rows[4][5]) / width).min(1.);
-            let mut at = center(4)
+            let scale = (f32::from(self.rows[zone][5]) / width).min(1.);
+            let mut at = origin
                 + vec2(
                     -width * scale / 2.,
                     (i as f32 - (lines - 1.) / 2.) * hud.line_height

@@ -42,6 +42,8 @@ pub(super) struct Market {
     press: Cell<Option<Vec2>>,
     cards: Vec<Card>,
     level: Option<u16>,
+    pub(super) baby_price: Option<i64>,
+    breeding: bool,
     scroll: f32,
     last_y: Option<f32>,
     pub(super) categories: Vec<(usize, String)>,
@@ -103,6 +105,8 @@ impl Market {
         lang: &LoadedLang,
         initial: FirstFamily,
         level: u16,
+        breeding: bool,
+        price: Option<i64>,
     ) -> Option<()> {
         if self.level != Some(level) {
             let models = reborn_formats::tables::parse_elements(
@@ -127,6 +131,10 @@ impl Market {
             );
             *self = Self::load(cache, &models, lang, &font, &header, initial, Some(level))?;
         }
+        let amount = price.unwrap_or_else(|| initial.prices()[0]);
+        self.cards.first_mut()?.price = CoinPrice::load(cache, lang, amount, 22, false)?;
+        self.breeding = breeding;
+        self.baby_price = price;
         self.last_y = None;
         self.scroll = 0.;
         self.press.set(None);
@@ -138,6 +146,12 @@ impl Market {
         Some(())
     }
     pub(super) fn drag(&mut self, p: Vec2, w: i32, pressed: bool) {
+        if pressed {
+            self.press.set(self.hit(p, w).then_some(p));
+        }
+        if self.breeding {
+            return;
+        }
         if pressed {
             let at = self.pos(143, w);
             let area = &self.rows[143];
@@ -459,6 +473,8 @@ impl Market {
             rows,
             cards,
             level: free_level,
+            baby_price: None,
+            breeding: false,
             scroll: 0.,
             last_y: None,
             categories,
@@ -530,7 +546,7 @@ impl Market {
         let Some(b) = sprite.header.frames[row[6] as usize].bounds else {
             return false;
         };
-        let d = p - self.pos(34, w) - vec2(b.x as f32, b.y as f32);
+        let d = p - self.pos(34, w) - vec2(0., self.scroll) - vec2(b.x as f32, b.y as f32);
         d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
     }
     /// La cible inclut le bord blanc, au-delà du disque rouge.
@@ -568,6 +584,13 @@ impl Market {
     fn info_center(&self, card: &Card, w: i32) -> Vec2 {
         self.pos(card.info_row(), w) + vec2(3., INITIAL_SCROLL + card.dy + self.scroll)
     }
+    fn visible_cards(&self) -> &[Card] {
+        if self.breeding {
+            &self.cards[..1]
+        } else {
+            &self.cards
+        }
+    }
     fn info_hit(&self, card: &Card, p: Vec2, w: i32) -> bool {
         if card.info.busy() {
             return false;
@@ -598,7 +621,8 @@ impl Market {
         if self.close_press.take() == Some(p) && self.close_hit(p, w) {
             return Release::Close;
         }
-        if self.press.take() == Some(p) && self.hit(p, w) {
+        let start = self.press.take();
+        if start.is_some() && (self.level.is_some() || start == Some(p)) && self.hit(p, w) {
             Release::Purchase
         } else {
             Release::Ignored
@@ -616,14 +640,17 @@ impl Market {
         // P19 shell and target card: table 19_019 (research/81, /83).
         let p = Vec2::from(mouse_position()) / unit;
         if is_mouse_button_pressed(MouseButton::Left) {
-            let button = self.cards.iter().position(|c| self.info_hit(c, p, w));
+            let button = self
+                .visible_cards()
+                .iter()
+                .position(|c| self.info_hit(c, p, w));
             self.info_press.set(button);
             let busy = self.cards.iter().any(|c| c.info.busy());
             let close = self.close_hit(p, w);
             self.close_press.set(close.then_some(p));
             self.press
                 .set((button.is_none() && !busy && !close && self.hit(p, w)).then_some(p));
-        } else if self.press.get() != Some(p) {
+        } else if self.level.is_none() && self.press.get() != Some(p) {
             self.press.set(None);
         }
 
@@ -642,7 +669,7 @@ impl Market {
             if i == 161 {
                 self.clip(147, w, unit);
                 for (i, text) in &self.categories {
-                    if *i != 173 {
+                    if *i != 173 && !self.breeding {
                         self.draw_category(screen, view, &font, w, *i, text);
                     }
                 }
@@ -696,7 +723,7 @@ impl Market {
             );
         let delta = center - reference;
         self.clip(145, w, unit);
-        for (index, card) in self.cards.iter().enumerate() {
+        for (index, card) in self.visible_cards().iter().enumerate() {
             let extra = vec2(0., card.dy + self.scroll);
             let anchor = self.pos(card.row + 1, w) + extra;
             if card.info.animate(&self.layers[&201], anchor, unit, ms) {
@@ -794,7 +821,7 @@ impl Market {
         }
         // 0x005a141c -> 0x004c2cd0 -> 0x004c8b48 : fiche 175, centrée (align 3),
         // y - 1, police 0x51f (1_005), couleur palette 1 (0x0053f910 cas 1).
-        if let Some(face) = self.unlocked.font() {
+        if let Some(face) = self.unlocked.font().filter(|_| !self.breeding) {
             let text = &self.unlocked.texts[0];
             let row = &self.rows[175];
             let center = self.pos(175, w)

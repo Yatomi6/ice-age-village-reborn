@@ -61,3 +61,42 @@ niveau. Ici seuls les animaux disponibles sont chargés, sans offres
 verrouillées ni ressort en fin de liste. Les fiches 2 et 231 de P19
 utilisent la variante AMZ de 26_002, également référencée en 1 et 58
 de P13 et 1 et 57 de P21.
+
+## Nurserie libre du premier habitat
+
+0067032c compte en +b0 la famille à quatre et en +b4 celle à deux
+ou trois sans nid occupé par cette espèce. [73](73-panneau-p30.md)
+§4–5 et les bras 00584b90, 005845dc, 00584744, 005848e0,
+00584c54 donnent les textes de 26 à 30. 0066f1c8 active 8 et,
+si +b4 positif, 47 pour le premier nid libre. 0066fec4 → 00670b24
+ouvre P19, 00622554 construit une seule catégorie visible (3,9).
+0049437c, 00621a90 cas 9, 006aea64 paramètre 6, 006adef0 filtrent
+les familles disponibles. Sur ce profil, seul l'habitat du tutoriel
+peut l'être. 004d5a1c applique aussi cette vérification au marché
+ordinaire, appelle 0049ab18 puis 0049ac34. Les trois clés 798 à 800
+de 21_000 ont la même valeur dans le cache contrôlé. Prix calculé
+selon l'état +ec et [212](212-tuto-achat-bebe-3.md). 004d6634 appelle
+00670858 puis, si succès, 004d1118, 008085cc, 00497640(30). Pour
+le premier œuf, reprendre [229](229-nurserie-fin.md) sans flèche.
+
+0066feac et 0066feb8 enregistrent le nid choisi à +bc. 00672ff8
+compte les verrous +d8, deux → réglage 33, un → 34. 008087d0
+vérifie le solde de glands. Hors connexion (00749c88 faux), P3
+type 0 avec MessageIAP_Popup_ConnectionFailedCash et le manque
++9cc, 006744f8. Sinon avec assez de glands, P3 type 1 avec
+MessageBreedingMenu_Unlock2, MessageCashConfirmCancel/Yes. 00518dbc
+et 00518f98 revérifient avant débit par 008085cc puis 00518efc
+efface le verrou, l'espèce et remet les trois temps à −1.
+006f36cc → 006f4858 → 006f4ae8, type 0 garde 18,19,21
+(005e0850, 0165b580[0] = 0), type 1 garde 3,6,7. 0049b974
+ferme la notification de type 0 en 0049c198. Aucune opération réseau.
+
+Pour P3 à gauche, 005f26d8 recale ensemble les fiches 17 à 21.
+La 19 ne contient que la pointe (voir [193](193-quete-dialogue-sid-3.md)).
+Le fond sous le texte 21 est la fiche 17 de 19_003, planche 202 HD,
+image 67 hors branche spéciale +99 de 005e0850 cas 3.
+
+Précision après contrôle du dessin ELF 00576124–00576174. La fiche
+17 fournit l'ancre, la 20 l'abscisse de la flèche +1758. Le dessin
+effectif est 00619f8c comme pour [P55](78-dialogue-p55.md), images
+58 à 60 de 28_002, flèche animée et 00543028 en 0x51a palette 0.

@@ -11,6 +11,8 @@ enum DrawerPage {
 }
 #[path = "companion.rs"]
 mod companion;
+#[path = "free_nursery.rs"]
+mod free_nursery;
 #[path = "level_up.rs"]
 mod level_up;
 #[path = "market.rs"]
@@ -322,6 +324,9 @@ pub(in crate::loading) struct Habitat {
     arrival: Cell<Option<(reborn_core::tutorial::PlacementClock, u64)>>,
     nest_times: Option<[i64; 2]>,
     instant_cap: Option<i64>,
+    nest_dialog: Option<free_nursery::Dialog>,
+    family_discounts: Option<[f32; 3]>,
+    unlock_costs: [Option<i64>; 2],
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
     bar_plate: Option<Sprite>,
     bar_avatar: Option<Sprite>,
@@ -696,6 +701,7 @@ impl Habitat {
             padding: vec![0, 0, 0],
         };
         breeding.slots[0].state = 1;
+        breeding.slots[0].flag = 0;
         let nursery = reborn_core::breeding::Nursery::new(breeding);
         // Palier de déblocage Social : 21_018, FUN_00526f88 (research 28 §5.1).
         let social_unlock = reborn_formats::tables_extra::parse_21_018(
@@ -804,6 +810,10 @@ impl Habitat {
             breeding_reward,
             reward_earned: Cell::new(false),
             nest_times,
+            nest_dialog: None,
+            family_discounts: (|| Some([setting(798)?, setting(799)?, setting(800)?]))(),
+            unlock_costs: [33, 34]
+                .map(|key| setting(key).filter(|v| v.is_finite()).map(|v| v as i64)),
             instant_cap: setting(0x25).map(|v| v as i64),
             family: Cell::new(None),
             confirm_press: Cell::new(None),
@@ -1079,7 +1089,7 @@ impl Habitat {
                 let touch = is_mouse_button_down(MouseButton::Left)
                     .then(|| Vec2::from(mouse_position()) / unit);
                 if hatch.advance(elapsed, touch, w as i32) {
-                    self.hatch_coins.set(hatch.coins());
+                    self.hatch_coins.set(self.hatch_coins.get() + hatch.coins());
                     self.place_first_egg(elapsed);
                 } else {
                     hatch.draw(self, screen, view, unit, w as i32);
@@ -1473,6 +1483,9 @@ impl Habitat {
     pub(in crate::loading) fn update(&self, elapsed: u64) {
         self.tick_exit_clock(elapsed);
         self.advance_arrival(elapsed);
+        if self.tutorial_over() {
+            self.tick_nest(elapsed);
+        }
         // Suivre la définition affichée, même si le moteur a déjà changé active.
         if !matches!(self.guide6.get(), GUIDE6_REUNION | GUIDE6_REWARD)
             && currency_hint(self.guide6.get()).is_none()
@@ -1761,6 +1774,9 @@ impl Habitat {
         }
     }
     pub(in crate::loading) fn menu_back(&mut self) -> bool {
+        if self.nest_dialog.take().is_some() {
+            return true;
+        }
         if self.page.take().is_some() {
             return true;
         }
@@ -1773,6 +1789,7 @@ impl Habitat {
     pub(in crate::loading) fn can_edit(&self) -> bool {
         !self.menu_open()
             && self.tutorial_over()
+            && self.arrival.get().is_none()
             && self.step() == Stage::Exhausted
             && !self.level_up_open()
             && self.guide6.get() == 0
@@ -1926,7 +1943,11 @@ impl Habitat {
     // premier emplacement libre. Prix : 0049ab18 clé 800 (état +0xec 3) puis
     // 0049ac34, déjà porté par FirstFamily::prices()[1] (prix P6).
     fn tick_nest(&self, elapsed: u64) {
-        if !matches!(
+        if self.tutorial_over() {
+            if self.nursery.borrow().slots()[0].species.is_empty() {
+                return;
+            }
+        } else if !matches!(
             self.guide6.get(),
             GUIDE6_P30 | GUIDE6_CONFIRM | GUIDE6_READY
         ) {
@@ -1939,7 +1960,9 @@ impl Habitat {
             let end = (first.baby_id + first.parent_a) as u64;
             if confirm_first_egg(&mut nursery, true, end) {
                 nursery.tick(elapsed);
-                self.guide6.set(GUIDE6_READY);
+                if !self.tutorial_over() {
+                    self.guide6.set(GUIDE6_READY);
+                }
             }
         }
     }
@@ -2004,7 +2027,12 @@ impl Habitat {
         let Some(family) = self.family.get() else {
             return false;
         };
-        let price = family.prices()[1];
+        self.adopt_at_price(elapsed, family.prices()[1])
+    }
+    fn adopt_at_price(&self, elapsed: u64, price: i64) -> bool {
+        let Some(family) = self.family.get() else {
+            return false;
+        };
         let coins = self.wallet(family)[0];
         if coins < price {
             eprintln!(
@@ -2040,7 +2068,9 @@ impl Habitat {
                     eprintln!("Tutoriel 6 : quête {quest} terminée (événement 10).");
                 }
                 self.step_started.set(elapsed);
-                self.guide6.set(GUIDE6_P30);
+                if !self.tutorial_over() {
+                    self.guide6.set(GUIDE6_P30);
+                }
                 true
             }
             Err(error) => {
@@ -2142,20 +2172,24 @@ impl Habitat {
             return true;
         }
         if let Some(page) = &mut self.page {
-            let close = match page {
-                DrawerPage::Market => self.market.as_ref().is_some_and(|market| {
-                    let result =
-                        market.release(p, w, elapsed.saturating_sub(self.step_started.get()));
-                    matches!(result, market::Release::Close) || market.close_hit(p, w)
-                }),
-                DrawerPage::Nursery => self
-                    .nursery_panel
-                    .as_ref()
-                    .is_some_and(|panel| panel.fiche_at(p, w) == Some(3)),
-                DrawerPage::Book(book) => book.release(p, w),
-            };
-            if close {
-                self.page = None;
+            match page {
+                DrawerPage::Market => {
+                    if let Some(market) = &self.market {
+                        let result =
+                            market.release(p, w, elapsed.saturating_sub(self.step_started.get()));
+                        if matches!(result, market::Release::Close) || market.close_hit(p, w) {
+                            self.page = None
+                        } else if matches!(result, market::Release::Purchase) {
+                            self.buy_baby(elapsed)
+                        }
+                    }
+                }
+                DrawerPage::Nursery => self.release_nest(p, w, elapsed),
+                DrawerPage::Book(book) => {
+                    if book.release(p, w) {
+                        self.page = None
+                    }
+                }
             }
             return true;
         }
@@ -2175,21 +2209,9 @@ impl Habitat {
                 if let Some(i) = [87, 85, 83, 99, 91].into_iter().find(|&i| hit(i)) {
                     match i {
                         87 => {
-                            let (Some(market), Some(family), Ok(level)) = (
-                                &mut self.market,
-                                self.family.get(),
-                                u16::try_from(self.game.borrow().level),
-                            ) else {
-                                return true;
-                            };
-                            if market
-                                .open(&self.quest_cache, &self.quest_lang, family, level)
-                                .is_none()
-                            {
-                                eprintln!("P19 : catalogue libre indisponible");
+                            if self.open_catalog(false, elapsed).is_none() {
                                 return true;
                             }
-                            self.page = Some(DrawerPage::Market)
                         }
                         85 if self.nursery_panel.is_some() => self.page = Some(DrawerPage::Nursery),
                         83 => {

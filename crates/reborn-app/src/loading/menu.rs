@@ -941,6 +941,7 @@ fn menu_capture() {
         button(&mut hud, 79);
         button(&mut hud, 100);
         hud.game.borrow_mut().level = 2;
+        hud.members.set(3);
         assert!(hud.drawer_open && !hud.menu_open() && hud.social_locked);
         for (i, p) in [(90, 19), (86, 30), (84, 13)] {
             if !hud.drawer_open {
@@ -968,7 +969,42 @@ fn menu_capture() {
                     snapshot(&hud, 1902);
                     click(&mut hud, pos(19, 5))
                 }
-                30 => click(&mut hud, pos(30, 3)),
+                30 => {
+                    let before = hud.wallet(family);
+                    click(&mut hud, pos(30, 6));
+                    assert!(matches!(
+                        hud.nest_dialog,
+                        Some(free_nursery::Dialog::Missing(_))
+                    ));
+                    snapshot(&hud, 3001);
+                    click(&mut hud, pos(3, 21));
+                    assert_eq!(hud.wallet(family), before);
+                    click(&mut hud, pos(30, 5));
+                    assert!(matches!(hud.page, Some(DrawerPage::Market)));
+                    snapshot(&hud, 1909);
+                    let price = hud.market.as_ref().unwrap().baby_price.unwrap();
+                    let buy = pos(19, 34) + vec2(0., 50.);
+                    hud.menu_drag(buy, width, true);
+                    click(&mut hud, buy);
+                    assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
+                    assert_eq!(hud.wallet(family)[0], before[0] - price);
+                    snapshot(&hud, 3002);
+                    click(&mut hud, pos(30, 5));
+                    assert_eq!(hud.nest_dialog, Some(free_nursery::Dialog::Instant));
+                    click(&mut hud, pos(3, 6));
+                    assert!(hud.nest_dialog.is_none());
+                    click(&mut hud, pos(30, 3));
+                    button(&mut hud, 79);
+                    button(&mut hud, 86);
+                    click(&mut hud, pos(30, 5));
+                    let cost = hud.instant_price().unwrap();
+                    click(&mut hud, pos(3, 7));
+                    assert_eq!(hud.nursery.borrow().slots()[0].state, NEST_READY);
+                    assert_eq!(hud.wallet(family)[1], before[1] - cost);
+                    assert_eq!(hud.wallet(family)[0], before[0] - price);
+                    snapshot(&hud, 3003);
+                    click(&mut hud, pos(30, 3));
+                }
                 13 => {
                     click(&mut hud, pos(13, 52));
                     snapshot(&hud, 21);
@@ -1091,5 +1127,23 @@ fn menu_capture() {
             hud.menu_back();
             hud.menu_back();
         }
+        button(&mut hud, 79);
+        button(&mut hud, 86);
+        assert!(hud.release_at([960, 640], vec2(372., 501.), 30000, Some(family)));
+        assert_eq!(hud.guide6.get(), GUIDE6_HATCH);
+        for now in (30000..60000).step_by(100) {
+            hud.draw(&screen, size, now, None);
+            if hud.guide6.get() != GUIDE6_HATCH {
+                break;
+            }
+            next_frame().await;
+        }
+        assert!(hud.nursery.borrow().slots()[0].is_free());
+        for now in (60000..70000).step_by(100) {
+            hud.advance_arrival(now);
+        }
+        assert_eq!(hud.members.get(), 4);
+        assert_eq!(hud.guide6.get(), GUIDE6_REUNION);
+        snapshot(&hud, 3004);
     });
 }
