@@ -1,0 +1,51 @@
+# 266 — De l’habitat à l’éclosion
+
+Relecture du dump local all.txt, image ARM64. Les adresses incluent la base Ghidra.
+
+## P6 et P30
+
+005e0850 cas 6 associe la fiche 3 à 004e1838 et la frame de la fiche 9
+à 92 + effectif (+ec). Dans le client, le retour anticipé de loading.rs
+après selection_action empêchait ce clic. Inversement, tester la fiche
+sans sélection rendait la zone active sur la carte du village.
+
+004e1838 et 004e2368 séparent le compagnon (un occupant, 004e2bd0)
+des bébés (deux ou trois). 004cc148 demande P30 **avant** 004e2fc8.
+Cette dernière recalcule la remise 0049ab18 puis 0049ac34 (21_000,
+798 à 800), vérifie la monnaie +6c par 008087d0, parcourt les états
++c0 de la nurserie 00643ad8, débite par 008085cc puis appelle 00670858
+avec le prix signé et la monnaie. Aucun filtre de tutoriel dans cette
+branche. 00671f6c concerne l’accélération, distincte du prix d’achat.
+0066f1c8 puis 00670e74 contrôlent le nid prêt, 006807c0 conserve son
+indice en +1c0. 00680cdc état 6 le passe à 0067172c et crédite les gains.
+
+00573104 distingue l’action de P6 du titre d’espèce (005657ec).
+005733a4 utilise v12c et v12e pour le bébé, v12e + 2 pour l’adulte.
+Les fiches 34 à 36 de P30 utilisent le gabarit MessageBreedingMenu_Baby
+et la loc_key de 21_001. Voir aussi les recherches 98, 220 et 226.
+
+## P54
+
+0067fe68 lit 19_054/9 et fixe six intervalles, donc sept positions de
+gauche à droite à mi-hauteur de la jauge. 006807c0 initialise +1d0 à
+−1 et +1d4 à 1. 00681fd0, palier +150 positif et +174 nul, crée
+l’animation 9 de /40 entrée 1 au centre puis cherche alternativement
+à gauche et à droite. Première émission immédiate, puis seuil 2000
+et incrément entier delta × multiplicateur +164 / 2. Lecture à 0,9,
+un passage. 00682a2c peint après l’œuf, centre en dernier. L’animation
+8 de 006826e0 est un effet de changement de quart distinct.
+
+00681074 tronque l’alpha à chaque pas (21_000/319) et calcule le Y
+entier dans la zone 12. 00683418 peint /24 entrée 0 frame 1 puis le
+montant à largeur de frame + 3, même Y, ancre 0x14 (haut gauche),
+même alpha. 00681904 déclenche l’animation 6 après 21_000/320 puis
+le fondu 295. 00682a2c dessine la planche d’œuf, sans vignette
+d’espèce supplémentaire. La pose au village suit 0067172c et 0070bd80.
+
+## P19
+
+005f1edc fournit les entrées modèle/offre. Le client résout déjà
+l’archive de chaque modèle mais changeait uniquement le prix et le
+drapeau de la première carte à la réouverture. Il faut recalculer la
+pose et son rectangle lors d’un changement d’âge. Conserver le filtre
+006aea64, les sections 00621a90 et les prix 00502968 (recherches 261 et 262).
