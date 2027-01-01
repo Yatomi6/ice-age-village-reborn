@@ -50,9 +50,19 @@ appelé depuis `FUN_005e0850` sans condition de tutoriel. Il lit `+0xec` :
 Le client n'appelait cette suite que dans l'état de guidage
 (`guide6 == GUIDE6_PANEL`) : après la fin du tutoriel, le clic sur la fiche 3
 tombait dans le vide. `hud.rs` ajoute `habitat_buy_click` (guide6 nul, hors
-`Stage::AnimalPanel`, fiche 3) qui rejoue `adopt_baby` puis ouvre P30 dans le
-tiroir (`DrawerPage::Nursery`, 004cc148). Test
-`habitat_buy_click_opens_the_adoption_outside_the_tutorial`.
+`Stage::AnimalPanel`, fiche 3) qui ouvre P30 dans le tiroir
+(`DrawerPage::Nursery`, `004cc148`). Test
+`habitat_buy_click_opens_the_nursery_outside_the_tutorial`.
+
+L'achat n'est pas déclenché par ce clic : `004e2fc8`, appelée par `004e2368`,
+cherche d'abord un nid libre (`FUN_00643ad8`, `+0xc0 == 1`) ; quand il n'y en a
+pas, `bVar2` passe à vrai et le binaire affiche `006f36cc` avec
+`MessageBreedingMenu_Full` (« Aucun nid n'est disponible. Tu dois en débloquer
+un avant de pouvoir obtenir un autre bébé ! »). Le client range ce cas dans
+`free_nursery::Dialog::Full`, dessiné en panneau court (`notice`, zone 21 du
+confirmateur `006f36cc`, 006f4ae8), et laisse sinon le nid de P30 encaisser
+(`004e2bd0`). Test `a_full_nursery_shows_the_message_instead_of_the_adoption`
+(`nursery_full`).
 
 ## 3. Ce qui reste ouvert
 

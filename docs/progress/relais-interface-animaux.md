@@ -9,9 +9,12 @@
 2. **Achat du deuxième bébé** : le clic sur la fiche 3 de P6 n'était traité
    que dans l'état de guidage (`guide6 == GUIDE6_PANEL`). `hud.rs` ajoute
    `habitat_buy_click` (hors tutoriel, hors `Stage::AnimalPanel`, fiche 3),
-   qui rejoue `adopt_baby` (solde, nid libre) puis ouvre P30 dans le tiroir
-   (`004e2368` → `004cc148`). Test
-   `habitat_buy_click_opens_the_adoption_outside_the_tutorial`.
+   qui ouvre P30 dans le tiroir (`004e2368` → `004cc148`). Le clic n'encaisse
+   pas : `004e2fc8` cherche un nid libre et affiche sinon `006f36cc` avec
+   `MessageBreedingMenu_Full` (`free_nursery::Dialog::Full`, panneau court
+   `notice`). L'achat reste sur le nid de P30 (`004e2bd0`). Tests
+   `habitat_buy_click_opens_the_nursery_outside_the_tutorial` et
+   `a_full_nursery_shows_the_message_instead_of_the_adoption`.
 
 ## Non résolu (UNKNOWNS à ajouter à la liste partagée)
 
@@ -31,6 +34,6 @@
 
 ## Vérifications
 
-- `cargo test --locked -p reborn-app` : 226 réussis, 12 ignorés.
+- `cargo test --locked -p reborn-app` : 227 réussis, 12 ignorés.
 - Contrôle d'écran interrompu : le client reste à valider par le propriétaire
   (captures hors dépôt, écran virtuel).

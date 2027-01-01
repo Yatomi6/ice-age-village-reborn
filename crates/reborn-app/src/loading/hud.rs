@@ -2535,18 +2535,20 @@ impl Habitat {
             }
         }
         // 004e1838 : hors tutoriel, la fiche 3 de P6 garde la même action.
-        // Le clic sur l'habitat ouvre P6 (005e0850 cas 6) et 004e1838 y teste
-        // le nid libre (`+0xc0` à 1 dans 00643ad8) et le solde, puis 004e2368
-        // demande P30 (004cc148) : le deuxième bébé s'achète donc sans
-        // repasser par la chaîne du tutoriel.
+        // 004e2368 demande P30 (004cc148) ; 004e2fc8 y cherche un nid libre
+        // (`+0xc0` à 1 dans 00643ad8) et affiche sinon 006f36cc avec
+        // MessageBreedingMenu_Full. L'achat lui-même reste sur le nid de P30
+        // (004e2bd0), comme dans le guidage.
         if habitat_buy_click(
             self.guide6.get(),
             self.step(),
             self.panel.as_ref().and_then(|panel| panel.fiche_at(p, w)),
         ) {
-            if self.adopt_baby(elapsed) && self.nursery_panel.is_some() {
+            if self.nursery_panel.is_some() {
                 self.page = Some(DrawerPage::Nursery);
                 self.step_started.set(elapsed);
+                let full = nursery_full(&self.nursery.borrow());
+                self.nest_dialog = full.then_some(free_nursery::Dialog::Full);
             }
             return true;
         }
@@ -2758,11 +2760,21 @@ fn place_ready(state: u8, fiche: Option<i32>, since_confirmation: u64) -> bool {
 
 const GUIDE6_REWARD: u8 = 0x41; // état interne P9
 
-/// 004e1838 : la fiche 3 de P6 achète le bébé dès que la chaîne du
+/// 004e1838 : la fiche 3 de P6 ouvre la nurserie dès que la chaîne du
 /// tutoriel est finie (`guide6 == 0`) et que la famille n'est plus à l'étape
 /// qui confirme la sélection de l'habitat (`Stage::AnimalPanel`).
 fn habitat_buy_click(guide6: u8, stage: Stage, fiche: Option<i32>) -> bool {
     guide6 == 0 && stage != Stage::AnimalPanel && fiche == Some(3)
+}
+
+/// 004e2fc8 : `bVar2` est vrai quand aucun nid n'a `+0xc0 == 0` ; le
+/// client y range l'absence de nid libre (`state == 1`), seul cas que le
+/// profil neuf connaît (`19_030` et `00670858`).
+fn nursery_full(nursery: &reborn_core::breeding::Nursery) -> bool {
+    !nursery
+        .slots()
+        .iter()
+        .any(reborn_formats::breeding::NurserySlot::is_free)
 }
 
 fn arrived_members(previous: u16) -> Option<u16> {
@@ -2939,6 +2951,36 @@ mod tests {
         assert!(!place_ready(GUIDE6_READY, Some(6), 450));
         assert!(place_ready(GUIDE6_READY, Some(5), 450));
         assert!(!place_ready(0, Some(5), 900));
+    }
+
+    /// 004e2fc8 : sans nid libre, l'ouverture de P30 affiche
+    /// `MessageBreedingMenu_Full` au lieu de laisser acheter.
+    #[test]
+    fn a_full_nursery_shows_the_message_instead_of_the_adoption() {
+        use reborn_formats::breeding::{BreedingFile, NurserySlot};
+        let empty = |state: u32| NurserySlot {
+            state,
+            ..NurserySlot::empty()
+        };
+        let build = |slots: [NurserySlot; 3]| {
+            reborn_core::breeding::Nursery::new(BreedingFile {
+                slots,
+                padding: vec![0, 0, 0],
+            })
+        };
+        // Profil neuf : emplacement 0 libre, 1 et 2 verrouillés.
+        assert!(!nursery_full(&build([
+            empty(1),
+            NurserySlot::empty(),
+            NurserySlot::empty()
+        ])));
+        // Les trois nids pris (état 5, œuf prêt) : plus de place.
+        assert!(nursery_full(&build([empty(5), empty(5), empty(5)])));
+        assert!(nursery_full(&build([
+            NurserySlot::empty(),
+            NurserySlot::empty(),
+            NurserySlot::empty()
+        ])));
     }
 
     #[test]
@@ -3152,11 +3194,11 @@ mod tests {
     /// 006fad2c : le clic doit tomber dans l'empreinte de l'habitat cible
     /// (+0x68) ; un clic hors de l'empreinte n'avance pas le compteur.
     #[test]
-    /// 004e1838 : la fiche 3 de P6 achète le bébé hors tutoriel comme pendant
+    /// 004e1838 : la fiche 3 de P6 ouvre P30 hors tutoriel comme pendant
     /// le tutoriel ; les autres fiches, le tutoriel en cours et l'étape
     /// `AnimalPanel` de la famille gardent leur traitement.
     #[test]
-    fn habitat_buy_click_opens_the_adoption_outside_the_tutorial() {
+    fn habitat_buy_click_opens_the_nursery_outside_the_tutorial() {
         assert!(habitat_buy_click(0, Stage::Shop, Some(3)));
         assert!(habitat_buy_click(0, Stage::Market, Some(3)));
         assert!(!habitat_buy_click(0, Stage::Shop, Some(0)));

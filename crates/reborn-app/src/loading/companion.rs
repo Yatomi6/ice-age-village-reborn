@@ -549,7 +549,10 @@ impl InstantDialog {
             self.pos(i, w) + vec2((self.rows[i][5] >> 1) as f32, (self.rows[i][6] >> 1) as f32)
         };
         use free_nursery::Dialog;
-        let notice = matches!(hud.nest_dialog, Some(Dialog::Missing(_) | Dialog::NoFamily));
+        let notice = matches!(
+            hud.nest_dialog,
+            Some(Dialog::Missing(_) | Dialog::NoFamily | Dialog::Full)
+        );
         let zone = if notice { 21 } else { 4 };
         if !notice {
             self.background
@@ -587,6 +590,12 @@ impl InstantDialog {
             Some(Dialog::NoFamily) => hud
                 .quest_lang
                 .get("MessageBreedingMenu_NoFamilies")
+                .map(str::to_owned),
+            // 004e2fc8 : aucun nid libre (`+0xc0`) → 006f36cc avec
+            // MessageBreedingMenu_Full.
+            Some(Dialog::Full) => hud
+                .quest_lang
+                .get("MessageBreedingMenu_Full")
                 .map(str::to_owned),
             Some(Dialog::Unlock(_, price)) => hud
                 .quest_lang
