@@ -780,6 +780,12 @@ pub(super) struct Projection {
     occupied: std::cell::Cell<bool>,
     pub(super) passage: Passage,
     family: Option<reborn_core::tutorial::FirstFamily>,
+    /// Objets retirés du village par le bouton « Enlever » (`004de6e0` →
+    /// `0069dd68` : nom du modèle et quantité). Le binaire tient cette liste
+    /// dans le gestionnaire `FUN_00642f60` et l'enregistre dans
+    /// `IceAgeInventory`. La refonte du panneau P13 n'est pas décodée (U067) :
+    /// la liste reste en mémoire, sans dessin.
+    inventory: BTreeMap<String, i32>,
 }
 
 impl Sheet {
@@ -1341,12 +1347,19 @@ impl Projection {
             shop_opened: std::cell::RefCell::new(None),
             passage: Passage::default(),
             family,
+            inventory: BTreeMap::new(),
         })
     }
 
     /// Bonus de décoration de l'habitat placé (`objet+0x27c`).
     pub(super) fn deco_bonus_pct(&self) -> i32 {
         self.current_bonus()
+    }
+
+    /// Objets retirés du village, nom du modèle et quantité. L'onglet
+    /// Inventaire de P13 les lit par `00494a90` → `0049dc4c`.
+    pub(in crate::loading) fn inventory(&self) -> &BTreeMap<String, i32> {
+        &self.inventory
     }
 
     /// 004e7784 cas 2 (ELF 0x3e77c0 → 0x3e7850, research/187) : acteur 0 posé
@@ -1766,8 +1779,11 @@ impl Projection {
         // applique à toute la projection du monde.
         let zoom = world_zoom(stage, zoom);
         let (extra, center) = if habitat_stage(stage) {
-            let (item, _) = self.candidate.as_ref()?;
-            (Some(item), self.pan.get()?.center.to_array())
+            // 00714304 : l'ancre d'habitat du panneau. Elle manque dès que
+            // l'habitat a été retiré par « Enlever » (`004de6e0`) : la scène
+            // reste peinte, seule la flèche de l'étape Animal disparaît.
+            let item = self.candidate.as_ref().map(|(item, _)| *item);
+            (item, self.pan.get()?.center.to_array())
         } else if stage == Stage::Market {
             // P19 ouvert : 00552ddc(UI, 1) a posé le cadrage (−159, −370)
             // dans l'ancre ; 00869bcc projette depuis là pour 0052b70c comme

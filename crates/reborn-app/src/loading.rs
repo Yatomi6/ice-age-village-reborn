@@ -733,8 +733,19 @@ impl LoadingScreen {
                 return true;
             }
             if let Some(habitat) = scene.selected_habitat() {
-                if let Some(take) = hud.selection_action(habitat, p, w) {
-                    scene.select_action(take);
+                // 005e0850 cas 6 et 7 : déplacement (004ddc94), rangement
+                // (004de6e0) ou fermeture (0049e844) de la fiche de l'objet.
+                match hud.selection_action(habitat, p, w) {
+                    Some(intro::hud::ObjectAction::Move) => {
+                        scene.select_action(true);
+                    }
+                    Some(intro::hud::ObjectAction::PutAway) => {
+                        scene.put_away();
+                    }
+                    Some(intro::hud::ObjectAction::Close) => {
+                        scene.select_action(false);
+                    }
+                    None => {}
                 }
                 return true;
             }
@@ -759,6 +770,12 @@ impl LoadingScreen {
             }
             let before = hud.step();
             let advanced = hud.release_at(size, point, hud_elapsed, scene.family());
+            if hud.inventory_order() {
+                // 498d84 : la carte de l'inventaire passe l'objet en pose
+                // (`00497fc8`) ; l'aperçu remplace la page du tiroir.
+                hud.begin_purchase(scene);
+                return true;
+            }
             if !advanced && free && !placing {
                 let picked = scene.pick(p, w, now, hud, hud_elapsed).is_some();
                 if scene.selected_habitat() == Some(false) && !hud.has_other_panel() {

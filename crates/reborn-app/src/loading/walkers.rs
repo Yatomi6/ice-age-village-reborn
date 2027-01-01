@@ -205,6 +205,18 @@ impl Herd {
         }
     }
 
+    /// Grille seule, sans acteur : support des essais déterministes du
+    /// rangement d'un objet (`004de6e0`).
+    #[cfg(test)]
+    pub(super) fn with_cells(width: i32, height: i32, cells: Vec<u32>) -> Self {
+        Self {
+            cells,
+            width,
+            height,
+            ..Self::empty()
+        }
+    }
+
     /// 007297f4 puis 0072ac14 : tirage modulo 0x7fffffff.
     fn draw(&mut self) -> u32 {
         draw(&mut self.rand)

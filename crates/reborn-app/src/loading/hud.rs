@@ -17,6 +17,7 @@ enum DrawerPage {
 }
 #[path = "companion.rs"]
 mod companion;
+pub(in crate::loading) use companion::ObjectAction;
 #[path = "free_nursery.rs"]
 mod free_nursery;
 #[path = "harvest.rs"]
@@ -329,6 +330,9 @@ pub(in crate::loading) struct Habitat {
     collected: Cell<i64>,
     drops: harvest::Drops,
     order: Option<market::Order>,
+    /// L'ordre en cours vient d'une carte de l'inventaire (`498d84`), pas de
+    /// la boutique : la pose débite l'inventaire au lieu du porte-monnaie.
+    from_inventory: bool,
     purchases: [i64; 2],
     hatch_coins: Cell<i64>,
     reunion: Option<companion::Reunion>,
@@ -843,6 +847,7 @@ impl Habitat {
             collected: Cell::new(0),
             drops: harvest::Drops::load(cache, setting)?,
             order: None,
+            from_inventory: false,
             purchases: [0; 2],
             hatch_coins: Cell::new(0),
             arrival: Cell::new(None),
@@ -1880,6 +1885,57 @@ impl Habitat {
         }
         false
     }
+    /// Bascule des captures : ouvre l'onglet Inventaire, comme le tiroir 83
+    /// (`004945ec` → `00497640(0x0d)`).
+    #[cfg(test)]
+    pub(in crate::loading) fn open_book(&mut self) -> bool {
+        match book::Book::load(&self.quest_cache) {
+            Some(book) => {
+                self.page = Some(DrawerPage::Book(Box::new(book)));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Bascule des captures : onglet Collections (fiche 52 de `19_013`).
+    #[cfg(test)]
+    pub(in crate::loading) fn open_collections(&mut self) -> bool {
+        match book::Book::load(&self.quest_cache) {
+            Some(mut book) => {
+                book.show_collections();
+                self.page = Some(DrawerPage::Book(Box::new(book)));
+                true
+            }
+            None => false,
+        }
+    }
+
+    /// Bascule des captures : installe la famille si le HUD n'en a pas.
+    #[cfg(test)]
+    pub(in crate::loading) fn ensure_family(&mut self, family: Option<FirstFamily>) {
+        if self.family.get().is_none() {
+            self.family.set(family);
+        }
+    }
+
+    /// Bascule des captures : relâchement dans le panneau ouvert.
+    #[cfg(test)]
+    pub(in crate::loading) fn book_release_at(&mut self, p: Vec2, w: i32) {
+        self.release_book(p, w);
+    }
+
+    /// Bascule des captures : village libre sans tutoriel, mêmes champs que
+    /// l'essai de la barre (`hud_barre_capture`).
+    #[cfg(test)]
+    pub(in crate::loading) fn free_village(&mut self) {
+        if let Some(mut family) = self.family.get() {
+            family.stage = Stage::Exhausted;
+            self.family.set(Some(family));
+        }
+        self.step = Stage::Exhausted;
+    }
+
     pub(in crate::loading) fn can_edit(&self) -> bool {
         !self.menu_open()
             && !self.levels.blocked()
@@ -1919,7 +1975,7 @@ impl Habitat {
         habitat: bool,
         p: Vec2,
         w: i32,
-    ) -> Option<bool> {
+    ) -> Option<ObjectAction> {
         self.panel.as_ref()?.edit_action(habitat, p, w)
     }
 
@@ -2089,9 +2145,15 @@ impl Habitat {
             {
                 self.page = None
             } else {
-                self.order = None
+                self.order = None;
+                self.from_inventory = false;
             }
         }
+    }
+
+    /// `498d84` : une carte de l'inventaire demande la pose de son objet.
+    pub(in crate::loading) fn inventory_order(&self) -> bool {
+        self.order.is_some() && self.from_inventory
     }
     pub(in crate::loading) fn finish_placement(
         &mut self,
@@ -2105,10 +2167,19 @@ impl Habitat {
         }
         if let Some(index) = scene.finish_move(confirm) {
             if let Some(order) = self.order.take().filter(|_| confirm) {
-                self.purchases[order.slot] += order.cost;
-                // 0070bdd0 : l'habitat acheté reçoit sa famille.
-                scene.arrive_family(&self.quest_cache, &order.name, index, now);
+if self.from_inventory {
+                    // L'objet quitte l'inventaire quand la pose est validée.
+                    scene.take_inventory(&order.name);
+                } else {
+                    self.purchases[order.slot] += order.cost;
+                    // 0070bdd0 : l'habitat acheté reçoit sa famille.
+                    scene.arrive_family(&self.quest_cache, &order.name, index, now);
+                }
             }
+            if !confirm && self.from_inventory {
+                self.order = None;
+            }
+            self.from_inventory = false;
         }
     }
     fn wallet(&self, family: FirstFamily) -> [i64; 3] {
@@ -2300,6 +2371,28 @@ impl Habitat {
         self.quest_rect.set(None);
     }
 
+    /// 005e0850 cas 0x0d et 498d84 : relâchement dans P13/P21. Une carte de
+    /// l'inventaire ferme le panneau et passe son objet en pose.
+    fn release_book(&mut self, p: Vec2, w: i32) {
+        let action = match &mut self.page {
+            Some(DrawerPage::Book(book)) => book.release_action(p, w),
+            _ => return,
+        };
+        match action {
+            book::BookAction::Close => self.page = None,
+            book::BookAction::Place(name) => {
+                self.page = None;
+                self.order = Some(market::Order {
+                    name,
+                    slot: 0,
+                    cost: 0,
+                });
+                self.from_inventory = true;
+            }
+            book::BookAction::None => {}
+        }
+    }
+
     pub(in crate::loading) fn release_at(
         &mut self,
         size: [u32; 2],
@@ -2357,11 +2450,7 @@ impl Habitat {
                     }
                 }
                 DrawerPage::Nursery => self.release_nest(p, w, elapsed),
-                DrawerPage::Book(book) => {
-                    if book.release(p, w) {
-                        self.page = None
-                    }
-                }
+                DrawerPage::Book(_) => self.release_book(p, w),
             }
             return true;
         }
