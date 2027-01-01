@@ -140,3 +140,21 @@ et le bercement du bateau (`00533d54`/`00533f2c`, `0065bfd0`/`008697e0`).
 Conséquence : après la cinématique de transition, le décor reste celui de
 `start.data` et **le bateau n'apparaît pas**. Le reste (ordre des clés, bascule
 `UI+0xa10`, sons `sfx_large_iceberg_collision`, bercement `00533d54`) est prêt.
+
+## 10. Planches absentes (U109)
+
+Le décor mis à jour se charge : 453 des 454 objets, seul `dino_iceportal_idle`
+(animation 8 absente de `58.pak_007`) est sauté et signalé. Mais les planches
+du bateau et du Dino World sont des **stubs** dans le cache :
+
+| planche | méta | texture | rôle |
+|---|---:|---:|---|
+| `52.pak_000` | 75 o (1 anim, 1 frame) | 288 o | `spe_pirate` |
+| `58.pak_007` | 75 o | 288 o | portail Dino, décor Dino |
+| `60_000`… | 75 o | 288 o | décor Dino |
+| `58.pak_006` (référence réelle) | 21 089 o | 518 850 o | eau de `start.data` |
+
+Les packs `52`, `58`, `60` ne sont pas dans l'APK extrait (seul `60`, 1 166 o,
+y figure) : ces contenus sont téléchargés par le jeu. Le bateau est donc placé
+à `(-19, 15)` mais **aucune texture** ne permet de le peindre : rien n'est
+dessiné à sa place.

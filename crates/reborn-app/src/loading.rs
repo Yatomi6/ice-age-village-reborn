@@ -2007,6 +2007,34 @@ mod tests {
         assert!(!base.objects.iter().any(|o| o.name == "spe_pirate"));
     }
 
+    /// Éléments et planches du décor mis à jour : `dino_iceportal_idle`
+    /// (type 3 sous-type 5, sprite 607) demande une animation absente de la
+    /// planche lue par le client (U108).
+    #[test]
+    #[ignore = "cache privé requis"]
+    fn elements_du_decor_mis_a_jour() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let elements = reborn_formats::tables::parse_elements(
+            &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
+        )
+        .unwrap();
+        for e in elements
+            .iter()
+            .filter(|e| e.name == "dino_iceportal_idle" || e.name == "spe_pirate")
+        {
+            eprintln!(
+                "{} type {} sous-type {} sprite {} anim {} v12c {} v134 {} {}x{}",
+                e.name, e.type_, e.subtype, e.sprite_id, e.anim, e.v12c, e.v134, e.width, e.height
+            );
+        }
+        for name in ["58.pak_007", "60_007", "60_000"] {
+            match load_header(&cache, name) {
+                Some(h) => eprintln!("{name} : {} anims, {} frames", h.anims.len(), h.frames.len()),
+                None => eprintln!("{name} : illisible"),
+            }
+        }
+    }
+
     /// Charge la variante 2 (`start_update.data`, décor du bateau pirate)
     /// dans une fenêtre macroquad : les planches exigent un contexte graphique.
     #[test]

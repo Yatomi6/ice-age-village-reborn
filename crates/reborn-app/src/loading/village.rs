@@ -1295,11 +1295,14 @@ impl Projection {
             let mut item = match prepare(&o.name, o.x, o.y) {
                 Some(item) => item,
                 None => {
+                    // Ressource absente du cache (planche en attente de
+                    // telechargement) : l'objet n'est pas peint et le reste du
+                    // decor est charge (U109). Aucun placement n'est invente.
                     eprintln!(
-                        "carte {index} : {} refuse (type {} sous-type {} sprite {})",
+                        "carte {index} : {} non peint (type {} sous-type {} sprite {})",
                         o.name, model.type_, model.subtype, model.sprite_id
                     );
-                    return None;
+                    continue;
                 }
             };
             item.key = key;
