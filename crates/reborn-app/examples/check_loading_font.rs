@@ -1,5 +1,8 @@
 //! Test local du rendu de chargement sur fond noir. Aucune capture sur disque.
 #[cfg(not(test))]
+#[path = "../src/debug_menu.rs"]
+mod debug_menu;
+#[cfg(not(test))]
 #[path = "../src/loading.rs"]
 mod loading;
 

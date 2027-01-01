@@ -475,6 +475,38 @@ impl LoadingScreen {
         }
     }
 
+    /// Panneau de debug (outil de développement, voir
+    /// `docs/progress/relais-menu-debug.md`). Rend vrai quand le clic reste au
+    /// panneau : l'appelant ne le transmet pas au jeu.
+    pub fn debug_menu(&mut self, point: Vec2) -> bool {
+        let Some(view) = self.preview.as_ref().map(|hud| hud.debug_view()) else {
+            return false;
+        };
+        crate::debug_menu::draw(&view);
+        // Le panneau garde les clics qu'il couvre ; seul un appui applique un
+        // bouton, le simple survol ne change rien.
+        if !crate::debug_menu::retains(point) {
+            return false;
+        }
+        if is_mouse_button_pressed(MouseButton::Left) {
+            if let crate::debug_menu::Click::Command(command) =
+                crate::debug_menu::press(point)
+            {
+                let now = (get_time() * 1000.) as u64;
+                let elapsed = self
+                    .projection
+                    .as_ref()
+                    .and_then(|scene| scene.passage.sample(now))
+                    .and_then(|(_, _, elapsed)| elapsed)
+                    .unwrap_or(now);
+                if let Some(hud) = &mut self.preview {
+                    hud.debug_command(command, elapsed);
+                }
+            }
+        }
+        true
+    }
+
     /// Saisie du nom (`0x33`). Le clavier de la machine remplace le clavier
     /// logiciel Android (`FUN_004cac78` → `ShowKeyboard`).
     fn naming_input(&self, tutorial_over: bool) {

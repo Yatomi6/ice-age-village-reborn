@@ -546,6 +546,24 @@ fn text_layer_fade(
 }
 
 // Les deux rappels P0 transmettent 0 et 1 à 006f7164.
+/// Nom court d'une étape du tutoriel, pour le panneau de debug seulement :
+/// ce ne sont pas des textes du jeu.
+fn stage_label(stage: Stage) -> &'static str {
+    match stage {
+        Stage::Tools => "Outils",
+        Stage::Shop => "Boutique",
+        Stage::Market => "Marché",
+        Stage::Placement => "Placement",
+        Stage::HabitatDelay(_) => "Attente habitat",
+        Stage::Animal => "Animal",
+        Stage::AnimalPanel => "Panneau animal",
+        Stage::AnimalUpdate => "Mise à jour animal",
+        Stage::AnimalDelay(_) => "Attente animal",
+        Stage::OutsideCases => "Hors cas",
+        Stage::Exhausted => "Terminé",
+    }
+}
+
 fn next_step(
     step: Stage,
     drawer_open: bool,
@@ -2077,6 +2095,73 @@ impl Habitat {
         self.family.get().map_or(self.step, |family| family.stage)
     }
 
+    /// État lu par le panneau de debug (outil de développement).
+    pub(in crate::loading) fn debug_view(&self) -> crate::debug_menu::View {
+        // Sans famille (tutoriel jamais ouvert), le porte-monnaie n'existe
+        // pas encore : le panneau montre alors les seuls ajouts de session.
+        let wallet = match self.family.get() {
+            Some(family) => self.wallet(family),
+            None => crate::debug_menu::grants(),
+        };
+        let game = self.game.borrow();
+        crate::debug_menu::View {
+            coins: wallet[0],
+            acorns: wallet[1],
+            hearts: wallet[2],
+            level: game.level,
+            xp: game.xp,
+            threshold: self.levels.threshold(game.level),
+            stage: stage_label(self.step()),
+        }
+    }
+
+    /// Applique un réglage du panneau de debug. Hors règles du jeu : ni table
+    /// ni sauvegarde ne changent, seul l'état de la session est déplacé.
+    pub(in crate::loading) fn debug_command(
+        &mut self,
+        command: crate::debug_menu::Command,
+        elapsed: u64,
+    ) {
+        use crate::debug_menu::Command;
+        eprintln!("Menu debug : {command:?}.");
+        match command {
+            Command::SkipTutorial => self.debug_set_stage(Stage::Exhausted, true),
+            Command::RestartTutorial => self.debug_set_stage(Stage::Tools, false),
+            Command::NextStage => {
+                let stage = self.step();
+                if let Some(next) = stage.expected().and_then(|e| stage.notify(e, elapsed)) {
+                    self.debug_set_stage(next, next == Stage::Exhausted);
+                }
+            }
+            Command::LevelUp => {
+                let level = self.game.borrow().level;
+                let threshold = self.levels.threshold(level);
+                self.game.borrow_mut().xp = threshold;
+                // Le vrai chemin de la montée de niveau (`00526f88`).
+                self.gain_xp(0, elapsed);
+            }
+            Command::LevelDown => {
+                let mut game = self.game.borrow_mut();
+                game.level = game.level.saturating_sub(1).max(1);
+                game.xp = 0;
+            }
+            Command::FillXp => {
+                let level = self.game.borrow().level;
+                let threshold = self.levels.threshold(level);
+                self.game.borrow_mut().xp = threshold.saturating_sub(1);
+            }
+        }
+    }
+
+    fn debug_set_stage(&mut self, stage: Stage, over: bool) {
+        if let Some(mut family) = self.family.get() {
+            family.stage = stage;
+            self.family.set(Some(family));
+        }
+        self.step = stage;
+        self.tutorial_over.set(over);
+    }
+
     pub(in crate::loading) fn drawer_open(&self) -> bool {
         self.drawer_open
     }
@@ -2183,6 +2268,8 @@ if self.from_inventory {
         }
     }
     fn wallet(&self, family: FirstFamily) -> [i64; 3] {
+        // Ressources ajoutées par le panneau de debug, session seulement.
+        let grant = crate::debug_menu::grants();
         let mut wallet = family.market_balances();
         self.levels.add_prizes(&mut wallet);
         if self.game.borrow().level >= 2 {
@@ -2198,9 +2285,11 @@ if self.from_inventory {
             wallet[1] += reward.nuts;
         }
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
-        wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0])
+        wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0] + grant[0])
             .min(reborn_core::simulation::WALLET_MAX as i64);
         wallet[1] -= self.acorns_spent.get() + self.purchases[1];
+        wallet[1] += grant[1];
+        wallet[2] += grant[2];
         wallet
     }
 
@@ -2236,7 +2325,8 @@ if self.from_inventory {
                 self.quests
                     .borrow_mut()
                     .harvest(&model.name, coins, elapsed);
-                coins
+                // Réglage de test : multiplicateur des pièces de récolte.
+                crate::debug_menu::coin_gain(coins)
             }
         };
         self.drops.spawn(world, scale, action, amount, elapsed);
@@ -3758,6 +3848,55 @@ mod fleche_de_quete_tests {
         assert!((cible.x - (815.0 + 59.5)).abs() < 0.01);
         assert!((cible.y - 454.0).abs() < 0.01);
     }
+}
+
+/// Le porte-monnaie reçoit les ressources du panneau de debug, sans aucune
+/// table : c'est l'addition faite dans `wallet`, relue à chaque affichage.
+///
+/// ```bash
+/// REBORN_TEST_CACHE=~/iav-cache REPBORN_TEST_CAPTURE=/tmp/x.png \
+///   cargo test --locked -p reborn-app debug_grant_reaches_the_wallet -- --ignored --nocapture
+/// ```
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn debug_grant_reaches_the_wallet() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        let family = screen.projection.as_ref().unwrap().family().unwrap();
+        hud.family.set(Some(family));
+        let before = hud.wallet(family);
+        for (grant, slot) in [(1_000, 0), (10, 1), (2, 2)] {
+            crate::debug_menu::force(|s| {
+                s.coins = 0;
+                s.acorns = 0;
+                s.hearts = 0;
+                match slot {
+                    0 => s.coins = grant,
+                    1 => s.acorns = grant,
+                    _ => s.hearts = grant,
+                }
+            });
+            assert_eq!(hud.wallet(family)[slot], before[slot] + grant);
+        }
+        crate::debug_menu::force(|s| {
+            s.coins = 0;
+            s.acorns = 0;
+            s.hearts = 0;
+        });
+        assert_eq!(hud.wallet(family), before);
+        // Le gain d'XP passe par `gain_xp` : le multiplicateur y est relu.
+        // Niveau 2 : le seuil du niveau est 15 (21_000), le gain reste petit.
+        hud.game.borrow_mut().level = 2;
+        hud.game.borrow_mut().xp = 0;
+        crate::debug_menu::force(|s| s.xp_mult = 10);
+        hud.gain_xp(1, 1_000);
+        assert_eq!(hud.game.borrow().xp, 10);
+        crate::debug_menu::force(|s| s.xp_mult = 1);
+        hud.gain_xp(1, 1_000);
+        assert_eq!(hud.game.borrow().xp, 11);
+    });
 }
 
 /// Capture hors écran de **notre** barre supérieure, au seul moment où elle
