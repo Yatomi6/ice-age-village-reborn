@@ -1808,8 +1808,9 @@ fn market_repurchase_with_three_members() {
         assert_eq!(hud.wallet(family), after);
         assert!(hud.order.is_none());
         hud.nest_dialog = None;
-        // 004e1838 : l'œuf en incubation (006704f8) refuse le second achat
-        // depuis la fiche 3 de P6 ; la nurserie garde un seul œuf.
+        // 004e1838 → 004e2368 : l'œuf en incubation (006704f8) refuse le second
+        // achat depuis la fiche 3 de P6, ouvre P30 (004cc148) et y pose la
+        // demande d'accélération (00671f6c) sur le nid de l'espèce.
         hud.page = None;
         let models = reborn_formats::tables::parse_elements(
             &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
@@ -1820,10 +1821,16 @@ fn market_repurchase_with_three_members() {
         assert_eq!(hud.village_egg(name).map(|(_, state)| state), Some(2));
         let eggs = hud.nursery.borrow().to_plaintext();
         let before_click = hud.wallet(family);
+        let nest = hud.village_egg(name).unwrap().0;
         assert!(!hud.buy_selected(now));
         assert_eq!(hud.wallet(family), before_click);
         assert_eq!(hud.nursery.borrow().to_plaintext(), eggs);
-        assert!(hud.page.is_none() && hud.nest_dialog.is_none());
+        assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
+        assert_eq!(hud.nest_index.get(), nest);
+        assert!(matches!(
+            hud.nest_dialog,
+            Some(free_nursery::Dialog::Instant)
+        ));
         // Capture de contrôle : fiche 3 de P6 pendant l'incubation.
         if let Ok(root) = std::env::var("REBORN_TEST_CAPTURE") {
             clear_background(BLACK);

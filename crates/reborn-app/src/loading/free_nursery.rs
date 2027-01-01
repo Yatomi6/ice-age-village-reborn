@@ -205,11 +205,22 @@ impl Habitat {
         ) else {
             return false;
         };
-        // 004e1838 : 006704f8 (incubation) et 00670738 (expiré) refusent
-        // l'achat, qui s'arrête alors sans message ni débit.
         self.tick_nest(elapsed);
-        if breeding_blocks(self.village_egg(&model.name)) {
-            return false;
+        // 004e1838 tombe sur 004e2368 dès qu'un œuf de l'espèce occupe un nid :
+        // 004cc148 ouvre P30 sans débiter, et 00671f6c y pose la demande
+        // d'accélération (006704f8, incubation). Un œuf expiré n'ouvre que
+        // P30.
+        if let Some((index, state)) = self.village_egg(&model.name) {
+            if matches!(state, NEST_INCUBATION | NEST_EXPIRED) {
+                if self.nursery_panel.is_none() {
+                    return false;
+                }
+                self.nest_index.set(index);
+                self.step_started.set(elapsed);
+                self.page = Some(DrawerPage::Nursery);
+                self.nest_dialog = (state == NEST_INCUBATION).then_some(Dialog::Instant);
+                return false;
+            }
         }
         // Un nid existant est consulté ou ouvert sans racheter le bébé.
         if self.village_egg(&model.name).is_none() {

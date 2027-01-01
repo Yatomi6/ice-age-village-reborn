@@ -842,9 +842,6 @@ pub(super) struct Panel {
     /// Nom de modèle (`21_001`) : clé de recherche de l'œuf dans les nids
     /// (`006704f8`, `00670618`, `00670738`).
     species: String,
-    /// Fiche 13 pendant l'incubation : le compte à rebours est peint avec la
-    /// police 2 (`UI+0x1cf8` + 0x28e0, `1_002`), pas avec celle du prix.
-    timer: Labels,
     selection_state: std::cell::Cell<u16>,
     picture: Sprite,
     picture_frame: usize,
@@ -965,14 +962,6 @@ impl Panel {
         let yield_base = i64::from(model.ints[4]);
         let separators = number_separators(lang);
         let yield_value = reborn_core::breeding::habitat_yield(yield_base, 0);
-        // Police 2 (`UI+0x1cf8` + 0x28e0) : atlas `1_002`.
-        let timer_face = load_header(cache, "1_002")?;
-        let timer = Labels {
-            texture: load_font_texture(&cache.join("textures/1_002.png"), &timer_face)?,
-            advances: font_metrics(&timer_face).0,
-            header: timer_face,
-            texts: vec![],
-        };
         Some(Self {
             other: std::fs::read(cache.join("blobs/19_007.bin"))
                 .ok()
@@ -1019,7 +1008,6 @@ impl Panel {
             baby_recover: lang.get("MessageContextButtonBabyRecover")?.to_owned(),
             change: lang.get("MessageContextButtonChangeHabitat")?.to_owned(),
             species: model.name.clone(),
-            timer,
             // Le libellé de l'état 2/3 (fiches 8/9) n'est pas le nom brut du
             // modèle (`ani_sloth`) : `21_001` porte pour chaque élément une clé
             // localisée `loc_key` (tables.rs, ligne 300) ; le binaire l'affiche
@@ -1399,16 +1387,16 @@ impl Panel {
                         )
                     })
             };
-            if let (Some(clock), Some(face)) =
-                (clock, self.timer.font_with_map(screen.mapping.as_deref()))
-            {
+            if let Some(clock) = clock {
+                // 00543028 en 0x4c8280 : police 0x51a (`UI+0x1cf8` + 0x28d0,
+                // atlas `1_000`), la même que le prix et le libellé de P6.
                 text_layer(
                     screen,
                     view,
-                    &self.timer.texture,
-                    &face,
+                    &screen.font_atlas,
+                    &font,
                     &clock,
-                    price_center + vec2(0., baseline(&self.timer.header, 1.)),
+                    price_center + vec2(0., baseline(&screen.font_header, 1.)),
                     1.,
                 );
             }

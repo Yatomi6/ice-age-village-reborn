@@ -3356,13 +3356,6 @@ fn habitat_buy_click(guide6: u8, stage: Stage, fiche: Option<i32>) -> bool {
 /// 004e2fc8 : `bVar2` est vrai quand aucun nid n'a `+0xc0 == 0` ; le
 /// client y range l'absence de nid libre (`state == 1`), seul cas que le
 /// profil neuf connaît (`19_030` et `00670858`).
-/// 004e1838 : un œuf en incubation (nid état 2, `006704f8`) ou expiré
-/// (état 4, `00670738`) de l'espèce bloque l'achat depuis la fiche 3 de P6.
-/// L'état 3 (prêt) passe par la naissance, pas par cette branche.
-fn breeding_blocks(nest: Option<(usize, u32)>) -> bool {
-    matches!(nest, Some((_, NEST_INCUBATION | NEST_EXPIRED)))
-}
-
 fn nursery_full(nursery: &reborn_core::breeding::Nursery) -> bool {
     !nursery
         .slots()
@@ -3574,18 +3567,6 @@ mod tests {
             NurserySlot::empty(),
             NurserySlot::empty()
         ])));
-    }
-
-    // 004e1838 : l'achat du bébé s'arrête sur 006704f8 (incubation) ou
-    // 00670738 (expiré) ; l'état 3 (prêt) passe par la naissance et un nid
-    // libre n'empêche rien.
-    #[test]
-    fn an_egg_in_the_nest_blocks_the_baby_purchase() {
-        assert!(breeding_blocks(Some((0, NEST_INCUBATION))));
-        assert!(breeding_blocks(Some((2, NEST_EXPIRED))));
-        assert!(!breeding_blocks(Some((0, NEST_READY))));
-        assert!(!breeding_blocks(Some((1, 1))));
-        assert!(!breeding_blocks(None));
     }
 
     #[test]
