@@ -1733,8 +1733,11 @@ impl Projection {
         // applique à toute la projection du monde.
         let zoom = world_zoom(stage, zoom);
         let (extra, center) = if habitat_stage(stage) {
-            let (item, _) = self.candidate.as_ref()?;
-            (Some(item), self.pan.get()?.center.to_array())
+            // 00714304 : l'ancre d'habitat du panneau. Elle manque dès que
+            // l'habitat a été retiré par « Enlever » (`004de6e0`) : la scène
+            // reste peinte, seule la flèche de l'étape Animal disparaît.
+            let item = self.candidate.as_ref().map(|(item, _)| *item);
+            (item, self.pan.get()?.center.to_array())
         } else if stage == Stage::Market {
             // P19 ouvert : 00552ddc(UI, 1) a posé le cadrage (−159, −370)
             // dans l'ancre ; 00869bcc projette depuis là pour 0052b70c comme

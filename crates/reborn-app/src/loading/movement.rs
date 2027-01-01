@@ -1326,3 +1326,104 @@ fn collections_journey() {
         next_frame().await;
     })
 }
+
+/// Capture de l'inventaire avec plusieurs objets différents.
+#[test]
+#[ignore = "cache privé et écran virtuel"]
+fn inventaire_multiple_journey() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        hud.free_village();
+        hud.ensure_family(screen.projection.as_ref().and_then(|s| s.family()));
+        let size = [screen_width() as u32, screen_height() as u32];
+        let now = 10000;
+        {
+            let scene = screen.projection.as_mut().unwrap();
+            scene.passage.begin(0);
+            scene.update_camera(now, Stage::Exhausted, false).unwrap();
+            let mut seen: BTreeMap<String, ()> = BTreeMap::new();
+            for _ in 0..3 {
+                let found = scene.objects.iter().position(|o| {
+                    let Some(site) = o.site.filter(|s| s.kind == 2) else {
+                        return false;
+                    };
+                    let name = &scene.models[site.model_index].name;
+                    !name.starts_with("ld_") && !seen.contains_key(name)
+                });
+                let Some(index) = found else { break };
+                let name = scene.models[scene.objects[index].site.unwrap().model_index]
+                    .name
+                    .clone();
+                seen.insert(name, ());
+                scene.edit = Edit::Selected(index);
+                scene.put_away().unwrap();
+            }
+        }
+        assert!(hud.open_book());
+        let scene = screen.projection.as_ref().unwrap();
+        clear_background(BLACK);
+        scene
+            .draw(size, now, Stage::Exhausted, false, false, false)
+            .unwrap();
+        hud.draw(&screen, size, now, None);
+        get_screen_data().export_png(&format!("{root}/inventaire-multiple.png"));
+        next_frame().await;
+    })
+}
+
+/// Retrait de l'habitat puis dessin : contrôle du parcours réel.
+#[test]
+#[ignore = "cache privé et écran virtuel"]
+fn enlever_habitat_journey() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        hud.free_village();
+        hud.ensure_family(screen.projection.as_ref().and_then(|s| s.family()));
+        let size = [screen_width() as u32, screen_height() as u32];
+        let now = 10000;
+        {
+            let scene = screen.projection.as_mut().unwrap();
+            scene.passage.begin(0);
+            scene.update_camera(now, Stage::Exhausted, false).unwrap();
+            let index = scene.objects.iter().position(|o| o.residents).unwrap();
+            scene.edit = Edit::Selected(index);
+            scene.put_away().unwrap();
+        }
+        // Deux passes de dessin après le retrait.
+        for step in 0..2 {
+            let drawn = {
+                let scene = screen.projection.as_mut().unwrap();
+                clear_background(BLACK);
+                scene
+                    .draw(size, now + step * 16, Stage::Exhausted, false, false, false)
+                    .is_some()
+            };
+            assert!(drawn, "la scène reste peinte après le retrait");
+            hud.draw(&screen, size, now + step * 16, None);
+            let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as i32;
+            let picked =
+                screen
+                    .projection
+                    .as_mut()
+                    .unwrap()
+                    .pick(vec2(600., 400.), w, now, &hud, 0);
+            next_frame().await;
+        }
+        let scene = screen.projection.as_ref().unwrap();
+        get_screen_data().export_png(&format!("{root}/enlever-habitat.png"));
+        assert!(hud.open_book());
+        let scene = screen.projection.as_ref().unwrap();
+        clear_background(BLACK);
+        scene
+            .draw(size, now, Stage::Exhausted, false, false, false)
+            .unwrap();
+        hud.draw(&screen, size, now, None);
+        get_screen_data().export_png(&format!("{root}/inventaire-habitat.png"));
+    })
+}
