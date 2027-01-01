@@ -54,6 +54,8 @@ struct Story {
     series: u32,
     /// Étape de panoramique déjà posée (`00507fac` : deux cibles).
     pan: Cell<Option<u8>>,
+    /// Instant de départ des panoramiques (avant les répliques).
+    pan_start: u64,
     /// Variante de carte à charger quand ce récit se termine.
     map: Option<u8>,
 }
@@ -237,7 +239,7 @@ impl Levels {
         // tient 2500 + 1500 ms, puis part sur (-16, 21), la mer où le bateau
         // arrive, avant les sept répliques.
         if story.series == 100 {
-            let age = now.saturating_sub(story.start);
+            let age = now.saturating_sub(story.pan_start);
             let step = u8::from(age >= 4000);
             if story.pan.get() != Some(step) {
                 story.pan.set(Some(step));
@@ -328,7 +330,10 @@ impl Habitat {
 
     fn story_for(&self, level: u32, now: u64) -> Option<Story> {
         let plan = story_plan(level, |id| self.levels.story_flag(id))?;
-        let start = now + plan.wait;
+        // 00507fac : les panoramiques (2500 + 1500 + 2500 + 1000 ms) passent
+        // avant la première réplique, village visible.
+        let lead = if plan.series == 100 { 7500 } else { 0 };
+        let start = now + plan.wait + lead;
         let mut dialogue = super::super::Dialogue::level_story(
             &self.quest_cache,
             &self.quest_lang,
@@ -345,6 +350,7 @@ impl Habitat {
             focus: Cell::new(plan.actor),
             series: plan.series,
             pan: Cell::new(None),
+            pan_start: now,
             map: map_after_series(plan.series),
         })
     }

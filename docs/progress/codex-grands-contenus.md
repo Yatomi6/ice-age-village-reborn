@@ -110,5 +110,14 @@ bateau `spe_pirate` est là, peint sur l'eau.
 case `(-4, 7)` (la glace), attente `0x5dc` (1500 ms), puis vers `(-16, 21)`
 (la mer où arrive le bateau), attente 1000 ms. Le client fait glisser la vue
 sur ces deux cases (deux pas : 0–4000 ms, puis au-delà), via
-`Projection::glide_to_world` (`00869bcc`, `MOVE` ms). L'étape intermédiaire
-`006f3cec(…, "/58", …)` reste hors client : U110.
+`Projection::glide_to_world` (`00869bcc`, `MOVE` ms). Les panoramiques passent
+**avant** la première réplique, village visible : la série 100 retard son
+dialogue de `LEAD` = 7500 ms (2500 + 1500 + 2500 + 1000, les quatre attentes de
+`00507fac`) et la caméra reste sur la mer quand la carte bascule, là où le
+bateau est peint. L'étape intermédiaire `006f3cec(…, "/58", …)` reste hors
+client : U110.
+
+Le retard et les panoramiques sont compilés et couverts par les tests unitaires
+(311 passed) ; ils n'ont pas encore été contrôlés en jeu : le déclencheur de la
+série 100 (`story_plan`) ne se laisse pas reproduire à volonté par le menu de
+debug (le drapeau 0x13 est posé une seule fois).
