@@ -1017,7 +1017,7 @@ fn menu_capture() {
                                 if confirm {
                                     clear_background(BLACK);
                                     scene
-                                        .draw(size, 100000, Stage::Exhausted, false, false, false)
+                                        .draw(size, 100000, Stage::Exhausted, false, false, false, None)
                                         .unwrap();
                                     hud.draw_placement(
                                         size,

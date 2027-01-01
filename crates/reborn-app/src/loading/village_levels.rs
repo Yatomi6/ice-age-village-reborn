@@ -76,6 +76,13 @@ impl Levels {
     pub(super) fn threshold(&self, level: u32) -> u64 {
         self.thresholds[level.min(148) as usize - 1]
     }
+    /// Valeur de `21_000` par indice (`0067cd78` dans le jeu).
+    pub(super) fn setting(&self, key: u32) -> Option<f32> {
+        self.settings
+            .iter()
+            .find(|record| record.index == key)
+            .map(|record| record.value)
+    }
     // 00510318, 005c3df0 et 0059a844. Intensités XP puis nom.
     pub(super) fn intensities(&self, now: u64) -> [f32; 2] {
         let Some((last, remaining)) = self.percentage.get() else {

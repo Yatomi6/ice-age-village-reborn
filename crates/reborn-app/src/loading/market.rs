@@ -1580,7 +1580,7 @@ fn market_tabs_capture() {
         assert!(scene.moving(), "aperçu de pose de l'animal");
         clear_background(BLACK);
         scene
-            .draw(size, 100000, Stage::Exhausted, false, false, false)
+            .draw(size, 100000, Stage::Exhausted, false, false, false, None)
             .unwrap();
         hud.draw_placement(
             size,
@@ -1616,7 +1616,7 @@ fn market_tabs_capture() {
                         shown = true;
                         clear_background(BLACK);
                         scene
-                            .draw(size, now, Stage::Exhausted, false, false, false)
+                            .draw(size, now, Stage::Exhausted, false, false, false, None)
                             .unwrap();
                         get_screen_data().export_png(&format!("{root}/{label}-effet.png"));
                     }
@@ -1626,7 +1626,7 @@ fn market_tabs_capture() {
             assert_eq!(scene.playing_adult(&order.name), None);
             clear_background(BLACK);
             scene
-                .draw(size, start + 10000, Stage::Exhausted, false, false, false)
+                .draw(size, start + 10000, Stage::Exhausted, false, false, false, None)
                 .unwrap();
             get_screen_data().export_png(&format!("{root}/{label}.png"));
         };
@@ -1697,7 +1697,7 @@ fn market_tabs_capture() {
         );
         clear_background(BLACK);
         scene
-            .draw(size, 200000, Stage::Exhausted, false, false, false)
+            .draw(size, 200000, Stage::Exhausted, false, false, false, None)
             .unwrap();
         get_screen_data().export_png(&format!("{root}/village-special.png"));
         // Monnaie 3 (curseur Amis) : solde nul, l'achat est refusé.
@@ -1758,7 +1758,7 @@ fn market_repurchase_with_three_members() {
             scene.sync_births(hud, now);
             scene.update_camera(now, Stage::Exhausted, false).unwrap();
             scene
-                .draw(size, now, Stage::Exhausted, false, false, false)
+                .draw(size, now, Stage::Exhausted, false, false, false, None)
                 .unwrap();
             hud.draw(&screen, size, now + 1000, None);
             get_screen_data().export_png(&format!("{root}/{label}.png"));
@@ -1846,7 +1846,7 @@ fn market_repurchase_with_three_members() {
             scene.sync_births(&hud, now);
             scene.update_camera(now, Stage::Exhausted, false).unwrap();
             scene
-                .draw(size, now, Stage::Exhausted, false, false, false)
+                .draw(size, now, Stage::Exhausted, false, false, false, None)
                 .unwrap();
             // P6 de l'habitat sélectionné (`screen.projection` est vidé ici).
             let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;

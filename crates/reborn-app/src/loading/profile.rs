@@ -16,6 +16,71 @@ fn invalid() -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, "IceAgePlayerVO v38 illisible")
 }
 
+/// Carte locale à côté du profil (`IceAgeMap`, research/27).
+pub(super) fn map_path(profile: &Path) -> PathBuf {
+    profile.with_file_name("IceAgeMap")
+}
+
+/// Parcelles ouvertes de la carte locale : objets `land_lock` dont le premier
+/// mot i16 vaut 1 (`word_0`, research/142). Lecture seule, vide si absente.
+pub(super) fn load_plots(profile: &Path) -> Vec<(i32, i32)> {
+    let Ok(bytes) = std::fs::read(map_path(profile)) else {
+        return Vec::new();
+    };
+    let Some(save) = save::SaveFile::decode(&bytes) else {
+        return Vec::new();
+    };
+    save.objects
+        .iter()
+        .filter(|o| o.name == "land_lock" && i16::from_le_bytes([o.raw[0], o.raw[1]]) != 0)
+        .map(|o| (i32::from(o.x), i32::from(o.y)))
+        .collect()
+}
+
+/// Marque une parcelle comme ouverte dans la carte locale. L'entrée
+/// `land_lock` de la parcelle passe à 1, sinon elle est ajoutée en recopiant
+/// les 18 octets d'état d'une entrée `land_lock` de la carte : aucune valeur
+/// inventée. Refuse la carte absente ou sans modèle `land_lock`.
+pub(super) fn store_plot(profile: &Path, plot: (i32, i32)) -> io::Result<()> {
+    let path = map_path(profile);
+    let bytes = std::fs::read(&path)?;
+    let mut save = save::SaveFile::decode(&bytes).ok_or_else(invalid)?;
+    let open = |raw: &mut [u8; 18]| raw[0..2].copy_from_slice(&1i16.to_le_bytes());
+    if let Some(object) = save
+        .objects
+        .iter_mut()
+        .find(|o| o.name == "land_lock" && (i32::from(o.x), i32::from(o.y)) == plot)
+    {
+        open(&mut object.raw);
+    } else {
+        let mut raw = save
+            .objects
+            .iter()
+            .find(|o| o.name == "land_lock")
+            .map(|o| o.raw)
+            .ok_or_else(|| io::Error::other("modèle land_lock absent de la carte"))?;
+        open(&mut raw);
+        save.objects.push(save::SaveObject {
+            name: "land_lock".into(),
+            x: plot.0 as i16,
+            y: plot.1 as i16,
+            raw,
+        });
+    }
+    let temp = path.with_extension(format!("{}.tmp", std::process::id()));
+    let mut file = std::fs::File::create_new(&temp)?;
+    let result = (|| {
+        file.set_permissions(std::fs::metadata(&path)?.permissions())?;
+        file.write_all(&xor32::encode(&save.encode()))?;
+        file.sync_all()?;
+        std::fs::rename(&temp, &path)
+    })();
+    if result.is_err() {
+        let _ = std::fs::remove_file(temp);
+    }
+    result
+}
+
 pub(super) fn load(path: &Path) -> io::Result<VillageName> {
     let data = xor32::decode(&std::fs::read(path)?);
     Ok(VillageName::from_profile(
@@ -87,5 +152,54 @@ mod tests {
         }
         std::fs::remove_file(path).unwrap();
         std::fs::remove_dir(dir).unwrap();
+    }
+
+    fn land_lock(x: i16, y: i16, state: i16) -> save::SaveObject {
+        let mut raw = [0u8; 18];
+        raw[0..2].copy_from_slice(&state.to_le_bytes());
+        raw[4] = 7;
+        save::SaveObject {
+            name: "land_lock".into(),
+            x,
+            y,
+            raw,
+        }
+    }
+
+    #[test]
+    fn territory_plots_are_read_and_written_in_the_original_map() {
+        let dir = std::env::temp_dir().join(format!("reborn-plots-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir(&dir).unwrap();
+        let profile = dir.join("IceAgePlayerVO");
+        assert!(load_plots(&profile).is_empty());
+        assert!(store_plot(&profile, (14, 0)).is_err());
+        let map = save::SaveFile {
+            header: vec![0u8; save::HEADER_LEN],
+            objects: vec![
+                land_lock(0, 0, 1),
+                land_lock(7, 0, 1),
+                land_lock(14, 0, 0),
+            ],
+        };
+        std::fs::write(map_path(&profile), map.encode_encrypted()).unwrap();
+        assert_eq!(load_plots(&profile), vec![(0, 0), (7, 0)]);
+        // Parcelle déjà listée : son état passe à 1.
+        store_plot(&profile, (14, 0)).unwrap();
+        assert_eq!(load_plots(&profile), vec![(0, 0), (7, 0), (14, 0)]);
+        // Parcelle absente : ajout d'une entrée recopiée du modèle.
+        store_plot(&profile, (0, 14)).unwrap();
+        assert_eq!(
+            load_plots(&profile),
+            vec![(0, 0), (7, 0), (14, 0), (0, 14)]
+        );
+        let stored = save::SaveFile::decode(&std::fs::read(map_path(&profile)).unwrap()).unwrap();
+        let added = stored
+            .objects
+            .iter()
+            .find(|o| o.name == "land_lock" && (o.x, o.y) == (0, 14))
+            .unwrap();
+        assert_eq!(&added.raw[2..], &land_lock(0, 0, 1).raw[2..]);
+        std::fs::remove_dir_all(dir).unwrap();
     }
 }

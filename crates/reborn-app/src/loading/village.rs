@@ -761,6 +761,16 @@ impl Pan {
     }
 }
 
+/// `0051744c` : animation de révélation d'une parcelle (`58_004`, anim 0),
+/// positionnée sur la parcelle (`+0x240` du `land_lock`).
+#[derive(Clone, Copy)]
+struct LandFx {
+    parcel: (i32, i32),
+    start: u64,
+    world: [f32; 2],
+    duration: u64,
+}
+
 pub(super) struct Projection {
     egg_pause: Option<u64>,
     egg_badges: Option<[usize; 2]>,
@@ -771,7 +781,12 @@ pub(super) struct Projection {
     snow: Sheet,
     panorama: Option<panorama::Panorama>,
     ground_frames: [[usize; 14]; 14],
+    /// Parcelles ouvertes : celles de `start.data` et celles de la carte
+    /// locale (`land_lock` à 1, research/142).
+    plots: Vec<(i32, i32)>,
     plot_layers: Vec<([f32; 2], usize)>,
+    /// Effet d'ouverture d'une parcelle (`0051744c` : `58_004`, animation 0).
+    land_fx: std::cell::Cell<Option<LandFx>>,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
     models: Vec<reborn_formats::tables::ElementDef>,
@@ -910,10 +925,13 @@ fn plot_layers(plots: &[(i32, i32)]) -> Vec<([f32; 2], usize)> {
     let Some(&(x, y)) = plots.first() else {
         return layers;
     };
-    let mut open = [[false; 16]; 9]; // 14 × 7 avec bord extérieur vide
+    // Grille de 14 × 7 parcelles : colonnes de 7, lignes de 14
+    // (`0052ba68` : pas de colonne (168, 84) = 7 cases X, pas de ligne
+    // (−336, 168) = 14 cases Y, branches standard 0x11fe8 nul).
+    let mut open = [[false; 16]; 9]; // bord extérieur vide
     for (row, line) in open[1..=7].iter_mut().enumerate() {
         for (col, cell) in line[1..=14].iter_mut().enumerate() {
-            *cell = plots.contains(&(x + 7 * col as i32, y + 7 * row as i32));
+            *cell = plots.contains(&(x + 7 * col as i32, y + 14 * row as i32));
         }
     }
     for row in 1..=7 {
@@ -922,7 +940,7 @@ fn plot_layers(plots: &[(i32, i32)]) -> Vec<([f32; 2], usize)> {
                 continue;
             }
             // 004bd1a8 → 0068455c → 0073d0ec : modèle standard 7 × 14.
-            let origin = [x + 7 * (col as i32 - 1), y + 7 * (row as i32 - 1)];
+            let origin = [x + 7 * (col as i32 - 1), y + 14 * (row as i32 - 1)];
             let pivot = GRID
                 .project([(origin[0] + 7) as f32, (origin[1] + 14) as f32])
                 .map(|v| v as f32);
@@ -1140,7 +1158,7 @@ fn prepare_building(
 }
 
 impl Projection {
-    pub(super) fn load(cache: &Path, market: bool) -> Option<Self> {
+    pub(super) fn load(cache: &Path, market: bool, saved: &[(i32, i32)]) -> Option<Self> {
         let mut map =
             parse_village(&std::fs::read_to_string(cache.join("amz/start.data")).ok()?).ok()?;
         // 004bbe14, 004bbf48 et 004c9a54. Grille et dessin partagent la même origine.
@@ -1172,6 +1190,9 @@ impl Projection {
         }
         let mut family = None;
         let mut sheets = BTreeMap::new();
+        if let Some(sheet) = Sheet::with_factor(cache, 604, 1.33) {
+            sheets.insert(604, sheet);
+        }
         let mut objects = Vec::new();
         let mut prepare =
             |name: &str, x, y| prepare_building(cache, &elements, &mut sheets, &roads, name, x, y);
@@ -1274,6 +1295,23 @@ impl Projection {
             .ok()?
             .as_millis() as u32;
         let mut herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
+        // Parcelles déjà achetées dans la carte locale : le sol et la
+        // collision suivent la même règle que `0050f44c` (7 × 14, 0x400).
+        let mut plots = map.plots.clone();
+        for &parcel in saved {
+            if reborn_core::land::inside_grid(parcel) && !plots.contains(&parcel) {
+                plots.push(parcel);
+                herd.release(
+                    reborn_core::village::Rect {
+                        x: parcel.0,
+                        y: parcel.1,
+                        width: reborn_core::land::PARCEL_WIDTH as u32,
+                        height: reborn_core::land::PARCEL_HEIGHT as u32,
+                    },
+                    0x400,
+                );
+            }
+        }
         // 0071e1f8 et 0071e350 : l'horloge d'arrêt part du chargement du
         // village, pas du premier dessin (même horloge que `Projection::draw`).
         herd.stamp((get_time() * 1000.) as u64);
@@ -1346,7 +1384,7 @@ impl Projection {
         };
         let ground_frames =
             ground_frames(&std::fs::read_to_string(cache.join("amz/tile.data")).ok()?)?;
-        let plot_layers = plot_layers(&map.plots);
+        let plot_layers = plot_layers(&plots);
         for &(_, frame) in &plot_layers {
             snow.header.frames.get(frame)?;
         }
@@ -1380,7 +1418,9 @@ impl Projection {
                 None
             },
             ground_frames,
+            plots,
             plot_layers,
+            land_fx: std::cell::Cell::new(None),
             sheets,
             production_starts: {
                 let load = p6_clock::now_ms();
@@ -1412,6 +1452,102 @@ impl Projection {
             family,
             inventory: BTreeMap::new(),
         })
+    }
+
+    /// Compteur `profil + 0x2b4` (`0051713c`, `006e914c` `_expansions`) :
+    /// nombre de parcelles possédées moins un ; 1 au départ (deux parcelles).
+    pub(in crate::loading) fn land_count(&self) -> i64 {
+        self.plots.len() as i64 - 1
+    }
+
+    /// Parcelle verrouillée adjacente sous le point d'écran, si elle est
+    /// achetable (`0050f44c`, `004c6dc4` : quatre voisines bord à bord).
+    pub(in crate::loading) fn land_click(
+        &self,
+        p: Vec2,
+        width: i32,
+        now: u64,
+    ) -> Option<(i32, i32)> {
+        let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
+        let center = self.pan.get()?.center.to_array();
+        let zoom = self.passage.sample(now)?.1;
+        let world = [
+            center[0] + (p.x - anchor[0]) / zoom,
+            center[1] + (p.y - anchor[1]) / zoom,
+        ];
+        let cell = GRID.cell([world[0] as i32, world[1] as i32])?;
+        let parcel = reborn_core::land::parcel_at((cell[0], cell[1]))?;
+        reborn_core::land::buyable(&self.plots, parcel).then_some(parcel)
+    }
+
+    /// `0051744c` : lance l'animation d'ouverture (`58_004`, animation 0) sur
+    /// la parcelle avant de la libérer (`004e590c` → `0050f44c`).
+    pub(in crate::loading) fn start_land_reveal(&mut self, parcel: (i32, i32), now: u64) -> bool {
+        if !reborn_core::land::buyable(&self.plots, parcel) {
+            return false;
+        }
+        let Some(sheet) = self.sheets.get(&604) else {
+            return false;
+        };
+        let Some(anim) = sheet.header.anims.first().copied() else {
+            return false;
+        };
+        let Some(duration) = Timeline::new(
+            anim,
+            &sheet.header.aframes,
+            sheet.header.frames.len(),
+            DEFAULT_TICK_MS,
+        )
+        .map(|t| t.cycle_ms())
+        else {
+            return false;
+        };
+        // Land lock 7 × 14 : pivot `project(x + 7, y + 14)` (`pose_world`).
+        let Some(world) = pose_world(
+            parcel.0,
+            parcel.1,
+            reborn_core::land::PARCEL_HEIGHT as u16,
+            reborn_core::land::PARCEL_WIDTH as u16,
+        ) else {
+            return false;
+        };
+        self.land_fx.set(Some(LandFx {
+            parcel,
+            start: now,
+            world,
+            duration,
+        }));
+        true
+    }
+
+    pub(in crate::loading) fn land_reveal_done(&self, now: u64) -> Option<(i32, i32)> {
+        let fx = self.land_fx.get()?;
+        (now.saturating_sub(fx.start) >= fx.duration).then_some(fx.parcel)
+    }
+
+    pub(in crate::loading) fn clear_land_reveal(&self) {
+        self.land_fx.set(None);
+    }
+
+    /// `0050f44c` : ouvre la parcelle (0x400 libéré sur 7 × 14), l'ajoute au
+    /// sol et met la grille à jour. Les voisines deviennent achetables par
+    /// `land::buyable`. Refuse tout ce qui n'est pas achetable.
+    pub(in crate::loading) fn buy_land(&mut self, parcel: (i32, i32)) -> bool {
+        if !reborn_core::land::buyable(&self.plots, parcel) {
+            return false;
+        }
+        self.plots.push(parcel);
+        self.plot_layers = plot_layers(&self.plots);
+        self.walkers.borrow_mut().release(
+            reborn_core::village::Rect {
+                x: parcel.0,
+                y: parcel.1,
+                width: reborn_core::land::PARCEL_WIDTH as u32,
+                height: reborn_core::land::PARCEL_HEIGHT as u32,
+            },
+            0x400,
+        );
+        true
     }
 
     /// Bonus de décoration de l'habitat placé (`objet+0x27c`).
@@ -1648,6 +1784,12 @@ impl Projection {
         Some(vec2(x.trunc(), (y.trunc() + zoom * 0.5 * rect_y).trunc()))
     }
 
+    /// Outil de capture : ancre la caméra sur l'ancre de boot `004c51dc`.
+    #[cfg(test)]
+    pub(super) fn center_on_village(&mut self) {
+        self.pan.set(Some(Pan::new(Vec2::from(CENTER))));
+    }
+
     pub(super) fn update_camera(&self, now: u64, stage: Stage, framing: bool) -> Option<()> {
         // Le glissement du retour de dialogue avance même sans aperçu
         // d'habitat : `sample` est donc appelé dans tous les cas.
@@ -1863,6 +2005,7 @@ impl Projection {
         ))
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &self,
         size: [u32; 2],
@@ -1871,6 +2014,7 @@ impl Projection {
         playing: bool,
         placing: bool,
         panel_open: bool,
+        land_selected: Option<(i32, i32)>,
     ) -> Option<(Option<u64>, Option<Vec2>)> {
         let (elapsed, zoom, hud) = self.passage.sample(now)?;
         // P19 ouvert : 00552ddc a posé DAT_019ac320 = 0,7, que 0052adb0
@@ -1982,6 +2126,24 @@ impl Projection {
                 let pivot = screen(world, center, zoom, anchor);
                 let mut item = Item::new(Content::Frame(ground, frame), pivot);
                 item.scale = [zoom * 0.5; 2];
+                items.push(item);
+            }
+            if let (Some(fx), Some(sheet)) = (self.land_fx.get(), self.sheets.get(&604)) {
+                let pivot = screen(fx.world, center, zoom, anchor);
+                let mut item = Item::new(
+                    Content::Animation {
+                        atlas: Atlas {
+                            id: 604,
+                            header: &sheet.header,
+                        },
+                        index: 0,
+                        elapsed_ms: now.saturating_sub(fx.start),
+                        tick_ms: DEFAULT_TICK_MS,
+                        plays: 1,
+                    },
+                    pivot,
+                );
+                item.scale = [zoom * 0.5 * sheet.factor; 2];
                 items.push(item);
             }
         }
@@ -2272,6 +2434,46 @@ impl Projection {
                         ..Default::default()
                     },
                 );
+            }
+        }
+        // 005f68d0 / 005f7218 → 0065c36c : contour bleu 0x28adff à 50 % de la
+        // parcelle sélectionnée, dix traits décalés d'un pixel chacun
+        // (`param_8 = 10`), sur les quatre côtés de la maille 7 × 14.
+        if let (Some((px, py)), true) = (land_selected, stage != Stage::Market) {
+            let rect = |cell: [f32; 2]| {
+                let world = GRID.project(cell).map(|v| v as f32);
+                let origin = screen(world, center, zoom, anchor);
+                Vec2::from(
+                    view.project(reborn_render::Rect {
+                        origin,
+                        size: [0.; 2],
+                    })
+                    .origin,
+                )
+            };
+            let [w, h] = [
+                reborn_core::land::PARCEL_WIDTH as f32,
+                reborn_core::land::PARCEL_HEIGHT as f32,
+            ];
+            let corners = [
+                rect([px as f32, py as f32]),
+                rect([px as f32, py as f32 + h]),
+                rect([px as f32 + w, py as f32 + h]),
+                rect([px as f32 + w, py as f32]),
+            ];
+            let blue = Color::from_rgba(0x28, 0xad, 0xff, (0.5 * 255.) as u8);
+            for i in 0..10 {
+                let d = i as f32;
+                for (a, b) in [(0usize, 1usize), (2, 3), (0, 3), (1, 2)] {
+                    draw_line(
+                        corners[a].x + d,
+                        corners[a].y,
+                        corners[b].x + d,
+                        corners[b].y,
+                        1.,
+                        blue,
+                    );
+                }
             }
         }
         let arrow = if stage == Stage::Animal {
@@ -3138,8 +3340,10 @@ mod tests {
             frames(&[(0, 0), (7, 0)]),
             [39, 41, 43, 45, 51, 40, 41, 44, 47, 49, 51, 53]
         );
+        // La grille des parcelles avance de 14 en Y : les voisines du bas
+        // (0, 14) joignent leurs bords comme les voisines de droite.
         assert_eq!(
-            frames(&[(0, 0), (0, 7)]),
+            frames(&[(0, 0), (0, 14)]),
             [39, 41, 43, 46, 49, 53, 39, 42, 43, 46, 49, 51, 53]
         );
     }

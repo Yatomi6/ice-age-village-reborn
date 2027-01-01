@@ -588,7 +588,13 @@ impl LoadingScreen {
         // callback 004975f8 (P0 cas 0), attente 1500.
         // La première famille et l'habitat candidat viennent des tables du
         // profil neuf (`21_002`), plus d'un mode de diagnostic.
-        let projection = Some(village::Projection::load(cache, true)?);
+        // Parcelles déjà achetées dans la carte locale (`IceAgeMap`, objets
+        // `land_lock` à 1) : `004c743c` les rouvre au chargement.
+        let saved_plots = profile_path
+            .as_deref()
+            .map(profile::load_plots)
+            .unwrap_or_default();
+        let projection = Some(village::Projection::load(cache, true, &saved_plots)?);
         let preview = Some(intro::hud::Habitat::load(
             cache,
             index,
@@ -644,6 +650,7 @@ impl LoadingScreen {
 
     /// Une image : saisie du nom du village, puis la scène, puis le panneau.
     pub fn draw(&mut self) {
+        self.finish_land_reveal();
         self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
         let size = [screen_width() as u32, screen_height() as u32];
         if let Some(hud) = self.preview.as_mut().filter(|h| h.menu_open()) {
@@ -676,6 +683,11 @@ impl LoadingScreen {
             }
         }
         self.draw_scene();
+        if !self.dialogue_open && self.projection.is_some() {
+            if let Some(hud) = &self.preview {
+                hud.draw_land_dialog(self, size);
+            }
+        }
         self.naming_draw();
         if let (Some(placing), Some(hud), Some(scene)) =
             (gesture, &self.preview, &mut self.projection)
@@ -1414,6 +1426,7 @@ impl LoadingScreen {
                     playing,
                     hud.can_place(),
                     hud.habitat_panel_open(),
+                    hud.land_selected(),
                 ) {
                     if let Some(ms) = age {
                         scene.draw_drops(hud, screen, ms);
@@ -1456,6 +1469,35 @@ impl LoadingScreen {
 
     /// Relâchement du bouton gauche. P55 valide sur tout l'écran (research 78),
     /// puis le tiroir P0 reçoit la cible sous le doigt (research 79).
+    /// `004e590c` : l'animation `58_004` terminée, la parcelle s'ouvre
+    /// (`0050f44c`) et la carte locale est écrite.
+    fn finish_land_reveal(&mut self) {
+        let now = (get_time() * 1000.) as u64;
+        let profile_path = self.profile_path.clone();
+        let Some(scene) = &mut self.projection else {
+            return;
+        };
+        let Some(parcel) = scene.land_reveal_done(now) else {
+            return;
+        };
+        scene.clear_land_reveal();
+        if !scene.buy_land(parcel) {
+            return;
+        }
+        if let Some(path) = &profile_path {
+            if let Err(err) = profile::store_plot(path, parcel) {
+                eprintln!(
+                    "Extension non enregistrée dans IceAgeMap ({}): {err}",
+                    path.display()
+                );
+            }
+        }
+        eprintln!(
+            "Extension ouverte : parcelle ({}, {}) (0050f44c).",
+            parcel.0, parcel.1
+        );
+    }
+
     pub fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
         if self.naming.borrow().open {
             let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
@@ -1502,6 +1544,7 @@ impl LoadingScreen {
             }
             return advanced;
         }
+        let profile_path = self.profile_path.clone();
         if let (Some(hud), Some(scene)) = (&mut self.preview, &mut self.projection) {
             let now = (get_time() * 1000.) as u64;
             let Some(hud_elapsed) = scene.passage.sample(now).and_then(|(_, _, hud)| hud) else {
@@ -1509,6 +1552,53 @@ impl LoadingScreen {
             };
             let (p, w) = village_point(size, point);
             hud.sync_animals(scene);
+            // 00516210 : le panneau d'achat P14 est modal.
+            if hud.land_panel_open() {
+                match hud.land_panel_click(p, w) {
+                    intro::hud::LandPanelClick::None => {}
+                    intro::hud::LandPanelClick::Close => {
+                        eprintln!("Panneau d'extension fermé (004bcc38).");
+                    }
+                    intro::hud::LandPanelClick::Acorns { parcel, price } => {
+                        hud.begin_land_purchase(parcel, price, true);
+                    }
+                    intro::hud::LandPanelClick::Coins { parcel, price } => {
+                        hud.begin_land_purchase(parcel, price, false);
+                    }
+                }
+                return true;
+            }
+            // 00517a30 / 00517870 : la confirmation d'extension est modale.
+            if hud.land_dialog_open() {
+                match hud.land_click(p, w) {
+                    intro::hud::LandClick::Accept {
+                        parcel,
+                        price,
+                        acorns,
+                    } => {
+                        if scene.start_land_reveal(parcel, now) {
+                            hud.land_paid(price, acorns);
+                            eprintln!(
+                                "Extension achetée : parcelle ({}, {}), {} {} (00517218, 0051744c).",
+                                parcel.0,
+                                parcel.1,
+                                price,
+                                if acorns { "glands" } else { "pièces" }
+                            );
+                        } else {
+                            eprintln!(
+                                "Extension refusée : parcelle ({}, {}) non adjacente ou hors limites.",
+                                parcel.0, parcel.1
+                            );
+                        }
+                    }
+                    intro::hud::LandClick::Close => {
+                        eprintln!("Extension annulée (00517a30).");
+                    }
+                    intro::hud::LandClick::None => {}
+                }
+                return true;
+            }
             if hud.menu_open() {
                 hud.release_at(size, point, hud_elapsed, None);
                 hud.begin_purchase(scene, now);
@@ -1587,6 +1677,13 @@ impl LoadingScreen {
                     return true;
                 }
                 let picked = scene.pick(p, w, now, hud, hud_elapsed).is_some();
+                if !picked {
+                    if let Some(parcel) = scene.land_click(p, w, now) {
+                        if hud.begin_land_panel(parcel, scene.land_count()).is_some() {
+                            return true;
+                        }
+                    }
+                }
                 if scene.selected_habitat() == Some(true)
                     && scene
                         .selected_element()
@@ -1856,6 +1953,135 @@ mod tests {
             assert_eq!(screen.village_name.borrow().stored(), Some(name));
             screen.naming_input(true);
             assert!(!screen.naming.borrow().open);
+        });
+    }
+
+    /// Capture hors écran d'une extension de territoire : la confirmation
+    /// avec son prix, puis la parcelle achetée.
+    ///
+    /// ```bash
+    /// REBORN_TEST_CACHE=~/iav-cache REBORN_TEST_CAPTURE=/tmp/ext.png \
+    ///   cargo test --locked -p reborn-app land_expansion_capture -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn land_expansion_capture() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        let mut conf = crate::window_conf();
+        conf.window_width = 1280;
+        conf.window_height = 720;
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            screen.profile_path = None;
+            screen.naming.borrow_mut().done = true;
+            screen.dialogue_open = false;
+            let family = screen.projection.as_ref().unwrap().family().unwrap();
+            let hud = screen.preview.as_mut().unwrap();
+            hud.free_village();
+            hud.ensure_family(Some(family));
+            hud.set_naming_open(false);
+            // Le zoom du passage est à 1 après WAIT + MOVE (2000 ms).
+            screen.projection.as_mut().unwrap().passage.begin(0);
+            screen.projection.as_mut().unwrap().center_on_village();
+            let size = [screen_width() as u32, screen_height() as u32];
+            let parcel = (14, 0);
+            let count = screen.projection.as_ref().unwrap().land_count();
+            {
+                let hud = screen.preview.as_mut().unwrap();
+                hud.begin_land_panel(parcel, count).unwrap();
+            }
+            macro_rules! paint {
+                ($now:expr) => {{
+                    let now = $now;
+                    screen
+                        .projection
+                        .as_mut()
+                        .unwrap()
+                        .update_camera(now, reborn_core::tutorial::Stage::Exhausted, false);
+                    {
+                        let scene = screen.projection.as_ref().unwrap();
+                        assert!(scene
+                            .draw(
+                                size,
+                                now,
+                                reborn_core::tutorial::Stage::Exhausted,
+                                false,
+                                false,
+                                false,
+                                screen.preview.as_ref().and_then(|h| h.land_selected()),
+                            )
+                            .is_some());
+                    }
+                    let hud = screen.preview.as_ref().unwrap();
+                    hud.draw(&screen, size, now, None);
+                    hud.draw_land_dialog(&screen, size);
+                }};
+            }
+            clear_background(BLACK);
+            paint!(10_000);
+            get_screen_data().export_png(&format!("{path}-panel.png"));
+            // La carte glands ouvre la confirmation (`00517a30`).
+            {
+                let hud = screen.preview.as_mut().unwrap();
+                assert!(matches!(
+                    hud.land_panel_click(vec2(472., 440.), 1138),
+                    intro::hud::LandPanelClick::Acorns {
+                        parcel: p,
+                        price: 0
+                    } if p == parcel
+                ));
+                hud.begin_land_purchase(parcel, 0, true).unwrap();
+            }
+            let price = screen.preview.as_ref().unwrap().land_price().unwrap();
+            assert_eq!(price, 0);
+            clear_background(BLACK);
+            paint!(10_000);
+            get_screen_data().export_png(&format!("{path}-confirmation.png"));
+            // Acceptation : `0051744c` lance l'animation sur la parcelle.
+            {
+                let hud = screen.preview.as_mut().unwrap();
+                hud.land_paid(price, true);
+            }
+            assert!(screen
+                .projection
+                .as_mut()
+                .unwrap()
+                .start_land_reveal(parcel, 10_000));
+            clear_background(BLACK);
+            paint!(11_000);
+            get_screen_data().export_png(&format!("{path}-animation.png"));
+            // Fin de l'animation (`004e590c`) : la parcelle s'ouvre.
+            assert_eq!(
+                screen.projection.as_ref().unwrap().land_reveal_done(20_000),
+                Some(parcel)
+            );
+            screen.projection.as_ref().unwrap().clear_land_reveal();
+            assert!(screen.projection.as_mut().unwrap().buy_land(parcel));
+            assert_eq!(screen.projection.as_ref().unwrap().land_count(), count + 1);
+            clear_background(BLACK);
+            paint!(20_000);
+            get_screen_data().export_png(&format!("{path}-achetee.png"));
+            // Hors limite ou non adjacente : refus.
+            assert!(!screen.projection.as_mut().unwrap().buy_land((28, 28)));
+            assert!(!screen.projection.as_mut().unwrap().buy_land((7, 0)));
+            // Deuxième achat : le prix monte (compteur 2 → clé 2 = 10 glands).
+            let next = (21, 0);
+            let count = screen.projection.as_ref().unwrap().land_count();
+            let price = {
+                let hud = screen.preview.as_mut().unwrap();
+                hud.begin_land_panel(next, count).unwrap();
+                hud.land_panel_click(vec2(469., 295.), 1138);
+                hud.begin_land_purchase(next, 10, true).unwrap();
+                hud.land_price().unwrap()
+            };
+            assert_eq!(price, 10);
+            clear_background(BLACK);
+            paint!(20_000);
+            get_screen_data().export_png(&format!("{path}-confirmation-2.png"));
+            drop(size);
         });
     }
 }
