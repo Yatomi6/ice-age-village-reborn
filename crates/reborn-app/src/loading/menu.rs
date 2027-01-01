@@ -912,7 +912,10 @@ fn menu_capture() {
     macroquad::Window::from_config(crate::window_conf(), async move {
         let mut screen = LoadingScreen::load(&cache).unwrap();
         let mut hud = screen.preview.take().unwrap();
-        let mut family = screen.projection.as_ref().unwrap().family().unwrap();
+        let mut scene = screen.projection.take().unwrap();
+        scene.passage.begin(0);
+        scene.update_camera(0, Stage::Exhausted, false).unwrap();
+        let mut family = scene.family().unwrap();
         family.stage = Stage::Exhausted;
         hud.family.set(Some(family));
         hud.step = Stage::Exhausted;
@@ -967,7 +970,8 @@ fn menu_capture() {
                     snapshot(&hud, 1901);
                     hud.market.as_ref().unwrap().check_scrolled_info(width);
                     snapshot(&hud, 1902);
-                    let wallet = hud.wallet(family);
+                    let mut wallet = hud.wallet(family);
+                    let mut bought = [false; 3];
                     for (tab, id) in [
                         (173, 0),
                         (87, 1),
@@ -986,12 +990,68 @@ fn menu_capture() {
                         }
                         let n = hud.market.as_ref().unwrap().check_section(id);
                         snapshot(&hud, 19000 + id as usize);
+                        if tab == 87 && matches!(id, 1 | 2) && !bought[id as usize] {
+                            bought[id as usize] = true;
+                            for offer in hud.market.as_ref().unwrap().test_orders() {
+                                scene.preview_order(&cache, &offer.name).expect(&offer.name);
+                                scene.placement_top(width, 100000).expect(&offer.name);
+                                scene.finish_move(false).unwrap();
+                            }
+                            let at = hud.market.as_ref().unwrap().test_price(width, false);
+                            hud.purchases[0] += wallet[0];
+                            hud.menu_drag(at, width, true);
+                            click(&mut hud, at);
+                            assert!(hud.order.is_none() && hud.menu_open());
+                            hud.purchases[0] -= wallet[0];
+                            for confirm in [false, true] {
+                                let at = hud.market.as_ref().unwrap().test_price(width, false);
+                                hud.menu_drag(at, width, true);
+                                click(&mut hud, at);
+                                let order = hud.order.clone().expect("commande");
+                                hud.begin_purchase(&mut scene);
+                                assert!(scene.moving());
+                                if confirm {
+                                    clear_background(BLACK);
+                                    scene
+                                        .draw(size, 100000, Stage::Exhausted, false, false, false)
+                                        .unwrap();
+                                    hud.draw_placement(
+                                        size,
+                                        scene.placement_top(width, 100000).unwrap(),
+                                        true,
+                                        scene.moving_road(),
+                                    );
+                                    get_screen_data().export_png(&format!("{root}/pose-{id}.png"));
+                                }
+                                assert_eq!(hud.wallet(family), wallet);
+                                hud.finish_placement(&mut scene, confirm);
+                                hud.finish_placement(&mut scene, confirm);
+                                assert!(!scene.moving());
+                                if confirm {
+                                    wallet[order.slot] -= order.cost
+                                }
+                                assert_eq!(hud.wallet(family), wallet);
+                                hud.open_catalog(id, 1000).unwrap();
+                            }
+                        }
                         hud.menu_drag(start, width, true);
                         for j in 1..=n {
                             hud.menu_drag(start - vec2(0., 100. * j as f32), width, false);
                         }
                         snapshot(&hud, 19100 + id as usize);
+                        if matches!(id, 0..=2) {
+                            let at = hud.market.as_ref().unwrap().test_price(width, true);
+                            hud.menu_drag(at, width, true);
+                            click(&mut hud, at);
+                            assert!(hud.order.is_none() && hud.menu_open());
+                        }
                         assert_eq!(hud.wallet(family), wallet);
+                    }
+                    for id in [1, 2, 7] {
+                        let at = pos(19, 87) + vec2(80., 23.);
+                        hud.menu_drag(at, width, true);
+                        click(&mut hud, pos(19, 85) + vec2(80., 23.));
+                        hud.market.as_ref().unwrap().check_section(id);
                     }
                     click(&mut hud, pos(19, 5))
                 }

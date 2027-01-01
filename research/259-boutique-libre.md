@@ -58,3 +58,18 @@ correction de mise en page dérivée des assets est à comparer au client.
 006e21f8 et 006e24a0 sur le profil HD, planches /50 indices 0 à 16
 et /66 indices 0 à 6 au facteur 1,33. Le rapport maximal de
 00543434 tient compte de ce facteur.
+
+## Pose depuis le catalogue
+
+004d68c0 convertit le centre caméra par 00497504 et 00714304.
+004da8c4, 00531dc4 et 0065d4f0 recherchent une ancre de marché
+compatible avec le masque. 008699d4 recentre sur la case obtenue.
+Réutiliser les empreintes, animations et pivots chargés pour la carte.
+
+La confirmation 004dcc38 → 004dcddc → 004dcfd0 résout l'offre
+par nom (006ad93c), calcule le prix ordinaire (00668864, taux de base
+100 dans 01658630) et vérifie les fonds (008087d0). Pour les attractions
+et décorations, 004dd20c passe par 008085cc pour le débit, 0073d19c
+pour la production et 0073c23c pour le pivot. 004dee10 raccorde les
+routes. La sauvegarde 0052fd10 est distincte. Ne pas appliquer ce débit
+au type animal qui passe par 0070bd80 et 00709b84.

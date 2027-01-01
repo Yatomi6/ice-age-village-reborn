@@ -781,7 +781,7 @@ impl Sheet {
         // 006e21f8, profil 01986044 = 1. Les autres groupes restent à vérifier.
         let factor = match id {
             0 | 2 | 100 => 1., // 006e2388, /48 entrée 0
-            8 | 200 | 600 | 1001 => 1.33,
+            8 | 200..=216 | 600 | 1000..=1006 => 1.33,
             606 => 2.,
             _ => return None,
         };
@@ -955,6 +955,68 @@ fn map_priority(kind: u16, subtype: u16, v144: u8, name: &str) -> Option<i32> {
     }
 }
 
+fn prepare_building(
+    cache: &Path,
+    elements: &[reborn_formats::tables::ElementDef],
+    sheets: &mut BTreeMap<u16, Sheet>,
+    roads: &std::collections::BTreeSet<(i32, i32)>,
+    name: &str,
+    x: i32,
+    y: i32,
+) -> Option<Placement> {
+    let (model_index, model) = elements.iter().enumerate().find(|(_, e)| e.name == name)?;
+    let id = model.sprite_id;
+    let sheet = match sheets.entry(id) {
+        std::collections::btree_map::Entry::Vacant(slot) => slot.insert(Sheet::load(cache, id)?),
+        std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
+    };
+    let h = &sheet.header;
+    let animation = if (model.type_, model.subtype) == (2, 2) {
+        road_animation(roads, x, y)
+    } else {
+        usize::from(model.anim)
+    };
+    let anim = *h.anims.get(animation)?;
+    Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)?;
+    let start = usize::from(anim.first_aframe);
+    for af in h
+        .aframes
+        .get(start..start + usize::from(anim.aframe_count))?
+    {
+        let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
+        let first = usize::from(frame.first_fmodule);
+        if af.flags & 0x3c != 0
+            || h.fmodules
+                .get(first..first + usize::from(frame.fmodule_count))?
+                .iter()
+                .any(|m| {
+                    m.flags & 0x3c != 0
+                        && !(m.flags == 0x20
+                            && matches!(
+                                h.modules.get(reborn_formats::bsprite::fmodule_index(m)),
+                                Some(reborn_formats::bsprite::Module::Marker { .. })
+                            ))
+                })
+        {
+            return None;
+        }
+    }
+    // 0073c23c et 0073d134, orientation +f1 nulle.
+    let world = pose_world(x, y, model.width, model.height)?;
+    Some(Placement {
+        site: Site::new(model_index, model, x, y),
+        sheet: id,
+        animation,
+        world,
+        scale: 0.5, // 004c78b8
+        walker: None,
+        key: 0,
+        residents: false,
+        market_visible: market_object(name),
+        production_ms: i64::from(model.ints[0]),
+    })
+}
+
 impl Projection {
     pub(super) fn load(cache: &Path, market: bool) -> Option<Self> {
         let mut map =
@@ -989,61 +1051,8 @@ impl Projection {
         let mut family = None;
         let mut sheets = BTreeMap::new();
         let mut objects = Vec::new();
-        let mut prepare = |name: &str, x: i32, y: i32| {
-            let (model_index, model) = elements.iter().enumerate().find(|(_, e)| e.name == name)?;
-            let id = model.sprite_id;
-            let sheet = match sheets.entry(id) {
-                std::collections::btree_map::Entry::Vacant(slot) => {
-                    slot.insert(Sheet::load(cache, id)?)
-                }
-                std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
-            };
-            let h = &sheet.header;
-            let animation = if (model.type_, model.subtype) == (2, 2) {
-                road_animation(&roads, x, y)
-            } else {
-                usize::from(model.anim)
-            };
-            let anim = *h.anims.get(animation)?;
-            Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)?;
-            let start = usize::from(anim.first_aframe);
-            for af in h
-                .aframes
-                .get(start..start + usize::from(anim.aframe_count))?
-            {
-                let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
-                let first = usize::from(frame.first_fmodule);
-                if af.flags & 0x3c != 0
-                    || h.fmodules
-                        .get(first..first + usize::from(frame.fmodule_count))?
-                        .iter()
-                        .any(|m| {
-                            m.flags & 0x3c != 0
-                                && !(m.flags == 0x20
-                                    && matches!(
-                                        h.modules.get(reborn_formats::bsprite::fmodule_index(m)),
-                                        Some(reborn_formats::bsprite::Module::Marker { .. })
-                                    ))
-                        })
-                {
-                    return None;
-                }
-            }
-            // 0073c23c et 0073d134, orientation +f1 nulle.
-            let world = pose_world(x, y, model.width, model.height)?;
-            Some(Placement {
-                site: Site::new(model_index, model, x, y),
-                sheet: id,
-                animation,
-                world,
-                scale: 0.5, // 004c78b8
-                walker: None,
-                key: 0,
-                residents: false,
-                market_visible: market_object(name),
-                production_ms: i64::from(model.ints[0]),
-            })
-        };
+        let mut prepare =
+            |name: &str, x, y| prepare_building(cache, &elements, &mut sheets, &roads, name, x, y);
         for o in &map.objects {
             let model = elements.iter().find(|m| m.name == o.name)?;
             if market && model.type_ == 0 {

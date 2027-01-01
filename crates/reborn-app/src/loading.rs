@@ -433,7 +433,8 @@ impl LoadingScreen {
             if is_key_pressed(KeyCode::Backspace) {
                 hud.menu_back();
             }
-            if is_mouse_button_down(MouseButton::Left) {
+            if is_mouse_button_down(MouseButton::Left) || is_mouse_button_pressed(MouseButton::Left)
+            {
                 let (p, w) = village_point(size, mouse_position().into());
                 hud.menu_drag(p, w, is_mouse_button_pressed(MouseButton::Left));
             }
@@ -720,6 +721,7 @@ impl LoadingScreen {
             let (p, w) = village_point(size, point);
             if hud.menu_open() {
                 hud.release_at(size, point, hud_elapsed, None);
+                hud.begin_purchase(scene);
                 if let Some(name) = hud.apply_menu_language() {
                     self.naming.borrow_mut().default_name = name;
                 }
@@ -745,7 +747,7 @@ impl LoadingScreen {
                     return true;
                 }
                 if scene.moving() {
-                    scene.finish_move(button == 0);
+                    hud.finish_placement(scene, button == 0);
                     return true;
                 }
             } else if (placing || free)

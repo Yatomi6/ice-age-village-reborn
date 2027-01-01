@@ -29,7 +29,15 @@ const CLOSE_RING: usize = 82;
 const CLOSE_RING_SCALE: f32 = HD;
 const CLOSE_RADIUS: f32 = 18.;
 
+#[derive(Clone)]
+pub(super) struct Order {
+    pub(super) name: String,
+    pub(super) slot: usize,
+    pub(super) cost: i64,
+}
+
 pub(super) enum Release {
+    Place(Order),
     Ignored,
     Turn,
     Purchase,
@@ -70,6 +78,7 @@ struct Card {
     shift: Vec2,
     title: String,
     lock: Option<String>,
+    order: Option<Order>,
     animal: bool,
     info: market_info::Info,
     price: CoinPrice,
@@ -541,6 +550,17 @@ impl Market {
                 scale,
                 shift,
                 title,
+                order: if free_level.is_some() && lock.is_none() && matches!(model.type_, 1 | 2) {
+                    // 004dcfd0, 00668864, 01658630, hors promotions.
+                    let (slot, cost) = reborn_formats::shop::placement_cost(offer, 100.);
+                    (slot <= 1 && cost == value).then(|| Order {
+                        name: model.name.clone(),
+                        slot: usize::from(slot),
+                        cost,
+                    })
+                } else {
+                    None
+                },
                 lock,
                 animal,
                 info,
@@ -676,21 +696,27 @@ impl Market {
             .filter(|id| *id != 10 && *id != self.section)
     }
     fn hit(&self, p: Vec2, w: i32) -> bool {
-        if self.section != 0 {
-            return false;
+        self.price_at(p, w).is_some()
+    }
+    fn price_at(&self, p: Vec2, w: i32) -> Option<usize> {
+        if !self.in_row(143, p, w) {
+            return None;
         }
-        let clip = &self.rows[143];
-        let q = p - self.pos(143, w);
-        if q.x < 0. || q.y < 0. || q.x > clip[5] as f32 || q.y > clip[6] as f32 {
-            return false;
-        }
-        let row = &self.rows[34];
-        let sprite = &self.layers[&row[5]];
-        let Some(b) = sprite.header.frames[row[6] as usize].bounds else {
-            return false;
-        };
-        let d = p - self.pos(34, w) - vec2(0., self.scroll) - vec2(b.x as f32, b.y as f32);
-        d.x >= 0. && d.y >= 0. && d.x <= b.w as f32 && d.y <= b.h as f32
+        self.visible_cards()
+            .iter()
+            .enumerate()
+            .find_map(|(i, card)| {
+                if card.lock.is_some() || (card.order.is_none() && (self.section != 0 || i != 0)) {
+                    return None;
+                }
+                let idx = card.row + 2;
+                let row = &self.rows[idx];
+                let b = self.layers[&row[5]].header.frames[row[6] as usize].bounds?;
+                let at = self.pos(idx, w) + vec2(b.x as f32, b.y as f32 + card.dy + self.scroll);
+                Rect::new(at.x, at.y, b.w as f32, b.h as f32)
+                    .contains(p)
+                    .then_some(i)
+            })
     }
     /// La cible inclut le bord blanc, au-delà du disque rouge.
     pub(super) fn close_hit(&self, p: Vec2, w: i32) -> bool {
@@ -710,6 +736,22 @@ impl Market {
             c.info.validate(labels, mapping)?;
         }
         Some(())
+    }
+    #[cfg(test)]
+    pub(super) fn test_orders(&self) -> impl Iterator<Item = &Order> {
+        self.cards
+            .iter()
+            .filter(|c| c.lock.is_none())
+            .map(|c| c.order.as_ref().unwrap())
+    }
+    #[cfg(test)]
+    pub(super) fn test_price(&self, w: i32, locked: bool) -> Vec2 {
+        self.cards
+            .iter()
+            .filter(|c| c.lock.is_some() == locked)
+            .map(|c| self.pos(c.row + 2, w) + vec2(0., c.dy + self.scroll))
+            .find(|&p| self.in_row(143, p, w))
+            .unwrap()
     }
     #[cfg(test)]
     pub(super) fn check_section(&self, id: i32) -> usize {
@@ -773,12 +815,19 @@ impl Market {
         if self.close_press.take() == Some(p) && self.close_hit(p, w) {
             return Release::Close;
         }
-        let start = self.press.take();
-        if start.is_some() && (self.level.is_some() || start == Some(p)) && self.hit(p, w) {
-            Release::Purchase
-        } else {
-            Release::Ignored
+        let Some(start) = self.press.take() else {
+            return Release::Ignored;
+        };
+        let Some(index) = self.price_at(p, w) else {
+            return Release::Ignored;
+        };
+        if (self.level.is_none() && start != p) || self.price_at(start, w) != Some(index) {
+            return Release::Ignored;
         }
+        self.cards[index]
+            .order
+            .clone()
+            .map_or(Release::Purchase, Release::Place)
     }
     pub(super) fn draw(
         &self,

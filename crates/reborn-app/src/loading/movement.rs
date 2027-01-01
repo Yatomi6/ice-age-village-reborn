@@ -70,7 +70,10 @@ impl Site {
 pub(super) enum Edit {
     Idle,
     Selected(usize),
-    Moving { index: usize, original: Placement },
+    Moving {
+        index: usize,
+        original: Option<Placement>,
+    },
 }
 
 // 00497444. Le point et la taille sont exprimés dans le même repère que le HUD.
@@ -336,7 +339,10 @@ impl Projection {
             let original = self.objects[index];
             let f = original.site?.footprint;
             self.walkers.get_mut().release(f.rect, f.mask);
-            self.edit = Edit::Moving { index, original };
+            self.edit = Edit::Moving {
+                index,
+                original: Some(original),
+            };
             self.pan.set(Some(Pan::new(origin(f.rect).into())));
         }
         Some(())
@@ -374,14 +380,51 @@ impl Projection {
         self.replace_site(index, obj)
     }
 
+    fn road_cells(&self) -> std::collections::BTreeSet<(i32, i32)> {
+        self.objects
+            .iter()
+            .filter_map(|o| {
+                let s = o.site?;
+                let r = s.footprint.rect;
+                s.road().then_some((r.x, r.y))
+            })
+            .collect()
+    }
+    // 004d68c0, 0065d4f0 et 008699d4. Pas d'occupation avant confirmation.
+    pub(in crate::loading) fn preview_order(&mut self, cache: &Path, name: &str) -> Option<()> {
+        if !matches!(self.edit, Edit::Idle) {
+            return None;
+        }
+        let [x, y] = GRID.cell(self.pan.get()?.center.to_array().map(|v| v as i32))?;
+        let roads = self.road_cells();
+        let obj = prepare_building(cache, &self.models, &mut self.sheets, &roads, name, x, y)?
+            .preview(&self.walkers.get_mut().grid()?, [x, y], true)?;
+        self.pan
+            .set(Some(Pan::new(origin(obj.site?.footprint.rect).into())));
+        self.edit = Edit::Moving {
+            index: self.objects.len(),
+            original: None,
+        };
+        self.objects.push(obj);
+        self.production_starts.push(None);
+        self.drag = None;
+        Some(())
+    }
     pub(in crate::loading) fn finish_move(&mut self, confirm: bool) -> Option<()> {
         let Edit::Moving { index, original } = self.edit else {
             return None;
         };
         let obj = if confirm {
             self.objects[index]
-        } else {
+        } else if let Some(original) = original {
             original
+        } else {
+            debug_assert_eq!(index + 1, self.objects.len());
+            self.objects.pop();
+            self.production_starts.pop();
+            self.edit = Edit::Idle;
+            self.drag = None;
+            return Some(());
         };
         let site = obj.site?;
         let f = site.footprint;
@@ -390,17 +433,12 @@ impl Projection {
         }
         self.replace_site(index, obj)?;
         self.walkers.get_mut().occupy(f.rect, f.mask);
+        if original.is_none() && obj.production_ms > 0 {
+            self.production_starts[index] = Some(p6_clock::now_ms());
+        }
         if site.road() {
             // 006f1e9c → 004dee10, raccords des routes.
-            let roads = self
-                .objects
-                .iter()
-                .filter_map(|o| {
-                    let s = o.site?;
-                    let r = s.footprint.rect;
-                    s.road().then_some((r.x, r.y))
-                })
-                .collect();
+            let roads = self.road_cells();
             for item in &mut self.objects {
                 if let Some(s) = item.site.filter(|s| s.road()) {
                     let r = s.footprint.rect;

@@ -316,6 +316,8 @@ pub(in crate::loading) struct Habitat {
     acorns_spent: Cell<i64>,
     level_prize: [i64; 2],
     collected: Cell<i64>,
+    order: Option<market::Order>,
+    purchases: [i64; 2],
     hatch_coins: Cell<i64>,
     reunion: Option<companion::Reunion>,
     members: Cell<u16>,
@@ -802,6 +804,8 @@ impl Habitat {
             acorns_spent: Cell::new(0),
             level_prize: level_two_prize(setting)?,
             collected: Cell::new(0),
+            order: None,
+            purchases: [0; 2],
             hatch_coins: Cell::new(0),
             arrival: Cell::new(None),
             reunion,
@@ -1787,6 +1791,7 @@ impl Habitat {
     }
     pub(in crate::loading) fn can_edit(&self) -> bool {
         !self.menu_open()
+            && self.order.is_none()
             && self.tutorial_over()
             && self.arrival.get().is_none()
             && self.step() == Stage::Exhausted
@@ -1975,6 +1980,41 @@ impl Habitat {
     }
 
     // Le niveau est déjà incrémenté à l'ouverture de P11. Aucun crédit par image.
+    fn affordable(&self, order: &market::Order) -> bool {
+        self.family
+            .get()
+            .is_some_and(|f| self.wallet(f)[order.slot] >= order.cost)
+    }
+    pub(in crate::loading) fn begin_purchase(
+        &mut self,
+        scene: &mut crate::loading::village::Projection,
+    ) {
+        if let Some(order) = &self.order {
+            if scene
+                .preview_order(&self.quest_cache, &order.name)
+                .is_some()
+            {
+                self.page = None
+            } else {
+                self.order = None
+            }
+        }
+    }
+    pub(in crate::loading) fn finish_placement(
+        &mut self,
+        scene: &mut crate::loading::village::Projection,
+        confirm: bool,
+    ) {
+        // 004dcfd0 et 004dd20c. Une pose refusée conserve son aperçu.
+        if confirm && self.order.as_ref().is_some_and(|o| !self.affordable(o)) {
+            return;
+        }
+        if scene.finish_move(confirm).is_some() {
+            if let Some(order) = self.order.take().filter(|_| confirm) {
+                self.purchases[order.slot] += order.cost;
+            }
+        }
+    }
     fn wallet(&self, family: FirstFamily) -> [i64; 3] {
         let mut wallet = family.market_balances();
         if self.game.borrow().level >= 2 {
@@ -1990,9 +2030,9 @@ impl Habitat {
             wallet[1] += reward.nuts;
         }
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
-        wallet[0] =
-            (wallet[0] + self.collected.get()).min(reborn_core::simulation::WALLET_MAX as i64);
-        wallet[1] -= self.acorns_spent.get();
+        wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0])
+            .min(reborn_core::simulation::WALLET_MAX as i64);
+        wallet[1] -= self.acorns_spent.get() + self.purchases[1];
         wallet
     }
 
@@ -2180,6 +2220,10 @@ impl Habitat {
                             self.page = None
                         } else if matches!(result, market::Release::Purchase) {
                             self.buy_baby(elapsed)
+                        } else if let market::Release::Place(order) = result {
+                            if self.affordable(&order) {
+                                self.order = Some(order)
+                            }
                         } else if let market::Release::Section(section) = result {
                             if self.open_catalog(section, elapsed).is_none() {
                                 eprintln!("P19 section {section} indisponible");
