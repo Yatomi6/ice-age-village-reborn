@@ -81,8 +81,8 @@ spéciaux absents du client ne sont pas simulés.
 - Le cache privé confirme `Placement1_Task1` (kind 4) et `Placement1_Task2`
   (kind 29) avec deux GO. Le test vérifie les deux hit-tests, le déplacement de
   caméra et l'événement de complétion.
-- Captures de test hors dépôt : `/tmp/quest-go-placement-en.png`,
-  `/tmp/quest-go-p8-en.png` et `/tmp/quest-go-p8-done-en.png`.
+- Captures de test hors dépôt : `/tmp/quest-go-placement-fr.png`,
+  `/tmp/quest-go-p8-fr.png` et `/tmp/quest-go-p8-done-fr.png`.
 
 ## Limites à reporter
 

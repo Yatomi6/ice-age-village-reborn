@@ -13,8 +13,8 @@ partagés. Comparaison avec l'original et essai propriétaire en attente.
   seulement à partir des données `21_001` / `21_004` et du village chargé.
 - Le test privé `go_to_placement_private_cache` vérifie les GO kind 4/29,
   le hit-test, le déplacement de caméra et l'événement de complétion.
-  Captures privées : `/tmp/quest-go-placement-en.png`,
-  `/tmp/quest-go-p8-en.png`, `/tmp/quest-go-p8-done-en.png`.
+  Captures privées : `/tmp/quest-go-placement-fr.png`,
+  `/tmp/quest-go-p8-fr.png`, `/tmp/quest-go-p8-done-fr.png`.
 - `on_village_placed`, les événements d'entité et le kind 38 d'incrément
   parcourent toutes les quêtes commencées ; le kind 38 n'est émis qu'à la pose
   confirmée depuis un inventaire non vide.
@@ -53,8 +53,9 @@ partagés. Comparaison avec l'original et essai propriétaire en attente.
 - Avec `REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh`, les tests graphiques
   `go_to_private_cache` et `go_to_placement_private_cache` ont réussi et
   écrit leurs captures dans `/tmp`.
-- `./dev check` reste à exécuter une seule fois après les commits. Les
-  captures de référence originale et l'essai propriétaire restent en attente.
+- `./dev check` est réservé à la vérification unique après les commits ; son
+  résultat figure dans la réponse finale. La comparaison originale et l'essai
+  propriétaire restent en attente.
 
 ## Inconnues à reporter par l'intégrateur
 
