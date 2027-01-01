@@ -18,10 +18,19 @@ enum DrawerPage {
 #[path = "companion.rs"]
 mod companion;
 pub(in crate::loading) use companion::ObjectAction;
+
+/// Résultat d'un clic sur la confirmation d'extension de territoire.
+pub(in crate::loading) enum LandClick {
+    None,
+    Close,
+    Accept { parcel: (i32, i32), price: i64 },
+}
 #[path = "free_nursery.rs"]
 mod free_nursery;
 #[path = "harvest.rs"]
 mod harvest;
+#[path = "land_dialog.rs"]
+mod land_dialog;
 #[path = "level_up.rs"]
 mod level_up;
 #[path = "market.rs"]
@@ -351,6 +360,12 @@ pub(in crate::loading) struct Habitat {
     nest_times: Option<[i64; 2]>,
     instant_cap: Option<i64>,
     nest_dialog: Option<free_nursery::Dialog>,
+    /// Confirmation d'achat d'une extension de territoire (`00517a30`).
+    land: Option<land_dialog::Dialog>,
+    /// Vrai quand la confirmation occupe l'écran (le panneau reste chargé).
+    land_active: bool,
+    /// Glands débités par les extensions achetées.
+    land_spent: Cell<i64>,
     family_discounts: Option<[f32; 3]>,
     unlock_costs: [Option<i64>; 2],
     /// Barre supérieure du HUD : fiches visibles de 19_000 (groupe 103).
@@ -926,6 +941,9 @@ impl Habitat {
             reward_earned: Cell::new(false),
             nest_times,
             nest_dialog: None,
+            land: land_dialog::Dialog::load(cache, lang),
+            land_active: false,
+            land_spent: Cell::new(0),
             family_discounts: (|| Some([setting(798)?, setting(799)?, setting(800)?]))(),
             unlock_costs: [33, 34]
                 .map(|key| setting(key).filter(|v| v.is_finite()).map(|v| v as i64)),
@@ -2475,6 +2493,87 @@ impl Habitat {
         ))
     }
 
+    pub(in crate::loading) fn land_dialog_open(&self) -> bool {
+        self.land_active
+    }
+
+    /// Prix affiché par la confirmation en cours (0 pour un refus).
+    pub(in crate::loading) fn land_price(&self) -> Option<i64> {
+        self.land_active
+            .then(|| self.land.as_ref().map(|dialog| dialog.price()))
+            .flatten()
+    }
+
+    /// `00517a30` : prix `0051713c` (glands), contrôle du solde `008087d0`.
+    /// Solde suffisant → confirmation avec le prix ; sinon refus avec le
+    /// montant manquant (`MessageIAP_Popup_ConnectionFailedCash`). Renvoie
+    /// vrai si un panneau a été préparé.
+    pub(in crate::loading) fn begin_land_purchase(
+        &mut self,
+        parcel: (i32, i32),
+        count: i64,
+    ) -> Option<()> {
+        let key = reborn_core::land::price_key(count)?;
+        let value = self.levels.setting(key)?;
+        if !value.is_finite() || value < 0. {
+            return None;
+        }
+        let price = value as i64;
+        let balance = self.family.get().map(|f| self.wallet(f)[1]).unwrap_or(0);
+        let dialog = self.land.as_mut()?;
+        let prepared = if balance >= price {
+            dialog.prepare(&self.quest_lang, parcel, price)
+        } else {
+            dialog.refuse(&self.quest_lang, parcel, price - balance)
+        };
+        prepared?;
+        eprintln!(
+            "Extension de territoire : parcelle ({}, {}), prix {} glands, solde {} (0051713c, 00517a30).",
+            parcel.0,
+            parcel.1,
+            price,
+            balance
+        );
+        self.land_active = true;
+        Some(())
+    }
+
+    pub(in crate::loading) fn land_click(&mut self, p: Vec2, w: i32) -> LandClick {
+        if !self.land_active {
+            return LandClick::None;
+        }
+        let Some(dialog) = &self.land else {
+            return LandClick::None;
+        };
+        match dialog.click(p, w) {
+            land_dialog::Click::None => LandClick::None,
+            land_dialog::Click::Close => {
+                self.land_active = false;
+                LandClick::Close
+            }
+            land_dialog::Click::Accept => {
+                let parcel = dialog.parcel();
+                let price = dialog.price();
+                LandClick::Accept { parcel, price }
+            }
+        }
+    }
+
+    /// Débit confirmé : le prix est retenu sur le solde de glands.
+    pub(in crate::loading) fn land_paid(&mut self, price: i64) {
+        self.land_spent.set(self.land_spent.get() + price);
+        self.land_active = false;
+    }
+
+    pub(in crate::loading) fn draw_land_dialog(&self, screen: &LoadingScreen, size: [u32; 2]) {
+        if !self.land_active {
+            return;
+        }
+        if let Some(dialog) = &self.land {
+            dialog.draw(self, screen, size);
+        }
+    }
+
     // Le niveau est déjà incrémenté à l'ouverture de P11. Aucun crédit par image.
     fn affordable(&self, order: &market::Order) -> bool {
         self.family
@@ -2557,7 +2656,7 @@ impl Habitat {
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
         wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0] + grant[0])
             .min(reborn_core::simulation::WALLET_MAX as i64);
-        wallet[1] -= self.acorns_spent.get() + self.purchases[1];
+        wallet[1] -= self.acorns_spent.get() + self.purchases[1] + self.land_spent.get();
         wallet[1] += grant[1];
         wallet[2] -= self.purchases[2] + self.hearts_spent.get();
         wallet[2] += grant[2];

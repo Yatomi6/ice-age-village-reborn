@@ -751,6 +751,9 @@ pub(super) struct Projection {
     snow: Sheet,
     panorama: Option<panorama::Panorama>,
     ground_frames: [[usize; 14]; 14],
+    /// Parcelles ouvertes : celles de `start.data` et celles de la carte
+    /// locale (`land_lock` à 1, research/142).
+    plots: Vec<(i32, i32)>,
     plot_layers: Vec<([f32; 2], usize)>,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
@@ -1118,7 +1121,7 @@ fn prepare_building(
 }
 
 impl Projection {
-    pub(super) fn load(cache: &Path, market: bool) -> Option<Self> {
+    pub(super) fn load(cache: &Path, market: bool, saved: &[(i32, i32)]) -> Option<Self> {
         let mut map =
             parse_village(&std::fs::read_to_string(cache.join("amz/start.data")).ok()?).ok()?;
         // 004bbe14, 004bbf48 et 004c9a54. Grille et dessin partagent la même origine.
@@ -1252,6 +1255,23 @@ impl Projection {
             .ok()?
             .as_millis() as u32;
         let mut herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
+        // Parcelles déjà achetées dans la carte locale : le sol et la
+        // collision suivent la même règle que `0050f44c` (7 × 14, 0x400).
+        let mut plots = map.plots.clone();
+        for &parcel in saved {
+            if reborn_core::land::inside_grid(parcel) && !plots.contains(&parcel) {
+                plots.push(parcel);
+                herd.release(
+                    reborn_core::village::Rect {
+                        x: parcel.0,
+                        y: parcel.1,
+                        width: reborn_core::land::PARCEL_WIDTH as u32,
+                        height: reborn_core::land::PARCEL_HEIGHT as u32,
+                    },
+                    0x400,
+                );
+            }
+        }
         // 0071e1f8 et 0071e350 : l'horloge d'arrêt part du chargement du
         // village, pas du premier dessin (même horloge que `Projection::draw`).
         herd.stamp((get_time() * 1000.) as u64);
@@ -1324,7 +1344,7 @@ impl Projection {
         };
         let ground_frames =
             ground_frames(&std::fs::read_to_string(cache.join("amz/tile.data")).ok()?)?;
-        let plot_layers = plot_layers(&map.plots);
+        let plot_layers = plot_layers(&plots);
         for &(_, frame) in &plot_layers {
             snow.header.frames.get(frame)?;
         }
@@ -1358,6 +1378,7 @@ impl Projection {
                 None
             },
             ground_frames,
+            plots,
             plot_layers,
             sheets,
             production_starts: {
@@ -1390,6 +1411,53 @@ impl Projection {
             family,
             inventory: BTreeMap::new(),
         })
+    }
+
+    /// Compteur `profil + 0x2b4` (`0051713c`, `006e914c` `_expansions`) :
+    /// nombre de parcelles possédées moins un ; 1 au départ (deux parcelles).
+    pub(in crate::loading) fn land_count(&self) -> i64 {
+        self.plots.len() as i64 - 1
+    }
+
+    /// Parcelle verrouillée adjacente sous le point d'écran, si elle est
+    /// achetable (`0050f44c`, `004c6dc4` : quatre voisines bord à bord).
+    pub(in crate::loading) fn land_click(
+        &self,
+        p: Vec2,
+        width: i32,
+        now: u64,
+    ) -> Option<(i32, i32)> {
+        let anchor = [width as f32 / 2., REFERENCE_HEIGHT / 2.];
+        let center = self.pan.get()?.center.to_array();
+        let zoom = self.passage.sample(now)?.1;
+        let world = [
+            center[0] + (p.x - anchor[0]) / zoom,
+            center[1] + (p.y - anchor[1]) / zoom,
+        ];
+        let cell = GRID.cell([world[0] as i32, world[1] as i32])?;
+        let parcel = reborn_core::land::parcel_at((cell[0], cell[1]))?;
+        reborn_core::land::buyable(&self.plots, parcel).then_some(parcel)
+    }
+
+    /// `0050f44c` : ouvre la parcelle (0x400 libéré sur 7 × 14), l'ajoute au
+    /// sol et met la grille à jour. Les voisines deviennent achetables par
+    /// `land::buyable`. Refuse tout ce qui n'est pas achetable.
+    pub(in crate::loading) fn buy_land(&mut self, parcel: (i32, i32)) -> bool {
+        if !reborn_core::land::buyable(&self.plots, parcel) {
+            return false;
+        }
+        self.plots.push(parcel);
+        self.plot_layers = plot_layers(&self.plots);
+        self.walkers.borrow_mut().release(
+            reborn_core::village::Rect {
+                x: parcel.0,
+                y: parcel.1,
+                width: reborn_core::land::PARCEL_WIDTH as u32,
+                height: reborn_core::land::PARCEL_HEIGHT as u32,
+            },
+            0x400,
+        );
+        true
     }
 
     /// Bonus de décoration de l'habitat placé (`objet+0x27c`).
@@ -1621,6 +1689,12 @@ impl Projection {
         // 0078bb70 scales the rectangle before 006f0d04 applies the zoom.
         let rect_y = (f32::from(rect.y) * sheet.factor).trunc();
         Some(vec2(x.trunc(), (y.trunc() + zoom * 0.5 * rect_y).trunc()))
+    }
+
+    /// Outil de capture : ancre la caméra sur l'ancre de boot `004c51dc`.
+    #[cfg(test)]
+    pub(super) fn center_on_village(&mut self) {
+        self.pan.set(Some(Pan::new(Vec2::from(CENTER))));
     }
 
     pub(super) fn update_camera(&self, now: u64, stage: Stage, framing: bool) -> Option<()> {
