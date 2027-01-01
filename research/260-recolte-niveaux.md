@@ -133,3 +133,16 @@ l'échelle de l'objet de scène (004c78b8) multipliée par le zoom
 courant, au dessin et au clic. Le facteur final de rendu de la
 planche de gains dans l'original reste à comparer (U069).
 La pastille de production garde sa taille propre (recherche 166).
+
+## Rectification — taille écran des gains
+
+Le propriétaire précise que seule la taille excessive du premier
+rendu était en cause. 00720240 lit UI+11e50 et non le zoom caméra
+019ac320. 008565e4 fixe les deux axes. La fiche 25_000 du cache
+et le profil standard de 004bfba0 ne justifient pas de réduction
+supplémentaire de la planche. Pour conserver la taille déjà réduite
+au zoom unitaire, garder l'échelle de base transmise lors de la
+création du gain (004c78b8) sans la multiplier par la caméra.
+C'est une adaptation demandée, pas une mesure de la taille originale.
+Le point monde reste projeté avec la caméra. Le test de clic utilise
+la même échelle écran que le dessin, y compris pendant le rebond.

@@ -116,8 +116,10 @@ conserve le passage par la quête. Amis reste verrouillé.
   couvrent le tiroir et le parcours de la nurserie.
 - Captures privées dans /tmp/cmenu. Comparer gain-0-24 et zoom-0
   pour la pièce, gain-1-24 et zoom-1 pour l'étoile, à temps identique
-  et zooms 1 et 1,6. La pastille garde sa taille écran. Les gains
-  suivent l'échelle de l'habitat. Les captures niveau et suite
+  et zooms 1 et 1,6. La pastille et les gains gardent leur taille
+  écran. Le test compare aussi pixel par pixel les gains isolés aux
+  zooms 1 et 2, caméra centrée et temps identique. Il rejette un clic
+  extérieur à la taille réduite au zoom 2. Les captures niveau et suite
   couvrent les panneaux et dialogues. Le parcours
   accéléré ne valide pas toutes les quêtes d'une partie complète.
   Comparaison directe avec l'original et essai propriétaire encore attendus.

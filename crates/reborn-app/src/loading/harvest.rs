@@ -15,7 +15,8 @@ struct Drop {
     automatic: bool,
     anim: usize,
     world: Vec2,
-    scale: f32,
+    // Taille au zoom unitaire, indépendante de la caméra (recherche 260, U069).
+    screen_scale: f32,
     velocity: Vec2,
     ascent: f32,
     descent: f32,
@@ -71,11 +72,6 @@ impl Physics {
 }
 
 impl Drop {
-    // Même base que le producteur (004c78b8), voir recherche 260.
-    fn draw_scale(&self, zoom: f32) -> f32 {
-        self.scale * zoom
-    }
-
     // 00720640 : intégration semi-implicite et rebond après la descente.
     fn bounce(&mut self, dt: f32, cfg: &Physics, rng: &mut Random) {
         if self.bounces > cfg.bounces {
@@ -162,7 +158,7 @@ impl Drops {
         };
         self.pending.borrow_mut().push(Drop {
             world,
-            scale,
+            screen_scale: scale,
             kind,
             amount,
             automatic: matches!(action, Production::Attraction),
@@ -240,7 +236,7 @@ impl Habitat {
                 .drops
                 .sprite
                 .bounds(frame, Vec2::ZERO)
-                .is_some_and(|b| b.contains((p - at) / drop.draw_scale(zoom)))
+                .is_some_and(|b| b.contains((p - at) / drop.screen_scale))
             {
                 self.take_drop(drop, at, now);
                 return true;
@@ -284,7 +280,7 @@ impl Habitat {
                         d.fade += 1
                     }
                     let alpha = ((1. - d.fade as f32 / 80.) * 100.).trunc() / 100.;
-                    drops.paint(d.anim, d.age, p, d.draw_scale(zoom), unit, alpha);
+                    drops.paint(d.anim, d.age, p, d.screen_scale, unit, alpha);
                     return true;
                 }
             }
@@ -300,7 +296,7 @@ impl Habitat {
                 );
                 let mut p = from.lerp(target, t);
                 p.x += 200. * (std::f32::consts::PI * t).sin();
-                drops.paint(d.anim, d.age, p, d.draw_scale(zoom), unit, 1.);
+                drops.paint(d.anim, d.age, p, d.screen_scale, unit, 1.);
                 if dt as f32 / cfg.duration as f32 > 0.05 {
                     if d.trail.len() == 10 {
                         d.trail.pop_front();
@@ -353,7 +349,6 @@ fn harvest_journey() {
                 assert_eq!(items.len(), 1);
                 let d = &items[0];
                 assert!(d.kind == kind && d.amount > 0);
-                assert_eq!(d.draw_scale(2.), 2. * d.draw_scale(1.));
                 match kind {
                     Gain::Coins => {
                         coins = d.amount;
@@ -365,6 +360,32 @@ fn harvest_journey() {
                     }
                 }
             }
+            // Centrer la caméra sur le gain pour isoler sa taille de sa position.
+            let (world, edge) = {
+                let items = hud.drops.pending.borrow();
+                let d = &items[0];
+                let frame = timeline(&hud.drops.sprite, d.anim)
+                    .unwrap()
+                    .sample(0, 0)
+                    .frame
+                    .unwrap();
+                let bounds = hud.drops.sprite.bounds(frame, Vec2::ZERO).unwrap();
+                (d.world, (bounds.x + bounds.w) * d.screen_scale)
+            };
+            let anchor = vec2(width as f32, REFERENCE_HEIGHT) * 0.5;
+            let render = |zoom| {
+                clear_background(BLACK);
+                hud.draw_drops(at, world, zoom, width, Vec2::ONE);
+                let image = get_screen_data();
+                image.export_png(&format!("{root}/isole-{step}-{zoom}.png"));
+                image.bytes
+            };
+            next_frame().await;
+            let pixels = render(1.);
+            next_frame().await;
+            assert!(pixels.chunks_exact(4).any(|p| p[..3] != [0; 3]));
+            assert!(pixels == render(2.), "le zoom a modifié la taille du gain");
+            assert!(!hud.pickup(anchor + vec2(edge * 1.5, 0.), world, 2., anchor, at));
             assert_eq!(hud.game.borrow().xp, 0);
             for i in 0..=180 {
                 let elapsed = at + 33 * i;
