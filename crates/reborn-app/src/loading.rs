@@ -745,6 +745,14 @@ impl LoadingScreen {
                 // 005e0850 cas 6 et 7 : déplacement (004ddc94), rangement
                 // (004de6e0) ou fermeture (0049e844) de la fiche de l'objet.
                 match hud.selection_action(habitat, p, w) {
+                    Some(intro::hud::ObjectAction::Buy) => {
+                        if hud.buy_selected(hud_elapsed) {
+                            if !hud.menu_open() {
+                                scene.join_selected_pair(now);
+                            }
+                            scene.select_action(false);
+                        }
+                    }
                     Some(intro::hud::ObjectAction::Move) => {
                         scene.select_action(true);
                     }
@@ -787,6 +795,15 @@ impl LoadingScreen {
             }
             if !advanced && free && !placing {
                 let picked = scene.pick(p, w, now, hud, hud_elapsed).is_some();
+                if scene.selected_habitat() == Some(true)
+                    && scene
+                        .selected_element()
+                        .and_then(|model| hud.select_family(model))
+                        .is_none()
+                {
+                    scene.select_action(false);
+                    return false;
+                }
                 if scene.selected_habitat() == Some(false) && !hud.has_other_panel() {
                     scene.select_action(false);
                     return false;

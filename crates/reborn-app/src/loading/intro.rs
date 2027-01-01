@@ -86,17 +86,22 @@ impl Sprite {
         } else {
             for i in 1.. {
                 let name = format!("{archive}.split_{i:04}");
-                if !root.join(&name).is_file() { break; }
+                if !root.join(&name).is_file() {
+                    break;
+                }
                 parts.push(name);
             }
         }
         let names = parts.iter().map(String::as_str).collect::<Vec<_>>();
-        let (image, extra_flags) = crate::loading::village::panorama::amz_image(
-            cache, &names, usize::from(id % 100))?;
+        let (image, extra_flags) =
+            crate::loading::village::panorama::amz_image(cache, &names, usize::from(id % 100))?;
         let texture = Texture2D::from_rgba8(image.header.width, image.header.height, &image.rgba);
-        Some(Self { texture, header: image.header, extra_flags })
+        Some(Self {
+            texture,
+            header: image.header,
+            extra_flags,
+        })
     }
-
 
     pub(super) fn load(cache: &Path, id: i16, frames: &[usize]) -> Option<Self> {
         let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);

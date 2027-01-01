@@ -324,7 +324,12 @@ pub(in crate::loading) struct Habitat {
     nursery: std::cell::RefCell<reborn_core::breeding::Nursery>,
     /// Débit de l'adoption (`008087d0`), retiré du solde affiché.
     nursery_spent: Cell<i64>,
+    selected_family: Option<free_nursery::Selection>,
+    other_members: std::cell::RefCell<std::collections::BTreeMap<String, u16>>,
+    nest_index: Cell<usize>,
+    arriving_species: std::cell::RefCell<Option<String>>,
     acorns_spent: Cell<i64>,
+    hearts_spent: Cell<i64>,
     level_prize: [i64; 2],
     levels: village_levels::Levels,
     collected: Cell<i64>,
@@ -696,7 +701,8 @@ impl Habitat {
             let models = reborn_formats::tables::parse_elements(
                 &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
             )?;
-            let model = models.iter().find(|m| m.name == "ani_sloth")?;
+            let species = initial?.species();
+            let model = models.iter().find(|m| m.name == species)?;
             let [_, second] = initial?.prices();
             let panel = companion::Panel::load(
                 cache,
@@ -712,16 +718,8 @@ impl Habitat {
             frames.extend([58, 59, 60, 61, 321, 322, 323, 398]);
             // Aucune progression de collection n'est encore suivie par le
             // client : aucun bonus d'animal de collection n'est débloqué.
-            let market = market::Market::load(
-                cache,
-                &models,
-                lang,
-                &font,
-                header,
-                initial?,
-                None,
-                &[],
-            )?;
+            let market =
+                market::Market::load(cache, &models, lang, &font, header, initial?, None, &[])?;
             for (_, text) in &market.categories {
                 validate(text, &font, header)?;
             }
@@ -737,7 +735,7 @@ impl Habitat {
         let breeding_reward = quests
             .def("Breeding1")
             .and_then(|def| companion::QuestReward::load(cache, lang, def));
-        let nursery_panel = companion::NurseryPanel::load(cache, lang, &panel.as_ref()?.title);
+        let nursery_panel = companion::NurseryPanel::load(cache, lang);
         {
             eprintln!(
                 "P30 : {}",
@@ -852,7 +850,12 @@ impl Habitat {
             nursery_panel,
             nursery: std::cell::RefCell::new(nursery),
             nursery_spent: Cell::new(0),
+            selected_family: None,
+            other_members: Default::default(),
+            nest_index: Cell::new(0),
+            arriving_species: Default::default(),
             acorns_spent: Cell::new(0),
+            hearts_spent: Cell::new(0),
             level_prize: {
                 let [nuts, coins] = level_up::prize(2, setting)?;
                 [coins.into(), nuts.into()]
@@ -1102,13 +1105,14 @@ impl Habitat {
             .as_ref()
             .and_then(|s| s.selected_habitat())
         {
-            if let Some(panel) = &self.panel {
-                if habitat {
-                    panel.set_selection_state(self.members.get());
-                    panel.draw(self, screen, unit, w as i32, elapsed, view);
-                } else {
-                    panel.draw_other(self, screen, unit, w as i32, view);
+            if habitat {
+                if let Some(selection) = &self.selected_family {
+                    selection
+                        .panel
+                        .draw(self, screen, unit, w as i32, elapsed, view);
                 }
+            } else if let Some(panel) = &self.panel {
+                panel.draw_other(self, screen, unit, w as i32, view);
             }
             return;
         }
@@ -1175,7 +1179,7 @@ impl Habitat {
                     .then(|| Vec2::from(mouse_position()) / unit);
                 if hatch.advance(elapsed, touch, w as i32) {
                     self.hatch_coins.set(self.hatch_coins.get() + hatch.coins());
-                    self.place_first_egg(elapsed);
+                    self.place_egg(elapsed);
                 } else {
                     hatch.draw(self, screen, view, unit, w as i32);
                 }
@@ -1990,7 +1994,11 @@ impl Habitat {
         p: Vec2,
         w: i32,
     ) -> Option<ObjectAction> {
-        self.panel.as_ref()?.edit_action(habitat, p, w)
+        if habitat {
+            self.selected_family.as_ref()?.panel.edit_action(true, p, w)
+        } else {
+            self.panel.as_ref()?.edit_action(false, p, w)
+        }
     }
 
     pub(in crate::loading) fn placement_button(&self) -> Option<(usize, bool)> {
@@ -2102,42 +2110,38 @@ impl Habitat {
             || matches!(*self.exit.borrow(), Some(TutorialExit::LevelUpPanel))
     }
 
-    /// Relâchement d'un bouton P0. Filtre 006fb1b0 : pas 0 → (0, 0x4f) si
-    /// UI+a27 est nul ; pas 1 → (0, 0x57). Voir research 79 et 80.
-    /// `elapsed` est le temps écoulé depuis l'ouverture de P0, pour que la
-    /// nouvelle animation de flèche reparte de son rang zéro à chaque cas.
-    // 004e2fc8 → 00670858 : paie le bébé (008087d0) puis l'adopte dans le
-    // premier emplacement libre. Prix : 0049ab18 clé 800 (état +0xec 3) puis
-    // 0049ac34, déjà porté par FirstFamily::prices()[1] (prix P6).
+    // 0066f1c8 : chaque œuf dispose de son propre départ et de sa durée.
     fn tick_nest(&self, elapsed: u64) {
-        if self.tutorial_over() {
-            if self.nursery.borrow().slots()[0].species.is_empty() {
-                return;
-            }
-        } else if !matches!(
-            self.guide6.get(),
-            GUIDE6_P30 | GUIDE6_CONFIRM | GUIDE6_READY
-        ) {
+        if !self.tutorial_over()
+            && !matches!(
+                self.guide6.get(),
+                GUIDE6_P30 | GUIDE6_CONFIRM | GUIDE6_READY
+            )
+        {
             return;
         }
         let mut nursery = self.nursery.borrow_mut();
         nursery.tick(elapsed);
-        let first = &nursery.slots()[0];
-        if first.state != NEST_READY && nest_remaining(first, elapsed) == 0 {
-            let end = (first.baby_id + first.parent_a) as u64;
-            if confirm_first_egg(&mut nursery, true, end) {
-                nursery.tick(elapsed);
-                if !self.tutorial_over() {
-                    self.guide6.set(GUIDE6_READY);
-                }
+        for index in 0..nursery.slots().len() {
+            let slot = &nursery.slots()[index];
+            if slot.species.is_empty()
+                || slot.state == NEST_READY
+                || nest_remaining(slot, elapsed) > 0
+            {
+                continue;
+            }
+            let end = (slot.baby_id + slot.parent_a) as u64;
+            if confirm_egg(&mut nursery, index, true, end) && !self.tutorial_over() {
+                self.guide6.set(GUIDE6_READY);
             }
         }
+        nursery.tick(elapsed);
     }
 
     fn instant_price(&self) -> Option<i64> {
         let nursery = self.nursery.borrow();
         Some(instant_cost(
-            nest_remaining(&nursery.slots()[0], nursery.now_ms()),
+            nest_remaining(nursery.slot(self.nest_index.get())?, nursery.now_ms()),
             self.instant_cap?,
         ))
     }
@@ -2185,8 +2189,11 @@ impl Habitat {
                     // L'objet quitte l'inventaire quand la pose est validée.
                     let count = scene.inventory().get(&order.name).copied();
                     scene.take_inventory(&order.name, now);
-                    if scene.arrive_family(&self.quest_cache, &order.name, index, now).is_some()
-                        && count.is_some_and(|n| n >= 2) {
+                    if scene
+                        .arrive_family(&self.quest_cache, &order.name, index, now)
+                        .is_some()
+                        && count.is_some_and(|n| n >= 2)
+                    {
                         scene.join_pair(index, now);
                     }
                 } else {
@@ -2220,7 +2227,7 @@ impl Habitat {
         wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0])
             .min(reborn_core::simulation::WALLET_MAX as i64);
         wallet[1] -= self.acorns_spent.get() + self.purchases[1];
-        wallet[2] -= self.purchases[2];
+        wallet[2] -= self.purchases[2] + self.hearts_spent.get();
         wallet
     }
 
@@ -2234,7 +2241,7 @@ impl Habitat {
         scale: f32,
     ) -> Option<()> {
         use reborn_core::simulation::{Stage as FamilyStage, Vip};
-        let stage = match (action, self.members.get()) {
+        let stage = match (action, self.family_count(&model.name)) {
             (Production::Attraction, _) | (_, 1) => FamilyStage::Base,
             (_, 2) => FamilyStage::Two,
             (_, 3) => FamilyStage::Three,
@@ -2270,71 +2277,75 @@ impl Habitat {
         self.adopt_at_price(elapsed, family.prices()[1])
     }
     fn adopt_at_price(&self, elapsed: u64, price: i64) -> bool {
-        let Some(family) = self.family.get() else {
+        let (Some(species), Some(times)) = (&self.habitat_entity, self.nest_times) else {
             return false;
         };
-        let coins = self.wallet(family)[0];
-        if coins < price {
-            eprintln!(
-                "Tutoriel 6 : achat bébé refusé, solde {coins} < prix {price} (008087d0 ; dialogue de 004e2fc8 absent, U039)."
-            );
-            return false;
-        }
-        let Some(species) = self.habitat_entity.clone() else {
+        self.adopt_species(elapsed, species, times, price, 0)
+    }
+
+    fn adopt_species(
+        &self,
+        elapsed: u64,
+        species: &str,
+        [incubation, departure]: [i64; 2],
+        price: i64,
+        currency: u8,
+    ) -> bool {
+        let (Some(family), Some(balance)) = (
+            self.family.get(),
+            reborn_core::shop::displayed_balance_index(currency),
+        ) else {
             return false;
         };
-        let Some([incubation, departure]) = self.nest_times else {
-            return false;
-        };
+        let coins = self.wallet(family)[balance];
+        let spent = [&self.nursery_spent, &self.acorns_spent, &self.hearts_spent][balance];
         let baby = reborn_core::breeding::Baby {
-            species: species.clone(),
+            species: species.to_owned(),
             baby_id: elapsed as i64,
             template_value_a: incubation,
             template_value_b: departure,
             value_90: (-price) as u32,
-            action_code: 0, // 004e2fc8 : *(char*)(entrée +0x6c) = 0 (pièces)
+            action_code: i32::from(currency),
         };
-        let mut nursery = self.nursery.borrow_mut();
-        let result = self.quests.borrow_mut().adopt(&mut nursery, baby, elapsed);
-        match result {
-            Ok((slot, quest)) => {
-                drop(nursery);
-                self.nursery_spent.set(self.nursery_spent.get() + price);
-                eprintln!(
-                    "Tutoriel 6 : adoption validée (00670858) : {species} emplacement {slot}, prix {price}, solde {}.",
-                    coins - price
-                );
-                if let Some(quest) = quest {
-                    eprintln!("Tutoriel 6 : quête {quest} terminée (événement 10).");
-                }
-                self.step_started.set(elapsed);
-                if !self.tutorial_over() {
-                    self.guide6.set(GUIDE6_P30);
-                }
-                true
-            }
-            Err(error) => {
-                eprintln!("Tutoriel 6 : adoption refusée ({error:?}).");
-                false
-            }
+        let Some((slot, quest)) = pay_and_adopt(
+            &mut self.quests.borrow_mut(),
+            &mut self.nursery.borrow_mut(),
+            baby,
+            elapsed,
+            price,
+            coins,
+            spent,
+        ) else {
+            return false;
+        };
+        eprintln!(
+            "Adoption validée (00670858) : {species} emplacement {slot}, prix {price}, solde {}.",
+            coins - price
+        );
+        if let Some(quest) = quest {
+            eprintln!("Quête {quest} terminée (événement 10).");
         }
+        self.step_started.set(elapsed);
+        if !self.tutorial_over() {
+            self.guide6.set(GUIDE6_P30);
+        }
+        true
     }
 
     // 00680cdc état 6 seulement. La récompense P9 reste hors prévisualisation.
-    fn place_first_egg(&self, elapsed: u64) {
+    fn place_egg(&self, elapsed: u64) {
         let mut nursery = self.nursery.borrow_mut();
         let Some(mut file) = reborn_formats::breeding::BreedingFile::parse(&nursery.to_plaintext())
         else {
             return;
         };
-        let first = &mut file.slots[0];
-        if first.state != NEST_READY
-            || Some(first.species.as_str()) != self.habitat_entity.as_deref()
-        {
+        let first = &mut file.slots[self.nest_index.get()];
+        if first.state != NEST_READY || first.species.is_empty() {
             return;
         }
         // 0067172c réinitialise le nid, 0070bd80 arme les deux compteurs.
-        first.species.clear();
+        self.arriving_species
+            .replace(Some(std::mem::take(&mut first.species)));
         first.baby_id = -1;
         first.parent_a = -1;
         first.parent_b = -1;
@@ -2364,7 +2375,8 @@ impl Habitat {
             }
             return;
         }
-        let (Some(panel), Some(species)) = (&self.reunion, &self.habitat_entity) else {
+        let arriving = self.arriving_species.borrow();
+        let (Some(panel), Some(species)) = (&self.reunion, arriving.as_deref()) else {
             return;
         };
         if age < panel.effect_ms {
@@ -2372,10 +2384,16 @@ impl Habitat {
         }
         self.arrival.set(None);
         let mut log = self.quests.borrow_mut();
-        let Some(count) = arrived_members(self.members.get()) else {
+        let Some(count) = arrived_members(self.family_count(species)) else {
             return;
         };
-        self.members.set(count);
+        if self.habitat_entity.as_deref() == Some(species) {
+            self.members.set(count);
+        } else {
+            self.other_members
+                .borrow_mut()
+                .insert(species.to_owned(), count);
+        }
         let done = log.on_entity_event(11, species, 1, elapsed);
         if count == 4 {
             log.on_entity_event(12, species, 1, elapsed);
@@ -2669,28 +2687,6 @@ impl Habitat {
                 }
             }
         }
-        // 004e1838 : hors tutoriel, la fiche 3 de P6 garde la même action.
-        // 004e2368 demande P30 (004cc148) et 004e2fc8 y cherche un nid libre
-        // (`+0xc0` à 1 dans 00643ad8) : le prix est débité et le bébé posé
-        // dans ce nid (`00670858`) avant l'ouverture, l'œuf en ponte se voit
-        // donc tout de suite ; sans nid libre, 006f36cc affiche
-        // MessageBreedingMenu_Full.
-        if habitat_buy_click(
-            self.guide6.get(),
-            self.step(),
-            self.panel.as_ref().and_then(|panel| panel.fiche_at(p, w)),
-        ) {
-            if self.nursery_panel.is_some() {
-                let full = nursery_full(&self.nursery.borrow());
-                if !full {
-                    self.adopt_baby(elapsed);
-                }
-                self.page = Some(DrawerPage::Nursery);
-                self.step_started.set(elapsed);
-                self.nest_dialog = full.then_some(free_nursery::Dialog::Full);
-            }
-            return true;
-        }
         let before = self.guide6.get();
         self.tick_nest(elapsed);
         if self.guide6.get() != before {
@@ -2853,6 +2849,27 @@ fn instant_cost(ms: i64, cap: i64) -> i64 {
     ((seconds.powf(0.57692) * 0.0333) as i64).max(1).min(cap)
 }
 
+// 004e2fc8 : vérifier le solde avant l’événement 10. Enregistrer le débit
+// uniquement si 00670858 a pu réserver un nid.
+fn pay_and_adopt(
+    quests: &mut reborn_core::quests::QuestLog,
+    nursery: &mut reborn_core::breeding::Nursery,
+    baby: reborn_core::breeding::Baby,
+    elapsed: u64,
+    price: i64,
+    balance: i64,
+    spent: &Cell<i64>,
+) -> Option<(usize, Option<String>)> {
+    if price < 0 || balance < price {
+        return None;
+    }
+    let total = spent.get().checked_add(price)?;
+    let result = quests.adopt(nursery, baby, elapsed).ok()?;
+    nursery.tick(elapsed);
+    spent.set(total);
+    Some(result)
+}
+
 fn nest_remaining(slot: &reborn_formats::breeding::NurserySlot, elapsed: u64) -> i64 {
     let end = slot.baby_id
         + slot.parent_a
@@ -2873,7 +2890,16 @@ fn confirm_first_egg(
     yes: bool,
     elapsed: u64,
 ) -> bool {
-    let first = &nursery.slots()[0];
+    confirm_egg(nursery, 0, yes, elapsed)
+}
+
+fn confirm_egg(
+    nursery: &mut reborn_core::breeding::Nursery,
+    index: usize,
+    yes: bool,
+    elapsed: u64,
+) -> bool {
+    let first = &nursery.slots()[index];
     if !yes || first.species.is_empty() || first.state == NEST_READY {
         return false;
     }
@@ -2882,10 +2908,10 @@ fn confirm_first_egg(
         return false;
     };
     let slots = &mut file.slots;
-    slots[0].state = NEST_READY;
+    slots[index].state = NEST_READY;
     // 00672b88 recale le début pour faire partir le délai de départ.
-    if slots[0].parent_a >= 0 {
-        slots[0].baby_id = elapsed as i64 - slots[0].parent_a;
+    if slots[index].parent_a >= 0 {
+        slots[index].baby_id = elapsed as i64 - slots[index].parent_a;
     }
     *nursery = reborn_core::breeding::Nursery::new(file);
     nursery.tick(elapsed);
@@ -3123,6 +3149,51 @@ mod tests {
     }
 
     #[test]
+    fn free_adoption_charges_only_the_reserved_nest() {
+        use reborn_formats::breeding::{BreedingFile, NurserySlot};
+        let mut file = BreedingFile {
+            slots: std::array::from_fn(|_| NurserySlot::empty()),
+            padding: vec![0, 0, 0],
+        };
+        file.slots[1].state = 1;
+        file.slots[1].flag = 0;
+        let mut nursery = reborn_core::breeding::Nursery::new(file);
+        let mut log = reborn_core::quests::QuestLog::from_definitions(vec![], vec![]);
+        let spent = Cell::new(0);
+        let mut buy = |balance| {
+            pay_and_adopt(
+                &mut log,
+                &mut nursery,
+                reborn_core::breeding::Baby {
+                    species: "test".into(),
+                    baby_id: 50,
+                    template_value_a: 80,
+                    template_value_b: 30,
+                    value_90: (-37_i32) as u32,
+                    action_code: 1,
+                },
+                50,
+                37,
+                balance,
+                &spent,
+            )
+        };
+        assert!(buy(36).is_none());
+        assert_eq!(spent.get(), 0);
+        assert_eq!(buy(100), Some((1, None)));
+        assert_eq!(100 - spent.get(), 63);
+        assert!(buy(63).is_none());
+        assert_eq!(spent.get(), 37);
+        let slot = nursery.slot(1).unwrap();
+        assert_eq!(slot.species, "test");
+        assert_eq!(slot.kind, 1);
+        assert_eq!(nest_remaining(slot, nursery.now_ms()), 80);
+        assert!(confirm_egg(&mut nursery, 1, true, 60));
+        assert_eq!(nursery.slots()[1].state, NEST_READY);
+        assert_eq!(nursery.slots()[0], NurserySlot::empty());
+    }
+
+    #[test]
     fn guided_confirmation_changes_only_the_first_egg_once() {
         use reborn_formats::breeding::{BreedingFile, NurserySlot};
         let mut file = BreedingFile {
@@ -3228,20 +3299,38 @@ mod tests {
             if let Ok(root) = std::env::var("REBORN_TEST_CAPTURE") {
                 let size = [screen_width() as u32, screen_height() as u32];
                 let width = (screen_width() * REFERENCE_HEIGHT / screen_height()) as u32;
-                let unit = vec2(screen_width() / width as f32, screen_height() / REFERENCE_HEIGHT);
-                hatch.draw(&hud, &screen, Viewport::new([width, 640], size).unwrap(), unit, width as i32);
+                let unit = vec2(
+                    screen_width() / width as f32,
+                    screen_height() / REFERENCE_HEIGHT,
+                );
+                hatch.draw(
+                    &hud,
+                    &screen,
+                    Viewport::new([width, 640], size).unwrap(),
+                    unit,
+                    width as i32,
+                );
                 get_screen_data().export_png(&format!("{root}/p54.png"));
                 next_frame().await;
             }
             assert!(hatch.coins() > 0);
             assert!(hatch.progress().0 > 3300);
+            let mut revealed = false;
             for now in (33400..60000).step_by(100) {
-                hud.draw(&screen, [960, 640], now, None);
+                let size = [screen_width() as u32, screen_height() as u32];
+                hud.draw(&screen, size, now, None);
+                if !revealed && hatch.revealing() {
+                    revealed = true;
+                    if let Ok(root) = std::env::var("REBORN_TEST_CAPTURE") {
+                        get_screen_data().export_png(&format!("{root}/p54-naissance.png"));
+                    }
+                }
                 if hud.guide6.get() != GUIDE6_HATCH {
                     break;
                 }
                 next_frame().await;
             }
+            assert!(revealed);
             assert!(hud.nursery.borrow().slots()[0].is_free());
             assert!(!hud.quests.borrow().is_completed("Breeding1"));
             assert!(hud.hatch_coins.get() > 0);
@@ -3273,7 +3362,45 @@ mod tests {
                 })
                 .unwrap();
             let avant = hud.nursery_spent.get();
-            assert!(hud.release_at([960, 640], button, 90000, Some(family)));
+            let models = reborn_formats::tables::parse_elements(
+                &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
+            )
+            .unwrap();
+            let model = models.iter().find(|m| m.name == family.species()).unwrap();
+            hud.select_family(model).unwrap();
+            assert_eq!(
+                hud.selection_action(true, button, 960),
+                Some(ObjectAction::Buy)
+            );
+            let price = hud.next_baby_price().unwrap();
+            let balance = hud.wallet(family);
+            let capture = std::env::var("REBORN_TEST_CAPTURE").ok();
+            let size = [screen_width() as u32, screen_height() as u32];
+            if let Some(root) = &capture {
+                let w = (screen_width() * REFERENCE_HEIGHT / screen_height()) as u32;
+                let unit = vec2(
+                    screen_width() / w as f32,
+                    screen_height() / REFERENCE_HEIGHT,
+                );
+                clear_background(BLACK);
+                hud.selected_family.as_ref().unwrap().panel.draw(
+                    &hud,
+                    &screen,
+                    unit,
+                    w as i32,
+                    90000,
+                    Viewport::new([w, 640], size).unwrap(),
+                );
+                get_screen_data().export_png(&format!("{root}/p6.png"));
+                next_frame().await;
+            }
+            assert!(hud.buy_selected(90000));
+            if let Some(root) = &capture {
+                hud.draw(&screen, size, 90000, None);
+                get_screen_data().export_png(&format!("{root}/p30.png"));
+                next_frame().await;
+            }
+            assert_eq!(hud.wallet(family)[0], balance[0] - price);
             assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
             assert!(hud.nest_dialog.is_none());
             assert_eq!(
@@ -3295,7 +3422,7 @@ mod tests {
                 *nursery = reborn_core::breeding::Nursery::new(file);
             }
             let spent = hud.nursery_spent.get();
-            assert!(hud.release_at([960, 640], button, 91000, Some(family)));
+            assert!(hud.buy_selected(91000));
             assert!(matches!(hud.page, Some(DrawerPage::Nursery)));
             assert_eq!(hud.nest_dialog, Some(free_nursery::Dialog::Full));
             assert_eq!(hud.nursery_spent.get(), spent);

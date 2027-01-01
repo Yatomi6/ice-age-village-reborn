@@ -265,6 +265,12 @@ impl Projection {
         compute_deco_bonus_pct(r.x, r.y, r.height as i32, r.width as i32, &auras, 0)
     }
 
+    pub(in crate::loading) fn join_selected_pair(&self, now: u64) {
+        if let Edit::Selected(index) = self.edit {
+            self.join_pair(index, now);
+        }
+    }
+
     pub(in crate::loading) fn join_pair(&self, index: usize, now: u64) {
         if let Some(family) = self.families.get(&index) {
             family.arrival.set(Some((7, now)));
@@ -273,7 +279,7 @@ impl Projection {
 
     pub(in crate::loading) fn selected_habitat(&self) -> Option<bool> {
         match self.edit {
-            Edit::Selected(i) => Some(self.objects[i].residents || self.families.contains_key(&i)),
+            Edit::Selected(i) => Some(self.objects[i].site?.kind == 0),
             _ => None,
         }
     }
@@ -336,6 +342,11 @@ impl Projection {
     }
 
     pub(in crate::loading) fn habitat_start(&self) -> Option<u64> {
+        if let Edit::Selected(i) = self.edit {
+            if !self.objects[i].residents {
+                return self.production_starts[i];
+            }
+        }
         let i = self.objects.iter().position(|o| o.residents)?;
         self.production_starts[i].or_else(p6_clock::placement_start)
     }
@@ -469,7 +480,7 @@ impl Projection {
             use intro::hud::Production;
             let action = if item.feeding {
                 Production::Feed
-            } else if item.residents || self.families.contains_key(&index) {
+            } else if site.kind == 0 {
                 Production::Collect
             } else {
                 Production::Attraction
@@ -532,7 +543,16 @@ impl Projection {
             return None;
         };
         self.edit = Edit::Idle;
-        let members = self.members();
+        let members = self.families.get(&index).map_or_else(
+            || self.members(),
+            |r| {
+                if matches!(r.arrival.get(), Some((7, _))) {
+                    2
+                } else {
+                    1
+                }
+            },
+        );
         let done = put_away_object(
             &mut self.objects,
             &mut self.production_starts,

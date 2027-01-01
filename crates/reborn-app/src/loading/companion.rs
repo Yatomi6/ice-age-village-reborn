@@ -27,6 +27,7 @@ const BUTTON_FICHES: [usize; 2] = [3, 0];
 /// Actions des fiches bouton de la fiche d'un objet posé.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::loading) enum ObjectAction {
+    Buy,
     /// `004ddc94` : prise de l'objet pour le déplacer.
     Move,
     /// `004de6e0` : l'objet quitte le village et entre à l'inventaire.
@@ -39,10 +40,11 @@ pub(in crate::loading) enum ObjectAction {
 // P6 : 7 → 004ddc94, 4 → 004de6e0, 0 → 0049e844. Les légendes 17 et 18 de
 // `19_006` sont posées sous les fiches 7 et 4 (x 348 et 504). P7 : 5 → 004ddc94,
 // 2 → 004de6e0, 0 → 0049e844, légendes 12 et 13 de `19_007` sous 5 et 2.
-const P6_BUTTONS: [(usize, ObjectAction); 3] = [
+const P6_BUTTONS: [(usize, ObjectAction); 4] = [
     (7, ObjectAction::Move),
     (4, ObjectAction::PutAway),
     (0, ObjectAction::Close),
+    (3, ObjectAction::Buy),
 ];
 const P7_BUTTONS: [(usize, ObjectAction); 3] = [
     (5, ObjectAction::Move),
@@ -78,13 +80,34 @@ pub(super) struct NurseryPanel {
     confirm: InstantDialog,
     place: String,
     description: String,
-    baby: String,
+    babies: std::collections::BTreeMap<String, (String, reborn_formats::tables::ElementDef)>,
     instant: String,
     unlock: String,
 }
 
 impl NurseryPanel {
-    pub(super) fn load(cache: &Path, lang: &LoadedLang, title: &str) -> Option<Self> {
+    pub(super) fn reunion(
+        &self,
+        cache: &Path,
+        lang: &LoadedLang,
+        species: &str,
+    ) -> Option<Reunion> {
+        let (_, model) = self.babies.get(species)?;
+        Reunion::load(cache, lang, lang.get(&model.loc_key)?, model)
+    }
+
+    pub(super) fn load(cache: &Path, lang: &LoadedLang) -> Option<Self> {
+        let template = lang.get("MessageBreedingMenu_Baby")?;
+        let babies = reborn_formats::tables::parse_elements(
+            &std::fs::read(cache.join("tables/21_001.bin")).ok()?,
+        )?
+        .into_iter()
+        .filter(|m| m.type_ == 0)
+        .filter_map(|m| {
+            let label = template.replace("%s", lang.get(&m.loc_key)?);
+            Some((m.name.clone(), (label, m)))
+        })
+        .collect();
         let rows = records(&std::fs::read(cache.join("blobs/19_030.bin")).ok()?)?;
         if rows.len() != 50 {
             return None;
@@ -135,7 +158,7 @@ impl NurseryPanel {
             confirm: InstantDialog::load(cache, lang)?,
             place: lang.get("MessageBreedingMenu_Button_Place")?.to_owned(),
             description: lang.get("MessageBreedingMenu_Desc")?.to_owned(),
-            baby: lang.get("MessageBreedingMenu_Baby")?.replace("%s", title),
+            babies,
             instant: lang.get("MessageBreedingMenu_Instant")?.to_owned(),
             unlock: lang.get("MessageBreedingMenu_Button_Unlock")?.to_owned(),
         })
@@ -192,9 +215,7 @@ impl NurseryPanel {
         );
 
         let slots = hud.nursery.borrow();
-        let free = slots.slots()[0].is_free();
         let available = hud.tutorial_over() && hud.available_family();
-        let ready = hud.nursery.borrow().slots()[0].state == NEST_READY;
         let mut images = self.images.iter().peekable();
         for (i, r) in self.rows.iter().enumerate() {
             if let Some((_, sprite, frame)) = images.next_if(|(index, _, _)| *index == i) {
@@ -204,7 +225,7 @@ impl NurseryPanel {
                 if (47..=49).contains(&i) && (!available || !slots.slots()[i - 47].is_free()) {
                     continue;
                 }
-                if (6..=7).contains(&i) && slots.slots()[i - 5].is_free() {
+                if (6..=7).contains(&i) && slots.slots()[i - 5].flag == 0 {
                     if let Some((_, image, frame)) = self.images.iter().find(|(j, _, _)| *j == 5) {
                         image.draw(*frame, self.pos(i, w) * unit, unit);
                     }
@@ -226,7 +247,7 @@ impl NurseryPanel {
                 }
                 continue;
             }
-            if r[0] != 7 || (free && matches!(i, 31 | 34)) {
+            if r[0] != 7 {
                 continue;
             }
             let pos = self.pos(i, w);
@@ -341,9 +362,13 @@ impl NurseryPanel {
                 continue;
             }
             // 00561fbc, premier nid : les deux durées ont la même origine.
-            if i == 31 {
-                let nursery = hud.nursery.borrow();
-                let ms = nest_remaining(&nursery.slots()[0], nursery.now_ms());
+            if (31..=33).contains(&i) {
+                let slot = &slots.slots()[i - 31];
+                if slot.species.is_empty() {
+                    continue;
+                }
+                let ready = slot.state == NEST_READY;
+                let ms = nest_remaining(slot, slots.now_ms());
                 let lang = &hud.quest_lang;
                 let key = if ready {
                     "MessageBreedingMenu_TimeTilSick"
@@ -386,21 +411,28 @@ impl NurseryPanel {
             // Le guide vient de réserver le premier nid. Le zéro écrit par
             // Nursery::adopt ne distingue pas un œuf d'un nid verrouillé.
             let text = match i {
-                34 => &self.baby,
+                34..=36 => {
+                    let slot = &slots.slots()[i - 34];
+                    let Some((label, _)) = self.babies.get(&slot.species) else {
+                        continue;
+                    };
+                    label
+                }
                 37..=39 if slots.slots()[i - 37].is_free() => {
                     let Some(text) = hud.quest_lang.get("MessageBreedingMenu_Button_Breed") else {
                         continue;
                     };
                     text
                 }
-                37 if ready => &self.place,
-                37 => &self.instant,
-                38 | 39 => &self.unlock,
+                37..=39 if slots.slots()[i - 37].state == NEST_READY => &self.place,
+                37..=39 if slots.slots()[i - 37].flag != 0 => &self.unlock,
+                37..=39 => &self.instant,
                 // 0056df28 dessine aussi la frame 1 pour un nid sans œuf.
                 40..=42 => {
-                    let frame = match (i, ready) {
-                        (40, true) => 3,
-                        (40, false) if !free => 2,
+                    let slot = &slots.slots()[i - 40];
+                    let frame = match slot.state {
+                        NEST_READY => 3,
+                        _ if !slot.species.is_empty() => 2,
                         _ => 1,
                     };
                     if let Some(rect) = self.egg.header.frames[frame].bounds {
@@ -744,6 +776,7 @@ pub(super) struct Panel {
     pub(super) title: String,
     pub(super) buy: String,
     pub(super) complete: String,
+    change: String,
     selection_state: std::cell::Cell<u16>,
     picture: Sprite,
     picture_frame: usize,
@@ -838,16 +871,7 @@ impl Panel {
         let background = Sprite::load(cache, base[5], &[base[6] as usize])?;
         let controls = Sprite::load(cache, rows[3][5], &required)?;
         controls.header.frames[frames[1]].bounds?;
-        let picture_name = {
-            let file = reborn_formats::tables::sprite_archive(model.v12c)?;
-            let stem = file.strip_suffix(".bin")?;
-            if cache.join("meta").join(&file).is_file() {
-                stem.to_owned()
-            } else {
-                stem.replacen('_', ".pak_", 1)
-            }
-        };
-        let picture = load_named_sprite(cache, &picture_name)?;
+        let picture = Sprite::animal(cache, model.v12c)?;
         let (picture_frame, picture_rect) =
             picture_frame_and_rect(&picture.header, model, FRESH_SELECTION_STATE)?;
         let guide_picture = picture_frame_and_rect(&picture.header, model, GUIDE6_SELECTION_STATE)?;
@@ -905,6 +929,7 @@ impl Panel {
             controls,
             buy: lang.get("MessageContextButtonBuy")?.to_owned(),
             complete: lang.get("MessageContextButtonComplete")?.to_owned(),
+            change: lang.get("MessageContextButtonChangeHabitat")?.to_owned(),
             // Le libellé de l'état 2/3 (fiches 8/9) n'est pas le nom brut du
             // modèle (`ani_sloth`) : `21_001` porte pour chaque élément une clé
             // localisée `loc_key` (tables.rs, ligne 300) ; le binaire l'affiche
@@ -1157,6 +1182,9 @@ impl Panel {
         self.selection_state.set(state);
     }
     fn label(&self) -> &str {
+        if self.selection_state.get() == 4 {
+            return &self.change;
+        }
         action_label(self.selection_state.get(), &self.buy, &self.complete)
     }
     /// Fiche 16 : `FUN_00572dbc` avec le bonus de décoration cumulé de
@@ -1187,7 +1215,17 @@ impl Panel {
     ) {
         let pos = |i| self.pos(i, w);
         let pressed = self.pressed(&self.rows, &[0, 3, 4, 7], unit, w);
-        let frame = |i: usize| self.rows[i][if pressed == Some(i) { 20 } else { 6 }] as usize;
+        let frame = |i: usize| {
+            if i == 3 && self.selection_state.get() == 4 {
+                if pressed == Some(i) {
+                    52
+                } else {
+                    48
+                }
+            } else {
+                self.rows[i][if pressed == Some(i) { 20 } else { 6 }] as usize
+            }
+        };
         for i in FICHE_ORDER {
             if i == 1 {
                 // Le fond est à l'échelle du groupe /28 (006e1844, indice 2).
@@ -1236,14 +1274,16 @@ impl Panel {
         );
         // 005c824c–005c8280, fiche 13.
         let r = &self.rows[13];
-        self.price.draw(
-            screen,
-            view,
-            &font,
-            pos(13) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1)),
-            hud.space,
-            None,
-        );
+        if self.selection_state.get() < 4 {
+            self.price.draw(
+                screen,
+                view,
+                &font,
+                pos(13) + vec2(f32::from(r[5] >> 1), f32::from(r[6] >> 1)),
+                hud.space,
+                None,
+            );
+        }
         // 005733a4, fiche 14 : vignette du modèle sélectionné.
         let r = &self.rows[14];
         let center = pos(14) + vec2((r[5] >> 1) as f32, (r[6] >> 1) as f32);
@@ -1685,6 +1725,7 @@ struct HatchState {
     paid: i64,
     active_ms: u64,
     after: u64,
+    opacity: u8,
     rubbing_until: u64,
     stroke_squared: f32,
     speed: f32,
@@ -1722,17 +1763,10 @@ impl Hatch {
         if rows.len() < 13 || rows[0][5] != 801 || rows[8].len() != 16 {
             return None;
         }
-        // Le cache P55 ne contient pas /40. Même archive dans l'extraction locale.
         let sprite = if cache.join("meta/40_001.bin").exists() {
             Sprite::load(cache, 801, &[])?
         } else {
-            let root = std::path::PathBuf::from(std::env::var_os("HOME")?).join("iav-extracted");
-            let data = std::fs::read(root.join("40.pak_001.bin")).ok()?;
-            Sprite {
-                header: reborn_formats::parse_bsprite_header(&data)?,
-                texture: load_texture(&root.join("textures/40.pak_001.png"))?,
-                extra_flags: reborn_formats::bsprite::parse_bsprite_extra_flags(&data)?,
-            }
+            load_named_sprite(cache, "40.pak_001")?
         };
         let header = &sprite.header;
         header.frames.get(usize::try_from(rows[0][6]).ok()?)?;
@@ -1794,6 +1828,11 @@ impl Hatch {
     #[cfg(test)]
     pub(super) fn progress(&self) -> (u64, u64) {
         (self.state.get().work, self.goal)
+    }
+
+    #[cfg(test)]
+    pub(super) fn revealing(&self) -> bool {
+        self.state.get().animation == 6
     }
 
     fn heart_timeline(&self) -> Option<Timeline<'_>> {
@@ -1893,6 +1932,12 @@ impl Hatch {
                 state.active_ms = 0;
             }
         } else {
+            if state.animation == 6 {
+                if state.opacity == 255 {
+                    return true;
+                }
+                state.opacity = (f32::from(state.opacity) + dt as f32 * self.fade) as u8;
+            }
             state.after += dt;
         }
         if let Some(t) = self.heart_timeline() {
@@ -1908,7 +1953,7 @@ impl Hatch {
             state.since = now;
         }
         self.state.set(state);
-        state.animation == 6 && (state.after - self.reveal) as f32 * self.fade >= 255.
+        false
     }
 
     // /40 entrée 1, frame 3. Conserver les deux bords arrondis, sans
@@ -1996,7 +2041,10 @@ impl Hatch {
             header.frames.len(),
             DEFAULT_TICK_MS,
         ) {
-            let pose = t.sample(((state.last - state.since) as f32 * 0.9) as u64, 0);
+            let pose = t.sample(
+                ((state.last - state.since) as f32 * 0.9) as u64,
+                u32::from(state.animation == 6),
+            );
             let (origin, flags) = pose.placement(pos(1).to_array(), [1.; 2], 1., 0);
             if let Some(frame) = pose.frame {
                 self.sprite
@@ -2096,6 +2144,16 @@ impl Hatch {
                     scale,
                 );
             }
+        }
+        // 0068367c : fondu blanc après l’ouverture de la coquille.
+        if state.opacity != 0 {
+            draw_rectangle(
+                0.,
+                0.,
+                w as f32 * unit.x,
+                REFERENCE_HEIGHT * unit.y,
+                Color::new(1., 1., 1., f32::from(state.opacity) / 255.),
+            );
         }
     }
 }
@@ -2239,7 +2297,7 @@ impl Portrait {
             })
         };
         let habitat = sheet(model.sprite_id)?;
-        let family = sheet(model.v12c)?;
+        let family = Sprite::animal(cache, model.v12c)?;
         let pose = |s: &Sprite, i: usize| {
             let anim = s.header.anims.get(i)?;
             if anim.aframe_count == 0 {
@@ -2560,7 +2618,8 @@ mod tests {
             [
                 (7, ObjectAction::Move),
                 (4, ObjectAction::PutAway),
-                (0, ObjectAction::Close)
+                (0, ObjectAction::Close),
+                (3, ObjectAction::Buy)
             ]
         );
         assert_eq!(

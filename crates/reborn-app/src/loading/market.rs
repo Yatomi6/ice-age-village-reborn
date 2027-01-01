@@ -582,27 +582,29 @@ impl Market {
             };
             let (mut header, picture) = if animal {
                 let sprite = match animals.entry(id) {
-                    std::collections::btree_map::Entry::Vacant(e) => e.insert(Sprite::animal(cache, id)?),
+                    std::collections::btree_map::Entry::Vacant(e) => {
+                        e.insert(Sprite::animal(cache, id)?)
+                    }
                     std::collections::btree_map::Entry::Occupied(e) => e.into_mut(),
                 };
                 (sprite.header.clone(), sprite.texture.clone())
             } else {
-            let file = reborn_formats::tables::sprite_archive(id)?;
-            let stem = file.strip_suffix(".bin")?;
-            let packed = stem.replacen('_', ".pak_", 1);
-            let name = if cache.join("meta").join(&file).is_file() {
-                stem
-            } else {
-                packed.as_str()
-            };
-            let header = load_header(cache, name)?;
-            let picture = if let Some(t) = textures.get(name) {
-                Texture2D::clone(t)
-            } else {
-                let t = load_texture(&cache.join(format!("textures/{name}.png")))?;
-                textures.insert(name.to_owned(), t.clone());
-                t
-            };
+                let file = reborn_formats::tables::sprite_archive(id)?;
+                let stem = file.strip_suffix(".bin")?;
+                let packed = stem.replacen('_', ".pak_", 1);
+                let name = if cache.join("meta").join(&file).is_file() {
+                    stem
+                } else {
+                    packed.as_str()
+                };
+                let header = load_header(cache, name)?;
+                let picture = if let Some(t) = textures.get(name) {
+                    Texture2D::clone(t)
+                } else {
+                    let t = load_texture(&cache.join(format!("textures/{name}.png")))?;
+                    textures.insert(name.to_owned(), t.clone());
+                    t
+                };
                 (header, picture)
             };
             let anim = header.anims.get(anim_index)?;
