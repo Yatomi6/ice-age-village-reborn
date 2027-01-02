@@ -121,3 +121,25 @@ Le retard et les panoramiques sont compilés et couverts par les tests unitaires
 (311 passed) ; ils n'ont pas encore été contrôlés en jeu : le déclencheur de la
 série 100 (`story_plan`) ne se laisse pas reproduire à volonté par le menu de
 debug (le drapeau 0x13 est posé une seule fois).
+
+## Contrôle en jeu de la transition (niveau 11 → série 100)
+
+Reproduit : menu `F1` → onglet *Progression* → *Niveau* à 12, `CONTINUER`
+(la série 15 du niveau 9 pose le drapeau `0x10`), son acharnement terminé,
+puis une nouvelle montée au niveau 12 : `story_plan` choisit la série 100
+(`00507fac`).
+
+Vérifié à l'écran (captures hors dépôt) :
+
+- les deux panoramiques glissent bien vers `(-4, 7)` puis vers l'ouest ;
+- `Scrat : animation de 4224 ms sur la case (0, 14)` puis
+  `Scrat : animation finie apres 4224 ms` dans le journal, et les images de
+  fissures de la planche `58_004` sont peintes sur la glace pendant le premier
+  panoramique ;
+- après 7500 ms, les sept répliques `Dialog_BGTransition_*` se jouent
+  (« Ellie ! Peaches ! Ça va ? ») sur le décor de la transition.
+
+Le panoramique et l'animation lisent désormais l'horloge du dessin
+(`Projection::scene_clock`, `get_time()`), la même que `LoadingScreen::draw` :
+avant ce correctif, `now` (âge de passage `elapsed`) et l'horloge de la boucle
+ne différaient que par `WAIT + MOVE`, ce qui sautait le premier panoramique.
