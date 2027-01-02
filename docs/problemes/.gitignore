@@ -1,0 +1,7 @@
+# Captures privées : ne jamais committer
+*.png
+*.jpg
+*.jpeg
+*.webp
+*.gif
+*.bmp

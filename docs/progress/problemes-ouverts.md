@@ -8,6 +8,10 @@ les remplace.
 Règle d'or inchangée : aucune valeur inventée, `UNKNOWNS.md` quand la source
 manque.
 
+**Liste détaillée du 2 janvier 2027 (31 points)** : un dossier par problème
+dans [`docs/problemes/`](../problemes/README.md) — texte, champs à compléter
+et emplacements des captures original / actuel (hors dépôt).
+
 ## Ouverts (signalés le 2 janvier 2027)
 
 ### S. Tuto : caméra et panneau de Sid au moment de la bulle

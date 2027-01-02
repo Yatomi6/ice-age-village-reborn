@@ -1,0 +1,31 @@
+1. textures notamment paroi peinte, ocean, scrat, attractions... Il n'y avait pas ce probleme avant-hier, il est appaaru apres le probleme de ces entites qui avait reduit de taille de moitié
+2. persos de quetes absents dans le village
+3. persos n'ont pas leur portrait dans les dialogues
+4. Tuto affichage "Viens qu'on connecte nos cerveaux brillants pour savoir par quoi commencer" mauvais, le pnj sid doit etre en bas de la camera.
+5. Pouvoir sélecotinner une entité sur le village sans avoir à uniquement cliquer sur sa base. Par exemlple je veux pouvoir cliquer sur le haut d'un sapin et que ca le sélectionne.
+6. Lors du maintien avec le clic lors du déplacmeent d'une entité, faire disparaitre loverlay avec la coche verte, le bouton pivoter et la croix rouge, puis dès que le clic est relaché, le faire rapparaitre.
+7. Pour les amas de neige, indiquer à côté lors de la récolte la ressource récoltée avec son image et son nmober récolté. Il le faut aussi pour les récoltes normales de batiments.
+8. La premiere fois qu el'on pose kung fu scrat, il faut pouvoir le récolter
+9. Mettre en place le systeme de monnaie des piece de mini-jeu
+10. Améliorer la transition entre scrat et le reveal du bateau au niveau 11
+11. Avoir les glaciers en fond à l'horizon quand le bateau apparait.
+12. Corriger le fait qu'il y ait 2 singes pirates. Il y en a un seul normalement
+13. Mettre en place le dialogue quand on clique sur le bateau en étant de niveau inférieur à 30
+14. Bien mettre toutes les décorations sur les nouveaux territoires débloqués au niveau 11.
+15. Mettre en place l'onglet amis avec la visite de scrat's nook lors d'une quete
+16. Rendre kung fu scrat jouable, mettre en place son systeme de recompense, et de cycle de récompense rare
+17. Mettre en place la venue de scrat sur notre écran qui passe en bas de notre écran et il faut lui cliquer dessus.
+18. Changer l'interface de premier achat de territoire avec Gratuit et non pas 0 gland.
+19. Faire en sorte qu'augmenter de niveau artificiellemetn avec le debug menu ne bloque pas d'éléments
+20. Améliorer l'onglet collectoin pour qu'il soit conforme : animaux récompenses, pouvoir acheter les animaux depuis le menu, voir la complétion des familles en cours.
+21. Pouvoir naviguer correctemetn dans la boutique entre les sections en clic enfoncé puis slide puis clic relaché
+22. Faire en sorte que l'onglet spécial de la boutqiue ne soit pas bloqué inexplicablement à un certain niveau.
+23. Voir quoi faire pour le VIP
+24. Mettre en place la collecte fenzy
+25. Mettre en place l'amélioration des niveaux de famille complete qui apparait au niveau 18, et tout ce qui va avec
+26. Dans l'interface d'augmentation de niveau, pouvoir cliquer sur l'entité débloqué pour que ca nous dirige directement vers la boutique sur cette entité
+27. Au niveau 21, voir débarquer buck qui tape sur la glace pour le monde des dinosaures
+28. Faire en sorte que le bonhomme de neige ne se pose pas tout seul au niveau 22, mais que cela passe bien par la quete de Louis
+29. Au niveau 25, pouvoir cliquer sur la glace pour débloquer le monde des dinosaures après l'achat en boutique pour 70 glands
+30. Implémenter tout le monde des dinosaures, c'est globalement les memes fonctionnalités que le monde de glace, mais avec moins de choses
+31. Ne pas avoir de map infinie, et bloquer la possibilité de déplacer la caméra trop sur les côtés comme dans le vrai jeu
