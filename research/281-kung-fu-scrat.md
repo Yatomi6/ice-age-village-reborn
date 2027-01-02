@@ -32,12 +32,18 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
 
 ## 2. Interfaces
 
-- **Entrée** : bouton `MessageContextButtonMinigameKungFuScrat`
-  (« Play game! » / « Jouer ! ») → `FUN_004deee0` → session UI
-  `KungFuScratMinigame` (`FUN_007b494c`). Fermeture `0049cf14` (état UI
-  `0x30`), `0049cff8` (`0x34`). Le client ouvre l'écran d'accueil par un
-  clic sur le corps du bâtiment `spe_kungfuscrat` (le bouton P6/P7
-  n'étant pas décodé dans le bloc fusionné).
+- **Entrée** : clic sur le bâtiment `spe_kungfuscrat` non prêt → fiche **P6**
+  (`19_006`) : titre `ElementName_Spe_KungFuScrat` (fiche 10), bouton vert
+  `MessageContextButtonMinigameKungFuScrat` (« Play game! » / « Jouer ! »,
+  fiche 3 et libellé fiche 12), boutons `Move` / `Put Away` (fiches 7 et 4,
+  icônes fiches 6 et 8 de `24_004`), rendement en jetons `+N` avec l'icône
+  `\[119]` (fiche 16) et temps de production restant avec l'icône `\[183]`
+  (fiche 15), croix fiche 0. Capture du propriétaire du 2 janvier 2027 :
+  mêmes positions, textes, icônes et couleurs. Le clic sur le bouton vert
+  (`004deee0`) ouvre la session UI `KungFuScratMinigame` (`FUN_007b494c`) ;
+  fermeture `0049cf14` (état UI `0x30`), `0049cff8` (`0x34`). Production
+  prête : la récolte reste prioritaire sur l'ouverture de la fiche
+  (research/256).
 - **Accueil** : panneau `19_048` (46 lignes) : titre `Tuto_Title` (fiche
   16), règles `Tuto_Content1/2/3` (fiches 13, 14, 17), boutons `Tuto_Play`
   (fiche 18/19) et `Tuto_Practice` (fiche 20/21), aide `Tuto_TokenHelp`
@@ -134,8 +140,13 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
 - `loading/hud.rs` : slot 2 = jetons (`tokens_gained`/`tokens_spent`,
   `charge_kung_fu_token`), record, récolte `spe_kungfuscrat` → `Drops`
   `Gain::Tokens` (pickup automatique, `ints[4]`), `request_kung_fu`.
+- `loading/companion.rs` : `MinigamePanel` (P6 `19_006`, icônes 119/183
+  de `24_000`, icônes de boutons 90/91 de `24_004`) et `ObjectAction::PlayGame`.
 - `loading/movement.rs` : clic sur le corps du bâtiment `spe_kungfuscrat`
-  hors récolte → ouvre l'écran ; récolte prête → jeton.
+  non prêt → sélection P6 (`selected_kung_fu`, `kung_fu_production`) ;
+  récolte prête → jeton.
+- `loading/hud.rs` : sélection et dessin du panneau P6 de l'attraction,
+  `selection_action` route `PlayGame` vers `request_kung_fu`.
 - `loading.rs` : ouverture/fermeture de l'écran, gestion des clics.
 
 ## 6. Limites

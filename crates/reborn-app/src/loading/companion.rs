@@ -28,6 +28,8 @@ const BUTTON_FICHES: [usize; 2] = [3, 0];
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(in crate::loading) enum ObjectAction {
     Buy,
+    /// `004deee0` : entrée dans le mini-jeu (fiche 3 de P6).
+    PlayGame,
     /// `004ddc94` : prise de l'objet pour le déplacer.
     Move,
     /// `004de6e0` : l'objet quitte le village et entre à l'inventaire.
@@ -51,6 +53,20 @@ const P7_BUTTONS: [(usize, ObjectAction); 3] = [
     (2, ObjectAction::PutAway),
     (0, ObjectAction::Close),
 ];
+
+/// P6 pour une attraction de mini-jeu (type 3, `spe_kungfuscrat`).
+/// Mêmes fiches 3/4/7/0 que P6 : le bouton 3 est le bouton vert
+/// `MessageContextButtonMinigameKungFuScrat` (`004deee0`).
+const MINIGAME_BUTTONS: [(usize, ObjectAction); 4] = [
+    (7, ObjectAction::Move),
+    (4, ObjectAction::PutAway),
+    (0, ObjectAction::Close),
+    (3, ObjectAction::PlayGame),
+];
+
+/// Icône du jeton (`\[119]`, atlas `24_000`), texte et minuterie de P6.
+const TOKEN_ICON: usize = 119;
+const TIMER_ICON: usize = 183;
 
 // 0049ab18 : clé de réglage (FUN_0067cd78 sur FUN_00643000) remise par
 // l'état `+0xec` ; 1 → 0x31e (798), 2 → 799, 3 → 800, autre → pas de remise.
@@ -891,6 +907,246 @@ fn production_center(row: &[i16], pos: Vec2, hud: &Habitat) -> Vec2 {
         f32::from(row[5] >> 1),
         f32::from(row[6] >> 1) + baseline(&hud.labels.header, 1.),
     )
+}
+
+/// Panneau P6 d'une attraction de mini-jeu : titre du modèle, bouton vert
+/// `MessageContextButtonMinigameKungFuScrat`, `Move`/`Put Away`, rendement
+/// en jetons (`\[119]+N`) et temps de production restant.
+/// Les fiches 6, 8 et 9 (vignette/patte d'habitat) ne sont pas dessinées.
+pub(super) struct MinigamePanel {
+    rows: Vec<Vec<i16>>,
+    background: Sprite,
+    controls: Sprite,
+    icons: Sprite,
+    icon_advance: (f32, f32),
+    label: String,
+    pub(super) captions: [String; 2],
+    held: std::cell::Cell<Option<usize>>,
+    ready: Option<String>,
+    second_singular: Option<String>,
+    second_plural: Option<String>,
+}
+
+impl MinigamePanel {
+    pub(super) fn load(cache: &Path, lang: &LoadedLang) -> Option<Self> {
+        let rows = records(&std::fs::read(cache.join("blobs/19_006.bin")).ok()?)?;
+        let base = rows.get(1)?;
+        if base.len() != 30 || base[1] != 96 || base[5] != 202 || base[6] != 71 {
+            return None;
+        }
+        let mut frames = Vec::new();
+        for i in [0, 3, 4, 7] {
+            let row = rows.get(i)?;
+            if row.len() != 30 || row[27] != base[1] || row[7] != -1 || row[5] != 200 {
+                return None;
+            }
+            frames.push(row[6] as usize);
+            frames.push(row[20] as usize);
+        }
+        let background = Sprite::load(cache, base[5], &[base[6] as usize])?;
+        let controls = Sprite::load(cache, rows[3][5], &frames)?;
+        let icons = Sprite::load(cache, 0, &[TOKEN_ICON, TIMER_ICON])?;
+        let icon_advance = (
+            frame_advance(&icons, TOKEN_ICON)?,
+            frame_advance(&icons, TIMER_ICON)?,
+        );
+        Some(Self {
+            rows,
+            background,
+            controls,
+            icons,
+            icon_advance,
+            label: lang
+                .get("MessageContextButtonMinigameKungFuScrat")?
+                .to_owned(),
+            captions: [
+                lang.get("MessageContextButtonMove")?.to_owned(),
+                lang.get("MessageContextButtonPutAway")?.to_owned(),
+            ],
+            held: Default::default(),
+            ready: lang.get("MessageReady").map(str::to_owned),
+            second_singular: lang.get("GameTimeShortSecond").map(str::to_owned),
+            second_plural: lang.get("GameTimeShortSeconds").map(str::to_owned),
+        })
+    }
+
+    fn pos(&self, i: usize, w: i32) -> Vec2 {
+        edit_pos(&self.rows, i, w)
+    }
+
+    fn button_hit(&self, i: usize, p: Vec2, w: i32) -> Option<bool> {
+        let frame = self.rows[i][6] as usize;
+        let h = &self.controls.header;
+        let f = h.frames.get(frame)?;
+        let rect = if f.rect_count == 0 {
+            None
+        } else {
+            let start = h.frames[..frame]
+                .iter()
+                .map(|f| usize::from(f.rect_count))
+                .sum::<usize>();
+            Some(*h.rects.get(start)?)
+        };
+        Some(fiche_hit(edit_pos(&self.rows, i, w), f.bounds?, rect, p))
+    }
+
+    fn edit_hit(&self, i: usize, p: Vec2, w: i32) -> bool {
+        if i == 0 {
+            let frame = &self.controls.header.frames[self.rows[i][6] as usize];
+            if frame
+                .bounds
+                .is_some_and(|b| fiche_hit(edit_pos(&self.rows, i, w), b, Some(b), p))
+            {
+                return true;
+            }
+        }
+        self.button_hit(i, p, w) == Some(true)
+    }
+
+    fn pressed(&self, buttons: &[usize], unit: Vec2, w: i32) -> Option<usize> {
+        let p = Vec2::from(mouse_position()) / unit;
+        if is_mouse_button_pressed(MouseButton::Left) {
+            self.held
+                .set(buttons.iter().copied().find(|&i| self.edit_hit(i, p, w)));
+        } else if !is_mouse_button_down(MouseButton::Left) {
+            self.held.set(None);
+        }
+        self.held
+            .get()
+            .filter(|&i| buttons.contains(&i) && self.edit_hit(i, p, w))
+    }
+
+    pub(super) fn edit_action(&self, p: Vec2, w: i32) -> Option<ObjectAction> {
+        MINIGAME_BUTTONS
+            .iter()
+            .find(|&&(i, _)| self.edit_hit(i, p, w))
+            .map(|&(_, action)| action)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn draw(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        unit: Vec2,
+        w: i32,
+        view: Viewport,
+        remaining: i64,
+        tokens: i64,
+    ) {
+        let pos = |i| self.pos(i, w);
+        let pressed = if hud.purchase_dialog().is_some() {
+            None
+        } else {
+            self.pressed(&[0, 3, 4, 7], unit, w)
+        };
+        let frame = |i: usize| self.rows[i][if pressed == Some(i) { 20 } else { 6 }] as usize;
+        for i in FICHE_ORDER {
+            if i == 1 {
+                self.background.draw(frame(1), pos(1) * unit, unit * HD);
+            } else {
+                self.controls.draw(frame(i), pos(i) * unit, unit);
+            }
+        }
+        // Icônes des boutons orange (fiches 6 et 8, sprite 4 = 24_004) :
+        // igloo de « Enlever » et flèches de « Déplacer ». La fiche 9
+        // (empreintes de l'habitat) n'appartient pas à cette attraction.
+        for i in [6, 8] {
+            hud.buttons.draw(frame(i), pos(i) * unit, unit);
+        }
+        let font = Font::new(
+            Atlas {
+                id: 2,
+                header: &screen.font_header,
+            },
+            screen.mapping.as_deref(),
+            &screen.advances,
+            hud.space,
+            hud.line_height,
+        );
+        if let Some(title) = screen
+            .projection
+            .as_ref()
+            .and_then(|s| s.selected_label())
+            .and_then(|key| hud.quest_lang.get(key))
+        {
+            panel_title(screen, view, &font, title, &self.rows[10], pos(10));
+        }
+        let r = &self.rows[12];
+        let center = pos(12)
+            + vec2(
+                (r[5] >> 1) as f32,
+                (r[6] >> 1) as f32 + baseline(&screen.font_header, 1.),
+            );
+        text_layer(
+            screen,
+            view,
+            &screen.font_atlas,
+            &font,
+            &self.label,
+            center,
+            1.,
+        );
+        let Some(labels) = hud.labels.font_with_map(screen.mapping.as_deref()) else {
+            return;
+        };
+        let timer_center = production_center(&self.rows[15], pos(15), hud);
+        let yield_center = production_center(&self.rows[16], pos(16), hud);
+        if remaining < 1 {
+            if let Some(ready) = &self.ready {
+                text_layer_tinted(
+                    screen,
+                    view,
+                    &hud.labels.texture,
+                    &labels,
+                    ready,
+                    timer_center,
+                    1.,
+                    LABEL_TINT,
+                );
+            }
+        } else if let Some(time) = format_timer(
+            remaining,
+            self.second_singular.as_deref(),
+            self.second_plural.as_deref(),
+        ) {
+            icon_text(
+                screen,
+                view,
+                &self.icons,
+                TIMER_ICON,
+                self.icon_advance.1,
+                &labels,
+                &hud.labels.texture,
+                &time,
+                timer_center,
+                LABEL_TINT,
+            );
+        }
+        if let Some(value) = amount(&hud.quest_lang, tokens).map(|v| format!("+{v}")) {
+            icon_text(
+                screen,
+                view,
+                &self.icons,
+                TOKEN_ICON,
+                self.icon_advance.0,
+                &labels,
+                &hud.labels.texture,
+                &value,
+                yield_center,
+                LABEL_TINT,
+            );
+        }
+        for (i, text) in [17, 18].into_iter().zip(&self.captions) {
+            let row = &self.rows[i];
+            let center = pos(i)
+                + vec2(
+                    (row[5] >> 1) as f32,
+                    (row[6] >> 1) as f32 + baseline(&hud.labels.header, 1.),
+                );
+            text_layer(screen, view, &hud.labels.texture, &labels, text, center, 1.);
+        }
+    }
 }
 
 fn edit_pos(rows: &[Vec<i16>], i: usize, w: i32) -> Vec2 {

@@ -321,6 +321,40 @@ impl Projection {
         }
     }
 
+    /// Attraction de mini-jeu `spe_kungfuscrat` sélectionnée (type 3,
+    /// sous-type 1) : fiche P6 à bouton vert `Play game!`.
+    pub(in crate::loading) fn selected_kung_fu(&self) -> bool {
+        let Edit::Selected(i) = self.edit else {
+            return false;
+        };
+        let Some(site) = self.objects.get(i).and_then(|o| o.site) else {
+            return false;
+        };
+        site.kind == 3
+            && site.subtype == 1
+            && self
+                .models
+                .get(site.model_index)
+                .is_some_and(|m| m.name == reborn_core::kung_fu::KUNG_FU_BUILDING)
+    }
+
+    /// Production de l'attraction de mini-jeu sélectionnée : temps restant et
+    /// jetons (`ints[4]`, un jeton par récolte).
+    pub(in crate::loading) fn kung_fu_production(&self, now: u64) -> Option<(i64, i64)> {
+        let Edit::Selected(i) = self.edit else {
+            return None;
+        };
+        let site = self.objects.get(i)?.site?;
+        let model = self.models.get(site.model_index)?;
+        if model.name != reborn_core::kung_fu::KUNG_FU_BUILDING {
+            return None;
+        }
+        Some((
+            self.production_remaining(i, now)?,
+            i64::from(reborn_core::kung_fu::harvest_tokens(&model.ints)),
+        ))
+    }
+
     // 0056ecf0 et 0056ee2c, fiches 9 et 10 de P7. Même origine que la pastille.
     pub(in crate::loading) fn attraction_production(&self, now: u64) -> Option<(i64, i64)> {
         let Edit::Selected(i) = self.edit else {
@@ -517,20 +551,6 @@ impl Projection {
         }
         let (_, index, ready) = picked?;
         let item = self.objects[index];
-        let special = item.site.is_some_and(|site| {
-            site.kind == 3
-                && site.subtype == 1
-                && self
-                    .models
-                    .get(site.model_index)
-                    .is_some_and(|m| m.name == reborn_core::kung_fu::KUNG_FU_BUILDING)
-        });
-        if special && !ready {
-            // Bouton `MessageContextButtonMinigameKungFuScrat` : ouvre l'écran
-            // d'accueil de Kung Fu Scrat (`004deee0`).
-            hud.request_kung_fu();
-            return Some(());
-        }
         // 0070dbb8 : la pastille d'œuf prime sur l'ouverture de la fiche, comme
         // la production prête (00710a04, research 256).
         if let Some(slot) = self.egg_slot(index) {
@@ -1327,6 +1347,73 @@ impl Projection {
         let r = marker_rect(p, bounds);
         vec2(r[0] + r[2] * 0.5, r[1] + r[3] * 0.5)
     }
+}
+
+#[test]
+#[ignore = "cache privé et écran virtuel"]
+fn kung_fu_panel_capture() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        hud.free_village();
+        let scene = screen.projection.as_mut().unwrap();
+        let model_index = scene
+            .models
+            .iter()
+            .position(|m| m.name == reborn_core::kung_fu::KUNG_FU_BUILDING)
+            .unwrap();
+        let model = scene.models[model_index].clone();
+        let x = 4;
+        let y = 7;
+        let roads = std::collections::BTreeSet::new();
+        let obj = prepare_building(
+            &cache,
+            &scene.models,
+            &mut scene.sheets,
+            &roads,
+            &model.name,
+            x,
+            y,
+        )
+        .unwrap();
+        scene.objects.push(obj);
+        let index = scene.objects.len() - 1;
+        scene
+            .production_starts
+            .push(Some(p6_clock::now_ms() - 7_000_000));
+        while scene.production_starts.len() < scene.objects.len() {
+            scene.production_starts.push(None);
+        }
+        scene.edit = Edit::Selected(index);
+        assert!(scene.selected_kung_fu());
+        assert!(hud.has_kung_fu_panel());
+        // Fiches P6 : 3 = bouton vert « Jouer ! », 4 = Enlever, 7 = Déplacer,
+        // 0 = croix. Centres des zones (317..631 × 395..482, etc.).
+        assert_eq!(
+            hud.selection_action(false, true, vec2(474., 439.), 960),
+            Some(intro::hud::ObjectAction::PlayGame)
+        );
+        assert_eq!(
+            hud.selection_action(false, true, vec2(395., 528.), 960),
+            Some(intro::hud::ObjectAction::Move)
+        );
+        assert_eq!(
+            hud.selection_action(false, true, vec2(553., 528.), 960),
+            Some(intro::hud::ObjectAction::PutAway)
+        );
+        assert_eq!(
+            hud.selection_action(false, true, vec2(640., 335.), 960),
+            Some(intro::hud::ObjectAction::Close)
+        );
+        let size = [screen_width() as u32, screen_height() as u32];
+        let now = 10000;
+        clear_background(Color::from_rgba(58, 92, 134, 255));
+        hud.draw(&screen, size, now, None);
+        get_screen_data().export_png(&format!("{root}/kung-fu-panel.png"));
+        next_frame().await;
+    })
 }
 
 #[test]

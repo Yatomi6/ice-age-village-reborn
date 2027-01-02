@@ -1745,7 +1745,8 @@ impl LoadingScreen {
             if let Some(habitat) = scene.selected_habitat() {
                 // 005e0850 cas 6 et 7 : déplacement (004ddc94), rangement
                 // (004de6e0) ou fermeture (0049e844) de la fiche de l'objet.
-                match hud.selection_action(habitat, p, w) {
+                let kung_fu = scene.selected_kung_fu();
+                match hud.selection_action(habitat, kung_fu, p, w) {
                     Some(intro::hud::ObjectAction::Buy) => {
                         if hud.buy_selected(hud_elapsed) {
                             if hud.can_edit() {
@@ -1753,6 +1754,10 @@ impl LoadingScreen {
                             }
                             scene.select_action(false);
                         }
+                    }
+                    Some(intro::hud::ObjectAction::PlayGame) => {
+                        hud.request_kung_fu();
+                        scene.select_action(false);
                     }
                     Some(intro::hud::ObjectAction::Move) => {
                         scene.select_action(true);
@@ -1818,7 +1823,14 @@ impl LoadingScreen {
                     scene.select_action(false);
                     return false;
                 }
-                if scene.selected_habitat() == Some(false) && !hud.has_other_panel() {
+                if scene.selected_habitat() == Some(false)
+                    && !scene.selected_kung_fu()
+                    && !hud.has_other_panel()
+                {
+                    scene.select_action(false);
+                    return false;
+                }
+                if scene.selected_kung_fu() && !hud.has_kung_fu_panel() {
                     scene.select_action(false);
                     return false;
                 }

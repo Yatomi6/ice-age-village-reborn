@@ -342,6 +342,7 @@ pub(in crate::loading) struct Habitat {
     messages: Vec<(String, usize)>,
     market: Option<market::Market>,
     panel: Option<companion::Panel>,
+    kung_fu_panel: Option<companion::MinigamePanel>,
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
     placement_press: Cell<Option<(usize, bool)>>,
@@ -867,6 +868,7 @@ impl Habitat {
             .def("Breeding1")
             .and_then(|def| companion::QuestReward::load(cache, lang, def));
         let nursery_panel = companion::NurseryPanel::load(cache, lang);
+        let kung_fu_panel = companion::MinigamePanel::load(cache, lang);
         {
             eprintln!(
                 "P30 : {}",
@@ -976,6 +978,7 @@ impl Habitat {
             messages,
             market,
             panel,
+            kung_fu_panel,
             hatch: nursery_panel
                 .as_ref()
                 .and_then(|_| companion::Hatch::load(cache, lang, setting)),
@@ -1294,7 +1297,21 @@ impl Habitat {
             .as_ref()
             .and_then(|s| s.selected_habitat())
         {
-            if habitat {
+            let kung_fu = screen
+                .projection
+                .as_ref()
+                .is_some_and(|s| s.selected_kung_fu());
+            if kung_fu {
+                if let Some(panel) = &self.kung_fu_panel {
+                    let production = screen
+                        .projection
+                        .as_ref()
+                        .and_then(|s| s.kung_fu_production(p6_clock::now_ms()));
+                    if let Some((remaining, tokens)) = production {
+                        panel.draw(self, screen, unit, w as i32, view, remaining, tokens);
+                    }
+                }
+            } else if habitat {
                 if let Some(selection) = &self.selected_family {
                     selection
                         .panel
@@ -2262,13 +2279,20 @@ impl Habitat {
             .is_some_and(companion::Panel::other_available)
     }
 
+    pub(in crate::loading) fn has_kung_fu_panel(&self) -> bool {
+        self.kung_fu_panel.is_some()
+    }
+
     pub(in crate::loading) fn selection_action(
         &self,
         habitat: bool,
+        kung_fu: bool,
         p: Vec2,
         w: i32,
     ) -> Option<ObjectAction> {
-        if habitat {
+        if kung_fu {
+            self.kung_fu_panel.as_ref()?.edit_action(p, w)
+        } else if habitat {
             self.selected_family.as_ref()?.panel.edit_action(true, p, w)
         } else {
             self.panel.as_ref()?.edit_action(false, p, w)
@@ -4416,7 +4440,7 @@ mod tests {
             hud.select_family(scene.selected_element().unwrap())
                 .unwrap();
             assert_eq!(
-                hud.selection_action(true, button, 960),
+                hud.selection_action(true, false, button, 960),
                 Some(ObjectAction::Buy)
             );
             let price = hud.next_baby_price().unwrap();
