@@ -74,7 +74,7 @@ Aucune n'est dans `panels/` (seul `19_055.bin` y est, cas spécial de
 - Seules `Minigame_SidDiving_ContinueText` / `_ContinueButton` ont un xref dans
   le dump (`006dc8bc`, case 3 de `006dc4b8`). Les autres sont des littéraux du
   `.so` (bloc rodata) **sans xref décompilé** : la fonction qui les pose sur
-  `19_089` manque au dump (U101).
+  `19_089` manque au dump (U115).
 
 ## 5. Tutoriel `TutorialsUP13_SidDiving_*`
 
@@ -91,15 +91,15 @@ pointes → grosses bulles) : aucun index codé n'est dans le dump
 Rien de plus que le lot précédent : le déblocage au niveau 11 passe par
 l'écran de palier existant. Aucun panneau `19_088` / `19_089` n'est peint
 tant que l'entrée du mini-jeu n'est pas décodée : le bateau n'est pas placé
-dans la carte du client et aucun bouton n'est inventé (U100). Aucune
+dans la carte du client et aucun bouton n'est inventé (U114). Aucune
 cinématique n'est inventée non plus, faute de source (les `Dialog_Pirate_*`
 n'étant référencées nulle part).
 
 ## 7. Limites
 
-- U100 : placement du bateau après déblocage et ouverture du mini-jeu par le
+- U114 : placement du bateau après déblocage et ouverture du mini-jeu par le
   clic sur le bâtiment.
-- U101 : fonction (absente du dump) qui renseigne les fiches de `19_088` /
+- U115 : fonction (absente du dump) qui renseigne les fiches de `19_088` /
   `19_089` et mise en page des deux écrans.
 - Le champ de jeu de Sid's Egg Rescue reste piloté par des réglages distants
   (`DivingObjectPrize`, `DivingObjectPool`, …) : aucune valeur chiffrée dans

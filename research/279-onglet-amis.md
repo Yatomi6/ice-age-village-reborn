@@ -97,14 +97,14 @@ RandomNPC via `00457c9c`), `0050d680` (`Network_WorldMap_Ellipsis`),
 - Le clic sur la ligne `SOCIAL_ROW` (99) reste consommé : quand le palier
   n'est pas atteint, la source refuse (son et message) ; une fois atteint, elle
   entre en mode `0x0a`. Ni le panneau des messages ni le widget du mode `0x0a`
-  ne sont décodés, donc **aucun panneau n'est inventé** (U098, U099).
+  ne sont décodés, donc **aucun panneau n'est inventé** (U112, U113).
 - Test déterministe sans cache : `le_cadenas_amis_tombe_au_niveau_du_palier_social`.
 
 ## 7. Limites
 
-- U098 : ressource exacte du mode `0x0a` (`panels/19_016.bin` n'est qu'une
+- U112 : ressource exacte du mode `0x0a` (`panels/19_016.bin` n'est qu'une
   hypothèse) et affectation des libellés aux fiches : le code qui les pose
   vit dans le bloc UI non décompilé.
-- U099 : widget de message `006f36cc` sans portrait (refus « niveau
+- U113 : widget de message `006f36cc` sans portrait (refus « niveau
   insuffisant ») et son `sfx_ui_denied` : aucun widget équivalent côté client.
 - Aucune capture de l'original du Friends Map n'a été comparée.

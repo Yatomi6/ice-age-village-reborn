@@ -733,6 +733,9 @@ impl Projection {
             index,
             members,
         )?;
+        if index < self.initial_count {
+            self.initial_count -= 1;
+        }
         // objects.remove décale aussi les indices des familles suivantes.
         self.families = std::mem::take(&mut self.families)
             .into_iter()
@@ -788,6 +791,26 @@ impl Projection {
         }
         eprintln!("Poser {name} depuis l'inventaire : il en reste {left}.");
         Some(left)
+    }
+
+    pub(super) fn restore_placements(&mut self, old: &mut Self) {
+        for (index, &object) in old.objects.iter().enumerate() {
+            if index < old.initial_count && !object.residents {
+                continue;
+            }
+            if let Some(site) = object.site {
+                if !object.residents || old.occupied.get() {
+                    let f = site.footprint;
+                    self.walkers.get_mut().occupy(f.rect, f.mask);
+                }
+            }
+            if let Some(family) = old.families.remove(&index) {
+                self.families.insert(self.objects.len(), family);
+            }
+            self.objects.push(object);
+            self.production_starts.push(old.production_starts[index]);
+        }
+        relink_roads(&mut self.objects);
     }
 
     fn replace_site(&mut self, index: usize, obj: Placement) -> Option<()> {

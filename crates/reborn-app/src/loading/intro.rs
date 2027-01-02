@@ -258,6 +258,7 @@ pub(super) struct Dialogue {
     rows: Vec<Vec<i16>>,
     lines: Vec<DialogueLine>,
     cursor: Cursor,
+    story_background: Option<Sprite>,
     portrait: Sprite,
     portrait_ratio: u32,
     tail: Sprite,
@@ -550,7 +551,11 @@ impl Dialogue {
             "1_000",
         )?;
         let advances = font_metrics(&header).0;
-        let keys: Vec<_> = (1..=actors.len()).map(|i| story_key(series, i)).collect();
+        // Les introductions des trois transitions passent par P3 (006f4ae8).
+        let first = if matches!(series, 101 | 102) { 2 } else { 1 };
+        let keys: Vec<_> = (first..first + actors.len())
+            .map(|i| story_key(series, i))
+            .collect();
         let lines: Vec<_> = keys
             .iter()
             .zip(actors)
@@ -565,6 +570,26 @@ impl Dialogue {
             &lines,
             "suite de niveau",
         )?;
+        // 006f4ae8, argument SP+30 de 006f36cc (recherche 282 §15).
+        let id = match series {
+            18 | 100..=102 => 302,
+            3 | 5 | 6 | 7 | 9 | 11 | 15 | 17 | 19 => 303,
+            8 | 10 | 12 | 14 | 16 => 305,
+            4 | 13 => 306,
+            _ => return None,
+        };
+        let packs = cache.with_added_extension("story");
+        let assets = if packs.is_dir() {
+            packs.as_path()
+        } else {
+            cache
+        };
+        if id != 303 {
+            dialogue.story_background = Some(Sprite::load(assets, id, &[0])?);
+        }
+        if packs.is_dir() {
+            dialogue.portrait = Sprite::load(assets, dialogue.rows[1][5], &PORTRAIT_FRAMES)?;
+        }
         for (line, &(actor, _)) in dialogue.lines.iter_mut().zip(actors) {
             line.portrait = actor
         }
@@ -737,6 +762,7 @@ impl Dialogue {
             space,
             arrow,
             portrait,
+            story_background: None,
             portrait_ratio,
             tail: need!(
                 Sprite::load(
@@ -770,7 +796,10 @@ impl Dialogue {
             Content::Frame(
                 Atlas {
                     id: 1,
-                    header: &screen.background_header,
+                    header: self
+                        .story_background
+                        .as_ref()
+                        .map_or(&screen.background_header, |b| &b.header),
                 },
                 root[6] as usize,
             ),
@@ -778,7 +807,16 @@ impl Dialogue {
         );
         bg.scale = [HD * w as f32 / 960., HD];
         clear_background(BLACK);
-        screen.render(&compose(viewport, &[bg]), [1.; 3]);
+        let texture = self
+            .story_background
+            .as_ref()
+            .map_or(&screen.background, |b| &b.texture);
+        screen.paint_with_background(
+            &compose(viewport, &[bg]),
+            [1.; 3],
+            &screen.font_atlas,
+            texture,
+        );
         self.draw_widget(screen, size, now);
     }
 

@@ -73,7 +73,7 @@ Les huit appels `006f36cc` de `00507fac` n'ont que **neuf arguments** : ni
 type, ni portrait, ni côté, ni fond. Le client pose donc `(0, 0)` pour les
 sept répliques (leur valeur par défaut) — le portrait affiché est toujours
 l'indice 0 (frame 8 de `26_003`, Sid), alors que la série fait parler Ellie,
-Peaches, Manny et Sid. C'est une **limite**, notée U104 : sans les arguments,
+Peaches, Manny et Sid. C'est une **limite**, notée U118 : sans les arguments,
 l'affectation par réplique ne peut pas être déduite de cette version du dump.
 
 ## 6. Implémentation
@@ -96,7 +96,7 @@ Peaches ! Ca va ? » puis les sept répliques, portrait à gauche.
 
 ## 7. Limites
 
-- U104 : portrait et côté des sept répliques de `00507fac` (arguments absents
+- U118 : portrait et côté des sept répliques de `00507fac` (arguments absents
   des appels `006f36cc`).
 - U105 : bascule de carte `start.data` → `start_update.data` (clé 19
   `FirstUpdateMap`, fonctions `0050b4b4`..`0050b4fc` hors dump) : le bateau
@@ -223,3 +223,71 @@ la famille attractions (U108).
 | 6 | `start_dino.data` | 869 | 2 |
 
 Aucun objet « non peint » sur les cinq cartes.
+
+## 14. Rectification du 2 janvier — ordre des événements
+
+La lecture ARM64 de la bibliothèque locale (ELF + 0x100000) complète le
+dump. Aux appels 005080fc, 005083f0, 005085a4, 00508758, 0050890c,
+00508ac4, 00508c78 et 00508e30, les écritures SP+18 et SP+28 donnent
+respectivement (1,1), (1,1), (5,0), (0,1), (5,0), (2,1), (1,0), (4,1).
+Le premier est le popup. La fin 0050b428 libère le verrou, sans changer
+de carte. 0050b420, 0050b47c et 0050b48c appellent 0050b494 **entre**
+l'introduction et la suite. Cette fonction marque le drapeau, recharge,
+règle le zoom minimal et place la caméra en (−6,−6) à 0050b528–564.
+
+006f45e4 et 006f46c4 séparent la durée de déplacement (+40, 00869888)
+de la secousse (+3c, 008699e0). 008699fc utilise 1000 ms si la durée
+est nulle et applique 15 × 0072ac1c par axe pendant la secousse.
+Bornes 0,7 et 1,7 du profil de 004a5bb0 (recherche 107).
+
+- 00507fac après validation du popup, cadrage (−4,7), Scrat et secousse
+  de 2500 ms, carte 2, pause 1500 ms, trajet de 2500 ms vers (−16,21),
+  pause 1000 ms et sept répliques.
+- 005094cc et 0050a68c après leur première réplique, 0050b5a0 lance
+  une secousse de 900 ms. La file demande la carte 3 ou 4, attend
+  1500 ms puis vise (64,64) ou successivement (0,85), (105,105),
+  (77,−6), à raison de 2500 ms par trajet. Pause finale de 1000 ms.
+  Le chevauchement de la secousse de 900 ms avec la pause reste à mesurer.
+- 00505f54 cas 4 exige isHDPlusData (00746500) **ou** profil 2.
+  Les clés Cancel/Yes apparaissent aussi dans les appels intermédiaires
+  de type 4. Elles ne prouvent pas un panneau de confirmation distinct.
+
+Ces conclusions remplacent les hypothèses des §1 à 7. Le temps exact de
+traitement inter-image et le son restent à comparer sur appareil.
+
+## 15. P3 et fonds des répliques
+
+006f4858 puis 006f4ae8 distinguent le type 0 (P3, côté 1, bloc court
+17–21, sans titre) du type 4 (P55). Les trois premières interventions
+sont de type 0. Le champ +88 remplace la planche de la rangée 0 de P55.
+Relevé de SP+30 dans 004e7784, 004fdbac, 004fed2c, 005008a0 et les
+trois transitions, avec les couples du §14 pour le niveau 11.
+
+| Fond | Séries |
+|---|---|
+| 302 | 18, 100, 101, 102 |
+| 303 | 3, 5, 6, 7, 9, 11, 15, 17, 19 |
+| 305 | 8, 10, 12, 14, 16 |
+| 306 | 4, 13 |
+
+Les packs 26 et 30 de ETC_350i_002 donnent les portraits complets
+26_003 et les fonds 30_002, 30_005 et 30_006. Le blob 30_003 de cette
+variante est identique octet par octet à celui du cache P55. Procédure
+du §11 avec REBORN_TEST_NAMES=26,30 et ces quatre paires meta/textures
+dans le dossier voisin nommé comme le cache suivi de `.story`.
+
+## 16. Rechargement en jeu
+
+La carte 3 annonce zéro parcelle. La recherche d'une case pour l'aperçu
+initial du tutoriel y échoue, comme sur la carte 4. Le test hors écran
+sans boutique ne passait pas par cette branche. 0050b494 rappelle
+004c743c après 004bb754. On garde les parcelles et les placements du
+joueur en mémoire, avec leur production et leurs occupants, et on recharge
+le décor sans recalculer la case de départ du tutoriel.
+
+## 17. Portrait du popup
+
+005e1844 cas 3 écrit dans la rangée 18 (+90, champ +0c) la frame de
+0165b580 indexée par UI+b1c. Les trois indices employés 1, 0, 4 donnent
+1, 0, 4 de 24_002. La flèche de la rangée 20 et la palette 0 du texte 21
+suivent 00576124–00576174 (recherche 258).

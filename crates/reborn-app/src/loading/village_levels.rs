@@ -50,14 +50,8 @@ struct Story {
     dialogue: super::super::Dialogue,
     focus: Cell<Option<u32>>,
     start: u64,
-    /// Série `.LANG` jouée : la transition de décor (100) déplace la caméra.
-    series: u32,
-    /// Étape de panoramique déjà posée (`00507fac` : deux cibles).
-    pan: Cell<Option<u8>>,
-    /// Instant de départ des panoramiques (avant les répliques).
-    pan_start: u64,
-    /// Variante de carte à charger quand ce récit se termine.
-    map: Option<u8>,
+    transition: Option<Transition>,
+    popup: Option<land_dialog::Dialog>,
 }
 
 /// Ce que `004e7784` met en file pour un niveau : série `.LANG`, couples
@@ -103,12 +97,8 @@ const LEVEL_STORY: [(u32, u32, &[(usize, usize)], Option<u32>, u64); 12] = [
 #[rustfmt::skip]
 const CHAIN_STORY: [(u32, u32, u32, &[(usize, usize)]); 8] = [
     (9, 0x10, 15, &[(1, 1), (5, 0), (1, 1), (5, 0), (3, 0), (1, 1), (5, 0)]),
-    // 00505f54 cas 2 -> 00507fac : transition de décor du niveau 11
-    // (`Dialog_BGTransition_Popup` puis les sept `Dialog_BGTransition_Dialog_*`).
-    // Les appels 006f36cc de cette fonction ne portent ni portrait ni côté
-    // (neuf arguments) : les deux restent à zéro comme leurs valeurs par
-    // défaut (U104).
-    (11, 0x13, 100, &[(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)]),
+    // 005080fc..00508e30, SP+18 et SP+28, popup inclus (recherche 282 §14).
+    (11, 0x13, 100, &[(1, 1), (1, 1), (5, 0), (0, 1), (5, 0), (2, 1), (1, 0), (4, 1)]),
     // 00505f54 cas 3 -> 005094cc : agrandissement du territoire, niveau > 42.
     (43, 0x14, 101, &[(0, 1), (1, 1), (0, 0), (1, 1), (0, 0), (1, 1), (0, 0)]),
     // 00505f54 cas 4 -> 0050a68c : seconde extension, niveau >= 50.
@@ -147,15 +137,72 @@ fn story_plan(level: u32, seen: impl Fn(u32) -> bool) -> Option<Plan> {
         })
 }
 
-/// `0050b494(ui, cas)` marque la clé de récit (19, 20 ou 21) à la fin de la
-/// cinématique puis rappelle `004bb754`, qui recharge la carte : la sélection
-/// `UI+0xa10` passe de 1 à 2, 3 ou 4 (research/87 et 97).
-fn map_after_series(series: u32) -> Option<u8> {
-    match series {
-        100 => Some(2),
-        101 => Some(3),
-        102 => Some(4),
-        _ => None,
+// File de 00507fac, 005094cc et 0050a68c. Voir recherche 282 §14.
+struct Transition {
+    map: u8,
+    flag: u32,
+    targets: &'static [(i32, i32)],
+    began: Option<u64>,
+    origin: Cell<Option<(Vec2, f32)>>,
+}
+
+impl Transition {
+    fn new(series: u32, flag: u32) -> Option<Self> {
+        let (map, targets): (_, &[_]) = match series {
+            100 => (2, &[(-16, 21)]),
+            101 => (3, &[(64, 64)]),
+            102 => (4, &[(0, 85), (105, 105), (77, -6)]),
+            _ => return None,
+        };
+        Some(Self {
+            map,
+            flag,
+            targets,
+            began: None,
+            origin: Cell::new(None),
+        })
+    }
+    fn switch_at(&self) -> u64 {
+        if self.map == 2 {
+            1000 + 2500
+        } else {
+            0
+        }
+    }
+    fn resume_at(&self) -> u64 {
+        self.switch_at() + 1500 + self.targets.len() as u64 * 2500 + 1000
+    }
+
+    fn camera(&self, scene: &super::super::village::Projection, age: u64, clock: u64) {
+        use super::super::village::cell_world;
+        let point = |(x, y)| Vec2::from(cell_world(x, y));
+        if age < self.switch_at() {
+            let Some((from, zoom)) = self.origin.get().or_else(|| scene.story_origin()) else {
+                return;
+            };
+            self.origin.set(Some((from, zoom)));
+            let t = age.min(1000) as f32 / 1000.;
+            scene.story_camera(
+                from.lerp(point((-4, 7)), t),
+                zoom + (1.7 - zoom) * t,
+                age >= 1000,
+            );
+            if age >= 1000 {
+                scene.scrat_at(clock.saturating_sub(age - 1000));
+            }
+            return;
+        }
+        let elapsed = age - self.switch_at();
+        let travel = elapsed.saturating_sub(1500);
+        let mut center = point((-6, -6));
+        for (i, &target) in self.targets.iter().enumerate() {
+            let step = travel.saturating_sub(i as u64 * 2500);
+            if step == 0 {
+                break;
+            }
+            center = center.lerp(point(target), step.min(2500) as f32 / 2500.);
+        }
+        scene.story_camera(center, 0.7, self.map != 2 && elapsed < 900);
     }
 }
 
@@ -227,7 +274,13 @@ impl Levels {
     pub(super) fn blocked(&self) -> bool {
         self.opened.get().is_some() || self.story.borrow().is_some()
     }
-    pub(super) fn draw_story(&self, screen: &LoadingScreen, size: [u32; 2], now: u64) -> bool {
+    pub(super) fn draw_story(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        size: [u32; 2],
+        now: u64,
+    ) -> bool {
         let slot = self.story.borrow();
         let Some(story) = slot.as_ref() else {
             return false;
@@ -235,28 +288,9 @@ impl Levels {
         if let (Some(actor), Some(scene)) = (story.focus.take(), &screen.projection) {
             scene.focus_story_actor(actor)
         }
-        // 00507fac : la caméra part sur la case (-4, 7) (la glace qui craque),
-        // tient 2500 + 1500 ms, puis part sur (-16, 21), la mer où le bateau
-        // arrive, avant les sept répliques.
-        if story.series == 100 {
-            let age = now.saturating_sub(story.pan_start);
-            let step = u8::from(age >= 4000);
-            if story.pan.get() != Some(step) {
-                story.pan.set(Some(step));
-                if let Some(scene) = &screen.projection {
-                    // 0065bfd0(x, y) puis 0065c000(x, y) : `project(x, y)`.
-                    let (x, y) = if step == 0 { (-4, 7) } else { (-16, 21) };
-                    let [x, y] = super::super::village::cell_world(x, y);
-                    scene.glide_to_world(x, y);
-                    // 006f3cec → 0052e054 : Scrat casse la glace au premier
-                    // panoramique, avant que la vue ne parte sur la mer.
-                    if step == 0 {
-                        scene.start_scrat_fx();
-                    }
-                }
-            }
-        }
-        if now >= story.start {
+        if let Some(popup) = &story.popup {
+            popup.draw_at(hud, screen, size, now.saturating_sub(story.start));
+        } else if now >= story.start {
             story.dialogue.draw(screen, size, now)
         }
         true
@@ -269,6 +303,42 @@ impl Levels {
 }
 
 impl Habitat {
+    pub(in crate::loading) fn abort_transition(&self, shown: u8) {
+        if let Some(t) = self
+            .levels
+            .story
+            .borrow_mut()
+            .take()
+            .and_then(|s| s.transition)
+        {
+            self.levels
+                .story_flags
+                .borrow_mut()
+                .retain(|&flag| flag != t.flag);
+            self.levels.map_level.set(shown);
+        }
+    }
+
+    // Avant le dessin du monde, sur la même horloge que release_level.
+    pub(in crate::loading) fn transition_frame(
+        &self,
+        scene: &super::super::village::Projection,
+        clock: u64,
+        now: u64,
+    ) {
+        let slot = self.levels.story.borrow();
+        let Some(t) = slot.as_ref().and_then(|s| s.transition.as_ref()) else {
+            return;
+        };
+        let Some(start) = t.began else { return };
+        let age = now.saturating_sub(start);
+        if age >= t.switch_at() && !self.levels.story_flag(t.flag) {
+            self.levels.set_story_flag(t.flag);
+            self.levels.map_level.set(t.map);
+        }
+        t.camera(scene, age, clock);
+    }
+
     // 00510318 → 006ed124 → 00526f88. Seul le panneau de sortie
     // du premier tutoriel appartient à TutorialExit.
     pub(super) fn gain_xp(&self, xp: u64, now: u64) {
@@ -308,11 +378,14 @@ impl Habitat {
     pub(super) fn release_level(&self, p: Vec2, width: i32, now: u64) -> bool {
         let mut story = self.levels.story.borrow_mut();
         if let Some(active) = story.as_mut() {
-            if now >= active.start && active.dialogue.advance() && active.dialogue.closed() {
-                if let Some(map) = active.map {
-                    self.levels.map_level.set(map)
+            if active.popup.take().is_some() {
+                if let Some(t) = active.transition.as_mut() {
+                    t.began = Some(now);
+                    active.start = now + t.resume_at();
+                    active.dialogue.reopen(active.start);
                 }
-                *story = None
+            } else if now >= active.start && active.dialogue.advance() && active.dialogue.closed() {
+                *story = None;
             }
             return true;
         }
@@ -334,15 +407,33 @@ impl Habitat {
 
     fn story_for(&self, level: u32, now: u64) -> Option<Story> {
         let plan = story_plan(level, |id| self.levels.story_flag(id))?;
-        // 00507fac : les panoramiques (2500 + 1500 + 2500 + 1000 ms) passent
-        // avant la première réplique, village visible.
-        let lead = if plan.series == 100 { 7500 } else { 0 };
-        let start = now + plan.wait + lead;
-        let mut dialogue = super::super::Dialogue::level_story(
+        let start = now + plan.wait;
+        let transition = plan
+            .flag
+            .and_then(|flag| Transition::new(plan.series, flag));
+        let (popup, lines) = if transition.is_some() {
+            let key = if plan.series == 100 {
+                "Dialog_BGTransition_Popup".to_owned()
+            } else {
+                super::super::story_key(plan.series, 1)
+            };
+            (
+                Some(land_dialog::Dialog::story_notice(
+                    &self.quest_cache,
+                    &self.quest_lang,
+                    &key,
+                    plan.lines[0].0,
+                )?),
+                &plan.lines[1..],
+            )
+        } else {
+            (None, plan.lines)
+        };
+        let dialogue = super::super::Dialogue::level_story(
             &self.quest_cache,
             &self.quest_lang,
             plan.series,
-            plan.lines,
+            lines,
         );
         if dialogue.is_none() {
             eprintln!(
@@ -352,17 +443,15 @@ impl Habitat {
         }
         let mut dialogue = dialogue?;
         dialogue.reopen(start);
-        if let Some(flag) = plan.flag {
+        if let Some(flag) = plan.flag.filter(|_| transition.is_none()) {
             self.levels.set_story_flag(flag)
         }
         Some(Story {
             dialogue,
             start,
             focus: Cell::new(plan.actor),
-            series: plan.series,
-            pan: Cell::new(None),
-            pan_start: now,
-            map: map_after_series(plan.series),
+            transition,
+            popup,
         })
     }
 }
@@ -385,6 +474,26 @@ mod tests {
         // Hors table : refusé, comme avant.
         assert_eq!(sheet_factor(702), Some(1.));
         assert_eq!(sheet_factor(999), None);
+    }
+
+    #[test]
+    fn transitions_respectent_les_seuils_et_les_pauses() {
+        let mut flags = Vec::new();
+        let mut events = Vec::new();
+        for level in 3..=51 {
+            if let Some(plan) = story_plan(level, |id| flags.contains(&id)) {
+                if let Some(flag) = plan.flag {
+                    flags.push(flag);
+                    if let Some(t) = Transition::new(plan.series, flag) {
+                        events.push((level, t.map, t.switch_at(), t.resume_at()));
+                    }
+                }
+            }
+        }
+        assert_eq!(
+            events,
+            [(11, 2, 3500, 8500), (43, 3, 0, 5000), (50, 4, 0, 10000)]
+        );
     }
 
     #[test]
@@ -444,7 +553,7 @@ mod tests {
     fn la_chaine_n_ouvre_qu_une_fois_par_drapeau() {
         for (level, series, count, flag, taken) in [
             (9, 15, 7, 0x10u32, Vec::new()),
-            (11, 100, 7, 0x13, vec![0x10]),
+            (11, 100, 8, 0x13, vec![0x10]),
             (43, 101, 7, 0x14, vec![0x10, 0x13]),
             (50, 102, 5, 0x15, vec![0x10, 0x13, 0x14]),
             (14, 18, 11, 0x17, vec![0x10, 0x13, 0x14, 0x15]),
@@ -578,7 +687,7 @@ fn level_journey() {
                 9 | 15 | 18 | 23 => 7,
                 19 => 3,
                 14 => 11,
-                20 => 8,
+                11 | 20 => 8,
                 27 => 8,
                 _ => 0,
             };
@@ -595,6 +704,78 @@ fn level_journey() {
                 }
                 now += 1000;
                 hud.release_at(size, button, now, None);
+                if level == 11 && i == 0 {
+                    now += 8500;
+                    hud.transition_frame(screen.projection.as_ref().unwrap(), now, now);
+                }
+            }
+            assert!(!hud.levels.blocked());
+        }
+    })
+}
+
+#[test]
+#[ignore = "cache privé et écran virtuel"]
+fn transitions_en_jeu() {
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    let root = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        screen.profile_path = None;
+        let size = [screen_width() as u32, screen_height() as u32];
+        let scene = screen.projection.as_mut().unwrap();
+        scene.passage.begin(0);
+        scene.update_camera(1900, Stage::Exhausted, false).unwrap();
+        let plots = scene.open_plots().to_vec();
+        let hud = screen.preview.as_ref().unwrap();
+        hud.levels.set_story_flag(0x10);
+        let mut now = 10000;
+        for (level, map, switch, resume, count) in [
+            (11, 2, 3500, 8500, 7),
+            (43, 3, 0, 5000, 6),
+            (50, 4, 0, 10000, 4),
+        ] {
+            let hud = screen.preview.as_ref().unwrap();
+            let story = hud.story_for(level, now).unwrap();
+            *hud.levels.story.borrow_mut() = Some(story);
+            assert_eq!(hud.map_level(), map - 1);
+            let capture = |screen: &LoadingScreen, age: u64, label: &str| {
+                let scene = screen.projection.as_ref().unwrap();
+                let clock = now + age + 2000;
+                let (ms, _) = scene
+                    .draw(size, clock, Stage::Exhausted, false, false, false, None)
+                    .unwrap();
+                assert_eq!(ms, Some(now + age));
+                screen.preview.as_ref().unwrap().levels.draw_story(
+                    screen.preview.as_ref().unwrap(),
+                    screen,
+                    size,
+                    now + age,
+                );
+                get_screen_data().export_png(&format!("{root}/transition-{level}-{label}.png"));
+            };
+            capture(&screen, 0, "intro");
+            assert!(hud.release_level(Vec2::ZERO, 960, now));
+            for age in [0, 1500, 3499, 3500, resume - 1000, resume] {
+                screen.reload_map_if_needed(now + age + 2000);
+                assert_eq!(screen.map_shown, if age < switch { map - 1 } else { map });
+                let scene = screen.projection.as_ref().unwrap();
+                assert!(scene.family().is_some());
+                assert!(plots.iter().all(|p| scene.open_plots().contains(p)));
+                if map == 2 && age >= switch {
+                    assert!(scene.placement_world("spe_pirate").is_some());
+                }
+                if age == 1500 || age == 3499 || age == resume - 1000 || age == resume {
+                    capture(&screen, age, &age.to_string());
+                }
+            }
+            let hud = screen.preview.as_ref().unwrap();
+            now += resume;
+            assert!(hud.release_level(Vec2::ZERO, 960, now - 1));
+            for _ in 0..count {
+                assert!(hud.levels.blocked());
+                assert!(hud.release_level(Vec2::ZERO, 960, now));
+                now += 1000;
             }
             assert!(!hud.levels.blocked());
         }

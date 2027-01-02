@@ -25,8 +25,8 @@ pub(super) mod panorama;
 mod walkers;
 #[path = "zoom.rs"]
 mod zoom;
-use movement::{Edit, Site};
 pub(in crate::loading) use clutter::Tap;
+use movement::{Edit, Site};
 
 // 0052f40c, 0065bfd0, 0065c000, profil standard.
 const GRID: IsoGrid = IsoGrid {
@@ -894,6 +894,8 @@ pub(super) struct Projection {
     /// Transition du niveau 11 : Scrat casse la glace (`0052e054`).
     scrat_fx: std::cell::Cell<Option<ScratFx>>,
     sheets: BTreeMap<u16, Sheet>,
+    // Les achats P19 sont ajoutés après les placements initiaux.
+    initial_count: usize,
     objects: Vec<Placement>,
     models: Vec<reborn_formats::tables::ElementDef>,
     edit: Edit,
@@ -1493,7 +1495,7 @@ impl Projection {
         let mut residents = None;
         let mut habitat = None;
 
-        let candidate = if market {
+        let candidate = if market && index == 1 {
             let shop = reborn_formats::tables::parse_shop_entries(
                 &std::fs::read(cache.join("tables/21_002.bin")).ok()?,
             )?;
@@ -1712,6 +1714,7 @@ impl Projection {
                     .map(|o| (!o.residents && o.production_ms > 0).then_some(load))
                     .collect()
             },
+            initial_count: ordered.len(),
             objects: ordered,
             models: elements,
             edit: Edit::Idle,
@@ -1771,7 +1774,15 @@ impl Projection {
     /// `58_004` (sprite 604), animation 0, lecture unique, son
     /// `sfx_scrat_expand` (non joué, U111). Appelée au premier des deux
     /// panoramiques de `00507fac`.
+    #[cfg(test)]
     pub(super) fn start_scrat_fx(&self) -> bool {
+        self.scrat_at(Self::scene_clock())
+    }
+
+    pub(super) fn scrat_at(&self, start: u64) -> bool {
+        if self.scrat_fx.get().is_some() {
+            return true;
+        }
         let Some(sheet) = self.sheets.get(&604) else {
             eprintln!("Scrat : planche 604 absente");
             return false;
@@ -1791,7 +1802,7 @@ impl Projection {
         let world = cell_world(0, 14);
         eprintln!("Scrat : animation de {duration} ms sur la case (0, 14) a {world:?}");
         self.scrat_fx.set(Some(ScratFx {
-            start: Self::scene_clock(),
+            start,
             world,
             duration,
         }));
@@ -2118,14 +2129,41 @@ impl Projection {
         (macroquad::time::get_time() * 1000.) as u64
     }
 
-    /// 006f3e5c : panoramique de `00507fac` (transition de décor du niveau 11)
-    /// vers une position monde, en glissant depuis le centre courant
-    /// (`00869bcc`, `MOVE` ms). Le premier appel pose le centre.
-    pub(super) fn glide_to_world(&self, x: f32, y: f32) {
-        let target = Vec2::new(x, y);
-        let mut pan = self.pan.get().unwrap_or_else(|| Pan::new(target));
-        pan.glide(target, Self::scene_clock());
-        self.pan.set(Some(pan));
+    pub(super) fn story_origin(&self) -> Option<(Vec2, f32)> {
+        Some((self.pan.get()?.center, self.passage.last_zoom.get()?))
+    }
+
+    pub(super) fn story_camera(&self, mut center: Vec2, zoom: f32, shake: bool) {
+        // 008699fc et 0072ac1c, deux tirages indépendants.
+        if shake {
+            let offset = || macroquad::rand::gen_range(0, 100) as f32 / 100. * 15.;
+            center += vec2(offset(), offset());
+        }
+        self.focus_world.set(None);
+        self.pan.set(Some(Pan::new(center)));
+        self.passage.last_zoom.set(Some(zoom));
+    }
+
+    pub(super) fn open_plots(&self) -> &[(i32, i32)] {
+        &self.plots
+    }
+
+    pub(super) fn resume_transition(&mut self, previous: &mut Self) {
+        // 0050b494 → 004c743c. Le décor change, les achats restent.
+        self.restore_placements(previous);
+        self.family = previous.family.take();
+        self.residents = previous.residents.take();
+        self.habitat = previous.habitat.take();
+        self.occupied.set(previous.occupied.get());
+        self.candidate = previous.candidate.take();
+        self.inventory = std::mem::take(&mut previous.inventory);
+        std::mem::swap(&mut self.clutter, &mut previous.clutter);
+        for (id, sheet) in std::mem::take(&mut previous.sheets) {
+            self.sheets.entry(id).or_insert(sheet);
+        }
+        self.passage = std::mem::take(&mut previous.passage);
+        self.pan.set(previous.pan.get());
+        self.scrat_fx.set(previous.scrat_fx.get());
     }
 
     /// Outil de capture : centre la caméra sur une position monde.

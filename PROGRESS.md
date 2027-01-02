@@ -1,5 +1,10 @@
 # État d'avancement
 
+**2 janvier 2027 · [Transitions des niveaux 11, 43 et 50](docs/progress/codex-grands-contenus.md).**
+P3, panoramiques, bascule de décor et répliques P55 intégrés.
+Contrôle graphique sur cache privé, comparaison à l'original et essai
+propriétaire en attente (U105, U110, U111 et U118).
+
 ## 2 janvier 2027 — cinq correctifs (C, E, 13, 15, O)
 
 Cinq lots intégrés au-dessus de `codex-quetes-go` (`7a784c0`) et de la base du
