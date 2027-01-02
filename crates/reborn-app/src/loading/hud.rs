@@ -592,6 +592,11 @@ fn baseline(header: &BspriteHeader, scale: f32) -> f32 {
     (-y as f32 * scale).trunc() - (half as f32 * scale).trunc()
 }
 
+/// Montant formaté avec les séparateurs de la langue (`coin_price`).
+pub(in crate::loading) fn format_amount(lang: &LoadedLang, value: i64) -> Option<String> {
+    coin_price::amount(lang, value)
+}
+
 fn validate(text: &str, font: &Font<'_>, header: &BspriteHeader) -> Option<()> {
     for c in text.chars() {
         let f = header.frames.get(font.glyph(c)?)?;
@@ -3103,6 +3108,11 @@ impl Habitat {
             self.tokens_gained.get() - self.tokens_spent.get(),
             |family| self.wallet(family)[2],
         )
+    }
+
+    /// Solde de glands (slot 1, seconde monnaie de `00808580`).
+    pub(in crate::loading) fn acorn_balance(&self) -> Option<i64> {
+        self.family.get().map(|family| self.wallet(family)[1])
     }
 
     pub(in crate::loading) fn level(&self) -> u32 {

@@ -44,14 +44,36 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
   fermeture `0049cf14` (état UI `0x30`), `0049cff8` (`0x34`). Production
   prête : la récolte reste prioritaire sur l'ouverture de la fiche
   (research/256).
-- **Accueil** : panneau `19_048` (46 lignes) : titre `Tuto_Title` (fiche
-  16), règles `Tuto_Content1/2/3` (fiches 13, 14, 17), boutons `Tuto_Play`
-  (fiche 18/19) et `Tuto_Practice` (fiche 20/21), aide `Tuto_TokenHelp`
-  (fiche 24), images `28_000`, `28_001`, `28_002` (dont la fiche 95 = carte blanche),
-  `34_000`, `26_002`, `24_000`, `24_001`. Aucun sprite de Scrat joueur n'est
-  identifié dans les fiches décodées (U101). Les sprites `40_000` et `40_003` ne sont pas dans le
-  cache ; le fond est un aplat de diagnostic (U101). Le mapping
-  fiche → clé `.LANG` est une lecture de la disposition, confiance moyenne.
+- **Accueil** : panneau `19_048` (46 lignes), implementé d'après la capture
+  de référence du propriétaire (2 janvier 2027). Les atlas `40.pak_000` et
+  `40.pak_003` sont bien dans le cache, sous leur nom packé (repli
+  `stem.replacen('_', ".pak_", 1)` de `book.rs`, ajouté à `intro::Sprite::load`).
+  Géométrie `005536bc` : décalage partagé des enfants de la racine
+  (`rows[0][1]`) `rows[0][2]*w/960 - rows[0][2]` (510 → +94 à w=1137) ;
+  ligne 1 (neige) ancre propre `x*w/960 - x` (`r[26]` bit 0) ; lignes 0 et 1
+  étirées horizontalement (`r[28]` bit 0 → `w/960`).
+  Lignes visibles : dessin `r[10]=1` et `r[7]=-1` (exclut les étincelles
+  41–44, `r[7]` 2/6/5/4) ; textes `r[7]=1` ; lignes hors écran ignorées.
+  Fonds et cadres : `40.pak_000` f1 (décor), `26_002` f0 (neige), `40.pak_003`
+  f1 (panneau bleu 640×500), f0 (bordure), f2/f3 (vignettes
+  PIRANHAS/SPIKY FISH), `28_002` f95 (carte vide) ; sur la capture avec
+  personnage, la carte est `28_002` f104 (525×134) et la croix ronde
+  `28_000` f70 sous l'anneau blanc `28_002` f102 (la table porte f95 et f12 :
+  états non décodés, U104).
+  Textes, police `1_000` (celle de P6, pas `1_005`), blanc ; bleu palette 1
+  `[34,150,201]/255` (`0053f910`) pour le nom et les soldes : fiche 13
+  `Tuto_Content1`, 14 `Tuto_Content2`, 17 `ElementName_Ani_Sloth2`, 19
+  `Tuto_PayToken` (« Jouer pour 1 \[119] » + icône inline `24_000` f119), 21
+  `Tuto_Practice` (deux lignes), 24 solde de jetons, 40 solde de glands. Le
+  titre `Tuto_Title` et l'aide `Tuto_TokenHelp` ne sont pas dessinés sur cet
+  écran.
+  Personnage : `21_001` `ani_sloth2` (v12c 101 → `48_001`), anim 66, premier
+  aframe → frame 278 (bounds -22,-70,42,84), centré dans la boîte de la fiche
+  16. Icônes des soldes : `24_000` f136 (jeton) et f181 (gland) ; pilule
+  blanche `28_002` f200 (360×30), centrée sous la carte (y 602), dessinée
+  sous les icônes (aucune ligne de table : U104).
+  Le clic sur la fiche 20 (orange) lance `Practice`, la fiche 18 (verte)
+  lance la partie payée en jetons ; la croix (fiche 6) ferme le panneau.
 - **Prix** : `Tuto_PayAcorn` (« Play for %d [29] ») et `Tuto_PayToken`
   (« Play for %d [119] ») existent, mais aucun prix chiffré n'est dans le
   client ; le coût retenu est 1 jeton (un jeton par récolte, un jeton gratuit

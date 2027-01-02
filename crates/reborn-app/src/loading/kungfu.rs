@@ -12,6 +12,11 @@ use reborn_core::kung_fu::{KungFuConfig, KungFuGame, KungFuMode, KungFuState};
 use reborn_formats::tables::parse_indexed_floats;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
+// 0053f910 cas 1 : teinte de palette 1 des libellés bleus (nom et soldes).
+const LABEL_TINT: [f32; 3] = [34. / 255., 150. / 255., 201. / 255.];
+// Fiche 23/45 : icônes de jeton (24_000 f136) et de gland (24_000 f181).
+// Icône inline du coût `\[119]` : même atlas, frame 119 (P6).
+
 pub(in crate::loading) struct Ctx<'a> {
     pub cache: &'a Path,
     pub lang: &'a LoadedLang,
@@ -86,6 +91,7 @@ pub(in crate::loading) struct Screen {
     result_panel: Option<PanelArt>,
     piranha: Option<intro::Sprite>,
     spikey: Option<intro::Sprite>,
+    sloth: Option<intro::Sprite>,
     game: Option<KungFuGame>,
     result: Option<ResultInfo>,
     press: Option<Vec2>,
@@ -109,6 +115,9 @@ impl Screen {
         let result_panel = load_panel(ctx.cache, "19_069");
         let piranha = intro::Sprite::animal(ctx.cache, 101);
         let spikey = intro::Sprite::animal(ctx.cache, 109);
+        // Fiche 16 : personnage `ani_sloth2` (21_001, v12c 101 → 48_001,
+        // anim 66, premier aframe → frame 278, bounds -22,-70,42,84).
+        let sloth = intro::Sprite::animal(ctx.cache, 101);
         Some(Self {
             phase: Phase::Home,
             config,
@@ -116,6 +125,7 @@ impl Screen {
             result_panel,
             piranha,
             spikey,
+            sloth,
             game: None,
             result: None,
             press: None,
@@ -196,13 +206,7 @@ impl Screen {
 
     fn row_rect(art: &PanelArt, row: usize, w: i32) -> Option<Rect> {
         let r = art.rows.get(row)?;
-        let dx = if r[0] == 7 || r.len() > 27 {
-            let px = i32::from(art.rows[0][2]);
-            px * w / 960 - px
-        } else {
-            0
-        };
-        let pos = vec2(f32::from(r[2]) + dx as f32, f32::from(r[3]));
+        let pos = home_row_pos(art, row, w);
         if r[0] == 1 {
             let sprite = art.sprites.get(&r[5])?;
             sprite.bounds(r[6] as usize, pos)
@@ -398,6 +402,144 @@ fn row_center(rows: &[Vec<i16>], i: usize) -> Vec2 {
     })
 }
 
+// 005536bc : position horizontale d'une fiche de panneau.
+// - enfant de la racine (`r[27]` / `r[11]` == `rows[0][1]`) : décalage
+//   partagé `rows[0][2]*w/960 - rows[0][2]` ;
+// - ancre propre (`r[26]` bit 0) : `x*w/960 - x` ;
+// - bord droit (`r[26]` bit 1) : `w - 960`.
+fn home_row_pos(art: &PanelArt, i: usize, w: i32) -> Vec2 {
+    let rows = &art.rows;
+    let root = &rows[0];
+    let r = &rows[i];
+    let x = i32::from(root[2]);
+    let shared = (x * w / 960 - x) as f32;
+    let own = (i32::from(r[2]) * w / 960 - i32::from(r[2])) as f32;
+    let dx = match r[0] {
+        1 => {
+            if r.get(27).copied() == Some(root[1]) {
+                shared
+            } else if r[26] & 1 != 0 {
+                own
+            } else if r[26] & 2 != 0 {
+                (w - 960) as f32
+            } else {
+                0.
+            }
+        }
+        7 => {
+            if r.get(11).copied() == Some(root[1]) {
+                shared
+            } else {
+                0.
+            }
+        }
+        _ => 0.,
+    };
+    vec2(f32::from(r[2]) + dx, f32::from(r[3]))
+}
+
+fn home_row_on_screen(art: &PanelArt, i: usize, w: i32) -> bool {
+    let r = &art.rows[i];
+    let pos = home_row_pos(art, i, w);
+    let (x, width) = if r[0] == 1 {
+        let Some(sprite) = art.sprites.get(&r[5]) else {
+            return false;
+        };
+        let Some(rect) = sprite.bounds(r[6] as usize, pos) else {
+            return false;
+        };
+        (rect.x, rect.w)
+    } else if r[0] == 7 {
+        (pos.x, f32::from(r[5]))
+    } else {
+        return false;
+    };
+    x + width > 0. && x < w as f32
+}
+
+// Ligne de base de la police `1_000` (0078eb3c).
+fn font_baseline(header: &BspriteHeader, scale: f32) -> f32 {
+    let i = header.frames[0].first_fmodule as usize;
+    let y = i32::from(header.fmodules[i].y);
+    let half = (i32::from(header.fmodules[i + 1].y) - y) >> 1;
+    (-y as f32 * scale).trunc() - (half as f32 * scale).trunc()
+}
+
+fn draw_home_sprite(art: &PanelArt, i: usize, w: i32, unit: Vec2) {
+    let r = &art.rows[i];
+    let Some(sprite) = art.sprites.get(&r[5]) else {
+        return;
+    };
+    // États observés sur la capture de référence : fiche 2, bouton fermer
+    // rond `28_000` f70 sous l'anneau blanc f102 (la table porte f12, carré) ;
+    // fiche 13, carte avec personnage `28_002` f104 (525×134, la table porte
+    // f95, carte vide 446×104).
+    let frame = match i {
+        6 => 70,
+        12 => 104,
+        _ => r[6] as usize,
+    };
+    if sprite.header.frames.get(frame).and_then(|f| f.bounds).is_none() {
+        return;
+    }
+    if sprite.header.frames.get(frame).and_then(|f| f.bounds).is_none() {
+        return;
+    }
+    let pos = home_row_pos(art, i, w);
+    // `r[28]` bit 0 : étirement horizontal du fond (w/960).
+    let scale = if r[0] == 1 && r.get(28).is_some_and(|v| v & 1 != 0) {
+        vec2(unit.x * w as f32 / 960., unit.y)
+    } else {
+        unit
+    };
+    sprite.draw(frame, pos * unit, scale);
+}
+
+/// Peint un texte à partir de son origine (ligne de base) et d'une texture
+/// de police (1_000 ou 1_005).
+fn paint_text(
+    texture: &Texture2D,
+    view: Viewport,
+    font: &Font<'_>,
+    text: &str,
+    origin: Vec2,
+    scale: f32,
+    align: Align,
+    tint: Color,
+) {
+    let mut item = Item::new(Content::Text(font, text, align), origin.to_array());
+    item.scale = [scale; 2];
+    for draw in compose(view, &[item]) {
+        if draw.texture != 2 {
+            continue;
+        }
+        draw_texture_ex(
+            texture,
+            draw.destination.origin[0],
+            draw.destination.origin[1],
+            Color::new(
+                tint.r * draw.alpha,
+                tint.g * draw.alpha,
+                tint.b * draw.alpha,
+                1.,
+            ),
+            DrawTextureParams {
+                dest_size: Some(vec2(
+                    draw.destination.size[0],
+                    draw.destination.size[1],
+                )),
+                source: Some(Rect::new(
+                    draw.source.origin[0],
+                    draw.source.origin[1],
+                    draw.source.size[0],
+                    draw.source.size[1],
+                )),
+                ..Default::default()
+            },
+        );
+    }
+}
+
 fn draw_panel(art: &PanelArt, unit: Vec2, tint: Option<Color>) {
     for (i, row) in art.rows.iter().enumerate() {
         if row.first() != Some(&1) {
@@ -457,73 +599,222 @@ impl Screen {
                     640. * unit.y,
                     Color::from_rgba(22, 46, 70, 255),
                 );
-                let tokens = hud.token_balance();
                 if let Some(home) = &self.home {
-                    draw_panel(home, unit, None);
-                    let rows = &home.rows;
-                    let label = |row: usize, key: &str, value: Option<String>| {
-                        let text = value.unwrap_or_else(|| get(key).to_owned());
-                        if !text.is_empty() {
-                            Self::text(
-                                ctx,
-                                viewport,
-                                &font,
-                                line_height,
-                                &text,
-                                row_center(rows, row),
-                                1.,
-                                white,
-                            );
-                        }
+                    let visible = |i: usize| {
+                        let Some(r) = home.rows.get(i) else {
+                            return false;
+                        };
+                        r[0] == 1
+                            && r.get(10).copied().unwrap_or(0) != 0
+                            && r.get(7).copied().unwrap_or(-1) == -1
+                            && home_row_on_screen(home, i, width)
                     };
-                    Self::text(
-                        ctx,
-                        viewport,
-                        &font,
-                        line_height,
-                        get("Minigame_KungFuScrat_Tuto_Title"),
-                        vec2(480., 205.),
-                        1.15,
-                        white,
-                    );
-                    for (i, key) in [
-                        "Minigame_KungFuScrat_Tuto_Content1",
-                        "Minigame_KungFuScrat_Tuto_Content2",
-                        "Minigame_KungFuScrat_Tuto_Content3",
-                    ]
-                    .into_iter()
-                    .enumerate()
-                    {
-                        Self::text(
-                            ctx,
-                            viewport,
-                            &font,
-                            line_height,
-                            get(key),
-                            vec2(480., 250. + 30. * i as f32),
-                            0.72,
-                            white,
-                        );
+                    // Ordre : décor, croix, bordure, vignettes, carte ; neige
+                    // (ligne 39) ; pilule des soldes (28_002 f200, 360×30,
+                    // centrée sous les boutons et la carte) ; boutons et
+                    // icônes de monnaie (23, 45) au-dessus.
+                    for i in 0..13 {
+                        if visible(i) {
+                            draw_home_sprite(home, i, width, unit);
+                        }
                     }
-                    label(19, "Minigame_KungFuScrat_Tuto_Play", None);
-                    label(21, "Minigame_KungFuScrat_Tuto_Practice", None);
-                    let pay = get("Minigame_KungFuScrat_Tuto_PayToken").replace("%d", "1");
-                    let help = format!(
-                        "{}  ·  {} ({})",
-                        get("Minigame_KungFuScrat_Tuto_TokenHelp"),
-                        pay,
-                        tokens
-                    );
-                    Self::text(
-                        ctx,
-                        viewport,
+                    if visible(39) {
+                        draw_home_sprite(home, 39, width, unit);
+                    }
+                    if let Some(pill) = home.sprites.get(&202) {
+                        let center_x = home_row_pos(home, 12, width).x;
+                        pill.draw(200, vec2(center_x, 602.) * unit, unit);
+                    }
+                    for i in 13..home.rows.len() {
+                        if i != 39 && visible(i) {
+                            draw_home_sprite(home, i, width, unit);
+                        }
+                    }
+                    // Libellés de `19_048` : police `1_000` (`font_header`),
+                    // comme le titre et le bouton de P6 ; bleu `LABEL_TINT`
+                    // (palette 1, 0053f910) pour le nom et les soldes.
+                    let (label_header, label_texture, label_font, label_height) = (
+                        ctx.font_header,
+                        ctx.font_atlas,
                         &font,
                         line_height,
-                        &help,
-                        vec2(480., 580.),
-                        0.62,
-                        Color::new(0.85, 0.92, 1., 1.),
                     );
+                    let blue = Color::new(LABEL_TINT[0], LABEL_TINT[1], LABEL_TINT[2], 1.);
+                    let label = |text: &str, box_w: f32, box_h: f32, center: Vec2, tint: Color| {
+                        if text.is_empty() {
+                            return;
+                        }
+                        let widest = text
+                            .lines()
+                            .map(|line| label_font.line_width(line))
+                            .fold(0., f32::max);
+                        let lines = text.lines().count().max(1) as f32;
+                        let scale = (box_w / widest.max(1.))
+                            .min(box_h / (lines * label_height))
+                            .min(1.);
+                        let origin = center
+                            + vec2(
+                                0.,
+                                font_baseline(label_header, scale)
+                                    - (lines - 1.) * label_height * scale * 0.5,
+                            );
+                        paint_text(
+                            label_texture,
+                            viewport,
+                            &label_font,
+                            text,
+                            origin,
+                            scale,
+                            Align::Center,
+                            tint,
+                        );
+                    };
+                    for i in 0..home.rows.len() {
+                        let r = &home.rows[i];
+                        if r[0] != 7 || r.get(7).copied() != Some(1) {
+                            continue;
+                        }
+                        if !home_row_on_screen(home, i, width) {
+                            continue;
+                        }
+                        let pos = home_row_pos(home, i, width);
+                        let box_w = f32::from(r[5]);
+                        let box_h = f32::from(r[6]);
+                        let center = pos + vec2(box_w * 0.5, box_h * 0.5);
+                        match i {
+                            // Fiche 16 : personnage `ani_sloth2`, frame 278.
+                            16 => {
+                                if let Some(sloth) = &self.sloth {
+                                    if let Some(b) =
+                                        sloth.header.frames.get(278).and_then(|f| f.bounds)
+                                    {
+                                        let local = vec2(
+                                            f32::from(b.x) + f32::from(b.w) * 0.5,
+                                            f32::from(b.y) + f32::from(b.h) * 0.5,
+                                        );
+                                        sloth.draw(278, (center - local) * unit, unit);
+                                    }
+                                }
+                            }
+                            13 => label(
+                                get("Minigame_KungFuScrat_Tuto_Content1"),
+                                box_w,
+                                box_h,
+                                center,
+                                white,
+                            ),
+                            14 => label(
+                                get("Minigame_KungFuScrat_Tuto_Content2"),
+                                box_w,
+                                box_h,
+                                center,
+                                white,
+                            ),
+                            17 => label(
+                                get("ElementName_Ani_Sloth2"),
+                                box_w,
+                                box_h,
+                                center,
+                                blue,
+                            ),
+                            21 => label(
+                                get("Minigame_KungFuScrat_Tuto_Practice"),
+                                box_w,
+                                box_h,
+                                center,
+                                white,
+                            ),
+                            24 => {
+                                if let Some(text) = intro::hud::format_amount(
+                                    ctx.lang,
+                                    hud.token_balance(),
+                                ) {
+                                    label(&text, box_w, box_h, center, blue);
+                                }
+                            }
+                            40 => {
+                                if let Some(text) = hud
+                                    .acorn_balance()
+                                    .and_then(|v| intro::hud::format_amount(ctx.lang, v))
+                                {
+                                    label(&text, box_w, box_h, center, blue);
+                                }
+                            }
+                            // Fiche 19 : `Play for %d \[119]` + icône inline
+                            // 24_000 frame 119 (coût : 1 jeton, research/281).
+                            19 => {
+                                let text = get("Minigame_KungFuScrat_Tuto_PayToken")
+                                    .replace("%d", "1");
+                                let Some((prefix, rest)) = text.split_once("\\[") else {
+                                    label(&text, box_w, box_h, center, white);
+                                    continue;
+                                };
+                                let Some((number, tail)) = rest.split_once(']') else {
+                                    label(&text, box_w, box_h, center, white);
+                                    continue;
+                                };
+                                let Some(icon) = number.parse::<usize>().ok() else {
+                                    label(&text, box_w, box_h, center, white);
+                                    continue;
+                                };
+                                let Some(icons) = home.sprites.get(&0) else {
+                                    label(&text, box_w, box_h, center, white);
+                                    continue;
+                                };
+                                let Some(b) =
+                                    icons.header.frames.get(icon).and_then(|f| f.bounds)
+                                else {
+                                    label(&text, box_w, box_h, center, white);
+                                    continue;
+                                };
+                                let lead = label_font.line_width(prefix);
+                                let tail_w = label_font.line_width(tail);
+                                let advance = f32::from(b.w);
+                                let width_total = lead + advance + tail_w;
+                                let scale = (box_w / width_total.max(1.))
+                                    .min(box_h / label_height)
+                                    .min(1.);
+                                let origin = vec2(center.x - width_total * scale * 0.5, center.y);
+                                let baseline_y =
+                                    origin.y + font_baseline(label_header, scale);
+                                if !prefix.is_empty() {
+                                    paint_text(
+                                        label_texture,
+                                        viewport,
+                                        &label_font,
+                                        prefix,
+                                        vec2(origin.x, baseline_y),
+                                        scale,
+                                        Align::Left,
+                                        white,
+                                    );
+                                }
+                                let pen = origin.x + lead * scale;
+                                icons.draw(
+                                    icon,
+                                    vec2(
+                                        pen - f32::from(b.x) * scale,
+                                        center.y
+                                            - (f32::from(b.y) + f32::from(b.h) * 0.5) * scale,
+                                    ) * unit,
+                                    unit * scale,
+                                );
+                                if !tail.is_empty() {
+                                    paint_text(
+                                        label_texture,
+                                        viewport,
+                                        &label_font,
+                                        tail,
+                                        vec2(pen + advance * scale, baseline_y),
+                                        scale,
+                                        Align::Left,
+                                        white,
+                                    );
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
                     if let Some(err) = &self.error {
                         Self::text(
                             ctx,
