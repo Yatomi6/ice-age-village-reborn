@@ -11,15 +11,6 @@
 - **Étapes pour reproduire** :
 - **Priorité / niveau de blocage** :
 
-## Images
-
-| Jeu | Dossier (hors dépôt) |
-|---|---|
-| Original (ce qu'il faut) | `~/iav-validation/problemes/01-textures-paroi-ocean-scrat-attractions/original/` |
-| Actuel (ce qu'on a) | `~/iav-validation/problemes/01-textures-paroi-ocean-scrat-attractions/actuel/` |
-
-Cite les noms de fichiers ici une fois déposées.
-
 ## Traitement
 
 - **Statut** : à décoder

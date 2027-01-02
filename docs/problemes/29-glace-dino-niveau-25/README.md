@@ -11,15 +11,6 @@
 - **Étapes pour reproduire** :
 - **Priorité / niveau de blocage** :
 
-## Images
-
-| Jeu | Dossier (hors dépôt) |
-|---|---|
-| Original (ce qu'il faut) | `~/iav-validation/problemes/29-glace-dino-niveau-25/original/` |
-| Actuel (ce qu'on a) | `~/iav-validation/problemes/29-glace-dino-niveau-25/actuel/` |
-
-Cite les noms de fichiers ici une fois déposées.
-
 ## Traitement
 
 - **Statut** : à décoder

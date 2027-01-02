@@ -1,10 +1,13 @@
 # Problèmes signalés — un dossier par point
 
-Un dossier par problème (31). Dans chaque dossier :
+Un dossier par problème (31). Chaque dossier `NN-slug/` contient :
+
 - `README.md` — le problème tel que signalé, à compléter (détail, attendu, étapes) ;
-- les captures se déposent **hors dépôt** (contenu propriétaire) :
-  - jeu original : `~/iav-validation/problemes/<id>/original/` ;
-  - jeu actuel : `~/iav-validation/problemes/<id>/actuel/`.
+- `original/` — captures du jeu **original** (ce qu'il faut) ;
+- `actuel/` — captures du jeu **actuel** (ce qu'on a).
+
+Les images déposées dans ces dossiers ne sont **jamais committées** (le
+`.gitignore` de ce dossier ignore `*.png`, `*.jpg`, `*.webp`, …).
 
 | # | Dossier | Sujet |
 |---|---|---|

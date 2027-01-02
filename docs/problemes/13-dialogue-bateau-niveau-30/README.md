@@ -11,15 +11,6 @@
 - **Étapes pour reproduire** :
 - **Priorité / niveau de blocage** :
 
-## Images
-
-| Jeu | Dossier (hors dépôt) |
-|---|---|
-| Original (ce qu'il faut) | `~/iav-validation/problemes/13-dialogue-bateau-niveau-30/original/` |
-| Actuel (ce qu'on a) | `~/iav-validation/problemes/13-dialogue-bateau-niveau-30/actuel/` |
-
-Cite les noms de fichiers ici une fois déposées.
-
 ## Traitement
 
 - **Statut** : à décoder
