@@ -23,7 +23,7 @@ peut pas diverger du crédit (`badge_amount_is_the_amount_the_tap_credits`).
 
 **Hors source (composition)** : `PILE_BADGE_GAP = 8` px, `PILE_BADGE_TEXT_GAP`
 = 35 px, et le fait que l'original n'accroche aucune pastille à un amas (il
-annonce la récompense au tap par `0084cc10`, non modélisé → **U105**). La
+annonce la récompense au tap par `0084cc10`, non modélisé → **U119**). La
 taille des amas (1..3, planche `46_001` anims 0/1/2) est inchangée : c'est la
 croissance normale de l'amas, pas un défaut.
 

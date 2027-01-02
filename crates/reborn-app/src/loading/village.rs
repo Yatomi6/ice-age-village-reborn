@@ -857,6 +857,24 @@ struct LandFx {
     duration: u64,
 }
 
+/// `0065bfd0` / `0065c000` : point monde d'une case de la grille standard
+/// (`project(x, y)`, `[24, 12]`). Sert aux cibles des panoramiques et à la
+/// position de l'animation de `0052e054`.
+pub(super) fn cell_world(x: i32, y: i32) -> [f32; 2] {
+    GRID.project([x as f32, y as f32]).map(|v| v as f32)
+}
+
+/// `0052e054` : Scrat casse la glace (`58_004`, animation 0, lecture unique)
+/// sur la case `(0, 14)` au début de la transition de décor du niveau 11,
+/// avant l'arrivée du bateau. Le son `sfx_scrat_expand` de la fonction n'est
+/// pas joué : le client n'a pas de lecteur audio (U111).
+#[derive(Clone, Copy)]
+struct ScratFx {
+    start: u64,
+    world: [f32; 2],
+    duration: u64,
+}
+
 pub(super) struct Projection {
     egg_pause: Option<u64>,
     egg_badges: Option<[usize; 2]>,
@@ -873,6 +891,8 @@ pub(super) struct Projection {
     plot_layers: Vec<([f32; 2], usize)>,
     /// Effet d'ouverture d'une parcelle (`0051744c` : `58_004`, animation 0).
     land_fx: std::cell::Cell<Option<LandFx>>,
+    /// Transition du niveau 11 : Scrat casse la glace (`0052e054`).
+    scrat_fx: std::cell::Cell<Option<ScratFx>>,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
     models: Vec<reborn_formats::tables::ElementDef>,
@@ -936,15 +956,7 @@ pub(super) struct Projection {
 
 impl Sheet {
     fn load(cache: &Path, id: u16) -> Option<Self> {
-        // 006e21f8, profil 01986044 = 1. Les autres groupes restent à vérifier.
-        let factor = match id {
-            0 | 2 | 100 => 1., // 006e2388, /48 entrée 0
-            // 006e2388, 006e23dc, 006e24a0 : entrées 1 à 14 de /48, soit les
-            // planches de famille `48_001` à `48_014` (`v12c` des animaux).
-            8 | 101..=114 | 200..=216 | 600 | 1000..=1006 => 1.33,
-            606 => 2.,
-            _ => return None,
-        };
+        let factor = sheet_factor(id)?;
         Self::with_factor(cache, id, factor)
     }
 
@@ -994,6 +1006,37 @@ fn load_bonus_face(cache: &Path) -> Option<BonusFace> {
         advances,
         space,
         line_height,
+    })
+}
+
+/// Échelle d'une planche (`006e21f8`, profil `01986044 = 1`). Table pure : le
+/// chargement de la planche reste dans `Sheet::load`.
+pub(super) fn sheet_factor(id: u16) -> Option<f32> {
+    Some(match id {
+        0 | 2 | 100 => 1., // 006e2388, /48 entrée 0
+        // 006e2388, 006e23dc, 006e24a0 : entrées 1 à 14 de /48, soit les
+        // planches de famille `48_001` à `48_014` (`v12c` des animaux).
+        8 | 101..=114 | 200..=216 | 600 | 1000..=1006 => 1.33,
+        606 => 2.,
+        // 006e21f8 : /60 (sprites 700 à 713) ne traite que les indices
+        // {0, 7, 10, 11, 12, 13} — 2.0 pour {0, 10, 12, 13}, 1.33 pour
+        // {7, 11} — et laisse les autres à l'échelle native, comme /58
+        // entrée 2 (research/281). Le décor Dino de `amz/start_dino.data`
+        // emploie 607 et 700..704, 706..708.
+        // 006e21f8, branche `/52` : masque `0xa8` sur `index | 1`, soit les
+        // seuls indices 2 à 7 → 1.33 ; les autres (dont 0, `spe_pirate` du
+        // décor mis à jour) restent à l'échelle native.
+        300 | 301 => 1.,
+        302..=307 => 1.33,
+        // 500 → archive `56_000` (`sprite_archive` : 46 + 2*(500/100)). La
+        // branche `/56` de 006e21f8 ne rejette pas l'indice 0 (`param_4|9 == 9`)
+        // et retombe sur `0x3faa3d71`, soit 1.33.
+        500..=515 => 1.33,
+        607 => 1.,
+        700 | 710 | 712 | 713 => 2.,
+        707 | 711 => 1.33,
+        701..=706 | 708 | 709 => 1.,
+        _ => return None,
     })
 }
 
@@ -1113,7 +1156,7 @@ fn outline_offsets(zoom: f32) -> [[f32; 2]; 8] {
 const GROUND: u32 = u16::MAX as u32 + 1; // identifiant interne hors des modèles
 
 // 00662980 et 0066338c, carte standard.
-fn tile_world(row: i32, col: i32) -> [f32; 2] {
+pub(super) fn tile_world(row: i32, col: i32) -> [f32; 2] {
     GRID.project([
         (-48 + 7 * (row + col)) as f32,
         (18 + 7 * (row - col)) as f32,
@@ -1144,6 +1187,13 @@ fn map_priority(kind: u16, subtype: u16, v144: u8, name: &str) -> Option<i32> {
         // 007b2bb4 et 0072136c (type 3, sous-types 0 et 1) passent par
         // 0070ee54, la classe d'attraction dont 00721160 donne 3.
         (3, 0 | 1) => Some(3),
+        // Bâtiment de mini-jeu (`spe_pirate`, type 3 sous-type 3 dans
+        // `amz/start_update.data`) : la priorité de sa classe n'est pas lue
+        // dans le dump ; elle est prise sur la famille type 3 (3), ce qui
+        // laisse le bateau dans le même plan que les attractions (U108).
+        // `spe_pp_snowman` (`start_update3.data`, carte 4) est un type 3
+        // sous-type 9 : même famille que les attractions (U108).
+        (3, 3 | 5 | 9) => Some(3),
         _ => None,
     }
 }
@@ -1226,7 +1276,15 @@ fn prepare_building(
     let (model_index, model) = elements.iter().enumerate().find(|(_, e)| e.name == name)?;
     let id = model.sprite_id;
     let sheet = match sheets.entry(id) {
-        std::collections::btree_map::Entry::Vacant(slot) => slot.insert(Sheet::load(cache, id)?),
+        std::collections::btree_map::Entry::Vacant(slot) => {
+            slot.insert(match Sheet::load(cache, id) {
+                Some(sheet) => sheet,
+                None => {
+                    eprintln!("planche {id} refusee pour {name}");
+                    return None;
+                }
+            })
+        }
         std::collections::btree_map::Entry::Occupied(slot) => slot.into_mut(),
     };
     let h = &sheet.header;
@@ -1235,8 +1293,15 @@ fn prepare_building(
     } else {
         usize::from(model.anim)
     };
-    let anim = *h.anims.get(animation)?;
-    Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS)?;
+    let Some(anim) = h.anims.get(animation) else {
+        eprintln!("{name} : animation {animation} absente de la planche {id}");
+        return None;
+    };
+    let anim = *anim;
+    if Timeline::new(anim, &h.aframes, h.frames.len(), DEFAULT_TICK_MS).is_none() {
+        eprintln!("{name} : animation {animation} de la planche {id} refusee");
+        return None;
+    }
     let start = usize::from(anim.first_aframe);
     for af in h
         .aframes
@@ -1284,6 +1349,20 @@ fn orientation_supported(flags: u8) -> bool {
 }
 
 impl Projection {
+    /// Table statique de `003c8280` (0x19ab770, 0x18 octets par entrée),
+    /// indexée par `UI+0xa10` : research/97 §1. Les entrées 0 (`npc.data`) et
+    /// 5 (`custom.data`) ne sont pas des villages et ne sont jamais chargées.
+    pub(super) fn map_file(index: u8) -> Option<&'static str> {
+        match index {
+            1 => Some("amz/start.data"),
+            2 => Some("amz/start_update.data"),
+            3 => Some("amz/start_update2.data"),
+            4 => Some("amz/start_update3.data"),
+            6 => Some("amz/start_dino.data"),
+            _ => None,
+        }
+    }
+
     pub(super) fn load(
         cache: &Path,
         market: bool,
@@ -1291,8 +1370,28 @@ impl Projection {
         deco_bonus_template: Option<&str>,
         glyph_mapping: Option<&[Option<u32>]>,
     ) -> Option<Self> {
-        let mut map =
-            parse_village(&std::fs::read_to_string(cache.join("amz/start.data")).ok()?).ok()?;
+        Self::load_map(cache, market, saved, 1, deco_bonus_template, glyph_mapping)
+    }
+
+    /// Variante `UI+0xa10` : `006869b0(19..21)` fait passer la sélection de 1
+    /// à 2, 3 ou 4 après les cinématiques de transition (research/87).
+    pub(super) fn load_map(
+        cache: &Path,
+        market: bool,
+        saved: &[(i32, i32)],
+        index: u8,
+        deco_bonus_template: Option<&str>,
+        glyph_mapping: Option<&[Option<u32>]>,
+    ) -> Option<Self> {
+        let file = Self::map_file(index)?;
+        let text = std::fs::read_to_string(cache.join(file)).ok()?;
+        let mut map = match parse_village(&text) {
+            Ok(map) => map,
+            Err(e) => {
+                eprintln!("carte {index} : {file} illisible ({e})");
+                return None;
+            }
+        };
         // 004bbe14, 004bbf48 et 004c9a54. Grille et dessin partagent la même origine.
         let [dx, dy, ..] = map.bounds;
         for (x, y) in &mut map.plots {
@@ -1311,12 +1410,22 @@ impl Projection {
         let elements = parse_elements(&std::fs::read(cache.join("tables/21_001.bin")).ok()?)?;
         let mut roads = std::collections::BTreeSet::new();
         for o in &map.objects {
-            let model = elements.iter().find(|m| m.name == o.name)?;
+            let Some(model) = elements.iter().find(|m| m.name == o.name) else {
+                eprintln!(
+                    "carte {index} : modele {} absent de 21_001 (controle routes)",
+                    o.name
+                );
+                return None;
+            };
             if (model.type_, model.subtype) == (2, 2)
                 && (model.name != "env_road"
                     || (model.width, model.height) != (1, 1)
                     || !roads.insert((o.x, o.y)))
             {
+                eprintln!(
+                    "carte {index} : route {} en ({}, {}) refusee ({}x{})",
+                    o.name, o.x, o.y, model.width, model.height
+                );
                 return None;
             }
         }
@@ -1325,22 +1434,54 @@ impl Projection {
         if let Some(sheet) = Sheet::with_factor(cache, 604, 1.33) {
             sheets.insert(604, sheet);
         }
+        eprintln!(
+            "carte {index} : {} objets dans le fichier",
+            map.objects.len()
+        );
         let mut objects = Vec::new();
         let mut prepare =
             |name: &str, x, y| prepare_building(cache, &elements, &mut sheets, &roads, name, x, y);
         for o in &map.objects {
-            let model = elements.iter().find(|m| m.name == o.name)?;
-            if market && model.type_ == 0 {
-                eprintln!("U030 : sélection de la cible ambiguë dans start.data.");
-                return None;
+            let model = match elements.iter().find(|m| m.name == o.name) {
+                Some(model) => model,
+                None => {
+                    eprintln!("carte {index} : modele {} absent de 21_001", o.name);
+                    return None;
+                }
+            };
+            // Type 0 : animal. `walkers::load` les prend déjà dans la carte
+            // (007297f4) ; les placer aussi en décor les peindrait deux fois.
+            // `start_update2.data` (carte 3) en contient un, `ani_sloth` (1, 8).
+            if model.type_ == 0 {
+                continue;
             }
+            let Some(priority) = map_priority(model.type_, model.subtype, model.v144, &model.name)
+            else {
+                eprintln!(
+                    "carte {index} : priorite inconnue pour {} (type {} sous-type {} v144 {})",
+                    o.name, model.type_, model.subtype, model.v144
+                );
+                return None;
+            };
             let key = reborn_core::village::building_key(
-                map_priority(model.type_, model.subtype, model.v144, &model.name)?,
+                priority,
                 (o.x as i16, o.y as i16),
                 (f32::from(model.height) * 0.5, f32::from(model.width) * 0.5),
                 GRID.half.into(),
             );
-            let mut item = prepare(&o.name, o.x, o.y)?;
+            let mut item = match prepare(&o.name, o.x, o.y) {
+                Some(item) => item,
+                None => {
+                    // Ressource absente du cache (planche en attente de
+                    // telechargement) : l'objet n'est pas peint et le reste du
+                    // decor est charge (U109). Aucun placement n'est invente.
+                    eprintln!(
+                        "carte {index} : {} non peint (type {} sous-type {} sprite {})",
+                        o.name, model.type_, model.subtype, model.sprite_id
+                    );
+                    continue;
+                }
+            };
             item.key = key;
             objects.push((key, item));
         }
@@ -1414,6 +1555,7 @@ impl Projection {
         };
         // 006cc45c, 005328a4 puis 006cc798 : acteurs de la table 01934c40.
         let mut actifs = 0;
+        eprintln!("carte {index} : decor prepare ({} objets)", ordered.len());
         // 006e21f8 laisse /58 entrée 2 à son échelle native.
         let flight = Sheet::with_factor(cache, birds::SHEET, 1.)?;
         let h = &flight.header;
@@ -1427,6 +1569,7 @@ impl Projection {
             .ok()?
             .as_millis() as u32;
         let mut herd = walkers::load(cache, &map, &elements).unwrap_or_else(walkers::Herd::empty);
+        eprintln!("carte {index} : {} marcheurs", herd.list.len());
         // Parcelles déjà achetées dans la carte locale : le sol et la
         // collision suivent la même règle que `0050f44c` (7 × 14, 0x400).
         let mut plots = map.plots.clone();
@@ -1560,6 +1703,7 @@ impl Projection {
             plots,
             plot_layers,
             land_fx: std::cell::Cell::new(None),
+            scrat_fx: std::cell::Cell::new(None),
             sheets,
             production_starts: {
                 let load = p6_clock::now_ms();
@@ -1621,6 +1765,37 @@ impl Projection {
         let cell = GRID.cell([world[0] as i32, world[1] as i32])?;
         let parcel = reborn_core::land::parcel_at((cell[0], cell[1]))?;
         reborn_core::land::buyable(&self.plots, parcel).then_some(parcel)
+    }
+
+    /// `0052e054` : Scrat casse la glace de la case `(0, 14)` — planche
+    /// `58_004` (sprite 604), animation 0, lecture unique, son
+    /// `sfx_scrat_expand` (non joué, U111). Appelée au premier des deux
+    /// panoramiques de `00507fac`.
+    pub(super) fn start_scrat_fx(&self) -> bool {
+        let Some(sheet) = self.sheets.get(&604) else {
+            eprintln!("Scrat : planche 604 absente");
+            return false;
+        };
+        let Some(anim) = sheet.header.anims.first().copied() else {
+            return false;
+        };
+        let Some(duration) = Timeline::new(
+            anim,
+            &sheet.header.aframes,
+            sheet.header.frames.len(),
+            DEFAULT_TICK_MS,
+        )
+        .map(|t| t.cycle_ms()) else {
+            return false;
+        };
+        let world = cell_world(0, 14);
+        eprintln!("Scrat : animation de {duration} ms sur la case (0, 14) a {world:?}");
+        self.scrat_fx.set(Some(ScratFx {
+            start: Self::scene_clock(),
+            world,
+            duration,
+        }));
+        true
     }
 
     /// `0051744c` : lance l'animation d'ouverture (`58_004`, animation 0) sur
@@ -1928,6 +2103,37 @@ impl Projection {
 
     /// Outil de capture : ancre la caméra sur l'ancre de boot `004c51dc`.
     #[cfg(test)]
+    /// Outil de capture : position monde d'un objet placé, par son nom.
+    pub(super) fn placement_world(&self, name: &str) -> Option<[f32; 2]> {
+        let index = self.models.iter().position(|m| m.name == name)?;
+        self.objects
+            .iter()
+            .find(|p| p.site.as_ref().is_some_and(|s| s.model_index() == index))
+            .map(|p| p.world)
+    }
+
+    /// Horloge de `LoadingScreen::draw` (`now`), seul temps que lit le dessin
+    /// du village ; les répliques travaillent en âge de passage (`elapsed`).
+    pub(super) fn scene_clock() -> u64 {
+        (macroquad::time::get_time() * 1000.) as u64
+    }
+
+    /// 006f3e5c : panoramique de `00507fac` (transition de décor du niveau 11)
+    /// vers une position monde, en glissant depuis le centre courant
+    /// (`00869bcc`, `MOVE` ms). Le premier appel pose le centre.
+    pub(super) fn glide_to_world(&self, x: f32, y: f32) {
+        let target = Vec2::new(x, y);
+        let mut pan = self.pan.get().unwrap_or_else(|| Pan::new(target));
+        pan.glide(target, Self::scene_clock());
+        self.pan.set(Some(pan));
+    }
+
+    /// Outil de capture : centre la caméra sur une position monde.
+    pub(super) fn center_on_world(&mut self, x: f32, y: f32) {
+        eprintln!("camera centree sur ({x},{y})");
+        self.pan.set(Some(Pan::new(Vec2::new(x, y))));
+    }
+
     pub(super) fn center_on_village(&mut self) {
         self.pan.set(Some(Pan::new(Vec2::from(CENTER))));
     }
@@ -2595,6 +2801,29 @@ impl Projection {
                 );
                 item.scale = [zoom * 0.5 * sheet.factor; 2];
                 items.push(item);
+            }
+            if let Some(fx) = self.scrat_fx.get() {
+                if now.saturating_sub(fx.start) >= fx.duration {
+                    eprintln!("Scrat : animation finie apres {} ms", fx.duration);
+                    self.scrat_fx.set(None);
+                } else if let Some(sheet) = self.sheets.get(&604) {
+                    let pivot = screen(fx.world, center, zoom, anchor);
+                    let mut item = Item::new(
+                        Content::Animation {
+                            atlas: Atlas {
+                                id: 604,
+                                header: &sheet.header,
+                            },
+                            index: 0,
+                            elapsed_ms: now.saturating_sub(fx.start),
+                            tick_ms: DEFAULT_TICK_MS,
+                            plays: 1,
+                        },
+                        pivot,
+                    );
+                    item.scale = [zoom * 0.5 * sheet.factor; 2];
+                    items.push(item);
+                }
             }
         }
         // 006cc798 → 006cd254 : seule une transition depuis +310 nul

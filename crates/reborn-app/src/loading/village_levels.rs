@@ -40,11 +40,24 @@ pub(super) struct Levels {
     // Drapeaux de récit « déjà vu » (006869b0 lecture, 006869b4 écriture),
     // indexés par l'entier passé à 00834544/00834598. research/277.
     story_flags: RefCell<Vec<u32>>,
+    /// Variante de carte (`UI+0xa10`, table `003c8280`) : 1 au profil neuf,
+    /// 2 / 3 / 4 après les cinématiques de transition de décor, de
+    /// l'agrandissement du territoire et de la seconde extension
+    /// (`0050b494` marque la clé 19, 20 ou 21 puis recharge la carte).
+    map_level: Cell<u8>,
 }
 struct Story {
     dialogue: super::super::Dialogue,
     focus: Cell<Option<u32>>,
     start: u64,
+    /// Série `.LANG` jouée : la transition de décor (100) déplace la caméra.
+    series: u32,
+    /// Étape de panoramique déjà posée (`00507fac` : deux cibles).
+    pan: Cell<Option<u8>>,
+    /// Instant de départ des panoramiques (avant les répliques).
+    pan_start: u64,
+    /// Variante de carte à charger quand ce récit se termine.
+    map: Option<u8>,
 }
 
 /// Ce que `004e7784` met en file pour un niveau : série `.LANG`, couples
@@ -81,14 +94,25 @@ const LEVEL_STORY: [(u32, u32, &[(usize, usize)], Option<u32>, u64); 12] = [
 
 // 004e7784, chaîne de conditions après la table (ELF 0x3e9cb0 à 0x3f06c8).
 // Chaque branche teste un niveau minimum puis un drapeau de récit
-// (006869b0/006869b4) ; les branches sans récit (BGTransition 00507fac,
-// LandExpansion 005094cc, Expansion2 0050a68c, DinoWorldDialog1 00501ca8,
-// HabitatCustomization 00507048, QuestStoryDialog) ne sont pas encore
-// implémentées : research/277 et UNKNOWNS. (niveau, drapeau, série,
-// répliques).
+// (006869b0/006869b4). Les séries 100, 101 et 102 sont passées par
+// `00505f54` (cas 2, 3 et 4) et nomment leurs répliques autrement que
+// `Dialog_NewStoryDialog_*` (voir `intro::story_key`). Les branches
+// `DinoWorldDialog1` (00501ca8), `HabitatCustomization` (00507048) et
+// `QuestStoryDialog` ne sont pas encore implémentées : research/281 et
+// UNKNOWNS. (niveau, drapeau, série, répliques).
 #[rustfmt::skip]
-const CHAIN_STORY: [(u32, u32, u32, &[(usize, usize)]); 5] = [
+const CHAIN_STORY: [(u32, u32, u32, &[(usize, usize)]); 8] = [
     (9, 0x10, 15, &[(1, 1), (5, 0), (1, 1), (5, 0), (3, 0), (1, 1), (5, 0)]),
+    // 00505f54 cas 2 -> 00507fac : transition de décor du niveau 11
+    // (`Dialog_BGTransition_Popup` puis les sept `Dialog_BGTransition_Dialog_*`).
+    // Les appels 006f36cc de cette fonction ne portent ni portrait ni côté
+    // (neuf arguments) : les deux restent à zéro comme leurs valeurs par
+    // défaut (U104).
+    (11, 0x13, 100, &[(0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0), (0, 0)]),
+    // 00505f54 cas 3 -> 005094cc : agrandissement du territoire, niveau > 42.
+    (43, 0x14, 101, &[(0, 1), (1, 1), (0, 0), (1, 1), (0, 0), (1, 1), (0, 0)]),
+    // 00505f54 cas 4 -> 0050a68c : seconde extension, niveau >= 50.
+    (50, 0x15, 102, &[(4, 1), (1, 1), (2, 0), (0, 1), (4, 0)]),
     (14, 0x17, 18, &[(6, 1), (1, 0), (6, 1), (5, 0), (6, 1), (6, 1), (6, 1), (1, 0), (6, 1), (1, 0), (5, 0)]),
     (20, 0x18, 19, &[(7, 1), (0, 0), (0, 0), (2, 1), (0, 0), (1, 1), (0, 0), (7, 1)]),
     (32, 0x11, 16, &[(2, 1), (0, 0), (2, 1), (0, 0)]),
@@ -123,6 +147,18 @@ fn story_plan(level: u32, seen: impl Fn(u32) -> bool) -> Option<Plan> {
         })
 }
 
+/// `0050b494(ui, cas)` marque la clé de récit (19, 20 ou 21) à la fin de la
+/// cinématique puis rappelle `004bb754`, qui recharge la carte : la sélection
+/// `UI+0xa10` passe de 1 à 2, 3 ou 4 (research/87 et 97).
+fn map_after_series(series: u32) -> Option<u8> {
+    match series {
+        100 => Some(2),
+        101 => Some(3),
+        102 => Some(4),
+        _ => None,
+    }
+}
+
 fn fade(left: i32) -> [f32; 2] {
     [left, -left].map(|v| (255. * (v as f32 / 500.).clamp(0., 1.)).trunc() / 255.)
 }
@@ -151,8 +187,14 @@ impl Levels {
             opened: Cell::new(None),
             story: RefCell::new(None),
             story_flags: RefCell::new(Vec::new()),
+            map_level: Cell::new(1),
         })
     }
+    /// Variante de carte courante (`UI+0xa10`).
+    pub(super) fn map_level(&self) -> u8 {
+        self.map_level.get()
+    }
+
     /// 006869b0 : ce récit a-t-il déjà été mis en file ?
     fn story_flag(&self, id: u32) -> bool {
         self.story_flags.borrow().contains(&id)
@@ -192,6 +234,27 @@ impl Levels {
         };
         if let (Some(actor), Some(scene)) = (story.focus.take(), &screen.projection) {
             scene.focus_story_actor(actor)
+        }
+        // 00507fac : la caméra part sur la case (-4, 7) (la glace qui craque),
+        // tient 2500 + 1500 ms, puis part sur (-16, 21), la mer où le bateau
+        // arrive, avant les sept répliques.
+        if story.series == 100 {
+            let age = now.saturating_sub(story.pan_start);
+            let step = u8::from(age >= 4000);
+            if story.pan.get() != Some(step) {
+                story.pan.set(Some(step));
+                if let Some(scene) = &screen.projection {
+                    // 0065bfd0(x, y) puis 0065c000(x, y) : `project(x, y)`.
+                    let (x, y) = if step == 0 { (-4, 7) } else { (-16, 21) };
+                    let [x, y] = super::super::village::cell_world(x, y);
+                    scene.glide_to_world(x, y);
+                    // 006f3cec → 0052e054 : Scrat casse la glace au premier
+                    // panoramique, avant que la vue ne parte sur la mer.
+                    if step == 0 {
+                        scene.start_scrat_fx();
+                    }
+                }
+            }
         }
         if now >= story.start {
             story.dialogue.draw(screen, size, now)
@@ -246,6 +309,9 @@ impl Habitat {
         let mut story = self.levels.story.borrow_mut();
         if let Some(active) = story.as_mut() {
             if now >= active.start && active.dialogue.advance() && active.dialogue.closed() {
+                if let Some(map) = active.map {
+                    self.levels.map_level.set(map)
+                }
                 *story = None
             }
             return true;
@@ -268,13 +334,23 @@ impl Habitat {
 
     fn story_for(&self, level: u32, now: u64) -> Option<Story> {
         let plan = story_plan(level, |id| self.levels.story_flag(id))?;
-        let start = now + plan.wait;
+        // 00507fac : les panoramiques (2500 + 1500 + 2500 + 1000 ms) passent
+        // avant la première réplique, village visible.
+        let lead = if plan.series == 100 { 7500 } else { 0 };
+        let start = now + plan.wait + lead;
         let mut dialogue = super::super::Dialogue::level_story(
             &self.quest_cache,
             &self.quest_lang,
             plan.series,
             plan.lines,
-        )?;
+        );
+        if dialogue.is_none() {
+            eprintln!(
+                "Transition : repliques de la serie {} absentes",
+                plan.series
+            );
+        }
+        let mut dialogue = dialogue?;
         dialogue.reopen(start);
         if let Some(flag) = plan.flag {
             self.levels.set_story_flag(flag)
@@ -283,6 +359,10 @@ impl Habitat {
             dialogue,
             start,
             focus: Cell::new(plan.actor),
+            series: plan.series,
+            pan: Cell::new(None),
+            pan_start: now,
+            map: map_after_series(plan.series),
         })
     }
 }
@@ -290,6 +370,23 @@ impl Habitat {
 #[cfg(test)]
 mod tests {
     use super::*;
+    /// `006e21f8` : échelles des planches du décor Dino (`/58` et `/60`).
+    #[test]
+    fn les_planches_du_decor_dino_suivent_006e21f8() {
+        use super::super::village::sheet_factor;
+        assert_eq!(sheet_factor(606), Some(2.));
+        assert_eq!(sheet_factor(700), Some(2.));
+        assert_eq!(sheet_factor(710), Some(2.));
+        assert_eq!(sheet_factor(707), Some(1.33));
+        assert_eq!(sheet_factor(711), Some(1.33));
+        assert_eq!(sheet_factor(701), Some(1.));
+        assert_eq!(sheet_factor(708), Some(1.));
+        assert_eq!(sheet_factor(607), Some(1.));
+        // Hors table : refusé, comme avant.
+        assert_eq!(sheet_factor(702), Some(1.));
+        assert_eq!(sheet_factor(999), None);
+    }
+
     #[test]
     fn multiplier_requires_a_positive_integer() {
         let parse = |args: &[&str]| {
@@ -347,10 +444,19 @@ mod tests {
     fn la_chaine_n_ouvre_qu_une_fois_par_drapeau() {
         for (level, series, count, flag, taken) in [
             (9, 15, 7, 0x10u32, Vec::new()),
-            (14, 18, 11, 0x17, vec![0x10]),
-            (20, 19, 8, 0x18, vec![0x10, 0x17]),
-            (32, 16, 4, 0x11, vec![0x10, 0x17, 0x18]),
-            (34, 17, 6, 0x12, vec![0x10, 0x17, 0x18, 0x11]),
+            (11, 100, 7, 0x13, vec![0x10]),
+            (43, 101, 7, 0x14, vec![0x10, 0x13]),
+            (50, 102, 5, 0x15, vec![0x10, 0x13, 0x14]),
+            (14, 18, 11, 0x17, vec![0x10, 0x13, 0x14, 0x15]),
+            (20, 19, 8, 0x18, vec![0x10, 0x13, 0x14, 0x15, 0x17]),
+            (32, 16, 4, 0x11, vec![0x10, 0x13, 0x14, 0x15, 0x17, 0x18]),
+            (
+                34,
+                17,
+                6,
+                0x12,
+                vec![0x10, 0x13, 0x14, 0x15, 0x17, 0x18, 0x11],
+            ),
         ] {
             let plan = story_plan(level, |id| taken.contains(&id)).expect("série attendue");
             assert_eq!(plan.series, series, "niveau {level}");
@@ -367,11 +473,13 @@ mod tests {
     }
 
     /// Les niveaux hors table et hors chaîne n'ouvrent rien, même drapeaux
-    /// libres ; 9 et 14 gardent leur propre série.
+    /// libres ; 9 et 14 gardent leur propre série. Le niveau 11 ouvre désormais
+    /// la transition de décor (`00505f54` cas 2), le 43 l'agrandissement du
+    /// territoire et le 50 la seconde extension.
     #[test]
     fn un_niveau_sans_histoire_n_ouvre_rien() {
         for level in [
-            1, 2, 3, 5, 7, 9, 11, 12, 16, 17, 21, 22, 24, 26, 28, 29, 31, 40,
+            1, 2, 3, 5, 7, 9, 12, 16, 17, 21, 22, 24, 26, 28, 29, 31, 40, 45, 49,
         ] {
             let plan = story_plan(level, |_| true);
             assert!(plan.is_none(), "niveau {level}");

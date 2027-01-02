@@ -79,6 +79,11 @@ pub fn parse_village(text: &str) -> Result<Village, String> {
         let line = lines.get(li).ok_or("truncated object list")?;
         let mut it = line.split_whitespace();
         let name = it.next().ok_or("missing object name")?.to_string();
+        // `start_update3.data` et `start_dino.data` se terminent par une ligne
+        // `0` unique, comptée dans le nombre d'objets annoncé.
+        if name == "0" && it.clone().next().is_none() {
+            break;
+        }
         let mut nums = [0i32; 6];
         for (i, n) in nums.iter_mut().enumerate() {
             *n = it
@@ -105,6 +110,16 @@ pub fn parse_village(text: &str) -> Result<Village, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// `start_update3.data` et `start_dino.data` finissent par une ligne `0`
+    /// comptée dans le nombre d'objets annoncé : elle ferme la liste.
+    #[test]
+    fn ignore_la_ligne_zero_terminale() {
+        let txt = "0 0 11000 11000\r\n1\r\n0 0\r\n2\r\nenv_tree_m 13 13 0 0 0 -1\r\n0\r\n";
+        let v = parse_village(txt).unwrap();
+        assert_eq!(v.objects.len(), 1);
+        assert_eq!(v.objects[0].name, "env_tree_m");
+    }
 
     #[test]
     fn parses_a_small_village() {
