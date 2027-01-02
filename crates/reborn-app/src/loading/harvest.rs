@@ -5,6 +5,8 @@ use std::cell::RefCell;
 const TRAIL: usize = 15;
 #[derive(Clone, Copy, PartialEq)]
 enum Gain {
+    SnowRare,
+    Acorns,
     Coins,
     Xp,
 }
@@ -60,6 +62,8 @@ impl Random {
 impl Physics {
     fn anim(&self, kind: Gain, value: u64) -> usize {
         let (thresholds, indices) = match kind {
+            Gain::SnowRare => return 17,
+            Gain::Acorns => return 16, // 0071ffa0
             Gain::Coins => (self.coins, [7, 13, 14]),
             Gain::Xp => (self.xp, [4, 5, 6]),
         };
@@ -117,7 +121,7 @@ fn timeline(sprite: &Sprite, anim: usize) -> Option<Timeline<'_>> {
 impl Drops {
     pub(super) fn load(cache: &Path, get: impl Fn(u32) -> Option<f32>) -> Option<Self> {
         let sprite = Sprite::load(cache, 0, &[])?;
-        for anim in [4, 5, 6, 7, 13, 14, TRAIL] {
+        for anim in [4, 5, 6, 7, 13, 14, 16, 17, TRAIL] {
             timeline(&sprite, anim)?;
         }
         let cfg = Physics {
@@ -156,12 +160,51 @@ impl Drops {
             Production::Feed => Gain::Xp,
             Production::Attraction | Production::Collect => Gain::Coins,
         };
+        self.enqueue(
+            world,
+            scale,
+            kind,
+            amount,
+            matches!(action, Production::Attraction),
+            elapsed,
+        )
+    }
+
+    // 00712240 → 004e15ac, ramassage automatique seulement pour les pièces.
+    pub(super) fn snow_reward(
+        &self,
+        world: Vec2,
+        coins: i64,
+        acorns: i64,
+        rare: i64,
+        elapsed: u64,
+    ) {
+        for (amount, kind, auto) in [
+            (coins, Gain::Coins, true),
+            (acorns, Gain::Acorns, false),
+            (rare, Gain::SnowRare, false),
+        ] {
+            if amount > 0 {
+                self.enqueue(world, 0.5, kind, amount as u64, auto, elapsed);
+            }
+        }
+    }
+
+    fn enqueue(
+        &self,
+        world: Vec2,
+        scale: f32,
+        kind: Gain,
+        amount: u64,
+        automatic: bool,
+        elapsed: u64,
+    ) {
         self.pending.borrow_mut().push(Drop {
             world,
             screen_scale: scale,
             kind,
             amount,
-            automatic: matches!(action, Production::Attraction),
+            automatic,
             age: 0,
             last: elapsed,
             anim: self.cfg.anim(kind, amount),
@@ -201,6 +244,9 @@ impl Habitat {
             return;
         }
         match drop.kind {
+            Gain::SnowRare => self
+                .snow_balance
+                .set(self.snow_balance.get() + drop.amount as i64),
             Gain::Coins => {
                 let Some(family) = self.family.get() else {
                     return;
@@ -209,6 +255,9 @@ impl Habitat {
                 self.collected
                     .set(self.collected.get() + room.min(drop.amount as i64));
             }
+            Gain::Acorns => self
+                .clutter_acorns
+                .set(self.clutter_acorns.get() + drop.amount as i64),
             Gain::Xp => self.gain_xp(drop.amount, now),
         }
         drop.flight = Some((at, drop.age));
@@ -291,7 +340,11 @@ impl Habitat {
             if t < 1. {
                 let target = bar_position(
                     &self.rows,
-                    if d.kind == Gain::Coins { 59 } else { 16 },
+                    match d.kind {
+                        Gain::Coins => 59,
+                        Gain::Acorns => 60,
+                        Gain::SnowRare | Gain::Xp => 16,
+                    },
                     width,
                 );
                 let mut p = from.lerp(target, t);
@@ -354,6 +407,7 @@ fn harvest_journey() {
                         coins = d.amount;
                         assert_eq!(scene.habitat_start(), origin);
                     }
+                    Gain::SnowRare | Gain::Acorns => panic!("gain inattendu"),
                     Gain::Xp => {
                         xp = d.amount;
                         assert_ne!(scene.habitat_start(), origin);

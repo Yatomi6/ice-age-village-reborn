@@ -44,11 +44,15 @@ restaurées depuis `~/iav-cache`. Note :
 
 Échelle de rendu et de clic : `zoom × UI+0x11e50` avec `UI+0x11e50 = 0,5` au
 village (`004c78b8`/`004c7aa8`), et ressources créditées au tap (+1 partiel,
-+10 final). **2e passe** : pastille « pièce + montant » au-dessus de l'amas
-(montant exact de `FUN_00712240`, cf.
-[relais-amas-pastille](relais-amas-pastille.md), U105). Les tailles 1..3
-viennent de `46_001` (croissance). Notes :
-[relais-monticules-neige-2](relais-monticules-neige-2.md).
++10 final). **3e passe (recherche 283)** : la pastille permanente est retirée —
+l'original n'en accroche pas ; à la place, le tap joue l'animation de gain
+(`00712240` → `004e15ac` : animation 16 pour les glands, 17 pour le gland rare
+des paliers 299/300/301-303-304, ramassage automatique pour les pièces) avec
+laquelle le montant s'affiche. Le gland rare est gardé dans un solde distinct
+(`snow_balance`), sans conversion en cœurs ni en XP. Les tailles 1..3 viennent
+de `46_001` (croissance). Notes :
+[relais-monticules-neige-2](relais-monticules-neige-2.md),
+[283](../../research/283-cartes-et-reperes.md).
 
 ## Corrigés — essai propriétaire en attente (2 janvier 2027, 2e passe)
 

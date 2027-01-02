@@ -312,30 +312,6 @@ fn zone_bonus_targets(moving: usize, sites: &[Option<Site>]) -> Vec<(usize, i32)
         .collect()
 }
 
-/// Abaissement de la pastille de récolte, ajouté au terme de hauteur de
-/// `0070d28c` (`BADGE_LABEL_HEIGHT`, village.rs) avant l'échelle du zoom.
-///
-/// Provenance : retour du propriétaire, point 26 « trop basses » puis essai du
-/// lot `pastille-recolte` (`BADGE_LABEL_HEIGHT` `-90.5` → `-118`,
-/// `research/245-pastille-recolte.md` §7) : « les pastilles de récolte (œufs,
-/// etc.) sont un tout petit peu trop hautes », puis 2 janvier 2027 : « toujours
-/// un tout petit peu trop hautes ». Mesure retenue : **10 ± 1 px** (4 px au
-/// premier essai, insuffisant)
-/// dans le canevas de référence (`REFERENCE_HEIGHT` = 640), soit 8,8 px à
-/// `zoom = 2,2`, en gardant la même unité que la constante d'origine (terme
-/// monde × zoom, `fadd s1, s9, s0` sans négation : positif = descend).
-///
-/// S'applique à **toutes** les pastilles : production animale/attraction
-/// (`production_badge`) et nid (`egg_badge`), donc aussi le test de clic, qui
-/// relit le même point. Aucune constante de l'original n'est modifiée.
-pub(super) const BADGE_DROP: f32 = 10.;
-
-/// Terme de hauteur d'une pastille en px écran : `0070d28c` applique
-/// `[objet+0x350] × zoom` ; on y ajoute la correction mesurée `BADGE_DROP`.
-pub(super) fn badge_label_height(zoom: f32) -> f32 {
-    (BADGE_LABEL_HEIGHT + BADGE_DROP) * zoom
-}
-
 /// `.LANG` `MessageBuilding_Bonus` (`Bonus:\n+%i%%` en anglais,
 /// `Bonus :\n+ %i %%` en français) : `%i` reçoit le bonus cumulé, `%%` un `%`.
 pub(super) fn deco_bonus_text(template: &str, total: i32) -> String {
@@ -532,7 +508,10 @@ impl Projection {
             remaining?,
             self.objects.get(index)?.feeding,
         )?;
-        Some((frame, badge_point(pivot, offset, badge_label_height(zoom))))
+        Some((
+            frame,
+            badge_point(pivot, offset, self.badge_label_height(index, zoom)?),
+        ))
     }
 
     pub(in crate::loading) fn draw_drops(
@@ -1009,25 +988,6 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    /// La pastille est abaissée de `BADGE_DROP × zoom` par rapport au terme
-    /// `BADGE_LABEL_HEIGHT` seul (retour du propriétaire : « un tout petit peu
-    /// trop hautes »), à l'identique pour la production et pour le nid — les
-    /// deux passent par `badge_label_height`.
-    #[test]
-    fn the_badge_is_lowered_by_the_measured_drop() {
-        let pivot = [320., 480.];
-        let offset = [0., -34.];
-        for zoom in [1., 2.2] {
-            let before = badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom);
-            let after = badge_point(pivot, offset, badge_label_height(zoom));
-            assert_eq!(after[0], before[0]);
-            assert!((after[1] - before[1] - BADGE_DROP * zoom).abs() < 1e-4);
-            // Positif : la pastille descend (`y` écran croît vers le bas).
-            assert!(after[1] > before[1]);
-        }
-        assert!((badge_label_height(2.2) - (BADGE_LABEL_HEIGHT + BADGE_DROP) * 2.2).abs() < 1e-4);
-    }
 
     /// Élément de `21_001` réduit à son nom et à son type.
     fn modele(name: &str, type_: u16, subtype: u16) -> ElementDef {
@@ -2083,15 +2043,13 @@ fn enlever_habitat_journey() {
             assert!(drawn, "la scène reste peinte après le retrait");
             hud.draw(&screen, size, now + step * 16, None);
             let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as i32;
-            let picked =
-                screen
-                    .projection
-                    .as_mut()
-                    .unwrap()
-                    .pick(vec2(600., 400.), w, now, &mut hud, 0);
+            screen
+                .projection
+                .as_mut()
+                .unwrap()
+                .pick(vec2(600., 400.), w, now, &mut hud, 0);
             next_frame().await;
         }
-        let scene = screen.projection.as_ref().unwrap();
         get_screen_data().export_png(&format!("{root}/enlever-habitat.png"));
         assert!(hud.open_book());
         let scene = screen.projection.as_ref().unwrap();

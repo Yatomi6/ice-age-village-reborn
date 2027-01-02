@@ -412,8 +412,10 @@ pub(in crate::loading) struct Habitat {
     pending_rewards: std::cell::RefCell<std::collections::VecDeque<usize>>,
     quest_reward: std::cell::RefCell<Option<companion::QuestReward>>,
     quest_gains: Cell<[i64; 2]>,
-    /// Pièces et glands gagnés en tapant des amas de neige (`FUN_00712240`).
-    clutter_gains: Cell<[i64; 2]>,
+    /// Glands ramassés après nettoyage (00712240).
+    clutter_acorns: Cell<i64>,
+    // 00720e04 → 008085cc, solde natif 2 distinct des cœurs (3).
+    snow_balance: Cell<i64>,
     arrival: Cell<Option<(reborn_core::tutorial::PlacementClock, u64)>>,
     nest_times: Option<[i64; 2]>,
     instant_cap: Option<i64>,
@@ -1023,7 +1025,8 @@ impl Habitat {
             pending_rewards: Default::default(),
             quest_reward: Default::default(),
             quest_gains: Default::default(),
-            clutter_gains: Default::default(),
+            snow_balance: Default::default(),
+            clutter_acorns: Default::default(),
             nest_times,
             nest_dialog: None,
             land: land_dialog::Dialog::load(cache, lang),
@@ -2463,15 +2466,11 @@ impl Habitat {
         let game_now = p6_clock::now_ms();
         let level = self.game.borrow().level;
         let mut log = self.quests.borrow_mut();
-        let Some(tap) = scene.tap_clutter(p, width, now, game_now, level, &mut log) else {
+        let Some((tap, world, elapsed)) = scene.tap_clutter(p, width, now, game_now, level, &mut log) else {
             return false;
         };
         drop(log);
-        if tap.coins != 0 || tap.acorns != 0 {
-            let [coins, acorns] = self.clutter_gains.get();
-            self.clutter_gains
-                .set([coins + tap.coins, acorns + tap.acorns]);
-        }
+        self.drops.snow_reward(world, tap.coins, tap.acorns, tap.rare, elapsed);
         if let Some(quest) = &tap.quest {
             eprintln!("Amas de neige : quête {quest} terminée (00712240).");
         }
@@ -2524,6 +2523,8 @@ impl Habitat {
                 let mut game = self.game.borrow_mut();
                 game.level = target.max(1);
                 game.xp = 0;
+                drop(game);
+                self.debug_map_level(target, elapsed);
             }
             // Entrée QA 50 « Snow Pile x%d » de l'original : pose des amas
             // sans attendre le niveau 3 ni l'intervalle de spawn.
@@ -3183,9 +3184,7 @@ impl Habitat {
         let [coins, nuts] = self.quest_gains.get();
         wallet[0] += coins;
         wallet[1] += nuts;
-        let [clutter_coins, clutter_nuts] = self.clutter_gains.get();
-        wallet[0] += clutter_coins;
-        wallet[1] += clutter_nuts;
+        wallet[1] += self.clutter_acorns.get();
         wallet[0] += self.hatch_coins.get() - self.nursery_spent.get();
         wallet[0] = (wallet[0] + self.collected.get() - self.purchases[0] + grant[0])
             .min(reborn_core::simulation::WALLET_MAX as i64);

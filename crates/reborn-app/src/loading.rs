@@ -2177,6 +2177,7 @@ impl LoadingScreen {
                     scene.sync_births(hud, now);
                     // Amas de neige (`006757b0`/`00712080`) : gate niveau ≥ 3
                     // et jeu libre (`can_edit`), horloge de jeu (`p6_clock`).
+                    scene.player_level.set(hud.level());
                     scene.tick_clutter(p6_clock::now_ms(), hud.level(), hud.can_edit());
                     scene.update_camera(now, hud.step(), hud.framing_purchase());
                     if let Some((effect, age)) = hud.effect(ms) {

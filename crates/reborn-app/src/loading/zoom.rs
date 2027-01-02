@@ -74,7 +74,8 @@ impl Projection {
             self.drag = None;
             return true;
         }
-        let wheel = mouse_wheel().1;
+        // Un événement X11 vaut un cran. Wayland livre une distance (recherche 283).
+        let wheel = mouse_wheel().1.clamp(-1., 1.);
         if wheel != 0. && self.drag.is_none() {
             self.passage.last_zoom.set(Some(wheel_zoom(current, wheel)));
         }

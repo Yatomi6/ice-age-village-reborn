@@ -62,6 +62,21 @@ pub fn buyable(owned: &[(i32, i32)], parcel: (i32, i32)) -> bool {
     inside_grid(parcel) && !owned.contains(&parcel) && adjacent(owned, parcel)
 }
 
+/// 004bba68 limite les deux axes à la carte effectivement ouverte.
+pub fn buyable_on_map(map: u8, owned: &[(i32, i32)], parcel: (i32, i32)) -> bool {
+    let side = match map {
+        1 => 42,
+        2 => 56,
+        3 => 70,
+        4 => SIDE,
+        _ => return false,
+    };
+    parcel.0 <= side - PARCEL_WIDTH
+        && parcel.1 <= side - PARCEL_HEIGHT
+        && parcel_at(parcel) == Some(parcel)
+        && buyable(owned, parcel)
+}
+
 /// Indice `21_000` du prix d'une extension, monde glace, glands (`0051713c`
 /// avec `param_2 = 1`, `param_3 = 1`, `UI + 0x11fe8` nul).
 ///
@@ -111,16 +126,36 @@ pub fn price(settings: &[IndexedFloat], count: i64) -> Option<i64> {
 /// Prix dans la monnaie demandée (`true` = glands, `false` = pièces).
 pub fn price_for(settings: &[IndexedFloat], count: i64, acorns: bool) -> Option<i64> {
     let key = price_key_for(count, acorns)?;
-    let value = settings
-        .iter()
-        .find(|record| record.index == key)?
-        .value;
+    let value = settings.iter().find(|record| record.index == key)?.value;
     (value.is_finite() && value >= 0.).then_some((value as i64).max(0))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn expansion_stops_at_each_map_edge() {
+        for (map, count) in [(1, 18), (2, 32), (3, 50), (4, 98)] {
+            let mut plots = vec![(0, 0)];
+            let mut i = 0;
+            while i < plots.len() {
+                for p in neighbours(plots[i]) {
+                    if buyable_on_map(map, &plots, p) {
+                        plots.push(p);
+                    }
+                }
+                i += 1;
+            }
+            assert_eq!(plots.len(), count);
+            if map < 4 {
+                assert!(plots
+                    .iter()
+                    .flat_map(|&p| neighbours(p))
+                    .any(|p| buyable_on_map(map + 1, &plots, p)));
+            }
+        }
+    }
 
     fn settings(pairs: &[(u32, f32)]) -> Vec<IndexedFloat> {
         pairs

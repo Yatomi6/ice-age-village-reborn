@@ -127,7 +127,9 @@ fn story_plan(level: u32, seen: impl Fn(u32) -> bool) -> Option<Plan> {
     }
     CHAIN_STORY
         .iter()
-        .find(|row| level >= row.0 && !seen(row.1))
+        .filter(|row| level >= row.0 && !seen(row.1))
+        // Le palier de carte prime sur les conversations en retard.
+        .min_by_key(|row| !(row.0 == level && matches!(row.2, 100..=102)))
         .map(|&(_, flag, series, lines)| Plan {
             series,
             lines,
@@ -143,6 +145,7 @@ struct Transition {
     flag: u32,
     targets: &'static [(i32, i32)],
     began: Option<u64>,
+    scrat_ms: u64,
     origin: Cell<Option<(Vec2, f32)>>,
 }
 
@@ -159,12 +162,13 @@ impl Transition {
             flag,
             targets,
             began: None,
+            scrat_ms: 0,
             origin: Cell::new(None),
         })
     }
     fn switch_at(&self) -> u64 {
         if self.map == 2 {
-            1000 + 2500
+            1000 + self.scrat_ms.max(2500)
         } else {
             0
         }
@@ -184,8 +188,8 @@ impl Transition {
             let t = age.min(1000) as f32 / 1000.;
             scene.story_camera(
                 from.lerp(point((-4, 7)), t),
-                zoom + (1.7 - zoom) * t,
-                age >= 1000,
+                zoom + (2.2 - zoom) * t,
+                (1000..3500).contains(&age),
             );
             if age >= 1000 {
                 scene.scrat_at(clock.saturating_sub(age - 1000));
@@ -405,12 +409,49 @@ impl Habitat {
         true
     }
 
+    // Un saut QA franchit les paliers précédents sans rejouer leurs dialogues.
+    // Au niveau exact, c'est la transition qui doit encore changer la carte.
+    pub(super) fn debug_map_level(&self, level: u32, now: u64) {
+        let mut map = 1;
+        let mut play = false;
+        for (threshold, flag, next) in [(11, 0x13, 2), (43, 0x14, 3), (50, 0x15, 4)] {
+            if level > threshold || (level == threshold && self.levels.story_flag(flag)) {
+                if !self.levels.story_flag(flag) {
+                    self.levels.set_story_flag(flag);
+                }
+                map = next;
+            } else {
+                self.levels.story_flags.borrow_mut().retain(|&f| f != flag);
+                play |= level == threshold;
+            }
+        }
+        self.levels.map_level.set(map);
+        self.levels.opened.set(None);
+        *self.levels.story.borrow_mut() = if play {
+            self.story_for(level, now)
+        } else {
+            None
+        };
+    }
+
     fn story_for(&self, level: u32, now: u64) -> Option<Story> {
         let plan = story_plan(level, |id| self.levels.story_flag(id))?;
         let start = now + plan.wait;
-        let transition = plan
+        let mut transition = plan
             .flag
             .and_then(|flag| Transition::new(plan.series, flag));
+        if let Some(t) = transition.as_mut().filter(|t| t.map == 2) {
+            use reborn_core::anim::{Timeline, DEFAULT_TICK_MS};
+            let header = super::super::load_header(&self.quest_cache, "58_004")
+                .or_else(|| super::super::load_header(&self.quest_cache, "58.pak_004"))?;
+            t.scrat_ms = Timeline::new(
+                *header.anims.first()?,
+                &header.aframes,
+                header.frames.len(),
+                DEFAULT_TICK_MS,
+            )?
+            .cycle_ms();
+        }
         let (popup, lines) = if transition.is_some() {
             let key = if plan.series == 100 {
                 "Dialog_BGTransition_Popup".to_owned()
@@ -474,6 +515,13 @@ mod tests {
         // Hors table : refusé, comme avant.
         assert_eq!(sheet_factor(702), Some(1.));
         assert_eq!(sheet_factor(999), None);
+    }
+
+    #[test]
+    fn transitions_prioritaires_sans_dialogue_prealable() {
+        for (level, series) in [(11, 100), (43, 101), (50, 102)] {
+            assert_eq!(story_plan(level, |_| false).unwrap().series, series);
+        }
     }
 
     #[test]
@@ -705,7 +753,7 @@ fn level_journey() {
                 now += 1000;
                 hud.release_at(size, button, now, None);
                 if level == 11 && i == 0 {
-                    now += 8500;
+                    now += 10224;
                     hud.transition_frame(screen.projection.as_ref().unwrap(), now, now);
                 }
             }
@@ -727,17 +775,16 @@ fn transitions_en_jeu() {
         scene.passage.begin(0);
         scene.update_camera(1900, Stage::Exhausted, false).unwrap();
         let plots = scene.open_plots().to_vec();
-        let hud = screen.preview.as_ref().unwrap();
-        hud.levels.set_story_flag(0x10);
+
         let mut now = 10000;
         for (level, map, switch, resume, count) in [
-            (11, 2, 3500, 8500, 7),
+            (11, 2, 5224, 10224, 7),
             (43, 3, 0, 5000, 6),
             (50, 4, 0, 10000, 4),
         ] {
+            let hud = screen.preview.as_mut().unwrap();
+            hud.debug_command(crate::debug_menu::Command::SetLevel(level), now, None);
             let hud = screen.preview.as_ref().unwrap();
-            let story = hud.story_for(level, now).unwrap();
-            *hud.levels.story.borrow_mut() = Some(story);
             assert_eq!(hud.map_level(), map - 1);
             let capture = |screen: &LoadingScreen, age: u64, label: &str| {
                 let scene = screen.projection.as_ref().unwrap();
@@ -756,7 +803,15 @@ fn transitions_en_jeu() {
             };
             capture(&screen, 0, "intro");
             assert!(hud.release_level(Vec2::ZERO, 960, now));
-            for age in [0, 1500, 3499, 3500, resume - 1000, resume] {
+            for age in [
+                0,
+                1500,
+                3499,
+                switch.max(3500) - 1,
+                switch.max(3500),
+                resume - 1000,
+                resume,
+            ] {
                 screen.reload_map_if_needed(now + age + 2000);
                 assert_eq!(screen.map_shown, if age < switch { map - 1 } else { map });
                 let scene = screen.projection.as_ref().unwrap();
@@ -765,7 +820,13 @@ fn transitions_en_jeu() {
                 if map == 2 && age >= switch {
                     assert!(scene.placement_world("spe_pirate").is_some());
                 }
-                if age == 1500 || age == 3499 || age == resume - 1000 || age == resume {
+                if age == 1500
+                    || age == 3499
+                    || age == switch
+                    || age + 1 == switch
+                    || age == resume - 1000
+                    || age == resume
+                {
                     capture(&screen, age, &age.to_string());
                 }
             }

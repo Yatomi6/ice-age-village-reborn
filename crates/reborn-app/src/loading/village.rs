@@ -25,7 +25,6 @@ pub(super) mod panorama;
 mod walkers;
 #[path = "zoom.rs"]
 mod zoom;
-pub(in crate::loading) use clutter::Tap;
 use movement::{Edit, Site};
 
 // 0052f40c, 0065bfd0, 0065c000, profil standard.
@@ -177,13 +176,7 @@ const DECO_ZONE_PASSES: i32 = 5;
 /// au clic (`0073cb08` se teste sur le rectangle de ce même sprite).
 /// `0073dc34` est appelée par `0071eae8` et `0071ec94` juste après la pose du
 /// drapeau : le test au dessin donne le même résultat à l'image près.
-/// Demande du propriétaire (2 janvier 2027) : « on voit toujours les bulles
-/// de quêtes depuis trop dézoomé ». Le seuil de `0073dc34` (0,85) laissait la
-/// bulle visible jusqu'au dernier cran de dézoom (0,7..0,85) ; il est relevé à
-/// 1,2, soit le palier de zoom où le village reste lisible (`zoom` 0,7 → 2,5
-/// par crans : 0,857 au 19e cran, 1,205 au 10e). Seuil hors source : la valeur
-/// d'origine reste 0,85 dans `0073dc34`, la décision est celle du propriétaire.
-const QUEST_BUBBLE_MIN_ZOOM: f32 = 1.2;
+const QUEST_BUBBLE_MIN_ZOOM: f32 = 0.85;
 
 // 00714b4c : la bulle de bonus est peinte en police 0x51b = atlas 1_001,
 // blanc (palette 0) avec une ombre noire (palette 0xC) d'un pixel à alpha
@@ -192,13 +185,6 @@ const QUEST_BUBBLE_MIN_ZOOM: f32 = 1.2;
 const DECO_BUBBLE_FONT: &str = "1_001";
 const DECO_BUBBLE_SHADOW_ALPHA: f32 = 85. / 255.;
 const DECO_BUBBLE_SHADOW_OFFSET: f32 = 1.;
-/// Demande du propriétaire (31 décembre 2026) : « les pourcentages affichés
-/// pendant le déplacement doivent être un peu plus bas ». Aucune source ne
-/// porte ce décalage : il s'ajoute à la formule de `00714b4c`
-/// (`y = +0x268 + rect.y × facteur × DAT_019ac320 × UI+0x11e50 − 2 × hauteur
-/// de police`, ombre à +1 px). Six pixels ne suffisaient pas (2 janvier 2027 :
-/// « toujours affichés bien trop haut ») : le décalage passe à 24 px d'écran.
-const DECO_BUBBLE_DROP: f32 = 24.;
 
 /// Échelle du monde à l'étape `stage`. Au repos, `zoom` seul (01658680).
 /// Passes de peinture du village. L'ombre des oiseaux est la **seconde** :
@@ -330,8 +316,16 @@ const SHOP_BACKDROP_CELL: [f32; 2] = [48., 24.];
 /// Le coin de fin reçoit en plus `3 × DAT_01986848` / `3 × DAT_0198684c`
 /// (00663794, +144 et +72).
 fn shop_backdrop_corners(center: [f32; 2], zoom: f32, anchor: [f32; 2]) -> [[f32; 2]; 2] {
-    let start = GRID.project(SHOP_BACKDROP_CORNERS[0]).map(|v| v as f32);
-    let end = GRID.project(SHOP_BACKDROP_CORNERS[1]).map(|v| v as f32);
+    backdrop_corners(SHOP_BACKDROP_CORNERS, center, zoom, anchor)
+}
+fn backdrop_corners(
+    corners: [[f32; 2]; 2],
+    center: [f32; 2],
+    zoom: f32,
+    anchor: [f32; 2],
+) -> [[f32; 2]; 2] {
+    let start = GRID.project(corners[0]).map(|v| v as f32);
+    let end = GRID.project(corners[1]).map(|v| v as f32);
     let end = [
         end[0] + 3. * SHOP_BACKDROP_CELL[0],
         end[1] + 3. * SHOP_BACKDROP_CELL[1],
@@ -375,9 +369,9 @@ fn shop_backdrop_tiles(
 /// 0071eae8 : la bulle (`+0x2a6`) n'existe que pour l'acteur dont le numéro
 /// `+0x340` vaut le porteur de la quête ouverte. Un objet sans numéro d'acteur
 /// (décor, habitat, oiseau) n'en porte jamais.
-fn carries_marker(marker: Option<quest::Offer>, actor: Option<u32>) -> bool {
+fn carries_marker(marker: Option<quest::Offer>, actor: Option<u32>, zoom: f32) -> bool {
     match (marker, actor) {
-        (Some(marker), Some(actor)) => marker.actor == actor,
+        (Some(marker), Some(actor)) => marker.actor == actor && zoom > QUEST_BUBBLE_MIN_ZOOM,
         _ => false,
     }
 }
@@ -535,179 +529,6 @@ fn badge_pose(
     ))
 }
 
-/// Écart, en pixels d'écran, entre le sommet de l'amas et la pastille
-/// « pièce + montant » que le propriétaire a demandée le 2 janvier 2027.
-///
-/// **Composition hors source** : l'original n'accroche aucune pastille à un
-/// amas (l'amas n'a pas de champ de hauteur d'étiquette comparable à
-/// `[objet+0x350]`), il annonce la récompense par `0084cc10` au moment de la
-/// tape. Les deux éléments sont sourcés (bulle + pièce `24_004` animation 0x2e
-/// de `0070fd9c`, montant de `clutter::next_tap_coins`), seule cette marge de
-/// 8 px est un choix de composition, consigné dans
-/// `docs/progress/relais-amas-pastille.md` et `UNKNOWNS.md`.
-const PILE_BADGE_GAP: f32 = 8.;
-
-/// Décalage horizontal, en pixels d'écran, du montant par rapport au point de
-/// la pastille : la bulle `24_004` (module 221, 60 × 61) est posée à
-/// `(−29, −30)` ; son bord droit tombe donc à `+31`.
-const PILE_BADGE_TEXT_GAP: f32 = 31. + 4.;
-
-/// `0070fd9c` (pastille de récolte) + sommet de l'image courante de l'amas :
-/// la bulle est posée juste au-dessus de l'amas, à `quest::SCALE` (1,0), comme
-/// pour un habitat. Le sommet vient des bornes de la frame courante de
-/// `46_001`, multipliées par `clutter::SCALE` et le zoom de projection —
-/// l'échelle à laquelle l'amas est peint (`village.rs`, branche amas).
-fn pile_badge(
-    header: &reborn_formats::bsprite::BspriteHeader,
-    sheet: &reborn_formats::bsprite::BspriteHeader,
-    animation: usize,
-    age: u64,
-    pivot: [f32; 2],
-    zoom: f32,
-) -> Option<(usize, [f32; 2])> {
-    let (frame, offset) = badge_pose(header, 0, false)?;
-    let anim = *sheet.anims.get(animation)?;
-    let timeline = Timeline::new(anim, &sheet.aframes, sheet.frames.len(), DEFAULT_TICK_MS)?;
-    let current = timeline.sample(age, 0).frame?;
-    let bounds = sheet.frames.get(current)?.bounds?;
-    let top = pivot[1] + f32::from(bounds.y) * clutter::SCALE * zoom;
-    Some((
-        frame,
-        badge_point(pivot, offset, top - pivot[1] - PILE_BADGE_GAP),
-    ))
-}
-
-/// Métrique `y` du **second** créneau (`k = 1`) de la police de l'étiquette de
-/// nom, en pixels de police, négative : le bord haut d'une ligne est 22 px
-/// au-dessus de son pivot.
-///
-/// `m_k = 0078b8e8(font, glyphe, k)` (ELF `68b8e8`) :
-/// `index = ((i16 *)font+0x1f0)[glyphe] + k`, puis la métrique signée
-/// `((i16 *)font+0x210)[index]` (drapeau `font+0x2c1` bit 2 levé : `0x0d` dans
-/// l'en-tête `0x28090d39`), multipliée par `font+0x254` et tronquée.
-///
-/// Table décodée dans le blob de police ASCII du cache (`blobs/1_000.bin`, la
-/// police de l'étiquette de nom : `def+0xb8` = famille, `def+0x12c` = 100 →
-/// `006e1f58` = créneau 0 de l'archive 46 = `1_000`) :
-///
-/// - section des métriques (`00789b74`) : compte `u16` à l'octet **2146**
-///   (763), puis 763 enregistrements de 6 octets `[u8, u16 x, u16 y, u8]` à
-///   partir de **2148** ;
-/// - section d'index (`0078a11c`) : compte `u16` à l'octet **6726** (312),
-///   puis 312 enregistrements de 4 octets **`[u8 lignes, u8, u16 base]`** à
-///   partir de **6728** (`0078a11c` : `*(u8*)(+0x98) = rec[0]`,
-///   `*(u16*)(+0x1f0) = *(u16*)(rec + 2)`) ; la métrique du glyphe `p` au
-///   créneau `k` est `y[base(p) + k]`, `base(p) = 2p + 1`.
-///
-/// Valeurs : `y` vaut **0 pour 311 des 312 glyphes à `k = 0`** et **-22 pour
-/// 175 d'entre eux à `k = 1`** (les autres : -17, -24, -25, -23…, et +13 pour
-/// le glyphe 2). La table `x` du même enregistrement porte les avances,
-/// contrôlées sur les largeurs connues (`i` = 6, `W` = 21, `m` = 20, `I` = 5).
-/// Les sept autres polices latines donnent **-25 / -28 / -40 / -11 / -21 /
-/// -23 / -8** pour le même créneau `k = 1` (`1_001` … `1_009`) ; **-40 est le
-/// minimum atteignable** et c'est la valeur de `1_003`, la seule police dont
-/// `y(k = 1)` descend jusque-là.
-const LABEL_METRIC_Y: f32 = -22.;
-
-/// Métrique `y` du créneau `k = 1` de la police **de la définition**
-/// (`006660c8` = famille, `00665f6c` = taille, `00666220` = glyphe), celle des
-/// deux candidats `m_dernière + m_0` et `m_dernière + m_1` de `0070bdd0`.
-///
-/// `-40` est le minimum des huit tables de métriques latines du cache
-/// (`1_003`, 69 glyphes sur 312) : c'est la borne basse que le lot 160 avait
-/// déjà relevée (`h` « entre -30 et -62 »). Le glyphe exact de la définition
-/// (`v132` = 4 pour `ani_sloth`, `21_001`) n'est pas résolu : la table
-/// code → glyphe (`font+0x230`) du blob de police est **vide** (compte `u16`
-/// nul à l'octet 10474, images à 10476).
-const VALUE_METRIC_Y: f32 = -40.;
-
-/// Hauteur mesurée de l'étiquette de nom (`[objet+0x350]`, écrite par
-/// `0070bdd0`), en pixels de police et **négative** : le bord haut de
-/// l'étiquette est au-dessus du pivot.
-///
-/// `0070bdd0` (fin, `0070c0d0`–`0070c470`) prend le **minimum** de trois
-/// candidats :
-///
-/// - `rect.y` du glyphe, `0078baac(sprite +0x110, glyphe, 0, rect, 0)` :
-///   `rect[1]` viendrait de la table de plages `font+0x1f8` — **jamais
-///   allouée** pour les polices du cache (voir plus bas), donc jamais écrite ;
-/// - `m_dernière + m_0` et `m_dernière + m_1`, où `m_0` / `m_1` sont les deux
-///   premiers créneaux du glyphe de **`def+0x132`** (`00666220`) dans la police
-///   `def+0xd0` / `def+0x130`, et `m_dernière` le créneau `(1 < lignes)` du
-///   glyphe `def+0x12e + 2` dans la police de l'étiquette.
-///
-/// **Le créneau de `m_dernière` est `k = 1`, pas `k = 0`.** `lignes` vient de
-/// `0078b638` (ELF `78b638`) : `*(u8 *)(*(long *)(font + 0x98) + glyphe)`, et
-/// `0078a11c` remplit `font+0x98` avec le **premier octet de chaque
-/// enregistrement d'index** — la valeur 2 pour tous les glyphes ordinaires du
-/// blob `1_000` (3 pour le premier, 0/4 pour quelques-uns). `1 < 2` est vrai :
-/// `m_dernière = y(k = 1) = -22`, et non `y(k = 0) = 0`.
-///
-/// Le lot `pastille-position-3` avait lu `lignes = 1` et donc `k = 0` : il
-/// obtenait `min(rect.y, 0 + 0, 0 + (-22)) = -22`. Avec `k = 1` :
-///
-/// ```text
-/// m_dernière = -22, m_0 = 0, m_1 = -40
-/// h = min(rect.y, -22 + 0, -22 + (-40)) = min(rect.y, -22, -62) = -62
-/// ```
-///
-/// Le lot 160 prenait `m_1 = m_dernière = -22` (`h = -44`), en supposant que
-/// les deux candidats venaient de la **même** police. Ils viennent de deux
-/// polices différentes (`def+0xb8` + `def+0x12c` pour `m_dernière`,
-/// `006660c8` / `00665f6c` pour `m_0` / `m_1`) : voir `VALUE_METRIC_Y`.
-///
-/// **Le premier candidat `rect.y` n'est pas lisible.** `0078baac` sort
-/// immédiatement quand `font+0x200 == 0` (ELF `68bab0` : `ldr x8, [x0, #0x200]`
-/// puis `cbz x8, retour`), et cette table de plages n'est **jamais allouée**
-/// pour les polices du cache : `0078a11c` ne la construit que si
-/// `*(char *)(font + 0x2c1) < 0`, or l'en-tête `0x28090d39` donne `+0x2c1 =
-/// 0x0d`. Le créneau de pile `sp + 0x64` qui reçoit `rect[1]` **n'est écrit
-/// nulle part avant sa lecture** : le désassemblage brut de `0070bdd0` ne
-/// contient que `add x3, sp, #0x60` (ELF `60c0dc`, l'argument de `0078baac`)
-/// et `ldr w8, [sp, #0x64]` (ELF `60c39c`, le `csel` du minimum). `h` vaut
-/// donc `min(pile non initialisée, -22, -62)` : la valeur que le jeu obtient
-/// réellement ne se déduit pas du binaire, elle se mesure sur l'original.
-///
-/// **Mesure sur les captures de l'original** (hors dépôt) — relevé refait au
-/// lot 166 par masques de couleur sur les **huit** pastilles de
-/// `screenshot-2026-12-26_22-03-58` (et les sept de `22-04-38`, mêmes
-/// abscisses au dixième) :
-///
-/// - les abscisses forment un réseau de pas **45,0 px de canevas** = `24 ×
-///   zoom` (`0065bfe4`), d'où le **zoom du village de l'original : 1,884 ±
-///   0,012** dans le canevas 960 × 600 (2,292 px par maille en 1168 × 730) ;
-/// - les ordonnées forment le réseau `12 × zoom` = 22,6 px : le point de pose
-///   de l'habitat est un multiple de 12 en mailles, et la pastille tombe
-///   `34 + |h| × zoom` px de canevas au-dessus. Le pas de 12 donne deux
-///   candidats seulement : **|h| = 81,6 ou 93,6**, soit `|h| = 88 ± 6`.
-///
-/// `h` n'est donc **pas** le levier : la constante courante est déjà au milieu
-/// de la seule plage mesurable. Ce que la mesure met en évidence, c'est que
-/// l'écart pastille ↔ habitat dépend de l'échelle du **monde** : le client
-/// rend à `zoom / 640 = 3,44·10⁻³` par pixel quand l'original est à
-/// `1,884 / 600 = 3,14·10⁻³` (9,5 % de plus). Comme l'habitat est peint à
-/// `zoom × 0,5 × facteur` (`004c78b8`) et la pastille à l'échelle **fixe 1,0**
-/// (`008565e4(0x3f800000)`) avec un aframe **fixe** de 34 px, un monde 9,5 %
-/// plus grand fait grossir l'habitat sans écarter la pastille : elle se lit
-/// « trop bas ». Voir `research/166-pastille-position-6.md`.
-///
-/// La hauteur retenue est le point de la mesure ramené au repère du client :
-/// `34 / zoom + |h| = 106 ± 6` mailles avec `zoom = 2,2` → **|h| = 90,5**.
-///
-/// **Relève du lot `pastille-recolte` : le propriétaire voit encore la pastille
-/// trop basse après `-90.5`, et deux lots de plus n'ont pas suffi.** Le relevé
-/// refait sur `screenshot-2026-12-26_22-03-58` (l'habitat bonhomme de neige :
-/// pièce à `y = 505`, coin bas de l'empreinte à `y = 728`, soit 185 px de
-/// canevas, `|h| ≈ 80`) et sur notre propre rendu (la pastille du tutoriel à
-/// `y = 150`, le coin bas de son empreinte à `y = 468`, soit 233 px de canevas
-/// = `34 + 90,5 × 2,2`) ne donnent **pas** le sens que le propriétaire décrit :
-/// notre pastille est déjà plus haut que celle de l'original. L'écart de
-/// lecture vient du point de pose : le coin bas de l'empreinte du bonhomme de
-/// neige est peut-être hors champ, ce qui rendrait `|h|` bien plus grand que
-/// 80. La valeur retenue suit donc l'essai du propriétaire, seul juge, et
-/// `research/245-pastille-recolte.md` porte le conflit de mesures.
-const BADGE_LABEL_HEIGHT: f32 = -118.;
-
 /// Position écran de la pastille : point projeté de l'habitat (`0073c1b0`,
 /// 008565dc) plus le déplacement de l'aframe fois l'échelle de l'objet, qui
 /// vaut 1,0 (`008565e4`, `quest::SCALE`).
@@ -716,9 +537,6 @@ const BADGE_LABEL_HEIGHT: f32 = -118.;
 /// `DAT_019ac320 × UI+0x11e50 × [objet+0x350]` (`fadd s1, s9, s0` à l'ELF
 /// `60d350`, sans négation : un terme positif descend, un terme négatif monte).
 /// `label_height` est ce terme, déjà converti en pixels écran : l'échelle
-/// `DAT_019ac320` est celle de la projection elle-même (00869bcc,
-/// `[monde+0x38]`), `UI+0x11e50` est le zoom, et `[objet+0x350]` la hauteur
-/// mesurée de l'étiquette de nom (`BADGE_LABEL_HEIGHT`).
 ///
 /// Vérifié en désassemblage brut (ELF `60d28c`–`60d3fb`) : **un seul `fadd`**
 /// (`60d350`, `fadd s1, s9, s0`) et `mov v0.16b, v8.16b` pour l'abscisse. Aucun
@@ -876,6 +694,9 @@ struct ScratFx {
 }
 
 pub(super) struct Projection {
+    map_index: u8,
+    pub(super) player_level: std::cell::Cell<u32>,
+    pirate_action: std::cell::Cell<(u64, Option<usize>)>,
     egg_pause: Option<u64>,
     egg_badges: Option<[usize; 2]>,
     pan: std::cell::Cell<Option<Pan>>,
@@ -1701,6 +1522,9 @@ impl Projection {
             } else {
                 None
             },
+            map_index: index,
+            player_level: Default::default(),
+            pirate_action: Default::default(),
             ground_frames,
             plots,
             plot_layers,
@@ -1767,7 +1591,7 @@ impl Projection {
         ];
         let cell = GRID.cell([world[0] as i32, world[1] as i32])?;
         let parcel = reborn_core::land::parcel_at((cell[0], cell[1]))?;
-        reborn_core::land::buyable(&self.plots, parcel).then_some(parcel)
+        reborn_core::land::buyable_on_map(self.map_index, &self.plots, parcel).then_some(parcel)
     }
 
     /// `0052e054` : Scrat casse la glace de la case `(0, 14)` — planche
@@ -1812,7 +1636,7 @@ impl Projection {
     /// `0051744c` : lance l'animation d'ouverture (`58_004`, animation 0) sur
     /// la parcelle avant de la libérer (`004e590c` → `0050f44c`).
     pub(in crate::loading) fn start_land_reveal(&mut self, parcel: (i32, i32), now: u64) -> bool {
-        if !reborn_core::land::buyable(&self.plots, parcel) {
+        if !reborn_core::land::buyable_on_map(self.map_index, &self.plots, parcel) {
             return false;
         }
         let Some(sheet) = self.sheets.get(&604) else {
@@ -1861,7 +1685,7 @@ impl Projection {
     /// sol et met la grille à jour. Les voisines deviennent achetables par
     /// `land::buyable`. Refuse tout ce qui n'est pas achetable.
     pub(in crate::loading) fn buy_land(&mut self, parcel: (i32, i32)) -> bool {
-        if !reborn_core::land::buyable(&self.plots, parcel) {
+        if !reborn_core::land::buyable_on_map(self.map_index, &self.plots, parcel) {
             return false;
         }
         self.plots.push(parcel);
@@ -2076,6 +1900,45 @@ impl Projection {
         self.family
     }
 
+    // 0070bdd0 et 0070d28c, recherche 283.
+    fn badge_label_height(&self, index: usize, zoom: f32) -> Option<f32> {
+        let obj = self.objects.get(index)?;
+        let building = self.sheets.get(&obj.sheet)?;
+        let mut height = Self::rect_y(building, obj.animation)?;
+        if let Some(family) = self.occupants(index) {
+            let offsets = |sheet: &Sheet, anim: usize| -> Option<[f32; 2]> {
+                let h = &sheet.header;
+                let af = h
+                    .aframes
+                    .get(usize::from(h.anims.get(anim)?.first_aframe))?;
+                let f = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
+                let parts = h
+                    .fmodules
+                    .get(usize::from(f.first_fmodule)..)?
+                    .get(..usize::from(f.fmodule_count))?;
+                let y = |k: usize| Some((f32::from(parts.get(k)?.y) * sheet.factor).trunc());
+                Some([y(0)?, y(usize::from(parts.len() > 1))?])
+            };
+            let [a, b] = offsets(building, obj.animation)?;
+            let animal = offsets(self.sheets.get(&family.sheet)?, family.base + 2)?[1];
+            height = height.min(a.min(b) + animal);
+        }
+        Some(height * zoom * 0.5)
+    }
+
+    // 0078baac écrit quatre zéros si le cadre ne porte aucun rectangle.
+    fn rect_y(sheet: &Sheet, animation: usize) -> Option<f32> {
+        let h = &sheet.header;
+        let af = h
+            .aframes
+            .get(usize::from(h.anims.get(animation)?.first_aframe))?;
+        let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
+        if frame.rect_count == 0 && !h.rects.is_empty() {
+            return Some(0.);
+        }
+        Some((f32::from(Self::first_rect(sheet, animation)?.y) * sheet.factor).trunc())
+    }
+
     fn first_rect(sheet: &Sheet, animation: usize) -> Option<&reborn_formats::bsprite::Rect> {
         let h = &sheet.header;
         let anim = h.anims.get(animation)?;
@@ -2158,12 +2021,13 @@ impl Projection {
         self.candidate = previous.candidate.take();
         self.inventory = std::mem::take(&mut previous.inventory);
         std::mem::swap(&mut self.clutter, &mut previous.clutter);
+        self.restore_piles();
+        self.player_level.set(previous.player_level.get());
         for (id, sheet) in std::mem::take(&mut previous.sheets) {
             self.sheets.entry(id).or_insert(sheet);
         }
         self.passage = std::mem::take(&mut previous.passage);
         self.pan.set(previous.pan.get());
-        self.scrat_fx.set(previous.scrat_fx.get());
     }
 
     /// Outil de capture : centre la caméra sur une position monde.
@@ -2580,15 +2444,12 @@ impl Projection {
             let Some(sheet) = self.sheets.get(&obj.sheet) else {
                 continue;
             };
-            let Some(rect) = Self::first_rect(sheet, obj.animation) else {
+            let Some(rect_y) = Self::rect_y(sheet, obj.animation) else {
                 continue;
             };
             let pivot = screen(obj.world, center, zoom, anchor);
             // 00714b4c : y = +0x268 + rect.y × facteur × DAT_019ac320 × UI+0x11e50
-            // − 2 × hauteur de police. `DECO_BUBBLE_DROP` est la demande du
-            // propriétaire (décalage vers le bas, hors source).
-            let top = pivot[1] + f32::from(rect.y) * sheet.factor * zoom - 2. * face.line_height
-                + DECO_BUBBLE_DROP;
+            let top = (pivot[1].trunc() + rect_y * zoom * 0.5 - 2. * face.line_height).trunc();
             let text = movement::deco_bonus_text(template, total);
             for (delta, tint, alpha) in [
                 (DECO_BUBBLE_SHADOW_OFFSET, [0.; 3], DECO_BUBBLE_SHADOW_ALPHA),
@@ -2596,77 +2457,7 @@ impl Projection {
             ] {
                 let mut item = Item::new(
                     Content::Text(&font, &text, Align::Center),
-                    [pivot[0] + delta, top + delta],
-                );
-                item.scale = [1.; 2];
-                item.effect.alpha = alpha;
-                for d in compose(view, &[item]) {
-                    let [x, y] = d.destination.origin;
-                    let [w, h] = d.destination.size;
-                    if x + w < 0. || y + h < 0. || x >= size[0] as f32 || y >= size[1] as f32 {
-                        continue;
-                    }
-                    draw_texture_ex(
-                        &face.texture,
-                        x,
-                        y,
-                        Color::new(tint[0], tint[1], tint[2], d.alpha),
-                        DrawTextureParams {
-                            source: Some(Rect::new(
-                                d.source.origin[0],
-                                d.source.origin[1],
-                                d.source.size[0],
-                                d.source.size[1],
-                            )),
-                            dest_size: Some(vec2(w, h)),
-                            flip_x: d.flags & 1 != 0,
-                            flip_y: d.flags & 2 != 0,
-                            ..Default::default()
-                        },
-                    );
-                }
-            }
-        }
-    }
-
-    /// Montant des pastilles d'amas : chiffres de la police `1_001`
-    /// (`DECO_BUBBLE_FONT`) à droite de la bulle, en blanc avec l'ombre noire
-    /// décalée d'un pixel (`00714b4c`, `DECO_BUBBLE_SHADOW_*`).
-    fn draw_pile_amounts(&self, view: Viewport, marks: &[([f32; 2], i64)], size: [u32; 2]) {
-        let Some(face) = &self.deco_bonus_face else {
-            return;
-        };
-        if marks.is_empty() {
-            return;
-        }
-        let font = Font::new(
-            Atlas {
-                id: 0,
-                header: &face.header,
-            },
-            self.deco_bonus_mapping.as_deref(),
-            &face.advances,
-            face.space,
-            face.line_height,
-        );
-        for (point, coins) in marks {
-            let text = coins.to_string();
-            // L'origine d'une ligne est sa **ligne de base** : les modules des
-            // glyphes de `1_001` sont posés à `y = −21…−26` au-dessus d'elle
-            // (mesuré : `1` frame 79 `y = −21`, `0` frame 78 `y = −26`) et la
-            // hauteur de ligne vaut 33 px. Descendre l'origine d'une demi-ligne
-            // centre le chiffre sur la pièce de la bulle.
-            let origin = [
-                point[0] + PILE_BADGE_TEXT_GAP,
-                point[1] + face.line_height * 0.5,
-            ];
-            for (delta, tint, alpha) in [
-                (DECO_BUBBLE_SHADOW_OFFSET, [0.; 3], DECO_BUBBLE_SHADOW_ALPHA),
-                (0., [1.; 3], 1.),
-            ] {
-                let mut item = Item::new(
-                    Content::Text(&font, &text, Align::Left),
-                    [origin[0] + delta, origin[1] + delta],
+                    [pivot[0].trunc() + delta, top + delta],
                 );
                 item.scale = [1.; 2];
                 item.effect.alpha = alpha;
@@ -2808,12 +2599,59 @@ impl Projection {
             );
         } else {
             *self.shop_opened.borrow_mut() = None;
-            for (row, line) in self.ground_frames.iter().enumerate() {
-                for (col, &frame) in line.iter().enumerate() {
-                    let pivot = screen(tile_world(row as i32, col as i32), center, zoom, anchor);
-                    let mut item = Item::new(Content::Frame(ground, frame), pivot);
-                    item.scale = [zoom * 0.5; 2]; // 00662680, profil 004c78b8
-                    items.push(item);
+            if !matches!(self.map_index, 2..=4) {
+                for (row, line) in self.ground_frames.iter().enumerate() {
+                    for (col, &frame) in line.iter().enumerate() {
+                        let pivot =
+                            screen(tile_world(row as i32, col as i32), center, zoom, anchor);
+                        let mut item = Item::new(Content::Frame(ground, frame), pivot);
+                        item.scale = [zoom * 0.5; 2]; // 00662680, profil 004c78b8
+                        items.push(item);
+                    }
+                }
+            } else {
+                // 0052adb0 → 0052b988 : mer, continent, bande supplémentaire.
+                let cells = match self.map_index {
+                    2 => [[-60., 28.], [107., 16.]],
+                    3 => [[-60., 28.], [130., 40.]],
+                    4 => [[-85., 28.], [175., 70.]],
+                    _ => return None,
+                };
+                let water = self.sheets.get(&SHOP_BACKDROP_SPRITE)?;
+                let atlas = Atlas {
+                    id: u32::from(SHOP_BACKDROP_SPRITE),
+                    header: &water.header,
+                };
+                let [mut start, mut end] = backdrop_corners(cells, center, zoom, anchor);
+                let scale = zoom * 0.5 * water.factor;
+                let frame = shop_backdrop_frame(&water.header, now)?;
+                let step = SHOP_BACKDROP_TILE.map(|v| v * scale);
+                let viewport = [width as f32, REFERENCE_HEIGHT];
+                // Garder la phase du pavage même quand la caméra dépasse le bord.
+                for i in 0..2 {
+                    start[i] -= (start[i] / step[i]).ceil().max(0.) * step[i];
+                    end[i] = end[i].max(viewport[i]);
+                }
+                for pivot in shop_backdrop_tiles(start, end, step, viewport) {
+                    let mut tile = Item::new(Content::Frame(atlas, frame), pivot);
+                    tile.scale = [scale; 2];
+                    items.push(tile);
+                }
+                let mut snow = |x, y, frame| {
+                    let mut tile = Item::new(
+                        Content::Frame(ground, frame),
+                        screen(cell_world(x, y), center, zoom, anchor),
+                    );
+                    tile.scale = [zoom * 0.5; 2];
+                    items.push(tile);
+                };
+                snow(-2, -2, 53 + usize::from(self.map_index));
+                if self.map_index == 4 {
+                    for row in 0..11 {
+                        for col in 0..16 {
+                            snow(-5 + 7 * (row + col), 108 + 7 * (row - col), 5);
+                        }
+                    }
                 }
             }
             for &(world, frame) in &self.plot_layers {
@@ -2839,29 +2677,6 @@ impl Projection {
                 );
                 item.scale = [zoom * 0.5 * sheet.factor; 2];
                 items.push(item);
-            }
-            if let Some(fx) = self.scrat_fx.get() {
-                if now.saturating_sub(fx.start) >= fx.duration {
-                    eprintln!("Scrat : animation finie apres {} ms", fx.duration);
-                    self.scrat_fx.set(None);
-                } else if let Some(sheet) = self.sheets.get(&604) {
-                    let pivot = screen(fx.world, center, zoom, anchor);
-                    let mut item = Item::new(
-                        Content::Animation {
-                            atlas: Atlas {
-                                id: 604,
-                                header: &sheet.header,
-                            },
-                            index: 0,
-                            elapsed_ms: now.saturating_sub(fx.start),
-                            tick_ms: DEFAULT_TICK_MS,
-                            plays: 1,
-                        },
-                        pivot,
-                    );
-                    item.scale = [zoom * 0.5 * sheet.factor; 2];
-                    items.push(item);
-                }
             }
         }
         // 006cc798 → 006cd254 : seule une transition depuis +310 nul
@@ -2926,16 +2741,7 @@ impl Projection {
                     return None;
                 }
                 let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
-                Some((
-                    index,
-                    obj.sheet,
-                    world,
-                    animation,
-                    obj.scale,
-                    elapsed,
-                    1.,
-                    0,
-                ))
+                Some((index, obj.sheet, world, animation, obj.scale, elapsed, 1.))
             } else if index < pile_base {
                 // 0073b5fc : nom vide des acteurs, exclu par 00551f60.
                 if stage == Stage::Market {
@@ -2950,7 +2756,6 @@ impl Projection {
                     birds::SCALE,
                     bird.age,
                     bird.alpha(),
-                    0,
                 ))
             } else {
                 if stage == Stage::Market {
@@ -2965,19 +2770,20 @@ impl Projection {
                     clutter::SCALE,
                     pile.age,
                     1.,
-                    pile.coins,
                 ))
             }
         });
         self.marker_rect.set(Default::default());
         let production_now = p6_clock::now_ms();
         let mut footprint = None;
-        // Pastilles « pièce + montant » des amas : le sprite part dans la liste
-        // triée (même bulle que la pastille de récolte), le montant est peint
-        // avec la police 1_001 après le monde, comme les bulles de bonus.
-        let mut pile_amounts: Vec<([f32; 2], i64)> = Vec::new();
-        for (index, id, world, animation, scale, age, alpha, coins) in ordered {
+        for (index, id, world, animation, scale, age, alpha) in ordered {
             let sheet = &self.sheets[&id];
+            let pirate = id == 300 && animation == 0;
+            let animation = if pirate && self.player_level.get() >= 30 {
+                18
+            } else {
+                animation
+            };
             let mut pivot = screen(world, center, zoom, anchor);
             if id == birds::SHEET {
                 pivot = pivot.map(f32::trunc); // 00713bb8
@@ -3043,29 +2849,70 @@ impl Projection {
             }
             item.effect.alpha = alpha;
             items.push(item);
-            // Demande du propriétaire (2 janvier 2027) : « il faut voir les
-            // ressources qu'ils rapportent avec le logo de la pièce et le
-            // montant ». Bulle + pièce d'or `24_004` animation 0x2e
-            // (`0070fd9c`, la pastille de récolte) et le montant que la tape
-            // va créditer (`clutter::next_tap_coins`).
-            if id == clutter::SHEET && coins > 0 {
-                if let Some((frame, point)) = pile_badge(
-                    &self.sheets.get(&quest::SHEET_KEY)?.header,
-                    &sheet.header,
-                    animation,
-                    age,
-                    pivot,
-                    zoom,
-                ) {
-                    let atlas = Atlas {
-                        id: quest::SHEET_KEY.into(),
-                        header: &self.sheets[&quest::SHEET_KEY].header,
-                    };
-                    let mut badge = Item::new(Content::Frame(atlas, frame), point);
-                    badge.scale = [quest::SCALE; 2];
-                    items.push(badge);
-                    pile_amounts.push((point, coins));
+            if id == clutter::SHEET {
+                if let Some((index, elapsed_ms)) = piles[index - pile_base].overlay {
+                    let mut burst = Item::new(
+                        Content::Animation {
+                            atlas,
+                            index,
+                            elapsed_ms,
+                            tick_ms: DEFAULT_TICK_MS,
+                            plays: 1,
+                        },
+                        pivot,
+                    );
+                    burst.scale = item.scale;
+                    items.push(burst);
                 }
+            }
+            if pirate {
+                // 0071cbac : les quatre acteurs suivent le premier module de la coque.
+                let h = &sheet.header;
+                let cycle = |i: usize| {
+                    Timeline::new(
+                        *h.anims.get(i)?,
+                        &h.aframes,
+                        h.frames.len(),
+                        DEFAULT_TICK_MS,
+                    )
+                };
+                let frame = h.frames.get(cycle(animation)?.sample(age, 0).frame?)?;
+                let part = h.fmodules.get(usize::from(frame.first_fmodule))?;
+                let at = [
+                    pivot[0] + f32::from(part.x) * item.scale[0],
+                    pivot[1] + f32::from(part.y) * item.scale[1],
+                ];
+                let (mut since, mut action) = self.pirate_action.get();
+                if age.saturating_sub(since) >= 5000 {
+                    since = age;
+                    action = (macroquad::rand::gen_range(0, 100) < 25)
+                        .then(|| [4, 6, 2][macroquad::rand::gen_range(0, 100) * 3 / 100]);
+                    self.pirate_action.set((since, action));
+                }
+                for idle in [3, 1, 5, 7] {
+                    let dt = age.saturating_sub(since);
+                    let (index, elapsed_ms) =
+                        if action == Some(idle + 1) && dt < cycle(idle + 1)?.cycle_ms() {
+                            (idle + 1, dt)
+                        } else {
+                            (idle, age)
+                        };
+                    let mut actor = Item::new(
+                        Content::Animation {
+                            atlas,
+                            index,
+                            elapsed_ms,
+                            tick_ms: DEFAULT_TICK_MS,
+                            plays: 0,
+                        },
+                        at,
+                    );
+                    actor.scale = item.scale;
+                    items.push(actor);
+                }
+                let mut front = Item::new(Content::Frame(atlas, 8), at);
+                front.scale = item.scale;
+                items.push(front);
             }
             if id == birds::SHEET {
                 // 00713b44 : même sprite, même animation, teinte sombre
@@ -3106,7 +2953,7 @@ impl Projection {
             // 0073dc34 : la bulle s'éteint dès que le zoom tombe à 0,85 ou
             // moins ; son icône (`0071e6bc`) est du même bloc, et
             // `marker_rect` reste alors vide, donc le clic `0073cb08` aussi.
-            if carries_marker(offer, actor) && zoom > QUEST_BUBBLE_MIN_ZOOM {
+            if carries_marker(offer, actor, zoom) {
                 // 0071e6bc : le point de la bulle est celui de l'acteur relevé de
                 // `rect.y × monde × zoom`, où `rect` est le rectangle 0 de
                 // l'image courante du **corps** (research/175). Sans ce lift la
@@ -3181,6 +3028,31 @@ impl Projection {
                 let mut item = Item::new(Content::Frame(atlas, frame), point);
                 item.scale = [quest::SCALE; 2];
                 items.push(item);
+            }
+        }
+        if stage != Stage::Market {
+            if let Some(fx) = self.scrat_fx.get() {
+                if now.saturating_sub(fx.start) >= fx.duration {
+                    eprintln!("Scrat : animation finie apres {} ms", fx.duration);
+                    self.scrat_fx.set(None);
+                } else if let Some(sheet) = self.sheets.get(&604) {
+                    let pivot = screen(fx.world, center, zoom, anchor);
+                    let mut item = Item::new(
+                        Content::Animation {
+                            atlas: Atlas {
+                                id: 604,
+                                header: &sheet.header,
+                            },
+                            index: 0,
+                            elapsed_ms: now.saturating_sub(fx.start),
+                            tick_ms: DEFAULT_TICK_MS,
+                            plays: 1,
+                        },
+                        pivot,
+                    );
+                    item.scale = [zoom * 0.5 * sheet.factor; 2];
+                    items.push(item);
+                }
             }
         }
         // compose inverse les ex æquo. Conserver le sol puis l’ordre du fichier.
@@ -3279,9 +3151,6 @@ impl Projection {
         }
         // 00714b4c : bulles de bonus au-dessus des bâtiments de la zone.
         self.draw_deco_bubbles(view, center, zoom, anchor, size);
-        // Montant des pastilles d'amas, dans la même police (1_001, blanc,
-        // ombre noire à 1 px, alpha 0x55 : `00714b4c`).
-        self.draw_pile_amounts(view, &pile_amounts, size);
         let arrow = if stage == Stage::Animal {
             let pivot = screen(extra?.world, center, zoom, anchor);
             // 006f6e34–006f6ef8, direction 1 and zero offsets.
@@ -3344,11 +3213,13 @@ mod tests {
     #[test]
     fn only_the_carrier_actor_gets_a_marker() {
         let offer = Some(quest::Offer { actor: 0, icon: 36 });
-        assert!(!super::carries_marker(None, None));
-        assert!(!super::carries_marker(offer, None));
-        assert!(!super::carries_marker(None, Some(0)));
-        assert!(super::carries_marker(offer, Some(0)));
-        assert!(!super::carries_marker(offer, Some(1)));
+        assert!(!super::carries_marker(None, None, 1.));
+        assert!(!super::carries_marker(offer, None, 1.));
+        assert!(!super::carries_marker(None, Some(0), 1.));
+        assert!(super::carries_marker(offer, Some(0), 1.));
+        assert!(!super::carries_marker(offer, Some(0), 0.85));
+        assert!(super::carries_marker(offer, Some(0), 0.8501));
+        assert!(!super::carries_marker(offer, Some(1), 1.));
     }
 
     /// 006cc798 → 006cd254 et 006f611c → 00499958 : le porteur de l'offre n'est
@@ -3527,69 +3398,6 @@ mod tests {
         }
     }
 
-    /// `46_001` réduite à ce que la pastille d'amas utilise : l'animation 0
-    /// (taille 1), sa frame 0 aux bornes `(−98, −61, 196 × 123)` telles que
-    /// lues dans `meta/46_001.bin`.
-    fn pile_header() -> reborn_formats::bsprite::BspriteHeader {
-        reborn_formats::bsprite::BspriteHeader {
-            flags: 0,
-            modules: Vec::new(),
-            fmodules: Vec::new(),
-            rects: Vec::new(),
-            frames: vec![reborn_formats::bsprite::Frame {
-                fmodule_count: 0,
-                first_fmodule: 0,
-                rect_count: 0,
-                bounds: Some(reborn_formats::bsprite::Rect {
-                    x: -98,
-                    y: -61,
-                    w: 196,
-                    h: 123,
-                }),
-                collision: None,
-            }],
-            aframes: vec![reborn_formats::bsprite::AFrame {
-                frame: 0,
-                time: 64,
-                x: 0,
-                y: 0,
-                flags: 0,
-            }],
-            anims: vec![reborn_formats::bsprite::Anim {
-                aframe_count: 1,
-                first_aframe: 0,
-            }],
-            width: 2048,
-            height: 1024,
-            image_size: 0,
-            tail_meta: 0,
-            pixel_format: None,
-            header_len: 0,
-        }
-    }
-
-    /// Pastille d'amas (demande du propriétaire, 2 janvier 2027) : même bulle +
-    /// pièce que la pastille de récolte (`24_004`, animation 0x2e), posée
-    /// au-dessus du **sommet de l'image courante** de l'amas (bornes de sa
-    /// frame × `clutter::SCALE` × zoom), à `PILE_BADGE_GAP` pixels près.
-    #[test]
-    fn the_pile_badge_sits_above_the_pile_top() {
-        let badge = badge_header();
-        let sheet = pile_header();
-        let pivot = [320., 480.];
-        let zoom = 2.2f32;
-        let (frame, point) = super::pile_badge(&badge, &sheet, 0, 0, pivot, zoom).unwrap();
-        // Même image que la pastille de récolte prête (185), même aframe
-        // (0, −34) : `badge_point` l'applique à `quest::SCALE` = 1,0.
-        assert_eq!(frame, 185);
-        let top = pivot[1] + (-61.) * clutter::SCALE * zoom;
-        assert!((point[1] - (top + (-34.) - super::PILE_BADGE_GAP)).abs() < 1e-4);
-        assert_eq!(point[0], pivot[0]);
-        // La bulle (60 × 61 en −29, −30 autour du point) ne recouvre donc pas
-        // l'amas : son bord bas reste au-dessus du sommet de l'image.
-        assert!(point[1] + 31. < top);
-    }
-
     /// `0070d28c` pose la pastille au point du corps (`0073c1b0`, échelle 1,0)
     /// et `00856964` y ajoute le déplacement de l'aframe : la bulle de l'image
     /// 185 (module 221 en `−29, −30`) monte de 34 px au-dessus du pivot, donc
@@ -3637,109 +3445,6 @@ mod tests {
         // L'abscisse ne prend jamais le terme.
         let [x, y] = super::badge_point([320., 480.], [5., -34.], -12.);
         assert_eq!([x, y], [325., 434.]);
-    }
-
-    /// `0070bdd0` : `h = min(rect.y, m_dernière + m_0, m_dernière + m_1)` avec
-    /// `m_dernière = y(k = 1) = -22` (le nombre de lignes lu par `0078b638`
-    /// vaut 2 pour un glyphe ordinaire, donc `1 < lignes` est vrai), `m_0 = 0`
-    /// et `m_1 = -40` (police de la définition, `VALUE_METRIC_Y`).
-    ///
-    /// Le premier candidat, `rect.y`, n'est **jamais écrit** : `0078baac`
-    /// sort sur `font+0x200 == 0` et le créneau `sp + 0x64` de `0070bdd0` n'a
-    /// aucun écrivain. La valeur de ``h`` retenue est donc celle mesurée sur
-    /// l'original ; le test vérifie qu'elle reste dans les bornes des deux
-    /// métriques lisibles (-22 et -62) et au-dessus de `rect.y`.
-    #[test]
-    fn the_label_height_is_the_last_line_plus_the_second_metric() {
-        assert_eq!(super::LABEL_METRIC_Y, -22.);
-        assert_eq!(super::VALUE_METRIC_Y, -40.);
-        assert_eq!(super::BADGE_LABEL_HEIGHT, -118.);
-        // Les deux candidats lisibles du `min` de `0070c0d0` :
-        // `m_dernière + m_0` (-22) et `m_dernière + m_1` (-62).
-        let m_last = super::LABEL_METRIC_Y;
-        let (m0, m1) = (0., super::VALUE_METRIC_Y);
-        assert_eq!(m_last + m0, -22.);
-        assert_eq!(m_last + m1, -62.);
-        // `rect.y` est non initialisé dans l'original : la hauteur retenue
-        // est encore plus basse que la borne des métriques, et reste sous
-        // `m_dernière` (aucun des deux candidats lisibles ne l'emporte).
-        assert!(super::BADGE_LABEL_HEIGHT <= m_last + m1);
-        assert!(super::BADGE_LABEL_HEIGHT <= m_last + m0);
-    }
-
-    /// Mesure des huit pastilles de `screenshot-2026-12-26_22-03-58` (original,
-    /// hors dépôt), relevé par masques de couleur : le réseau des abscisses
-    /// donne le zoom du village de l'original, celui des ordonnées donne la
-    /// hauteur de l'étiquette.
-    ///
-    /// - abscisses de canevas (960 × 600) : 353,8 / 398,2 / 443,8 / 533,4 ×2 /
-    ///   623,8 ×2 → pas de **45,0 px** = `24 × zoom` (`0065bfe4`) → **zoom =
-    ///   1,884 ± 0,012** ; le deuxième relevé (`22-04-38`) redonne les mêmes
-    ///   abscisses au dixième ;
-    /// - ordonnées : le point de pose est un multiple de `12 × zoom` = 22,6 px
-    ///   et la pastille tombe `34 + |h| × zoom` au-dessus, d'où **|h| = 88 ±
-    ///   6** (deux candidats : 81,6 ou 93,6) ;
-    /// - la pastille est peinte à l'échelle **1,0** (`008565e4(0x3f800000)`, la
-    ///   bulle mesure 57 px de canevas pour un module 221 de 60 px) ;
-    /// - l'ancre n'est pas le sommet de l'habitat : pastille → sommet mesure
-    ///   de 29,6 à 48,9 px de canevas sur les sept pastilles lisibles, donc
-    ///   aucune constante.
-    ///
-    /// La valeur retenue ramène la mesure au repère du client
-    /// (`34 / 2,2 + |h| = 106 ± 6` mailles) : **-90,5**.
-    #[test]
-    fn the_label_height_follows_the_measured_badge_lattice() {
-        // Réseau des abscisses : pas de 45,0 px de canevas pour une maille.
-        let xs = [353.8_f32, 398.2, 443.8, 533.4, 533.4, 623.8, 623.8];
-        let step = 45.0_f32;
-        for x in xs {
-            let k = (x - xs[0]) / step;
-            assert!((k - k.round()).abs() < 0.03, "x = {x} hors réseau ({k})");
-        }
-        let zoom = step / 24.;
-        assert!((zoom - 1.884).abs() < 0.012, "zoom mesuré = {zoom}");
-        // Ordonnées : point de pose multiple de 12 mailles, pastille 34 + |h|
-        // mailles au-dessus, soit 106 ± 6 mailles depuis le pied de l'empreinte.
-        let measured = 106.0_f32;
-        let client = 34. / 2.2 + super::BADGE_LABEL_HEIGHT.abs();
-        // Le relevé donnait 106 ± 6 mailles ; le propriétaire a jugé trois
-        // valeurs de cette plage (88, 90,5) encore trop basses. Le client doit
-        // donc rester **au-dessus** de la borne haute de la mesure.
-        assert!(client > measured + 6., "écart = {}", client - measured);
-        // Le sommet de l'habitat n'est constant sur aucune des sept pastilles.
-        let tops = [48.9_f32, 35.8, 32.1, 41.5, 48.5, 29.6, 44.8];
-        assert!(
-            tops.iter().fold(f32::MIN, |a, &b| a.max(b))
-                - tops.iter().fold(f32::MAX, |a, &b| a.min(b))
-                > 15.
-        );
-    }
-
-    /// `0070d28c` au complet : le terme vaut `[objet+0x350] × DAT_019ac320 ×
-    /// UI+0x11e50`, donc la hauteur de l'étiquette multipliée par la même
-    /// échelle que la projection (`world_zoom` : 0,7 en boutique, × le zoom
-    /// ailleurs). Au pivot de test `[320, 480]`, échelle 1 : `[320, 480 − 34 −
-    /// 118] = [320, 328]`, soit la bulle 118 px plus haut que sans le terme.
-    #[test]
-    fn the_ready_badge_rises_by_the_label_height_at_the_world_scale() {
-        assert_eq!(super::BADGE_LABEL_HEIGHT, -118.);
-        let pivot = [320., 480.];
-        let offset = [0., -34.];
-        let scale = world_zoom(Stage::Animal, 1.);
-        assert_eq!(
-            super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * scale),
-            [320., 328.]
-        );
-        // En boutique le monde est à 0,7 : le terme suit le même facteur.
-        let shop = world_zoom(Stage::Market, 1.);
-        assert!((shop - 0.7).abs() < 1e-6);
-        let [x, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * shop);
-        assert_eq!(x, 320.);
-        assert!((y - (480. - 34. - 82.6)).abs() < 1e-4, "y = {y}");
-        // Zoom 2,2 : le terme double comme la projection.
-        let zoomed = world_zoom(Stage::Animal, 2.2);
-        let [_, y] = super::badge_point(pivot, offset, super::BADGE_LABEL_HEIGHT * zoomed);
-        assert!((y - (480. - 34. - 259.6)).abs() < 1e-3, "y = {y}");
     }
 
     /// `0073c23c` : un objet **posé** prend le coin bas de son empreinte,
@@ -4642,34 +4347,5 @@ mod tests {
                 && rect[1] + rect[3] > 0.;
             assert_eq!(hit, visible, "{ms} ms : {rect:?}");
         }
-    }
-
-    /// Relevé du lot `pastille-recolte` : `0070d28c` écarte la pastille de son
-    /// point de pose de `34 + |h| × zoom` de canevas (aframe 157 = `(0, −34)`
-    /// de `24_004` animation `0x2e`, `fadd s1, s9, s0` à l'ELF `60d350`).
-    ///
-    /// La mesure de l'original (`|h| = 88 ± 6`, `zoom = 1,884`) donne 199,8 px,
-    /// soit **218,7 px** une fois le monde grossi de 9,5 % (`zoom / 640` contre
-    /// `1,884 / 600`). Avec `-118` le client écarte la pastille de **293,6 px**,
-    /// donc au-dessus de l'attendu proportionnel : c'est le choix de l'essai du
-    /// propriétaire, qui juge encore `-90.5` trop bas. Voir
-    /// `research/245-pastille-recolte.md` pour le conflit de mesures.
-    #[test]
-    fn the_badge_already_sits_above_the_scaled_original_gap() {
-        let gap = |label: f32, zoom: f32| 34. + label.abs() * zoom;
-        let original = gap(88., 1.884);
-        let scale = (2.2 / 640.) / (1.884 / 600.);
-        let scaled = original * scale;
-        let client = gap(super::BADGE_LABEL_HEIGHT, 2.2);
-        assert!((original - 199.8).abs() < 0.1, "original : {original}");
-        assert!((scaled - 218.7).abs() < 0.2, "attendu : {scaled}");
-        assert!((client - 293.6).abs() < 0.1, "client : {client}");
-        assert!(
-            client > scaled,
-            "le client doit rester au-dessus de l'attendu"
-        );
-        // L'échelle du monde ne déplace que l'aframe fixe de 34 px.
-        let aframe_shift = 34. * (scale - 1.);
-        assert!(aframe_shift < 4., "aframe : {aframe_shift}");
     }
 }
