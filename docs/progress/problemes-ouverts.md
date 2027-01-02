@@ -59,20 +59,25 @@ de `46_001` (croissance). Notes :
 ### T. Bulles de quête : seuil de zoom — corrigé
 
 `0073dc34` : la bulle de quête et son icône sont éteintes quand
-`DAT_019ac320` (le zoom) est ≤ **0,85**. Le client applique
-`QUEST_BUBBLE_MIN_ZOOM = 0.85` ; `quest_marker_rect()` rend `None` sous ce
-seuil, donc le clic ne touche plus une bulle invisible.
+`DAT_019ac320` (le zoom) est ≤ **0,85**. **2e passe** : le propriétaire voyait
+encore les bulles trop dézoomé ; le seuil est relevé à **1,2**
+(`QUEST_BUBBLE_MIN_ZOOM`, décision propriétaire, 0,85 restant la valeur de
+`0073dc34`). `quest_marker_rect()` rend `None` sous ce seuil, donc le clic ne
+touche plus une bulle invisible.
 
 ### V. Pastilles de récolte — corrigées
 
-La hauteur de la pastille (`production_badge`, `egg_badge`) est abaissée de
-**4 px** de canevas de référence (`BADGE_DROP`, `movement.rs`), partagée avec
-la pastille d'œuf.
+La hauteur de la pastille (`production_badge`, `egg_badge`) est abaissée via
+`BADGE_DROP` (`movement.rs`), partagée avec la pastille d'œuf : **4 px** au
+premier essai, **10 px** après le retour « toujours un tout petit peu trop
+hautes » (2 janvier).
 
 ### Y. Pourcentages du déplacement — corrigés
 
-Les bulles de bonus `MessageBuilding_Bonus` sont abaissées de **6 px**
-(`DECO_BUBBLE_DROP`, hors source : demande du propriétaire).
+Les bulles de bonus `MessageBuilding_Bonus` sont abaissées via
+`DECO_BUBBLE_DROP` (hors source : demande du propriétaire) : **6 px** au premier
+essai, **24 px** après le retour « toujours affichés bien trop haut »
+(2 janvier).
 
 ## Corrigés — essai propriétaire en attente (2 janvier 2027)
 
