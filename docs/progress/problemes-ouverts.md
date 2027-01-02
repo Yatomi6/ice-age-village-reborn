@@ -10,12 +10,6 @@ manque.
 
 ## Ouverts (signalés le 2 janvier 2027)
 
-### P. Attractions et bâtiments affichés à 50 %
-
-Les **attractions et d'autres bâtiments** ont vu leur **affichage réduit de
-50 %** sans raison, alors que leur **hitbox de placement** dans le village est
-restée correcte.
-
 ### S. Tuto : caméra et panneau de Sid au moment de la bulle
 
 Au moment où l'on doit **cliquer sur la bulle de quête**, l'affichage du
@@ -32,6 +26,17 @@ pas être visible**.
 ### Z. Carte cassée au niveau des océans
 
 La **carte est complètement cassée** au niveau des **océans**.
+
+## Corrigés — essai propriétaire en attente (2 janvier 2027, 4e passe)
+
+### P. Attractions et bâtiments affichés à 50 % — corrigé (cache)
+
+Cause : l'import des blocs CDN du 1er janvier 23:35 avait **écrasé 34 feuilles**
+du cache par leurs versions 2015, deux fois plus petites (paroi peinte :
+180 × 170 → 96 × 91). Le code d'échelle est sourcé et inchangé
+(`UI+0x11e50` = 0,5 par `004c786c`, facteur 1,33 par `006e21f8`). Feuilles
+restaurées depuis `~/iav-cache`. Note :
+[relais-echelle-cache](relais-echelle-cache.md).
 
 ## Corrigés — essai propriétaire en attente (2 janvier 2027, 3e passe)
 

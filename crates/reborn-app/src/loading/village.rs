@@ -177,7 +177,13 @@ const DECO_ZONE_PASSES: i32 = 5;
 /// au clic (`0073cb08` se teste sur le rectangle de ce même sprite).
 /// `0073dc34` est appelée par `0071eae8` et `0071ec94` juste après la pose du
 /// drapeau : le test au dessin donne le même résultat à l'image près.
-const QUEST_BUBBLE_MIN_ZOOM: f32 = 0.85;
+/// Demande du propriétaire (2 janvier 2027) : « on voit toujours les bulles
+/// de quêtes depuis trop dézoomé ». Le seuil de `0073dc34` (0,85) laissait la
+/// bulle visible jusqu'au dernier cran de dézoom (0,7..0,85) ; il est relevé à
+/// 1,2, soit le palier de zoom où le village reste lisible (`zoom` 0,7 → 2,5
+/// par crans : 0,857 au 19e cran, 1,205 au 10e). Seuil hors source : la valeur
+/// d'origine reste 0,85 dans `0073dc34`, la décision est celle du propriétaire.
+const QUEST_BUBBLE_MIN_ZOOM: f32 = 1.2;
 
 // 00714b4c : la bulle de bonus est peinte en police 0x51b = atlas 1_001,
 // blanc (palette 0) avec une ombre noire (palette 0xC) d'un pixel à alpha
@@ -190,8 +196,9 @@ const DECO_BUBBLE_SHADOW_OFFSET: f32 = 1.;
 /// pendant le déplacement doivent être un peu plus bas ». Aucune source ne
 /// porte ce décalage : il s'ajoute à la formule de `00714b4c`
 /// (`y = +0x268 + rect.y × facteur × DAT_019ac320 × UI+0x11e50 − 2 × hauteur
-/// de police`, ombre à +1 px) et vaut six pixels d'écran vers le bas.
-const DECO_BUBBLE_DROP: f32 = 6.;
+/// de police`, ombre à +1 px). Six pixels ne suffisaient pas (2 janvier 2027 :
+/// « toujours affichés bien trop haut ») : le décalage passe à 24 px d'écran.
+const DECO_BUBBLE_DROP: f32 = 24.;
 
 /// Échelle du monde à l'étape `stage`. Au repos, `zoom` seul (01658680).
 /// Passes de peinture du village. L'ombre des oiseaux est la **seconde** :
