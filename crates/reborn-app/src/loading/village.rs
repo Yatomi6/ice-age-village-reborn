@@ -771,6 +771,24 @@ struct LandFx {
     duration: u64,
 }
 
+/// `0065bfd0` / `0065c000` : point monde d'une case de la grille standard
+/// (`project(x, y)`, `[24, 12]`). Sert aux cibles des panoramiques et à la
+/// position de l'animation de `0052e054`.
+pub(super) fn cell_world(x: i32, y: i32) -> [f32; 2] {
+    GRID.project([x as f32, y as f32]).map(|v| v as f32)
+}
+
+/// `0052e054` : Scrat casse la glace (`58_004`, animation 0, lecture unique)
+/// sur la case `(0, 14)` au début de la transition de décor du niveau 11,
+/// avant l'arrivée du bateau. Le son `sfx_scrat_expand` de la fonction n'est
+/// pas joué : le client n'a pas de lecteur audio (U111).
+#[derive(Clone, Copy)]
+struct ScratFx {
+    start: u64,
+    world: [f32; 2],
+    duration: u64,
+}
+
 pub(super) struct Projection {
     egg_pause: Option<u64>,
     egg_badges: Option<[usize; 2]>,
@@ -787,6 +805,8 @@ pub(super) struct Projection {
     plot_layers: Vec<([f32; 2], usize)>,
     /// Effet d'ouverture d'une parcelle (`0051744c` : `58_004`, animation 0).
     land_fx: std::cell::Cell<Option<LandFx>>,
+    /// Transition du niveau 11 : Scrat casse la glace (`0052e054`).
+    scrat_fx: std::cell::Cell<Option<ScratFx>>,
     sheets: BTreeMap<u16, Sheet>,
     objects: Vec<Placement>,
     models: Vec<reborn_formats::tables::ElementDef>,
@@ -1542,6 +1562,7 @@ impl Projection {
             plots,
             plot_layers,
             land_fx: std::cell::Cell::new(None),
+            scrat_fx: std::cell::Cell::new(None),
             sheets,
             production_starts: {
                 let load = p6_clock::now_ms();
@@ -1599,6 +1620,37 @@ impl Projection {
         let cell = GRID.cell([world[0] as i32, world[1] as i32])?;
         let parcel = reborn_core::land::parcel_at((cell[0], cell[1]))?;
         reborn_core::land::buyable(&self.plots, parcel).then_some(parcel)
+    }
+
+    /// `0052e054` : Scrat casse la glace de la case `(0, 14)` — planche
+    /// `58_004` (sprite 604), animation 0, lecture unique, son
+    /// `sfx_scrat_expand` (non joué, U111). Appelée au premier des deux
+    /// panoramiques de `00507fac`.
+    pub(super) fn start_scrat_fx(&self) -> bool {
+        let Some(sheet) = self.sheets.get(&604) else {
+            eprintln!("Scrat : planche 604 absente");
+            return false;
+        };
+        let Some(anim) = sheet.header.anims.first().copied() else {
+            return false;
+        };
+        let Some(duration) = Timeline::new(
+            anim,
+            &sheet.header.aframes,
+            sheet.header.frames.len(),
+            DEFAULT_TICK_MS,
+        )
+        .map(|t| t.cycle_ms()) else {
+            return false;
+        };
+        let world = cell_world(0, 14);
+        eprintln!("Scrat : animation de {duration} ms sur la case (0, 14) a {world:?}");
+        self.scrat_fx.set(Some(ScratFx {
+            start: Self::scene_clock(),
+            world,
+            duration,
+        }));
+        true
     }
 
     /// `0051744c` : lance l'animation d'ouverture (`58_004`, animation 0) sur
@@ -1915,13 +1967,19 @@ impl Projection {
             .map(|p| p.world)
     }
 
+    /// Horloge de `LoadingScreen::draw` (`now`), seul temps que lit le dessin
+    /// du village ; les répliques travaillent en âge de passage (`elapsed`).
+    pub(super) fn scene_clock() -> u64 {
+        (macroquad::time::get_time() * 1000.) as u64
+    }
+
     /// 006f3e5c : panoramique de `00507fac` (transition de décor du niveau 11)
     /// vers une position monde, en glissant depuis le centre courant
     /// (`00869bcc`, `MOVE` ms). Le premier appel pose le centre.
-    pub(super) fn glide_to_world(&self, x: f32, y: f32, now: u64) {
+    pub(super) fn glide_to_world(&self, x: f32, y: f32) {
         let target = Vec2::new(x, y);
         let mut pan = self.pan.get().unwrap_or_else(|| Pan::new(target));
-        pan.glide(target, now);
+        pan.glide(target, Self::scene_clock());
         self.pan.set(Some(pan));
     }
 
@@ -2290,6 +2348,29 @@ impl Projection {
                 );
                 item.scale = [zoom * 0.5 * sheet.factor; 2];
                 items.push(item);
+            }
+            if let Some(fx) = self.scrat_fx.get() {
+                if now.saturating_sub(fx.start) >= fx.duration {
+                    eprintln!("Scrat : animation finie apres {} ms", fx.duration);
+                    self.scrat_fx.set(None);
+                } else if let Some(sheet) = self.sheets.get(&604) {
+                    let pivot = screen(fx.world, center, zoom, anchor);
+                    let mut item = Item::new(
+                        Content::Animation {
+                            atlas: Atlas {
+                                id: 604,
+                                header: &sheet.header,
+                            },
+                            index: 0,
+                            elapsed_ms: now.saturating_sub(fx.start),
+                            tick_ms: DEFAULT_TICK_MS,
+                            plays: 1,
+                        },
+                        pivot,
+                    );
+                    item.scale = [zoom * 0.5 * sheet.factor; 2];
+                    items.push(item);
+                }
             }
         }
         // 006cc798 → 006cd254 : seule une transition depuis +310 nul

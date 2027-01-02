@@ -2236,6 +2236,58 @@ mod tests {
         });
     }
 
+    /// Capture hors écran de la transition de décor du niveau 11 : la caméra
+    /// sur la case `(-4, 7)` et l'animation de Scrat (`0052e054`, planche
+    /// `58_004`, case `(0, 14)`) en cours.
+    ///
+    /// ```bash
+    /// REBORN_TEST_CACHE=~/iav-cache REBORN_TEST_CAPTURE=/tmp/scrat.png \
+    ///   cargo test --locked -p reborn-app transition_scrat_capture -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn transition_scrat_capture() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        let mut conf = crate::window_conf();
+        conf.window_width = 1280;
+        conf.window_height = 720;
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            screen.profile_path = None;
+            screen.naming.borrow_mut().done = true;
+            screen.dialogue_open = false;
+            let map: u8 = std::env::var("REBORN_TEST_MAP")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1);
+            screen.projection =
+                Some(village::Projection::load_map(&cache, false, &[], map).unwrap());
+            let scene = screen.projection.as_mut().unwrap();
+            scene.passage.begin(0);
+            let [x, y] = village::cell_world(-4, 7);
+            scene.center_on_world(x, y);
+            let now = village::Projection::scene_clock();
+            eprintln!("scrat arme : {}", scene.start_scrat_fx());
+            let size = [screen_width() as u32, screen_height() as u32];
+            clear_background(BLACK);
+            scene.update_camera(now, reborn_core::tutorial::Stage::Exhausted, false);
+            let drawn = scene.draw(
+                size,
+                now + 400,
+                reborn_core::tutorial::Stage::Exhausted,
+                false,
+                false,
+                false,
+                None,
+            );
+            eprintln!("dessine : {}", drawn.is_some());
+            get_screen_data().export_png(&path);
+        });
+    }
+
     /// Capture hors écran d'une extension de territoire : la confirmation
     /// avec son prix, puis la parcelle achetée.
     ///

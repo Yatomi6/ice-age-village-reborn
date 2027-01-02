@@ -244,9 +244,15 @@ impl Levels {
             if story.pan.get() != Some(step) {
                 story.pan.set(Some(step));
                 if let Some(scene) = &screen.projection {
-                    let (row, col) = if step == 0 { (7, -4) } else { (21, -16) };
-                    let [x, y] = super::super::village::tile_world(row, col);
-                    scene.glide_to_world(x, y, now);
+                    // 0065bfd0(x, y) puis 0065c000(x, y) : `project(x, y)`.
+                    let (x, y) = if step == 0 { (-4, 7) } else { (-16, 21) };
+                    let [x, y] = super::super::village::cell_world(x, y);
+                    scene.glide_to_world(x, y);
+                    // 006f3cec → 0052e054 : Scrat casse la glace au premier
+                    // panoramique, avant que la vue ne parte sur la mer.
+                    if step == 0 {
+                        scene.start_scrat_fx();
+                    }
                 }
             }
         }
@@ -339,7 +345,14 @@ impl Habitat {
             &self.quest_lang,
             plan.series,
             plan.lines,
-        )?;
+        );
+        if dialogue.is_none() {
+            eprintln!(
+                "Transition : repliques de la serie {} absentes",
+                plan.series
+            );
+        }
+        let mut dialogue = dialogue?;
         dialogue.reopen(start);
         if let Some(flag) = plan.flag {
             self.levels.set_story_flag(flag)
