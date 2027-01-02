@@ -541,45 +541,64 @@ pub(super) fn refresh(entries: &mut Vec<Entry>, log: &mut QuestLog, level: u32) 
         .filter(|s| log.is_completed(&s.name))
         .map(|s| s.name.as_str())
         .collect();
-    let mut candidates = reborn_core::tutorial::unlocked_quests(&log.defs, level, &completed);
-    // 006c99a8, 008713d4 : niveau minimum puis nom.
-    candidates.sort_by_key(|q| {
-        (
-            q.prereqs
-                .iter()
-                .filter_map(|p| p.min_level())
-                .min()
-                .unwrap_or(1),
-            &q.name,
-        )
-    });
-    for def in candidates {
-        if entries.len() == LIMIT {
-            break;
-        }
-        let Some(marker) = offer(def) else { continue };
-        if marker.actor as usize >= STANDARD_ACTORS
-            || entries.iter().any(|e| e.marker.actor == marker.actor)
-        {
-            continue;
-        }
-        let Some(index) = log.defs.iter().position(|q| std::ptr::eq(q, def)) else {
-            continue;
-        };
-        eprintln!(
-            "006ca48c Quest_NewQuest : {} (acteur {})",
-            def.name, marker.actor
-        );
-        entries.push(Entry {
-            index,
-            marker,
-            seen: log.is_started(&def.name),
-            accepted: log.is_started(&def.name),
-            rect: None,
+    let added = {
+        let mut candidates = reborn_core::tutorial::unlocked_quests(&log.defs, level, &completed);
+        // 006c99a8, 008713d4 : niveau minimum puis nom.
+        candidates.sort_by_key(|q| {
+            (
+                q.prereqs
+                    .iter()
+                    .filter_map(|p| p.min_level())
+                    .min()
+                    .unwrap_or(1),
+                &q.name,
+            )
         });
-    }
-    // pick_active peut désigner une définition non débloquée. Seules
-    // les quêtes acceptées reçoivent les événements du joueur.
+        let mut added: Vec<Entry> = Vec::new();
+        for def in candidates {
+            if entries.len() + added.len() == LIMIT {
+                break;
+            }
+            let Some(marker) = offer(def) else { continue };
+            if marker.actor as usize >= STANDARD_ACTORS
+                || entries
+                    .iter()
+                    .chain(added.iter())
+                    .any(|e| e.marker.actor == marker.actor)
+            {
+                continue;
+            }
+            let Some(index) = log.defs.iter().position(|q| std::ptr::eq(q, def)) else {
+                continue;
+            };
+            eprintln!(
+                "006ca48c Quest_NewQuest : {} (acteur {})",
+                def.name, marker.actor
+            );
+            added.push(Entry {
+                index,
+                marker,
+                seen: log.is_started(&def.name),
+                accepted: log.is_started(&def.name),
+                rect: None,
+            });
+        }
+        added
+    };
+    entries.extend(added);
+    // 006c9af0/006ca48c : chaque quête offerte (présente dans les entrées,
+    // bulle ou non lue) est suivie par le journal ; sa bulle et son panneau
+    // P24 ne sont que l'état de lecture (`seen`/`accepted`), pas la condition
+    // de progression. Les quêtes hors entrées (limite de six, conflit
+    // d'acteur) ne progressent pas tant qu'elles ne sont pas offertes.
+    let offered: Vec<String> = entries
+        .iter()
+        .map(|e| log.defs[e.index].name.clone())
+        .collect();
+    log.set_available(offered);
+    // `active` reste la quête acceptée (P8/GO) ; les événements du joueur
+    // sont aussi distribués aux quêtes disponibles non acceptées par
+    // `QuestLog::set_available`.
     if !entries
         .iter()
         .any(|e| e.accepted && log.active.as_ref() == Some(&log.defs[e.index].name))
@@ -1455,6 +1474,60 @@ mod tests {
         assert_eq!(entries[0].index, 1);
     }
 
+    /// Une quête disponible (débloquée, bulle non vue) est suivie par le
+    /// journal : elle progresse et se termine sans clic de bulle ni P24.
+    /// Ses drapeaux de lecture restent vierges pour l'UI ; `refresh` retire
+    /// ensuite la quête terminée sans toucher aux autres bulles.
+    #[test]
+    fn available_quest_progresses_without_bubble_and_keeps_bubbles_intact() {
+        let task = |name: &str, kind: u16| TaskDef {
+            name: name.into(),
+            a: 0,
+            kind,
+            c: 0,
+            d: 0,
+            e: 1,
+            loc_key: String::new(),
+            f0: 2,
+            f1: 0,
+            pack: String::new(),
+            entity: String::new(),
+            entities: vec![],
+        };
+        let mut first = def(0);
+        first.name = "Test1".into();
+        first.tasks = vec!["t1".into()];
+        let mut second = def(1);
+        second.name = "Test2".into();
+        second.tasks = vec!["t2".into()];
+        let mut log =
+            QuestLog::from_definitions(vec![first, second], vec![task("t1", 6), task("t2", 8)]);
+        let mut entries = Vec::new();
+        refresh(&mut entries, &mut log, 2);
+        assert_eq!(entries.len(), 2);
+        assert!(entries.iter().all(|e| !e.seen && !e.accepted));
+        assert!(log.is_available("Test1") && log.is_available("Test2"));
+        assert!(!log.is_started("Test1"));
+        // Le joueur accomplit la tâche de Test1 sans avoir vu sa bulle.
+        assert_eq!(
+            log.on_village_increment_event(6, 1, 10).as_deref(),
+            Some("Test1")
+        );
+        assert!(log.is_completed("Test1"));
+        assert!(!log.is_completed("Test2"));
+        // La quête terminée sort, l'autre bulle reste intacte.
+        refresh(&mut entries, &mut log, 2);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].index, 1);
+        assert!(!entries[0].seen && !entries[0].accepted);
+        assert!(log.is_available("Test2"));
+        assert_eq!(
+            log.on_village_increment_event(8, 1, 20).as_deref(),
+            Some("Test2")
+        );
+        assert!(log.is_completed("Test2"));
+    }
+
     #[test]
     #[ignore = "cache privé et affichage graphique requis"]
     fn goals_after_skip_open_both_quests_and_retire_completed_entries() {
@@ -1580,6 +1653,102 @@ mod tests {
             draw(&hud, 18002);
             capture("p9-manny");
             assert!(hud.quest_reward.borrow().is_some());
+        });
+    }
+
+    /// Quête disponible terminée **sans clic de bulle** sur le cache privé :
+    /// l'objectif compte, la quête sort du tiroir et P9 crédite sa récompense
+    /// une seule fois. La bulle de l'autre quête disponible reste intacte.
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn available_quest_without_bubble_rewards_once_private_cache() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            let mut hud = screen.preview.take().unwrap();
+            let scene = screen.projection.as_mut().unwrap();
+            scene.passage.begin(0);
+            scene.update_camera(0, Stage::Tools, false);
+            assert!(hud.debug_play_tutorial(scene, 0));
+            let size = [screen_width() as u32, screen_height() as u32];
+            let width = (screen_width() * 640. / screen_height()) as i32;
+            let unit = vec2(screen_width() / width as f32, screen_height() / 640.);
+            let scene = screen.projection.as_ref().unwrap();
+            let draw = |hud: &Habitat, now| {
+                scene.update_camera(now, hud.step(), false).unwrap();
+                scene
+                    .draw(size, now, hud.step(), false, false, false, None)
+                    .unwrap();
+                hud.draw(&screen, size, now, None);
+            };
+            draw(&hud, 4000);
+            draw(&hud, 5000);
+            assert_eq!(hud.quest_badge().as_deref(), Some("2"));
+            let rank = hud
+                .quest_entries
+                .borrow()
+                .iter()
+                .position(|e| hud.quests.borrow().defs[e.index].name == "Placement1")
+                .expect("Placement1 disponible");
+            assert!(!hud.quest_entries.borrow()[rank].seen);
+            assert!(!hud.quest_entries.borrow()[rank].accepted);
+            let tasks: Vec<(u16, String)> = {
+                let log = hud.quests.borrow();
+                assert!(log.is_available("Placement1"));
+                assert!(!log.is_started("Placement1"));
+                let def = log.def("Placement1").unwrap();
+                def.tasks
+                    .iter()
+                    .map(|key| {
+                        let t = &log.tasks[key];
+                        (t.kind, t.entity.clone())
+                    })
+                    .collect()
+            };
+            // Tâches de Placement1 (kinds 4 et 29) accomplies sans bulle.
+            for (kind, entity) in &tasks {
+                hud.quests
+                    .borrow_mut()
+                    .on_village_objective(*kind, entity, 6000);
+            }
+            {
+                let log = hud.quests.borrow();
+                assert!(log.is_completed("Placement1"));
+                assert!(!log.is_completed("CompleteFamily1"));
+            }
+            let before = hud.wallet(hud.family.get().unwrap());
+            hud.update(6001);
+            draw(&hud, 6002);
+            draw(&hud, 6003);
+            let (coins, ok) = {
+                let reward = hud.quest_reward.borrow();
+                let reward = reward.as_ref().expect("P9 ouvert sans bulle");
+                (reward.coins, reward.pos(6, width) * unit)
+            };
+            assert_eq!(hud.wallet(hud.family.get().unwrap())[0], before[0] + coins);
+            assert!(hud.release_at(size, ok, 6005, None));
+            hud.update(6006);
+            assert!(hud.quest_reward.borrow().is_none());
+            let paid = hud.wallet(hud.family.get().unwrap());
+            assert!(hud
+                .quest_entries
+                .borrow()
+                .iter()
+                .all(|e| hud.quests.borrow().defs[e.index].name != "Placement1"));
+            let others = hud.quest_entries.borrow().clone();
+            assert!(others
+                .iter()
+                .any(|e| hud.quests.borrow().defs[e.index].name == "CompleteFamily1"));
+            assert!(others.iter().all(|e| !e.seen && !e.accepted));
+            // Rejouer l'objectif ne recrédite rien.
+            for (kind, entity) in &tasks {
+                hud.quests
+                    .borrow_mut()
+                    .on_village_objective(*kind, entity, 7000);
+            }
+            hud.update(7001);
+            assert!(hud.quest_reward.borrow().is_none());
+            assert_eq!(hud.wallet(hud.family.get().unwrap()), paid);
         });
     }
 
