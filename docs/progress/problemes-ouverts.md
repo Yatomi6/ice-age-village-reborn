@@ -40,21 +40,6 @@ restaurées depuis `~/iav-cache`. Note :
 
 ## Corrigés — essai propriétaire en attente (2 janvier 2027, 3e passe)
 
-### Q. Achat de l'oiseau à gros bec — corrigé
-
-`prepare_building` refusait les modules/AFrames dont `flags & 0x3c != 0` ;
-l'animation 9 de `46_008` (pose de `ani_gastornis`) porte `flags = 0x20`.
-Filtre ramené à `0x0c` (bits 2–3 seuls ; les bits 4–5 ne participent ni à
-l'index compact ni à l'orientation). Note :
-[relais-achat-gastornis](relais-achat-gastornis.md).
-
-### R. Quêtes réalisables sans avoir vu leur bulle — corrigé
-
-Une quête **offerte** (statut créé par `006c9af0`, drapeau `+0x52`) progresse
-et se termine sans clic de bulle : `006c6428` parcourt les statuts non clos
-(`+0x50 == 0`), la distribution d'événements n'est plus réservée aux quêtes
-`is_started`. Note : [relais-quetes-sans-bulle](relais-quetes-sans-bulle.md).
-
 ### U. Monticules de neige — corrigés
 
 Échelle de rendu et de clic : `zoom × UI+0x11e50` avec `UI+0x11e50 = 0,5` au
@@ -79,12 +64,6 @@ seuil, donc le clic ne touche plus une bulle invisible.
 La hauteur de la pastille (`production_badge`, `egg_badge`) est abaissée de
 **4 px** de canevas de référence (`BADGE_DROP`, `movement.rs`), partagée avec
 la pastille d'œuf.
-
-### X. Zone d'influence des décorations — corrigée
-
-`0065c36c` ne remplit pas : il appelle `0073fa90` **une fois par côté** (5
-passes, bleu `0x29adff` alpha 0,2). `draw_deco_zone` peint désormais un
-**contour** (4 côtés), plus aucun remplissage.
 
 ### Y. Pourcentages du déplacement — corrigés
 
@@ -122,6 +101,10 @@ ne mord plus la flèche orange (plafond −75 u). Le texte anglais retrouve ses
 [relais-sid-dialogue-haut](relais-sid-dialogue-haut.md).
 
 ## Fermés (validés par le propriétaire)
+
+- **X** — zone d'influence des décorations : contour bleu sans remplissage (2 janvier).
+- **Q** — achat de l'oiseau à gros bec : fonctionne.
+- **R** — quêtes réalisables sans avoir vu leur bulle : fonctionne.
 
 - **A** — bouton « Enlever » : alerte, grille, inventaire, cartes P13 (A1, A2).
 - **B** — extensions de territoire : achat d'une parcelle adjacente, panneau
