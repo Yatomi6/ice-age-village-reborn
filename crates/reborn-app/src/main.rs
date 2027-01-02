@@ -283,12 +283,45 @@ async fn main() {
     }
 }
 
+// Miniquad 0.4.11 panique dans XOpenDisplay avant son repli Wayland.
+// Garder les écrans X explicites (Xvfb, SSH) quand ils sont disponibles.
+#[cfg(target_os = "linux")]
+fn prefer_wayland(display: Option<&str>, has_wayland: bool, socket: impl Fn(u32) -> bool) -> bool {
+    if !has_wayland {
+        return false;
+    }
+    let Some(display) = display.filter(|s| !s.is_empty()) else {
+        return true;
+    };
+    display
+        .strip_prefix(':')
+        .and_then(|local| local.split('.').next()?.parse().ok())
+        .is_some_and(|number| !socket(number))
+}
+
 fn window_conf() -> Conf {
     Conf {
         window_title: "Ice Age Village: Reborn — reconstruction".into(),
         window_width: 1280,
         window_height: 720,
         window_resizable: true,
+        #[cfg(target_os = "linux")]
+        platform: {
+            use macroquad::window::miniquad::conf::{LinuxBackend, Platform};
+            use std::os::unix::fs::FileTypeExt;
+            let mut platform = Platform::default();
+            if prefer_wayland(
+                std::env::var("DISPLAY").ok().as_deref(),
+                std::env::var_os("WAYLAND_DISPLAY").is_some_and(|s| !s.is_empty()),
+                |n| {
+                    std::fs::metadata(format!("/tmp/.X11-unix/X{n}"))
+                        .is_ok_and(|m| m.file_type().is_socket())
+                },
+            ) {
+                platform.linux_backend = LinuxBackend::WaylandWithX11Fallback;
+            }
+            platform
+        },
         ..Default::default()
     }
 }
@@ -296,6 +329,17 @@ fn window_conf() -> Conf {
 #[cfg(test)]
 mod shell_tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn wayland_when_local_x_socket_is_missing() {
+        let socket = |n| n == 96;
+        assert!(prefer_wayland(Some(":0"), true, socket));
+        assert!(prefer_wayland(None, true, socket));
+        assert!(!prefer_wayland(Some(":96.0"), true, socket));
+        assert!(!prefer_wayland(Some("localhost:10.0"), true, socket));
+        assert!(!prefer_wayland(Some(":0"), false, socket));
+    }
 
     #[test]
     fn missing_cache_counts_zero() {

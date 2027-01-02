@@ -1,5 +1,9 @@
 # État d'avancement
 
+**2 janvier 2027 · Lancement Linux.** Le client utilise Wayland quand
+la session le propose et que le socket X11 local manque. Village et HUD
+contrôlés sur le bureau avec `DISPLAY=:0`. Les écrans Xvfb restent utilisables.
+
 **2 janvier 2027 · [Transitions des niveaux 11, 43 et 50](docs/progress/codex-grands-contenus.md).**
 P3, panoramiques, bascule de décor et répliques P55 intégrés.
 Contrôle graphique sur cache privé, comparaison à l'original et essai
