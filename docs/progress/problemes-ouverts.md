@@ -16,30 +16,12 @@ Les **attractions et d'autres bâtiments** ont vu leur **affichage réduit de
 50 %** sans raison, alors que leur **hitbox de placement** dans le village est
 restée correcte.
 
-### Q. Achat de l'oiseau à gros bec
-
-L'**achat de l'oiseau à gros bec** (`ani_gastornis`, 3 000 pièces) **ne
-fonctionne pas** en boutique, alors que tous les autres animaux s'achètent
-correctement. Traces `P19 : …` en place (`fc35a19`) ; le log du dernier essai
-ne contient aucun clic en boutique.
-
-### R. Quêtes réalisables sans avoir vu leur bulle
-
-Les quêtes ne doivent **pas** être réalisables uniquement quand leur **bulle a
-été vue** : on peut ne pas avoir vu la quête et la réaliser. Aujourd'hui
-l'inverse se produit (la quête ne progresse/se termine qu'après la bulle).
-
 ### S. Tuto : caméra et panneau de Sid au moment de la bulle
 
 Au moment où l'on doit **cliquer sur la bulle de quête**, l'affichage du
 **panneau de dialogue de Sid** n'est pas bon : la **caméra est trop haute** —
 la **bulle de quête** doit apparaître **en bas de la caméra** et le **panneau de
 dialogue plus au centre**.
-
-### U. Monticules de neige trop gros et sans ressource
-
-Les **monticules de neige** sont **trop gros** et **ne donnent aucune
-ressource** (lot `monticules-neige` du 2 janvier : MVP livré, à reprendre).
 
 ### W. Overlay de déplacement pendant l'appui
 
@@ -50,6 +32,29 @@ pas être visible**.
 ### Z. Carte cassée au niveau des océans
 
 La **carte est complètement cassée** au niveau des **océans**.
+
+## Corrigés — essai propriétaire en attente (2 janvier 2027, 3e passe)
+
+### Q. Achat de l'oiseau à gros bec — corrigé
+
+`prepare_building` refusait les modules/AFrames dont `flags & 0x3c != 0` ;
+l'animation 9 de `46_008` (pose de `ani_gastornis`) porte `flags = 0x20`.
+Filtre ramené à `0x0c` (bits 2–3 seuls ; les bits 4–5 ne participent ni à
+l'index compact ni à l'orientation). Note :
+[relais-achat-gastornis](relais-achat-gastornis.md).
+
+### R. Quêtes réalisables sans avoir vu leur bulle — corrigé
+
+Une quête **offerte** (statut créé par `006c9af0`, drapeau `+0x52`) progresse
+et se termine sans clic de bulle : `006c6428` parcourt les statuts non clos
+(`+0x50 == 0`), la distribution d'événements n'est plus réservée aux quêtes
+`is_started`. Note : [relais-quetes-sans-bulle](relais-quetes-sans-bulle.md).
+
+### U. Monticules de neige — corrigés
+
+Échelle de rendu et de clic : `zoom × UI+0x11e50` avec `UI+0x11e50 = 0,5` au
+village (`004c78b8`/`004c7aa8`), et ressources créditées au tap (+1 partiel,
++10 final). Note : [relais-monticules-neige-2](relais-monticules-neige-2.md).
 
 ## Corrigés — essai propriétaire en attente (2 janvier 2027, 2e passe)
 
