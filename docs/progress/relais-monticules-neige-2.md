@@ -96,8 +96,8 @@ tests unitaires.
 | Scénario | Résultat |
 | --- | --- |
 | QA niveau 2 (5 ou 10 amas), clic sur une pièce | **3 255 → 3 262** (+7 = `floor(2×4×0,9)`), amas retiré |
-| QA niveau 3 (après `+1` + Continuer), clic | **3 455 → 3 465** (+10 = `floor(3×4×0,9)`), amas retiré |
-| Amas **naturel** niveau 3 (spawn gate), clic | **3 455 → 3 465** (+10), amas retiré |
+| QA niveau 3 (après `+1` + Continuer), clic, binaire corrigé | **3 455 → 3 465** (+10 = `floor(3×4×0,9)`), amas retiré |
+| Amas **naturel** niveau 3 (spawn gate), clic | **3 455 → 3 465** (+10), amas retiré (capture prise avant le correctif d'échelle ; code de récompense inchangé) |
 | Test d'intégration `tap_pays_partial_then_final_and_credits_the_wallet` | taille 2 → 1 : **+1 pièce**, amas conservé ; dernière tape : **+10 pièces**, amas retiré ; `wallet` crédité |
 | Barre HUD | le compteur de pièces change immédiatement (captures) |
 | Dépensable | `wallet()` est l'unique source des soldes de la barre et des achats (`check_market_balance`, market, nurserie) ; le test d'intégration vérifie l'ajout dans `wallet`, et les tests d'achat existants portent sur le même `wallet()` |
@@ -139,10 +139,13 @@ tutoriel ou arrivée en cours (`hud.can_edit()` faux).
 - Essais réels sous Xvnc (`import -window root`, le `get_screen_data()` du
   client renvoie du blanc sous Xvnc) :
   - `u2-s1.png` (avant, 10 amas, échelle ×1) vs `fix2-grow.png` /
-    `fix3-grow.png` (après, échelle ×0,5) : amas et pièces à la bonne taille.
+    `fix3-grow.png` / `fix5-qa.png` (après, échelle ×0,5) : amas et pièces à
+    la bonne taille.
   - `spd-after1.png` : tap niveau 2, 3 255 → 3 262 (+7), amas retiré.
-  - `k3-after.png` : tap niveau 3, 3 455 → 3 465 (+10), amas retiré.
-  - `nat2-after.png` : amas naturel niveau 3, 3 455 → 3 465 (+10), amas retiré.
+  - `fix5-after.png` : tap niveau 3 avec le binaire corrigé, 3 455 → 3 465
+    (+10), amas retiré.
+  - `nat2-after.png` : amas naturel niveau 3 (avant correctif d'échelle),
+    3 455 → 3 465 (+10), amas retiré.
   - `fix2-after1.png` : clic sur une pièce recouverte par une bulle → modale
     de quête (priorité HUD), aucun crédit.
 - Captures hors dépôt : `.freepi/screenshots/monticules-neige-2/`.
