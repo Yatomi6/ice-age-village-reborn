@@ -2479,7 +2479,10 @@ impl Projection {
             .collect();
         keys.extend(sky.birds.iter().map(birds::Bird::key));
         // Amas de neige : même liste triée que les objets (priorité 3, clé
-        // `0073dd6c`), planche 46_001, échelle zoom × 1,0 (`0073c2bc`).
+        // `0073dd6c`), planche 46_001. `00712cec` dessine le corps à
+        // `DAT_019ac320 × UI+0x11e50` : `004c78b8`/`004c7aa8` écrivent 0,5
+        // dans `UI+0x11e50` pendant le village, comme pour les objets
+        // (`scale: 0.5`). La feuille 46_001 garde `+0x254 = 1,0`.
         let game_now = p6_clock::now_ms();
         let piles = self.clutter.borrow().render_list(game_now);
         let bird_base = self.objects.len();
@@ -2527,7 +2530,7 @@ impl Projection {
                     clutter::SHEET,
                     pile.world,
                     pile.animation,
-                    1.,
+                    clutter::SCALE,
                     pile.age,
                     1.,
                 ))

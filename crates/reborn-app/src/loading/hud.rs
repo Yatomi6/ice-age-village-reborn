@@ -3166,6 +3166,13 @@ impl Habitat {
         wallet
     }
 
+    /// Accès de test au portefeuille complet (`wallet` est privé au HUD) :
+    /// sert aux tests d'intégration d'autres modules (amas de neige).
+    #[cfg(test)]
+    pub(in crate::loading) fn wallet_for_test(&self, family: FirstFamily) -> [i64; 3] {
+        self.wallet(family)
+    }
+
     pub(in crate::loading) fn harvest(
         &self,
         model: &reborn_formats::tables::ElementDef,

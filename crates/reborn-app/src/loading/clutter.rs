@@ -23,6 +23,22 @@ use reborn_core::village::{Bounds, Grid, Mask, Rect};
 /// `006e21f8` ne pose 2,0 que pour les indices 3..8).
 pub(super) const SHEET: u16 = 46_001;
 
+/// Facteur d'échelle de la scène pendant le village (`UI+0x11e50`).
+/// `004c78b8` et `004c7aa8` y écrivent `0x3f000000` (0,5) : `orr w13, wzr,
+/// #0x3f000000 ; movk w12, #0x1e50 ; str w13, [x19, x12]`. Le dessin du corps
+/// de l'amas (`00712cec`) pose `DAT_019ac320 × UI+0x11e50`, et la boîte de
+/// clic (`006e44b8`) applique le même produit à la frame (`0078b9fc`).
+/// C'est aussi le `scale: 0.5` des objets du village (`004c78b8`), déjà
+/// utilisé par le rendu et les tests de clic des objets.
+pub(super) const SCALE: f32 = 0.5;
+
+/// `+0x254` de la feuille `46_001` (`004bfba0`).
+/// En-tête `0x284d8d31` : `+0x2c3` = 0x28 (bit 2 nul), `+0x2c5` sans effet
+/// ici, et `DAT_019ac290 = 0` pour un écran logique ≥ 0x141 (1280×720) :
+/// le facteur reste la valeur initiale 1,0 (`006e21f8` n'appelle pas
+/// `00795324` pour les indices 0..2 de `/46`, cf. research/107 §2).
+const SHEET_FACTOR: f32 = 1.0;
+
 /// Animations de `46_001` utilisées par l'amas (`FUN_00711c50`, `FUN_00712240`).
 const PARTIAL_ANIM: usize = 4;
 const CLEARED_ANIM: usize = 3;
@@ -221,7 +237,7 @@ impl Clutter {
         let mut cleared_ms = 0;
         let mut partial_ms = 0;
         let mut enabled = false;
-        if let Some(sheet) = Sheet::named(cache, "46_001", 1.) {
+        if let Some(sheet) = Sheet::named(cache, "46_001", SHEET_FACTOR) {
             let h = &sheet.header;
             let duration = |index: usize| {
                 h.anims
@@ -501,13 +517,17 @@ impl Clutter {
     }
 
     /// `006e44b8` : test du rectangle écran de l'image courante. La pile la
-    /// plus « haute » (clé de tri la plus grande) l'emporte.
+    /// plus « haute » (clé de tri la plus grande) l'emporte. `scale` est
+    /// l'échelle de dessin complète (`zoom × SCALE × facteur de feuille`),
+    /// comme pour les objets (`zoom × scale × sheet.factor`) ; le pivot seul
+    /// reste projeté par `zoom` (`00869bcc`).
     fn hit(
         &self,
         p: Vec2,
         center: [f32; 2],
         zoom: f32,
         anchor: [f32; 2],
+        scale: f32,
         now: u64,
         header: &BspriteHeader,
     ) -> Option<usize> {
@@ -534,7 +554,7 @@ impl Clutter {
                 continue;
             };
             let pivot = screen(pile.world, center, zoom, anchor);
-            let r = element_rect(pivot, bounds, zoom);
+            let r = element_rect(pivot, bounds, scale);
             if p.x >= r[0] && p.x < r[0] + r[2] && p.y >= r[1] && p.y < r[1] + r[3] {
                 if found.is_none_or(|(key, _)| pile.key > key) {
                     found = Some((pile.key, index));
@@ -694,7 +714,8 @@ impl Projection {
         let hit = {
             let clutter = self.clutter.borrow();
             let sheet = self.sheets.get(&SHEET)?;
-            clutter.hit(p, center, zoom, anchor, game_now, &sheet.header)
+            let scale = zoom * SCALE * sheet.factor;
+            clutter.hit(p, center, zoom, anchor, scale, game_now, &sheet.header)
         }?;
         self.clutter
             .borrow_mut()
@@ -981,18 +1002,23 @@ mod tests {
             growth_ms: 0,
             burst: None,
         });
+        // Zoom 2 : l'échelle de dessin vaut 2 × 0,5 = 1, donc les bornes
+        // 40 × 40 couvrent [-20 ; 20). Un clic à 21 px (qui aurait touché
+        // avec l'ancienne échelle zoom × 1,0, large de 80 px) doit manquer.
         let hit = |c: &Clutter, x: f32, y: f32| {
             c.hit(
                 Vec2::new(x, y),
                 [0., 0.],
-                1.,
+                2.,
                 [0., 0.],
+                2. * SCALE,
                 0,
                 &header,
             )
         };
         assert_eq!(hit(&c, 10., 10.), Some(0));
         assert_eq!(hit(&c, -20., -20.), Some(0));
+        assert_eq!(hit(&c, 19.9, 19.9), Some(0));
         assert_eq!(hit(&c, 21., 0.), None);
         // Une pile vidée qui joue son nettoyage n'est plus cliquable.
         c.piles[0].size = 0;
@@ -1002,6 +1028,30 @@ mod tests {
             cleared: true,
         });
         assert_eq!(hit(&c, 10., 10.), None);
+    }
+
+    /// `004c78b8`/`004c7aa8` : `UI+0x11e50 = 0,5` pendant le village ;
+    /// `00712cec` dessine l'amas à `zoom × 0,5` (feuille `46_001` à 1,0).
+    /// L'ancien `zoom × 1,0` doublait la taille du monticule et de sa boîte.
+    #[test]
+    fn drawn_scale_is_zoom_times_the_village_factor() {
+        assert_eq!(SCALE, 0.5);
+        assert_eq!(SHEET_FACTOR, 1.);
+        assert_eq!(SCALE * SHEET_FACTOR, 0.5);
+        // À zoom 2,2 (passage du client), la frame 0 (232 × 140) est peinte
+        // sur 255,2 × 154 px et la boîte de clic a exactement cette taille.
+        let zoom = 2.2f32;
+        let bounds = BoundsRect {
+            x: -75,
+            y: -55,
+            w: 232,
+            h: 140,
+        };
+        let r = element_rect([640., 360.], bounds, zoom * SCALE * SHEET_FACTOR);
+        assert!((r[0] - (640. - 75. * 1.1)).abs() < 1e-3);
+        assert!((r[1] - (360. - 55. * 1.1)).abs() < 1e-3);
+        assert!((r[2] - 232. * 1.1).abs() < 1e-3);
+        assert!((r[3] - 140. * 1.1).abs() < 1e-3);
     }
 
     #[test]
@@ -1071,6 +1121,70 @@ mod tests {
             if let Some(path) = &out {
                 get_screen_data().export_png(path);
             }
+            next_frame().await;
+        });
+    }
+
+    /// `006e44b8` → `00712240` : un amas de taille 2 demande deux tapes ;
+    /// la première crédite 1 pièce (`004e15ac(..., 0, 1, 1, ...)`), la
+    /// dernière `floor(niveau × 4 × 0,9)` pièces (niveau 3 → 10). Le crédit
+    /// passe par `clutter_gains` et `wallet`, la même source que la barre et
+    /// les achats (`check_market_balance`).
+    ///
+    /// ```bash
+    /// REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
+    ///   cargo test --locked -p reborn-app tap_pays_partial_then_final -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn tap_pays_partial_then_final_and_credits_the_wallet() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        macroquad::Window::from_config(crate::window_conf(), async move {
+            let mut shell = crate::loading::LoadingScreen::load(&cache).unwrap();
+            let mut hud = shell.preview.take().unwrap();
+            let mut scene = shell.projection.take().unwrap();
+            let width = (screen_width() * REFERENCE_HEIGHT / screen_height()) as i32;
+            scene.passage.begin(0);
+            // Dernier instant de la montée de zoom (1 → 2,2) : le zoom du
+            // dessin et celui du hit-test doivent être identiques.
+            let now = 1_999;
+            scene.passage.sample(now);
+            scene.update_camera(now, Stage::Exhausted, false).unwrap();
+            // Même chemin que le menu debug « Sauter le tuto » : famille,
+            // habitat, bébé, niveau 2 puis jeu libre (niveau 3 ici).
+            hud.debug_command(
+                crate::debug_menu::Command::SkipTutorial,
+                100_000,
+                Some(&mut scene),
+            );
+            hud.set_level_for_test(3);
+            assert!(hud.can_edit());
+            assert_eq!(scene.qa_snow_piles(1), 1);
+            {
+                let mut c = scene.clutter.borrow_mut();
+                c.piles[0].size = 2;
+                // Premier tirage 23 (partiel : ignoré), puis 23 ≥ 5 → pièces.
+                c.rng = Random(0);
+            }
+            let world = scene.clutter.borrow().render_list(p6_clock::now_ms())[0].world;
+            let center = scene.pan.get().unwrap().center.to_array();
+            let zoom = scene.passage.sample(now).unwrap().1;
+            let anchor = [width as f32 * 0.5, REFERENCE_HEIGHT * 0.5];
+            let pivot = Vec2::from(screen(world, center, zoom, anchor));
+            let family = scene.family().unwrap();
+            let before = hud.wallet_for_test(family);
+            assert!(hud.take_snow_pile(&mut scene, pivot, width as u32, now));
+            let after_partial = hud.wallet_for_test(family);
+            assert_eq!(scene.snow_pile_count(), 1, "la taille 2 → 1 reste posée");
+            assert_eq!(after_partial[0] - before[0], 1);
+            assert_eq!(after_partial[1] - before[1], 0);
+            // Dernière tape : le tirage de gland est contrôlé (23 ≥ 5).
+            scene.clutter.borrow_mut().rng = Random(0);
+            assert!(hud.take_snow_pile(&mut scene, pivot, width as u32, now));
+            let after_final = hud.wallet_for_test(family);
+            assert_eq!(after_final[0] - after_partial[0], 10);
+            assert_eq!(after_final[1] - after_partial[1], 0);
+            assert_eq!(scene.snow_pile_count(), 0, "la dernière tape retire l'amas");
             next_frame().await;
         });
     }
