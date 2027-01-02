@@ -535,6 +535,48 @@ fn badge_pose(
     ))
 }
 
+/// Écart, en pixels d'écran, entre le sommet de l'amas et la pastille
+/// « pièce + montant » que le propriétaire a demandée le 2 janvier 2027.
+///
+/// **Composition hors source** : l'original n'accroche aucune pastille à un
+/// amas (l'amas n'a pas de champ de hauteur d'étiquette comparable à
+/// `[objet+0x350]`), il annonce la récompense par `0084cc10` au moment de la
+/// tape. Les deux éléments sont sourcés (bulle + pièce `24_004` animation 0x2e
+/// de `0070fd9c`, montant de `clutter::next_tap_coins`), seule cette marge de
+/// 8 px est un choix de composition, consigné dans
+/// `docs/progress/relais-amas-pastille.md` et `UNKNOWNS.md`.
+const PILE_BADGE_GAP: f32 = 8.;
+
+/// Décalage horizontal, en pixels d'écran, du montant par rapport au point de
+/// la pastille : la bulle `24_004` (module 221, 60 × 61) est posée à
+/// `(−29, −30)` ; son bord droit tombe donc à `+31`.
+const PILE_BADGE_TEXT_GAP: f32 = 31. + 4.;
+
+/// `0070fd9c` (pastille de récolte) + sommet de l'image courante de l'amas :
+/// la bulle est posée juste au-dessus de l'amas, à `quest::SCALE` (1,0), comme
+/// pour un habitat. Le sommet vient des bornes de la frame courante de
+/// `46_001`, multipliées par `clutter::SCALE` et le zoom de projection —
+/// l'échelle à laquelle l'amas est peint (`village.rs`, branche amas).
+fn pile_badge(
+    header: &reborn_formats::bsprite::BspriteHeader,
+    sheet: &reborn_formats::bsprite::BspriteHeader,
+    animation: usize,
+    age: u64,
+    pivot: [f32; 2],
+    zoom: f32,
+) -> Option<(usize, [f32; 2])> {
+    let (frame, offset) = badge_pose(header, 0, false)?;
+    let anim = *sheet.anims.get(animation)?;
+    let timeline = Timeline::new(anim, &sheet.aframes, sheet.frames.len(), DEFAULT_TICK_MS)?;
+    let current = timeline.sample(age, 0).frame?;
+    let bounds = sheet.frames.get(current)?.bounds?;
+    let top = pivot[1] + f32::from(bounds.y) * clutter::SCALE * zoom;
+    Some((
+        frame,
+        badge_point(pivot, offset, top - pivot[1] - PILE_BADGE_GAP),
+    ))
+}
+
 /// Métrique `y` du **second** créneau (`k = 1`) de la police de l'étiquette de
 /// nom, en pixels de police, négative : le bord haut d'une ligne est 22 px
 /// au-dessus de son pivot.
@@ -2343,6 +2385,76 @@ impl Projection {
         }
     }
 
+    /// Montant des pastilles d'amas : chiffres de la police `1_001`
+    /// (`DECO_BUBBLE_FONT`) à droite de la bulle, en blanc avec l'ombre noire
+    /// décalée d'un pixel (`00714b4c`, `DECO_BUBBLE_SHADOW_*`).
+    fn draw_pile_amounts(&self, view: Viewport, marks: &[([f32; 2], i64)], size: [u32; 2]) {
+        let Some(face) = &self.deco_bonus_face else {
+            return;
+        };
+        if marks.is_empty() {
+            return;
+        }
+        let font = Font::new(
+            Atlas {
+                id: 0,
+                header: &face.header,
+            },
+            self.deco_bonus_mapping.as_deref(),
+            &face.advances,
+            face.space,
+            face.line_height,
+        );
+        for (point, coins) in marks {
+            let text = coins.to_string();
+            // L'origine d'une ligne est sa **ligne de base** : les modules des
+            // glyphes de `1_001` sont posés à `y = −21…−26` au-dessus d'elle
+            // (mesuré : `1` frame 79 `y = −21`, `0` frame 78 `y = −26`) et la
+            // hauteur de ligne vaut 33 px. Descendre l'origine d'une demi-ligne
+            // centre le chiffre sur la pièce de la bulle.
+            let origin = [
+                point[0] + PILE_BADGE_TEXT_GAP,
+                point[1] + face.line_height * 0.5,
+            ];
+            for (delta, tint, alpha) in [
+                (DECO_BUBBLE_SHADOW_OFFSET, [0.; 3], DECO_BUBBLE_SHADOW_ALPHA),
+                (0., [1.; 3], 1.),
+            ] {
+                let mut item = Item::new(
+                    Content::Text(&font, &text, Align::Left),
+                    [origin[0] + delta, origin[1] + delta],
+                );
+                item.scale = [1.; 2];
+                item.effect.alpha = alpha;
+                for d in compose(view, &[item]) {
+                    let [x, y] = d.destination.origin;
+                    let [w, h] = d.destination.size;
+                    if x + w < 0. || y + h < 0. || x >= size[0] as f32 || y >= size[1] as f32 {
+                        continue;
+                    }
+                    draw_texture_ex(
+                        &face.texture,
+                        x,
+                        y,
+                        Color::new(tint[0], tint[1], tint[2], d.alpha),
+                        DrawTextureParams {
+                            source: Some(Rect::new(
+                                d.source.origin[0],
+                                d.source.origin[1],
+                                d.source.size[0],
+                                d.source.size[1],
+                            )),
+                            dest_size: Some(vec2(w, h)),
+                            flip_x: d.flags & 1 != 0,
+                            flip_y: d.flags & 2 != 0,
+                            ..Default::default()
+                        },
+                    );
+                }
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) fn draw(
         &self,
@@ -2547,7 +2659,16 @@ impl Projection {
                     return None;
                 }
                 let (world, animation) = shown(&herd, obj.walker, (obj.world, obj.animation));
-                Some((index, obj.sheet, world, animation, obj.scale, elapsed, 1.))
+                Some((
+                    index,
+                    obj.sheet,
+                    world,
+                    animation,
+                    obj.scale,
+                    elapsed,
+                    1.,
+                    0,
+                ))
             } else if index < pile_base {
                 // 0073b5fc : nom vide des acteurs, exclu par 00551f60.
                 if stage == Stage::Market {
@@ -2562,6 +2683,7 @@ impl Projection {
                     birds::SCALE,
                     bird.age,
                     bird.alpha(),
+                    0,
                 ))
             } else {
                 if stage == Stage::Market {
@@ -2576,13 +2698,18 @@ impl Projection {
                     clutter::SCALE,
                     pile.age,
                     1.,
+                    pile.coins,
                 ))
             }
         });
         self.marker_rect.set(Default::default());
         let production_now = p6_clock::now_ms();
         let mut footprint = None;
-        for (index, id, world, animation, scale, age, alpha) in ordered {
+        // Pastilles « pièce + montant » des amas : le sprite part dans la liste
+        // triée (même bulle que la pastille de récolte), le montant est peint
+        // avec la police 1_001 après le monde, comme les bulles de bonus.
+        let mut pile_amounts: Vec<([f32; 2], i64)> = Vec::new();
+        for (index, id, world, animation, scale, age, alpha, coins) in ordered {
             let sheet = &self.sheets[&id];
             let mut pivot = screen(world, center, zoom, anchor);
             if id == birds::SHEET {
@@ -2649,6 +2776,30 @@ impl Projection {
             }
             item.effect.alpha = alpha;
             items.push(item);
+            // Demande du propriétaire (2 janvier 2027) : « il faut voir les
+            // ressources qu'ils rapportent avec le logo de la pièce et le
+            // montant ». Bulle + pièce d'or `24_004` animation 0x2e
+            // (`0070fd9c`, la pastille de récolte) et le montant que la tape
+            // va créditer (`clutter::next_tap_coins`).
+            if id == clutter::SHEET && coins > 0 {
+                if let Some((frame, point)) = pile_badge(
+                    &self.sheets.get(&quest::SHEET_KEY)?.header,
+                    &sheet.header,
+                    animation,
+                    age,
+                    pivot,
+                    zoom,
+                ) {
+                    let atlas = Atlas {
+                        id: quest::SHEET_KEY.into(),
+                        header: &self.sheets[&quest::SHEET_KEY].header,
+                    };
+                    let mut badge = Item::new(Content::Frame(atlas, frame), point);
+                    badge.scale = [quest::SCALE; 2];
+                    items.push(badge);
+                    pile_amounts.push((point, coins));
+                }
+            }
             if id == birds::SHEET {
                 // 00713b44 : même sprite, même animation, teinte sombre
                 // `(35, 0, 56)` et descendu de `300 × v × [UI+0x11e50]` ; l'alpha
@@ -2861,6 +3012,9 @@ impl Projection {
         }
         // 00714b4c : bulles de bonus au-dessus des bâtiments de la zone.
         self.draw_deco_bubbles(view, center, zoom, anchor, size);
+        // Montant des pastilles d'amas, dans la même police (1_001, blanc,
+        // ombre noire à 1 px, alpha 0x55 : `00714b4c`).
+        self.draw_pile_amounts(view, &pile_amounts, size);
         let arrow = if stage == Stage::Animal {
             let pivot = screen(extra?.world, center, zoom, anchor);
             // 006f6e34–006f6ef8, direction 1 and zero offsets.
@@ -3104,6 +3258,69 @@ mod tests {
             pixel_format: None,
             header_len: 0,
         }
+    }
+
+    /// `46_001` réduite à ce que la pastille d'amas utilise : l'animation 0
+    /// (taille 1), sa frame 0 aux bornes `(−98, −61, 196 × 123)` telles que
+    /// lues dans `meta/46_001.bin`.
+    fn pile_header() -> reborn_formats::bsprite::BspriteHeader {
+        reborn_formats::bsprite::BspriteHeader {
+            flags: 0,
+            modules: Vec::new(),
+            fmodules: Vec::new(),
+            rects: Vec::new(),
+            frames: vec![reborn_formats::bsprite::Frame {
+                fmodule_count: 0,
+                first_fmodule: 0,
+                rect_count: 0,
+                bounds: Some(reborn_formats::bsprite::Rect {
+                    x: -98,
+                    y: -61,
+                    w: 196,
+                    h: 123,
+                }),
+                collision: None,
+            }],
+            aframes: vec![reborn_formats::bsprite::AFrame {
+                frame: 0,
+                time: 64,
+                x: 0,
+                y: 0,
+                flags: 0,
+            }],
+            anims: vec![reborn_formats::bsprite::Anim {
+                aframe_count: 1,
+                first_aframe: 0,
+            }],
+            width: 2048,
+            height: 1024,
+            image_size: 0,
+            tail_meta: 0,
+            pixel_format: None,
+            header_len: 0,
+        }
+    }
+
+    /// Pastille d'amas (demande du propriétaire, 2 janvier 2027) : même bulle +
+    /// pièce que la pastille de récolte (`24_004`, animation 0x2e), posée
+    /// au-dessus du **sommet de l'image courante** de l'amas (bornes de sa
+    /// frame × `clutter::SCALE` × zoom), à `PILE_BADGE_GAP` pixels près.
+    #[test]
+    fn the_pile_badge_sits_above_the_pile_top() {
+        let badge = badge_header();
+        let sheet = pile_header();
+        let pivot = [320., 480.];
+        let zoom = 2.2f32;
+        let (frame, point) = super::pile_badge(&badge, &sheet, 0, 0, pivot, zoom).unwrap();
+        // Même image que la pastille de récolte prête (185), même aframe
+        // (0, −34) : `badge_point` l'applique à `quest::SCALE` = 1,0.
+        assert_eq!(frame, 185);
+        let top = pivot[1] + (-61.) * clutter::SCALE * zoom;
+        assert!((point[1] - (top + (-34.) - super::PILE_BADGE_GAP)).abs() < 1e-4);
+        assert_eq!(point[0], pivot[0]);
+        // La bulle (60 × 61 en −29, −30 autour du point) ne recouvre donc pas
+        // l'amas : son bord bas reste au-dessus du sommet de l'image.
+        assert!(point[1] + 31. < top);
     }
 
     /// `0070d28c` pose la pastille au point du corps (`0073c1b0`, échelle 1,0)

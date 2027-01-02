@@ -59,7 +59,11 @@ et se termine sans clic de bulle : `006c6428` parcourt les statuts non clos
 
 Échelle de rendu et de clic : `zoom × UI+0x11e50` avec `UI+0x11e50 = 0,5` au
 village (`004c78b8`/`004c7aa8`), et ressources créditées au tap (+1 partiel,
-+10 final). Note : [relais-monticules-neige-2](relais-monticules-neige-2.md).
++10 final). **2e passe** : pastille « pièce + montant » au-dessus de l'amas
+(montant exact de `FUN_00712240`, cf.
+[relais-amas-pastille](relais-amas-pastille.md), U105). Les tailles 1..3
+viennent de `46_001` (croissance). Notes :
+[relais-monticules-neige-2](relais-monticules-neige-2.md).
 
 ## Corrigés — essai propriétaire en attente (2 janvier 2027, 2e passe)
 

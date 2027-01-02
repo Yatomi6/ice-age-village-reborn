@@ -100,6 +100,24 @@ impl Reward {
     }
 }
 
+/// Pièces que la **prochaine** tape sur un amas de taille `size` crédite.
+///
+/// C'est la règle de `FUN_00712240` (`apply_tap`) elle-même, partagée avec
+/// l'affichage de la pastille « pièce + montant » :
+/// - dernière tape (taille 1) : `FUN_006ed1a8(joueur, (int)(niveau × 0x126), 0)`
+///   → [`Reward::coins`] ;
+/// - tape partielle (taille ≥ 2) : la seule pièce de
+///   `004e15ac(amas, 0, 1, 1, …)`.
+///
+/// Le montant affiché ne peut donc pas diverger du montant crédité.
+pub(super) fn next_tap_coins(reward: &Reward, level: u32, size: u8) -> i64 {
+    if size <= 1 {
+        reward.coins(level)
+    } else {
+        1
+    }
+}
+
 /// Réglages du gestionnaire, tous lus dans `21_000` (`FUN_006756c0`).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Config {
@@ -189,6 +207,9 @@ pub(super) struct RenderPile {
     pub(super) world: [f32; 2],
     pub(super) animation: usize,
     pub(super) age: u64,
+    /// Pièces que la prochaine tape va créditer ([`next_tap_coins`]), 0 pour
+    /// un amas déjà vidé qui joue encore son animation de nettoyage.
+    pub(super) coins: i64,
 }
 
 /// Résultat d'un tap, crédité par le HUD (`FUN_00712240`).
@@ -216,6 +237,10 @@ pub(super) struct Clutter {
     config: Option<Config>,
     rng: Random,
     piles: Vec<Pile>,
+    /// Niveau du joueur (`player+0x280`), relu à chaque image par
+    /// `tick_clutter` : c'est le même que celui que `hud::take_snow_pile` passe
+    /// à `apply_tap`, donc la pastille annonce exactement le crédit.
+    level: u32,
     /// `Timeline::cycle_ms()` des animations de nettoyage (3 et 4).
     cleared_ms: u64,
     partial_ms: u64,
@@ -266,6 +291,7 @@ impl Clutter {
             config,
             rng: Random(p6_clock::now_ms() as u32),
             piles: Vec::new(),
+            level: 0,
             cleared_ms,
             partial_ms,
             next_spawn_at: None,
@@ -276,6 +302,11 @@ impl Clutter {
 
     pub(super) fn enabled(&self) -> bool {
         self.enabled
+    }
+
+    /// Niveau courant du joueur, relu par `tick_clutter` à chaque image.
+    pub(super) fn set_level(&mut self, level: u32) {
+        self.level = level;
     }
 
     pub(super) fn count(&self) -> usize {
@@ -308,13 +339,15 @@ impl Clutter {
         if pile.size == 0 {
             return None;
         }
+        let size = pile.size;
         pile.size -= 1;
         let cleared = pile.size == 0;
         let (coins, acorns) = if cleared {
             cfg.reward.clear(level, roll)
         } else {
-            // `004e15ac(param_1, 0, 1, 1, ...)` : une pièce par tape partielle.
-            (1, 0)
+            // `004e15ac(param_1, 0, 1, 1, ...)` : une pièce par tape partielle,
+            // exactement le montant que la pastille annonce (`next_tap_coins`).
+            (next_tap_coins(&cfg.reward, level, size), 0)
         };
         pile.burst = Some(Burst {
             anim: if cleared { CLEARED_ANIM } else { PARTIAL_ANIM },
@@ -511,6 +544,12 @@ impl Clutter {
                     world: pile.world,
                     animation,
                     age,
+                    coins: match self.config {
+                        Some(cfg) if pile.size > 0 => {
+                            next_tap_coins(&cfg.reward, self.level, pile.size)
+                        }
+                        _ => 0,
+                    },
                 })
             })
             .collect()
@@ -607,6 +646,9 @@ impl Projection {
     /// Appelé chaque image par `LoadingScreen::draw_scene` avec l'horloge de
     /// jeu (`p6_clock::now_ms`), le niveau du joueur et `hud.can_edit()`.
     pub(in crate::loading) fn tick_clutter(&self, now: u64, level: u32, active: bool) {
+        // Le niveau sert aussi à la pastille « pièce + montant »
+        // (`RenderPile::coins`) avant tout retour anticipé.
+        self.clutter.borrow_mut().set_level(level);
         if !self.clutter.borrow().enabled() {
             return;
         }
@@ -754,6 +796,7 @@ mod tests {
             config: Some(config(max_piles)),
             rng: Random(0),
             piles: Vec::new(),
+            level: 0,
             cleared_ms: 500,
             partial_ms: 300,
             next_spawn_at: None,
@@ -867,6 +910,59 @@ mod tests {
         assert_eq!(reward.coins(35), 210); // 140 × 1,5
         assert_eq!(reward.clear(3, 4), (0, 1)); // 0x5d : 4 < 5 → 1 gland
         assert_eq!(reward.clear(3, 5), (10, 0)); // sinon pièces
+    }
+
+    /// Pastille « pièce + montant » (demande du propriétaire, 2 janvier 2027) :
+    /// le montant annoncé est celui que la tape va créditer —
+    /// `clutter::next_tap_coins`, la fonction qu'utilise aussi `apply_tap`.
+    #[test]
+    fn badge_amount_is_the_amount_the_tap_credits() {
+        let reward = config(10).reward;
+        // Taille 1 : la tape vide l'amas → `FUN_006ed1a8` = `Reward::coins`.
+        assert_eq!(next_tap_coins(&reward, 3, 1), 10);
+        assert_eq!(next_tap_coins(&reward, 11, 1), 57);
+        assert_eq!(next_tap_coins(&reward, 35, 1), 210);
+        // Tailles 2 et 3 : tape partielle → la pièce de `004e15ac(..., 0, 1, 1)`.
+        assert_eq!(next_tap_coins(&reward, 3, 2), 1);
+        assert_eq!(next_tap_coins(&reward, 35, 3), 1);
+        // Niveau 0 (aucun niveau connu) : aucun montant inventé.
+        assert_eq!(next_tap_coins(&reward, 0, 1), 0);
+        // Cross-check : les montants rendus par `render_list` sont exactement
+        // ceux que `apply_tap` crédite, taille par taille.
+        for size in 1..=3u8 {
+            let mut c = clutter(2);
+            c.set_level(3);
+            c.piles.push(Pile {
+                cell: (0, 0),
+                world: [0., 0.],
+                key: 0,
+                size,
+                growth_ms: 0,
+                burst: None,
+            });
+            let shown = c.render_list(0)[0].coins;
+            assert_eq!(shown, next_tap_coins(&c.config.unwrap().reward, 3, size));
+            let mut log = snow_log(9);
+            c.rng = Random(0); // 23 ≥ 5 : pas de gland
+            let tap = c.apply_tap(0, 3, 1_000, &mut log).unwrap();
+            assert_eq!(tap.coins, shown, "taille {size}");
+        }
+        // Amas vidé : plus de montant (la pastille disparaît).
+        let mut c = clutter(2);
+        c.set_level(3);
+        c.piles.push(Pile {
+            cell: (0, 0),
+            world: [0., 0.],
+            key: 0,
+            size: 0,
+            growth_ms: 0,
+            burst: Some(Burst {
+                anim: CLEARED_ANIM,
+                start: 0,
+                cleared: true,
+            }),
+        });
+        assert_eq!(c.render_list(0)[0].coins, 0);
     }
 
     #[test]
