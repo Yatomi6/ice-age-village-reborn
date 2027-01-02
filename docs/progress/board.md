@@ -1,5 +1,10 @@
 # Tableau de bord — reconstruction 1:1
 
+**2 janvier 2027 · [Transitions des niveaux 11, 43 et 50](codex-grands-contenus.md).**
+P3, panoramiques, bascule de décor et répliques P55 intégrés.
+Contrôle graphique sur cache privé, comparaison à l'original et essai
+propriétaire en attente (U105, U110, U111 et U118).
+
 **30 décembre · Tranche 1 ouverte après essai propriétaire.**
 [Reprise](reprise-tranche-1.md) · [16 écarts à vérifier](ecarts-tutoriel.md) · [Prompt](../prompts/relais-tutoriel.md)
 

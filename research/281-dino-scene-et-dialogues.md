@@ -40,7 +40,7 @@ Les 100 éléments `dino_*` de `21_001` portent `sprite_id ∈ {607, 700…704,
 Point délicat : la fonction **retourne sans rien écrire** pour les autres
 indices, et c'est l'appelant (`FUN_006e1f58`, via `FUN_0079523c` /
 `FUN_0079521c`) qui garde son échelle. Cette échelle par défaut n'est pas
-lue → U102. Le client ne charge donc pas encore ces planches.
+lue → U116. Le client ne charge donc pas encore ces planches.
 
 ## 3. Bascule (U091) : la moitié décodée, la moitié manquante
 
@@ -73,7 +73,7 @@ et 16 des appels `006f36cc` sont :
 Chaque réplique reçoit **deux boutons** : `MessageCashConfirmCancel` et
 `MessageCashConfirmYes` (arguments 24 et 25). C'est donc une série de
 confirmations, pas une file linéaire comme les séries de niveau déjà livrées.
-Le client n'a pas de widget P55 à deux boutons : **non implémenté** (U103).
+Le client n'a pas de widget P55 à deux boutons : **non implémenté** (U117).
 
 Portrait 11 = frame 20 de `26_003` (table `0165b5e0`), hors de
 `PORTRAIT_FRAMES` du client (indices 0 à 7 seulement, les indices 8 à 10
@@ -106,8 +106,8 @@ jeu ».
 
 - U091 : écriture `UI+0x11fe8 = 1` (callback `LAB_00525008`, trou
   `0x523f1c–0x5250d4`).
-- U102 : échelle par défaut des planches `/60` et `/58` hors table de
+- U116 : échelle par défaut des planches `/60` et `/58` hors table de
   `006e21f8` (valeur laissée par l'appelant).
-- U103 : `Dialog_DinoWorldDialog1_*` (confirmation à deux boutons) et
+- U117 : `Dialog_DinoWorldDialog1_*` (confirmation à deux boutons) et
   `Dialog_DinoWorldDialog0_*` (garde niveau > 34 ou drapeau `+0x350`).
 - Aucune capture de l'original du Dino World n'a été comparée.

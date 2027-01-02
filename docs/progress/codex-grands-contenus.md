@@ -3,13 +3,46 @@
 Consigne : [`docs/prompts/codex-grands-contenus.md`](../prompts/codex-grands-contenus.md).
 Travail dans le worktree `codex-grands-contenus`, sans pousser.
 
-## Résultat par volet
+## Correction intégrée le 2 janvier
+
+Cette section remplace les constats antérieurs sur les transitions.
+Voir [recherche 282, §14 à 17](../../research/282-cinematiques-transition-territoire.md).
+Les fonds et portraits issus des packs privés sont dans le répertoire
+voisin du cache, suffixé `.story`. Aucun fichier du cache partagé modifié.
+
+| Niveau minimal | Après fermeture du message P3 | Reprise du dialogue P55 |
+|---|---|---|
+| 11 | Glace, Scrat, carte 2 à 3,5 s puis bateau | 8,5 s, sept répliques |
+| 43 | Carte 3 et vue de la première extension | 5 s, six répliques |
+| 50 | Carte 4 et trois déplacements | 10 s, quatre répliques |
+
+Ces durées sont celles du client, hors temps de chargement à mesurer sur
+appareil. Dans F1, partir du niveau 8 et utiliser +1 jusqu'au 11, en
+terminant chaque dialogue. Ensuite viser 42 puis +1 et 49 puis +1.
+Un saut direct sur un seuil ne joue pas la file. Un ancien drapeau
+manquant peut donner la priorité à une série antérieure.
+
+Contrôles sur écran virtuel avec REBORN_TEST_CACHE et REBORN_TEST_CAPTURE
+(dossier privé), un processus par test.
+
+```bash
+cargo test --locked -p reborn-app --bin reborn-app level_journey -- --ignored
+cargo test --locked -p reborn-app --bin reborn-app transitions_en_jeu -- --ignored
+```
+
+Le parcours 3 à 30 et la succession des cartes 1 à 4 sont testés.
+Comparaison à l'original, sons, gardes de profil et persistance à
+vérifier (U105, U110, U111, U118).
+
+## Historique du worktree
+
+### Résultat par volet
 
 | Volet | Décodé | Implémenté | Blocage |
 |---|---|---|---|
-| 1 · onglet Amis | chaîne `00493de0` → `004e590c` → `004a5b58(ui, 10)`, drapeau social, clés `Network_WorldMap_*`, boutons | le cadenas de l'entrée Amis suit le **niveau courant** comparé au palier `SOCIAL` de `21_018` | U098 (ressource du mode `0x0a`), U099 (message de refus) |
-| 2 · bateau pirate / Sid's Egg Rescue | **aucune** cinématique : les 20 clés `Dialog_Pirate_*` n'ont aucune référence ; panneaux P88 (règles) et P89 (fin) identifiés, blobs présents dans le cache | rien de plus que le palier de niveau 11 déjà livré | U100 (placement du bateau, entrée du mini-jeu), U101 (fonction qui renseigne P88/P89) |
-| 3 · Dino World | `start_dino.data` se lit avec `parse_village` ; décor `58_007` / `60_000..60_008` ; échelles de `006e21f8` ; gardes des dialogues de Buck | rien de nouveau (catalogue filtré et parcelles par monde inchangés) | U091 (écriture `UI+0x11fe8 = 1` dans le trou `0x523f1c–0x5250d4`), U102 (échelle par défaut des planches `/60`), U103 (P55 à deux boutons) |
+| 1 · onglet Amis | chaîne `00493de0` → `004e590c` → `004a5b58(ui, 10)`, drapeau social, clés `Network_WorldMap_*`, boutons | le cadenas de l'entrée Amis suit le **niveau courant** comparé au palier `SOCIAL` de `21_018` | U112 (ressource du mode `0x0a`), U113 (message de refus) |
+| 2 · bateau pirate / Sid's Egg Rescue | **aucune** cinématique : les 20 clés `Dialog_Pirate_*` n'ont aucune référence ; panneaux P88 (règles) et P89 (fin) identifiés, blobs présents dans le cache | rien de plus que le palier de niveau 11 déjà livré | U114 (placement du bateau, entrée du mini-jeu), U115 (fonction qui renseigne P88/P89) |
+| 3 · Dino World | `start_dino.data` se lit avec `parse_village` ; décor `58_007` / `60_000..60_008` ; échelles de `006e21f8` ; gardes des dialogues de Buck | rien de nouveau (catalogue filtré et parcelles par monde inchangés) | U091 (écriture `UI+0x11fe8 = 1` dans le trou `0x523f1c–0x5250d4`), U116 (échelle par défaut des planches `/60`), U117 (P55 à deux boutons) |
 
 Notes : [279](../../research/279-onglet-amis.md),
 [280](../../research/280-bateau-pirate-sid.md),
@@ -67,7 +100,7 @@ Vérifié en jeu (écran virtuel, captures hors dépôt) : niveau 13 → montée
 (« Ellie ! Peaches ! Ca va ? » …). Les niveaux 43 et 50 ne sont couverts que
 par les tests unitaires.
 
-Limites ajoutées : U104 (portrait/côté absents des appels `006f36cc` de
+Limites ajoutées : U118 (portrait/côté absents des appels `006f36cc` de
 `00507fac`), U105 (bascule de carte), U106 (confirmation de
 `Dialog_Expansion2_*`), U107 (libellés 12 et 545 du panneau `19_016`).
 Note : [282](../../research/282-cinematiques-transition-territoire.md).

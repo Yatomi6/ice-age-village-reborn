@@ -1097,7 +1097,7 @@ impl Habitat {
         if size[0].min(size[1]) < LOW_PROFILE_EDGE {
             return;
         }
-        if self.levels.draw_story(screen, size, elapsed) {
+        if self.levels.draw_story(self,screen, size, elapsed) {
             return;
         }
         // 0071eae8 puis 0073cb08 : la scène porte la bulle de quête de
@@ -3602,17 +3602,17 @@ impl Habitat {
                         // `006f36cc`) ; avec le drapeau elle appelle
                         // `004a5b58(ui, 10)`, soit le mode `0x0a` (Friends Map).
                         // Ni le panneau des messages ni le widget du mode
-                        // `0x0a` ne sont décodés (U098, U099) : le clic reste
+                        // `0x0a` ne sont décodés (U112, U113) : le clic reste
                         // consommé et aucun panneau n'est inventé.
                         i if i == SOCIAL_ROW => {
                             if self.social_locked() {
                                 eprintln!(
-                                    "Amis : refus niveau {} < {} (21_018 SOCIAL, U098)",
+                                    "Amis : refus niveau {} < {} (21_018 SOCIAL, U112)",
                                     self.game.borrow().level,
                                     self.social_unlock
                                 );
                             } else {
-                                eprintln!("Amis : mode 0x0a (Friends Map) non décodé (U098)");
+                                eprintln!("Amis : mode 0x0a (Friends Map) non décodé (U112)");
                             }
                             return true;
                         }

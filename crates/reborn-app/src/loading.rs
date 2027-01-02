@@ -1141,7 +1141,7 @@ impl LoadingScreen {
     /// Une image : saisie du nom du village, puis la scène, puis le panneau.
     pub fn draw(&mut self) {
         self.finish_land_reveal();
-        self.reload_map_if_needed();
+        self.reload_map_if_needed(village::Projection::scene_clock());
         self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
         let size = [screen_width() as u32, screen_height() as u32];
         if let Some(hud) = self.preview.as_mut().filter(|h| h.menu_open()) {
@@ -2294,12 +2294,18 @@ impl LoadingScreen {
 
     /// `0050b494` marque la clé de récit puis `004bb754` recharge la carte :
     /// la sélection `UI+0xa10` passe de 1 à 2, 3 ou 4 (research/87 et 97). Le
-    /// décor change à la fin de la cinématique ; la scène est reconstruite
+    /// décor change entre introduction et répliques ; la scène est reconstruite
     /// avec la variante demandée, sans toucher au HUD.
-    fn reload_map_if_needed(&mut self) {
+    fn reload_map_if_needed(&mut self, clock: u64) {
         let Some(hud) = &self.preview else {
             return;
         };
+        let Some(previous) = self.projection.as_mut() else {
+            return;
+        };
+        if let Some((_, _, Some(now))) = previous.passage.sample(clock) {
+            hud.transition_frame(previous, clock, now);
+        }
         let want = hud.map_level();
         if want == self.map_shown {
             return;
@@ -2307,24 +2313,23 @@ impl LoadingScreen {
         let Some(cache) = self.cache.as_deref() else {
             return;
         };
-        let saved = self
-            .profile_path
-            .as_deref()
-            .map(|path| profile::load_plots_for_world(path, reborn_core::collections::World::Ice))
-            .unwrap_or_default();
-        match village::Projection::load_map(cache, true, &saved, want, hud.bonus_template(), self.mapping.as_deref()) {
+        let saved = previous.open_plots();
+        match village::Projection::load_map(
+            cache,
+            true,
+            saved,
+            want,
+            hud.bonus_template(),
+            self.mapping.as_deref(),
+        ) {
             Some(mut scene) => {
                 eprintln!(
                     "Carte {} : {}",
                     want,
                     village::Projection::map_file(want).unwrap_or("?")
                 );
-                // `004bb754` relance le passage sur la scène rechargée :
-                // sans `begin`, `Passage::sample` rend `None` et l'écran
-                // restait noir (aucune scène peinte).
-                scene
-                    .passage
-                    .begin((macroquad::time::get_time() * 1000.) as u64);
+                // Le temps HUD et la caméra continuent pendant 0050b494.
+                scene.resume_transition(previous);
                 self.map_shown = want;
                 self.projection = Some(scene);
             }
@@ -2333,7 +2338,7 @@ impl LoadingScreen {
                     "Carte {} indisponible : décor précédent conservé (U105)",
                     want
                 );
-                self.map_shown = want;
+                hud.abort_transition(self.map_shown);
             }
         }
     }
@@ -2585,9 +2590,19 @@ impl LoadingScreen {
     }
 
     fn paint(&self, draws: &[Draw], tint: [f32; 3], font: &Texture2D) {
+        self.paint_with_background(draws, tint, font, &self.background);
+    }
+
+    fn paint_with_background(
+        &self,
+        draws: &[Draw],
+        tint: [f32; 3],
+        font: &Texture2D,
+        background: &Texture2D,
+    ) {
         for draw in draws {
             let texture = match draw.texture {
-                1 => &self.background,
+                1 => background,
                 2 => font,
                 _ => continue,
             };
@@ -3029,7 +3044,7 @@ mod tests {
         editor.select_all();
         assert!(editor.backspace());
         assert_eq!(editor.text, "");
-}
+    }
 
     /// `0050b494` puis `004bb754` rechargent la carte après la cinématique de
     /// transition : la variante 2 est `start_update.data`, qui porte le bateau

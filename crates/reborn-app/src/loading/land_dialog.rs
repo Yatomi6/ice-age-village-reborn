@@ -76,6 +76,23 @@ impl Dialog {
         })
     }
 
+    /// 006f4ae8, type 0 et côté 1, rangées 17 à 21.
+    pub(super) fn story_notice(
+        cache: &Path,
+        lang: &LoadedLang,
+        key: &str,
+        actor: usize,
+    ) -> Option<Self> {
+        let mut panel = Self::load(cache, lang)?;
+        // 005e1844 cas 3, 0165b580 (distinct de 0165b5e0 pour P55).
+        let frame = *[0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 12].get(actor)?;
+        panel.notice_sprites.as_ref()?.0.header.frames.get(frame)?;
+        panel.rows[18][6] = frame as i16;
+        panel.notice = true;
+        panel.message = lang.get(key)?.to_owned();
+        Some(panel)
+    }
+
     /// Prépare la confirmation d'achat. `None` si la clé `.LANG` manque.
     pub(super) fn prepare(
         &mut self,
@@ -166,6 +183,16 @@ impl Dialog {
     }
 
     pub(super) fn draw(&self, hud: &Habitat, screen: &LoadingScreen, size: [u32; 2]) {
+        self.draw_at(hud, screen, size, 0);
+    }
+
+    pub(super) fn draw_at(
+        &self,
+        hud: &Habitat,
+        screen: &LoadingScreen,
+        size: [u32; 2],
+        elapsed: u64,
+    ) {
         let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1].max(1) as f32)) as i32;
         let Some(view) = Viewport::new([w.max(1) as u32, REFERENCE_HEIGHT as u32], size) else {
             return;
@@ -252,9 +279,9 @@ impl Dialog {
         let (Some(anchor), Some(a), Some(b), Some(c)) = (at(17), at(18), at(19), at(20)) else {
             return;
         };
-        speaker.draw(0, a * unit, unit);
+        speaker.draw(self.rows[18][6] as usize, a * unit, unit);
         tail.draw(self.rows[19][6] as usize, b * unit, unit);
-        arrow.draw(self.rows[20][6] as usize, c * unit, unit);
+
         let height = |i: usize| {
             self.background.header.frames[i]
                 .bounds
@@ -277,6 +304,21 @@ impl Dialog {
             point.y += extra as f32;
         }
         self.background.draw(60, point * unit, unit * HD);
+        // P3, 00576124–00576174 → 00619f8c, comme le bloc court de P30.
+        if let Some(timeline) = arrow.header.anims.first().and_then(|&anim| {
+            Timeline::new(
+                anim,
+                &arrow.header.aframes,
+                arrow.header.frames.len(),
+                DEFAULT_TICK_MS,
+            )
+        }) {
+            let pose = timeline.sample(elapsed, 0);
+            let (pos, flags) = pose.placement([c.x, point.y + 46.], [1.; 2], 1., 0);
+            if let Some(frame) = pose.frame {
+                arrow.draw_flags(frame, Vec2::from_array(pos) * unit, unit, flags)
+            }
+        }
         let origin = at(zone).map(|pos| {
             pos + vec2(
                 f32::from(self.rows[zone][5] >> 1),
@@ -312,7 +354,7 @@ impl Dialog {
                 }
                 let mut item = Item::new(Content::Text(&font, text, Align::Left), at.to_array());
                 item.scale = [scale; 2];
-                screen.paint(&compose(view, &[item]), LABEL_TINT, &screen.font_atlas);
+                screen.paint(&compose(view, &[item]), ICON_TINT, &screen.font_atlas);
                 at.x += font.line_width(text) * scale;
             }
         }
