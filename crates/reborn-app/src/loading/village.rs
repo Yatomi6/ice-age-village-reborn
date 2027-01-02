@@ -1177,18 +1177,11 @@ fn prepare_building(
     {
         let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
         let first = usize::from(frame.first_fmodule);
-        if af.flags & 0x3c != 0
+        if !orientation_supported(af.flags)
             || h.fmodules
                 .get(first..first + usize::from(frame.fmodule_count))?
                 .iter()
-                .any(|m| {
-                    m.flags & 0x3c != 0
-                        && !(m.flags == 0x20
-                            && matches!(
-                                h.modules.get(reborn_formats::bsprite::fmodule_index(m)),
-                                Some(reborn_formats::bsprite::Module::Marker { .. })
-                            ))
-                })
+                .any(|m| !orientation_supported(m.flags))
         {
             return None;
         }
@@ -1209,6 +1202,18 @@ fn prepare_building(
         market_visible: market_object(name),
         production_ms: i64::from(model.ints[0]),
     })
+}
+
+/// Filtre historique de `prepare_building` : on rejette toujours les bits 2 et
+/// 3 du quartet bas (`0x0c`), comme avant, mais plus les bits 4 et 5 (`0x10`,
+/// `0x20`). Ces derniers ne participent ni à l'index compact (`fmodule_index`,
+/// `aframe_index`) ni à l'orientation (quartet bas XORé, research/32
+/// §Transformations) et le compositeur les ignore. Les refuser bloquait des
+/// animations de pose valides : animation 9 de `46_008` (oiseau à gros bec
+/// `ani_gastornis`, vautour `ani_vulture`) et son animation 0 (tamia,
+/// opossum, bousier, moufette), dont des modules `Image` portent `0x20`.
+fn orientation_supported(flags: u8) -> bool {
+    flags & 0x0c == 0
 }
 
 impl Projection {
@@ -2826,6 +2831,20 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 46_008 : les animations 0 et 9 portent des modules `Image` à
+    /// `flags = 0x20` (bit 5, hors quartet d'orientation et hors index
+    /// compact). La validation de pose doit les accepter, tout en refusant
+    /// les bits 2 et 3 non modélisés par le compositeur (research/32).
+    #[test]
+    fn placement_flags_ignore_the_palette_bits() {
+        for flags in [0x00, 0x01, 0x20, 0x30, 0x40, 0x41, 0xc0, 0xc1] {
+            assert!(orientation_supported(flags), "flags {flags:#x}");
+        }
+        for flags in [0x04, 0x08, 0x0c, 0x24, 0x28, 0x2c] {
+            assert!(!orientation_supported(flags), "flags {flags:#x}");
+        }
+    }
 
     #[test]
     fn outline_surrounds_the_body_at_world_zoom() {
