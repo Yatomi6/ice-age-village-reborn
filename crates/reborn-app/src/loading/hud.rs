@@ -353,6 +353,7 @@ pub(in crate::loading) struct Habitat {
     messages: Vec<(String, usize)>,
     market: Option<market::Market>,
     panel: Option<companion::Panel>,
+    kung_fu_panel: Option<companion::MinigamePanel>,
     family: Cell<Option<FirstFamily>>,
     confirm_press: Cell<Option<Vec2>>,
     placement_press: Cell<Option<(usize, bool)>>,
@@ -404,6 +405,13 @@ pub(in crate::loading) struct Habitat {
     /// la boutique : la pose débite l'inventaire au lieu du porte-monnaie.
     from_inventory: bool,
     purchases: [i64; 3],
+    /// Jetons gagnés (récolte `spe_kungfuscrat`, jeton quotidien) et dépensés
+    /// (parties payées). Slot 2 du porte-monnaie (`research/281`).
+    tokens_gained: Cell<i64>,
+    tokens_spent: Cell<i64>,
+    daily_token_day: Cell<Option<u32>>,
+    kung_fu_record: Cell<u64>,
+    kung_fu_request: Cell<bool>,
     hatch_coins: Cell<i64>,
     reunion: Option<companion::Reunion>,
     members: Cell<u16>,
@@ -602,6 +610,11 @@ fn baseline(header: &BspriteHeader, scale: f32) -> f32 {
     let y = i32::from(header.fmodules[i].y);
     let half = (i32::from(header.fmodules[i + 1].y) - y) >> 1;
     (-y as f32 * scale).trunc() - (half as f32 * scale).trunc()
+}
+
+/// Montant formaté avec les séparateurs de la langue (`coin_price`).
+pub(in crate::loading) fn format_amount(lang: &LoadedLang, value: i64) -> Option<String> {
+    coin_price::amount(lang, value)
 }
 
 fn validate(text: &str, font: &Font<'_>, header: &BspriteHeader) -> Option<()> {
@@ -880,6 +893,7 @@ impl Habitat {
             .def("Breeding1")
             .and_then(|def| companion::QuestReward::load(cache, lang, def));
         let nursery_panel = companion::NurseryPanel::load(cache, lang);
+        let kung_fu_panel = companion::MinigamePanel::load(cache, lang);
         {
             eprintln!(
                 "P30 : {}",
@@ -990,6 +1004,7 @@ impl Habitat {
             messages,
             market,
             panel,
+            kung_fu_panel,
             hatch: nursery_panel
                 .as_ref()
                 .and_then(|_| companion::Hatch::load(cache, lang, setting)),
@@ -1016,6 +1031,11 @@ impl Habitat {
             stored_animals: Default::default(),
             from_inventory: false,
             purchases: [0; 3],
+            tokens_gained: Cell::new(0),
+            tokens_spent: Cell::new(0),
+            daily_token_day: Cell::new(None),
+            kung_fu_record: Cell::new(0),
+            kung_fu_request: Cell::new(false),
             hatch_coins: Cell::new(0),
             arrival: Cell::new(None),
             reunion,
@@ -1304,7 +1324,21 @@ impl Habitat {
             .as_ref()
             .and_then(|s| s.selected_habitat())
         {
-            if habitat {
+            let kung_fu = screen
+                .projection
+                .as_ref()
+                .is_some_and(|s| s.selected_kung_fu());
+            if kung_fu {
+                if let Some(panel) = &self.kung_fu_panel {
+                    let production = screen
+                        .projection
+                        .as_ref()
+                        .and_then(|s| s.kung_fu_production(p6_clock::now_ms()));
+                    if let Some((remaining, tokens)) = production {
+                        panel.draw(self, screen, unit, w as i32, view, remaining, tokens);
+                    }
+                }
+            } else if habitat {
                 if let Some(selection) = &self.selected_family {
                     selection
                         .panel
@@ -2312,13 +2346,20 @@ impl Habitat {
             .is_some_and(companion::Panel::other_available)
     }
 
+    pub(in crate::loading) fn has_kung_fu_panel(&self) -> bool {
+        self.kung_fu_panel.is_some()
+    }
+
     pub(in crate::loading) fn selection_action(
         &self,
         habitat: bool,
+        kung_fu: bool,
         p: Vec2,
         w: i32,
     ) -> Option<ObjectAction> {
-        if habitat {
+        if kung_fu {
+            self.kung_fu_panel.as_ref()?.edit_action(p, w)
+        } else if habitat {
             self.selected_family.as_ref()?.panel.edit_action(true, p, w)
         } else {
             self.panel.as_ref()?.edit_action(false, p, w)
@@ -3193,6 +3234,7 @@ impl Habitat {
         wallet[1] += grant[1];
         wallet[2] -= self.purchases[2] + self.hearts_spent.get();
         wallet[2] += grant[2];
+        wallet[2] += self.tokens_gained.get() - self.tokens_spent.get();
         wallet
     }
 
@@ -3201,6 +3243,69 @@ impl Habitat {
     #[cfg(test)]
     pub(in crate::loading) fn wallet_for_test(&self, family: FirstFamily) -> [i64; 3] {
         self.wallet(family)
+    }
+
+    /// Solde de jetons (slot 2 du porte-monnaie).
+    pub(in crate::loading) fn token_balance(&self) -> i64 {
+        self.family.get().map_or(
+            self.tokens_gained.get() - self.tokens_spent.get(),
+            |family| self.wallet(family)[2],
+        )
+    }
+
+    /// Solde de glands (slot 1, seconde monnaie de `00808580`).
+    pub(in crate::loading) fn acorn_balance(&self) -> Option<i64> {
+        self.family.get().map(|family| self.wallet(family)[1])
+    }
+
+    #[cfg(test)]
+    pub(in crate::loading) fn test_exhausted(&mut self, mut family: FirstFamily) {
+        family.stage = Stage::Exhausted;
+        self.step = Stage::Exhausted;
+        self.family.set(Some(family));
+        self.tutorial_over.set(true);
+        self.members.set(4);
+        self.game.borrow_mut().level = 6;
+    }
+
+    pub(in crate::loading) fn kung_fu_record(&self) -> u64 {
+        self.kung_fu_record.get()
+    }
+
+    pub(in crate::loading) fn set_kung_fu_record(&self, score: u64) {
+        self.kung_fu_record.set(score);
+    }
+
+    /// Demande d'ouverture de l'écran depuis le bâtiment `spe_kungfuscrat`.
+    pub(in crate::loading) fn request_kung_fu(&self) {
+        self.kung_fu_request.set(true);
+    }
+
+    pub(in crate::loading) fn take_kung_fu_request(&self) -> bool {
+        self.kung_fu_request.replace(false)
+    }
+
+    /// Débite une partie en jetons ; le premier jeu du jour est gratuit.
+    pub(in crate::loading) fn charge_kung_fu_token(&self, today: u32) -> bool {
+        let before = self.token_balance();
+        let mut tokens = before;
+        let mut day = self.daily_token_day.get();
+        if reborn_core::kung_fu::charge_token_play(
+            &mut tokens,
+            &mut day,
+            today,
+            reborn_core::kung_fu::TOKEN_PLAY_COST,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        self.daily_token_day.set(day);
+        let earned = (tokens - before).max(0);
+        let spent = (before - tokens).max(0);
+        self.tokens_gained.set(self.tokens_gained.get() + earned);
+        self.tokens_spent.set(self.tokens_spent.get() + spent);
+        true
     }
 
     pub(in crate::loading) fn harvest(
@@ -3213,6 +3318,16 @@ impl Habitat {
         scale: f32,
     ) -> Option<()> {
         use reborn_core::simulation::{Stage as FamilyStage, Vip};
+        if model.name == reborn_core::kung_fu::KUNG_FU_BUILDING {
+            // `spe_kungfuscrat` (21_001 type 3, subtype 1) : `ints[4]` = 1 jeton.
+            self.family.get()?;
+            let amount = reborn_core::kung_fu::harvest_tokens(&model.ints);
+            if amount > 0 {
+                self.drops
+                    .spawn_tokens(world, scale, amount as u64, elapsed);
+            }
+            return Some(());
+        }
         let stage = match (action, self.family_count(&model.name)) {
             (Production::Attraction, _) | (_, 1) => FamilyStage::Base,
             (_, 2) => FamilyStage::Two,
@@ -4596,7 +4711,7 @@ mod tests {
             hud.select_family(scene.selected_element().unwrap())
                 .unwrap();
             assert_eq!(
-                hud.selection_action(true, button, 960),
+                hud.selection_action(true, false, button, 960),
                 Some(ObjectAction::Buy)
             );
             let price = hud.next_baby_price().unwrap();

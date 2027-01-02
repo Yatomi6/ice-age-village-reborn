@@ -9,6 +9,8 @@ enum Gain {
     Acorns,
     Coins,
     Xp,
+    /// Jetons de Kung Fu Scrat (`spe_kungfuscrat`, `21_001` `ints[4]`).
+    Tokens,
 }
 
 struct Drop {
@@ -64,7 +66,7 @@ impl Physics {
         let (thresholds, indices) = match kind {
             Gain::SnowRare => return 17,
             Gain::Acorns => return 16, // 0071ffa0
-            Gain::Coins => (self.coins, [7, 13, 14]),
+            Gain::Coins | Gain::Tokens => (self.coins, [7, 13, 14]),
             Gain::Xp => (self.xp, [4, 5, 6]),
         };
         indices[thresholds.partition_point(|&v| value as f32 >= v)]
@@ -217,6 +219,37 @@ impl Drops {
             trail: Default::default(),
         });
     }
+    /// Ramassage de jetons du bâtiment `spe_kungfuscrat` (type 3, attraction :
+    /// ramassage automatique comme une pièce d'attraction).
+    pub(super) fn spawn_tokens(
+        &self,
+        world: Vec2,
+        scale: f32,
+        amount: u64,
+        elapsed: u64,
+    ) {
+        if amount == 0 {
+            return;
+        }
+        let kind = Gain::Tokens;
+        self.pending.borrow_mut().push(Drop {
+            world,
+            screen_scale: scale,
+            kind,
+            amount,
+            automatic: true,
+            age: 0,
+            last: elapsed,
+            anim: self.cfg.anim(kind, amount),
+            velocity: self.cfg.launch(&mut self.rng.borrow_mut()),
+            ascent: 0.,
+            descent: 0.,
+            bounces: 0,
+            fade: 0,
+            flight: None,
+            trail: Default::default(),
+        });
+    }
     fn paint(&self, anim: usize, age: u64, p: Vec2, scale: f32, unit: Vec2, alpha: f32) {
         let Some(t) = timeline(&self.sprite, anim) else {
             return;
@@ -259,6 +292,10 @@ impl Habitat {
                 .clutter_acorns
                 .set(self.clutter_acorns.get() + drop.amount as i64),
             Gain::Xp => self.gain_xp(drop.amount, now),
+            Gain::Tokens => {
+                self.tokens_gained
+                    .set(self.tokens_gained.get() + drop.amount as i64);
+            }
         }
         drop.flight = Some((at, drop.age));
     }
@@ -341,7 +378,7 @@ impl Habitat {
                 let target = bar_position(
                     &self.rows,
                     match d.kind {
-                        Gain::Coins => 59,
+                        Gain::Coins | Gain::Tokens => 59,
                         Gain::Acorns => 60,
                         Gain::SnowRare | Gain::Xp => 16,
                     },
@@ -412,6 +449,7 @@ fn harvest_journey() {
                         xp = d.amount;
                         assert_ne!(scene.habitat_start(), origin);
                     }
+                    Gain::Tokens => unreachable!(),
                 }
             }
             // Centrer la caméra sur le gain pour isoler sa taille de sa position.

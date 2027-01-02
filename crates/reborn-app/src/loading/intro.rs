@@ -106,8 +106,17 @@ impl Sprite {
     }
 
     pub(super) fn load(cache: &Path, id: i16, frames: &[usize]) -> Option<Self> {
-        let name = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
-        let header = load_header(cache, &name)?;
+        let base = format!("{}_{:03}", 24 + 2 * (id / 100), id % 100);
+        // Séries 40+ : les atlas de l'APK sont packés `40.pak_000`,
+        // `40.pak_003` (nom lu dans `book.rs`), pas `40_000`.
+        let packed = base.replacen('_', ".pak_", 1);
+        let (name, header) = match load_header(cache, &base) {
+            Some(header) => (base, header),
+            None => {
+                let header = load_header(cache, &packed)?;
+                (packed, header)
+            }
+        };
         for &i in frames {
             let frame = header.frames.get(i)?;
             let start = frame.first_fmodule as usize;

@@ -16,6 +16,7 @@ pub mod audio;
 pub mod breeding;
 pub mod collections;
 pub mod game;
+pub mod kung_fu;
 pub mod land;
 pub mod minigames;
 pub mod progression;
