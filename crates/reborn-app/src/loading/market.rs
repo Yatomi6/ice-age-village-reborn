@@ -2254,3 +2254,133 @@ fn market_funds_and_social_family() {
         crate::debug_menu::reset();
     });
 }
+
+/// Reproduction du parcours du propriétaire (Q, 2 janvier 2027) : au niveau 4,
+/// acheter et poser le paléothère (palier 4), puis acheter l'oiseau à gros bec
+/// (`ani_gastornis`, 3 000 pièces) dans la boutique. La commande doit armer,
+/// afficher l'aperçu de pose, débiter 3 000 pièces et poser l'habitat.
+///
+/// Avant le correctif de `prepare_building` (drapeaux `0x20` des modules
+/// `Image` de l'animation 9 de `46_008`), le clic ne faisait que l'animation
+/// du bouton : `preview_order` rendait `None` et la commande était abandonnée.
+///
+/// REBORN_TEST_CACHE=/var/tmp/reborn-p55.qVWSpREh \
+///   cargo test --locked -p reborn-app achat_gastornis_apres_palaeotherium -- --ignored --nocapture
+#[test]
+#[ignore = "cache privé et affichage graphique requis"]
+fn achat_gastornis_apres_palaeotherium() {
+    use macroquad::prelude::*;
+    let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+    macroquad::Window::from_config(crate::window_conf(), async move {
+        let mut screen = LoadingScreen::load(&cache).unwrap();
+        let mut hud = screen.preview.take().unwrap();
+        let mut scene = screen.projection.take().unwrap();
+        scene.passage.begin(0);
+        scene.update_camera(0, Stage::Tools, false);
+        assert!(hud.debug_play_tutorial(&mut scene, 0));
+        let family = hud.family.get().unwrap();
+        let now = hud.step_started.get() + 10_000;
+        scene.update_camera(now, Stage::Exhausted, false).unwrap();
+        let size = [screen_width() as u32, screen_height() as u32];
+        let width = (screen_width() * REFERENCE_HEIGHT / screen_height()) as i32;
+        let unit = vec2(
+            screen_width() / width as f32,
+            screen_height() / REFERENCE_HEIGHT,
+        );
+        crate::debug_menu::force(|s| {
+            s.coins = 100_000;
+            s.acorns = 1_000;
+        });
+        fn center_of(market: &Market, card: &Card, width: i32) -> Vec2 {
+            let row = card.row + 2;
+            let r = &market.rows[row];
+            let b = market.layers[&r[5]].header.frames[r[6] as usize]
+                .bounds
+                .expect("bornes du bouton de prix");
+            let at = market.pos(row, width) + vec2(0., card.dy + market.scroll);
+            at + vec2(
+                f32::from(b.x) + f32::from(b.w) * 0.5,
+                f32::from(b.y) + f32::from(b.h) * 0.5,
+            )
+        }
+        // Au niveau 2, l'oiseau à gros bec reste verrouillé (palier 3).
+        hud.set_level_for_test(2);
+        hud.open_catalog(0, now).unwrap();
+        {
+            let market = hud.market.as_ref().unwrap();
+            let (_, card) = market
+                .cards
+                .iter()
+                .enumerate()
+                .find(|(_, c)| c.title.contains("gros bec") || c.title.contains("Beaky"))
+                .expect("carte gastornis au niveau 2");
+            assert!(card.lock.is_some(), "palier 3 non atteint");
+            assert!(card.animal_order.is_none());
+        }
+        // Niveau 4 : acheter et poser le paléothère (palier 4).
+        hud.set_level_for_test(4);
+        hud.open_catalog(0, now).unwrap();
+        {
+            let market = hud.market.as_mut().unwrap();
+            let start = market.pos(143, width) + vec2(1., 1.);
+            market.drag(start, width, true);
+            for i in 1..=3 {
+                market.drag(start - vec2(0., 100. * i as f32), width, false);
+            }
+        }
+        let first_center = {
+            let market = hud.market.as_ref().unwrap();
+            let (_, card) = market
+                .cards
+                .iter()
+                .enumerate()
+                .find(|(_, c)| {
+                    c.animal_order
+                        .as_ref()
+                        .is_some_and(|o| o.name == "ani_palaeotherium")
+                })
+                .expect("carte paléothère au niveau 4");
+            center_of(market, card, width)
+        };
+        hud.menu_drag(first_center, width, true);
+        assert!(hud.release_at(size, first_center * unit, now, None));
+        assert!(hud.order.is_some(), "commande paléothère armée");
+        hud.begin_purchase(&mut scene, now);
+        assert!(scene.moving(), "aperçu de pose du paléothère");
+        hud.finish_placement(&mut scene, true, now);
+        assert!(!scene.moving());
+        let before = hud.wallet(family);
+        assert!(scene.animal_names().any(|n| n == "ani_palaeotherium"));
+
+        // Réouvrir la boutique et acheter l'oiseau à gros bec.
+        hud.open_catalog(0, now).unwrap();
+        let gastornis_center = {
+            let market = hud.market.as_ref().unwrap();
+            let (_, card) = market
+                .cards
+                .iter()
+                .enumerate()
+                .find(|(_, c)| {
+                    c.animal_order
+                        .as_ref()
+                        .is_some_and(|o| o.name == "ani_gastornis")
+                })
+                .expect("carte gastornis au niveau 4");
+            assert!(card.lock.is_none());
+            center_of(market, card, width)
+        };
+        hud.menu_drag(gastornis_center, width, true);
+        assert!(hud.release_at(size, gastornis_center * unit, now, None));
+        let order = hud.order.clone().expect("commande gastornis armée");
+        assert_eq!(order.name, "ani_gastornis");
+        assert_eq!(order.cost, 3000);
+        hud.begin_purchase(&mut scene, now);
+        assert!(scene.moving(), "aperçu de pose de l'oiseau à gros bec");
+        hud.finish_placement(&mut scene, true, now);
+        assert!(!scene.moving());
+        assert!(scene.animal_names().any(|n| n == "ani_gastornis"));
+        let after = hud.wallet(family);
+        assert_eq!(after[order.slot], before[order.slot] - order.cost);
+        crate::debug_menu::reset();
+    });
+}

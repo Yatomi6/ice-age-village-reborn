@@ -160,12 +160,24 @@ const HABITAT_PRIORITY: i32 = 3;
 /// dino_tree*, rocks* et river* (start.data n'en porte aucun).
 const SHOP_WORLD_SCALE: f32 = 0.7;
 
-// 00714a00 et 0065c36c : la zone d'influence d'une décoration est un
-// quadrilatère isométrique translucide, bleu 0x29adff, alpha 0,2, peint en
-// cinq passes décalées de 1 px en x (`param_8 = 5`, `mov w5,#0x290000 ;
-// movk w5,#0xadff`).
+// 00714a00 et 0065c36c : la zone d'influence d'une décoration est le
+// **contour** du quadrilatère isométrique, bleu 0x29adff, alpha 0,2, en cinq
+// passes décalées de 1 px en x (`param_8 = 5`, `mov w5,#0x290000 ; movk
+// w5,#0xadff`). `0065c36c` n'a aucun remplissage : par passe il appelle
+// `0073fa90` quatre fois, une fois par côté du quadrilatère, exactement comme
+// le contour de la parcelle sélectionnée (`005f68d0`, dix passes).
 const DECO_ZONE_COLOR: [u8; 4] = [0x29, 0xad, 0xff, 51];
 const DECO_ZONE_PASSES: i32 = 5;
+
+/// `0073dc34` : le dessin de la bulle de quête (`0073c2bc`, qui teste le
+/// drapeau `+0x2a6`) et celui de son icône (`0071e6bc`) sont soumis à
+/// `if (DAT_019ac320 <= 0.85) *(char*)(acteur + 0x2a6) = 0;` (0,85 = fa32
+/// `0x3f59999a`). `DAT_019ac320` est le facteur d'échelle du monde, le `zoom`
+/// de la projection : à 0,85 ou moins la bulle est éteinte et ne répond plus
+/// au clic (`0073cb08` se teste sur le rectangle de ce même sprite).
+/// `0073dc34` est appelée par `0071eae8` et `0071ec94` juste après la pose du
+/// drapeau : le test au dessin donne le même résultat à l'image près.
+const QUEST_BUBBLE_MIN_ZOOM: f32 = 0.85;
 
 // 00714b4c : la bulle de bonus est peinte en police 0x51b = atlas 1_001,
 // blanc (palette 0) avec une ombre noire (palette 0xC) d'un pixel à alpha
@@ -174,6 +186,12 @@ const DECO_ZONE_PASSES: i32 = 5;
 const DECO_BUBBLE_FONT: &str = "1_001";
 const DECO_BUBBLE_SHADOW_ALPHA: f32 = 85. / 255.;
 const DECO_BUBBLE_SHADOW_OFFSET: f32 = 1.;
+/// Demande du propriétaire (31 décembre 2026) : « les pourcentages affichés
+/// pendant le déplacement doivent être un peu plus bas ». Aucune source ne
+/// porte ce décalage : il s'ajoute à la formule de `00714b4c`
+/// (`y = +0x268 + rect.y × facteur × DAT_019ac320 × UI+0x11e50 − 2 × hauteur
+/// de police`, ombre à +1 px) et vaut six pixels d'écran vers le bas.
+const DECO_BUBBLE_DROP: f32 = 6.;
 
 /// Échelle du monde à l'étape `stage`. Au repos, `zoom` seul (01658680).
 /// Passes de peinture du village. L'ombre des oiseaux est la **seconde** :
@@ -1177,18 +1195,11 @@ fn prepare_building(
     {
         let frame = h.frames.get(reborn_formats::bsprite::aframe_index(af))?;
         let first = usize::from(frame.first_fmodule);
-        if af.flags & 0x3c != 0
+        if !orientation_supported(af.flags)
             || h.fmodules
                 .get(first..first + usize::from(frame.fmodule_count))?
                 .iter()
-                .any(|m| {
-                    m.flags & 0x3c != 0
-                        && !(m.flags == 0x20
-                            && matches!(
-                                h.modules.get(reborn_formats::bsprite::fmodule_index(m)),
-                                Some(reborn_formats::bsprite::Module::Marker { .. })
-                            ))
-                })
+                .any(|m| !orientation_supported(m.flags))
         {
             return None;
         }
@@ -1209,6 +1220,18 @@ fn prepare_building(
         market_visible: market_object(name),
         production_ms: i64::from(model.ints[0]),
     })
+}
+
+/// Filtre historique de `prepare_building` : on rejette toujours les bits 2 et
+/// 3 du quartet bas (`0x0c`), comme avant, mais plus les bits 4 et 5 (`0x10`,
+/// `0x20`). Ces derniers ne participent ni à l'index compact (`fmodule_index`,
+/// `aframe_index`) ni à l'orientation (quartet bas XORé, research/32
+/// §Transformations) et le compositeur les ignore. Les refuser bloquait des
+/// animations de pose valides : animation 9 de `46_008` (oiseau à gros bec
+/// `ani_gastornis`, vautour `ani_vulture`) et son animation 0 (tamia,
+/// opossum, bousier, moufette), dont des modules `Image` portent `0x20`.
+fn orientation_supported(flags: u8) -> bool {
+    flags & 0x0c == 0
 }
 
 impl Projection {
@@ -2195,13 +2218,15 @@ impl Projection {
         ])
     }
 
-    /// `00714a00` + `0065c36c` : zone d'influence de la décoration déplacée,
-    /// cinq passes bleues alpha 0,2 décalées de 1 px en x.
+    /// `00714a00` → `0065c36c` : zone d'influence de la décoration déplacée.
+    /// C'est un **contour** (quatre côtés, aucun remplissage), bleu 0x29adff
+    /// alpha 0,2, en cinq passes décalées de 1 px en x (`param_8 = 5`),
+    /// `0065c36c` appelant `0073fa90` une fois par côté et par passe.
     fn draw_deco_zone(&self, center: [f32; 2], zoom: f32, anchor: [f32; 2], view: Viewport) {
         if !self.moving_deco_valid() {
             return;
         }
-        let Some([a, b, c, d]) = self.deco_zone_corners(center, zoom, anchor, view) else {
+        let Some(corners) = self.deco_zone_corners(center, zoom, anchor, view) else {
             return;
         };
         let color = Color::from_rgba(
@@ -2210,11 +2235,20 @@ impl Projection {
             DECO_ZONE_COLOR[2],
             DECO_ZONE_COLOR[3],
         );
+        // Mêmes couples de coins que le contour de parcelle sélectionnée
+        // (0065c36c côté par côté).
         for pass in 0..DECO_ZONE_PASSES {
-            let shift = pass as f32;
-            let corners = [a, b, c, d].map(|p| vec2(p.x + shift, p.y));
-            draw_triangle(corners[0], corners[1], corners[2], color);
-            draw_triangle(corners[0], corners[2], corners[3], color);
+            let d = pass as f32;
+            for (i, j) in [(0usize, 1usize), (2, 3), (0, 3), (1, 2)] {
+                draw_line(
+                    corners[i].x + d,
+                    corners[i].y,
+                    corners[j].x + d,
+                    corners[j].y,
+                    1.,
+                    color,
+                );
+            }
         }
     }
 
@@ -2258,8 +2292,10 @@ impl Projection {
             };
             let pivot = screen(obj.world, center, zoom, anchor);
             // 00714b4c : y = +0x268 + rect.y × facteur × DAT_019ac320 × UI+0x11e50
-            // − 2 × hauteur de police.
-            let top = pivot[1] + f32::from(rect.y) * sheet.factor * zoom - 2. * face.line_height;
+            // − 2 × hauteur de police. `DECO_BUBBLE_DROP` est la demande du
+            // propriétaire (décalage vers le bas, hors source).
+            let top = pivot[1] + f32::from(rect.y) * sheet.factor * zoom - 2. * face.line_height
+                + DECO_BUBBLE_DROP;
             let text = movement::deco_bonus_text(template, total);
             for (delta, tint, alpha) in [
                 (DECO_BUBBLE_SHADOW_OFFSET, [0.; 3], DECO_BUBBLE_SHADOW_ALPHA),
@@ -2639,7 +2675,10 @@ impl Projection {
                 .and_then(|id| quests[id as usize])
                 .filter(|(_, pending)| *pending)
                 .map(|(o, _)| o);
-            if carries_marker(offer, actor) {
+            // 0073dc34 : la bulle s'éteint dès que le zoom tombe à 0,85 ou
+            // moins ; son icône (`0071e6bc`) est du même bloc, et
+            // `marker_rect` reste alors vide, donc le clic `0073cb08` aussi.
+            if carries_marker(offer, actor) && zoom > QUEST_BUBBLE_MIN_ZOOM {
                 // 0071e6bc : le point de la bulle est celui de l'acteur relevé de
                 // `rect.y × monde × zoom`, où `rect` est le rectangle 0 de
                 // l'image courante du **corps** (research/175). Sans ce lift la
@@ -2826,6 +2865,20 @@ impl Projection {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 46_008 : les animations 0 et 9 portent des modules `Image` à
+    /// `flags = 0x20` (bit 5, hors quartet d'orientation et hors index
+    /// compact). La validation de pose doit les accepter, tout en refusant
+    /// les bits 2 et 3 non modélisés par le compositeur (research/32).
+    #[test]
+    fn placement_flags_ignore_the_palette_bits() {
+        for flags in [0x00, 0x01, 0x20, 0x30, 0x40, 0x41, 0xc0, 0xc1] {
+            assert!(orientation_supported(flags), "flags {flags:#x}");
+        }
+        for flags in [0x04, 0x08, 0x0c, 0x24, 0x28, 0x2c] {
+            assert!(!orientation_supported(flags), "flags {flags:#x}");
+        }
+    }
 
     #[test]
     fn outline_surrounds_the_body_at_world_zoom() {

@@ -149,7 +149,10 @@ impl Projection {
         let offset = [f32::from(step.x), f32::from(step.y)];
         Some((
             reborn_formats::bsprite::aframe_index(step),
-            badge_point(pivot, offset, BADGE_LABEL_HEIGHT * zoom),
+            // Même terme de hauteur que la pastille de production, correction
+            // `BADGE_DROP` comprise (movement.rs) : les deux sortes de pastille
+            // restent alignées.
+            badge_point(pivot, offset, super::movement::badge_label_height(zoom)),
         ))
     }
 

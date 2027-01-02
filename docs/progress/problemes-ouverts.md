@@ -36,20 +36,10 @@ Au moment où l'on doit **cliquer sur la bulle de quête**, l'affichage du
 la **bulle de quête** doit apparaître **en bas de la caméra** et le **panneau de
 dialogue plus au centre**.
 
-### T. Bulles de quête visibles seulement à partir d'un zoom
-
-Les **bulles de quête** ne doivent être visibles qu'**à partir d'un certain
-niveau de zoom**.
-
 ### U. Monticules de neige trop gros et sans ressource
 
 Les **monticules de neige** sont **trop gros** et **ne donnent aucune
 ressource** (lot `monticules-neige` du 2 janvier : MVP livré, à reprendre).
-
-### V. Pastilles de récolte un peu trop hautes
-
-Les **pastilles de récolte** (œufs, etc.) sont un **tout petit peu trop
-hautes**.
 
 ### W. Overlay de déplacement pendant l'appui
 
@@ -57,20 +47,35 @@ Quand on **déplace une entité** et qu'on **reste appuyé** pendant le
 déplacement, l'**overlay** (flèche verte / pivotement / croix rouge) **ne doit
 pas être visible**.
 
-### X. Zone d'influence des décorations : contour, pas de remplissage
-
-La **zone d'influence** des décorations, visible pendant leur **déplacement**,
-doit être un **contour bleu**, **sans remplissage** (lot `relais-deco-zone-bonus`
-du 2 janvier : remplissage alpha 0,2 en 5 passes, à remplacer par un contour).
-
-### Y. Pourcentages du déplacement un peu plus bas
-
-Les **pourcentages** affichés pendant le **déplacement** d'une décoration
-doivent être **un peu plus bas**.
-
 ### Z. Carte cassée au niveau des océans
 
 La **carte est complètement cassée** au niveau des **océans**.
+
+## Corrigés — essai propriétaire en attente (2 janvier 2027, 2e passe)
+
+### T. Bulles de quête : seuil de zoom — corrigé
+
+`0073dc34` : la bulle de quête et son icône sont éteintes quand
+`DAT_019ac320` (le zoom) est ≤ **0,85**. Le client applique
+`QUEST_BUBBLE_MIN_ZOOM = 0.85` ; `quest_marker_rect()` rend `None` sous ce
+seuil, donc le clic ne touche plus une bulle invisible.
+
+### V. Pastilles de récolte — corrigées
+
+La hauteur de la pastille (`production_badge`, `egg_badge`) est abaissée de
+**4 px** de canevas de référence (`BADGE_DROP`, `movement.rs`), partagée avec
+la pastille d'œuf.
+
+### X. Zone d'influence des décorations — corrigée
+
+`0065c36c` ne remplit pas : il appelle `0073fa90` **une fois par côté** (5
+passes, bleu `0x29adff` alpha 0,2). `draw_deco_zone` peint désormais un
+**contour** (4 côtés), plus aucun remplissage.
+
+### Y. Pourcentages du déplacement — corrigés
+
+Les bulles de bonus `MessageBuilding_Bonus` sont abaissées de **6 px**
+(`DECO_BUBBLE_DROP`, hors source : demande du propriétaire).
 
 ## Corrigés — essai propriétaire en attente (2 janvier 2027)
 
