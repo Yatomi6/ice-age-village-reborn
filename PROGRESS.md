@@ -1,5 +1,49 @@
 # État d'avancement
 
+**2 janvier 2027 · soirée — 31 points signalés et audit des sources.**
+Le propriétaire a livré une liste de **31 problèmes** (textures, personnages de
+quêtes, portraits, tuto, sélection, overlay, gains de récolte, Kung Fu Scrat,
+bateau pirate niveau 11, onglet Amis, collection, boutique, VIP, collecte
+frenzy, familles niveau 18, Buck niveau 21, Dino World, caméra bornée…).
+Un dossier par point est ouvert dans [`docs/problemes/`](docs/problemes/README.md)
+(texte, champs à compléter, emplacements des captures original / actuel hors
+dépôt). Audit des valeurs sans source : [`docs/progress/non-source.md`](docs/progress/non-source.md).
+
+**2 janvier 2027 · Kung Fu Scrat intégré** (`a9fa37d`, agent
+`codex-kung-fu-scrat` jusqu'à `a2aff30`) : simulation déterministe
+(`reborn-core/src/kung_fu.rs`), écran d'accueil `19_048`, partie jouable, HUD,
+résultat, jetons = 3ᵉ solde du porte-monnaie (premier jeu du jour gratuit),
+panneau P6 de l'attraction et ouverture depuis le bâtiment. Source
+`research/281-kung-fu-scrat.md` ; inconnues **U120–U126**.
+
+**2 janvier 2027 · passe de codex (recherche 283)** (`22f7ab4`) : amas de neige
+— la pastille permanente est retirée au profit de l'**animation de gain** du
+tap (`00712240` → animation 16 glands, 17 gland rare, 59 pièces) ; gland rare
+des paliers 299/300 conservé dans un solde distinct ; cartes et repères
+(limites 41/55/69/97, tuiles d'eau prolongées aux bords), navire pirate
+(animations 3/1/5/7, 18 au niveau 30), transition du niveau 11, zoom molette
+Wayland (un cran par événement).
+
+**2 janvier 2027 · retours propriétaire (2ᵉ passe)** :
+- **T** bulles de quête masquées sous zoom **1,2** (seuil relevé sur demande,
+  `0073dc34` reste à 0,85) ; **V** pastilles de récolte **−10 px** ; **Y**
+  pourcentages de déplacement **−24 px** ; **X** zone de décoration en contour
+  bleu validée ; **Q** achat de l'oiseau à gros bec validé ; **R** quêtes
+  réalisables sans avoir vu la bulle validées.
+- **P** (bâtiments à 50 %) : c'était le **cache** — l'import CDN du 1er janvier
+  23:35 avait écrasé 34 feuilles par leurs versions 2015 deux fois plus petites
+  (paroi peinte 180 × 170 → 96 × 91). Restaurées depuis `~/iav-cache`.
+  `docs/progress/relais-echelle-cache.md`.
+- **Q** : `prepare_building` refusait `flags & 0x3c` ; l'animation de pose de
+  `ani_gastornis` porte `0x20` → filtre ramené à `0x0c`.
+- **R** : une quête **offerte** progresse et se termine sans clic de bulle
+  (`006c6428` parcourt tout statut non clos).
+- **U** : échelle des amas `zoom × 0,5` (`004c78b8`/`004c7aa8`), crédit au tap.
+
+**2 janvier 2027 · lancement Linux** : le client bascule sur Wayland quand la
+session le propose et que le socket X11 local manque (`3b625bb`). Village et
+HUD contrôlés sur le bureau avec `DISPLAY=:0`.
+
 **2 janvier 2027 · Lancement Linux.** Le client utilise Wayland quand
 la session le propose et que le socket X11 local manque. Village et HUD
 contrôlés sur le bureau avec `DISPLAY=:0`. Les écrans Xvfb restent utilisables.

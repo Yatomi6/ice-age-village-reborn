@@ -4,7 +4,7 @@ Vérification statique du dump Ghidra (`~/tmp/reborn-exports/all.txt`), de
 `libiceage.so` (adresse Ghidra = ELF + `0x100000`) et du cache privé
 `/var/tmp/reborn-p55.qVWSpREh` (`21_000`, `21_001`, `21_019`, `.LANG`,
 `blobs/19_*`). Aucune valeur n'est inventée : ce qui reste hors source est
-dans `UNKNOWNS.md` (U084, U098 à U103).
+dans `UNKNOWNS.md` (U084, U120 à U125).
 
 ## 1. Monnaie de jetons (U084 tranché)
 
@@ -22,13 +22,13 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
   (`FUN_00808580`, research/98) ; le solde de jetons est suivi par le client
   (slot 2) et affiché dans l'écran d'accueil (notre ajout : ligne d'aide et
   solde). La sauvegarde du solde n'est pas dans les blocs E3 décodés :
-  session seulement (voir U098/U099).
+  session seulement (voir U120/U121).
 - **Jeton gratuit quotidien** : `Minigame_KungFuScrat_Tuto_TokenHelp` dit
   qu'on obtient des jetons par la récolte des bâtiments de mini-jeux et
   parfois les tas de neige ; le prompt de tranche indique « un jeton gratuit
   par jeu et par jour ». Le mécanisme exact (date, remise à zéro) est dans
   le bloc UI fusionné ; le client applique : première partie payée du jour
-  gratuite (`charge_token_play`, confiance moyenne, U099).
+  gratuite (`charge_token_play`, confiance moyenne, U121).
 
 ## 2. Interfaces
 
@@ -59,7 +59,7 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
   PIRANHAS/SPIKY FISH), `28_002` f95 (carte vide) ; sur la capture avec
   personnage, la carte est `28_002` f104 (525×134) et la croix ronde
   `28_000` f70 sous l'anneau blanc `28_002` f102 (la table porte f95 et f12 :
-  états non décodés, U104).
+  états non décodés, U126).
   Textes, police `1_000` (celle de P6, pas `1_005`), blanc ; bleu palette 1
   `[34,150,201]/255` (`0053f910`) pour le nom et les soldes : fiche 13
   `Tuto_Content1`, 14 `Tuto_Content2`, 17 `ElementName_Ani_Sloth2`, 19
@@ -71,13 +71,13 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
   aframe → frame 278 (bounds -22,-70,42,84), centré dans la boîte de la fiche
   16. Icônes des soldes : `24_000` f136 (jeton) et f181 (gland) ; pilule
   blanche `28_002` f200 (360×30), centrée sous la carte (y 602), dessinée
-  sous les icônes (aucune ligne de table : U104).
+  sous les icônes (aucune ligne de table : U126).
   Le clic sur la fiche 20 (orange) lance `Practice`, la fiche 18 (verte)
   lance la partie payée en jetons ; la croix (fiche 6) ferme le panneau.
 - **Prix** : `Tuto_PayAcorn` (« Play for %d [29] ») et `Tuto_PayToken`
   (« Play for %d [119] ») existent, mais aucun prix chiffré n'est dans le
   client ; le coût retenu est 1 jeton (un jeton par récolte, un jeton gratuit
-  par partie/jour), confiance moyenne, U100. Le paiement en glands n'est pas
+  par partie/jour), confiance moyenne, U122. Le paiement en glands n'est pas
   proposé (prix inconnu).
 - **HUD** : `Minigame_KungFuScrat_HUD_Score` (`%d`), `_Time` (`%s`),
   `_Combo` (`x%d`), `_Hit`, `_Miss`, `_Bonus`, `_Bonus_2` ;
@@ -87,12 +87,12 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
   `Win_Button_Continue`, `Lose_Button_Rertry`, `Lose_Button_Later`,
   `Reward_Practice`, `Jackpot_Title/Content/Button_Continue`, nouveau record
   `NewHighScoreTitle` ; panneau `19_069` (record) utilisé pour le résultat,
-  fond `30_002` absent du cache (U101). Aucun montant de récompense : voir
-  U098.
+  fond `30_002` absent du cache (U123). Aucun montant de récompense : voir
+  U120.
 - **Pause** : `Minigame_KungFuScrat_Pause` (`FUN_006a10e0`), non implémentée
-  (bouton/geste non décodé, U102).
+  (bouton/geste non décodé, U124).
 - **Vidéo publicitaire** : `Ad_Minigame_*` non implémentée (pas de pub dans
-  le client), U100.
+  le client), U122.
 
 ## 3. Machine à états `FUN_006a3608`
 
@@ -110,7 +110,7 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
   `+0xa98 = ab4 + aac` ; intervalle de spawn `+0xa9c = int(0x77+3L / a98)`.
   Progression `+0xab0` comparée à `ab4 + ab0` (l'écriture de `+0xab0` n'est
   pas retrouvée dans le dump ; le client incrémente la progression de la
-  valeur du poisson, U103). À la cible, `L` passe à `rand%5+10` si
+  valeur du poisson, U125). À la cible, `L` passe à `rand%5+10` si
   `+0x838 < 0`, sinon `rand%5+5` après le palier 5.
 - **Apparitions** `FUN_006a2104` : coin par `rand%1000 < 501` sur les deux
   axes ; type 3 si `(rand % (100/0x2c3)) == 0` et temps < `0x2c7` ; type 4 si
@@ -118,7 +118,7 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
   `0xa6 + fraction*(0xa7-0xa6)`, angle `0xa4 + fraction*(0xa5-0xa4)`,
   échelle `0x2c8` pour le type 4. Le client ajoute un poisson à pointes
   (type 2) avec une probabilité de 17 % plafonnée à 2 simultanés (approximation
-  documentée, U103).
+  documentée, U125).
 - **Collisions** `FUN_006a5ce8` / `FUN_006a4604` : segment du balayage contre
   le rectangle du poisson ; type 1 = valeur 1, type 2 = temps −1 et combo
   remis à 0, type 3 = `0x2c5` (= 3), type 4 = `0x2c6` (= 5).
@@ -129,7 +129,7 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
   (`+0xb38`) saute record et jackpot.
 - **Fin** : record `player+0x29c` ; événement `0x45` si record, `0x34` sinon ;
   quête kind `0x1a` (26) ; classement `FUN_0050d26c` (`0xc`). Aucun crédit de
-  devise dans la machine (U098).
+  devise dans la machine (U120).
 
 ## 4. Réglages `21_000` utilisés (cache local)
 
@@ -174,7 +174,7 @@ dans `UNKNOWNS.md` (U084, U098 à U103).
 ## 6. Limites
 
 - Récompense chiffrée et crédit de fin de partie : bloc UI fusionné, non
-  décodés → `RewardScale` vide, aucun montant inventé (U098).
+  décodés → `RewardScale` vide, aucun montant inventé (U120).
 - Jeton quotidien, coût en glands, pub vidéo, mapping exact des fiches P48,
-  pause/classement/partage, décor 3D et textures de fond absentes → U098 à
-  U103.
+  pause/classement/partage, décor 3D et textures de fond absentes → U120 à
+  U125.

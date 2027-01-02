@@ -12,7 +12,28 @@ manque.
 dans [`docs/problemes/`](../problemes/README.md) — texte, champs à compléter
 et emplacements des captures original / actuel (hors dépôt).
 
-## Ouverts (signalés le 2 janvier 2027)
+## Ouverts — liste du 2 janvier 2027 (31 points)
+
+Liste complète donnée par le propriétaire, **un dossier par point** dans
+[`docs/problemes/`](../problemes/README.md) (texte exact, champs à compléter,
+emplacements des captures original / actuel hors dépôt) :
+
+1 textures · 2 personnages de quêtes absents · 3 portraits de dialogue ·
+4 tuto (bulle + Sid en bas) · 5 sélection par tout le corps · 6 overlay pendant
+le maintien · 7 gain de récolte avec image et montant · 8 récolte de Kung Fu
+Scrat à la première pose · 9 monnaie des pièces de mini-jeu · 10 transition
+Scrat → bateau (niveau 11) · 11 glaciers à l'horizon · 12 deux singes pirates ·
+13 dialogue du bateau sous le niveau 30 · 14 décorations des nouveaux
+territoires (11) · 15 onglet Amis / Scrat's Nook · 16 Kung Fu Scrat jouable,
+récompenses et cycle rare · 17 venue de Scrat en bas de l'écran · 18 premier
+achat de territoire « Gratuit » · 19 debug de niveau qui ne bloque rien ·
+20 onglet Collection · 21 boutique au clic glissé · 22 onglet spécial débloqué ·
+23 VIP · 24 collecte frenzy · 25 niveaux de famille complète (18) ·
+26 montée de niveau → boutique sur l'entité · 27 Buck au niveau 21 ·
+28 bonhomme de neige par la quête de Louis · 29 glace du monde dino (25) ·
+30 monde des dinosaures · 31 carte finie et caméra bornée.
+
+## Ouverts (signalés le 2 janvier 2027, 1re liste)
 
 ### S. Tuto : caméra et panneau de Sid au moment de la bulle
 

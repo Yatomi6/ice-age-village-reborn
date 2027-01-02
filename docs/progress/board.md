@@ -1,8 +1,18 @@
 # Tableau de bord — reconstruction 1:1
 
-**2 janvier 2027 · Lancement Linux.** Le client utilise Wayland quand
-la session le propose et que le socket X11 local manque. Village et HUD
-contrôlés sur le bureau avec `DISPLAY=:0`. Les écrans Xvfb restent utilisables.
+**2 janvier 2027 · soirée.** **31 points** signalés par le propriétaire, un
+dossier chacun dans [`docs/problemes/`](../problemes/README.md) (texte + champs
+à compléter + emplacements des captures original / actuel hors dépôt). Audit
+des valeurs sans source : [`non-source.md`](non-source.md).
+
+**2 janvier 2027 · Kung Fu Scrat** intégré (`a9fa37d`) : écran d'accueil
+`19_048`, partie jouable, jetons (3ᵉ solde), panneau P6 ; inconnues U120–U126.
+
+**2 janvier 2027 · passe codex 283** (`22f7ab4`) : amas (animations de gain,
+gland rare), cartes et repères, navire, transition niveau 11, zoom Wayland.
+
+**2 janvier 2027 · 2ᵉ passe des correctifs** : T (zoom 1,2), V (−10 px),
+Y (−24 px), X/Q/R validés, P (cache CDN restauré), U (échelle 0,5).
 
 **2 janvier 2027 · [Transitions des niveaux 11, 43 et 50](codex-grands-contenus.md).**
 P3, panoramiques, bascule de décor et répliques P55 intégrés.
