@@ -253,6 +253,11 @@ fn village_point(size: [u32; 2], point: Vec2) -> (Vec2, i32) {
 }
 
 pub struct LoadingScreen {
+    /// Cache local, gardé pour reconstruire la scène après une cinématique
+    /// de transition (research/87).
+    cache: Option<std::path::PathBuf>,
+    /// Variante de carte actuellement peinte (`UI+0xa10`).
+    map_shown: u8,
     intro: Option<intro::Dialogue>,
     dialogue_open: bool,
     projection: Option<village::Projection>,
@@ -1089,6 +1094,8 @@ impl LoadingScreen {
             .and_then(|rows| naming_sprites(cache, rows))
             .unwrap_or_default();
         Some(Self {
+            cache: Some(cache.to_path_buf()),
+            map_shown: 1,
             projection,
             preview,
             intro: Some(dialogue),
@@ -1134,6 +1141,7 @@ impl LoadingScreen {
     /// Une image : saisie du nom du village, puis la scène, puis le panneau.
     pub fn draw(&mut self) {
         self.finish_land_reveal();
+        self.reload_map_if_needed();
         self.naming_input(self.preview.as_ref().is_some_and(|hud| hud.tutorial_over()));
         let size = [screen_width() as u32, screen_height() as u32];
         if let Some(hud) = self.preview.as_mut().filter(|h| h.menu_open()) {
@@ -2284,6 +2292,52 @@ impl LoadingScreen {
         hud.step_land_select(elapsed);
     }
 
+    /// `0050b494` marque la clé de récit puis `004bb754` recharge la carte :
+    /// la sélection `UI+0xa10` passe de 1 à 2, 3 ou 4 (research/87 et 97). Le
+    /// décor change à la fin de la cinématique ; la scène est reconstruite
+    /// avec la variante demandée, sans toucher au HUD.
+    fn reload_map_if_needed(&mut self) {
+        let Some(hud) = &self.preview else {
+            return;
+        };
+        let want = hud.map_level();
+        if want == self.map_shown {
+            return;
+        }
+        let Some(cache) = self.cache.as_deref() else {
+            return;
+        };
+        let saved = self
+            .profile_path
+            .as_deref()
+            .map(|path| profile::load_plots_for_world(path, reborn_core::collections::World::Ice))
+            .unwrap_or_default();
+        match village::Projection::load_map(cache, true, &saved, want, hud.bonus_template(), self.mapping.as_deref()) {
+            Some(mut scene) => {
+                eprintln!(
+                    "Carte {} : {}",
+                    want,
+                    village::Projection::map_file(want).unwrap_or("?")
+                );
+                // `004bb754` relance le passage sur la scène rechargée :
+                // sans `begin`, `Passage::sample` rend `None` et l'écran
+                // restait noir (aucune scène peinte).
+                scene
+                    .passage
+                    .begin((macroquad::time::get_time() * 1000.) as u64);
+                self.map_shown = want;
+                self.projection = Some(scene);
+            }
+            None => {
+                eprintln!(
+                    "Carte {} indisponible : décor précédent conservé (U105)",
+                    want
+                );
+                self.map_shown = want;
+            }
+        }
+    }
+
     pub fn release_at(&mut self, size: [u32; 2], point: Vec2) -> bool {
         if self.naming.borrow().open {
             let w = (size[0] as f32 * (REFERENCE_HEIGHT / size[1] as f32)) as u32;
@@ -2975,6 +3029,143 @@ mod tests {
         editor.select_all();
         assert!(editor.backspace());
         assert_eq!(editor.text, "");
+}
+
+    /// `0050b494` puis `004bb754` rechargent la carte après la cinématique de
+    /// transition : la variante 2 est `start_update.data`, qui porte le bateau
+    /// pirate `spe_pirate` absent de `start.data` (research/87 et 97).
+    #[test]
+    #[ignore = "cache privé requis"]
+    fn la_carte_mise_a_jour_porte_le_bateau_pirate() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        assert_eq!(village::Projection::map_file(1), Some("amz/start.data"));
+        assert_eq!(
+            village::Projection::map_file(2),
+            Some("amz/start_update.data")
+        );
+        assert_eq!(
+            village::Projection::map_file(6),
+            Some("amz/start_dino.data")
+        );
+        assert_eq!(village::Projection::map_file(0), None);
+        let text = std::fs::read_to_string(cache.join("amz/start_update.data")).unwrap();
+        let map = reborn_formats::village::parse_village(&text).unwrap();
+        assert!(map.objects.iter().any(|o| o.name == "spe_pirate"));
+        let base = std::fs::read_to_string(cache.join("amz/start.data")).unwrap();
+        let base = reborn_formats::village::parse_village(&base).unwrap();
+        assert!(!base.objects.iter().any(|o| o.name == "spe_pirate"));
+    }
+
+    /// Cherche des packs dans tous les `.amz` d'un dossier.
+    #[test]
+    #[ignore = "packs prives requis"]
+    fn chercher_packs_dans_les_amz() {
+        let dir = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_AMZ").unwrap());
+        let names: Vec<String> = std::env::var("REBORN_TEST_NAMES")
+            .unwrap_or_else(|_| "52,58,60".into())
+            .split(',')
+            .map(str::to_owned)
+            .collect();
+        for entry in std::fs::read_dir(&dir).unwrap().flatten() {
+            let path = entry.path();
+            if path.extension().is_none_or(|e| e != "amz") {
+                continue;
+            }
+            let Ok(data) = std::fs::read(&path) else {
+                continue;
+            };
+            for e in reborn_formats::amz::extract_amz(&data) {
+                if names.iter().any(|n| *n == e.name) && e.data.len() > 4096 {
+                    eprintln!(
+                        "TROUVE {} -> {} ({} o)",
+                        path.file_name().unwrap().to_string_lossy(),
+                        e.name,
+                        e.data.len()
+                    );
+                }
+            }
+        }
+    }
+
+    /// Extrait les packs `52`, `58` et `60` d'un `.amz` telecharge vers un
+    /// dossier (outil de travail, hors depot).
+    #[test]
+    #[ignore = "packs prives requis"]
+    fn extraire_les_packs_d_un_amz() {
+        let path = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_AMZ").unwrap());
+        let out = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_OUT").unwrap());
+        std::fs::create_dir_all(&out).unwrap();
+        let entries = reborn_formats::amz::extract_amz(&std::fs::read(&path).unwrap());
+        let names: Vec<String> = std::env::var("REBORN_TEST_NAMES")
+            .unwrap_or_else(|_| "52,58,60".into())
+            .split(',')
+            .map(str::to_owned)
+            .collect();
+        for e in &entries {
+            if names.iter().any(|n| *n == e.name) {
+                let file = out.join(&e.name);
+                std::fs::write(&file, &e.data).unwrap();
+                eprintln!("ECRIT {} {}", file.display(), e.data.len());
+            }
+        }
+    }
+
+    /// Éléments et planches du décor mis à jour : `dino_iceportal_idle`
+    /// (type 3 sous-type 5, sprite 607) demande une animation absente de la
+    /// planche lue par le client (U108).
+    #[test]
+    #[ignore = "cache privé requis"]
+    fn elements_du_decor_mis_a_jour() {
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let elements = reborn_formats::tables::parse_elements(
+            &std::fs::read(cache.join("tables/21_001.bin")).unwrap(),
+        )
+        .unwrap();
+        for e in elements
+            .iter()
+            .filter(|e| e.name == "dino_iceportal_idle" || e.name == "spe_pirate")
+        {
+            eprintln!(
+                "{} type {} sous-type {} sprite {} anim {} v12c {} v134 {} {}x{}",
+                e.name, e.type_, e.subtype, e.sprite_id, e.anim, e.v12c, e.v134, e.width, e.height
+            );
+        }
+        for name in ["58.pak_007", "60_007", "60_000"] {
+            match load_header(&cache, name) {
+                Some(h) => eprintln!(
+                    "{name} : {} anims, {} frames",
+                    h.anims.len(),
+                    h.frames.len()
+                ),
+                None => eprintln!("{name} : illisible"),
+            }
+        }
+    }
+
+    /// Charge la variante 2 (`start_update.data`, décor du bateau pirate)
+    /// dans une fenêtre macroquad : les planches exigent un contexte graphique.
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn carte_update_charge() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let mut conf = crate::window_conf();
+        conf.window_width = 640;
+        conf.window_height = 360;
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            next_frame().await;
+            let loaded = village::Projection::load_map(&cache, false, &[], 2, None, None);
+            eprintln!(
+                "carte 2 : {}",
+                if loaded.is_some() {
+                    "chargee"
+                } else {
+                    "refusee"
+                }
+            );
+            assert!(loaded.is_some(), "start_update.data non chargeable");
+        });
     }
 
     #[test]
@@ -3079,6 +3270,116 @@ mod tests {
             assert_eq!(screen.village_name.borrow().stored(), Some(name));
             screen.naming_input(true);
             assert!(!screen.naming.borrow().open);
+        });
+    }
+
+    /// Capture hors écran de la carte du bateau pirate (`start_update.data`).
+    ///
+    /// ```bash
+    /// REBORN_TEST_CACHE=~/iav-cache REBORN_TEST_CAPTURE=/tmp/carte2.png \
+    ///   cargo test --locked -p reborn-app carte2_capture -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn carte2_capture() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        let mut conf = crate::window_conf();
+        conf.window_width = 1280;
+        conf.window_height = 720;
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            screen.profile_path = None;
+            screen.naming.borrow_mut().done = true;
+            screen.dialogue_open = false;
+            let map: u8 = std::env::var("REBORN_TEST_MAP")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(2);
+            screen.projection =
+                Some(village::Projection::load_map(&cache, false, &[], map, None, None).unwrap());
+            screen.projection.as_mut().unwrap().passage.begin(0);
+            match std::env::var("REBORN_TEST_OBJ")
+                .ok()
+                .and_then(|name| screen.projection.as_ref().unwrap().placement_world(&name))
+            {
+                Some([x, y]) => screen.projection.as_mut().unwrap().center_on_world(x, y),
+                None => screen.projection.as_mut().unwrap().center_on_village(),
+            }
+            let size = [screen_width() as u32, screen_height() as u32];
+            clear_background(BLACK);
+            let now = 10_000;
+            screen.projection.as_mut().unwrap().update_camera(
+                now,
+                reborn_core::tutorial::Stage::Exhausted,
+                false,
+            );
+            let scene = screen.projection.as_ref().unwrap();
+            let drawn = scene.draw(
+                size,
+                now,
+                reborn_core::tutorial::Stage::Exhausted,
+                false,
+                false,
+                false,
+                None,
+            );
+            eprintln!("dessine : {}", drawn.is_some());
+            get_screen_data().export_png(&path);
+        });
+    }
+
+    /// Capture hors écran de la transition de décor du niveau 11 : la caméra
+    /// sur la case `(-4, 7)` et l'animation de Scrat (`0052e054`, planche
+    /// `58_004`, case `(0, 14)`) en cours.
+    ///
+    /// ```bash
+    /// REBORN_TEST_CACHE=~/iav-cache REBORN_TEST_CAPTURE=/tmp/scrat.png \
+    ///   cargo test --locked -p reborn-app transition_scrat_capture -- --ignored --nocapture
+    /// ```
+    #[test]
+    #[ignore = "cache privé et affichage graphique requis"]
+    fn transition_scrat_capture() {
+        use macroquad::prelude::*;
+        let cache = std::path::PathBuf::from(std::env::var_os("REBORN_TEST_CACHE").unwrap());
+        let path = std::env::var("REBORN_TEST_CAPTURE").unwrap();
+        let mut conf = crate::window_conf();
+        conf.window_width = 1280;
+        conf.window_height = 720;
+        conf.window_resizable = false;
+        macroquad::Window::from_config(conf, async move {
+            let mut screen = LoadingScreen::load(&cache).unwrap();
+            screen.profile_path = None;
+            screen.naming.borrow_mut().done = true;
+            screen.dialogue_open = false;
+            let map: u8 = std::env::var("REBORN_TEST_MAP")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(1);
+            screen.projection =
+                Some(village::Projection::load_map(&cache, false, &[], map, None, None).unwrap());
+            let scene = screen.projection.as_mut().unwrap();
+            scene.passage.begin(0);
+            let [x, y] = village::cell_world(-4, 7);
+            scene.center_on_world(x, y);
+            let now = village::Projection::scene_clock();
+            eprintln!("scrat arme : {}", scene.start_scrat_fx());
+            let size = [screen_width() as u32, screen_height() as u32];
+            clear_background(BLACK);
+            scene.update_camera(now, reborn_core::tutorial::Stage::Exhausted, false);
+            let drawn = scene.draw(
+                size,
+                now + 400,
+                reborn_core::tutorial::Stage::Exhausted,
+                false,
+                false,
+                false,
+                None,
+            );
+            eprintln!("dessine : {}", drawn.is_some());
+            get_screen_data().export_png(&path);
         });
     }
 
